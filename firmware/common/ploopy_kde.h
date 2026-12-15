@@ -1,0 +1,185 @@
+/* Copyright 2026 Ploopy KDE Configurator Custom Firmware
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Device-independent core shared by the Ploopy KDE keymaps (A+, Nano 2, ...):
+ * the persisted settings block, VIA custom channel 0x50, DPI / sniper, tunable
+ * drag scroll, sensor rotation, pointer acceleration, mouse gestures, LEDs and
+ * the deferred bootloader jump.
+ *
+ * A device keymap includes this header, defines its keymaps[] and the
+ * pointing_device_gestures[] table (QMK only provides the gesture macros in keymap
+ * context; use PK_GESTURES_TABLE), and implements the
+ * pk_device_* hooks it needs (all have weak no-op defaults). Capabilities are set
+ * per device in its config.h:
+ *   PK_DEVICE_TYPE     one of PK_DEVICE_*                     (required)
+ *   PK_HAS_WHEELS      device has magnetic scroll wheels      (optional)
+ *   PK_DPI_MIN/MAX     sensor CPI limits                      (default 100..12000)
+ * LED support follows RGBLIGHT_ENABLE.
+ */
+#pragma once
+
+#include QMK_KEYBOARD_H
+
+/* ---- Protocol ---------------------------------------------------------- */
+
+#define PLOOPY_CUSTOM_CHANNEL 0x50
+#define PK_PROTOCOL_VERSION   0x02
+/* EEPROM magic, unchanged from protocol v1 so stored A+ settings survive upgrades */
+#define APLUS_EXT_MAGIC 0x50412B01UL /* 'P','A','+',0x01 */
+
+/* Sub-operations carried in data[2] of id_custom_save on channel 0x50 */
+#define SAVE_OP_COMMIT         0x00
+#define SAVE_OP_BOOTLOADER     0xFD
+#define SAVE_OP_RELOAD         0xFE
+#define SAVE_OP_RESET_DEFAULTS 0xFF
+
+enum aplus_custom_value_id {
+    VAL_INFO         = 0x01,
+    VAL_WHEEL_GLOBAL = 0x10,
+    VAL_WHEEL_LAYER  = 0x11,
+    VAL_GESTURES     = 0x20,
+    VAL_LEDS_LAYERS  = 0x30,
+    VAL_HARDWARE     = 0x40,
+};
+
+/* VAL_INFO capability bits (data[7]) */
+#define PK_CAP_WHEELS   0x01
+#define PK_CAP_GESTURES 0x02
+#define PK_CAP_LEDS     0x04
+#define PK_CAP_HARDWARE 0x08
+
+/* VAL_INFO device type (data[13], protocol v2+) */
+#define PK_DEVICE_APLUS 0x01
+#define PK_DEVICE_NANO2 0x02
+#define PK_DEVICE_ADEPT 0x03
+
+#ifndef PK_DEVICE_TYPE
+#    error "Define PK_DEVICE_TYPE in the keymap's config.h"
+#endif
+#ifndef PK_DPI_MIN
+#    define PK_DPI_MIN 100
+#endif
+#ifndef PK_DPI_MAX
+#    define PK_DPI_MAX 12000
+#endif
+
+/* ---- Persisted settings ----------------------------------------------- */
+
+enum aplus_wheel_mode {
+    WHEEL_MODE_INHERIT      = 0,
+    WHEEL_MODE_VERT_SCROLL  = 1,
+    WHEEL_MODE_HORIZ_SCROLL = 2,
+    WHEEL_MODE_VERT_ARROWS  = 3,
+    WHEEL_MODE_HORIZ_ARROWS = 4,
+    WHEEL_MODE_VOLUME       = 5,
+    WHEEL_MODE_CUSTOM_KEYS  = 6,
+    WHEEL_MODE_DISABLED     = 7,
+};
+
+typedef struct __attribute__((packed)) {
+    uint8_t  left_mode;
+    uint8_t  right_mode;
+    uint16_t left_cw;
+    uint16_t left_ccw;
+    uint16_t right_cw;
+    uint16_t right_ccw;
+} wheel_layer_cfg_t;
+
+/* One layout for every device (fields a device lacks are kept but unused), so the
+ * host protocol stays identical across devices. Do not reorder: stored in EEPROM. */
+typedef struct __attribute__((packed)) {
+    uint32_t          magic;
+    /* Wheels */
+    uint8_t           vert_speed_div;
+    uint8_t           horiz_speed_div;
+    uint16_t          keycode_tick_size;
+    uint16_t          volume_tick_size;
+    uint16_t          deadzone;
+    uint8_t           wheel_flags; /* bit0:inv_L, bit1:inv_R, bit2:suppress_pressed, bits3-4:hires_mode (0 auto, 1 smooth, 2 stepped = one notch per tick) */
+    wheel_layer_cfg_t wheel_layers[8];
+    /* Gestures */
+    uint8_t           gesture_flags; /* bit0:enabled, bit1:blink, bit2:four_way_only */
+    uint8_t           gesture_threshold;
+    uint16_t          gesture_keycodes[8];
+    /* LEDs */
+    uint8_t           led_brightness;
+    uint8_t           led_flags; /* bit0:enabled, bit1:blink_on_change, bit2:show_drag_scroll_color */
+    uint8_t           led_idle_timeout_div10;
+    uint8_t           layer_hs[8][2];
+    uint8_t           gesture_hs[2];
+    uint8_t           drag_scroll_hs[2];
+    uint8_t           blink_hs[2];
+    /* Hardware & Sensor */
+    uint8_t           hw_flags; /* bit0:left_handed, bit1:drag_toggle, bit2:drag_inv_v, bit3:drag_inv_h, bit4:drag_v_only, bit5:accel_en */
+    uint8_t           drag_scroll_div_v_x10;
+    uint8_t           drag_scroll_div_h_x10;
+    uint8_t           active_dpi_index;
+    uint16_t          dpi_presets[5];
+    uint16_t          sniper_dpi;
+    int8_t            sensor_angle_deg;
+    uint8_t           accel_takeoff_x10;
+    uint8_t           accel_growth_x100;
+    uint8_t           accel_offset_x10;
+    uint8_t           accel_limit_x100;
+} aplus_ext_config_t;
+
+_Static_assert(sizeof(aplus_ext_config_t) <= EECONFIG_USER_DATA_SIZE, "aplus_ext_config_t exceeds EECONFIG_USER_DATA_SIZE");
+
+#define HW_FLAG_LEFT_HANDED 0x01
+#define HW_FLAG_DRAG_TOGGLE 0x02
+#define HW_FLAG_DRAG_INV_V  0x04
+#define HW_FLAG_DRAG_INV_H  0x08
+#define HW_FLAG_DRAG_V_ONLY 0x10
+#define HW_FLAG_ACCEL       0x20
+
+extern aplus_ext_config_t ext_cfg;
+
+/* ---- Runtime state ------------------------------------------------------ */
+
+extern bool     custom_drag_scroll_active;
+extern bool     sniper_active;
+extern bool     gesture_led_active;
+extern uint32_t last_activity_timer;
+
+/* ---- Keycodes (same values on every device; 0x7E40.. matches stock A+) --- */
+
+enum my_keycodes {
+    PKC_TGL_MIRROR = SAFE_RANGE,
+    PKC_TGL_VERT_SCRL,
+    PKC_TGL_HORIZ_SCRL,
+    PKC_TGL_DRAG_SCRL,
+    PKC_GESTURE,
+    PKC_DRAG_SCROLL,
+    PKC_ADJUST_LED_BRIGHTNESS,
+    PKC_BLINKY_DPI_CONFIG,
+    PKC_SNIPER
+};
+
+/* Required by drashna/pointing_device_gestures; place in the keymap's keymap.c.
+ * The keycodes actually sent come from ext_cfg.gesture_keycodes. */
+#define PK_GESTURES_TABLE                                                       \
+    const uint16_t PROGMEM pointing_device_gestures[NUM_GESTURE_DIRECTIONS] = \
+        GESTURES_CARDINAL_AND_ORDINAL_DIRECTIONS(KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO)
+
+/* ---- Core API used by device keymaps ----------------------------------- */
+
+void     pk_save_config(void);
+void     pk_apply_runtime_config(void);
+void     pk_refresh_leds(void);
+void     pk_trigger_blink(uint8_t count);
+uint16_t pk_current_cpi(void);
+
+/* ---- Device hooks (weak defaults are no-ops) ---------------------------- */
+
+/* Fill device-specific defaults (wheel modes, LED colours...) after the core's. */
+void pk_device_set_defaults(aplus_ext_config_t *cfg);
+/* Called at the end of pk_apply_runtime_config(), e.g. to sync a handedness layer. */
+void pk_device_apply_runtime(void);
+/* Called from keyboard_post_init_user() before the settings are loaded. */
+void pk_device_post_init(void);
+/* Device keycodes; return false if handled. Runs after the core's handlers. */
+bool pk_device_process_record(uint16_t keycode, keyrecord_t *record);
+/* Scroll wheels etc.; runs after rotation and drag scroll. */
+report_mouse_t pk_device_pointing_task(report_mouse_t mouse_report);
+/* Highest layer to use for LED colour selection (default: top of layer_state). */
+uint8_t pk_device_led_layer(void);

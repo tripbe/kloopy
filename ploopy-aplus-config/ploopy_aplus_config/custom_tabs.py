@@ -31,7 +31,12 @@ from PyQt6.QtWidgets import (
 
 from .custom_channel import (
     AplusCustomConfig,
+    CAP_GESTURES,
+    CAP_HARDWARE,
+    CAP_LEDS,
+    CAP_WHEELS,
     CustomChannelClient,
+    LiveTelemetry,
     DEFAULT_KDE_GESTURES,
     GESTURE_DIRECTIONS,
     GestureSettings,
@@ -562,12 +567,21 @@ class CustomFirmwarePanel(QWidget):
             return False
 
         self.client = client
+        self._apply_capabilities(telemetry)
         self.cfg = client.read_all()
         mode_tag = "Offline Simulation" if is_offline else f"Custom FW v{telemetry.protocol_version} • {telemetry.current_cpi} DPI"
         self.fw_banner.setText(f"Custom QMK Firmware Active ({mode_tag})")
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
         return True
+
+    def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
+        """Show only the tabs the firmware reports (protocol v2 feature flags)."""
+        for idx, cap in enumerate((CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE)):
+            self.subtabs.setTabVisible(idx, telemetry.has(cap))
+        for sp in self._dpi_spins:
+            sp.setRange(telemetry.dpi_min, telemetry.dpi_max)
+        self.spn_sniper_dpi.setRange(telemetry.dpi_min, min(4000, telemetry.dpi_max))
 
     def _set_controls_enabled(self, enabled: bool) -> None:
         self.subtabs.setEnabled(enabled)

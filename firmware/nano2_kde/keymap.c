@@ -1,0 +1,26 @@
+/* Copyright 2021 Colin Lam (Ploopy Corporation)
+ * Copyright 2026 Ploopy KDE Configurator Custom Firmware
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Ploopy Nano 2 device layer on top of firmware/common/ploopy_kde.c.
+ * The Nano 2 has a single (optional) button and no wheels or LEDs, so everything
+ * device-independent comes from the shared core.
+ */
+#include QMK_KEYBOARD_H
+
+#include "ploopy_kde.h"
+#include "pointing_device_gestures.h"
+
+const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
+    [0] = LAYOUT(PKC_DRAG_SCROLL),
+    [1] = LAYOUT(_______),
+    [2] = LAYOUT(_______),
+    [3] = LAYOUT(_______),
+    [4] = LAYOUT(_______),
+    [5] = LAYOUT(_______),
+    [6] = LAYOUT(_______),
+    [7] = LAYOUT(_______)
+};
+
+PK_GESTURES_TABLE;

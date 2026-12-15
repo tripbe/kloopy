@@ -308,7 +308,7 @@ class ProfileStoreTests(unittest.TestCase):
         client = CustomChannelClient(mock_dev.xfer)
         tel = client.probe_telemetry()
         self.assertIsNotNone(tel)
-        self.assertEqual(tel.protocol_version, 1)
+        self.assertEqual(tel.protocol_version, 2)
 
         cfg = client.read_all()
         cfg.wheels.vert_speed_div = 2
@@ -516,6 +516,39 @@ class HidProtocolTests(unittest.TestCase):
         with self.assertRaises(HidDeviceError):
             dev.jump_to_bootloader()
         self.assertEqual(closed, [])
+
+    def test_telemetry_protocol_v1_and_v2(self):
+        """v1 firmware (A+ only, magic 'PA+\\x01') still parses; v2 adds device type + DPI limits."""
+        from ploopy_aplus_config.custom_channel import (
+            CAP_LEDS,
+            CAP_WHEELS,
+            DEVICE_TYPE_APLUS,
+            DEVICE_TYPE_NANO2,
+        )
+
+        def info(version, caps, extra=b""):
+            pkt = bytearray(32)
+            pkt[0:3] = bytes([0x08, 0x50, 0x01])
+            pkt[3:7] = b"PA+" + bytes([version])
+            pkt[7] = caps
+            pkt[10] = 1
+            pkt[11:13] = (900).to_bytes(2, "big")
+            pkt[13 : 13 + len(extra)] = extra
+            return bytes(pkt)
+
+        v1 = CustomChannelClient(lambda *a: info(1, 0x0F)).probe_telemetry()
+        self.assertIsNotNone(v1)
+        self.assertEqual(v1.device_type, DEVICE_TYPE_APLUS)
+        self.assertTrue(v1.has(CAP_WHEELS))
+
+        nano_extra = bytes([DEVICE_TYPE_NANO2]) + (480).to_bytes(2, "big") + (4020).to_bytes(2, "big")
+        v2 = CustomChannelClient(lambda *a: info(2, 0x0A, nano_extra)).probe_telemetry()
+        self.assertEqual(v2.device_type, DEVICE_TYPE_NANO2)
+        self.assertEqual((v2.dpi_min, v2.dpi_max), (480, 4020))
+        self.assertFalse(v2.has(CAP_WHEELS))
+        self.assertFalse(v2.has(CAP_LEDS))
+
+        self.assertIsNone(CustomChannelClient(lambda *a: info(9, 0x0F)).probe_telemetry())
 
     def test_via_command_ids(self):
         from ploopy_aplus_config import hid_device

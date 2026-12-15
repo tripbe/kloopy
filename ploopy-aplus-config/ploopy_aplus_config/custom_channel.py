@@ -16,7 +16,19 @@ from .keycodes import (
 )
 
 PLOOPY_CUSTOM_CHANNEL = 0x50
-CUSTOM_MAGIC = b"PA+\x01"
+CUSTOM_MAGIC = b"PA+"  # VAL_INFO data[3:6]; data[6] is the protocol version
+SUPPORTED_PROTOCOL_VERSIONS = (1, 2)
+
+# VAL_INFO capability bits (data[7])
+CAP_WHEELS = 0x01
+CAP_GESTURES = 0x02
+CAP_LEDS = 0x04
+CAP_HARDWARE = 0x08
+
+# VAL_INFO device type (data[13], protocol v2+; v1 firmware was A+-only)
+DEVICE_TYPE_APLUS = 0x01
+DEVICE_TYPE_NANO2 = 0x02
+DEVICE_TYPE_ADEPT = 0x03
 
 # VIA command IDs for custom channels
 CMD_CUSTOM_SET_VALUE = 0x07
@@ -391,6 +403,12 @@ class LiveTelemetry:
     left_handed: bool
     active_dpi_index: int
     current_cpi: int
+    device_type: int = DEVICE_TYPE_APLUS
+    dpi_min: int = 100
+    dpi_max: int = 12000
+
+    def has(self, cap: int) -> bool:
+        return bool(self.capabilities & cap)
 
 
 def describe_wheel_turn(
@@ -477,9 +495,18 @@ class CustomChannelClient:
             resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
         except Exception:
             return None
-        if len(resp) < 13 or resp[0] == 0xFF or bytes(resp[3:7]) != CUSTOM_MAGIC:
+        if len(resp) < 13 or resp[0] == 0xFF or bytes(resp[3:6]) != CUSTOM_MAGIC:
+            return None
+        if resp[6] not in SUPPORTED_PROTOCOL_VERSIONS:
             return None
         flags = resp[9]
+        extra = {}
+        if resp[6] >= 2 and len(resp) >= 18:
+            extra = dict(
+                device_type=resp[13],
+                dpi_min=_u16_be(resp[14], resp[15]),
+                dpi_max=_u16_be(resp[16], resp[17]),
+            )
         return LiveTelemetry(
             protocol_version=resp[6],
             capabilities=resp[7],
@@ -490,6 +517,7 @@ class CustomChannelClient:
             left_handed=bool(flags & 0x08),
             active_dpi_index=resp[10],
             current_cpi=_u16_be(resp[11], resp[12]),
+            **extra,
         )
 
     def read_all(self) -> AplusCustomConfig:

@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
+# Usage: build-firmware.sh [aplus|nano2]   (default: aplus)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 QMK_DIR="${QMK_DIR:-$REPO_DIR/qmk_firmware}"
-KEYMAP_SRC="$REPO_DIR/firmware/kde_custom"
-KEYMAP_LINK="$QMK_DIR/keyboards/ploopyco/aplus/keymaps/kde_custom"
 OUT_DIR="$SCRIPT_DIR/firmware"
 
-if [[ ! -d "$QMK_DIR/keyboards/ploopyco/aplus" ]]; then
-  echo "Error: Ploopy QMK tree not found at $QMK_DIR" >&2
+DEVICE="${1:-aplus}"
+case "$DEVICE" in
+  aplus) KEYBOARD="ploopyco/aplus/rev2_001"; KB_DIR="ploopyco/aplus";  SRC_DIR="kde_custom" ;;
+  nano2) KEYBOARD="ploopyco/nano_2/rev2_003"; KB_DIR="ploopyco/nano_2"; SRC_DIR="nano2_kde" ;;
+  *) echo "Unknown device '$DEVICE' (expected: aplus, nano2)" >&2; exit 2 ;;
+esac
+KEYMAP_SRC="$REPO_DIR/firmware/$SRC_DIR"
+KEYMAP_LINK="$QMK_DIR/keyboards/$KB_DIR/keymaps/kde_custom"
+UF2_NAME="${KEYBOARD//\//_}_kde_custom.uf2"
+
+if [[ ! -d "$QMK_DIR/keyboards/$KB_DIR" ]]; then
+  echo "Error: $KB_DIR not found in QMK tree at $QMK_DIR" >&2
   echo "  git clone https://github.com/ploopyco/qmk_firmware \"$REPO_DIR/qmk_firmware\"  (or set QMK_DIR)" >&2
   exit 1
 fi
@@ -25,9 +34,9 @@ else
 fi
 
 mkdir -p "$OUT_DIR"
-echo "Compiling ploopyco/aplus/rev2_001:kde_custom in $QMK_DIR ..."
-make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes ploopyco/aplus/rev2_001:kde_custom
+echo "Compiling $KEYBOARD:kde_custom in $QMK_DIR ..."
+make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes "$KEYBOARD:kde_custom"
 
-cp -f "$QMK_DIR/ploopyco_aplus_rev2_001_kde_custom.uf2" "$OUT_DIR/"
-ls -lh "$OUT_DIR/ploopyco_aplus_rev2_001_kde_custom.uf2"
-echo "Done! Flash with: $SCRIPT_DIR/flash-firmware.sh"
+cp -f "$QMK_DIR/$UF2_NAME" "$OUT_DIR/"
+ls -lh "$OUT_DIR/$UF2_NAME"
+echo "Done! Flash with: $SCRIPT_DIR/flash-firmware.sh $DEVICE"

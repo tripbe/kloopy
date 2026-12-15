@@ -394,8 +394,13 @@ class MockPloopyDevice:
 
         if cmd == CMD_CUSTOM_GET_VALUE:
             if val_id == VAL_INFO:
-                pkt[3:7] = CUSTOM_MAGIC
+                # Simulates protocol v2 A+ firmware (wheels + gestures + LEDs + hardware)
+                pkt[3:6] = CUSTOM_MAGIC
+                pkt[6] = 0x02
                 pkt[7] = 0x0F
+                pkt[13] = 0x01  # DEVICE_TYPE_APLUS
+                pkt[14], pkt[15] = (100 >> 8) & 0xFF, 100 & 0xFF
+                pkt[16], pkt[17] = (12000 >> 8) & 0xFF, 12000 & 0xFF
                 pkt[8] = 0
                 pkt[9] = 0
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
