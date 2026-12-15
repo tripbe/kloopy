@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -147,16 +147,19 @@ class GestureCompassWidget(QWidget):
             if len(desc) > 12:
                 desc = desc[:11] + "…"
 
+            # Text box scales with the wheel; the font shrinks until both
+            # lines fit, so labels never get clipped at any widget size.
+            box_w = r_outer * 0.54
+            box_h = r_outer * 0.40
+            box = QRectF(lx - box_w / 2, ly - box_h / 2, box_w, box_h)
             f = QFont(self.font())
             f.setBold(True)
-            f.setPointSizeF(max(7.0, r_outer * 0.068))
+            f = self._fit_font(f, f"{short_dir}\n{desc}", box, r_outer * 0.068)
+            # At the minimum size a long name may still be too wide: elide it.
+            desc = QFontMetricsF(f).elidedText(desc, Qt.TextElideMode.ElideRight, box.width())
             p.setFont(f)
             p.setPen(txt_c)
-            p.drawText(
-                QRectF(lx - 38, ly - 18, 76, 36),
-                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                f"{short_dir}\n{desc}",
-            )
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, f"{short_dir}\n{desc}")
 
         # Center yellow gesture ring cue
         p.setPen(QPen(QColor("#facc15"), 3.5))
@@ -165,10 +168,25 @@ class GestureCompassWidget(QWidget):
         p.setPen(QColor("#fef08a"))
         f_c = QFont(self.font())
         f_c.setBold(True)
-        f_c.setPointSizeF(max(7.5, r_outer * 0.075))
-        p.setFont(f_c)
-        p.drawText(inner_rect, Qt.AlignmentFlag.AlignCenter, "Flick\nBall")
+        text_rect = inner_rect.adjusted(r_inner * 0.3, r_inner * 0.3, -r_inner * 0.3, -r_inner * 0.3)
+        p.setFont(self._fit_font(f_c, "Flick\nBall", text_rect, r_outer * 0.075))
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, "Flick\nBall")
         p.end()
+
+    @staticmethod
+    def _fit_font(font: QFont, text: str, box: QRectF, preferred_pt: float) -> QFont:
+        """Largest point size <= preferred_pt at which every line fits in box."""
+        f = QFont(font)
+        size = max(6.0, preferred_pt)
+        lines = text.split("\n")
+        while True:
+            f.setPointSizeF(size)
+            fm = QFontMetricsF(f)
+            width = max(fm.horizontalAdvance(line) for line in lines)
+            height = fm.lineSpacing() * len(lines)
+            if (width <= box.width() and height <= box.height()) or size <= 6.0:
+                return f
+            size = max(6.0, size - 0.5)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
