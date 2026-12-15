@@ -1314,5 +1314,59 @@ class MatrixStateTests(unittest.TestCase):
         self.assertEqual(Fake(MODEL_NANO2, [0x02, 0x03, 0x00, 0x00]).get_matrix_state(), [False])
 
 
+class LogPaneTests(unittest.TestCase):
+    def test_log_pane_in_window(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import logging
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.custom_channel import CustomChannelClient, RT_ACTION_ON, RT_TARGET_DRAG_SCROLL
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = MockPloopyDevice(model=MODEL_NANO2)
+            win = MainWindow(device=dev, store=ProfileStore(base_dir=Path(tmp) / "cfg"))
+            try:
+                pane = win.log_pane
+                self.assertFalse(win.log_dock.isVisible())
+                self.assertIn("Log", [a.text() for a in win.view_menu.actions()])
+                self.assertTrue(any("Connected:" in e.message for e in pane.entries()))
+
+                # a button write is logged with old and new value and the device name
+                win.selected_col = 0
+                win._apply_keycode_to_selected(0x00D1)
+                last = pane.entries()[-1]
+                self.assertEqual(last.device, "Nano 2")
+                self.assertIn("→ Left Click", last.message)
+
+                # warnings are logged and filterable
+                win._log("something went wrong", logging.WARNING)
+                pane.chk_problems.setChecked(True)
+                self.assertEqual(pane.text().count("\n"), 0)
+                self.assertIn("WARNING: something went wrong", pane.text())
+                pane.chk_problems.setChecked(False)
+                pane.edt_filter.setText("left click")
+                self.assertIn("Left Click", pane.text())
+                self.assertNotIn("something went wrong", pane.text())
+                pane.edt_filter.clear()
+
+                # watching logs changes made on the trackball itself
+                pane.chk_watch.setChecked(True)
+                self.assertTrue(win._watch_timer.isActive())
+                win._watch_tick()
+                CustomChannelClient(dev.xfer).set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_ON)
+                win._watch_tick()
+                self.assertIn("drag scroll ON", pane.entries()[-1].message)
+                pane.chk_watch.setChecked(False)
+                self.assertFalse(win._watch_timer.isActive())
+
+                pane.clear()
+                self.assertEqual(pane.text(), "")
+            finally:
+                win.close()
+                app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
@@ -24,6 +26,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -46,6 +49,7 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QSystemTrayIcon,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -88,6 +92,7 @@ from .keycodes import (
     format_keycode,
     parse_keycode,
 )
+from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
 from .macros import MacroNames, MacroSlot, read_slots, write_slots
 from .picker import KeyPickerWidget
@@ -516,7 +521,7 @@ class MainWindow(QMainWindow):
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
-        self.macro_editor.statusMessage.connect(lambda m: self.statusBar().showMessage(m, 5000))
+        self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
         self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
 
         # Profiles tab
@@ -560,12 +565,36 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
-        self.custom_fw_panel.statusMessage.connect(lambda m: self.statusBar().showMessage(m, 5000))
+        self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
         self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
 
         self.setStatusBar(QStatusBar(self))
+
+        # Log pane: bottom dock, hidden until opened from View → Log or the status bar
+        self.log_pane = LogPane()
+        self.log_pane.attach()
+        self.log_pane.watchToggled.connect(self._set_watch)
+        self.log_dock = QDockWidget("Log", self)
+        self.log_dock.setObjectName("LogDock")
+        self.log_dock.setWidget(self.log_pane)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.log_dock)
+        self.resizeDocks([self.log_dock], [180], Qt.Orientation.Vertical)
+        self.log_dock.hide()
+        self.btn_log = QToolButton()
+        self.btn_log.setText("Log")
+        self.btn_log.setCheckable(True)
+        self.btn_log.setAutoRaise(True)
+        self.btn_log.toggled.connect(self.log_dock.setVisible)
+        self.log_dock.visibilityChanged.connect(self.btn_log.setChecked)
+        self.statusBar().addPermanentWidget(self.btn_log)
+        self.view_menu.addAction(self.log_dock.toggleViewAction())
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setInterval(200)
+        self._watch_timer.timeout.connect(self._watch_tick)
+        self._watch_last = None
+
         self._refresh_profile_list()
 
     def _build_wheel_context_box(self) -> QGroupBox:
@@ -813,6 +842,8 @@ class MainWindow(QMainWindow):
         act_quit.triggered.connect(self._quit_app)
         file_menu.addAction(act_quit)
 
+        self.view_menu = self.menuBar().addMenu("&View")
+
     def _build_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -945,7 +976,7 @@ class MainWindow(QMainWindow):
         try:
             slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id))
         except HidDeviceError as exc:
-            self.statusBar().showMessage(f"Could not read macros: {exc}", 6000)
+            self._report(f"Could not read macros: {exc}", 6000)
             slots = []
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
 
@@ -1028,7 +1059,8 @@ class MainWindow(QMainWindow):
                 self.status_badge.setText(
                     f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}"
                 )
-            self.statusBar().showMessage(f"Read {len(self.keymap)} layers from {info.name}.", 4000)
+            fw = "custom firmware" if self._has_custom_fw else "stock firmware"
+            self._report(f"Connected: {info.name}, {len(self.keymap)} layers, {fw}.", 4000)
         except HidDeviceError as exc:
             self._has_custom_fw = False
             self._macro_count = 0
@@ -1038,7 +1070,7 @@ class MainWindow(QMainWindow):
             self.keymap = self.model.factory_keymap_list()
             self._sync_layer_combo(len(self.keymap))
             self.status_badge.setText("Disconnected")
-            self.statusBar().showMessage(str(exc), 8000)
+            self._report(str(exc), 8000, level=logging.WARNING)
 
         self._refresh_model_specific_ui()
         self.selected_col = min(self.selected_col, self.model.cols - 1)
@@ -1140,22 +1172,64 @@ class MainWindow(QMainWindow):
         self.btn_undo.setEnabled(bool(self._undo_stack))
         self._write_full_keymap(prev, record_undo=False, status_msg="Reverted last change.")
 
+    # ------------------------------------------------------------------
+    # Log helpers
+    # ------------------------------------------------------------------
+
+    def _log(self, msg: str, level: int = logging.INFO) -> None:
+        model = getattr(self, "model", None)
+        get_logger().log(level, msg, extra={"device": model.short_name.replace("Ploopy ", "") if model else ""})
+
+    def _report(self, msg: str, timeout: int = 4000, level: int = logging.INFO) -> None:
+        """Show msg in the status bar and keep it in the log."""
+        self._log(msg, level)
+        self.statusBar().showMessage(msg, timeout)
+
+    def _warn(self, title: str, text: str, *args, **kwargs):
+        self._log(f"{title}: {text}", logging.WARNING)
+        return QMessageBox.warning(self, title, text, *args, **kwargs)
+
+    def _set_watch(self, on: bool) -> None:
+        self._watch_last = None
+        if not on:
+            self._watch_timer.stop()
+            return
+        if not (self.device.connected and self._has_custom_fw):
+            self._log("Watch trackball needs a connected trackball with the custom firmware.", logging.WARNING)
+            self.log_pane.chk_watch.setChecked(False)
+            return
+        self._log("Watching the trackball for drag scroll, sniper, layer and DPI changes.")
+        self._watch_timer.start()
+
+    def _watch_tick(self) -> None:
+        try:
+            tel = CustomChannelClient(self.device.xfer).probe_telemetry()
+        except (HidDeviceError, OSError) as exc:
+            self._log(f"Stopped watching: {exc}", logging.WARNING)
+            self.log_pane.chk_watch.setChecked(False)
+            return
+        for change in watch_changes(self._watch_last, tel):
+            self._log(change)
+        self._watch_last = tel
+
     def _write_single_keycode(self, layer: int, col: int, kc: int) -> None:
         self._push_undo()
+        old = self.keymap[layer][col]
         self.keymap[layer][col] = kc & 0xFFFF
         btn_name = self.model.buttons[col].name
         if self.device.connected:
             try:
                 self.device.set_keycode(layer, col, kc)
-                self.statusBar().showMessage(
-                    f"Written L{layer} #{col + 1} {btn_name} -> {format_keycode(kc)} ({describe_keycode(kc)})",
+                self._report(
+                    f"L{layer} #{col + 1} {btn_name}: {describe_keycode(old)} → "
+                    f"{describe_keycode(kc)} [{format_keycode(kc)}]",
                     4000,
                 )
             except HidDeviceError as exc:
-                QMessageBox.warning(self, "HID Write Error", str(exc))
+                self._warn("HID Write Error", str(exc))
                 self.status_badge.setText("Disconnected")
         else:
-            self.statusBar().showMessage(
+            self._report(
                 f"Offline preview updated: L{layer} #{col + 1} {btn_name} -> {format_keycode(kc)}",
                 4000,
             )
@@ -1167,16 +1241,23 @@ class MainWindow(QMainWindow):
         if record_undo:
             self._push_undo()
         cols = self.model.cols
+        before = [list(r) for r in self.keymap]
         self.keymap = [list(r[:cols]) for r in new_keymap[: len(self.keymap)]]
+        changed = sum(
+            1 for li, row in enumerate(self.keymap) for ci, kc in enumerate(row)
+            if li >= len(before) or ci >= len(before[li]) or before[li][ci] != kc
+        )
+        if changed:
+            self._log(f"Writing the button map: {changed} button(s) changed.")
         if self.device.connected:
             try:
                 self.device.set_keymap(self.keymap)
             except HidDeviceError as exc:
-                QMessageBox.warning(self, "HID Write Error", str(exc))
+                self._warn("HID Write Error", str(exc))
                 self.status_badge.setText("Disconnected")
                 return
         self._refresh_canvas_and_summary()
-        self.statusBar().showMessage(status_msg, 5000)
+        self._report(status_msg, 5000)
 
     # ------------------------------------------------------------------
     # Slots & Actions
@@ -1298,7 +1379,7 @@ class MainWindow(QMainWindow):
         try:
             kc = parse_keycode(self.human_input.text())
         except ValueError as exc:
-            QMessageBox.warning(self, "Invalid Shortcut", str(exc))
+            self._warn("Invalid Shortcut", str(exc))
             return
         self._apply_keycode_to_selected(kc)
 
@@ -1318,7 +1399,7 @@ class MainWindow(QMainWindow):
         try:
             kc = parse_keycode(self.raw_input.text())
         except ValueError as exc:
-            QMessageBox.warning(self, "Invalid QMK Keycode", str(exc))
+            self._warn("Invalid QMK Keycode", str(exc))
             return
         self._apply_keycode_to_selected(kc)
 
@@ -1326,7 +1407,7 @@ class MainWindow(QMainWindow):
         if enabled:
             if not self.device.connected:
                 self.btn_live_test.setChecked(False)
-                self.statusBar().showMessage(
+                self._report(
                     f"Connect your {self.model.short_name} to use Live Matrix Test.", 4000
                 )
                 return
@@ -1335,7 +1416,7 @@ class MainWindow(QMainWindow):
             if not self._has_custom_fw:
                 # Stock QMK VIA reports an all-zero matrix unless built with VIA_INSECURE
                 msg += " (Stock firmware may not report presses; the custom KDE firmware does.)"
-            self.statusBar().showMessage(msg, 5000)
+            self._report(msg, 5000)
         else:
             self._poll_timer.stop()
             self.canvas.set_pressed_cols([False] * self.model.cols)
@@ -1472,7 +1553,7 @@ class MainWindow(QMainWindow):
             return
         try:
             self.kde_mouse.apply_settings(settings)
-            self.statusBar().showMessage(
+            self._report(
                 f"Applied KDE mouse settings (scroll {settings.scroll_factor:.2f}×, "
                 f"speed {settings.pointer_acceleration:+.2f}, "
                 f"{'flat' if settings.flat_acceleration else 'adaptive'})",
@@ -1481,7 +1562,7 @@ class MainWindow(QMainWindow):
             if self.model.model_id == "aplus" and self.selected_col in (6, 7):
                 self._refresh_canvas_and_summary()
         except KdeMouseError as exc:
-            self.statusBar().showMessage(f"KDE mouse update failed: {exc}", 6000)
+            self._report(f"KDE mouse update failed: {exc}", 6000)
 
     def _reset_kde_mouse_defaults(self) -> None:
         defaults = KdeMouseSettings()
@@ -1517,7 +1598,7 @@ class MainWindow(QMainWindow):
         )
         path = self.store.save_profile(profile)
         self._refresh_profile_list()
-        self.statusBar().showMessage(f"Saved profile to {path}", 4000)
+        self._report(f"Saved profile to {path}", 4000)
 
     def _apply_selected_profile(self) -> None:
         item = self.profile_list.currentItem()
@@ -1530,7 +1611,7 @@ class MainWindow(QMainWindow):
         try:
             profile = self.store.load_profile(path, expected_model=self.model)
         except Exception as exc:
-            QMessageBox.warning(self, "Failed to Load Profile", str(exc))
+            self._warn("Failed to Load Profile", str(exc))
             return
         if profile.device != self.model.model_id:
             QMessageBox.warning(
@@ -1553,7 +1634,7 @@ class MainWindow(QMainWindow):
             try:
                 self._write_macros(profile.macros)
             except (HidDeviceError, ValueError) as exc:
-                QMessageBox.warning(self, "Macros Not Applied", str(exc))
+                self._warn("Macros Not Applied", str(exc))
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
@@ -1586,7 +1667,7 @@ class MainWindow(QMainWindow):
         try:
             profile = load_layout_json(path, expected_model=self.model)
         except Exception as exc:
-            QMessageBox.warning(self, "Import Failed", f"Could not parse {path.name}:\n{exc}")
+            self._warn("Import Failed", f"Could not parse {path.name}:\n{exc}")
             return False
 
         if profile.device != self.model.model_id:
@@ -1670,7 +1751,7 @@ class MainWindow(QMainWindow):
         )
         out = save_layout_json(path, profile, via_format=via_format)
         fmt = "VIA layout JSON" if via_format else "layout JSON"
-        self.statusBar().showMessage(f"Saved {fmt} to {out}", 5000)
+        self._report(f"Saved {fmt} to {out}", 5000)
         return out
 
     def _enter_bootloader_dialog(self) -> None:
@@ -1710,7 +1791,7 @@ class MainWindow(QMainWindow):
             )
             return
         self.status_badge.setText("Bootloader (RPI-RP2)")
-        self.statusBar().showMessage(
+        self._report(
             "Trackball entered RP2040 bootloader. Run ./flash-firmware.sh or copy the UF2 to RPI-RP2.",
             10000,
         )
@@ -1848,6 +1929,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._poll_timer.stop()
+        self._watch_timer.stop()
+        self.log_pane.detach()
         self.device.close()
         if self.tray_icon:
             self.tray_icon.hide()

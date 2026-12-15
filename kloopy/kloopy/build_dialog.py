@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import re
 import time
 from typing import Callable, Dict, Optional
@@ -27,6 +29,7 @@ from . import firmware_builder as fb
 from .custom_channel import CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
 from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
+from .log_pane import get_logger
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -208,6 +211,8 @@ class BuildFlashDialog(QDialog):
     def _say(self, text: str) -> None:
         self._append(("\n" if self.log.toPlainText() else "") + f"▶ {text}\n")
         self.status.setText(text)
+        level = logging.WARNING if text.startswith("✖") else logging.INFO
+        get_logger().log(level, f"Build & Flash: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
 
     def _set_busy(self, busy: bool) -> None:
         self.btn_start.setEnabled(not busy)

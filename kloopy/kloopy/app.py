@@ -273,6 +273,18 @@ def main(argv: list[str] | None = None) -> int:
     from PyQt6.QtWidgets import QApplication
     from .main_window import MainWindow
 
+    from .log_pane import get_logger, setup_file_logging
+    from .profiles import default_config_dir
+
+    log_path = setup_file_logging(default_config_dir())
+
+    def _log_uncaught(exc_type, exc, tb):
+        get_logger().error("Unexpected error", exc_info=(exc_type, exc, tb))
+        sys.__excepthook__(exc_type, exc, tb)
+
+    sys.excepthook = _log_uncaught
+    get_logger().info(f"Kloopy started (log file: {log_path})")
+
     app = QApplication(sys.argv)
     app.setApplicationName("kloopy")
     app.setApplicationDisplayName("Kloopy")
