@@ -50,7 +50,7 @@
 _Static_assert(PK_CAPABILITIES == 0x3F, "A+ must report wheels + gestures + LEDs + hardware + extras + runtime");
 #endif
 
-aplus_ext_config_t ext_cfg;
+pk_config_t ext_cfg;
 
 bool     custom_drag_scroll_active = false;
 bool     sniper_active             = false;
@@ -101,7 +101,7 @@ static uint32_t bootloader_jump_timer   = 0;
  * Weak device hooks
  * ========================================================================= */
 
-__attribute__((weak)) void pk_device_set_defaults(aplus_ext_config_t *cfg) {
+__attribute__((weak)) void pk_device_set_defaults(pk_config_t *cfg) {
     (void)cfg;
 }
 __attribute__((weak)) void pk_device_apply_runtime(void) {}
@@ -165,7 +165,7 @@ static bool lock_trigger_hit(uint8_t mode, bool lit) {
 /* Before the settings are loaded the extras are zero, which would read as
  * "drag scroll on layer 0": keep automatic triggers off until then. */
 static bool pk_extras_valid(void) {
-    return ext_cfg.magic == APLUS_EXT_MAGIC && ext_cfg.ext2_version == PK_EXT2_VERSION;
+    return ext_cfg.magic == PK_CONFIG_MAGIC && ext_cfg.ext2_version == PK_EXT2_VERSION;
 }
 
 static void pk_update_lock_trigger(led_t leds) {
@@ -335,7 +335,7 @@ static void pk_set_ext2_defaults(void) {
 
 static void pk_set_factory_defaults(void) {
     memset(&ext_cfg, 0, sizeof(ext_cfg));
-    ext_cfg.magic = APLUS_EXT_MAGIC;
+    ext_cfg.magic = PK_CONFIG_MAGIC;
 
     /* Wheels: all layers inherit; devices with wheels override in pk_device_set_defaults() */
     ext_cfg.vert_speed_div    = 4;
@@ -401,7 +401,7 @@ static void pk_set_factory_defaults(void) {
 }
 
 void pk_save_config(void) {
-    ext_cfg.magic = APLUS_EXT_MAGIC;
+    ext_cfg.magic = PK_CONFIG_MAGIC;
     eeconfig_update_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     keyboard_config.dpi_config = ext_cfg.active_dpi_index;
     eeconfig_update_kb(keyboard_config.raw);
@@ -409,7 +409,7 @@ void pk_save_config(void) {
 
 static void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
-    if (ext_cfg.magic != APLUS_EXT_MAGIC) {
+    if (ext_cfg.magic != PK_CONFIG_MAGIC) {
         pk_set_factory_defaults();
         pk_save_config();
     } else if (ext_cfg.ext2_version != PK_EXT2_VERSION) {

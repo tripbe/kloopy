@@ -1,15 +1,15 @@
-# Ploopy trackballs for KDE
+# Kloopy: Ploopy trackballs for KDE
 
-Custom QMK firmware and a native KDE/PyQt6 configurator for Ploopy trackballs:
+Custom QMK firmware and **Kloopy**, a native KDE/PyQt6 configurator for Ploopy trackballs:
 the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
 
 | Path | What |
 |---|---|
 | `firmware/common/` | Shared firmware core: settings over VIA custom channel `0x50` (protocol v2), DPI / sniper, drag scroll, rotation, acceleration, gestures, LEDs, bootloader jump |
-| `firmware/kde_custom/` | A+ keymap: magnetic scroll wheels, handedness, A+ keys |
+| `firmware/aplus_kde/` | A+ keymap: magnetic scroll wheels, handedness, A+ keys |
 | `firmware/nano2_kde/` | Nano 2 keymap: one button (hold = drag scroll, double-tap = lock), wiggle-to-toggle drag scroll |
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
-| `ploopy-aplus-config/` | Desktop configurator (see its README) |
+| `kloopy/` | Desktop configurator (see its README) |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `kde-ploopy-aplus-layout.json` | Saved KDE layout profile |
 
@@ -25,15 +25,22 @@ sudo install -m 644 udev/70-ploopy.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 
 # App dependencies
-pip install -r ploopy-aplus-config/requirements.txt
+pip install -r kloopy/requirements.txt
+
+# Optional: `kloopy` command in ~/.local/bin and a KDE menu entry
+kloopy/install-desktop.sh
 ```
+
+Start the app with `kloopy` (after `install-desktop.sh`) or `kloopy/bin/kloopy`.
+Settings, profiles and backups live in `~/.config/kloopy/` (an older
+`~/.config/ploopy-aplus-config/` is moved there on first start).
 
 ## Build and flash firmware
 
 ```bash
-ploopy-aplus-config/build-firmware.sh [aplus|nano2|adept]   # links the keymap into qmk_firmware, builds the UF2
-ploopy-aplus-config/flash-firmware.sh [aplus|nano2|adept]   # waits for RPI-RP2, copies the UF2
-ploopy-aplus-config/flash-firmware.sh aplus --factory # roll back to stock (needs aplus-trackball/)
+kloopy/build-firmware.sh [aplus|nano2|adept]   # links the keymap into qmk_firmware, builds the UF2
+kloopy/flash-firmware.sh [aplus|nano2|adept]   # waits for RPI-RP2, copies the UF2
+kloopy/flash-firmware.sh aplus --factory # roll back to stock (needs aplus-trackball/)
 ```
 
 The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders under `qmk_firmware/` are symlinks.
@@ -49,20 +56,20 @@ double-tap window, wiggle sensitivity, NKRO, debug console) are written to
 
 **Button map and flashing:** VIA resets the button map and macros whenever the new
 firmware was built on a different day than the one on the trackball. Trackball settings
-(wheels, DPI, gestures, LEDs, …) are kept. The app saves the button map before flashing
-and puts it back afterwards; `flash-firmware.sh` saves a backup and prints the
+(wheels, DPI, gestures, LEDs, …) are kept. The app saves the button map and macros before
+flashing and puts them back afterwards; `flash-firmware.sh` saves a backup and prints the
 `--import-json` command to restore it.
 Set `QMK_DIR` to build against a QMK tree elsewhere.
 
 ## Live control from KDE shortcuts
 
-With the custom firmware (v2) the app can switch drag scroll and sniper live, which is
+With the custom firmware (v2) Kloopy can switch drag scroll and sniper live, which is
 handy for a Nano 2 without a button. In System Settings → Keyboard → Shortcuts → Add New →
 Command, bind for example:
 
 ```bash
-ploopy-aplus-config --device nano2 --drag-scroll toggle
-ploopy-aplus-config --sniper toggle          # first trackball with custom firmware
+kloopy --device nano2 --drag-scroll toggle
+kloopy --sniper toggle          # first trackball with custom firmware
 ```
 
 `on` / `off` work too. Without `--device` the first connected trackball running the
@@ -71,5 +78,5 @@ custom firmware is used.
 ## Tests
 
 ```bash
-cd ploopy-aplus-config && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
+cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
 ```

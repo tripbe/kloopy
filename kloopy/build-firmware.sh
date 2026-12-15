@@ -9,7 +9,7 @@ OUT_DIR="$SCRIPT_DIR/firmware"
 
 DEVICE="${1:-aplus}"
 case "$DEVICE" in
-  aplus) KEYBOARD="ploopyco/aplus/rev2_001"; KB_DIR="ploopyco/aplus";  SRC_DIR="kde_custom" ;;
+  aplus) KEYBOARD="ploopyco/aplus/rev2_001"; KB_DIR="ploopyco/aplus";  SRC_DIR="aplus_kde" ;;
   nano2) KEYBOARD="ploopyco/nano_2/rev2_003"; KB_DIR="ploopyco/nano_2"; SRC_DIR="nano2_kde" ;;
   adept) KEYBOARD="ploopyco/madromys/rev1_001"; KB_DIR="ploopyco/madromys"; SRC_DIR="adept_kde" ;;
   *) echo "Unknown device '$DEVICE' (expected: aplus, nano2, adept)" >&2; exit 2 ;;
@@ -42,9 +42,11 @@ mkdir -p "$OUT_DIR"
 # from a clean object directory so every file sees the new options.
 OBJ_DIR="$QMK_DIR/.build/obj_${KEYBOARD//\//_}_kde_custom"
 STAMP="$OBJ_DIR/.pk_build_opts.sha256"
-OPTS_HASH="$(cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null | sha256sum | cut -d' ' -f1)"
+# The keymap folder's location is part of the stamp: dependency files record full
+# paths, so a moved or renamed folder also needs a clean build.
+OPTS_HASH="$( { echo "$KEYMAP_SRC"; cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null; } | sha256sum | cut -d' ' -f1)"
 if [[ -d "$OBJ_DIR" && "$(cat "$STAMP" 2>/dev/null)" != "$OPTS_HASH" ]]; then
-  echo "Build options changed since the last build: rebuilding everything."
+  echo "Build options or keymap folder changed since the last build: rebuilding everything."
   rm -rf "$OBJ_DIR"
 fi
 

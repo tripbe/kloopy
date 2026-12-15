@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .custom_channel import (
-    AplusCustomConfig,
+    CustomFwConfig,
     CAP_GESTURES,
     CAP_HARDWARE,
     CAP_LEDS,
@@ -219,7 +219,7 @@ class CustomFirmwarePanel(QWidget):
         super().__init__(parent)
         self.client: Optional[CustomChannelClient] = None
         self.telemetry: Optional[LiveTelemetry] = None
-        self.cfg: AplusCustomConfig = AplusCustomConfig()
+        self.cfg: CustomFwConfig = CustomFwConfig()
         self._syncing: bool = False
         self._current_layer: int = 0
         self._selected_gesture_dir: int = 0
@@ -782,7 +782,7 @@ class CustomFirmwarePanel(QWidget):
             self._current_layer = layer
             self.wheel_layer_combo.setCurrentIndex(layer)
 
-    def load_config_into_ui(self, cfg: AplusCustomConfig) -> None:
+    def load_config_into_ui(self, cfg: CustomFwConfig) -> None:
         self._syncing = True
         try:
             self.cfg = cfg
@@ -841,7 +841,7 @@ class CustomFirmwarePanel(QWidget):
         finally:
             self._syncing = False
 
-    def collect_config_from_ui(self) -> AplusCustomConfig:
+    def collect_config_from_ui(self) -> CustomFwConfig:
         self._save_current_wheel_layer_fields()
         self.cfg.wheels.vert_speed_div = self.spn_vert_div.value()
         self.cfg.wheels.horiz_speed_div = self.spn_horiz_div.value()

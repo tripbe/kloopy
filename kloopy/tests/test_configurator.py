@@ -1,4 +1,4 @@
-"""Unit and offline-GUI tests for Ploopy A+ Configurator."""
+"""Unit and offline-GUI tests for Kloopy."""
 
 from __future__ import annotations
 
@@ -8,22 +8,22 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from ploopy_aplus_config.custom_channel import (
-    AplusCustomConfig,
+from kloopy.custom_channel import (
+    CustomFwConfig,
     CustomChannelClient,
     WHEEL_MODE_CUSTOM_KEYS,
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from ploopy_aplus_config.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, model_for_usb
-from ploopy_aplus_config.hid_device import MockAplusDevice, MockPloopyDevice
-from ploopy_aplus_config.kde_mouse import (
+from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, model_for_usb
+from kloopy.hid_device import MockAplusDevice, MockPloopyDevice
+from kloopy.kde_mouse import (
     KdeMouseSettings,
     MockKdeMouseBackend,
     scroll_factor_to_slider,
     slider_to_scroll_factor,
 )
-from ploopy_aplus_config.keycodes import (
+from kloopy.keycodes import (
     ploopy_mouse_items_for_model,
     BUILDER_KEYS,
     FACTORY_KEYMAP,
@@ -38,7 +38,7 @@ from ploopy_aplus_config.keycodes import (
     format_keycode,
     parse_keycode,
 )
-from ploopy_aplus_config.profiles import (
+from kloopy.profiles import (
     Profile,
     ProfileStore,
     load_layout_json,
@@ -157,7 +157,7 @@ class ProfileStoreTests(unittest.TestCase):
     def test_gui_save_and_import_json(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,7 +187,7 @@ class ProfileStoreTests(unittest.TestCase):
     def test_kde_mouse_tab_and_json_persistence(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.main_window import MainWindow
 
         # Slider <-> scrollFactor roundtrip sanity
         for val in (0.25, 1.0, 2.5, 10.0):
@@ -236,8 +236,8 @@ class ProfileStoreTests(unittest.TestCase):
     def test_model_specific_ui_switching_and_adept_support(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.canvas import TrackballCanvas
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.canvas import TrackballCanvas
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -311,7 +311,7 @@ class ProfileStoreTests(unittest.TestCase):
     def test_custom_channel_protocol_and_ui_tabs(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.main_window import MainWindow
 
         # 1. Color conversion sanity
         h, s = hex_to_qmk_hs("#9b5de5")
@@ -440,7 +440,7 @@ class OfflineGuiTests(unittest.TestCase):
     def test_mainwindow_instantiation_and_edit(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -497,7 +497,7 @@ class OfflineGuiTests(unittest.TestCase):
     def test_default_mainwindow_startup(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -512,12 +512,12 @@ class OfflineGuiTests(unittest.TestCase):
 class HidProtocolTests(unittest.TestCase):
     def test_bootloader_jump_uses_custom_channel(self):
         """Stock VIA has no 0x0B handler; the jump must go via channel 0x50 save-op 0xFD."""
-        from ploopy_aplus_config.custom_channel import (
+        from kloopy.custom_channel import (
             CMD_CUSTOM_SAVE,
             PLOOPY_CUSTOM_CHANNEL,
             SAVE_OP_BOOTLOADER,
         )
-        from ploopy_aplus_config.hid_device import PloopyDevice
+        from kloopy.hid_device import PloopyDevice
 
         dev = PloopyDevice.__new__(PloopyDevice)
         sent = []
@@ -530,7 +530,7 @@ class HidProtocolTests(unittest.TestCase):
         self.assertEqual(closed, [True])
 
     def test_bootloader_jump_rejected_keeps_connection(self):
-        from ploopy_aplus_config.hid_device import HidDeviceError, PloopyDevice
+        from kloopy.hid_device import HidDeviceError, PloopyDevice
 
         dev = PloopyDevice.__new__(PloopyDevice)
         closed = []
@@ -546,7 +546,7 @@ class HidProtocolTests(unittest.TestCase):
 
     def test_telemetry_protocol_v1_and_v2(self):
         """v1 firmware (A+ only, magic 'PA+\\x01') still parses; v2 adds device type + DPI limits."""
-        from ploopy_aplus_config.custom_channel import (
+        from kloopy.custom_channel import (
             CAP_LEDS,
             CAP_WHEELS,
             DEVICE_TYPE_APLUS,
@@ -578,7 +578,7 @@ class HidProtocolTests(unittest.TestCase):
         self.assertIsNone(CustomChannelClient(lambda *a: info(9, 0x0F)).probe_telemetry())
 
     def test_via_command_ids(self):
-        from ploopy_aplus_config import hid_device
+        from kloopy import hid_device
 
         self.assertEqual(hid_device.CMD_EEPROM_RESET, 0x0A)
 
@@ -593,7 +593,7 @@ class ExtrasProtocolTests(unittest.TestCase):
         return client, sent
 
     def test_write_extras_byte_layout(self):
-        from ploopy_aplus_config.custom_channel import (
+        from kloopy.custom_channel import (
             CMD_CUSTOM_SET_VALUE,
             LOCK_TRIGGER_WHEN_OFF,
             LOCK_TRIGGER_WHEN_ON,
@@ -632,7 +632,7 @@ class ExtrasProtocolTests(unittest.TestCase):
         self.assertEqual(((args[21] << 8) | args[22]) - 0x10000, -135)
 
     def test_extras_roundtrip_via_mock_and_angle_merge(self):
-        from ploopy_aplus_config.custom_channel import ExtrasSettings
+        from kloopy.custom_channel import ExtrasSettings
 
         dev = MockPloopyDevice()
         client = CustomChannelClient(dev.xfer)
@@ -651,35 +651,35 @@ class ExtrasProtocolTests(unittest.TestCase):
         self.assertEqual(back.hardware.sensor_angle_deg, 170)
 
     def test_extras_profile_dict_roundtrip(self):
-        from ploopy_aplus_config.custom_channel import AplusCustomConfig, ExtrasSettings
+        from kloopy.custom_channel import CustomFwConfig, ExtrasSettings
 
-        cfg = AplusCustomConfig(extras=ExtrasSettings(straighten_pct=90, caps_trigger=2, layer_a=4))
-        back = AplusCustomConfig.from_dict(cfg.to_dict())
+        cfg = CustomFwConfig(extras=ExtrasSettings(straighten_pct=90, caps_trigger=2, layer_a=4))
+        back = CustomFwConfig.from_dict(cfg.to_dict())
         self.assertEqual(back.extras, cfg.extras)
         # profiles saved before extras existed still load, with defaults
         legacy = cfg.to_dict()
         legacy.pop("extras")
-        self.assertEqual(AplusCustomConfig.from_dict(legacy).extras, ExtrasSettings())
+        self.assertEqual(CustomFwConfig.from_dict(legacy).extras, ExtrasSettings())
 
     def test_v1_firmware_never_sees_extras(self):
         client, sent = self._capture_client()
         client.has_extras = False
-        from ploopy_aplus_config.custom_channel import AplusCustomConfig, VAL_EXTRAS
+        from kloopy.custom_channel import CustomFwConfig, VAL_EXTRAS
 
-        client.write_all(AplusCustomConfig(), save=False)
+        client.write_all(CustomFwConfig(), save=False)
         self.assertFalse(any(a[2] == VAL_EXTRAS for a in sent if len(a) > 2))
 
 
 class Nano2AndRuntimeTests(unittest.TestCase):
     def test_nano2_model_and_mock_telemetry(self):
-        from ploopy_aplus_config.custom_channel import (
+        from kloopy.custom_channel import (
             CAP_EXTRAS,
             CAP_LEDS,
             CAP_RUNTIME,
             CAP_WHEELS,
             DEVICE_TYPE_NANO2,
         )
-        from ploopy_aplus_config.devices import MODEL_NANO2, custom_uf2_name
+        from kloopy.devices import MODEL_NANO2, custom_uf2_name
 
         self.assertEqual(model_for_usb(0x5043, 0x4CE5), MODEL_NANO2)
         self.assertTrue(MODEL_NANO2.matches_name("Ploopy Corporation Ploopy Nano 2 Trackball"))
@@ -697,7 +697,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertTrue(tel.has(CAP_EXTRAS) and tel.has(CAP_RUNTIME))
 
     def test_runtime_switches(self):
-        from ploopy_aplus_config.custom_channel import (
+        from kloopy.custom_channel import (
             RT_ACTION_OFF,
             RT_ACTION_TOGGLE,
             RT_TARGET_DRAG_SCROLL,
@@ -719,7 +719,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertEqual(sent, [(0x07, 0x50, 0x60, RT_TARGET_SNIPER, 1)])
 
     def test_wiggle_flag_packet_bit(self):
-        from ploopy_aplus_config.custom_channel import ExtrasSettings
+        from kloopy.custom_channel import ExtrasSettings
 
         sent = []
         client = CustomChannelClient(lambda *a: sent.append(a) or bytes(32))
@@ -730,8 +730,8 @@ class Nano2AndRuntimeTests(unittest.TestCase):
 
     def test_adept_custom_firmware_offline(self):
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.custom_channel import CAP_LEDS, CAP_WHEELS, DEVICE_TYPE_ADEPT
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.custom_channel import CAP_LEDS, CAP_WHEELS, DEVICE_TYPE_ADEPT
+        from kloopy.main_window import MainWindow
 
         self.assertTrue(MODEL_ADEPT.supports_custom_fw)
         tel = CustomChannelClient(MockPloopyDevice(model=MODEL_ADEPT).xfer).probe_telemetry()
@@ -758,16 +758,16 @@ class Nano2AndRuntimeTests(unittest.TestCase):
 
     def test_cli_runtime_without_custom_firmware(self):
         from unittest import mock
-        from ploopy_aplus_config import app
-        from ploopy_aplus_config.custom_channel import RT_TARGET_DRAG_SCROLL
+        from kloopy import app
+        from kloopy.custom_channel import RT_TARGET_DRAG_SCROLL
 
         with mock.patch.object(app, "list_connected_ploopy_devices", return_value=[]):
             self.assertEqual(app.run_cli_runtime(RT_TARGET_DRAG_SCROLL, "toggle"), 1)
 
     def test_nano2_gui_offline(self):
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.devices import MODEL_NANO2
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -792,7 +792,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
 
 class FirmwareBuilderTests(unittest.TestCase):
     def setUp(self):
-        from ploopy_aplus_config import firmware_builder as fb
+        from kloopy import firmware_builder as fb
 
         self.fb = fb
         self.tmp = tempfile.TemporaryDirectory()
@@ -818,7 +818,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         self.assertIn("CONSOLE_ENABLE = no", mk)
 
     def test_model_minimums_and_roundtrip(self):
-        from ploopy_aplus_config.devices import MODEL_NANO2
+        from kloopy.devices import MODEL_NANO2
 
         fb = self.fb
         # The A+ keymap needs L0-L2; the Nano 2 can go down to one layer
@@ -851,7 +851,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             self.assertIn(opt.macro or opt.make_var, src, opt.key)
 
     def test_device_specific_texts(self):
-        from ploopy_aplus_config.devices import MODEL_NANO2
+        from kloopy.devices import MODEL_NANO2
 
         fb = self.fb
         self.assertEqual(
@@ -887,9 +887,9 @@ class FirmwareBuilderTests(unittest.TestCase):
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config import build_dialog
-        from ploopy_aplus_config.devices import MODEL_NANO2
-        from ploopy_aplus_config.hid_device import DiscoveredDevice
+        from kloopy import build_dialog
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import DiscoveredDevice
 
         fb = self.fb
         app = QApplication.instance() or QApplication([])
@@ -913,7 +913,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         opens = {"n": 0}
 
         def device_factory(**kw):
-            from ploopy_aplus_config.hid_device import HidDeviceError
+            from kloopy.hid_device import HidDeviceError
 
             dev = MockPloopyDevice(model=kw["model"])
             opens["n"] += 1
@@ -959,7 +959,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
     def test_after_flash_restores_button_map(self):
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         dev = MockPloopyDevice()
@@ -987,7 +987,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config import build_dialog
+        from kloopy import build_dialog
 
         fb = self.fb
         app = QApplication.instance() or QApplication([])
@@ -1009,8 +1009,8 @@ class FirmwareBuilderTests(unittest.TestCase):
 
 class AssignPaneTests(unittest.TestCase):
     def test_catalog_and_search(self) -> None:
-        from ploopy_aplus_config.devices import MODEL_APLUS, MODEL_NANO2
-        from ploopy_aplus_config.picker import build_catalog, layer_keycode, search_catalog
+        from kloopy.devices import MODEL_APLUS, MODEL_NANO2
+        from kloopy.picker import build_catalog, layer_keycode, search_catalog
 
         names = ["Base", "Left", "KDE"]
         cat = build_catalog(MODEL_APLUS, True, names, macro_count=16, macro_names={2: "Sign-off"})
@@ -1024,7 +1024,7 @@ class AssignPaneTests(unittest.TestCase):
              "Macros", "Keyboard Keys", "Special"],
         )
         # nothing from the old picker got lost
-        from ploopy_aplus_config.keycodes import PICKER_CATEGORIES
+        from kloopy.keycodes import PICKER_CATEGORIES
         codes = {a.code for a in cat}
         for cat_name, items in PICKER_CATEGORIES.items():
             if cat_name == "Layers":
@@ -1057,8 +1057,8 @@ class AssignPaneTests(unittest.TestCase):
     def test_assign_pane_in_window(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.devices import MODEL_APLUS
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -1105,7 +1105,7 @@ class AssignPaneTests(unittest.TestCase):
 
 class MacroCodecTests(unittest.TestCase):
     def test_encode_decode_roundtrip(self) -> None:
-        from ploopy_aplus_config.macros import (
+        from kloopy.macros import (
             MacroError, MacroStep, decode_buffer, decode_macro, encode_buffer, encode_macro,
             simplify_presses, steps_for_keycode, summarize,
         )
@@ -1145,8 +1145,8 @@ class MacroCodecTests(unittest.TestCase):
                          [("tap", 0x04), ("down", 0xE1), ("up", 0xE1)])
 
     def test_slots_device_profile_and_names(self) -> None:
-        from ploopy_aplus_config.devices import MODEL_APLUS
-        from ploopy_aplus_config.macros import MacroNames, MacroSlot, MacroStep, read_slots, write_slots
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.macros import MacroNames, MacroSlot, MacroStep, read_slots, write_slots
 
         dev = MockPloopyDevice(model=MODEL_APLUS)
         info = dev.connect()
@@ -1180,9 +1180,9 @@ class MacroEditorTests(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtCore import Qt
         from PyQt6.QtWidgets import QApplication
-        from ploopy_aplus_config.devices import MODEL_APLUS
-        from ploopy_aplus_config.macros import MacroStep, decode_buffer
-        from ploopy_aplus_config.main_window import MainWindow
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.macros import MacroStep, decode_buffer
+        from kloopy.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as tmp:
@@ -1255,6 +1255,39 @@ class MacroEditorTests(unittest.TestCase):
             finally:
                 win.close()
                 app.processEvents()
+
+
+class RenameCompatibilityTests(unittest.TestCase):
+    def test_old_profiles_and_config_dir(self) -> None:
+        from unittest import mock
+        from kloopy.custom_channel import CustomFwConfig
+        from kloopy.devices import MODEL_APLUS
+        from kloopy import profiles as prof_mod
+
+        cfg = CustomFwConfig()
+        prof = Profile(name="n", keymap=MODEL_APLUS.factory_keymap_list(),
+                       layer_names=list(MODEL_APLUS.layer_names), custom_config=cfg)
+        data = prof.to_dict()
+        self.assertEqual(data["schema"], "kloopy-profile-v1")
+        self.assertIn("custom_fw", data)
+        # a profile saved before the rename still loads, settings included
+        old = dict(data)
+        old["schema"] = "ploopy-aplus-profile-v1"
+        old["aplus_custom"] = old.pop("custom_fw")
+        loaded = Profile.from_dict(old)
+        self.assertIsNotNone(loaded.custom_config)
+        self.assertEqual(loaded.custom_config.to_dict(), cfg.to_dict())
+
+        with tempfile.TemporaryDirectory() as home:
+            old_dir = Path(home) / ".config" / "ploopy-aplus-config"
+            (old_dir / "profiles").mkdir(parents=True)
+            (old_dir / "profiles" / "mine.json").write_text("{}")
+            with mock.patch.object(prof_mod.Path, "home", return_value=Path(home)):
+                new_dir = prof_mod.default_config_dir()
+                self.assertEqual(new_dir, Path(home) / ".config" / "kloopy")
+                self.assertTrue((new_dir / "profiles" / "mine.json").exists())
+                self.assertFalse(old_dir.exists())
+                self.assertEqual(prof_mod.default_config_dir(), new_dir)  # second call: no-op
 
 
 if __name__ == "__main__":

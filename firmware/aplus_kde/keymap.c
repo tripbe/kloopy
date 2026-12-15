@@ -78,7 +78,7 @@ static int32_t  rightwheel_tick_acc         = 0;
  * Device hooks
  * ========================================================================= */
 
-void pk_device_set_defaults(aplus_ext_config_t *cfg) {
+void pk_device_set_defaults(pk_config_t *cfg) {
     cfg->vert_speed_div    = TMAG5273_VERTICAL_WHEEL_SPEED_DIV;
     cfg->horiz_speed_div   = TMAG5273_HORIZONAL_WHEEL_SPEED_DIV;
     cfg->keycode_tick_size = TMAG5273_HORIZ_SCROLL_TICK_SIZE;

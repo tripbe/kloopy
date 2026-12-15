@@ -279,7 +279,11 @@ class MacroNames:
     """Macro names per device model, kept in macro_names.json (the trackball stores none)."""
 
     def __init__(self, base_dir: Optional[Path] = None) -> None:
-        base = base_dir or (Path.home() / ".config" / "ploopy-aplus-config")
+        if base_dir is None:
+            from .profiles import default_config_dir  # late import: profiles imports this module
+
+            base_dir = default_config_dir()
+        base = base_dir
         self.path = base / "macro_names.json"
 
     def _load(self) -> Dict[str, Dict[str, str]]:

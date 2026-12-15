@@ -6,7 +6,7 @@
 __pycache__/
 *.pyc
 
-# Build output (rebuild with ploopy-aplus-config/build-firmware.sh)
+# Build output (rebuild with kloopy/build-firmware.sh)
 *.uf2
 /ploopy_viamenus/
 

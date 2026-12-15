@@ -42,7 +42,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
 PK_GESTURES_TABLE;
 
-void pk_device_set_defaults(aplus_ext_config_t *cfg) {
+void pk_device_set_defaults(pk_config_t *cfg) {
     /* No wheels or LEDs; a button may not be fitted, so wiggling the ball
      * left-right toggles drag scroll out of the box. */
     cfg->ds2_flags |= DS2_FLAG_WIGGLE_TOGGLE;

@@ -485,7 +485,7 @@ class ExtrasSettings:
 
 
 @dataclass
-class AplusCustomConfig:
+class CustomFwConfig:
     wheels: WheelSettings = field(default_factory=WheelSettings)
     gestures: GestureSettings = field(default_factory=GestureSettings)
     leds: LedSettings = field(default_factory=LedSettings)
@@ -502,7 +502,7 @@ class AplusCustomConfig:
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "AplusCustomConfig":
+    def from_dict(cls, d: Dict[str, Any]) -> "CustomFwConfig":
         return cls(
             wheels=WheelSettings.from_dict(d.get("wheels") or {}),
             gestures=GestureSettings.from_dict(d.get("gestures") or {}),
@@ -535,7 +535,7 @@ class LiveTelemetry:
 
 
 def describe_wheel_turn(
-    cfg: Optional[AplusCustomConfig],
+    cfg: Optional[CustomFwConfig],
     layer: int,
     is_right_wheel: bool,
 ) -> Tuple[str, str]:
@@ -607,7 +607,7 @@ def _put_u16_be(val: int) -> Tuple[int, int]:
 
 
 class CustomChannelClient:
-    """Reads/writes AplusCustomConfig over a PloopyDevice supporting VIA Custom Channel 0x50."""
+    """Reads/writes CustomFwConfig over a PloopyDevice supporting VIA Custom Channel 0x50."""
 
     def __init__(self, xfer_fn) -> None:
         """`xfer_fn(cmd, *args) -> bytes` sends a 32-byte VIA command and returns 32-byte reply."""
@@ -648,8 +648,8 @@ class CustomChannelClient:
             **extra,
         )
 
-    def read_all(self) -> AplusCustomConfig:
-        cfg = AplusCustomConfig(
+    def read_all(self) -> CustomFwConfig:
+        cfg = CustomFwConfig(
             wheels=self.read_wheels(),
             gestures=self.read_gestures(),
             leds=self.read_leds(),
@@ -660,7 +660,7 @@ class CustomChannelClient:
             cfg.hardware.sensor_angle_deg = angle
         return cfg
 
-    def write_all(self, cfg: AplusCustomConfig, save: bool = True) -> None:
+    def write_all(self, cfg: CustomFwConfig, save: bool = True) -> None:
         self.write_wheels(cfg.wheels)
         self.write_gestures(cfg.gestures)
         self.write_leds(cfg.leds)

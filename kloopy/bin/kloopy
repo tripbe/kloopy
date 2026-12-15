@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Launcher for Ploopy A+ Configurator."""
+"""Launcher for Kloopy, the KDE configurator for Ploopy trackballs."""
 
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ploopy_aplus_config.app import main
+from kloopy.app import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

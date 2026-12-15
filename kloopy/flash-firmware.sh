@@ -67,13 +67,18 @@ find_rp2() {
 }
 
 # VIA resets the button map + macros when the new firmware was built on a different day.
-# Save the current button map first (if the trackball is connected and answers).
+# Save the current button map and macros first (if the trackball is connected and answers).
 BACKUP=""
 if [[ "$FACTORY" == 0 ]]; then
-  BACKUP_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ploopy-aplus-config/backups"
+  CONFIG_BASE="${XDG_CONFIG_HOME:-$HOME/.config}"
+  # settings folder from before the rename to Kloopy: move it once, like the app does
+  if [[ ! -e "$CONFIG_BASE/kloopy" && -d "$CONFIG_BASE/ploopy-aplus-config" ]]; then
+    mv "$CONFIG_BASE/ploopy-aplus-config" "$CONFIG_BASE/kloopy"
+  fi
+  BACKUP_DIR="$CONFIG_BASE/kloopy/backups"
   mkdir -p "$BACKUP_DIR"
   CANDIDATE="$BACKUP_DIR/pre_flash_${DEVICE}_$(date +%Y%m%d_%H%M%S).json"
-  if "$SCRIPT_DIR/ploopy-aplus-config" --device "$DEVICE" --export-json "$CANDIDATE" >/dev/null 2>&1; then
+  if "$SCRIPT_DIR/bin/kloopy" --device "$DEVICE" --export-json "$CANDIDATE" >/dev/null 2>&1; then
     BACKUP="$CANDIDATE"
     echo "Saved current button map to $BACKUP"
   fi
@@ -99,7 +104,7 @@ for _ in {1..60}; do
     echo "Flashed successfully! The trackball will reboot automatically."
     if [[ -n "$BACKUP" ]]; then
       echo "If the button map was reset, restore it with:"
-      echo "  $SCRIPT_DIR/ploopy-aplus-config --device $DEVICE --import-json \"$BACKUP\""
+      echo "  $SCRIPT_DIR/bin/kloopy --device $DEVICE --import-json \"$BACKUP\""
     fi
     exit 0
   fi

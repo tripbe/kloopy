@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from typing import Dict, List, Optional
 
-from .custom_channel import AplusCustomConfig
+from .custom_channel import CustomFwConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import format_keycode, parse_keycode
@@ -18,8 +18,21 @@ from .macros import MacroSlot
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
 
 
+PROFILE_SCHEMA = "kloopy-profile-v1"
+LEGACY_CONFIG_DIRNAME = "ploopy-aplus-config"  # used before the rename to Kloopy
+
+
 def default_config_dir() -> Path:
-    return Path.home() / ".config" / "ploopy-aplus-config"
+    """~/.config/kloopy; moves the pre-rename ~/.config/ploopy-aplus-config there once."""
+    base = Path.home() / ".config"
+    new = base / "kloopy"
+    old = base / LEGACY_CONFIG_DIRNAME
+    if not new.exists() and old.is_dir():
+        try:
+            old.rename(new)
+        except OSError:
+            return old
+    return new
 
 
 def _parse_key_for_model(token: str, model: DeviceModel) -> int:
@@ -65,7 +78,7 @@ class Profile:
     created_at: str = ""
     kde_mouse: Optional[KdeMouseSettings] = None
     device: str = "aplus"
-    custom_config: Optional[AplusCustomConfig] = None
+    custom_config: Optional[CustomFwConfig] = None
     macros: Optional[List[MacroSlot]] = None  # None: the profile does not touch macros
 
     @property
@@ -86,7 +99,7 @@ class Profile:
                 }
             )
         payload: Dict = {
-            "schema": "ploopy-aplus-profile-v1",
+            "schema": PROFILE_SCHEMA,
             "device": model.model_id,
             "name": self.name,
             "notes": self.notes,
@@ -97,7 +110,7 @@ class Profile:
         if self.kde_mouse is not None:
             payload["kde_mouse"] = self.kde_mouse.to_dict()
         if self.custom_config is not None:
-            payload["aplus_custom"] = self.custom_config.to_dict()
+            payload["custom_fw"] = self.custom_config.to_dict()
         if self.macros is not None:
             payload["macros"] = [m.to_dict() for m in self.macros]
         return payload
@@ -129,7 +142,7 @@ class Profile:
         fallback_name: str = "Imported Layout",
         expected_model: Optional[DeviceModel] = None,
     ) -> "Profile":
-        """Parse either native ploopy-aplus-profile-v1 JSON or VIA .layout.json."""
+        """Parse native Kloopy JSON (or the older ploopy-aplus-profile-v1) or VIA .layout.json."""
         if "layers" not in data or not isinstance(data["layers"], list) or not data["layers"]:
             raise ValueError("Invalid layout JSON: missing non-empty 'layers' list")
 
@@ -175,9 +188,11 @@ class Profile:
         if isinstance(data.get("kde_mouse"), dict):
             kde_mouse = KdeMouseSettings.from_dict(data["kde_mouse"])
 
-        custom_cfg: Optional[AplusCustomConfig] = None
-        if isinstance(data.get("aplus_custom"), dict):
-            custom_cfg = AplusCustomConfig.from_dict(data["aplus_custom"])
+        custom_cfg: Optional[CustomFwConfig] = None
+        # "aplus_custom" is the key written before the rename to Kloopy
+        raw_custom = data.get("custom_fw", data.get("aplus_custom"))
+        if isinstance(raw_custom, dict):
+            custom_cfg = CustomFwConfig.from_dict(raw_custom)
 
         # native profiles store macros as [{"name", "steps"}]; VIA's string macros are not read
         macros: Optional[List[MacroSlot]] = None
@@ -220,7 +235,7 @@ def _slugify(name: str) -> str:
 
 
 class ProfileStore:
-    """Manages saved profiles and automatic backups under ~/.config/ploopy-aplus-config."""
+    """Manages saved profiles and automatic backups under ~/.config/kloopy."""
 
     def __init__(self, base_dir: Optional[Path] = None) -> None:
         self.base_dir = base_dir or default_config_dir()

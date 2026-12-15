@@ -10,7 +10,7 @@ import select
 from typing import Dict, List, Optional, Tuple
 
 from .custom_channel import (
-    AplusCustomConfig,
+    CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
     CMD_CUSTOM_SET_VALUE,
@@ -428,10 +428,10 @@ class MockPloopyDevice:
         self._ext_buf.clear()
         if not self.simulate_custom_firmware:
             return
-        # Seed buffers by writing default AplusCustomConfig into our simulated RAM packets
+        # Seed buffers by writing default CustomFwConfig into our simulated RAM packets
         client = CustomChannelClient(self.xfer)
         client.has_extras = True
-        client.write_all(AplusCustomConfig(), save=False)
+        client.write_all(CustomFwConfig(), save=False)
 
     def xfer(self, cmd: int, *args: int) -> bytes:
         pkt = bytearray(32)

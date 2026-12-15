@@ -25,7 +25,7 @@
 #define PLOOPY_CUSTOM_CHANNEL 0x50
 #define PK_PROTOCOL_VERSION   0x02
 /* EEPROM magic, unchanged from protocol v1 so stored A+ settings survive upgrades */
-#define APLUS_EXT_MAGIC 0x50412B01UL /* 'P','A','+',0x01 */
+#define PK_CONFIG_MAGIC 0x50412B01UL /* 'P','A','+',0x01 */
 
 /* Sub-operations carried in data[2] of id_custom_save on channel 0x50 */
 #define SAVE_OP_COMMIT         0x00
@@ -149,7 +149,7 @@ typedef struct __attribute__((packed)) {
     uint16_t          ts_key;            /* task switch tap key */
     uint8_t           ts_hold_x10ms;     /* modifier hold after release, x10 ms */
     int16_t           sensor_angle_full; /* -180..180; supersedes sensor_angle_deg */
-} aplus_ext_config_t;
+} pk_config_t;
 
 #define PK_EXT2_VERSION 1
 
@@ -157,7 +157,7 @@ typedef struct __attribute__((packed)) {
 #define DS2_FLAG_WIGGLE_TOGGLE   0x02
 #define DS_LAYER_OFF             0xFF
 
-_Static_assert(sizeof(aplus_ext_config_t) <= EECONFIG_USER_DATA_SIZE, "aplus_ext_config_t exceeds EECONFIG_USER_DATA_SIZE");
+_Static_assert(sizeof(pk_config_t) <= EECONFIG_USER_DATA_SIZE, "pk_config_t exceeds EECONFIG_USER_DATA_SIZE");
 
 #define HW_FLAG_LEFT_HANDED 0x01
 #define HW_FLAG_DRAG_TOGGLE 0x02
@@ -166,7 +166,7 @@ _Static_assert(sizeof(aplus_ext_config_t) <= EECONFIG_USER_DATA_SIZE, "aplus_ext
 #define HW_FLAG_DRAG_V_ONLY 0x10
 #define HW_FLAG_ACCEL       0x20
 
-extern aplus_ext_config_t ext_cfg;
+extern pk_config_t ext_cfg;
 
 /* ---- Runtime state ------------------------------------------------------ */
 
@@ -213,7 +213,7 @@ void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ softwa
 /* ---- Device hooks (weak defaults are no-ops) ---------------------------- */
 
 /* Fill device-specific defaults (wheel modes, LED colours...) after the core's. */
-void pk_device_set_defaults(aplus_ext_config_t *cfg);
+void pk_device_set_defaults(pk_config_t *cfg);
 /* Called at the end of pk_apply_runtime_config(), e.g. to sync a handedness layer. */
 void pk_device_apply_runtime(void);
 /* Called from keyboard_post_init_user() before the settings are loaded. */

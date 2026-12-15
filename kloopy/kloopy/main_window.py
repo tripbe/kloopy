@@ -818,7 +818,7 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray_icon = QSystemTrayIcon(make_app_icon(), self)
-        self.tray_icon.setToolTip("Ploopy A+ Configurator")
+        self.tray_icon.setToolTip("Kloopy")
         self.tray_icon.activated.connect(self._on_tray_activated)
         self._rebuild_tray_menu()
         self.tray_icon.show()
@@ -1840,7 +1840,7 @@ class MainWindow(QMainWindow):
         if self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible():
             self.hide()
             self.tray_icon.showMessage(
-                "Ploopy A+ Configurator",
+                "Kloopy",
                 "Still running in the KDE system tray.",
                 QSystemTrayIcon.MessageIcon.Information,
                 2000,

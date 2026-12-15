@@ -172,7 +172,7 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
     """Switch live drag scroll / sniper on the first trackball whose firmware supports it.
 
     Meant for KDE global shortcuts (System Settings > Shortcuts > Add Command), e.g.
-    `ploopy-aplus-config --device nano2 --drag-scroll toggle`.
+    `kloopy --device nano2 --drag-scroll toggle`.
     """
     discovered = list_connected_ploopy_devices()
     if device_id:
@@ -206,7 +206,7 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Native KDE/Qt6 configurator for Ploopy Trackballs (A+, Adept and Nano 2)"
+        description="Kloopy: KDE/Qt6 configurator for Ploopy trackballs (A+, Adept and Nano 2)"
     )
     parser.add_argument(
         "--device",
@@ -274,9 +274,9 @@ def main(argv: list[str] | None = None) -> int:
     from .main_window import MainWindow
 
     app = QApplication(sys.argv)
-    app.setApplicationName("ploopy-aplus-config")
-    app.setApplicationDisplayName("Ploopy Trackball Configurator")
-    app.setDesktopFileName("ploopy-aplus-config")
+    app.setApplicationName("kloopy")
+    app.setApplicationDisplayName("Kloopy")
+    app.setDesktopFileName("kloopy")
 
     if args.offline:
         model = MODELS_BY_ID[args.device] if args.device else MODEL_APLUS
