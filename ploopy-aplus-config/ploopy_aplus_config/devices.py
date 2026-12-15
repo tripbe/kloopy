@@ -1,4 +1,4 @@
-"""Supported Ploopy trackball device definitions (Ploopy A+ and Ploopy Adept)."""
+"""Supported Ploopy trackball device definitions (Ploopy A+, Adept and Nano 2)."""
 
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ class DeviceModel:
     kde_layer_preset: Tuple[int, ...]
     via_vendor_product_id: int
     custom_keycode_base: int  # 0x7E40 for A+ (SAFE_RANGE), 0x7E00 for Adept (QK_KB_0)
+    # Our KDE custom firmware (firmware/common) exists for this model
+    supports_custom_fw: bool = False
 
     def matches_usb(self, vid: int, pid: int) -> bool:
         return vid == self.vid and pid in self.pids
@@ -48,6 +50,8 @@ class DeviceModel:
             return "a+" in low or "aplus" in low
         if self.model_id == "adept":
             return "adept" in low or "madromys" in low
+        if self.model_id == "nano2":
+            return "nano 2" in low or "nano_2" in low or "nano2" in low
         return False
 
     def factory_keymap_list(self, layer_count: Optional[int] = None) -> List[List[int]]:
@@ -78,6 +82,7 @@ MODEL_APLUS = DeviceModel(
     kde_layer_preset=tuple(KDE_LAYER3_PRESET),
     via_vendor_product_id=(PLOOPY_VID << 16) | 0x81DB,
     custom_keycode_base=0x7E40,
+    supports_custom_fw=True,
 )
 
 
@@ -146,8 +151,64 @@ MODEL_ADEPT = DeviceModel(
     custom_keycode_base=0x7E00,
 )
 
-ALL_MODELS: Tuple[DeviceModel, ...] = (MODEL_APLUS, MODEL_ADEPT)
+# ---------------------------------------------------------------------------
+# Ploopy Nano 2 (one optional button, PAW3222 sensor, no wheels / LEDs, PID 0x4CE5)
+# Verified against keyboards/ploopyco/nano_2 (info.json, rev2_003/keyboard.json):
+#   single direct pin GP17, stock keymap LAYOUT( DRAG_SCROLL ).
+# The KDE custom firmware maps the button to PKC_DRAG_SCROLL_TD (0x7E4A).
+# ---------------------------------------------------------------------------
+
+NANO2_BUTTONS: Tuple[ButtonSpec, ...] = (
+    ButtonSpec(0, "Button", "Single Button (Drag Scroll)", 0x7E01),
+)
+
+NANO2_LAYER_NAMES: Tuple[str, ...] = (
+    "L0: Base",
+    "L1: Custom 1",
+    "L2: Custom 2",
+    "L3: Custom 3",
+    "L4: Custom 4",
+    "L5: Custom 5",
+    "L6: Custom 6",
+    "L7: Custom 7",
+)
+
+NANO2_FACTORY_KEYMAP: Tuple[Tuple[int, ...], ...] = ((0x7E01,),) + tuple((0x0001,) for _ in range(7))
+
+MODEL_NANO2 = DeviceModel(
+    model_id="nano2",
+    name="Ploopy Nano 2 Trackball",
+    short_name="Ploopy Nano 2",
+    vid=PLOOPY_VID,
+    pids=(0x4CE5,),
+    cols=1,
+    default_layer_count=8,
+    buttons=NANO2_BUTTONS,
+    layer_names=NANO2_LAYER_NAMES,
+    factory_keymap=NANO2_FACTORY_KEYMAP,
+    kde_layer_index=1,
+    kde_trigger_col=0,
+    kde_layer_preset=(0x0001,),
+    via_vendor_product_id=(PLOOPY_VID << 16) | 0x4CE5,
+    custom_keycode_base=0x7E40,
+    supports_custom_fw=True,
+)
+
+ALL_MODELS: Tuple[DeviceModel, ...] = (MODEL_APLUS, MODEL_ADEPT, MODEL_NANO2)
 MODELS_BY_ID: Dict[str, DeviceModel] = {m.model_id: m for m in ALL_MODELS}
+
+
+# QMK keyboard target per model that has the KDE custom firmware (keymap "kde_custom")
+CUSTOM_FW_KEYBOARDS: Dict[str, str] = {
+    "aplus": "ploopyco/aplus/rev2_001",
+    "nano2": "ploopyco/nano_2/rev2_003",
+}
+
+
+def custom_uf2_name(model: DeviceModel) -> str:
+    """File name build-firmware.sh produces for this model's custom firmware."""
+    kb = CUSTOM_FW_KEYBOARDS.get(model.model_id, "")
+    return f"{kb.replace('/', '_')}_kde_custom.uf2" if kb else ""
 
 
 def model_for_usb(vid: int, pid: int) -> Optional[DeviceModel]:

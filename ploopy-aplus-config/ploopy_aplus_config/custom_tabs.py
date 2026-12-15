@@ -471,7 +471,7 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        dpi_box = QGroupBox("PMW3360 Sensor DPI && Precision Sniper Mode")
+        dpi_box = QGroupBox("Sensor DPI && Precision Sniper Mode")
         df = QFormLayout(dpi_box)
         presets_row = QHBoxLayout()
         self._dpi_spins: List[QSpinBox] = []
@@ -582,6 +582,7 @@ class CustomFirmwarePanel(QWidget):
             "75 % drops sideways scroll that is under 75 % of the vertical scroll; 100 % is fully one-dimensional."
         )
         self.chk_ds_end_on_key = QCheckBox("End drag scroll when any other button is pressed")
+        self.chk_ds_wiggle = QCheckBox("Wiggle the ball left-right (5 quick shakes) to toggle drag scroll")
         self.cmb_ds_caps = QComboBox()
         self.cmb_ds_num = QComboBox()
         self.cmb_ds_scroll = QComboBox()
@@ -596,6 +597,7 @@ class CustomFirmwarePanel(QWidget):
 
         tf.addRow("Straightening:", straighten_row)
         tf.addRow("", self.chk_ds_end_on_key)
+        tf.addRow("", self.chk_ds_wiggle)
         tf.addRow("Caps Lock:", self.cmb_ds_caps)
         tf.addRow("Num Lock:", self.cmb_ds_num)
         tf.addRow("Scroll Lock:", self.cmb_ds_scroll)
@@ -640,6 +642,7 @@ class CustomFirmwarePanel(QWidget):
     def _load_extras_into_ui(self, e) -> None:
         self.sld_straighten.setValue(e.straighten_pct)
         self.chk_ds_end_on_key.setChecked(e.end_on_keypress)
+        self.chk_ds_wiggle.setChecked(e.wiggle_toggle)
         self.cmb_ds_caps.setCurrentIndex(e.caps_trigger)
         self.cmb_ds_num.setCurrentIndex(e.num_trigger)
         self.cmb_ds_scroll.setCurrentIndex(e.scroll_trigger)
@@ -661,6 +664,7 @@ class CustomFirmwarePanel(QWidget):
         e = self.cfg.extras
         e.straighten_pct = self.sld_straighten.value()
         e.end_on_keypress = self.chk_ds_end_on_key.isChecked()
+        e.wiggle_toggle = self.chk_ds_wiggle.isChecked()
         e.caps_trigger = self.cmb_ds_caps.currentIndex()
         e.num_trigger = self.cmb_ds_num.currentIndex()
         e.scroll_trigger = self.cmb_ds_scroll.currentIndex()
@@ -685,11 +689,21 @@ class CustomFirmwarePanel(QWidget):
     # Binding & Live Sync
     # ------------------------------------------------------------------
 
-    def attach_client(self, client: Optional[CustomChannelClient], is_aplus: bool, is_offline: bool) -> bool:
-        """Probe custom firmware channel 0x50 and populate UI. Returns True if supported."""
+    def attach_client(
+        self,
+        client: Optional[CustomChannelClient],
+        is_supported: bool,
+        is_offline: bool,
+        uf2_name: str = "ploopyco_aplus_rev2_001_kde_custom.uf2",
+    ) -> bool:
+        """Probe custom firmware channel 0x50 and populate UI. Returns True if supported.
+
+        is_supported: the selected model has a KDE custom firmware (DeviceModel.supports_custom_fw).
+        """
         self.client = None
-        if not is_aplus:
-            self.fw_banner.setText("Ploopy A+ Custom Firmware features apply only to the Ploopy A+ model.")
+        self._has_leds = False
+        if not is_supported:
+            self.fw_banner.setText("No KDE custom firmware exists for this model; these settings are unavailable.")
             self._set_controls_enabled(False)
             self.btn_bootloader.setEnabled(False)
             return False
@@ -697,15 +711,15 @@ class CustomFirmwarePanel(QWidget):
         self.btn_bootloader.setEnabled(not is_offline)
         telemetry = client.probe_telemetry() if client is not None else None
         if telemetry is None:
-            uf2_hint = Path(__file__).resolve().parent.parent / "firmware" / "ploopyco_aplus_rev2_001_kde_custom.uf2"
             self.fw_banner.setText(
-                "Stock Firmware Detected — flash custom firmware to unlock live Wheels, Gestures, LEDs & DPI "
-                f"(ready at {uf2_hint.name}; run ./flash-firmware.sh)."
+                "Stock Firmware Detected — flash the KDE custom firmware to unlock these settings "
+                f"(build it with ./build-firmware.sh, then flash {uf2_name} with ./flash-firmware.sh)."
             )
             self._set_controls_enabled(False)
             return False
 
         self.client = client
+        self._has_leds = telemetry.has(CAP_LEDS)
         self._apply_capabilities(telemetry)
         self.cfg = client.read_all()
         mode_tag = "Offline Simulation" if is_offline else f"Custom FW v{telemetry.protocol_version} • {telemetry.current_cpi} DPI"
@@ -723,7 +737,9 @@ class CustomFirmwarePanel(QWidget):
         self.spn_sensor_angle.setRange(-limit, limit)
         for sp in self._dpi_spins:
             sp.setRange(telemetry.dpi_min, telemetry.dpi_max)
-        self.spn_sniper_dpi.setRange(telemetry.dpi_min, min(4000, telemetry.dpi_max))
+        # v2 firmware scales below the sensor minimum in software, so sniper can always go to 100
+        sniper_min = 100 if telemetry.protocol_version >= 2 else telemetry.dpi_min
+        self.spn_sniper_dpi.setRange(sniper_min, min(4000, telemetry.dpi_max))
 
     def _set_controls_enabled(self, enabled: bool) -> None:
         self.subtabs.setEnabled(enabled)
@@ -951,7 +967,8 @@ class CustomFirmwarePanel(QWidget):
         self._style_swatch(self.btn_col_drag, "Drag Scroll", qmk_hs_to_hex(*self.cfg.leds.drag_scroll_hs))
         self._style_swatch(self.btn_col_gest, "Gesture", qmk_hs_to_hex(*self.cfg.leds.gesture_hs))
         self._style_swatch(self.btn_col_blink, "Blink", qmk_hs_to_hex(*self.cfg.leds.blink_hs))
-        self.ledColorsChanged.emit(canvas_colors)
+        # devices without LEDs keep the canvas's default layer colours
+        self.ledColorsChanged.emit(canvas_colors if getattr(self, "_has_leds", False) else {})
 
     def _style_swatch(self, btn: QPushButton, title: str, hx: str) -> None:
         c = QColor(hx)

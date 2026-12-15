@@ -92,7 +92,7 @@ class KeycodeTests(unittest.TestCase):
         self.assertEqual(model_for_usb(0x5043, 0x81DB), MODEL_APLUS)
         self.assertEqual(model_for_usb(0x5043, 0x5C47), MODEL_ADEPT)
         self.assertIsNone(model_for_usb(0x5043, 0x5442))
-        self.assertEqual([m.model_id for m in ALL_MODELS], ["aplus", "adept"])
+        self.assertEqual([m.model_id for m in ALL_MODELS], ["aplus", "adept", "nano2"])
 
     def test_human_shortcuts(self) -> None:
         # Meta+Alt+C -> LAG(KC_C) = 0x0C06
@@ -653,6 +653,95 @@ class ExtrasProtocolTests(unittest.TestCase):
 
         client.write_all(AplusCustomConfig(), save=False)
         self.assertFalse(any(a[2] == VAL_EXTRAS for a in sent if len(a) > 2))
+
+
+class Nano2AndRuntimeTests(unittest.TestCase):
+    def test_nano2_model_and_mock_telemetry(self):
+        from ploopy_aplus_config.custom_channel import (
+            CAP_EXTRAS,
+            CAP_LEDS,
+            CAP_RUNTIME,
+            CAP_WHEELS,
+            DEVICE_TYPE_NANO2,
+        )
+        from ploopy_aplus_config.devices import MODEL_NANO2, custom_uf2_name
+
+        self.assertEqual(model_for_usb(0x5043, 0x4CE5), MODEL_NANO2)
+        self.assertTrue(MODEL_NANO2.matches_name("Ploopy Corporation Ploopy Nano 2 Trackball"))
+        self.assertEqual(MODEL_NANO2.cols, 1)
+        self.assertEqual(custom_uf2_name(MODEL_NANO2), "ploopyco_nano_2_rev2_003_kde_custom.uf2")
+        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "")
+
+        tel = CustomChannelClient(MockPloopyDevice(model=MODEL_NANO2).xfer).probe_telemetry()
+        self.assertEqual(tel.device_type, DEVICE_TYPE_NANO2)
+        self.assertEqual((tel.dpi_min, tel.dpi_max), (480, 4020))
+        self.assertFalse(tel.has(CAP_WHEELS) or tel.has(CAP_LEDS))
+        self.assertTrue(tel.has(CAP_EXTRAS) and tel.has(CAP_RUNTIME))
+
+    def test_runtime_switches(self):
+        from ploopy_aplus_config.custom_channel import (
+            RT_ACTION_OFF,
+            RT_ACTION_TOGGLE,
+            RT_TARGET_DRAG_SCROLL,
+            RT_TARGET_SNIPER,
+        )
+
+        client = CustomChannelClient(MockPloopyDevice().xfer)
+        client.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_TOGGLE)
+        self.assertTrue(client.probe_telemetry().drag_scroll_active)
+        client.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_TOGGLE)
+        self.assertFalse(client.probe_telemetry().drag_scroll_active)
+        client.set_runtime(RT_TARGET_SNIPER, RT_ACTION_TOGGLE)
+        self.assertTrue(client.probe_telemetry().sniper_active)
+        client.set_runtime(RT_TARGET_SNIPER, RT_ACTION_OFF)
+        self.assertFalse(client.probe_telemetry().sniper_active)
+
+        sent = []
+        CustomChannelClient(lambda *a: sent.append(a) or bytes(32)).set_runtime(RT_TARGET_SNIPER, 1)
+        self.assertEqual(sent, [(0x07, 0x50, 0x60, RT_TARGET_SNIPER, 1)])
+
+    def test_wiggle_flag_packet_bit(self):
+        from ploopy_aplus_config.custom_channel import ExtrasSettings
+
+        sent = []
+        client = CustomChannelClient(lambda *a: sent.append(a) or bytes(32))
+        client.write_extras(ExtrasSettings(wiggle_toggle=True), 0)
+        self.assertEqual(sent[-1][3], 0x02)
+        client.write_extras(ExtrasSettings(wiggle_toggle=True, end_on_keypress=True), 0)
+        self.assertEqual(sent[-1][3], 0x03)
+
+    def test_cli_runtime_without_custom_firmware(self):
+        from unittest import mock
+        from ploopy_aplus_config import app
+        from ploopy_aplus_config.custom_channel import RT_TARGET_DRAG_SCROLL
+
+        with mock.patch.object(app, "list_connected_ploopy_devices", return_value=[]):
+            self.assertEqual(app.run_cli_runtime(RT_TARGET_DRAG_SCROLL, "toggle"), 1)
+
+    def test_nano2_gui_offline(self):
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.devices import MODEL_NANO2
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(base_dir=Path(tmp)))
+            try:
+                self.assertEqual(win.model.model_id, "nano2")
+                self.assertTrue(win._has_custom_fw)
+                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                panel = win.custom_fw_panel
+                # tabs: 0 wheels, 1 gestures, 2 LEDs, 3 sensor, 4 extras
+                self.assertEqual(
+                    [panel.subtabs.isTabVisible(i) for i in range(5)], [False, True, False, True, True]
+                )
+                self.assertEqual(panel._dpi_spins[0].minimum(), 480)
+                self.assertFalse(win.btn_kde_setup.isEnabled())
+                win.canvas.resize(420, 460)
+                self.assertFalse(win.canvas.grab().isNull())
+            finally:
+                win.close()
+                app.processEvents()
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ from .custom_channel import (
     describe_wheel_turn,
 )
 from .custom_tabs import CustomFirmwarePanel
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name
 from .hid_device import (
     DiscoveredDevice,
     HidDeviceError,
@@ -989,12 +989,12 @@ class MainWindow(QMainWindow):
 
     def _refresh_model_specific_ui(self) -> None:
         """Update visible tabs and keycode options to match the currently selected Ploopy model."""
-        is_aplus = self.model.model_id == "aplus"
+        supported = self.model.supports_custom_fw
 
-        # 1. Show 'A+ Custom FW' tab ONLY when Ploopy A+ is selected
-        if not is_aplus and self.right_tabs.currentIndex() == self._custom_fw_tab_index:
+        # 1. Show the custom firmware tab only for models that have our KDE firmware
+        if not supported and self.right_tabs.currentIndex() == self._custom_fw_tab_index:
             self.right_tabs.setCurrentIndex(0)
-        self.right_tabs.setTabVisible(self._custom_fw_tab_index, is_aplus)
+        self.right_tabs.setTabVisible(self._custom_fw_tab_index, supported)
 
         # 2. Refresh 'Ploopy & Mouse' list with ONLY this model's custom keycodes
         if "Ploopy & Mouse" in self._category_lists_by_name:
@@ -1015,6 +1015,8 @@ class MainWindow(QMainWindow):
         self.btn_kde_setup.setText(
             f"Quick Setup: KDE L{self.model.kde_layer_index} ({self.model.short_name})…"
         )
+        # The wizard turns one button into a layer key; a one-button device has none to spare
+        self.btn_kde_setup.setEnabled(self.model.cols > 1)
 
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
@@ -1029,8 +1031,9 @@ class MainWindow(QMainWindow):
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
             self._has_custom_fw = self.custom_fw_panel.attach_client(
                 client,
-                is_aplus=(self.model.model_id == "aplus"),
+                is_supported=self.model.supports_custom_fw,
                 is_offline=is_mock,
+                uf2_name=custom_uf2_name(self.model),
             )
             if not self._has_custom_fw:
                 self.canvas.set_custom_ring_colors({})
@@ -1044,7 +1047,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Read {len(self.keymap)} layers from {info.name}.", 4000)
         except HidDeviceError as exc:
             self._has_custom_fw = False
-            self.custom_fw_panel.attach_client(None, is_aplus=(self.model.model_id == "aplus"), is_offline=True)
+            self.custom_fw_panel.attach_client(None, is_supported=self.model.supports_custom_fw, is_offline=True)
             self.canvas.set_custom_ring_colors({})
             self.keymap = self.model.factory_keymap_list()
             self._sync_layer_combo(len(self.keymap))
@@ -1696,17 +1699,13 @@ class MainWindow(QMainWindow):
                 "Instead: unplug the trackball, hold Button #1 (lower-left) and plug it back in.",
             )
             return
-        uf2_path = (
-            Path(__file__).resolve().parent.parent
-            / "firmware"
-            / "ploopyco_aplus_rev2_001_kde_custom.uf2"
-        )
+        uf2_path = Path(__file__).resolve().parent.parent / "firmware" / custom_uf2_name(self.model)
         ans = QMessageBox.question(
             self,
-            "Reboot Ploopy A+ into Bootloader",
-            "Reboot your Ploopy A+ into RP2040 UF2 bootloader mode (RPI-RP2 USB drive)?\n\n"
+            f"Reboot {self.model.short_name} into Bootloader",
+            f"Reboot your {self.model.short_name} into RP2040 UF2 bootloader mode (RPI-RP2 USB drive)?\n\n"
             "Note: Use a second mouse or keyboard to complete flashing:\n"
-            f"  ./flash-firmware.sh\n"
+            f"  ./flash-firmware.sh {self.model.model_id}\n"
             f"  (UF2: {uf2_path})\n\n"
             "To cancel without flashing, simply unplug and replug the trackball.",
         )

@@ -25,6 +25,7 @@ CAP_GESTURES = 0x02
 CAP_LEDS = 0x04
 CAP_HARDWARE = 0x08
 CAP_EXTRAS = 0x10  # protocol v2: VAL_EXTRAS
+CAP_RUNTIME = 0x20  # protocol v2: VAL_RUNTIME live switches
 
 # VAL_INFO device type (data[13], protocol v2+; v1 firmware was A+-only)
 DEVICE_TYPE_APLUS = 0x01
@@ -44,6 +45,14 @@ VAL_GESTURES = 0x20
 VAL_LEDS_LAYERS = 0x30
 VAL_HARDWARE = 0x40
 VAL_EXTRAS = 0x50
+VAL_RUNTIME = 0x60  # set only; live state, not saved
+
+# VAL_RUNTIME targets / actions
+RT_TARGET_DRAG_SCROLL = 0x01
+RT_TARGET_SNIPER = 0x02
+RT_ACTION_OFF = 0x00
+RT_ACTION_ON = 0x01
+RT_ACTION_TOGGLE = 0x02
 
 # Save sub-operations (data[2] on CMD_CUSTOM_SAVE)
 SAVE_OP_COMMIT = 0x00
@@ -395,6 +404,7 @@ class ExtrasSettings:
     """
 
     end_on_keypress: bool = False
+    wiggle_toggle: bool = False  # shake the ball left-right to toggle drag scroll
     straighten_pct: int = 0  # 0 = off, 100 = fully one-dimensional
     caps_trigger: int = LOCK_TRIGGER_OFF
     num_trigger: int = LOCK_TRIGGER_OFF
@@ -410,6 +420,7 @@ class ExtrasSettings:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "end_on_keypress": self.end_on_keypress,
+            "wiggle_toggle": self.wiggle_toggle,
             "straighten_pct": self.straighten_pct,
             "caps_trigger": self.caps_trigger,
             "num_trigger": self.num_trigger,
@@ -458,6 +469,7 @@ class ExtrasSettings:
                 keys[i] = kc(v, keys[i])
         return cls(
             end_on_keypress=bool(d.get("end_on_keypress", False)),
+            wiggle_toggle=bool(d.get("wiggle_toggle", False)),
             straighten_pct=max(0, min(100, int(d.get("straighten_pct", 0)))),
             caps_trigger=trig(d.get("caps_trigger", 0)),
             num_trigger=trig(d.get("num_trigger", 0)),
@@ -653,6 +665,10 @@ class CustomChannelClient:
             self.write_extras(cfg.extras, cfg.hardware.sensor_angle_deg)
         if save:
             self.commit_eeprom()
+
+    def set_runtime(self, target: int, action: int) -> None:
+        """Switch live state (drag scroll / sniper) without touching saved settings."""
+        self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_RUNTIME, target & 0xFF, action & 0xFF)
 
     def commit_eeprom(self) -> None:
         self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_COMMIT)
@@ -872,6 +888,7 @@ class CustomChannelClient:
             angle -= 0x10000
         extras = ExtrasSettings(
             end_on_keypress=bool(r[3] & 0x01),
+            wiggle_toggle=bool(r[3] & 0x02),
             straighten_pct=min(100, r[4]),
             caps_trigger=lock & 0x03,
             num_trigger=(lock >> 2) & 0x03,
@@ -895,7 +912,7 @@ class CustomChannelClient:
             CMD_CUSTOM_SET_VALUE,
             PLOOPY_CUSTOM_CHANNEL,
             VAL_EXTRAS,
-            0x01 if e.end_on_keypress else 0x00,
+            (0x01 if e.end_on_keypress else 0x00) | (0x02 if e.wiggle_toggle else 0x00),
             max(0, min(100, e.straighten_pct)),
             lock,
             e.layer_a if 0 <= e.layer_a <= 7 else DS_LAYER_OFF,

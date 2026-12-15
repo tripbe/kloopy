@@ -1,4 +1,4 @@
-"""CLI & GUI entrypoint for Ploopy Trackball Configurator (A+ and Adept)."""
+"""CLI & GUI entrypoint for Ploopy Trackball Configurator (A+, Adept and Nano 2)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,15 @@ from pathlib import Path
 import sys
 from typing import Optional
 
-from .custom_channel import CustomChannelClient
+from .custom_channel import (
+    CAP_RUNTIME,
+    RT_ACTION_OFF,
+    RT_ACTION_ON,
+    RT_ACTION_TOGGLE,
+    RT_TARGET_DRAG_SCROLL,
+    RT_TARGET_SNIPER,
+    CustomChannelClient,
+)
 from .devices import DeviceModel, MODEL_APLUS, MODELS_BY_ID
 from .hid_device import (
     HidDeviceError,
@@ -48,7 +56,7 @@ def run_cli_check(device_id: Optional[str] = None) -> int:
             km = dev.get_keymap()
             telemetry = (
                 CustomChannelClient(dev.xfer).probe_telemetry()
-                if info.model.model_id == "aplus"
+                if info.model.supports_custom_fw
                 else None
             )
         except HidDeviceError as exc:
@@ -145,15 +153,65 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
     return 0
 
 
+_RT_ACTIONS = {"off": RT_ACTION_OFF, "on": RT_ACTION_ON, "toggle": RT_ACTION_TOGGLE}
+
+
+def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -> int:
+    """Switch live drag scroll / sniper on the first trackball whose firmware supports it.
+
+    Meant for KDE global shortcuts (System Settings > Shortcuts > Add Command), e.g.
+    `ploopy-aplus-config --device nano2 --drag-scroll toggle`.
+    """
+    discovered = list_connected_ploopy_devices()
+    if device_id:
+        discovered = [d for d in discovered if d.model.model_id == device_id]
+    discovered = [d for d in discovered if d.model.supports_custom_fw]
+    name = "drag scroll" if target == RT_TARGET_DRAG_SCROLL else "sniper"
+    for disc in discovered:
+        dev = PloopyDevice(device_path=disc.path, model=disc.model)
+        try:
+            dev.connect()
+            client = CustomChannelClient(dev.xfer)
+            tel = client.probe_telemetry()
+            if tel is None or not tel.has(CAP_RUNTIME):
+                continue
+            client.set_runtime(target, _RT_ACTIONS[action])
+            tel = client.probe_telemetry()
+            state = tel.drag_scroll_active if target == RT_TARGET_DRAG_SCROLL else tel.sniper_active
+            print(f"{disc.model.short_name}: {name} {'on' if state else 'off'}")
+            return 0
+        except HidDeviceError as exc:
+            print(f"Error ({disc.path}): {exc}", file=sys.stderr)
+        finally:
+            dev.close()
+    print(
+        f"No connected trackball with KDE custom firmware v2 found to switch {name}"
+        + (f" (--device {device_id})" if device_id else ""),
+        file=sys.stderr,
+    )
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Native KDE/Qt6 configurator for Ploopy Trackballs (A+ and Adept)"
+        description="Native KDE/Qt6 configurator for Ploopy Trackballs (A+, Adept and Nano 2)"
     )
     parser.add_argument(
         "--device",
         choices=sorted(MODELS_BY_ID.keys()),
         default=None,
-        help="Target device model (aplus or adept)",
+        help="Target device model (aplus, adept or nano2)",
+    )
+    parser.add_argument(
+        "--drag-scroll",
+        choices=sorted(_RT_ACTIONS),
+        help="Switch live drag scroll on the trackball (custom firmware v2) and exit; "
+        "bind to a KDE global shortcut",
+    )
+    parser.add_argument(
+        "--sniper",
+        choices=sorted(_RT_ACTIONS),
+        help="Switch live sniper DPI on the trackball (custom firmware v2) and exit",
     )
     parser.add_argument(
         "--check",
@@ -187,6 +245,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.drag_scroll:
+        return run_cli_runtime(RT_TARGET_DRAG_SCROLL, args.drag_scroll, device_id=args.device)
+    if args.sniper:
+        return run_cli_runtime(RT_TARGET_SNIPER, args.sniper, device_id=args.device)
     if args.check:
         return run_cli_check(device_id=args.device)
     if args.export_json:

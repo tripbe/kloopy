@@ -319,6 +319,17 @@ class TrackballCanvas(QWidget):
         }
         return shapes, label_boxes, badge_centers
 
+    def _build_nano2_shapes(
+        self, scale: float, rect, pt
+    ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
+        """Ploopy Nano 2: a small board with the ball and a single button below it."""
+        btn = QPainterPath()
+        btn.addRoundedRect(rect(120, 330, 180, 78), 22.0 * scale, 22.0 * scale)
+        shapes = {0: btn}
+        label_boxes = {0: rect(130, 340, 160, 58)}
+        badge_centers = {0: pt(134, 336)}
+        return shapes, label_boxes, badge_centers
+
     def _build_adept_shapes(
         self, scale: float, rect, pt
     ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
@@ -466,8 +477,13 @@ class TrackballCanvas(QWidget):
         scale, rect, pt = self._compute_geometry()
         model_id = self._model.model_id
         is_adept = model_id == "adept"
+        is_nano2 = model_id == "nano2"
         if is_adept:
             self._hit_shapes, custom_label_boxes, custom_badge_centers = self._build_adept_shapes(
+                scale, rect, pt
+            )
+        elif is_nano2:
+            self._hit_shapes, custom_label_boxes, custom_badge_centers = self._build_nano2_shapes(
                 scale, rect, pt
             )
         else:
@@ -495,6 +511,9 @@ class TrackballCanvas(QWidget):
             painter.setPen(QPen(body_border, max(1.0, 1.5 * scale)))
             painter.setBrush(QBrush(QColor("#2c313a") if is_dark else QColor("#cfd7e3")))
             painter.drawPath(wedge)
+        elif is_nano2:
+            body_rect = rect(90, 40, 240, 390)
+            painter.drawRoundedRect(body_rect, 36.0 * scale, 36.0 * scale)
         else:
             body_rect = rect(22, 12, 376, 428)
             painter.drawRoundedRect(body_rect, 78.0 * scale, 78.0 * scale)
@@ -507,6 +526,10 @@ class TrackballCanvas(QWidget):
             ball_center = pt(210, 218)
             ring_radius = 80.0 * scale
             ball_radius = 71.0 * scale
+        elif is_nano2:
+            ball_center = pt(210, 180)
+            ring_radius = 98.0 * scale
+            ball_radius = 89.0 * scale
         else:
             ball_center = pt(210, 198)
             ring_radius = 78.0 * scale

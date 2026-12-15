@@ -12,8 +12,10 @@
 #include "ploopy_kde.h"
 #include "pointing_device_gestures.h"
 
+/* The single button: hold = drag scroll, double-tap = lock drag scroll on.
+ * Holding it while plugging in enters the bootloader (bootmagic). */
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-    [0] = LAYOUT(PKC_DRAG_SCROLL),
+    [0] = LAYOUT(PKC_DRAG_SCROLL_TD),
     [1] = LAYOUT(_______),
     [2] = LAYOUT(_______),
     [3] = LAYOUT(_______),
@@ -24,3 +26,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 };
 
 PK_GESTURES_TABLE;
+
+void pk_device_set_defaults(aplus_ext_config_t *cfg) {
+    /* No wheels or LEDs; a button may not be fitted, so wiggling the ball
+     * left-right toggles drag scroll out of the box. */
+    cfg->ds2_flags |= DS2_FLAG_WIGGLE_TOGGLE;
+}

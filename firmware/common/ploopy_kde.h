@@ -41,7 +41,15 @@ enum aplus_custom_value_id {
     VAL_LEDS_LAYERS  = 0x30,
     VAL_HARDWARE     = 0x40,
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
+    VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
 };
+
+/* VAL_RUNTIME: data[3] target, data[4] action */
+#define RT_TARGET_DRAG_SCROLL 0x01
+#define RT_TARGET_SNIPER      0x02
+#define RT_ACTION_OFF         0x00
+#define RT_ACTION_ON          0x01
+#define RT_ACTION_TOGGLE      0x02
 
 /* VAL_INFO capability bits (data[7]) */
 #define PK_CAP_WHEELS   0x01
@@ -49,6 +57,7 @@ enum aplus_custom_value_id {
 #define PK_CAP_LEDS     0x04
 #define PK_CAP_HARDWARE 0x08
 #define PK_CAP_EXTRAS   0x10
+#define PK_CAP_RUNTIME  0x20
 
 /* VAL_INFO device type (data[13], protocol v2+) */
 #define PK_DEVICE_APLUS 0x01
@@ -63,6 +72,10 @@ enum aplus_custom_value_id {
 #endif
 #ifndef PK_DPI_MAX
 #    define PK_DPI_MAX 12000
+#endif
+/* Sniper may go below the sensor minimum: the difference is made up in software */
+#ifndef PK_SNIPER_MIN
+#    define PK_SNIPER_MIN 100
 #endif
 
 /* ---- Persisted settings ----------------------------------------------- */
@@ -125,7 +138,7 @@ typedef struct __attribute__((packed)) {
     uint8_t           accel_limit_x100;
     /* ---- Extras (appended in protocol v2; ext2_version guards migration) ---- */
     uint8_t           ext2_version;
-    uint8_t           ds2_flags;         /* bit0: end drag scroll on any other key press */
+    uint8_t           ds2_flags;         /* bit0: end drag scroll on any other key press, bit1: wiggle toggles drag scroll */
     uint8_t           ds_straighten_pct; /* 0 = off, 100 = fully one-dimensional */
     uint8_t           ds_lock_trigger;   /* 2 bits each: caps (0-1), num (2-3), scroll (4-5); 0 off, 1 when lit, 2 when unlit */
     uint8_t           ds_layer_a;        /* drag scroll while this layer is on top; 0xFF = off */
@@ -141,6 +154,7 @@ typedef struct __attribute__((packed)) {
 #define PK_EXT2_VERSION 1
 
 #define DS2_FLAG_END_ON_KEYPRESS 0x01
+#define DS2_FLAG_WIGGLE_TOGGLE   0x02
 #define DS_LAYER_OFF             0xFF
 
 _Static_assert(sizeof(aplus_ext_config_t) <= EECONFIG_USER_DATA_SIZE, "aplus_ext_config_t exceeds EECONFIG_USER_DATA_SIZE");
@@ -193,7 +207,8 @@ void     pk_save_config(void);
 void     pk_apply_runtime_config(void);
 void     pk_refresh_leds(void);
 void     pk_trigger_blink(uint8_t count);
-uint16_t pk_current_cpi(void);
+uint16_t pk_current_cpi(void);  /* effective CPI, including a software-scaled sniper */
+void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ software scale) */
 
 /* ---- Device hooks (weak defaults are no-ops) ---------------------------- */
 

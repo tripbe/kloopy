@@ -16,12 +16,17 @@ from .custom_channel import (
     CMD_CUSTOM_SET_VALUE,
     CUSTOM_MAGIC,
     PLOOPY_CUSTOM_CHANNEL,
+    RT_ACTION_ON,
+    RT_ACTION_TOGGLE,
+    RT_TARGET_DRAG_SCROLL,
+    RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
     SAVE_OP_RESET_DEFAULTS,
     VAL_GESTURES,
     VAL_HARDWARE,
     VAL_INFO,
     VAL_LEDS_LAYERS,
+    VAL_RUNTIME,
     VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
 )
@@ -316,7 +321,10 @@ class MockPloopyDevice:
         simulate_custom_firmware: bool = True,
     ) -> None:
         self.model = model
-        self.simulate_custom_firmware = simulate_custom_firmware and (model.model_id == "aplus")
+        self.simulate_custom_firmware = simulate_custom_firmware and model.supports_custom_fw
+        # live state switched by VAL_RUNTIME (drag scroll, sniper)
+        self._rt_drag_scroll = False
+        self._rt_sniper = False
         self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
         self._init_mock_custom_channel()
         self._keymap = (
@@ -388,6 +396,16 @@ class MockPloopyDevice:
                 self._init_mock_custom_channel()
             return bytes(pkt)
 
+        if cmd == CMD_CUSTOM_SET_VALUE and val_id == VAL_RUNTIME:
+            target, action = pkt[3], pkt[4]
+            attr = {RT_TARGET_DRAG_SCROLL: "_rt_drag_scroll", RT_TARGET_SNIPER: "_rt_sniper"}.get(target)
+            if attr is None:
+                pkt[0] = 0xFF
+                raise HidDeviceError("Device rejected VIA command 0x07")
+            cur = getattr(self, attr)
+            setattr(self, attr, (not cur) if action == RT_ACTION_TOGGLE else action == RT_ACTION_ON)
+            return bytes(pkt)
+
         if cmd == CMD_CUSTOM_SET_VALUE:
             sub_idx = pkt[3] if val_id == VAL_WHEEL_LAYER else 0
             self._ext_buf[(val_id, sub_idx)] = bytearray(pkt)
@@ -395,15 +413,18 @@ class MockPloopyDevice:
 
         if cmd == CMD_CUSTOM_GET_VALUE:
             if val_id == VAL_INFO:
-                # Simulates protocol v2 A+ firmware (wheels + gestures + LEDs + hardware + extras)
+                # Simulates protocol v2 custom firmware for this model
+                is_nano = self.model.model_id == "nano2"
+                dpi_min, dpi_max = (480, 4020) if is_nano else (100, 12000)
                 pkt[3:6] = CUSTOM_MAGIC
                 pkt[6] = 0x02
-                pkt[7] = 0x1F
-                pkt[13] = 0x01  # DEVICE_TYPE_APLUS
-                pkt[14], pkt[15] = (100 >> 8) & 0xFF, 100 & 0xFF
-                pkt[16], pkt[17] = (12000 >> 8) & 0xFF, 12000 & 0xFF
+                # A+: all; Nano 2: gestures + hardware + extras + runtime (no wheels / LEDs)
+                pkt[7] = 0x3A if is_nano else 0x3F
+                pkt[13] = 0x02 if is_nano else 0x01
+                pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
+                pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = 0
-                pkt[9] = 0
+                pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0)
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
                 dpi_idx = hw[6] if hw else 1
                 pkt[10] = dpi_idx

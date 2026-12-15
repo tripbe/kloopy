@@ -114,8 +114,8 @@ BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
 # - Common Ploopy (Classic / Adept / Mini / Nano) via ploopyco.h: QK_KB_0 = 0x7E00
 # - Ploopy A+ custom keycodes (SAFE_RANGE = 0x7E40 with VIA enabled)
 PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
-    0x7E00: ("DPI_CONFIG", "Cycle DPI (Adept)"),
-    0x7E01: ("DRAG_SCROLL", "Drag Scroll (Adept)"),
+    0x7E00: ("DPI_CONFIG", "Cycle DPI (stock Ploopy)"),
+    0x7E01: ("DRAG_SCROLL", "Drag Scroll (stock Ploopy)"),
     0x7E40: ("PKC_TGL_MIRROR", "Mirror Base Layer"),
     0x7E41: ("PKC_TGL_VERT_SCRL", "Vert Scroll: Scroll/Arrows"),
     0x7E42: ("PKC_TGL_HORIZ_SCRL", "Horiz Scroll: Scroll/Arrows"),
@@ -937,6 +937,26 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
             ("Drag Scroll (Adept)", 0x7E01),
             ("Cycle DPI (Adept)", 0x7E00),
         ]
+    elif model_id == "nano2":
+        if has_custom_fw:
+            # KDE custom firmware: shared PKC_* codes, without the A+-only wheel/LED/mirror keys
+            model_specific = [
+                ("Drag Scroll: Hold, Double-Tap Locks", 0x7E4A),
+                ("Drag Scroll", 0x7E45),
+                ("Drag Scroll: Hold/Toggle Mode", 0x7E43),
+                ("Cycle DPI", 0x7E47),
+                ("Sniper / Precision DPI Hold", 0x7E48),
+                ("Sniper DPI Toggle", 0x7E49),
+                ("Mouse Gestures (hold)", 0x7E44),
+                ("Drag Action: Ball Sends Keys", 0x7E4B),
+                ("Task Switch Next / Alt+Tab", 0x7E4C),
+                ("Task Switch Previous", 0x7E4D),
+            ]
+        else:
+            model_specific = [
+                ("Drag Scroll (stock Nano)", 0x7E01),
+                ("Cycle DPI (stock Nano)", 0x7E00),
+            ]
     else:
         model_specific = [
             ("Drag Scroll (A+)", 0x7E45),

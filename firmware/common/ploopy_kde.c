@@ -40,14 +40,14 @@
 #else
 #    define PK_CAP_LEDS_BIT 0
 #endif
-#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE | PK_CAP_EXTRAS)
+#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE | PK_CAP_EXTRAS | PK_CAP_RUNTIME)
 
 /* The A+ must keep its full feature set: fail the build if wheels or LEDs drop out */
 #if PK_DEVICE_TYPE == PK_DEVICE_APLUS
 #    if !defined(PK_HAS_WHEELS) || !defined(RGBLIGHT_ENABLE)
 #        error "A+ build lost wheels or LEDs (check keymap config.h / RGBLIGHT_ENABLE)"
 #    endif
-_Static_assert(PK_CAPABILITIES == 0x1F, "A+ must report wheels + gestures + LEDs + hardware + extras");
+_Static_assert(PK_CAPABILITIES == 0x3F, "A+ must report wheels + gestures + LEDs + hardware + extras + runtime");
 #endif
 
 aplus_ext_config_t ext_cfg;
@@ -193,6 +193,32 @@ uint16_t pk_current_cpi(void) {
     return sniper_active ? ext_cfg.sniper_dpi : dpi_array[ext_cfg.active_dpi_index];
 }
 
+/* Software scale for CPIs below what the sensor supports (e.g. a 300 DPI sniper on
+ * the Nano 2's PAW3222, whose minimum is 480): run the sensor at its minimum and
+ * scale movement by wanted/minimum, carrying the remainder. */
+static float sw_cpi_scale = 1.0f;
+static float sw_cpi_acc_x = 0.0f;
+static float sw_cpi_acc_y = 0.0f;
+
+void pk_apply_cpi(void) {
+    uint16_t cpi = pk_current_cpi();
+    if (cpi < PK_DPI_MIN) {
+        sw_cpi_scale = (float)cpi / (float)PK_DPI_MIN;
+        cpi          = PK_DPI_MIN;
+    } else {
+        sw_cpi_scale = 1.0f;
+    }
+    sw_cpi_acc_x = 0.0f;
+    sw_cpi_acc_y = 0.0f;
+    pointing_device_set_cpi(cpi);
+}
+
+static uint16_t clamp_sniper(uint16_t d) {
+    if (d < PK_SNIPER_MIN) return PK_SNIPER_MIN;
+    if (d > PK_DPI_MAX) return PK_DPI_MAX;
+    return d;
+}
+
 void pk_refresh_leds(void) {
 #ifdef RGBLIGHT_ENABLE
     if (!(ext_cfg.led_flags & 0x01) || ext_cfg.led_brightness == 0) {
@@ -258,7 +284,7 @@ void pk_apply_runtime_config(void) {
         ext_cfg.active_dpi_index = 1;
     }
     keyboard_config.dpi_config = ext_cfg.active_dpi_index;
-    pointing_device_set_cpi(pk_current_cpi());
+    pk_apply_cpi();
 
     /* Sync sensor rotation */
     float rad  = (float)ext_cfg.sensor_angle_full * (float)(M_PI / 180.0);
@@ -363,7 +389,7 @@ static void pk_set_factory_defaults(void) {
     ext_cfg.dpi_presets[2]        = clamp_dpi(1200);
     ext_cfg.dpi_presets[3]        = clamp_dpi(1600);
     ext_cfg.dpi_presets[4]        = clamp_dpi(2400);
-    ext_cfg.sniper_dpi            = clamp_dpi(300);
+    ext_cfg.sniper_dpi            = clamp_sniper(300);
     ext_cfg.sensor_angle_deg      = 0;
     ext_cfg.accel_takeoff_x10     = 20;
     ext_cfg.accel_growth_x100     = 25;
@@ -600,7 +626,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 for (uint8_t i = 0; i < 5; i++) {
                     ext_cfg.dpi_presets[i] = clamp_dpi(read_u16_be(&data[7 + i * 2]));
                 }
-                ext_cfg.sniper_dpi        = clamp_dpi(read_u16_be(&data[17]));
+                ext_cfg.sniper_dpi        = clamp_sniper(read_u16_be(&data[17]));
                 ext_cfg.sensor_angle_deg  = (int8_t)data[19];
                 ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg; /* VAL_EXTRAS may follow with the full angle */
                 ext_cfg.accel_takeoff_x10 = data[20] >= 1 ? data[20] : 1;
@@ -608,6 +634,22 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 ext_cfg.accel_offset_x10  = data[22] >= 1 ? data[22] : 1;
                 ext_cfg.accel_limit_x100  = data[23] >= 1 ? data[23] : 1;
                 pk_apply_runtime_config();
+                break;
+            }
+            case VAL_RUNTIME: {
+                bool on;
+                if (data[3] == RT_TARGET_DRAG_SCROLL) {
+                    on = data[4] == RT_ACTION_TOGGLE ? !ds_key_active : data[4] == RT_ACTION_ON;
+                    pk_ds_key_set(on);
+                } else if (data[3] == RT_TARGET_SNIPER) {
+                    on            = data[4] == RT_ACTION_TOGGLE ? !sniper_active : data[4] == RT_ACTION_ON;
+                    sniper_active = on;
+                    pk_apply_cpi();
+                } else {
+                    data[0] = id_unhandled;
+                    break;
+                }
+                pk_trigger_blink(on ? 1 : 2);
                 break;
             }
             case VAL_EXTRAS: {
@@ -823,7 +865,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case PKC_SNIPER_TOGGLE:
             if (record->event.pressed) {
                 sniper_active = !sniper_active;
-                pointing_device_set_cpi(pk_current_cpi());
+                pk_apply_cpi();
                 pk_trigger_blink(sniper_active ? 1 : 2);
             }
             return false;
@@ -840,7 +882,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 
         case PKC_SNIPER:
             sniper_active = record->event.pressed;
-            pointing_device_set_cpi(pk_current_cpi());
+            pk_apply_cpi();
             return false;
 
         default:
@@ -852,12 +894,82 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
  * Sensor Rotation + Tunable Drag Scroll, then device hook (wheels)
  * ========================================================================= */
 
+/* Wiggle gesture: shake the ball left-right a few times to toggle drag scroll.
+ * Useful on button-less setups (Nano 2). A "flip" is a direction change after at
+ * least WIGGLE_AMPLITUDE counts; WIGGLE_FLIPS flips with no gap over WIGGLE_GAP_MS. */
+#ifndef WIGGLE_AMPLITUDE
+#    define WIGGLE_AMPLITUDE 25
+#endif
+#ifndef WIGGLE_FLIPS
+#    define WIGGLE_FLIPS 5
+#endif
+#ifndef WIGGLE_GAP_MS
+#    define WIGGLE_GAP_MS 250
+#endif
+#ifndef WIGGLE_COOLDOWN_MS
+#    define WIGGLE_COOLDOWN_MS 700
+#endif
+
+static void pk_wiggle_detect(int16_t x, int16_t y) {
+    static int16_t  acc       = 0;
+    static int8_t   dir       = 0;
+    static uint8_t  flips     = 0;
+    static uint16_t last_flip = 0;
+    static uint16_t cooldown  = 0;
+    static bool     cooling   = false;
+
+    if (cooling) {
+        if (timer_elapsed(cooldown) < WIGGLE_COOLDOWN_MS) return;
+        cooling = false;
+    }
+    if (flips && timer_elapsed(last_flip) > WIGGLE_GAP_MS) {
+        flips = 0;
+        dir   = 0;
+        acc   = 0;
+    }
+    if (abs(y) > abs(x)) {
+        return; /* only horizontal shakes */
+    }
+    acc += x;
+    int8_t new_dir = acc >= WIGGLE_AMPLITUDE ? 1 : (acc <= -WIGGLE_AMPLITUDE ? -1 : 0);
+    if (new_dir != 0 && new_dir != dir) {
+        if (dir != 0) {
+            flips++;
+        }
+        dir       = new_dir;
+        acc       = 0;
+        last_flip = timer_read();
+        if (flips >= WIGGLE_FLIPS) {
+            flips    = 0;
+            dir      = 0;
+            cooling  = true;
+            cooldown = timer_read();
+            pk_ds_key_set(!ds_key_active);
+            pk_trigger_blink(ds_key_active ? 1 : 2);
+        }
+    }
+}
+
 report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
     if (mouse_report.x != 0 || mouse_report.y != 0) {
         last_activity_timer = timer_read32();
 
+        /* 0. Software CPI scale (sniper below the sensor's minimum) */
+        if (sw_cpi_scale < 1.0f) {
+            sw_cpi_acc_x += (float)mouse_report.x * sw_cpi_scale;
+            sw_cpi_acc_y += (float)mouse_report.y * sw_cpi_scale;
+            mouse_report.x = (mouse_xy_report_t)sw_cpi_acc_x;
+            mouse_report.y = (mouse_xy_report_t)sw_cpi_acc_y;
+            sw_cpi_acc_x -= (float)mouse_report.x;
+            sw_cpi_acc_y -= (float)mouse_report.y;
+        }
+
+        if (ext_cfg.ds2_flags & DS2_FLAG_WIGGLE_TOGGLE) {
+            pk_wiggle_detect(mouse_report.x, mouse_report.y);
+        }
+
         /* 1. Optional ergonomic sensor rotation */
-        if (ext_cfg.sensor_angle_deg != 0) {
+        if (ext_cfg.sensor_angle_full != 0) {
             float rx       = (float)mouse_report.x * sensor_cos - (float)mouse_report.y * sensor_sin;
             float ry       = (float)mouse_report.x * sensor_sin + (float)mouse_report.y * sensor_cos;
             mouse_report.x = (mouse_xy_report_t)lrintf(rx);
