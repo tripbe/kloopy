@@ -266,8 +266,12 @@ class ProfileStoreTests(unittest.TestCase):
                 # 1. On Ploopy A+, 'Custom Firmware' tab is visible and picker has A+-only keycodes
                 self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
                 self.assertEqual(win.right_tabs.tabText(win._custom_fw_tab_index), "Custom Firmware")
-                pm_list, _ = win._category_lists_by_name["Ploopy & Mouse"]
-                aplus_labels = "\n".join(pm_list.item(i).text() for i in range(pm_list.count()))
+                def mouse_labels() -> str:
+                    win.picker.select("list", "Mouse")
+                    lw = win.picker.list
+                    return "\n".join(lw.item(i).text() for i in range(lw.count()))
+
+                aplus_labels = mouse_labels()
                 self.assertIn("PKC_GESTURE", aplus_labels)
                 self.assertIn("PKC_SNIPER", aplus_labels)
                 self.assertNotIn("[DRAG_SCROLL]", aplus_labels)
@@ -283,7 +287,7 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
 
-                adept_labels = "\n".join(pm_list.item(i).text() for i in range(pm_list.count()))
+                adept_labels = mouse_labels()
                 self.assertIn("PKC_DRAG_SCROLL_TD", adept_labels)
                 self.assertIn("PKC_SNIPER", adept_labels)
                 self.assertNotIn("PKC_TGL_VERT_SCRL", adept_labels)  # A+ wheels only
@@ -1000,6 +1004,102 @@ class FirmwareBuilderTests(unittest.TestCase):
             self.assertTrue(dlg.btn_start.isEnabled())
             dlg.close()
             app.processEvents()
+
+
+class AssignPaneTests(unittest.TestCase):
+    def test_catalog_and_search(self) -> None:
+        from ploopy_aplus_config.devices import MODEL_APLUS, MODEL_NANO2
+        from ploopy_aplus_config.picker import build_catalog, layer_keycode, search_catalog
+
+        names = ["Base", "Left", "KDE"]
+        cat = build_catalog(MODEL_APLUS, True, names, macro_count=16, macro_names={2: "Sign-off"})
+        cats = []
+        for a in cat:
+            if a.path[0] not in cats:
+                cats.append(a.path[0])
+        self.assertEqual(
+            cats,
+            ["KDE Plasma", "Mouse", "Editing", "Browsing", "Media & System", "Layers",
+             "Macros", "Keyboard Keys", "Special"],
+        )
+        # nothing from the old picker got lost
+        from ploopy_aplus_config.keycodes import PICKER_CATEGORIES
+        codes = {a.code for a in cat}
+        for cat_name, items in PICKER_CATEGORIES.items():
+            if cat_name == "Layers":
+                continue
+            for label, code in items:
+                if code in (0x7E40, 0x7E41, 0x7E42, 0x7E43, 0x7E44, 0x7E45, 0x7E46, 0x7E47,
+                            0x7E48, 0x7E49, 0x7E4A, 0x7E4B, 0x7E4C, 0x7E4D):
+                    continue  # model-specific, checked in the GUI test
+                self.assertIn(code, codes, label)
+
+        # search covers labels, shortcuts, QMK names and hex across categories
+        self.assertEqual(search_catalog(cat, "ctrl+c")[0].label, "Copy (Ctrl+C)")
+        self.assertIn(0x7703 - 1, [a.code for a in search_catalog(cat, "sign-off")])
+        self.assertTrue(any(a.code == 0x00AE for a in search_catalog(cat, "KC_MPLY")))
+        self.assertTrue(any(a.code == 0x7E45 for a in search_catalog(cat, "0x7e45")))
+        self.assertTrue(any(a.path[0] == "Layers" for a in search_catalog(cat, "toggle kde")))
+        self.assertEqual(search_catalog(cat, "nothing-matches-this"), [])
+
+        # layer form encodings
+        self.assertEqual(layer_keycode("MO", 2), 0x5222)
+        self.assertEqual(layer_keycode("TG", 1), 0x5261)
+        self.assertEqual(layer_keycode("DF", 0), 0x5240)
+        self.assertEqual(layer_keycode("LT", 2, 0x002C), 0x422C)
+
+        # Nano: no A+ wheel keys, no macros when the device reports none
+        nano = build_catalog(MODEL_NANO2, True, ["Base"], macro_count=0)
+        self.assertNotIn(0x7E41, {a.code for a in nano})
+        self.assertNotIn("Macros", {a.path[0] for a in nano})
+
+    def test_assign_pane_in_window(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.devices import MODEL_APLUS
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProfileStore(base_dir=Path(tmp) / "cfg")
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
+            try:
+                self.assertEqual(win.right_tabs.tabText(0), "Assign")
+                picker = win.picker
+                # categories browse with subcategories
+                self.assertTrue(picker.select("list", "KDE Plasma", "Desktops"))
+                self.assertIn(0x094F, picker.shown_codes())  # Next Virtual Desktop
+                self.assertNotIn(0x0119, picker.shown_codes())  # Paste is under Editing
+                # searching jumps across categories; Enter assigns the first match
+                win.selected_col = 2
+                picker.search.setText("paste")
+                self.assertEqual(picker.shown_codes()[0], 0x0119)
+                picker.search.returnPressed.emit()
+                app.processEvents()
+                self.assertEqual(win.keymap[win.current_layer][2], 0x0119)
+                # typed QMK expressions not in the catalogue are offered too
+                picker.search.setText("LT(1, KC_SPC)")
+                self.assertIn(0x412C, picker.shown_codes())
+                # recent list remembers the assignment and persists it
+                picker.search.clear()
+                self.assertTrue(picker.select("recent"))
+                self.assertEqual(picker.shown_codes()[0], 0x0119)
+                self.assertTrue((Path(tmp) / "cfg" / "recent_keycodes.json").exists())
+                # layer form
+                self.assertTrue(picker.select("layers"))
+                self.assertIs(picker.stack.currentWidget(), picker.layer_form)
+                form = picker.layer_form
+                form.cmb_kind.setCurrentIndex(form.cmb_kind.findData("TG"))
+                form.cmb_layer.setCurrentIndex(1)
+                form.btn_apply.click()
+                app.processEvents()
+                self.assertEqual(win.keymap[win.current_layer][2], 0x5261)
+                # the shortcut builder lives on the Shortcut… page
+                self.assertTrue(picker.select("page", 0))
+                self.assertTrue(win.human_input.isVisibleTo(picker))
+            finally:
+                win.close()
+                app.processEvents()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,637 @@
+"""Unified "Assign" pane: every action a button can get, in one searchable tree.
+
+The catalogue (build_catalog) is plain data so it can be tested without Qt.
+KeyPickerWidget shows it as category tree + action list, with a search field
+that covers every category, a Recent list, a small form for layer keys and
+room for extra pages (the shortcut builder lives on one).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QSplitter,
+    QStackedWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .devices import DeviceModel
+from .keycodes import (
+    BASIC_KEYCODES,
+    BUILDER_KEYS,
+    PICKER_CATEGORIES,
+    QK_LAYER_TAP_MIN,
+    QK_MACRO,
+    QK_DF,
+    QK_MO,
+    QK_OSL,
+    QK_TG,
+    QK_TO,
+    QK_TT,
+    describe_keycode,
+    format_human_shortcut,
+    format_keycode,
+    parse_keycode,
+    ploopy_mouse_items_for_model,
+)
+
+QK_LALT = 0x0400
+QK_LCTL = 0x0100
+QK_LSFT = 0x0200
+QK_LGUI = 0x0800
+
+LAYERS_CATEGORY = "Layers"
+RECENT_LIMIT = 12
+
+
+@dataclass(frozen=True)
+class KeyAction:
+    label: str
+    code: int
+    path: Tuple[str, ...]  # (category, subcategory)
+    keywords: str = ""
+
+    def haystack(self) -> str:
+        human = format_human_shortcut(self.code) or ""
+        return " ".join(
+            (
+                self.label,
+                " ".join(self.path),
+                format_keycode(self.code),
+                human,
+                f"0x{self.code:04x}",
+                self.keywords,
+            )
+        ).lower()
+
+
+def _from_old(category: str, labels: Dict[str, Sequence[str]]) -> List[KeyAction]:
+    """Sort the entries of an old PICKER_CATEGORIES list into subcategories by label."""
+    by_label = {label: code for label, code in PICKER_CATEGORIES[category]}
+    out: List[KeyAction] = []
+    for sub, names in labels.items():
+        for name in names:
+            out.append(KeyAction(name, by_label[name], (category, sub)))
+    return out
+
+
+def _kde_actions() -> List[KeyAction]:
+    cat = "KDE Plasma"
+    old = {label: code for label, code in PICKER_CATEGORIES["KDE Plasma 6"]}
+
+    def a(sub: str, label: str, code: Optional[int] = None, kw: str = "") -> KeyAction:
+        return KeyAction(label, old[label] if code is None else code, (cat, sub), kw)
+
+    return [
+        a("Desktops", "Prev Virtual Desktop (Ctrl+Meta+Left)", kw="workspace"),
+        a("Desktops", "Next Virtual Desktop (Ctrl+Meta+Right)", kw="workspace"),
+        a("Desktops", "Desktop Above (Ctrl+Meta+Up)", kw="workspace"),
+        a("Desktops", "Desktop Below (Ctrl+Meta+Down)", kw="workspace"),
+        a("Windows", "Switch Window (Alt+Tab)", kw="task switcher"),
+        a("Windows", "Prev Window (Alt+Shift+Tab)", kw="task switcher"),
+        a("Windows", "Current App Windows (Alt+`)"),
+        a("Windows", "Quick Tile Left (Meta+Left)", kw="snap"),
+        a("Windows", "Quick Tile Right (Meta+Right)", kw="snap"),
+        a("Windows", "Quick Tile Top (Meta+Up)", kw="snap"),
+        a("Windows", "Quick Tile Bottom (Meta+Down)", kw="snap"),
+        a("Windows", "Maximize Window (Meta+PgUp)"),
+        a("Windows", "Minimize Window (Meta+PgDn)"),
+        a("Windows", "Close Window (Alt+F4)", kw="quit exit"),
+        a("Overview & Effects", "KDE Overview (Meta+W)", kw="expose"),
+        a("Overview & Effects", "Grid View (Meta+G)"),
+        a("Overview & Effects", "Present Windows (Ctrl+F9)", kw="expose"),
+        a("Overview & Effects", "All Desktops Windows (Ctrl+F10)", kw="expose"),
+        a("Overview & Effects", "Peek at Desktop (Meta+D)", kw="show desktop"),
+        a("Overview & Effects", "Tiling Editor (Meta+T)"),
+        a("Apps & System", "KRunner Search (Alt+Space)", kw="launcher run"),
+        a("Apps & System", "Clipboard History (Meta+V)", QK_LGUI | 0x0019, "klipper"),
+        a("Apps & System", "Emoji Selector (Meta+.)", QK_LGUI | 0x0037),
+        a("Apps & System", "File Manager (Meta+E)", QK_LGUI | 0x0008, "dolphin"),
+        a("Apps & System", "Screenshot Region (Meta+Shift+Print)", QK_LGUI | QK_LSFT | 0x0046, "spectacle"),
+        a("Apps & System", "System Monitor (Ctrl+Esc)", QK_LCTL | 0x0029, "task manager"),
+        a("Apps & System", "Lock Screen (Ctrl+Alt+L)"),
+    ]
+
+
+def _editing_actions() -> List[KeyAction]:
+    cat = "Editing"
+    items = _from_old(
+        "Editing & Browser",
+        {
+            "Clipboard": ("Copy (Ctrl+C)", "Paste (Ctrl+V)", "Cut (Ctrl+X)"),
+            "Undo & Redo": ("Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Redo (Ctrl+Y)"),
+            "Keys": ("Escape", "Enter", "Delete"),
+        },
+    )
+    items = [KeyAction(i.label, i.code, (cat, i.path[1])) for i in items]
+    items[3:3] = [KeyAction("Select All (Ctrl+A)", QK_LCTL | 0x0004, (cat, "Clipboard"))]
+    items += [
+        KeyAction("Save (Ctrl+S)", QK_LCTL | 0x0016, (cat, "Common")),
+        KeyAction("Find (Ctrl+F)", QK_LCTL | 0x0009, (cat, "Common"), "search"),
+        KeyAction("Backspace", 0x002A, (cat, "Keys")),
+        KeyAction("Tab", 0x002B, (cat, "Keys")),
+        KeyAction("Word Left (Ctrl+Left)", QK_LCTL | 0x0050, (cat, "Navigation")),
+        KeyAction("Word Right (Ctrl+Right)", QK_LCTL | 0x004F, (cat, "Navigation")),
+        KeyAction("Home", 0x004A, (cat, "Navigation")),
+        KeyAction("End", 0x004D, (cat, "Navigation")),
+        KeyAction("Page Up", 0x004B, (cat, "Navigation")),
+        KeyAction("Page Down", 0x004E, (cat, "Navigation")),
+    ]
+    return items
+
+
+def _browsing_actions() -> List[KeyAction]:
+    cat = "Browsing"
+    items = _from_old(
+        "Editing & Browser",
+        {
+            "Tabs": (
+                "New Tab (Ctrl+T)",
+                "Close Tab (Ctrl+W)",
+                "Reopen Tab (Ctrl+Shift+T)",
+                "Next Tab (Ctrl+Tab)",
+                "Prev Tab (Ctrl+Shift+Tab)",
+            ),
+            "Page": ("Browser Back", "Browser Forward", "Browser Refresh"),
+            "Zoom": ("Zoom In (Ctrl+=)", "Zoom Out (Ctrl+-)", "Zoom Reset (Ctrl+0)"),
+        },
+    )
+    items = [KeyAction(i.label, i.code, (cat, i.path[1])) for i in items]
+    items += [
+        KeyAction("Back (Alt+Left)", QK_LALT | 0x0050, (cat, "Page"), "history"),
+        KeyAction("Forward (Alt+Right)", QK_LALT | 0x004F, (cat, "Page"), "history"),
+        KeyAction("Address Bar (Ctrl+L)", QK_LCTL | 0x000F, (cat, "Page"), "url location"),
+        KeyAction("Reload (F5)", 0x003E, (cat, "Page"), "refresh"),
+    ]
+    return items
+
+
+def _media_actions() -> List[KeyAction]:
+    cat = "Media & System"
+    items = _from_old(
+        "Media & System",
+        {
+            "Playback": ("Play / Pause", "Next Track", "Previous Track"),
+            "Volume": ("Volume Up", "Volume Down", "Mute Audio"),
+            "System": ("Brightness Up", "Brightness Down", "Print Screen"),
+        },
+    )
+    items.insert(3, KeyAction("Stop", 0x00AD, (cat, "Playback")))
+    items += [
+        KeyAction("Calculator", 0x00B3, (cat, "System")),
+        KeyAction("Sleep", 0x00A6, (cat, "System"), "suspend"),
+    ]
+    return items
+
+
+def _mouse_actions(model: DeviceModel, has_custom_fw: bool) -> List[KeyAction]:
+    out: List[KeyAction] = []
+    for label, code in ploopy_mouse_items_for_model(model.model_id, has_custom_fw=has_custom_fw):
+        if code in (0x0000, 0x0001):
+            continue  # listed under Special
+        if 0x00D1 <= code <= 0x00D8:
+            sub = "Buttons"
+        elif 0x00D9 <= code <= 0x00DC:
+            sub = "Scroll"
+        else:
+            sub = "Ploopy Features"
+        out.append(KeyAction(label, code, ("Mouse", sub), "click"))
+    return out
+
+
+def _layer_actions(layer_names: Sequence[str]) -> List[KeyAction]:
+    """Searchable layer entries; browsing them uses the Layers form instead."""
+    out: List[KeyAction] = []
+    for verb, fn, base in LAYER_KINDS_SIMPLE:
+        for i, name in enumerate(layer_names):
+            out.append(KeyAction(f"{verb} {name} — {fn}({i})", base | i, (LAYERS_CATEGORY, verb), "layer"))
+    return out
+
+
+def _keyboard_actions() -> List[KeyAction]:
+    cat = "Keyboard Keys"
+
+    def sub_for(code: int) -> Optional[str]:
+        if 0x04 <= code <= 0x1D:
+            return "Letters"
+        if 0x1E <= code <= 0x27:
+            return "Digits"
+        if 0x3A <= code <= 0x45 or 0x68 <= code <= 0x73:
+            return "Function Keys"
+        if code in (0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x49, 0x4C, 0x65):
+            return "Editing"
+        if 0x4A <= code <= 0x52 or code in (0x46, 0x48):
+            return "Navigation"
+        if 0x2D <= code <= 0x38:
+            return "Symbols"
+        if 0x53 <= code <= 0x63:
+            return "Numpad"
+        if 0xE0 <= code <= 0xE7:
+            return "Modifiers"
+        if code in (0x39, 0x47):
+            return "Locks"
+        return None
+
+    out: List[KeyAction] = []
+    for code, (_name, label) in sorted(BASIC_KEYCODES.items()):
+        sub = sub_for(code)
+        if sub:
+            out.append(KeyAction(label, code, (cat, sub), "key"))
+    return out
+
+
+def build_catalog(
+    model: DeviceModel,
+    has_custom_fw: bool,
+    layer_names: Sequence[str],
+    macro_count: int = 0,
+    macro_names: Optional[Dict[int, str]] = None,
+) -> List[KeyAction]:
+    """Every action the Assign pane offers for this device, in display order."""
+    macro_names = macro_names or {}
+    macros = [
+        KeyAction(
+            f"Macro {i}: {macro_names[i]}" if macro_names.get(i) else f"Macro {i}",
+            QK_MACRO + i,
+            ("Macros", ""),
+            "macro",
+        )
+        for i in range(macro_count)
+    ]
+    special = [
+        KeyAction("Transparent (use the layer below)", 0x0001, ("Special", ""), "trns pass through"),
+        KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
+        KeyAction("Bootloader (QK_BOOT)", 0x7C00, ("Special", ""), "flash reset"),
+    ]
+    return (
+        _kde_actions()
+        + _mouse_actions(model, has_custom_fw)
+        + _editing_actions()
+        + _browsing_actions()
+        + _media_actions()
+        + _layer_actions(layer_names)
+        + macros
+        + _keyboard_actions()
+        + special
+    )
+
+
+def search_catalog(catalog: Sequence[KeyAction], text: str) -> List[KeyAction]:
+    """Entries containing every word of text (case-insensitive), without duplicates."""
+    words = text.lower().split()
+    seen = set()
+    out: List[KeyAction] = []
+    for act in catalog:
+        if (act.label, act.code) in seen:
+            continue
+        hay = act.haystack()
+        if all(w in hay for w in words):
+            seen.add((act.label, act.code))
+            out.append(act)
+    return out
+
+
+# (verb, QMK function, base) for the simple layer keys; LT is handled separately
+LAYER_KINDS_SIMPLE: Tuple[Tuple[str, str, int], ...] = (
+    ("Hold", "MO", QK_MO),
+    ("Toggle", "TG", QK_TG),
+    ("Switch To", "TO", QK_TO),
+    ("One-Shot", "OSL", QK_OSL),
+    ("Tap-Toggle", "TT", QK_TT),
+    ("Set Default", "DF", QK_DF),
+)
+
+LAYER_FORM_KINDS: Tuple[Tuple[str, str, str], ...] = (
+    ("MO", "Hold: layer is active while the button is held", "Hold"),
+    ("TG", "Toggle: press to turn the layer on, press again to turn it off", "Toggle"),
+    ("TO", "Switch to: make this the only active layer", "Switch To"),
+    ("OSL", "One-shot: the next button press uses the layer", "One-Shot"),
+    ("TT", "Tap-toggle: hold for momentary, tap 5 times to toggle", "Tap-Toggle"),
+    ("DF", "Set default: change the base layer (until unplugged)", "Set Default"),
+    ("LT", "Hold for layer, tap for a key", "Layer-Tap"),
+)
+
+
+def layer_keycode(kind: str, layer: int, tap_key: int = 0x0004) -> int:
+    if kind == "LT":
+        return QK_LAYER_TAP_MIN | ((layer & 0x0F) << 8) | (tap_key & 0xFF)
+    base = {fn: b for _v, fn, b in LAYER_KINDS_SIMPLE}[kind]
+    return base | layer
+
+
+class _LayerForm(QWidget):
+    keycodeChosen = pyqtSignal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        form = QFormLayout()
+        self.cmb_kind = QComboBox()
+        for fn, text, _verb in LAYER_FORM_KINDS:
+            self.cmb_kind.addItem(text, fn)
+        self.cmb_layer = QComboBox()
+        self.cmb_tap = QComboBox()
+        for label, code in BUILDER_KEYS:
+            self.cmb_tap.addItem(label, code)
+        form.addRow("Action:", self.cmb_kind)
+        form.addRow("Layer:", self.cmb_layer)
+        self.lbl_tap = QLabel("Tap key:")
+        form.addRow(self.lbl_tap, self.cmb_tap)
+        v.addLayout(form)
+        self.preview = QLabel()
+        self.preview.setWordWrap(True)
+        v.addWidget(self.preview)
+        self.btn_apply = QPushButton("Assign to Selected Button")
+        self.btn_apply.clicked.connect(lambda: self.keycodeChosen.emit(self.keycode()))
+        v.addWidget(self.btn_apply)
+        v.addStretch(1)
+        for c in (self.cmb_kind, self.cmb_layer, self.cmb_tap):
+            c.currentIndexChanged.connect(self._update)
+        self._update()
+
+    def set_layer_names(self, names: Sequence[str]) -> None:
+        cur = self.cmb_layer.currentIndex()
+        self.cmb_layer.blockSignals(True)
+        self.cmb_layer.clear()
+        for i, name in enumerate(names):
+            self.cmb_layer.addItem(name, i)
+        self.cmb_layer.setCurrentIndex(min(max(cur, 1 if len(names) > 1 else 0), len(names) - 1))
+        self.cmb_layer.blockSignals(False)
+        self._update()
+
+    def keycode(self) -> int:
+        return layer_keycode(
+            str(self.cmb_kind.currentData()),
+            int(self.cmb_layer.currentData() or 0),
+            int(self.cmb_tap.currentData() or 0x0004),
+        )
+
+    def _update(self) -> None:
+        is_lt = self.cmb_kind.currentData() == "LT"
+        self.cmb_tap.setVisible(is_lt)
+        self.lbl_tap.setVisible(is_lt)
+        kc = self.keycode()
+        self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b> &nbsp; [{format_keycode(kc)}]")
+
+
+class KeyPickerWidget(QWidget):
+    """Category tree + action list + search; emits keycodeChosen(code)."""
+
+    keycodeChosen = pyqtSignal(int)
+
+    def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._recent_path = recent_path
+        self._recent: List[int] = self._load_recent()
+        self._catalog: List[KeyAction] = []
+        self._pages: List[Tuple[str, QWidget]] = []
+        self._current_key: Tuple = ("recent",)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(4, 4, 4, 4)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search all actions… (name, shortcut like ctrl+c, QMK name or hex)")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._refresh_list)
+        self.search.returnPressed.connect(self._apply_first_match)
+        v.addWidget(self.search)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setMinimumWidth(150)
+        self.tree.currentItemChanged.connect(self._on_tree_changed)
+        split.addWidget(self.tree)
+
+        self.stack = QStackedWidget()
+        self.list = QListWidget()
+        self.list.itemClicked.connect(self._on_item_activated)
+        self.list.itemActivated.connect(self._on_item_activated)
+        self.stack.addWidget(self.list)  # index 0
+        self.layer_form = _LayerForm()
+        self.layer_form.keycodeChosen.connect(self._choose)
+        self.stack.addWidget(self.layer_form)  # index 1
+        split.addWidget(self.stack)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setSizes([170, 380])
+        v.addWidget(split, stretch=1)
+
+        self.hint = QLabel("Click an action to assign it to the selected button.")
+        self.hint.setStyleSheet("color: gray;")
+        v.addWidget(self.hint)
+
+    # ---- public API -------------------------------------------------------
+    def set_context(
+        self,
+        model: DeviceModel,
+        has_custom_fw: bool,
+        layer_names: Sequence[str],
+        macro_count: int = 0,
+        macro_names: Optional[Dict[int, str]] = None,
+    ) -> None:
+        self._catalog = build_catalog(model, has_custom_fw, layer_names, macro_count, macro_names)
+        self.layer_form.set_layer_names(layer_names)
+        self._rebuild_tree()
+
+    def add_page(self, title: str, widget: QWidget) -> None:
+        """Add a free-form page (e.g. the shortcut builder) as a tree entry."""
+        self.stack.addWidget(widget)
+        self._pages.append((title, widget))
+        self._rebuild_tree()
+
+    def note_recent(self, code: int) -> None:
+        code &= 0xFFFF
+        self._recent = [code] + [c for c in self._recent if c != code]
+        self._recent = self._recent[:RECENT_LIMIT]
+        self._save_recent()
+        if self._current_key == ("recent",) and not self.search.text().strip():
+            self._refresh_list()
+
+    def catalog(self) -> List[KeyAction]:
+        return list(self._catalog)
+
+    def recent_codes(self) -> List[int]:
+        return list(self._recent)
+
+    def shown_codes(self) -> List[int]:
+        return [
+            int(self.list.item(i).data(Qt.ItemDataRole.UserRole))
+            for i in range(self.list.count())
+            if self.list.item(i).data(Qt.ItemDataRole.UserRole) is not None
+        ]
+
+    def select(self, *key: str) -> bool:
+        """Select a tree entry, e.g. select('list', 'Mouse') or select('layers')."""
+        it = self._find_tree_item(tuple(key))
+        if it is not None:
+            self.tree.setCurrentItem(it)
+            return True
+        return False
+
+    # ---- tree -------------------------------------------------------------
+    def _rebuild_tree(self) -> None:
+        cur = self._current_key
+        self.tree.blockSignals(True)
+        self.tree.clear()
+
+        def add(parent, text: str, key: Tuple) -> QTreeWidgetItem:
+            it = QTreeWidgetItem([text])
+            it.setData(0, Qt.ItemDataRole.UserRole, key)
+            if parent is None:
+                self.tree.addTopLevelItem(it)
+            else:
+                parent.addChild(it)
+            return it
+
+        add(None, "★ Recent", ("recent",))
+        cats: Dict[str, List[str]] = {}
+        for act in self._catalog:
+            subs = cats.setdefault(act.path[0], [])
+            if act.path[1] and act.path[1] not in subs:
+                subs.append(act.path[1])
+        for cat, subs in cats.items():
+            if cat == LAYERS_CATEGORY:
+                add(None, "Layers", ("layers",))
+                continue
+            top = add(None, cat, ("list", cat))
+            for sub in subs:
+                add(top, sub, ("list", cat, sub))
+        for idx, (title, _w) in enumerate(self._pages):
+            add(None, title, ("page", idx))
+        self.tree.blockSignals(False)
+
+        target = self._find_tree_item(cur) or self.tree.topLevelItem(0)
+        self.tree.setCurrentItem(target)
+        self._on_tree_changed(target, None)
+
+    def _find_tree_item(self, key: Tuple) -> Optional[QTreeWidgetItem]:
+        stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        while stack:
+            it = stack.pop(0)
+            if tuple(it.data(0, Qt.ItemDataRole.UserRole)) == key:
+                return it
+            stack.extend(it.child(i) for i in range(it.childCount()))
+        return None
+
+    def _on_tree_changed(self, item: Optional[QTreeWidgetItem], _prev) -> None:
+        if item is None:
+            return
+        self._current_key = tuple(item.data(0, Qt.ItemDataRole.UserRole))
+        if self.search.text():
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+        self._refresh_list()
+
+    # ---- list -------------------------------------------------------------
+    def _refresh_list(self) -> None:
+        text = self.search.text().strip()
+        key = self._current_key
+        if not text and key[0] == "layers":
+            self.stack.setCurrentIndex(1)
+            self.hint.hide()
+            return
+        if not text and key[0] == "page":
+            self.stack.setCurrentWidget(self._pages[key[1]][1])
+            self.hint.hide()
+            return
+        self.stack.setCurrentIndex(0)
+        self.hint.show()
+        self.list.clear()
+
+        if text:
+            matches = search_catalog(self._catalog, text)
+            for act in matches:
+                self._add_item(act.label, act.code, " › ".join(p for p in act.path if p))
+            try:
+                code = parse_keycode(text)
+            except ValueError:
+                code = None
+            if code is not None and all(a.code != code for a in matches):
+                self._add_item(f"Use “{text}”: {describe_keycode(code)}", code, "typed keycode")
+            if self.list.count() == 0:
+                self._add_note("No matching action. Try the Shortcut… page for key combinations.")
+            return
+
+        if key[0] == "recent":
+            if not self._recent:
+                self._add_note("Actions you assign will appear here.")
+            by_code = {}
+            for act in self._catalog:
+                by_code.setdefault(act.code, act.label)
+            for code in self._recent:
+                self._add_item(by_code.get(code, describe_keycode(code)), code, "")
+            return
+
+        for act in self._catalog:
+            if act.path[0] == key[1] and (len(key) < 3 or act.path[1] == key[2]):
+                self._add_item(act.label, act.code, act.path[1] if len(key) < 3 else "")
+
+    def _add_item(self, label: str, code: int, where: str) -> None:
+        text = f"{label}   [{format_keycode(code)}]"
+        if where:
+            text += f"   · {where}"
+        it = QListWidgetItem(text)
+        it.setData(Qt.ItemDataRole.UserRole, code)
+        human = format_human_shortcut(code)
+        tip = f"{describe_keycode(code)}\nQMK: {format_keycode(code)}  (0x{code:04X})"
+        if human:
+            tip += f"\nShortcut: {human}"
+        it.setToolTip(tip)
+        self.list.addItem(it)
+
+    def _add_note(self, text: str) -> None:
+        it = QListWidgetItem(text)
+        it.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.list.addItem(it)
+
+    def _on_item_activated(self, item: QListWidgetItem) -> None:
+        code = item.data(Qt.ItemDataRole.UserRole)
+        if code is not None:
+            self._choose(int(code))
+
+    def _apply_first_match(self) -> None:
+        for i in range(self.list.count()):
+            code = self.list.item(i).data(Qt.ItemDataRole.UserRole)
+            if code is not None:
+                self._choose(int(code))
+                return
+
+    def _choose(self, code: int) -> None:
+        self.keycodeChosen.emit(code)
+
+    # ---- recent persistence ----------------------------------------------
+    def _load_recent(self) -> List[int]:
+        if not self._recent_path or not self._recent_path.exists():
+            return []
+        try:
+            data = json.loads(self._recent_path.read_text())
+            return [int(c) & 0xFFFF for c in data][:RECENT_LIMIT]
+        except (ValueError, TypeError, OSError):
+            return []
+
+    def _save_recent(self) -> None:
+        if not self._recent_path:
+            return
+        try:
+            self._recent_path.parent.mkdir(parents=True, exist_ok=True)
+            self._recent_path.write_text(json.dumps(self._recent))
+        except OSError:
+            pass

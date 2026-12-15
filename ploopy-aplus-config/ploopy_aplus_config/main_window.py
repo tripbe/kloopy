@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -39,6 +40,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QSlider,
     QSplitter,
     QStatusBar,
@@ -74,7 +76,6 @@ from .kde_mouse import (
 )
 from .keycodes import (
     BUILDER_KEYS,
-    PICKER_CATEGORIES,
     QK_LALT,
     QK_LCTL,
     QK_LGUI,
@@ -85,10 +86,9 @@ from .keycodes import (
     describe_keycode,
     format_human_shortcut,
     format_keycode,
-    layer_items_for_model,
     parse_keycode,
-    ploopy_mouse_items_for_model,
 )
+from .picker import KeyPickerWidget
 from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
 
 
@@ -333,6 +333,7 @@ class MainWindow(QMainWindow):
         self._undo_stack: List[List[List[int]]] = []
         self._close_to_tray: bool = False
         self._has_custom_fw: bool = False
+        self._macro_count: int = 0
         self.tray_icon: Optional[QSystemTrayIcon] = None
 
         self._poll_timer = QTimer(self)
@@ -445,21 +446,10 @@ class MainWindow(QMainWindow):
         splitter.addWidget(self.right_tabs)
         splitter.setSizes([470, 530])
 
-        # Category tabs
-        self._category_lists_by_name: dict[str, Tuple[QListWidget, QLineEdit]] = {}
-        for cat_name, items in PICKER_CATEGORIES.items():
-            tab = QWidget()
-            v = QVBoxLayout(tab)
-            search = QLineEdit()
-            search.setPlaceholderText(f"Filter {cat_name}…")
-            lw = QListWidget()
-            self._populate_picker_list(lw, items)
-            lw.itemClicked.connect(self._on_picker_item_clicked)
-            search.textChanged.connect(lambda text, widget=lw: self._filter_list(widget, text))
-            v.addWidget(search)
-            v.addWidget(lw)
-            self.right_tabs.addTab(tab, cat_name.replace("&", "&&"))
-            self._category_lists_by_name[cat_name] = (lw, search)
+        # Assign pane: every action in one searchable category tree
+        self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json")
+        self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
+        self.right_tabs.addTab(self.picker, "Assign")
 
         # Custom Shortcut / Raw QMK tab
         custom_tab = QWidget()
@@ -523,7 +513,7 @@ class MainWindow(QMainWindow):
         human_layout.addLayout(human_row)
         cv.addWidget(human_group)
 
-        raw_group = QGroupBox("Raw QMK Keycode / Hex (copy & paste)")
+        raw_group = QGroupBox("Raw QMK Keycode / Hex (copy && paste)")
         raw_layout = QVBoxLayout(raw_group)
         raw_hint = QLabel(
             "Canonical QMK expression or hex: LAG(KC_C), LCG(KC_LEFT), TG(3), MO(3), MS_BTN1, 0x0C06"
@@ -557,7 +547,11 @@ class MainWindow(QMainWindow):
         cv.addWidget(rec_group)
 
         cv.addStretch(1)
-        self.right_tabs.addTab(custom_tab, "Shortcut / Raw")
+        shortcut_scroll = QScrollArea()
+        shortcut_scroll.setWidgetResizable(True)
+        shortcut_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        shortcut_scroll.setWidget(custom_tab)
+        self.picker.add_page("Shortcut…", shortcut_scroll)
         self._update_builder_preview()
 
         # Profiles tab
@@ -570,7 +564,7 @@ class MainWindow(QMainWindow):
         p_btns = QHBoxLayout()
         btn_save_p = QPushButton("Save Current…")
         btn_save_p.clicked.connect(self._save_profile)
-        btn_apply_p = QPushButton("Apply to A+")
+        btn_apply_p = QPushButton("Apply to Trackball")
         btn_apply_p.clicked.connect(self._apply_selected_profile)
         btn_del_p = QPushButton("Delete")
         btn_del_p.clicked.connect(self._delete_selected_profile)
@@ -981,13 +975,6 @@ class MainWindow(QMainWindow):
         self.layer_combo.setCurrentIndex(self.current_layer)
         self.layer_combo.blockSignals(False)
 
-    def _populate_picker_list(self, lw: QListWidget, items: List[Tuple[str, int]]) -> None:
-        lw.clear()
-        for label, code in items:
-            it = QListWidgetItem(f"{label}   [{format_keycode(code)}]")
-            it.setData(Qt.ItemDataRole.UserRole, code)
-            lw.addItem(it)
-
     def _refresh_model_specific_ui(self) -> None:
         """Update visible tabs and keycode options to match the currently selected Ploopy model."""
         supported = self.model.supports_custom_fw
@@ -997,20 +984,13 @@ class MainWindow(QMainWindow):
             self.right_tabs.setCurrentIndex(0)
         self.right_tabs.setTabVisible(self._custom_fw_tab_index, supported)
 
-        # 2. Refresh 'Ploopy & Mouse' list with ONLY this model's custom keycodes
-        if "Ploopy & Mouse" in self._category_lists_by_name:
-            pm_list, pm_search = self._category_lists_by_name["Ploopy & Mouse"]
-            self._populate_picker_list(
-                pm_list,
-                ploopy_mouse_items_for_model(self.model.model_id, has_custom_fw=self._has_custom_fw),
-            )
-            self._filter_list(pm_list, pm_search.text())
-
-        # 3. Refresh 'Layers' list with this model's layer names & layer count
-        if "Layers" in self._category_lists_by_name:
-            ly_list, ly_search = self._category_lists_by_name["Layers"]
-            self._populate_picker_list(ly_list, layer_items_for_model(self.layer_names))
-            self._filter_list(ly_list, ly_search.text())
+        # 2. Assign pane: this model's actions, layer names and macro slots
+        self.picker.set_context(
+            self.model,
+            has_custom_fw=self._has_custom_fw,
+            layer_names=self.layer_names,
+            macro_count=self._macro_count,
+        )
 
         # 4. Update KDE Quick Setup button label with model & target layer
         self.btn_kde_setup.setText(
@@ -1025,6 +1005,7 @@ class MainWindow(QMainWindow):
         try:
             info = self.device.connect()
             self.model = info.model
+            self._macro_count = info.macro_count
             self.canvas.set_model(self.model)
             self.keymap = self.device.get_keymap()
             self._sync_layer_combo(len(self.keymap))
@@ -1048,6 +1029,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Read {len(self.keymap)} layers from {info.name}.", 4000)
         except HidDeviceError as exc:
             self._has_custom_fw = False
+            self._macro_count = 0
             self.custom_fw_panel.attach_client(None, is_supported=self.model.supports_custom_fw, is_offline=True)
             self.canvas.set_custom_ring_colors({})
             self.keymap = self.model.factory_keymap_list()
@@ -1207,19 +1189,9 @@ class MainWindow(QMainWindow):
         self.selected_col = col
         self._refresh_canvas_and_summary()
 
-    def _on_picker_item_clicked(self, item: QListWidgetItem) -> None:
-        kc = item.data(Qt.ItemDataRole.UserRole)
-        if kc is not None:
-            self._apply_keycode_to_selected(int(kc))
-
     def _apply_keycode_to_selected(self, kc: int) -> None:
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
-
-    def _filter_list(self, widget: QListWidget, text: str) -> None:
-        needle = text.strip().lower()
-        for i in range(widget.count()):
-            item = widget.item(i)
-            item.setHidden(needle not in item.text().lower())
+        self.picker.note_recent(kc)
 
     def _builder_keycode(self) -> int:
         mods = 0

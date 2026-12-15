@@ -99,6 +99,17 @@ BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x00DA: ("MS_WHLD", "Scroll Down"),
     0x00DB: ("MS_WHLL", "Scroll Left"),
     0x00DC: ("MS_WHLR", "Scroll Right"),
+    # Numpad
+    0x0053: ("KC_NUM", "Num Lock"),
+    0x0054: ("KC_PSLS", "Numpad /"),
+    0x0055: ("KC_PAST", "Numpad *"),
+    0x0056: ("KC_PMNS", "Numpad -"),
+    0x0057: ("KC_PPLS", "Numpad +"),
+    0x0058: ("KC_PENT", "Numpad Enter"),
+    **{0x0059 + i: (f"KC_P{i + 1}", f"Numpad {i + 1}") for i in range(9)},
+    0x0062: ("KC_P0", "Numpad 0"),
+    0x0063: ("KC_PDOT", "Numpad ."),
+    0x0065: ("KC_APP", "Menu"),
     # Modifiers
     0x00E0: ("KC_LCTL", "Left Ctrl"),
     0x00E1: ("KC_LSFT", "Left Shift"),
@@ -178,6 +189,13 @@ _NAME_TO_CODE: Dict[str, int] = {}
 for _code, (_name, _label) in {**BASIC_KEYCODES, **PLOOPY_CUSTOM_KEYCODES}.items():
     _NAME_TO_CODE[_name] = _code
 _NAME_TO_CODE.update(KEYCODE_ALIASES)
+
+# Dynamic (VIA) macros: QK_MACRO_0 .. QK_MACRO_127
+QK_MACRO = 0x7700
+QK_MACRO_MAX = 0x777F
+for _i in range(128):
+    _NAME_TO_CODE[f"QK_MACRO_{_i}"] = QK_MACRO + _i
+    _NAME_TO_CODE[f"MC_{_i}"] = QK_MACRO + _i
 
 # Modifier bitmasks (QK_MODS range 0x0100..0x1FFF)
 QK_LCTL = 0x0100
@@ -302,6 +320,8 @@ def format_keycode(code: int) -> str:
         return BASIC_KEYCODES[code][0]
     if code in PLOOPY_CUSTOM_KEYCODES:
         return PLOOPY_CUSTOM_KEYCODES[code][0]
+    if QK_MACRO <= code <= QK_MACRO_MAX:
+        return f"QK_MACRO_{code - QK_MACRO}"
 
     # Layer tap: LT(layer, kc)
     if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
@@ -347,6 +367,8 @@ def describe_keycode(code: int) -> str:
         return BASIC_KEYCODES[code][1]
     if code in PLOOPY_CUSTOM_KEYCODES:
         return PLOOPY_CUSTOM_KEYCODES[code][1]
+    if QK_MACRO <= code <= QK_MACRO_MAX:
+        return f"Macro {code - QK_MACRO}"
 
     if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
         layer = (code >> 8) & 0x0F
