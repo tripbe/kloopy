@@ -8,3 +8,4 @@ __pycache__/
 
 # Build output (rebuild with ploopy-aplus-config/build-firmware.sh)
 *.uf2
+/ploopy_viamenus/
