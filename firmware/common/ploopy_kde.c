@@ -910,9 +910,11 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
  * Sensor Rotation + Tunable Drag Scroll, then device hook (wheels)
  * ========================================================================= */
 
-/* Wiggle gesture: shake the ball left-right a few times to toggle drag scroll.
- * Useful on button-less setups (Nano 2). A "flip" is a direction change after at
- * least WIGGLE_AMPLITUDE counts; WIGGLE_FLIPS flips with no gap over WIGGLE_GAP_MS. */
+/* Wiggle gesture: shake the ball back and forth a few times to toggle drag scroll.
+ * Useful on button-less setups (Nano 2). Left-right, up-down and diagonal shakes all
+ * count: each axis is tracked on its own. A "flip" is a direction change after at
+ * least WIGGLE_AMPLITUDE counts; WIGGLE_FLIPS flips on one axis, each within
+ * WIGGLE_GAP_MS of the previous one, toggle drag scroll. */
 #ifndef WIGGLE_AMPLITUDE
 #    define WIGGLE_AMPLITUDE 25
 #endif
@@ -926,13 +928,48 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 #    define WIGGLE_COOLDOWN_MS 400
 #endif
 
+typedef struct {
+    int16_t  acc;       /* travel against the current direction */
+    int8_t   dir;       /* current stroke direction, 0 = none yet */
+    uint8_t  flips;
+    uint16_t last_flip;
+} pk_wiggle_axis_t;
+
+static pk_wiggle_axis_t wiggle_x, wiggle_y;
+
+/* Feed one axis; true when this axis completed a wiggle. */
+static bool pk_wiggle_axis(pk_wiggle_axis_t *a, int16_t v) {
+    if (a->flips && timer_elapsed(a->last_flip) > WIGGLE_GAP_MS) {
+        a->flips = 0;
+        a->dir   = 0;
+        a->acc   = 0;
+    }
+    if (v == 0) {
+        return false;
+    }
+    /* Movement that keeps going the same way restarts acc, so each reversal only
+     * needs WIGGLE_AMPLITUDE counts however long the previous stroke was. */
+    if (a->dir != 0 && (v > 0) == (a->dir > 0)) {
+        a->acc = 0;
+        return false;
+    }
+    a->acc += v;
+    int8_t new_dir = a->acc >= WIGGLE_AMPLITUDE ? 1 : (a->acc <= -WIGGLE_AMPLITUDE ? -1 : 0);
+    if (new_dir == 0 || new_dir == a->dir) {
+        return false;
+    }
+    if (a->dir != 0) {
+        a->flips++;
+    }
+    a->dir       = new_dir;
+    a->acc       = 0;
+    a->last_flip = timer_read();
+    return a->flips >= WIGGLE_FLIPS;
+}
+
 static void pk_wiggle_detect(int16_t x, int16_t y) {
-    static int16_t  acc       = 0;
-    static int8_t   dir       = 0;
-    static uint8_t  flips     = 0;
-    static uint16_t last_flip = 0;
-    static uint16_t cooldown  = 0;
-    static bool     cooling   = false;
+    static uint16_t cooldown = 0;
+    static bool     cooling  = false;
 
     if (cooling) {
         /* After a toggle, wait until the ball has been still for
@@ -943,41 +980,15 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
         }
         cooling = false;
     }
-    if (flips && timer_elapsed(last_flip) > WIGGLE_GAP_MS) {
-        flips = 0;
-        dir   = 0;
-        acc   = 0;
-    }
-    if (abs(y) > abs(x)) {
-        return; /* only horizontal shakes */
-    }
-    if (x == 0) {
-        return;
-    }
-    /* acc measures travel against the current direction. Movement that keeps
-     * going the same way restarts it, so each reversal only needs
-     * WIGGLE_AMPLITUDE counts however long the previous stroke was. */
-    if (dir != 0 && (x > 0) == (dir > 0)) {
-        acc = 0;
-        return;
-    }
-    acc += x;
-    int8_t new_dir = acc >= WIGGLE_AMPLITUDE ? 1 : (acc <= -WIGGLE_AMPLITUDE ? -1 : 0);
-    if (new_dir != 0 && new_dir != dir) {
-        if (dir != 0) {
-            flips++;
-        }
-        dir       = new_dir;
-        acc       = 0;
-        last_flip = timer_read();
-        if (flips >= WIGGLE_FLIPS) {
-            flips    = 0;
-            dir      = 0;
-            cooling  = true;
-            cooldown = timer_read();
-            pk_ds_key_set(!ds_key_active);
-            pk_trigger_blink(ds_key_active ? 1 : 2);
-        }
+    bool hit_x = pk_wiggle_axis(&wiggle_x, x);
+    bool hit_y = pk_wiggle_axis(&wiggle_y, y);
+    if (hit_x || hit_y) {
+        memset(&wiggle_x, 0, sizeof(wiggle_x));
+        memset(&wiggle_y, 0, sizeof(wiggle_y));
+        cooling  = true;
+        cooldown = timer_read();
+        pk_ds_key_set(!ds_key_active);
+        pk_trigger_blink(ds_key_active ? 1 : 2);
     }
 }
 

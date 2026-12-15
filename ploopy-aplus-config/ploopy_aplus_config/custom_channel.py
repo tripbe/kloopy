@@ -404,7 +404,7 @@ class ExtrasSettings:
     """
 
     end_on_keypress: bool = False
-    wiggle_toggle: bool = False  # shake the ball left-right to toggle drag scroll
+    wiggle_toggle: bool = False  # shake the ball back and forth (any direction) to toggle drag scroll
     straighten_pct: int = 0  # 0 = off, 100 = fully one-dimensional
     caps_trigger: int = LOCK_TRIGGER_OFF
     num_trigger: int = LOCK_TRIGGER_OFF
