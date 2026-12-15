@@ -1,0 +1,1791 @@
+"""PyQt6 main window, KDE shortcut recorder, Quick KDE Layer 3 wizard, and system tray."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List, Optional, Tuple, Union
+
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QAction,
+    QBrush,
+    QColor,
+    QCloseEvent,
+    QIcon,
+    QKeyEvent,
+    QKeySequence,
+    QPainter,
+    QPen,
+    QPixmap,
+)
+from PyQt6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QSlider,
+    QSplitter,
+    QStatusBar,
+    QSystemTrayIcon,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .canvas import TrackballCanvas
+from .custom_channel import (
+    CustomChannelClient,
+    WHEEL_MODE_CUSTOM_KEYS,
+    WHEEL_MODE_LABELS,
+    describe_wheel_turn,
+)
+from .custom_tabs import CustomFirmwarePanel
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID
+from .hid_device import (
+    DiscoveredDevice,
+    HidDeviceError,
+    MockPloopyDevice,
+    PloopyDevice,
+    list_connected_ploopy_devices,
+)
+from .kde_mouse import (
+    KWinMouseBackend,
+    KdeMouseError,
+    KdeMouseSettings,
+    MockKdeMouseBackend,
+    scroll_factor_to_slider,
+    slider_to_scroll_factor,
+)
+from .keycodes import (
+    BUILDER_KEYS,
+    PICKER_CATEGORIES,
+    QK_LALT,
+    QK_LCTL,
+    QK_LGUI,
+    QK_LSFT,
+    QK_MO,
+    QK_TG,
+    QK_TT,
+    describe_keycode,
+    format_human_shortcut,
+    format_keycode,
+    layer_items_for_model,
+    parse_keycode,
+    ploopy_mouse_items_for_model,
+)
+from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
+
+
+# Qt.Key -> QMK basic keycode (0x00..0xFF) for interactive shortcut capture
+QT_KEY_TO_QMK = {
+    **{getattr(Qt.Key, f"Key_{chr(65 + i)}"): 0x0004 + i for i in range(26)},
+    Qt.Key.Key_1: 0x001E,
+    Qt.Key.Key_2: 0x001F,
+    Qt.Key.Key_3: 0x0020,
+    Qt.Key.Key_4: 0x0021,
+    Qt.Key.Key_5: 0x0022,
+    Qt.Key.Key_6: 0x0023,
+    Qt.Key.Key_7: 0x0024,
+    Qt.Key.Key_8: 0x0025,
+    Qt.Key.Key_9: 0x0026,
+    Qt.Key.Key_0: 0x0027,
+    Qt.Key.Key_Return: 0x0028,
+    Qt.Key.Key_Enter: 0x0028,
+    Qt.Key.Key_Escape: 0x0029,
+    Qt.Key.Key_Backspace: 0x002A,
+    Qt.Key.Key_Tab: 0x002B,
+    Qt.Key.Key_Backtab: 0x002B,
+    Qt.Key.Key_Space: 0x002C,
+    Qt.Key.Key_Minus: 0x002D,
+    Qt.Key.Key_Equal: 0x002E,
+    Qt.Key.Key_BracketLeft: 0x002F,
+    Qt.Key.Key_BracketRight: 0x0030,
+    Qt.Key.Key_Backslash: 0x0031,
+    Qt.Key.Key_Semicolon: 0x0033,
+    Qt.Key.Key_Apostrophe: 0x0034,
+    Qt.Key.Key_QuoteLeft: 0x0035,
+    Qt.Key.Key_Comma: 0x0036,
+    Qt.Key.Key_Period: 0x0037,
+    Qt.Key.Key_Slash: 0x0038,
+    **{getattr(Qt.Key, f"Key_F{i}"): 0x003A + (i - 1) for i in range(1, 13)},
+    Qt.Key.Key_Print: 0x0046,
+    Qt.Key.Key_Insert: 0x0049,
+    Qt.Key.Key_Home: 0x004A,
+    Qt.Key.Key_PageUp: 0x004B,
+    Qt.Key.Key_Delete: 0x004C,
+    Qt.Key.Key_End: 0x004D,
+    Qt.Key.Key_PageDown: 0x004E,
+    Qt.Key.Key_Right: 0x004F,
+    Qt.Key.Key_Left: 0x0050,
+    Qt.Key.Key_Down: 0x0051,
+    Qt.Key.Key_Up: 0x0052,
+}
+
+
+def make_app_icon() -> QIcon:
+    """Create a crisp vector trackball icon for window & KDE system tray."""
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.setPen(QPen(QColor("#3e4451"), 3))
+    p.setBrush(QBrush(QColor("#23262c")))
+    p.drawRoundedRect(6, 6, 52, 52, 14, 14)
+    p.setPen(QPen(QColor("#9b5de5"), 4))
+    p.setBrush(QBrush(QColor("#38bdf8")))
+    p.drawEllipse(18, 18, 28, 28)
+    p.end()
+    return QIcon(pm)
+
+
+class ShortcutRecorderButton(QPushButton):
+    """Button that captures a keyboard shortcut and translates it into a QMK keycode."""
+
+    shortcutCaptured = pyqtSignal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__("Record Keyboard Shortcut…", parent)
+        self._recording = False
+        self.setCheckable(True)
+        self.clicked.connect(self._toggle_recording)
+
+    def _toggle_recording(self, checked: bool) -> None:
+        self._recording = checked
+        if checked:
+            self.setText("Press a key combination now (Esc alone cancels)…")
+            self.grabKeyboard()
+        else:
+            self.releaseKeyboard()
+            self.setText("Record Keyboard Shortcut…")
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if not self._recording:
+            super().keyPressEvent(event)
+            return
+
+        key = event.key()
+        # Ignore standalone modifier presses until a main key arrives
+        if key in (
+            Qt.Key.Key_Control,
+            Qt.Key.Key_Shift,
+            Qt.Key.Key_Alt,
+            Qt.Key.Key_Meta,
+            Qt.Key.Key_Super_L,
+            Qt.Key.Key_Super_R,
+        ):
+            event.accept()
+            return
+
+        mods = event.modifiers()
+        if key == Qt.Key.Key_Escape and mods == Qt.KeyboardModifier.NoModifier:
+            self.setChecked(False)
+            self._toggle_recording(False)
+            event.accept()
+            return
+
+        basic = QT_KEY_TO_QMK.get(key)
+        if basic is None:
+            event.accept()
+            return
+
+        qmk_mod = 0
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            qmk_mod |= QK_LCTL
+        if mods & Qt.KeyboardModifier.ShiftModifier:
+            qmk_mod |= QK_LSFT
+        if mods & Qt.KeyboardModifier.AltModifier:
+            qmk_mod |= QK_LALT
+        if mods & Qt.KeyboardModifier.MetaModifier:
+            qmk_mod |= QK_LGUI
+
+        code = qmk_mod | basic
+        self.setChecked(False)
+        self._toggle_recording(False)
+        self.shortcutCaptured.emit(code)
+        event.accept()
+
+
+class KdeLayer3Dialog(QDialog):
+    """Quick setup dialog to configure a KDE Plasma 6 layer for the active Ploopy model."""
+
+    def __init__(self, model: DeviceModel = MODEL_APLUS, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.model = model
+        layer_idx = model.kde_layer_index
+        trig_btn = model.buttons[model.kde_trigger_col]
+
+        self.setWindowTitle(f"Quick Setup: KDE Plasma 6 Layer {layer_idx} ({model.short_name})")
+        self.setMinimumWidth(460)
+
+        layout = QVBoxLayout(self)
+
+        intro = QLabel(
+            f"Configure <b>#{trig_btn.col + 1} {trig_btn.name}</b> on Layer 0 to activate "
+            f"<b>Layer {layer_idx}</b> with a ready-to-use <b>KDE Plasma 6</b> button map for "
+            f"<b>{model.name}</b>.\n"
+            "Your current keymap will be backed up automatically first."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        mode_box = QGroupBox(f"#{trig_btn.col + 1} {trig_btn.name} activation mode (Layer 0)")
+        mode_layout = QVBoxLayout(mode_box)
+        self.rb_toggle = QRadioButton(
+            f"Toggle Layer {layer_idx} — TG({layer_idx})  (tap once to enter, tap again to exit)"
+        )
+        self.rb_hold = QRadioButton(
+            f"Hold Layer {layer_idx} — MO({layer_idx})  (active while holding button)"
+        )
+        self.rb_taptoggle = QRadioButton(
+            f"Tap-Toggle — TT({layer_idx})  (hold momentary, or multi-tap to lock)"
+        )
+        self.rb_toggle.setChecked(True)
+        mode_layout.addWidget(self.rb_toggle)
+        mode_layout.addWidget(self.rb_hold)
+        mode_layout.addWidget(self.rb_taptoggle)
+        layout.addWidget(mode_box)
+
+        preview_box = QGroupBox(f"Layer {layer_idx} button map to apply")
+        preview_layout = QFormLayout(preview_box)
+        for btn in model.buttons:
+            kc = model.kde_layer_preset[btn.col]
+            lbl = describe_keycode(kc)
+            if btn.col == model.kde_trigger_col:
+                lbl = f"Transparent (stays Layer {layer_idx} toggle/hold)"
+            preview_layout.addRow(
+                f"#{btn.col + 1} {btn.name}:", QLabel(f"{lbl}  [{format_keycode(kc)}]")
+            )
+        layout.addWidget(preview_box)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            f"Backup && Apply to {model.short_name}"
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def selected_trigger_keycode(self) -> int:
+        layer_idx = self.model.kde_layer_index
+        if self.rb_hold.isChecked():
+            return QK_MO | layer_idx
+        if self.rb_taptoggle.isChecked():
+            return QK_TT | layer_idx
+        return QK_TG | layer_idx
+
+    selected_button5_keycode = selected_trigger_keycode
+
+
+class MainWindow(QMainWindow):
+    """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
+
+    def __init__(
+        self,
+        device: Optional[Union[PloopyDevice, MockPloopyDevice]] = None,
+        store: Optional[ProfileStore] = None,
+        kde_mouse_backend: Optional[Union[KWinMouseBackend, MockKdeMouseBackend]] = None,
+    ) -> None:
+        super().__init__()
+        self.setWindowTitle("Ploopy Trackball Configurator")
+        self.setWindowIcon(make_app_icon())
+        self.resize(1080, 680)
+
+        self.store = store or ProfileStore()
+        self._explicit_device = device is not None
+        self.device: Union[PloopyDevice, MockPloopyDevice] = device or PloopyDevice()
+        self.model: DeviceModel = self.device.model
+        self.kde_mouse: Union[KWinMouseBackend, MockKdeMouseBackend] = (
+            kde_mouse_backend
+            if kde_mouse_backend is not None
+            else (
+                MockKdeMouseBackend(model=self.model)
+                if isinstance(self.device, MockPloopyDevice)
+                else KWinMouseBackend()
+            )
+        )
+        self.kde_mouse_settings: KdeMouseSettings = KdeMouseSettings()
+        self._syncing_kde_ui: bool = False
+        self._syncing_device_combo: bool = False
+        self._syncing_shortcut_fields: bool = False
+        self._syncing_wheel_ctx: bool = False
+        self.keymap: List[List[int]] = self.model.factory_keymap_list()
+        self.layer_names: List[str] = list(self.model.layer_names)
+        self.current_layer: int = 0
+        self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
+        self._undo_stack: List[List[List[int]]] = []
+        self._close_to_tray: bool = False
+        self._has_custom_fw: bool = False
+        self.tray_icon: Optional[QSystemTrayIcon] = None
+
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(50)
+        self._poll_timer.timeout.connect(self._poll_matrix)
+
+        self._build_ui()
+        self._build_tray()
+        self.refresh_device_list(connect_initial=True)
+
+    # ------------------------------------------------------------------
+    # UI Construction
+    # ------------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        self._build_menubar()
+
+        root = QWidget(self)
+        self.setCentralWidget(root)
+        main_layout = QVBoxLayout(root)
+        main_layout.setContentsMargins(10, 10, 10, 6)
+        main_layout.setSpacing(8)
+
+        # Top toolbar row
+        top_bar = QHBoxLayout()
+        top_bar.addWidget(QLabel("Device:"))
+        self.device_combo = QComboBox()
+        self.device_combo.setMinimumWidth(230)
+        self.device_combo.currentIndexChanged.connect(self._on_device_combo_changed)
+        top_bar.addWidget(self.device_combo)
+
+        self.status_badge = QLabel("Connecting…")
+        self.status_badge.setStyleSheet("font-weight: bold; padding: 4px 6px;")
+        top_bar.addWidget(self.status_badge)
+        top_bar.addStretch(1)
+
+        self.btn_save_json = QPushButton("Save JSON…")
+        self.btn_save_json.setToolTip("Save current layout to a JSON file (Ctrl+S)")
+        self.btn_save_json.clicked.connect(self._save_layout_json)
+        top_bar.addWidget(self.btn_save_json)
+
+        self.btn_import_json = QPushButton("Import JSON…")
+        self.btn_import_json.setToolTip(
+            "Import a layout from JSON (native or VIA .layout.json) and apply to device (Ctrl+O)"
+        )
+        self.btn_import_json.clicked.connect(self._import_layout_json)
+        top_bar.addWidget(self.btn_import_json)
+
+        self.btn_live_test = QPushButton("Live Matrix Test")
+        self.btn_live_test.setCheckable(True)
+        self.btn_live_test.setToolTip("Highlight physical trackball buttons on screen as you press them")
+        self.btn_live_test.toggled.connect(self._toggle_live_test)
+        top_bar.addWidget(self.btn_live_test)
+
+        self.btn_kde_setup = QPushButton("Quick Setup: KDE Layer…")
+        self.btn_kde_setup.clicked.connect(self._run_kde_layer3_wizard)
+        top_bar.addWidget(self.btn_kde_setup)
+
+        self.btn_undo = QPushButton("Undo")
+        self.btn_undo.setEnabled(False)
+        self.btn_undo.clicked.connect(self._undo)
+        top_bar.addWidget(self.btn_undo)
+
+        self.btn_reconnect = QPushButton("Rescan / Read")
+        self.btn_reconnect.clicked.connect(lambda: self.refresh_device_list(connect_initial=True))
+        top_bar.addWidget(self.btn_reconnect)
+
+        main_layout.addLayout(top_bar)
+
+        # Layer selector bar
+        layer_row = QHBoxLayout()
+        layer_row.addWidget(QLabel("Layer:"))
+        self.layer_combo = QComboBox()
+        for name in self.layer_names:
+            self.layer_combo.addItem(name)
+        self.layer_combo.currentIndexChanged.connect(self._on_layer_changed)
+        layer_row.addWidget(self.layer_combo, stretch=1)
+
+        self.chk_tray = QCheckBox("Minimize to KDE tray on close")
+        self.chk_tray.toggled.connect(self._on_tray_toggle)
+        layer_row.addWidget(self.chk_tray)
+        main_layout.addLayout(layer_row)
+
+        # Main 2-pane splitter
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        main_layout.addWidget(splitter, stretch=1)
+
+        # Left pane: Visual Trackball Canvas + selected button summary
+        left_panel = QWidget()
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.canvas = TrackballCanvas(model=self.model)
+        self.canvas.buttonSelected.connect(self._on_button_selected)
+        left_layout.addWidget(self.canvas, stretch=1)
+
+        self.selection_summary = QLabel()
+        self.selection_summary.setWordWrap(True)
+        self.selection_summary.setStyleSheet("padding: 6px;")
+        left_layout.addWidget(self.selection_summary)
+
+        # Contextual Scroll Wheel Turning Card (shown when A+ #7 or #8 wheel is selected)
+        self.wheel_context_box = self._build_wheel_context_box()
+        left_layout.addWidget(self.wheel_context_box)
+
+        splitter.addWidget(left_panel)
+
+        # Right pane: Keycode Picker + Shortcut Recorder + Profiles
+        self.right_tabs = QTabWidget()
+        splitter.addWidget(self.right_tabs)
+        splitter.setSizes([470, 530])
+
+        # Category tabs
+        self._category_lists_by_name: dict[str, Tuple[QListWidget, QLineEdit]] = {}
+        for cat_name, items in PICKER_CATEGORIES.items():
+            tab = QWidget()
+            v = QVBoxLayout(tab)
+            search = QLineEdit()
+            search.setPlaceholderText(f"Filter {cat_name}…")
+            lw = QListWidget()
+            self._populate_picker_list(lw, items)
+            lw.itemClicked.connect(self._on_picker_item_clicked)
+            search.textChanged.connect(lambda text, widget=lw: self._filter_list(widget, text))
+            v.addWidget(search)
+            v.addWidget(lw)
+            self.right_tabs.addTab(tab, cat_name.replace("&", "&&"))
+            self._category_lists_by_name[cat_name] = (lw, search)
+
+        # Custom Shortcut / Raw QMK tab
+        custom_tab = QWidget()
+        cv = QVBoxLayout(custom_tab)
+
+        # Visual Shortcut Builder (works even for KDE global shortcuts like Meta+Alt+C!)
+        builder_group = QGroupBox("Shortcut Builder (works for KDE global shortcuts)")
+        bv = QVBoxLayout(builder_group)
+        bv_hint = QLabel(
+            "Build combos intercepted by KDE (e.g. Meta+Alt+C, Meta+W, Ctrl+Meta+Left) "
+            "without triggering them:"
+        )
+        bv_hint.setWordWrap(True)
+        bv.addWidget(bv_hint)
+
+        mod_row = QHBoxLayout()
+        self.chk_mod_ctrl = QCheckBox("Ctrl")
+        self.chk_mod_shift = QCheckBox("Shift")
+        self.chk_mod_alt = QCheckBox("Alt")
+        self.chk_mod_meta = QCheckBox("Meta (Super)")
+        for chk in (
+            self.chk_mod_ctrl,
+            self.chk_mod_shift,
+            self.chk_mod_alt,
+            self.chk_mod_meta,
+        ):
+            chk.toggled.connect(self._update_builder_preview)
+            mod_row.addWidget(chk)
+        bv.addLayout(mod_row)
+
+        key_row = QHBoxLayout()
+        key_row.addWidget(QLabel("Key:"))
+        self.builder_key_combo = QComboBox()
+        for label, code in BUILDER_KEYS:
+            self.builder_key_combo.addItem(label, code)
+        self.builder_key_combo.currentIndexChanged.connect(self._update_builder_preview)
+        key_row.addWidget(self.builder_key_combo, stretch=1)
+        btn_apply_builder = QPushButton("Apply Shortcut")
+        btn_apply_builder.clicked.connect(self._apply_builder_shortcut)
+        key_row.addWidget(btn_apply_builder)
+        bv.addLayout(key_row)
+
+        self.builder_preview = QLabel("")
+        bv.addWidget(self.builder_preview)
+        cv.addWidget(builder_group)
+
+        human_group = QGroupBox("Type Human Shortcut")
+        human_layout = QVBoxLayout(human_group)
+        human_hint = QLabel("Examples: Meta+Alt+C, meta-alt-c, ctrl+meta+left, alt+space")
+        human_hint.setWordWrap(True)
+        human_layout.addWidget(human_hint)
+        human_row = QHBoxLayout()
+        self.human_input = QLineEdit()
+        self.human_input.setPlaceholderText("e.g. Meta+Alt+C or ctrl+meta+left…")
+        self.human_input.returnPressed.connect(self._apply_human_input)
+        self.human_input.textEdited.connect(self._on_human_text_edited)
+        btn_apply_human = QPushButton("Apply")
+        btn_apply_human.clicked.connect(self._apply_human_input)
+        human_row.addWidget(self.human_input, stretch=1)
+        human_row.addWidget(btn_apply_human)
+        human_layout.addLayout(human_row)
+        cv.addWidget(human_group)
+
+        raw_group = QGroupBox("Raw QMK Keycode / Hex (copy & paste)")
+        raw_layout = QVBoxLayout(raw_group)
+        raw_hint = QLabel(
+            "Canonical QMK expression or hex: LAG(KC_C), LCG(KC_LEFT), TG(3), MO(3), MS_BTN1, 0x0C06"
+        )
+        raw_hint.setWordWrap(True)
+        raw_layout.addWidget(raw_hint)
+        raw_row = QHBoxLayout()
+        self.raw_input = QLineEdit()
+        self.raw_input.setPlaceholderText("e.g. LAG(KC_C) or TG(3) or 0x0C06…")
+        self.raw_input.returnPressed.connect(self._apply_raw_input)
+        self.raw_input.textEdited.connect(self._on_raw_text_edited)
+        btn_copy_raw = QPushButton("Copy")
+        btn_copy_raw.setToolTip("Copy Raw QMK keycode to clipboard")
+        btn_copy_raw.clicked.connect(lambda: QApplication.clipboard().setText(self.raw_input.text()))
+        btn_apply_raw = QPushButton("Apply")
+        btn_apply_raw.clicked.connect(self._apply_raw_input)
+        raw_row.addWidget(self.raw_input, stretch=1)
+        raw_row.addWidget(btn_copy_raw)
+        raw_row.addWidget(btn_apply_raw)
+        raw_layout.addLayout(raw_row)
+        self.raw_preview = QLabel("")
+        self.raw_input.textChanged.connect(self._update_raw_preview)
+        raw_layout.addWidget(self.raw_preview)
+        cv.addWidget(raw_group)
+
+        rec_group = QGroupBox("Keyboard Recorder (non-global shortcuts)")
+        rv = QVBoxLayout(rec_group)
+        self.recorder_btn = ShortcutRecorderButton()
+        self.recorder_btn.shortcutCaptured.connect(self._apply_keycode_to_selected)
+        rv.addWidget(self.recorder_btn)
+        cv.addWidget(rec_group)
+
+        cv.addStretch(1)
+        self.right_tabs.addTab(custom_tab, "Shortcut / Raw")
+        self._update_builder_preview()
+
+        # Profiles tab
+        profiles_tab = QWidget()
+        pv = QVBoxLayout(profiles_tab)
+        pv.addWidget(QLabel(f"Saved Profiles ({self.store.profiles_dir}):"))
+        self.profile_list = QListWidget()
+        pv.addWidget(self.profile_list, stretch=1)
+
+        p_btns = QHBoxLayout()
+        btn_save_p = QPushButton("Save Current…")
+        btn_save_p.clicked.connect(self._save_profile)
+        btn_apply_p = QPushButton("Apply to A+")
+        btn_apply_p.clicked.connect(self._apply_selected_profile)
+        btn_del_p = QPushButton("Delete")
+        btn_del_p.clicked.connect(self._delete_selected_profile)
+        p_btns.addWidget(btn_save_p)
+        p_btns.addWidget(btn_apply_p)
+        p_btns.addWidget(btn_del_p)
+        pv.addLayout(p_btns)
+
+        p_btns2 = QHBoxLayout()
+        btn_import = QPushButton("Import Layout JSON…")
+        btn_import.clicked.connect(self._import_layout_json)
+        btn_export = QPushButton("Save Layout JSON…")
+        btn_export.clicked.connect(self._save_layout_json)
+        btn_factory = QPushButton("Restore Factory Defaults")
+        btn_factory.clicked.connect(self._restore_factory_defaults)
+        p_btns2.addWidget(btn_import)
+        p_btns2.addWidget(btn_export)
+        p_btns2.addWidget(btn_factory)
+        pv.addLayout(p_btns2)
+
+        self.right_tabs.addTab(profiles_tab, "Profiles")
+
+        # KDE Mouse (KWin Wayland per-device libinput settings) tab
+        kde_mouse_tab = self._build_kde_mouse_tab()
+        self.kde_mouse_tab_index = self.right_tabs.addTab(kde_mouse_tab, "KDE Mouse")
+
+        # Ploopy A+ Custom Firmware (Channel 0x50: Wheels, Gestures, LEDs, Sensor/DPI) tab
+        self.custom_fw_panel = CustomFirmwarePanel()
+        self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
+        self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
+        self.custom_fw_panel.statusMessage.connect(lambda m: self.statusBar().showMessage(m, 5000))
+        self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
+        self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "A+ Custom FW")
+
+        self.setStatusBar(QStatusBar(self))
+        self._refresh_profile_list()
+
+    def _build_wheel_context_box(self) -> QGroupBox:
+        box = QGroupBox("Scroll Wheel Turning Settings")
+        v = QVBoxLayout(box)
+        v.setContentsMargins(8, 6, 8, 6)
+        v.setSpacing(4)
+
+        self.lbl_wheel_ctx_info = QLabel("")
+        self.lbl_wheel_ctx_info.setWordWrap(True)
+        v.addWidget(self.lbl_wheel_ctx_info)
+
+        # Custom FW inline editor row
+        self.wheel_ctx_custom_widget = QWidget()
+        cf = QVBoxLayout(self.wheel_ctx_custom_widget)
+        cf.setContentsMargins(0, 0, 0, 0)
+        cf.setSpacing(4)
+
+        row1 = QHBoxLayout()
+        row1.addWidget(QLabel("Turn Mode:"))
+        self.cmb_ctx_wheel_mode = QComboBox()
+        for code, lbl in WHEEL_MODE_LABELS:
+            self.cmb_ctx_wheel_mode.addItem(lbl, code)
+        self.cmb_ctx_wheel_mode.currentIndexChanged.connect(self._on_ctx_wheel_edited)
+        row1.addWidget(self.cmb_ctx_wheel_mode, stretch=1)
+
+        self.chk_ctx_wheel_invert = QCheckBox("Invert")
+        self.chk_ctx_wheel_invert.toggled.connect(self._on_ctx_wheel_edited)
+        row1.addWidget(self.chk_ctx_wheel_invert)
+        cf.addLayout(row1)
+
+        self.wheel_ctx_keys_row = QWidget()
+        kr = QHBoxLayout(self.wheel_ctx_keys_row)
+        kr.setContentsMargins(0, 0, 0, 0)
+        kr.addWidget(QLabel("CW:"))
+        self.edt_ctx_wheel_cw = QLineEdit()
+        self.edt_ctx_wheel_cw.setPlaceholderText("e.g. ctrl+meta+right")
+        self.edt_ctx_wheel_cw.editingFinished.connect(self._on_ctx_wheel_edited)
+        kr.addWidget(self.edt_ctx_wheel_cw, stretch=1)
+        kr.addWidget(QLabel("CCW:"))
+        self.edt_ctx_wheel_ccw = QLineEdit()
+        self.edt_ctx_wheel_ccw.setPlaceholderText("e.g. ctrl+meta+left")
+        self.edt_ctx_wheel_ccw.editingFinished.connect(self._on_ctx_wheel_edited)
+        kr.addWidget(self.edt_ctx_wheel_ccw, stretch=1)
+        cf.addWidget(self.wheel_ctx_keys_row)
+
+        act_row = QHBoxLayout()
+        btn_ctx_save = QPushButton("Save Wheel to A+")
+        btn_ctx_save.clicked.connect(self._save_ctx_wheel_to_device)
+        btn_ctx_more = QPushButton("All Wheel Settings…")
+        btn_ctx_more.clicked.connect(self._jump_to_wheel_settings_tab)
+        act_row.addWidget(btn_ctx_save)
+        act_row.addWidget(btn_ctx_more)
+        act_row.addStretch(1)
+        cf.addLayout(act_row)
+        v.addWidget(self.wheel_ctx_custom_widget)
+
+        # Stock FW quick KDE scroll row
+        self.wheel_ctx_stock_widget = QWidget()
+        sr = QHBoxLayout(self.wheel_ctx_stock_widget)
+        sr.setContentsMargins(0, 0, 0, 0)
+        btn_jump_kde_mouse = QPushButton("KDE Scroll Speed && Direction…")
+        btn_jump_kde_mouse.clicked.connect(
+            lambda: self.right_tabs.setCurrentIndex(self.kde_mouse_tab_index)
+        )
+        btn_jump_custom_fw = QPushButton("Custom FW Wheel Turning…")
+        btn_jump_custom_fw.clicked.connect(self._jump_to_wheel_settings_tab)
+        sr.addWidget(btn_jump_kde_mouse)
+        sr.addWidget(btn_jump_custom_fw)
+        sr.addStretch(1)
+        v.addWidget(self.wheel_ctx_stock_widget)
+
+        box.setVisible(False)
+        return box
+
+    def _jump_to_wheel_settings_tab(self) -> None:
+        if self.model.model_id == "aplus":
+            self.right_tabs.setCurrentIndex(self._custom_fw_tab_index)
+            self.custom_fw_panel.subtabs.setCurrentIndex(0)
+            self.custom_fw_panel.sync_selected_layer(self.current_layer)
+
+    def _on_ctx_wheel_edited(self) -> None:
+        if self._syncing_wheel_ctx or not self._has_custom_fw or self.selected_col not in (6, 7):
+            return
+        is_right = self.selected_col == 7
+        mode = int(self.cmb_ctx_wheel_mode.currentData() or 0)
+        self.wheel_ctx_keys_row.setVisible(mode == WHEEL_MODE_CUSTOM_KEYS)
+
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        wl = cfg.wheels.layers[self.current_layer]
+        if is_right:
+            wl.right_mode = mode
+            cfg.wheels.invert_right = self.chk_ctx_wheel_invert.isChecked()
+            try:
+                wl.right_cw = parse_keycode(self.edt_ctx_wheel_cw.text())
+                wl.right_ccw = parse_keycode(self.edt_ctx_wheel_ccw.text())
+            except ValueError:
+                pass
+        else:
+            wl.left_mode = mode
+            cfg.wheels.invert_left = self.chk_ctx_wheel_invert.isChecked()
+            try:
+                wl.left_cw = parse_keycode(self.edt_ctx_wheel_cw.text())
+                wl.left_ccw = parse_keycode(self.edt_ctx_wheel_ccw.text())
+            except ValueError:
+                pass
+
+        self.custom_fw_panel.load_config_into_ui(cfg)
+        self._refresh_canvas_and_summary()
+
+    def _save_ctx_wheel_to_device(self) -> None:
+        self._on_ctx_wheel_edited()
+        self.custom_fw_panel.push_to_device_and_save()
+        self._refresh_canvas_and_summary()
+
+    def _build_kde_mouse_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        self.kde_mouse_status = QLabel("Detecting Ploopy A+ in KWin…")
+        self.kde_mouse_status.setWordWrap(True)
+        self.kde_mouse_status.setStyleSheet("font-weight: bold; padding: 4px 0;")
+        layout.addWidget(self.kde_mouse_status)
+
+        # Scrolling settings
+        scroll_group = QGroupBox("Scrolling (KDE / libinput)")
+        sg = QVBoxLayout(scroll_group)
+
+        sf_row = QHBoxLayout()
+        sf_row.addWidget(QLabel("Scroll speed:"))
+        self.sld_scroll_factor = QSlider(Qt.Orientation.Horizontal)
+        self.sld_scroll_factor.setRange(0, 100)
+        self.sld_scroll_factor.setValue(scroll_factor_to_slider(1.0))
+        self.sld_scroll_factor.valueChanged.connect(self._on_scroll_slider_changed)
+        sf_row.addWidget(self.sld_scroll_factor, stretch=1)
+
+        self.spn_scroll_factor = QDoubleSpinBox()
+        self.spn_scroll_factor.setRange(0.10, 20.00)
+        self.spn_scroll_factor.setSingleStep(0.10)
+        self.spn_scroll_factor.setDecimals(2)
+        self.spn_scroll_factor.setSuffix("×")
+        self.spn_scroll_factor.setValue(1.00)
+        self.spn_scroll_factor.valueChanged.connect(self._on_scroll_spin_changed)
+        sf_row.addWidget(self.spn_scroll_factor)
+        sg.addLayout(sf_row)
+
+        self.chk_natural_scroll = QCheckBox("Invert scroll direction (Natural scrolling)")
+        self.chk_natural_scroll.toggled.connect(self._on_kde_mouse_control_changed)
+        sg.addWidget(self.chk_natural_scroll)
+        layout.addWidget(scroll_group)
+
+        # Pointer settings
+        ptr_group = QGroupBox("Pointer Speed & Acceleration")
+        pg = QVBoxLayout(ptr_group)
+
+        pa_row = QHBoxLayout()
+        pa_row.addWidget(QLabel("Pointer speed:"))
+        self.sld_ptr_accel = QSlider(Qt.Orientation.Horizontal)
+        self.sld_ptr_accel.setRange(-100, 100)
+        self.sld_ptr_accel.setValue(0)
+        self.sld_ptr_accel.valueChanged.connect(self._on_ptr_slider_changed)
+        pa_row.addWidget(self.sld_ptr_accel, stretch=1)
+
+        self.spn_ptr_accel = QDoubleSpinBox()
+        self.spn_ptr_accel.setRange(-1.00, 1.00)
+        self.spn_ptr_accel.setSingleStep(0.05)
+        self.spn_ptr_accel.setDecimals(2)
+        self.spn_ptr_accel.setValue(0.00)
+        self.spn_ptr_accel.valueChanged.connect(self._on_ptr_spin_changed)
+        pa_row.addWidget(self.spn_ptr_accel)
+        pg.addLayout(pa_row)
+
+        prof_row = QHBoxLayout()
+        prof_row.addWidget(QLabel("Acceleration profile:"))
+        self.rb_accel_adaptive = QRadioButton("Adaptive (Standard)")
+        self.rb_accel_flat = QRadioButton("Flat (No acceleration)")
+        self.rb_accel_adaptive.setChecked(True)
+        self.rb_accel_adaptive.toggled.connect(self._on_kde_mouse_control_changed)
+        self.rb_accel_flat.toggled.connect(self._on_kde_mouse_control_changed)
+        prof_row.addWidget(self.rb_accel_adaptive)
+        prof_row.addWidget(self.rb_accel_flat)
+        prof_row.addStretch(1)
+        pg.addLayout(prof_row)
+        layout.addWidget(ptr_group)
+
+        # General / Ergonomics
+        gen_group = QGroupBox("General (OS-level for selected Ploopy only)")
+        gg = QVBoxLayout(gen_group)
+        self.chk_middle_emu = QCheckBox("Middle-click emulation (press Left + Right together)")
+        self.chk_middle_emu.toggled.connect(self._on_kde_mouse_control_changed)
+        gg.addWidget(self.chk_middle_emu)
+
+        self.chk_left_handed = QCheckBox("Left-handed mode (OS-level Left/Right swap)")
+        self.chk_left_handed.toggled.connect(self._on_kde_mouse_control_changed)
+        gg.addWidget(self.chk_left_handed)
+        layout.addWidget(gen_group)
+
+        # Action buttons
+        btn_row = QHBoxLayout()
+        btn_refresh = QPushButton("Refresh from KDE")
+        btn_refresh.clicked.connect(self.refresh_kde_mouse)
+        btn_defaults = QPushButton("Reset KDE Mouse Defaults")
+        btn_defaults.clicked.connect(self._reset_kde_mouse_defaults)
+        btn_row.addWidget(btn_refresh)
+        btn_row.addWidget(btn_defaults)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+
+        note = QLabel(
+            "Changes apply live via KWin D-Bus exclusively to the currently selected Ploopy "
+            "trackball and are saved alongside your layout when exporting JSON or Profiles."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addStretch(1)
+
+        self._kde_mouse_controls = [
+            scroll_group,
+            ptr_group,
+            gen_group,
+            btn_defaults,
+        ]
+        return tab
+
+    def _build_menubar(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+
+        act_save = QAction("&Save Layout as JSON…", self)
+        act_save.setShortcut(QKeySequence.StandardKey.Save)
+        act_save.triggered.connect(self._save_layout_json)
+        file_menu.addAction(act_save)
+
+        act_save_via = QAction("Export &VIA-Compatible Layout (.layout.json)…", self)
+        act_save_via.triggered.connect(lambda: self._save_layout_json(force_via=True))
+        file_menu.addAction(act_save_via)
+
+        act_import = QAction("&Import Layout from JSON…", self)
+        act_import.setShortcut(QKeySequence.StandardKey.Open)
+        act_import.triggered.connect(self._import_layout_json)
+        file_menu.addAction(act_import)
+
+        file_menu.addSeparator()
+        act_quit = QAction("&Quit", self)
+        act_quit.setShortcut(QKeySequence.StandardKey.Quit)
+        act_quit.triggered.connect(self._quit_app)
+        file_menu.addAction(act_quit)
+
+    def _build_tray(self) -> None:
+        self.tray_icon: Optional[QSystemTrayIcon] = None
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.tray_icon = QSystemTrayIcon(make_app_icon(), self)
+        self.tray_icon.setToolTip("Ploopy A+ Configurator")
+        self.tray_icon.activated.connect(self._on_tray_activated)
+        self._rebuild_tray_menu()
+        self.tray_icon.show()
+
+    def _rebuild_tray_menu(self) -> None:
+        if self.tray_icon is None:
+            return
+        menu = QMenu(self)
+        act_open = QAction("Open Configurator", self)
+        act_open.triggered.connect(self._restore_from_tray)
+        menu.addAction(act_open)
+
+        profiles_menu = menu.addMenu("Switch Profile")
+        paths = self.store.list_profiles()
+        if not paths:
+            empty = QAction("(No saved profiles)", self)
+            empty.setEnabled(False)
+            profiles_menu.addAction(empty)
+        else:
+            for p in paths:
+                act = QAction(p.stem, self)
+                act.triggered.connect(lambda _chk=False, path=p: self._load_and_apply_profile(path))
+                profiles_menu.addAction(act)
+
+        menu.addSeparator()
+        act_quit = QAction("Quit", self)
+        act_quit.triggered.connect(self._quit_app)
+        menu.addAction(act_quit)
+        self.tray_icon.setContextMenu(menu)
+
+    # ------------------------------------------------------------------
+    # Device Discovery, Switching & Sync
+    # ------------------------------------------------------------------
+
+    def refresh_device_list(self, connect_initial: bool = True) -> None:
+        """Scan /dev/hidraw for connected Ploopy devices and populate the Device dropdown."""
+        self._syncing_device_combo = True
+        try:
+            self.device_combo.clear()
+            if self._explicit_device and isinstance(self.device, MockPloopyDevice):
+                self.device_combo.addItem(
+                    f"{self.model.short_name} (Offline Preview)",
+                    ("mock", self.model.model_id, None),
+                )
+                for m in ALL_MODELS:
+                    if m.model_id != self.model.model_id:
+                        self.device_combo.addItem(
+                            f"{m.short_name} (Offline Preview)", ("mock", m.model_id, None)
+                        )
+            else:
+                discovered: List[DiscoveredDevice] = list_connected_ploopy_devices()
+                for d in discovered:
+                    self.device_combo.addItem(
+                        f"{d.model.short_name} ({d.path})",
+                        ("hid", d.model.model_id, d.path),
+                    )
+                for m in ALL_MODELS:
+                    self.device_combo.addItem(
+                        f"{m.short_name} (Offline Preview)",
+                        ("mock", m.model_id, None),
+                    )
+        finally:
+            self._syncing_device_combo = False
+
+        if connect_initial and self.device_combo.count() > 0:
+            if self._explicit_device:
+                self.reconnect_device()
+                self.refresh_kde_mouse()
+            else:
+                self._select_device_from_combo(0)
+
+    def _on_device_combo_changed(self, index: int) -> None:
+        if self._syncing_device_combo or index < 0:
+            return
+        self._select_device_from_combo(index)
+
+    def _select_device_from_combo(self, index: int) -> None:
+        data = self.device_combo.itemData(index)
+        if not data:
+            return
+        kind, model_id, path = data
+        model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
+        self.switch_device_model(model, hid_path=path if kind == "hid" else None)
+
+    def switch_device_model(self, model: DeviceModel, hid_path: Optional[str] = None) -> None:
+        """Switch the active configurator session to a connected HID device or offline model."""
+        self._poll_timer.stop()
+        self.btn_live_test.setChecked(False)
+        self.device.close()
+        self._undo_stack.clear()
+        self.btn_undo.setEnabled(False)
+
+        self.model = model
+        if hid_path is not None:
+            self.device = PloopyDevice(device_path=hid_path, model=model)
+            if isinstance(self.kde_mouse, MockKdeMouseBackend):
+                self.kde_mouse = KWinMouseBackend()
+        else:
+            self.device = MockPloopyDevice(model=model)
+            if not isinstance(self.kde_mouse, MockKdeMouseBackend):
+                self.kde_mouse = MockKdeMouseBackend(model=model)
+
+        self.canvas.set_model(model)
+        self.selected_col = min(model.kde_trigger_col, model.cols - 1)
+        self.reconnect_device()
+        self.refresh_kde_mouse()
+
+    def _sync_layer_combo(self, layer_count: int) -> None:
+        names = [
+            self.model.layer_names[i] if i < len(self.model.layer_names) else f"L{i}: Layer {i}"
+            for i in range(layer_count)
+        ]
+        self.layer_names = names
+        self.layer_combo.blockSignals(True)
+        self.layer_combo.clear()
+        for name in self.layer_names:
+            self.layer_combo.addItem(name)
+        self.current_layer = min(self.current_layer, max(0, layer_count - 1))
+        self.layer_combo.setCurrentIndex(self.current_layer)
+        self.layer_combo.blockSignals(False)
+
+    def _populate_picker_list(self, lw: QListWidget, items: List[Tuple[str, int]]) -> None:
+        lw.clear()
+        for label, code in items:
+            it = QListWidgetItem(f"{label}   [{format_keycode(code)}]")
+            it.setData(Qt.ItemDataRole.UserRole, code)
+            lw.addItem(it)
+
+    def _refresh_model_specific_ui(self) -> None:
+        """Update visible tabs and keycode options to match the currently selected Ploopy model."""
+        is_aplus = self.model.model_id == "aplus"
+
+        # 1. Show 'A+ Custom FW' tab ONLY when Ploopy A+ is selected
+        if not is_aplus and self.right_tabs.currentIndex() == self._custom_fw_tab_index:
+            self.right_tabs.setCurrentIndex(0)
+        self.right_tabs.setTabVisible(self._custom_fw_tab_index, is_aplus)
+
+        # 2. Refresh 'Ploopy & Mouse' list with ONLY this model's custom keycodes
+        if "Ploopy & Mouse" in self._category_lists_by_name:
+            pm_list, pm_search = self._category_lists_by_name["Ploopy & Mouse"]
+            self._populate_picker_list(
+                pm_list,
+                ploopy_mouse_items_for_model(self.model.model_id, has_custom_fw=self._has_custom_fw),
+            )
+            self._filter_list(pm_list, pm_search.text())
+
+        # 3. Refresh 'Layers' list with this model's layer names & layer count
+        if "Layers" in self._category_lists_by_name:
+            ly_list, ly_search = self._category_lists_by_name["Layers"]
+            self._populate_picker_list(ly_list, layer_items_for_model(self.layer_names))
+            self._filter_list(ly_list, ly_search.text())
+
+        # 4. Update KDE Quick Setup button label with model & target layer
+        self.btn_kde_setup.setText(
+            f"Quick Setup: KDE L{self.model.kde_layer_index} ({self.model.short_name})…"
+        )
+
+    def reconnect_device(self) -> None:
+        self._poll_timer.stop()
+        self.btn_live_test.setChecked(False)
+        try:
+            info = self.device.connect()
+            self.model = info.model
+            self.canvas.set_model(self.model)
+            self.keymap = self.device.get_keymap()
+            self._sync_layer_combo(len(self.keymap))
+            is_mock = isinstance(self.device, MockPloopyDevice)
+            client = CustomChannelClient(self.device.xfer) if self.device.connected else None
+            self._has_custom_fw = self.custom_fw_panel.attach_client(
+                client,
+                is_aplus=(self.model.model_id == "aplus"),
+                is_offline=is_mock,
+            )
+            if not self._has_custom_fw:
+                self.canvas.set_custom_ring_colors({})
+            fw_tag = " • Custom FW" if (self._has_custom_fw and not is_mock) else ""
+            if is_mock:
+                self.status_badge.setText(f"Offline • {len(self.keymap)} layers")
+            else:
+                self.status_badge.setText(
+                    f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}"
+                )
+            self.statusBar().showMessage(f"Read {len(self.keymap)} layers from {info.name}.", 4000)
+        except HidDeviceError as exc:
+            self._has_custom_fw = False
+            self.custom_fw_panel.attach_client(None, is_aplus=(self.model.model_id == "aplus"), is_offline=True)
+            self.canvas.set_custom_ring_colors({})
+            self.keymap = self.model.factory_keymap_list()
+            self._sync_layer_combo(len(self.keymap))
+            self.status_badge.setText("Disconnected")
+            self.statusBar().showMessage(str(exc), 8000)
+
+        self._refresh_model_specific_ui()
+        self.selected_col = min(self.selected_col, self.model.cols - 1)
+        self._refresh_canvas_and_summary()
+
+    def _refresh_canvas_and_summary(self) -> None:
+        row = self.keymap[self.current_layer]
+        is_aplus = self.model.model_id == "aplus"
+        ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
+
+        if is_aplus:
+            l_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=False)
+            r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True)
+            self.canvas.set_wheel_turn_labels(l_short, r_short)
+
+        self.canvas.set_layer_state(self.current_layer, row)
+        self.canvas.set_selected_col(self.selected_col)
+
+        spec = self.model.buttons[self.selected_col]
+        kc = row[self.selected_col]
+        is_wheel_btn = is_aplus and self.selected_col in (6, 7)
+
+        if is_wheel_btn:
+            is_right = self.selected_col == 7
+            _, turn_detail = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=is_right)
+            kde_sf = (
+                f" • KDE Scroll Speed: {self.kde_mouse_settings.scroll_factor:.2f}×"
+                if self.kde_mouse.available
+                else ""
+            )
+            self.selection_summary.setText(
+                f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
+                f"<b>Press (L{self.current_layer}):</b> {describe_keycode(kc)} "
+                f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)<br>"
+                f"<b>Turn (L{self.current_layer}):</b> {turn_detail}{kde_sf}"
+            )
+            self._populate_wheel_context_box(is_right, turn_detail)
+            self.wheel_context_box.setVisible(True)
+        else:
+            self.selection_summary.setText(
+                f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
+                f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc)} "
+                f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
+            )
+            self.wheel_context_box.setVisible(False)
+
+        self._sync_all_shortcut_fields_from_keycode(kc)
+
+    def _populate_wheel_context_box(self, is_right: bool, turn_detail: str) -> None:
+        wheel_title = "#8 Right Scroll Wheel" if is_right else "#7 Left Scroll Wheel"
+        self.wheel_context_box.setTitle(f"{wheel_title} — Turning (Layer {self.current_layer})")
+
+        if self._has_custom_fw:
+            self.wheel_ctx_custom_widget.setVisible(True)
+            self.wheel_ctx_stock_widget.setVisible(False)
+            cfg = self.custom_fw_panel.cfg
+            wl = cfg.wheels.layers[self.current_layer]
+            mode = wl.right_mode if is_right else wl.left_mode
+            cw = wl.right_cw if is_right else wl.left_cw
+            ccw = wl.right_ccw if is_right else wl.left_ccw
+            inv = cfg.wheels.invert_right if is_right else cfg.wheels.invert_left
+            div_info = (
+                f"Vert divisor {cfg.wheels.vert_speed_div} • "
+                f"Horiz divisor {cfg.wheels.horiz_speed_div} • "
+                f"Tick {cfg.wheels.keycode_tick_size}"
+            )
+            self.lbl_wheel_ctx_info.setText(f"Active: <b>{turn_detail}</b><br><small>{div_info}</small>")
+
+            self._syncing_wheel_ctx = True
+            try:
+                self.cmb_ctx_wheel_mode.setCurrentIndex(mode)
+                self.chk_ctx_wheel_invert.setChecked(inv)
+                self.edt_ctx_wheel_cw.setText(format_keycode(cw))
+                self.edt_ctx_wheel_ccw.setText(format_keycode(ccw))
+                self.wheel_ctx_keys_row.setVisible(mode == WHEEL_MODE_CUSTOM_KEYS)
+            finally:
+                self._syncing_wheel_ctx = False
+        else:
+            self.wheel_ctx_custom_widget.setVisible(False)
+            self.wheel_ctx_stock_widget.setVisible(True)
+            kde_info = (
+                f"KDE Scroll Speed: <b>{self.kde_mouse_settings.scroll_factor:.2f}×</b> "
+                f"({'Natural / Inverted' if self.kde_mouse_settings.natural_scroll else 'Standard direction'})"
+                if self.kde_mouse.available
+                else "Stock firmware (toggle Scroll vs Arrow keys via Control Layer)"
+            )
+            self.lbl_wheel_ctx_info.setText(f"Stock Turn: <b>{turn_detail}</b><br>{kde_info}")
+
+    def _push_undo(self) -> None:
+        self._undo_stack.append([list(r) for r in self.keymap])
+        if len(self._undo_stack) > 30:
+            self._undo_stack.pop(0)
+        self.btn_undo.setEnabled(True)
+
+    def _undo(self) -> None:
+        if not self._undo_stack:
+            return
+        prev = self._undo_stack.pop()
+        self.btn_undo.setEnabled(bool(self._undo_stack))
+        self._write_full_keymap(prev, record_undo=False, status_msg="Reverted last change.")
+
+    def _write_single_keycode(self, layer: int, col: int, kc: int) -> None:
+        self._push_undo()
+        self.keymap[layer][col] = kc & 0xFFFF
+        btn_name = self.model.buttons[col].name
+        if self.device.connected:
+            try:
+                self.device.set_keycode(layer, col, kc)
+                self.statusBar().showMessage(
+                    f"Written L{layer} #{col + 1} {btn_name} -> {format_keycode(kc)} ({describe_keycode(kc)})",
+                    4000,
+                )
+            except HidDeviceError as exc:
+                QMessageBox.warning(self, "HID Write Error", str(exc))
+                self.status_badge.setText("Disconnected")
+        else:
+            self.statusBar().showMessage(
+                f"Offline preview updated: L{layer} #{col + 1} {btn_name} -> {format_keycode(kc)}",
+                4000,
+            )
+        self._refresh_canvas_and_summary()
+
+    def _write_full_keymap(
+        self, new_keymap: List[List[int]], record_undo: bool = True, status_msg: str = "Keymap applied."
+    ) -> None:
+        if record_undo:
+            self._push_undo()
+        cols = self.model.cols
+        self.keymap = [list(r[:cols]) for r in new_keymap[: len(self.keymap)]]
+        if self.device.connected:
+            try:
+                self.device.set_keymap(self.keymap)
+            except HidDeviceError as exc:
+                QMessageBox.warning(self, "HID Write Error", str(exc))
+                self.status_badge.setText("Disconnected")
+                return
+        self._refresh_canvas_and_summary()
+        self.statusBar().showMessage(status_msg, 5000)
+
+    # ------------------------------------------------------------------
+    # Slots & Actions
+    # ------------------------------------------------------------------
+
+    def _on_layer_changed(self, index: int) -> None:
+        if 0 <= index < len(self.keymap):
+            self.current_layer = index
+            self.custom_fw_panel.sync_selected_layer(index)
+            self._refresh_canvas_and_summary()
+
+    def _on_button_selected(self, col: int) -> None:
+        self.selected_col = col
+        self._refresh_canvas_and_summary()
+
+    def _on_picker_item_clicked(self, item: QListWidgetItem) -> None:
+        kc = item.data(Qt.ItemDataRole.UserRole)
+        if kc is not None:
+            self._apply_keycode_to_selected(int(kc))
+
+    def _apply_keycode_to_selected(self, kc: int) -> None:
+        self._write_single_keycode(self.current_layer, self.selected_col, kc)
+
+    def _filter_list(self, widget: QListWidget, text: str) -> None:
+        needle = text.strip().lower()
+        for i in range(widget.count()):
+            item = widget.item(i)
+            item.setHidden(needle not in item.text().lower())
+
+    def _builder_keycode(self) -> int:
+        mods = 0
+        if self.chk_mod_ctrl.isChecked():
+            mods |= QK_LCTL
+        if self.chk_mod_shift.isChecked():
+            mods |= QK_LSFT
+        if self.chk_mod_alt.isChecked():
+            mods |= QK_LALT
+        if self.chk_mod_meta.isChecked():
+            mods |= QK_LGUI
+        basic = int(self.builder_key_combo.currentData() or 0x0004)
+        return mods | basic
+
+    def _set_builder_widgets_for_keycode(self, kc: int) -> None:
+        kc &= 0xFFFF
+        if 0x0004 <= kc <= 0x1FFF:
+            basic = kc & 0x00FF
+            idx = self.builder_key_combo.findData(basic)
+            if idx >= 0:
+                mods = kc & 0x0F00
+                self.chk_mod_ctrl.setChecked(bool(mods & QK_LCTL))
+                self.chk_mod_shift.setChecked(bool(mods & QK_LSFT))
+                self.chk_mod_alt.setChecked(bool(mods & QK_LALT))
+                self.chk_mod_meta.setChecked(bool(mods & QK_LGUI))
+                self.builder_key_combo.setCurrentIndex(idx)
+                self._render_builder_preview(kc)
+                return
+
+        self.chk_mod_ctrl.setChecked(False)
+        self.chk_mod_shift.setChecked(False)
+        self.chk_mod_alt.setChecked(False)
+        self.chk_mod_meta.setChecked(False)
+        self.builder_preview.setText(
+            f"<b>Assigned:</b> {describe_keycode(kc)} — "
+            f"<code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
+        )
+
+    def _sync_all_shortcut_fields_from_keycode(
+        self, kc: int, skip_human: bool = False, skip_raw: bool = False
+    ) -> None:
+        """Keep Shortcut Builder, Human Shortcut field, and Raw QMK field in sync."""
+        self._syncing_shortcut_fields = True
+        try:
+            self._set_builder_widgets_for_keycode(kc)
+            if not skip_human:
+                human = format_human_shortcut(kc)
+                if human is not None:
+                    self.human_input.setText(human)
+                elif 0x0004 <= kc <= 0x00FF and self.builder_key_combo.findData(kc) >= 0:
+                    lbl = describe_keycode(kc)
+                    self.human_input.setText(format_keycode(kc) if lbl.isdigit() else lbl)
+                else:
+                    self.human_input.setText("")
+            if not skip_raw:
+                self.raw_input.setText(format_keycode(kc))
+        finally:
+            self._syncing_shortcut_fields = False
+
+    def _render_builder_preview(self, kc: int) -> None:
+        human = format_human_shortcut(kc)
+        disp = f"{human} → " if human else ""
+        self.builder_preview.setText(
+            f"<b>Preview:</b> {disp}<code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
+        )
+
+    def _update_builder_preview(self) -> None:
+        kc = self._builder_keycode()
+        self._render_builder_preview(kc)
+        if not self._syncing_shortcut_fields and hasattr(self, "raw_input"):
+            self._syncing_shortcut_fields = True
+            try:
+                human = format_human_shortcut(kc)
+                lbl = describe_keycode(kc)
+                self.human_input.setText(
+                    human if human is not None else (format_keycode(kc) if lbl.isdigit() else lbl)
+                )
+                self.raw_input.setText(format_keycode(kc))
+            finally:
+                self._syncing_shortcut_fields = False
+
+    def _on_human_text_edited(self, text: str) -> None:
+        if self._syncing_shortcut_fields:
+            return
+        try:
+            kc = parse_keycode(text)
+        except ValueError:
+            return
+        self._sync_all_shortcut_fields_from_keycode(kc, skip_human=True, skip_raw=False)
+
+    def _on_raw_text_edited(self, text: str) -> None:
+        if self._syncing_shortcut_fields:
+            return
+        try:
+            kc = parse_keycode(text)
+        except ValueError:
+            return
+        self._sync_all_shortcut_fields_from_keycode(kc, skip_human=False, skip_raw=True)
+
+    def _apply_human_input(self) -> None:
+        try:
+            kc = parse_keycode(self.human_input.text())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid Shortcut", str(exc))
+            return
+        self._apply_keycode_to_selected(kc)
+
+    def _apply_builder_shortcut(self) -> None:
+        self._apply_keycode_to_selected(self._builder_keycode())
+
+    def _update_raw_preview(self, text: str) -> None:
+        try:
+            kc = parse_keycode(text)
+            self.raw_preview.setText(
+                f"Valid: {describe_keycode(kc)} — {format_keycode(kc)} (0x{kc:04X})"
+            )
+        except ValueError as exc:
+            self.raw_preview.setText(f"Invalid: {exc}")
+
+    def _apply_raw_input(self) -> None:
+        try:
+            kc = parse_keycode(self.raw_input.text())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid QMK Keycode", str(exc))
+            return
+        self._apply_keycode_to_selected(kc)
+
+    def _toggle_live_test(self, enabled: bool) -> None:
+        if enabled:
+            if not self.device.connected:
+                self.btn_live_test.setChecked(False)
+                self.statusBar().showMessage(
+                    f"Connect your {self.model.short_name} to use Live Matrix Test.", 4000
+                )
+                return
+            self._poll_timer.start()
+            msg = f"Live Matrix Test active — press any {self.model.short_name} button!"
+            if not self._has_custom_fw:
+                # Stock QMK VIA reports an all-zero matrix unless built with VIA_INSECURE
+                msg += " (Stock firmware may not report presses; the custom KDE firmware does.)"
+            self.statusBar().showMessage(msg, 5000)
+        else:
+            self._poll_timer.stop()
+            self.canvas.set_pressed_cols([False] * self.model.cols)
+
+    def _poll_matrix(self) -> None:
+        if not self.device.connected:
+            self._toggle_live_test(False)
+            return
+        try:
+            state = self.device.get_matrix_state()
+            self.canvas.set_pressed_cols(state)
+        except HidDeviceError:
+            self._toggle_live_test(False)
+
+    def _run_kde_layer3_wizard(self) -> None:
+        dlg = KdeLayer3Dialog(model=self.model, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        trig_kc = dlg.selected_trigger_keycode()
+        layer_idx = self.model.kde_layer_index
+        trig_col = self.model.kde_trigger_col
+        backup_path = self.store.save_backup(
+            self.keymap, label=f"pre_kde_layer{layer_idx}", model=self.model
+        )
+
+        updated = [list(r) for r in self.keymap]
+        updated[0][trig_col] = trig_kc
+        if layer_idx < len(updated):
+            updated[layer_idx] = list(self.model.kde_layer_preset)
+
+        self._write_full_keymap(
+            updated,
+            record_undo=True,
+            status_msg=(
+                f"Applied KDE Layer {layer_idx} ({format_keycode(trig_kc)} on "
+                f"#{trig_col + 1} {self.model.buttons[trig_col].name}). "
+                f"Backup saved to {backup_path.name}"
+            ),
+        )
+        if layer_idx < self.layer_combo.count():
+            self.layer_combo.setCurrentIndex(layer_idx)
+
+    # ------------------------------------------------------------------
+    # KDE Mouse (KWin D-Bus) Sync
+    # ------------------------------------------------------------------
+
+    def refresh_kde_mouse(self) -> None:
+        try:
+            cap = self.kde_mouse.discover(model=self.model)
+            settings = self.kde_mouse.read_settings()
+        except KdeMouseError as exc:
+            self.kde_mouse_status.setText(f"Unavailable: {exc}")
+            for w in self._kde_mouse_controls:
+                w.setEnabled(False)
+            return
+
+        self.kde_mouse_settings = settings
+        self.kde_mouse_status.setText(
+            f"KWin Device: {cap.name} ({cap.sys_name}, {cap.vendor:04x}:{cap.product:04x})"
+        )
+        for w in self._kde_mouse_controls:
+            w.setEnabled(True)
+        self._populate_kde_mouse_ui(settings)
+
+    def _populate_kde_mouse_ui(self, s: KdeMouseSettings) -> None:
+        self._syncing_kde_ui = True
+        try:
+            self.spn_scroll_factor.setValue(s.scroll_factor)
+            self.sld_scroll_factor.setValue(scroll_factor_to_slider(s.scroll_factor))
+            self.chk_natural_scroll.setChecked(s.natural_scroll)
+            self.spn_ptr_accel.setValue(s.pointer_acceleration)
+            self.sld_ptr_accel.setValue(int(round(s.pointer_acceleration * 100)))
+            self.rb_accel_flat.setChecked(s.flat_acceleration)
+            self.rb_accel_adaptive.setChecked(not s.flat_acceleration)
+            self.chk_middle_emu.setChecked(s.middle_emulation)
+            self.chk_left_handed.setChecked(s.left_handed)
+        finally:
+            self._syncing_kde_ui = False
+
+    def _collect_kde_mouse_ui(self) -> KdeMouseSettings:
+        return KdeMouseSettings(
+            scroll_factor=float(self.spn_scroll_factor.value()),
+            natural_scroll=self.chk_natural_scroll.isChecked(),
+            pointer_acceleration=float(self.spn_ptr_accel.value()),
+            flat_acceleration=self.rb_accel_flat.isChecked(),
+            middle_emulation=self.chk_middle_emu.isChecked(),
+            left_handed=self.chk_left_handed.isChecked(),
+        )
+
+    def _on_scroll_slider_changed(self, pos: int) -> None:
+        if self._syncing_kde_ui:
+            return
+        self._syncing_kde_ui = True
+        self.spn_scroll_factor.setValue(slider_to_scroll_factor(pos))
+        self._syncing_kde_ui = False
+        self._apply_kde_mouse_ui()
+
+    def _on_scroll_spin_changed(self, val: float) -> None:
+        if self._syncing_kde_ui:
+            return
+        self._syncing_kde_ui = True
+        self.sld_scroll_factor.setValue(scroll_factor_to_slider(val))
+        self._syncing_kde_ui = False
+        self._apply_kde_mouse_ui()
+
+    def _on_ptr_slider_changed(self, pos: int) -> None:
+        if self._syncing_kde_ui:
+            return
+        self._syncing_kde_ui = True
+        self.spn_ptr_accel.setValue(pos / 100.0)
+        self._syncing_kde_ui = False
+        self._apply_kde_mouse_ui()
+
+    def _on_ptr_spin_changed(self, val: float) -> None:
+        if self._syncing_kde_ui:
+            return
+        self._syncing_kde_ui = True
+        self.sld_ptr_accel.setValue(int(round(val * 100)))
+        self._syncing_kde_ui = False
+        self._apply_kde_mouse_ui()
+
+    def _on_kde_mouse_control_changed(self) -> None:
+        if self._syncing_kde_ui:
+            return
+        self._apply_kde_mouse_ui()
+
+    def _apply_kde_mouse_ui(self) -> None:
+        settings = self._collect_kde_mouse_ui()
+        self._apply_kde_mouse_settings(settings)
+
+    def _apply_kde_mouse_settings(self, settings: KdeMouseSettings) -> None:
+        self.kde_mouse_settings = settings
+        if not self.kde_mouse.available:
+            return
+        try:
+            self.kde_mouse.apply_settings(settings)
+            self.statusBar().showMessage(
+                f"Applied KDE mouse settings (scroll {settings.scroll_factor:.2f}×, "
+                f"speed {settings.pointer_acceleration:+.2f}, "
+                f"{'flat' if settings.flat_acceleration else 'adaptive'})",
+                3000,
+            )
+            if self.model.model_id == "aplus" and self.selected_col in (6, 7):
+                self._refresh_canvas_and_summary()
+        except KdeMouseError as exc:
+            self.statusBar().showMessage(f"KDE mouse update failed: {exc}", 6000)
+
+    def _reset_kde_mouse_defaults(self) -> None:
+        defaults = KdeMouseSettings()
+        self._populate_kde_mouse_ui(defaults)
+        self._apply_kde_mouse_settings(defaults)
+
+    # ------------------------------------------------------------------
+    # Profiles
+    # ------------------------------------------------------------------
+
+    def _refresh_profile_list(self) -> None:
+        self.profile_list.clear()
+        for p in self.store.list_profiles():
+            it = QListWidgetItem(p.stem)
+            it.setData(Qt.ItemDataRole.UserRole, str(p))
+            self.profile_list.addItem(it)
+        self._rebuild_tray_menu()
+
+    def _save_profile(self) -> None:
+        name, ok = QInputDialog.getText(self, "Save Profile", "Profile name (e.g. KDE-Daily):")
+        if not ok or not name.strip():
+            return
+        profile = Profile(
+            name=name.strip(),
+            keymap=self.keymap,
+            layer_names=self.layer_names,
+            kde_mouse=self.kde_mouse_settings if self.kde_mouse.available else None,
+            device=self.model.model_id,
+            custom_config=(
+                self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
+            ),
+        )
+        path = self.store.save_profile(profile)
+        self._refresh_profile_list()
+        self.statusBar().showMessage(f"Saved profile to {path}", 4000)
+
+    def _apply_selected_profile(self) -> None:
+        item = self.profile_list.currentItem()
+        if not item:
+            return
+        path = Path(item.data(Qt.ItemDataRole.UserRole))
+        self._load_and_apply_profile(path)
+
+    def _load_and_apply_profile(self, path: Path) -> None:
+        try:
+            profile = self.store.load_profile(path, expected_model=self.model)
+        except Exception as exc:
+            QMessageBox.warning(self, "Failed to Load Profile", str(exc))
+            return
+        if profile.device != self.model.model_id:
+            QMessageBox.warning(
+                self,
+                "Device Mismatch",
+                f"Profile '{profile.name}' is for {profile.model.name}, "
+                f"but {self.model.name} is currently selected.\n"
+                "Switch the Device dropdown first and try again.",
+            )
+            return
+        self.store.save_backup(self.keymap, label=f"pre_profile_{path.stem}", model=self.model)
+        self._write_full_keymap(
+            profile.keymap,
+            record_undo=True,
+            status_msg=f"Applied profile '{profile.name}' to {self.model.short_name}.",
+        )
+        if profile.kde_mouse is not None and self.kde_mouse.available:
+            self._populate_kde_mouse_ui(profile.kde_mouse)
+            self._apply_kde_mouse_settings(profile.kde_mouse)
+        if profile.custom_config is not None and self._has_custom_fw:
+            self.custom_fw_panel.load_config_into_ui(profile.custom_config)
+            self.custom_fw_panel.push_to_device_and_save()
+
+    def _delete_selected_profile(self) -> None:
+        item = self.profile_list.currentItem()
+        if not item:
+            return
+        path = Path(item.data(Qt.ItemDataRole.UserRole))
+        ans = QMessageBox.question(self, "Delete Profile", f"Delete profile '{path.stem}'?")
+        if ans == QMessageBox.StandardButton.Yes:
+            self.store.delete_profile(path)
+            self._refresh_profile_list()
+
+    def _import_layout_json(self) -> None:
+        fn, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Layout JSON",
+            str(Path.home()),
+            "JSON Layouts (*.json);;All Files (*)",
+        )
+        if not fn:
+            return
+        self.import_layout_from_path(Path(fn), confirm=True)
+
+    def import_layout_from_path(self, path: Path, confirm: bool = False) -> bool:
+        try:
+            profile = load_layout_json(path, expected_model=self.model)
+        except Exception as exc:
+            QMessageBox.warning(self, "Import Failed", f"Could not parse {path.name}:\n{exc}")
+            return False
+
+        if profile.device != self.model.model_id:
+            QMessageBox.warning(
+                self,
+                "Device Mismatch",
+                f"Layout '{profile.name}' is for {profile.model.name}, "
+                f"but {self.model.name} is currently selected.\n"
+                "Switch the Device dropdown to match and try again.",
+            )
+            return False
+
+        if confirm:
+            active_layers = [
+                f"Layer {i} ({profile.layer_names[i]}): "
+                + ", ".join(format_keycode(k) for k in row)
+                for i, row in enumerate(profile.keymap)
+                if any(k != 0x0001 for k in row)
+            ]
+            summary = "\n".join(active_layers[:5]) or "(all transparent)"
+            ans = QMessageBox.question(
+                self,
+                "Import & Apply Layout",
+                f"Apply layout '{profile.name}' from {path.name} to your {self.model.name}?\n"
+                f"(Your current keymap will be backed up automatically.)\n\n{summary}",
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return False
+
+        backup = self.store.save_backup(
+            self.keymap, label=f"pre_import_{path.stem}", model=self.model
+        )
+        n = min(len(profile.layer_names), self.layer_combo.count())
+        self.layer_names = list(profile.layer_names[:n])
+        for i, name in enumerate(self.layer_names):
+            self.layer_combo.setItemText(i, name)
+        self._write_full_keymap(
+            profile.keymap,
+            record_undo=True,
+            status_msg=f"Imported '{profile.name}' from {path.name} (backup: {backup.name})",
+        )
+        if profile.kde_mouse is not None and self.kde_mouse.available:
+            self._populate_kde_mouse_ui(profile.kde_mouse)
+            self._apply_kde_mouse_settings(profile.kde_mouse)
+        if profile.custom_config is not None and self._has_custom_fw:
+            self.custom_fw_panel.load_config_into_ui(profile.custom_config)
+            self.custom_fw_panel.push_to_device_and_save()
+        return True
+
+    def _save_layout_json(self, force_via: bool = False) -> None:
+        slug = f"ploopy-{self.model.model_id}"
+        if force_via:
+            default_path = str(Path.home() / f"{slug}.layout.json")
+            filters = "VIA Layout JSON (*.layout.json *.json)"
+        else:
+            default_path = str(Path.home() / f"{slug}-layout.json")
+            filters = "Ploopy Layout JSON (*.json);;VIA Layout JSON (*.layout.json)"
+
+        fn, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Save Layout as JSON",
+            default_path,
+            filters,
+        )
+        if not fn:
+            return
+        use_via = force_via or ("VIA Layout" in selected_filter) or fn.endswith(".layout.json")
+        self.save_layout_to_path(Path(fn), via_format=use_via)
+
+    def save_layout_to_path(self, path: Path, via_format: bool = False) -> Path:
+        profile = Profile(
+            name=path.stem.replace(".layout", ""),
+            keymap=self.keymap,
+            layer_names=self.layer_names,
+            kde_mouse=self.kde_mouse_settings if self.kde_mouse.available else None,
+            device=self.model.model_id,
+            custom_config=(
+                self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
+            ),
+        )
+        out = save_layout_json(path, profile, via_format=via_format)
+        fmt = "VIA layout JSON" if via_format else "layout JSON"
+        self.statusBar().showMessage(f"Saved {fmt} to {out}", 5000)
+        return out
+
+    def _enter_bootloader_dialog(self) -> None:
+        if not isinstance(self.device, PloopyDevice) or not self.device.connected:
+            return
+        if not self._has_custom_fw:
+            QMessageBox.information(
+                self,
+                "Bootloader Jump Unavailable",
+                "Rebooting into the bootloader from the app needs the custom KDE firmware.\n\n"
+                "Instead: unplug the trackball, hold Button #1 (lower-left) and plug it back in.",
+            )
+            return
+        uf2_path = (
+            Path(__file__).resolve().parent.parent
+            / "firmware"
+            / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        )
+        ans = QMessageBox.question(
+            self,
+            "Reboot Ploopy A+ into Bootloader",
+            "Reboot your Ploopy A+ into RP2040 UF2 bootloader mode (RPI-RP2 USB drive)?\n\n"
+            "Note: Use a second mouse or keyboard to complete flashing:\n"
+            f"  ./flash-firmware.sh\n"
+            f"  (UF2: {uf2_path})\n\n"
+            "To cancel without flashing, simply unplug and replug the trackball.",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        self._poll_timer.stop()
+        self.btn_live_test.setChecked(False)
+        try:
+            self.device.jump_to_bootloader()
+        except HidDeviceError as exc:
+            QMessageBox.warning(
+                self,
+                "Bootloader Jump Failed",
+                "The trackball did not accept the bootloader command. This needs the custom "
+                "KDE firmware; on stock firmware, unplug the trackball, hold Button #1 "
+                f"(lower-left) and plug it back in.\n\nDetails: {exc}",
+            )
+            return
+        self.status_badge.setText("Bootloader (RPI-RP2)")
+        self.statusBar().showMessage(
+            "Trackball entered RP2040 bootloader. Run ./flash-firmware.sh or copy the UF2 to RPI-RP2.",
+            10000,
+        )
+
+    def _restore_factory_defaults(self) -> None:
+        ans = QMessageBox.question(
+            self,
+            "Restore Factory Defaults",
+            f"Reset all {len(self.keymap)} layers on the {self.model.name} back to factory defaults?\n"
+            "(A backup of your current keymap will be saved first.)",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        backup = self.store.save_backup(self.keymap, label="pre_factory_reset", model=self.model)
+        self._write_full_keymap(
+            self.model.factory_keymap_list(len(self.keymap)),
+            record_undo=True,
+            status_msg=f"Restored factory defaults. Backup saved to {backup.name}",
+        )
+
+    # ------------------------------------------------------------------
+    # Tray lifecycle
+    # ------------------------------------------------------------------
+
+    def _on_tray_toggle(self, checked: bool) -> None:
+        self._close_to_tray = checked
+
+    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self._restore_from_tray()
+
+    def _restore_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _quit_app(self) -> None:
+        self._poll_timer.stop()
+        self.device.close()
+        if self.tray_icon:
+            self.tray_icon.hide()
+        QApplication.quit()
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible():
+            self.hide()
+            self.tray_icon.showMessage(
+                "Ploopy A+ Configurator",
+                "Still running in the KDE system tray.",
+                QSystemTrayIcon.MessageIcon.Information,
+                2000,
+            )
+            event.ignore()
+            return
+        self._poll_timer.stop()
+        self.device.close()
+        if self.tray_icon:
+            self.tray_icon.hide()
+        super().closeEvent(event)

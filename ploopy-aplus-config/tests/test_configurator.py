@@ -1,0 +1,527 @@
+"""Unit and offline-GUI tests for Ploopy A+ Configurator."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from ploopy_aplus_config.custom_channel import (
+    AplusCustomConfig,
+    CustomChannelClient,
+    WHEEL_MODE_CUSTOM_KEYS,
+    hex_to_qmk_hs,
+    qmk_hs_to_hex,
+)
+from ploopy_aplus_config.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, model_for_usb
+from ploopy_aplus_config.hid_device import MockAplusDevice, MockPloopyDevice
+from ploopy_aplus_config.kde_mouse import (
+    KdeMouseSettings,
+    MockKdeMouseBackend,
+    scroll_factor_to_slider,
+    slider_to_scroll_factor,
+)
+from ploopy_aplus_config.keycodes import (
+    BUILDER_KEYS,
+    FACTORY_KEYMAP,
+    KDE_LAYER3_PRESET,
+    QK_LALT,
+    QK_LCTL,
+    QK_LGUI,
+    QK_MO,
+    QK_TG,
+    describe_keycode,
+    format_human_shortcut,
+    format_keycode,
+    parse_keycode,
+)
+from ploopy_aplus_config.profiles import (
+    Profile,
+    ProfileStore,
+    load_layout_json,
+    save_layout_json,
+)
+
+
+class KeycodeTests(unittest.TestCase):
+    def test_verified_live_codes(self) -> None:
+        # Verified directly against live Ploopy A+ VIA v13 EEPROM
+        self.assertEqual(format_keycode(0x00D1), "MS_BTN1")
+        self.assertEqual(format_keycode(0x00D5), "MS_BTN5")
+        self.assertEqual(format_keycode(0x5262), "TG(2)")
+        self.assertEqual(format_keycode(0x7E45), "PKC_DRAG_SCROLL")
+        self.assertEqual(format_keycode(0x7E44), "PKC_GESTURE")
+        self.assertEqual(format_keycode(0x7E47), "PKC_BLINKY_DPI_CONFIG")
+
+    def test_roundtrip_parse_format(self) -> None:
+        expressions = [
+            "KC_NO",
+            "KC_TRNS",
+            "MS_BTN1",
+            "MS_BTN5",
+            "TG(3)",
+            "MO(3)",
+            "TT(3)",
+            "TO(0)",
+            "OSL(3)",
+            "LT(3, KC_SPC)",
+            "LGUI(KC_W)",
+            "LCG(KC_LEFT)",
+            "LCG(KC_RGHT)",
+            "LALT(KC_F4)",
+            "LALT(KC_SPC)",
+            "PKC_DRAG_SCROLL",
+            "PKC_GESTURE",
+        ]
+        for expr in expressions:
+            code = parse_keycode(expr)
+            self.assertEqual(format_keycode(code), expr, f"Failed roundtrip for {expr}")
+
+    def test_aliases_and_hex(self) -> None:
+        self.assertEqual(parse_keycode("_______"), 0x0001)
+        self.assertEqual(parse_keycode("0x5263"), QK_TG | 3)
+        self.assertEqual(parse_keycode("LCG(KC_RIGHT)"), QK_LCTL | QK_LGUI | 0x004F)
+        self.assertEqual(parse_keycode("USER05"), 0x7E45)
+        self.assertEqual(parse_keycode("CUSTOM(5)"), 0x7E45)
+        self.assertEqual(parse_keycode("CUSTOM(0)"), 0x7E40)
+        self.assertEqual(parse_keycode("DPI_CONFIG"), 0x7E00)
+        self.assertEqual(parse_keycode("DRAG_SCROLL"), 0x7E01)
+        self.assertEqual(format_keycode(0x7E00), "DPI_CONFIG")
+        self.assertEqual(format_keycode(0x7E01), "DRAG_SCROLL")
+        self.assertEqual(model_for_usb(0x5043, 0x81DB), MODEL_APLUS)
+        self.assertEqual(model_for_usb(0x5043, 0x5C47), MODEL_ADEPT)
+        self.assertIsNone(model_for_usb(0x5043, 0x5442))
+        self.assertEqual([m.model_id for m in ALL_MODELS], ["aplus", "adept"])
+
+    def test_human_shortcuts(self) -> None:
+        # Meta+Alt+C -> LAG(KC_C) = 0x0C06
+        self.assertEqual(parse_keycode("meta-alt-c"), 0x0C06)
+        self.assertEqual(parse_keycode("Meta+Alt+C"), 0x0C06)
+        self.assertEqual(format_keycode(parse_keycode("meta-alt-c")), "LAG(KC_C)")
+        self.assertEqual(parse_keycode("ctrl+meta+left"), QK_LCTL | QK_LGUI | 0x0050)
+        self.assertEqual(parse_keycode("ctrl-meta-left"), QK_LCTL | QK_LGUI | 0x0050)
+        self.assertEqual(parse_keycode("alt+space"), 0x042C)
+        self.assertEqual(parse_keycode("ctrl+-"), 0x012D)
+        self.assertEqual(parse_keycode("ctrl--"), 0x012D)
+        self.assertEqual(parse_keycode("ctrl+shift+z"), 0x031D)
+        # Every BUILDER_KEYS entry must roundtrip through format_human_shortcut -> parse_keycode
+        for _lbl, basic in BUILDER_KEYS:
+            combo = QK_LGUI | QK_LALT | basic
+            human = format_human_shortcut(combo)
+            self.assertIsNotNone(human)
+            self.assertEqual(parse_keycode(human), combo)
+
+    def test_kde_preset_structure(self) -> None:
+        self.assertEqual(len(KDE_LAYER3_PRESET), 8)
+        # Button 5 (col 2) must stay transparent on Layer 3
+        self.assertEqual(KDE_LAYER3_PRESET[2], 0x0001)
+        self.assertIn("Overview", describe_keycode(KDE_LAYER3_PRESET[0]))
+        self.assertIn("Prev Desktop", describe_keycode(KDE_LAYER3_PRESET[1]))
+        self.assertIn("Next Desktop", describe_keycode(KDE_LAYER3_PRESET[3]))
+
+
+class ProfileStoreTests(unittest.TestCase):
+    def test_save_load_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProfileStore(base_dir=Path(tmp))
+            km = [list(r) for r in FACTORY_KEYMAP]
+            km[0][2] = QK_TG | 3
+            km[3] = list(KDE_LAYER3_PRESET)
+
+            prof = Profile(name="KDE Daily", keymap=km, layer_names=[f"L{i}" for i in range(8)])
+            saved = store.save_profile(prof)
+            self.assertTrue(saved.exists())
+
+            loaded = store.load_profile(saved)
+            self.assertEqual(loaded.name, "KDE Daily")
+            self.assertEqual(loaded.keymap, km)
+
+            backup = store.save_backup(km, label="test")
+            self.assertTrue(backup.exists())
+
+    def test_via_layout_json_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            km = [list(r) for r in FACTORY_KEYMAP]
+            km[0][2] = QK_TG | 3
+            km[3] = list(KDE_LAYER3_PRESET)
+            prof = Profile(name="VIA Export", keymap=km, layer_names=[f"L{i}" for i in range(8)])
+
+            via_path = Path(tmp) / "aplus.layout.json"
+            save_layout_json(via_path, prof, via_format=True)
+            reloaded = load_layout_json(via_path)
+            self.assertEqual(reloaded.keymap, km)
+
+    def test_gui_save_and_import_json(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            mock_dev = MockAplusDevice()
+            store = ProfileStore(base_dir=Path(tmp) / "cfg")
+            win = MainWindow(device=mock_dev, store=store)
+            try:
+                # Modify L0 Button 5 + Layer 3, save as JSON, reset device, then re-import
+                win._write_single_keycode(0, 2, QK_TG | 3)
+                win._write_single_keycode(3, 0, KDE_LAYER3_PRESET[0])
+                out_json = Path(tmp) / "my-kde-layout.json"
+                win.save_layout_to_path(out_json, via_format=False)
+                self.assertTrue(out_json.exists())
+
+                mock_dev.reset_keymap()
+                win.reconnect_device()
+                self.assertEqual(mock_dev.get_keycode(0, 2), 0x00D5)
+
+                ok = win.import_layout_from_path(out_json, confirm=False)
+                self.assertTrue(ok)
+                self.assertEqual(mock_dev.get_keycode(0, 2), QK_TG | 3)
+                self.assertEqual(mock_dev.get_keycode(3, 0), KDE_LAYER3_PRESET[0])
+            finally:
+                win.close()
+                app.processEvents()
+
+    def test_kde_mouse_tab_and_json_persistence(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.main_window import MainWindow
+
+        # Slider <-> scrollFactor roundtrip sanity
+        for val in (0.25, 1.0, 2.5, 10.0):
+            pos = scroll_factor_to_slider(val)
+            back = slider_to_scroll_factor(pos)
+            self.assertAlmostEqual(back, val, delta=val * 0.08 + 0.02)
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            mock_dev = MockAplusDevice()
+            mock_kde = MockKdeMouseBackend()
+            store = ProfileStore(base_dir=Path(tmp) / "cfg")
+            win = MainWindow(device=mock_dev, store=store, kde_mouse_backend=mock_kde)
+            try:
+                win.spn_scroll_factor.setValue(2.5)
+                win.chk_natural_scroll.setChecked(True)
+                win.spn_ptr_accel.setValue(-0.35)
+                win.rb_accel_flat.setChecked(True)
+                win.chk_middle_emu.setChecked(True)
+
+                applied = mock_kde.read_settings()
+                self.assertAlmostEqual(applied.scroll_factor, 2.5, places=2)
+                self.assertTrue(applied.natural_scroll)
+                self.assertAlmostEqual(applied.pointer_acceleration, -0.35, places=2)
+                self.assertTrue(applied.flat_acceleration)
+                self.assertTrue(applied.middle_emulation)
+
+                # Save layout JSON (includes kde_mouse), reset KDE mouse, then re-import
+                out_json = Path(tmp) / "with-kde-mouse.json"
+                win.save_layout_to_path(out_json, via_format=False)
+
+                win._reset_kde_mouse_defaults()
+                self.assertAlmostEqual(mock_kde.read_settings().scroll_factor, 1.0, places=2)
+                self.assertFalse(mock_kde.read_settings().natural_scroll)
+
+                win.import_layout_from_path(out_json, confirm=False)
+                restored = mock_kde.read_settings()
+                self.assertAlmostEqual(restored.scroll_factor, 2.5, places=2)
+                self.assertTrue(restored.natural_scroll)
+                self.assertAlmostEqual(restored.pointer_acceleration, -0.35, places=2)
+                self.assertTrue(restored.flat_acceleration)
+            finally:
+                win.close()
+                app.processEvents()
+
+    def test_model_specific_ui_switching_and_adept_support(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.canvas import TrackballCanvas
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            km = MODEL_ADEPT.factory_keymap_list()
+            km[0][2] = QK_TG | 1
+            km[1] = list(MODEL_ADEPT.kde_layer_preset)
+            prof = Profile(
+                name="Adept KDE",
+                keymap=km,
+                layer_names=list(MODEL_ADEPT.layer_names),
+                device="adept",
+            )
+            via_path = Path(tmp) / "adept.layout.json"
+            save_layout_json(via_path, prof, via_format=True)
+            reloaded = load_layout_json(via_path)
+            self.assertEqual(reloaded.device, "adept")
+            self.assertEqual(reloaded.keymap, km)
+
+            canvas = TrackballCanvas(model=MODEL_ADEPT)
+            canvas.resize(440, 480)
+            canvas.set_layer_state(0, km[0])
+            self.assertFalse(canvas.grab().isNull())
+
+            store = ProfileStore(base_dir=Path(tmp) / "cfg")
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
+            try:
+                # 1. On Ploopy A+, 'A+ Custom FW' tab is visible and picker has A+-only keycodes
+                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                pm_list, _ = win._category_lists_by_name["Ploopy & Mouse"]
+                aplus_labels = "\n".join(pm_list.item(i).text() for i in range(pm_list.count()))
+                self.assertIn("PKC_GESTURE", aplus_labels)
+                self.assertIn("PKC_SNIPER", aplus_labels)
+                self.assertNotIn("[DRAG_SCROLL]", aplus_labels)
+
+                # Activate the A+ Custom FW tab, then switch to Adept: tab must hide and switch away!
+                win.right_tabs.setCurrentIndex(win._custom_fw_tab_index)
+                win.switch_device_model(MODEL_ADEPT, hid_path=None)
+
+                self.assertEqual(win.model, MODEL_ADEPT)
+                self.assertFalse(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertNotEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+                self.assertEqual(win.kde_mouse.device.product, 0x5C47)
+
+                adept_labels = "\n".join(pm_list.item(i).text() for i in range(pm_list.count()))
+                self.assertIn("[DRAG_SCROLL]", adept_labels)
+                self.assertIn("[DPI_CONFIG]", adept_labels)
+                self.assertNotIn("PKC_GESTURE", adept_labels)
+                self.assertNotIn("PKC_SNIPER", adept_labels)
+                self.assertNotIn("PKC_TGL_VERT_SCRL", adept_labels)
+
+                # Switch back to A+: 'A+ Custom FW' tab reappears!
+                win.switch_device_model(MODEL_APLUS, hid_path=None)
+                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+            finally:
+                win.close()
+                app.processEvents()
+
+    def test_custom_channel_protocol_and_ui_tabs(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.main_window import MainWindow
+
+        # 1. Color conversion sanity
+        h, s = hex_to_qmk_hs("#9b5de5")
+        hx = qmk_hs_to_hex(h, s)
+        self.assertTrue(hx.startswith("#") and len(hx) == 7)
+
+        # 2. Binary wire roundtrip over simulated Channel 0x50 packets
+        mock_dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
+        client = CustomChannelClient(mock_dev.xfer)
+        tel = client.probe_telemetry()
+        self.assertIsNotNone(tel)
+        self.assertEqual(tel.protocol_version, 1)
+
+        cfg = client.read_all()
+        cfg.wheels.vert_speed_div = 2
+        cfg.wheels.invert_left = True
+        cfg.wheels.layers[3].right_mode = WHEEL_MODE_CUSTOM_KEYS
+        cfg.wheels.layers[3].right_cw = parse_keycode("ctrl+meta+right")
+        cfg.wheels.layers[3].right_ccw = parse_keycode("ctrl+meta+left")
+        cfg.gestures.four_way_only = True
+        cfg.gestures.threshold = 65
+        cfg.gestures.keycodes[6] = parse_keycode("meta-alt-c")  # North
+        cfg.leds.brightness = 180
+        cfg.leds.idle_timeout_sec = 300
+        cfg.hardware.dpi_presets = [400, 800, 1200, 1800, 3200]
+        cfg.hardware.active_dpi_index = 2
+        cfg.hardware.sniper_dpi = 250
+        cfg.hardware.sensor_angle_deg = -15
+        cfg.hardware.drag_scroll_vertical_only = True
+        cfg.hardware.drag_scroll_div_v = 0.6
+        cfg.hardware.accel_enabled = True
+
+        client.write_all(cfg, save=True)
+        read_back = client.read_all()
+        self.assertEqual(read_back.wheels.vert_speed_div, 2)
+        self.assertTrue(read_back.wheels.invert_left)
+        self.assertEqual(read_back.wheels.layers[3].right_mode, WHEEL_MODE_CUSTOM_KEYS)
+        self.assertEqual(read_back.wheels.layers[3].right_cw, parse_keycode("LCG(KC_RGHT)"))
+        self.assertTrue(read_back.gestures.four_way_only)
+        self.assertEqual(read_back.gestures.threshold, 65)
+        self.assertEqual(read_back.gestures.keycodes[6], 0x0C06)
+        self.assertEqual(read_back.leds.brightness, 180)
+        self.assertEqual(read_back.leds.idle_timeout_sec, 300)
+        self.assertEqual(read_back.hardware.dpi_presets, [400, 800, 1200, 1800, 3200])
+        self.assertEqual(read_back.hardware.sniper_dpi, 250)
+        self.assertEqual(read_back.hardware.sensor_angle_deg, -15)
+        self.assertTrue(read_back.hardware.drag_scroll_vertical_only)
+        self.assertAlmostEqual(read_back.hardware.drag_scroll_div_v, 0.6, places=1)
+        self.assertTrue(read_back.hardware.accel_enabled)
+
+        # 3. Stock firmware graceful fallback (no crash, tabs disabled cleanly)
+        stock_mock = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=False)
+        self.assertIsNone(CustomChannelClient(stock_mock.xfer).probe_telemetry())
+
+        # 4. Full GUI + JSON export/import roundtrip including CustomFirmwarePanel & Compass render
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProfileStore(base_dir=Path(tmp) / "cfg")
+            win = MainWindow(device=mock_dev, store=store)
+            try:
+                self.assertTrue(win._has_custom_fw)
+                # Render GestureCompassWidget offscreen
+                win.custom_fw_panel.compass.resize(280, 280)
+                self.assertFalse(win.custom_fw_panel.compass.grab().isNull())
+
+                json_path = Path(tmp) / "full-custom-aplus.json"
+                win.save_layout_to_path(json_path, via_format=False)
+
+                # Reset custom defaults on mock device, then re-import JSON and verify restored!
+                client.reset_defaults()
+                win.reconnect_device()
+                self.assertEqual(client.read_hardware().sensor_angle_deg, 0)
+
+                self.assertTrue(win.import_layout_from_path(json_path, confirm=False))
+                self.assertEqual(client.read_hardware().sensor_angle_deg, -15)
+                self.assertEqual(client.read_gestures().keycodes[6], 0x0C06)
+                self.assertEqual(
+                    client.read_wheels().layers[3].right_cw, parse_keycode("LCG(KC_RGHT)")
+                )
+
+                # 5. Selecting scroll wheel #7 or #8 reveals contextual Wheel Turning card!
+                win._on_layer_changed(0)
+                win._on_button_selected(2)  # non-wheel button -> hidden
+                self.assertTrue(win.wheel_context_box.isHidden())
+
+                win._on_button_selected(6)  # #7 Left Wheel -> visible with Vert Scroll!
+                self.assertFalse(win.wheel_context_box.isHidden())
+                self.assertIn("Smooth Vertical Scroll", win.selection_summary.text())
+
+                # Edit #8 Right Wheel on Layer 3 directly from the contextual card
+                win._on_layer_changed(3)
+                win._on_button_selected(7)
+                self.assertFalse(win.wheel_context_box.isHidden())
+                self.assertIn("LCG(KC_RGHT)", win.selection_summary.text())
+                win.chk_ctx_wheel_invert.setChecked(True)
+                win._save_ctx_wheel_to_device()
+                self.assertTrue(client.read_wheels().invert_right)
+
+                # 6. Stock firmware fallback card when selecting wheel #7
+                win_stock = MainWindow(device=stock_mock, store=store)
+                try:
+                    win_stock._on_button_selected(6)
+                    self.assertFalse(win_stock.wheel_context_box.isHidden())
+                    self.assertFalse(win_stock.wheel_ctx_stock_widget.isHidden())
+                    self.assertTrue(win_stock.wheel_ctx_custom_widget.isHidden())
+                finally:
+                    win_stock.close()
+            finally:
+                win.close()
+                app.processEvents()
+
+
+class OfflineGuiTests(unittest.TestCase):
+    def test_mainwindow_instantiation_and_edit(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            mock_dev = MockAplusDevice()
+            store = ProfileStore(base_dir=Path(tmp))
+            win = MainWindow(device=mock_dev, store=store)
+            try:
+                # Select Button 5 (col 2) on Layer 0 and set MO(3)
+                win._on_layer_changed(0)
+                win._on_button_selected(2)
+                win._apply_keycode_to_selected(QK_MO | 3)
+                self.assertEqual(mock_dev.get_keycode(0, 2), QK_MO | 3)
+
+                # Undo should revert back to factory MS_BTN5 (0x00D5)
+                win._undo()
+                self.assertEqual(mock_dev.get_keycode(0, 2), 0x00D5)
+
+                # Test visual Shortcut Builder for Meta+Alt+C (0x0C06)
+                win.chk_mod_meta.setChecked(True)
+                win.chk_mod_alt.setChecked(True)
+                win.builder_key_combo.setCurrentText("C")
+                # Builder updates BOTH human_input ('Meta+Alt+C') and raw_input ('LAG(KC_C)')
+                self.assertEqual(win.human_input.text(), "Meta+Alt+C")
+                self.assertEqual(win.raw_input.text(), "LAG(KC_C)")
+                win._apply_builder_shortcut()
+                self.assertEqual(mock_dev.get_keycode(0, 2), 0x0C06)
+
+                # Switch away to another button (col 0 = MS_BTN1), then back to col 2:
+                win._on_button_selected(0)
+                self.assertFalse(win.chk_mod_meta.isChecked())
+                self.assertFalse(win.chk_mod_alt.isChecked())
+                self.assertEqual(win.human_input.text(), "")
+                self.assertEqual(win.raw_input.text(), "MS_BTN1")
+
+                win._on_button_selected(2)
+                self.assertTrue(win.chk_mod_meta.isChecked())
+                self.assertTrue(win.chk_mod_alt.isChecked())
+                self.assertFalse(win.chk_mod_ctrl.isChecked())
+                self.assertEqual(win.builder_key_combo.currentText(), "C")
+                self.assertEqual(win.human_input.text(), "Meta+Alt+C")
+                self.assertEqual(win.raw_input.text(), "LAG(KC_C)")
+
+                # Editing raw_input (e.g. pasting 'LCG(KC_LEFT)') updates human_input & Builder
+                win.raw_input.setText("LCG(KC_LEFT)")
+                win._on_raw_text_edited("LCG(KC_LEFT)")
+                self.assertEqual(win.human_input.text(), "Ctrl+Meta+Left")
+                self.assertTrue(win.chk_mod_ctrl.isChecked())
+                self.assertTrue(win.chk_mod_meta.isChecked())
+                self.assertFalse(win.chk_mod_alt.isChecked())
+            finally:
+                win.close()
+                app.processEvents()
+
+    def test_default_mainwindow_startup(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(store=ProfileStore(base_dir=Path(tmp)))
+            try:
+                self.assertGreaterEqual(win.device_combo.count(), 2)
+            finally:
+                win.close()
+                app.processEvents()
+
+
+class HidProtocolTests(unittest.TestCase):
+    def test_bootloader_jump_uses_custom_channel(self):
+        """Stock VIA has no 0x0B handler; the jump must go via channel 0x50 save-op 0xFD."""
+        from ploopy_aplus_config.custom_channel import (
+            CMD_CUSTOM_SAVE,
+            PLOOPY_CUSTOM_CHANNEL,
+            SAVE_OP_BOOTLOADER,
+        )
+        from ploopy_aplus_config.hid_device import PloopyDevice
+
+        dev = PloopyDevice.__new__(PloopyDevice)
+        sent = []
+        closed = []
+        dev._xfer = lambda cmd, *args: sent.append((cmd, *args)) or bytes(32)
+        dev.close = lambda: closed.append(True)
+        dev.jump_to_bootloader()
+        self.assertEqual(sent, [(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_BOOTLOADER)])
+        self.assertEqual(SAVE_OP_BOOTLOADER, 0xFD)
+        self.assertEqual(closed, [True])
+
+    def test_bootloader_jump_rejected_keeps_connection(self):
+        from ploopy_aplus_config.hid_device import HidDeviceError, PloopyDevice
+
+        dev = PloopyDevice.__new__(PloopyDevice)
+        closed = []
+
+        def reject(cmd, *args):
+            raise HidDeviceError("Device rejected VIA command 0x09")
+
+        dev._xfer = reject
+        dev.close = lambda: closed.append(True)
+        with self.assertRaises(HidDeviceError):
+            dev.jump_to_bootloader()
+        self.assertEqual(closed, [])
+
+    def test_via_command_ids(self):
+        from ploopy_aplus_config import hid_device
+
+        self.assertEqual(hid_device.CMD_EEPROM_RESET, 0x0A)
+
+
+if __name__ == "__main__":
+    unittest.main()

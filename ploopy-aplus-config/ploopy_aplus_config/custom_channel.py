@@ -1,0 +1,716 @@
+"""VIA Custom Channel 0x50 protocol client and data models for Ploopy A+ custom QMK firmware."""
+
+from __future__ import annotations
+
+import colorsys
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+from .keycodes import (
+    QK_LCTL,
+    QK_LGUI,
+    QK_LSFT,
+    describe_keycode,
+    format_keycode,
+    parse_keycode,
+)
+
+PLOOPY_CUSTOM_CHANNEL = 0x50
+CUSTOM_MAGIC = b"PA+\x01"
+
+# VIA command IDs for custom channels
+CMD_CUSTOM_SET_VALUE = 0x07
+CMD_CUSTOM_GET_VALUE = 0x08
+CMD_CUSTOM_SAVE = 0x09
+
+# Value IDs on channel 0x50
+VAL_INFO = 0x01
+VAL_WHEEL_GLOBAL = 0x10
+VAL_WHEEL_LAYER = 0x11
+VAL_GESTURES = 0x20
+VAL_LEDS_LAYERS = 0x30
+VAL_HARDWARE = 0x40
+
+# Save sub-operations (data[2] on CMD_CUSTOM_SAVE)
+SAVE_OP_COMMIT = 0x00
+SAVE_OP_BOOTLOADER = 0xFD  # custom firmware only: deferred jump to RP2040 UF2 bootloader
+SAVE_OP_RELOAD = 0xFE
+SAVE_OP_RESET_DEFAULTS = 0xFF
+
+# Wheel mode enum (matches firmware)
+WHEEL_MODE_INHERIT = 0
+WHEEL_MODE_VERT_SCROLL = 1
+WHEEL_MODE_HORIZ_SCROLL = 2
+WHEEL_MODE_VERT_ARROWS = 3
+WHEEL_MODE_HORIZ_ARROWS = 4
+WHEEL_MODE_VOLUME = 5
+WHEEL_MODE_CUSTOM_KEYS = 6
+WHEEL_MODE_DISABLED = 7
+
+WHEEL_MODE_LABELS: Tuple[Tuple[int, str], ...] = (
+    (WHEEL_MODE_INHERIT, "Inherit Base Layer"),
+    (WHEEL_MODE_VERT_SCROLL, "Smooth Vertical Scroll"),
+    (WHEEL_MODE_HORIZ_SCROLL, "Smooth Horizontal Scroll"),
+    (WHEEL_MODE_VERT_ARROWS, "Up / Down Arrow Keys"),
+    (WHEEL_MODE_HORIZ_ARROWS, "Left / Right Arrow Keys"),
+    (WHEEL_MODE_VOLUME, "Volume Up / Down"),
+    (WHEEL_MODE_CUSTOM_KEYS, "Custom QMK Keycodes (CW / CCW)"),
+    (WHEEL_MODE_DISABLED, "Disabled"),
+)
+
+# 8 Gesture directions (matches drashna/pointing_device_gestures 0..7 starting East, clockwise)
+GESTURE_DIRECTIONS: Tuple[Tuple[int, str, str], ...] = (
+    (0, "E", "East (Right)"),
+    (1, "SE", "South-East"),
+    (2, "S", "South (Down)"),
+    (3, "SW", "South-West"),
+    (4, "W", "West (Left)"),
+    (5, "NW", "North-West"),
+    (6, "N", "North (Up)"),
+    (7, "NE", "North-East"),
+)
+
+# KDE Plasma 6 friendly default gesture keycodes (0=E .. 7=NE)
+DEFAULT_KDE_GESTURES: Tuple[int, ...] = (
+    QK_LCTL | QK_LGUI | 0x004F,   # 0 East: Next Virtual Desktop (Ctrl+Meta+Right)
+    QK_LCTL | 0x0019,             # 1 SE:   Paste (Ctrl+V)
+    QK_LCTL | 0x0006,             # 2 South:Copy (Ctrl+C)
+    QK_LCTL | 0x001B,             # 3 SW:   Cut (Ctrl+X)
+    QK_LCTL | QK_LGUI | 0x0050,   # 4 West: Prev Virtual Desktop (Ctrl+Meta+Left)
+    QK_LCTL | 0x001D,             # 5 NW:   Undo (Ctrl+Z)
+    0x00AE,                       # 6 North:Play/Pause (KC_MPLY)
+    QK_LCTL | QK_LSFT | 0x001D,   # 7 NE:   Redo (Ctrl+Shift+Z)
+)
+
+# Default QMK 0..255 (Hue, Saturation) per layer L0..L7
+DEFAULT_LAYER_HS: Tuple[Tuple[int, int], ...] = (
+    (150, 230),  # L0: Nav Blue
+    (85, 240),   # L1: Nav Green
+    (0, 245),    # L2: Control Red
+    (195, 220),  # L3: KDE Plasma Purple
+    (128, 240),  # L4: Cyan
+    (28, 245),   # L5: Amber
+    (115, 220),  # L6: Teal
+    (230, 220),  # L7: Pink
+)
+
+
+def qmk_hs_to_hex(hue: int, sat: int, val: int = 235) -> str:
+    """Convert QMK 0..255 (H, S, V) to '#rrggbb'."""
+    r, g, b = colorsys.hsv_to_rgb((hue & 0xFF) / 255.0, (sat & 0xFF) / 255.0, (val & 0xFF) / 255.0)
+    return f"#{int(round(r * 255)):02x}{int(round(g * 255)):02x}{int(round(b * 255)):02x}"
+
+
+def hex_to_qmk_hs(hex_color: str) -> Tuple[int, int]:
+    """Convert '#rrggbb' to QMK 0..255 (Hue, Saturation)."""
+    s = hex_color.lstrip("#")
+    r = int(s[0:2], 16) / 255.0
+    g = int(s[2:4], 16) / 255.0
+    b = int(s[4:6], 16) / 255.0
+    h, sat, _ = colorsys.rgb_to_hsv(r, g, b)
+    return (int(round(h * 255)) & 0xFF, int(round(sat * 255)) & 0xFF)
+
+
+@dataclass
+class WheelLayerConfig:
+    left_mode: int = WHEEL_MODE_INHERIT
+    left_cw: int = 0x0000
+    left_ccw: int = 0x0000
+    right_mode: int = WHEEL_MODE_INHERIT
+    right_cw: int = 0x0000
+    right_ccw: int = 0x0000
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "left_mode": self.left_mode,
+            "left_cw": format_keycode(self.left_cw),
+            "left_ccw": format_keycode(self.left_ccw),
+            "right_mode": self.right_mode,
+            "right_cw": format_keycode(self.right_cw),
+            "right_ccw": format_keycode(self.right_ccw),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "WheelLayerConfig":
+        return cls(
+            left_mode=int(d.get("left_mode", WHEEL_MODE_INHERIT)),
+            left_cw=parse_keycode(str(d.get("left_cw", "KC_NO"))),
+            left_ccw=parse_keycode(str(d.get("left_ccw", "KC_NO"))),
+            right_mode=int(d.get("right_mode", WHEEL_MODE_INHERIT)),
+            right_cw=parse_keycode(str(d.get("right_cw", "KC_NO"))),
+            right_ccw=parse_keycode(str(d.get("right_ccw", "KC_NO"))),
+        )
+
+
+def _default_wheel_layers() -> List[WheelLayerConfig]:
+    return [
+        WheelLayerConfig(left_mode=WHEEL_MODE_VERT_SCROLL, right_mode=WHEEL_MODE_HORIZ_SCROLL),
+        WheelLayerConfig(left_mode=WHEEL_MODE_HORIZ_SCROLL, right_mode=WHEEL_MODE_VERT_SCROLL),
+        WheelLayerConfig(left_mode=WHEEL_MODE_VOLUME, right_mode=WHEEL_MODE_VOLUME),
+        *[WheelLayerConfig() for _ in range(5)],
+    ]
+
+
+@dataclass
+class WheelSettings:
+    vert_speed_div: int = 4
+    horiz_speed_div: int = 2
+    keycode_tick_size: int = 360
+    volume_tick_size: int = 200
+    deadzone: int = 128
+    invert_left: bool = False
+    invert_right: bool = False
+    suppress_while_pressed: bool = True
+    hires_mode: int = 0  # 0=Auto OS, 1=Force Hi-Res, 2=Force Stepped
+    layers: List[WheelLayerConfig] = field(default_factory=_default_wheel_layers)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "vert_speed_div": self.vert_speed_div,
+            "horiz_speed_div": self.horiz_speed_div,
+            "keycode_tick_size": self.keycode_tick_size,
+            "volume_tick_size": self.volume_tick_size,
+            "deadzone": self.deadzone,
+            "invert_left": self.invert_left,
+            "invert_right": self.invert_right,
+            "suppress_while_pressed": self.suppress_while_pressed,
+            "hires_mode": self.hires_mode,
+            "layers": [wl.to_dict() for wl in self.layers[:8]],
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "WheelSettings":
+        raw_layers = d.get("layers") or []
+        layers = [WheelLayerConfig.from_dict(x) for x in raw_layers[:8]]
+        defaults = _default_wheel_layers()
+        while len(layers) < 8:
+            layers.append(defaults[len(layers)])
+        return cls(
+            vert_speed_div=max(1, min(32, int(d.get("vert_speed_div", 4)))),
+            horiz_speed_div=max(1, min(32, int(d.get("horiz_speed_div", 2)))),
+            keycode_tick_size=max(60, min(2000, int(d.get("keycode_tick_size", 360)))),
+            volume_tick_size=max(40, min(1500, int(d.get("volume_tick_size", 200)))),
+            deadzone=max(40, min(512, int(d.get("deadzone", 128)))),
+            invert_left=bool(d.get("invert_left", False)),
+            invert_right=bool(d.get("invert_right", False)),
+            suppress_while_pressed=bool(d.get("suppress_while_pressed", True)),
+            hires_mode=max(0, min(2, int(d.get("hires_mode", 0)))),
+            layers=layers,
+        )
+
+
+@dataclass
+class GestureSettings:
+    enabled: bool = True
+    blink_on_trigger: bool = True
+    four_way_only: bool = False
+    threshold: int = 40
+    keycodes: List[int] = field(default_factory=lambda: list(DEFAULT_KDE_GESTURES))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "blink_on_trigger": self.blink_on_trigger,
+            "four_way_only": self.four_way_only,
+            "threshold": self.threshold,
+            "keycodes": [format_keycode(k) for k in self.keycodes[:8]],
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "GestureSettings":
+        raw_kc = d.get("keycodes")
+        if isinstance(raw_kc, list) and len(raw_kc) == 8:
+            kcs = [parse_keycode(str(x)) for x in raw_kc]
+        else:
+            kcs = list(DEFAULT_KDE_GESTURES)
+        return cls(
+            enabled=bool(d.get("enabled", True)),
+            blink_on_trigger=bool(d.get("blink_on_trigger", True)),
+            four_way_only=bool(d.get("four_way_only", False)),
+            threshold=max(10, min(240, int(d.get("threshold", 40)))),
+            keycodes=kcs,
+        )
+
+
+@dataclass
+class LedSettings:
+    enabled: bool = True
+    brightness: int = 252
+    blink_on_change: bool = True
+    show_drag_scroll_color: bool = True
+    idle_timeout_sec: int = 0  # 0 = disabled, stored on wire in 10s units
+    layer_hs: List[Tuple[int, int]] = field(default_factory=lambda: list(DEFAULT_LAYER_HS))
+    gesture_hs: Tuple[int, int] = (28, 250)      # Yellow
+    drag_scroll_hs: Tuple[int, int] = (128, 240) # Cyan
+    blink_hs: Tuple[int, int] = (230, 250)       # Magenta
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "brightness": self.brightness,
+            "blink_on_change": self.blink_on_change,
+            "show_drag_scroll_color": self.show_drag_scroll_color,
+            "idle_timeout_sec": self.idle_timeout_sec,
+            "layer_colors": [qmk_hs_to_hex(h, s) for h, s in self.layer_hs[:8]],
+            "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
+            "drag_scroll_color": qmk_hs_to_hex(*self.drag_scroll_hs),
+            "blink_color": qmk_hs_to_hex(*self.blink_hs),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "LedSettings":
+        raw_lc = d.get("layer_colors")
+        if isinstance(raw_lc, list) and len(raw_lc) == 8:
+            lhs = [hex_to_qmk_hs(str(c)) for c in raw_lc]
+        else:
+            lhs = list(DEFAULT_LAYER_HS)
+        return cls(
+            enabled=bool(d.get("enabled", True)),
+            brightness=max(0, min(255, int(d.get("brightness", 252)))),
+            blink_on_change=bool(d.get("blink_on_change", True)),
+            show_drag_scroll_color=bool(d.get("show_drag_scroll_color", True)),
+            idle_timeout_sec=max(0, min(2550, int(d.get("idle_timeout_sec", 0)))),
+            layer_hs=lhs,
+            gesture_hs=(
+                hex_to_qmk_hs(str(d["gesture_color"]))
+                if "gesture_color" in d
+                else (28, 250)
+            ),
+            drag_scroll_hs=(
+                hex_to_qmk_hs(str(d["drag_scroll_color"]))
+                if "drag_scroll_color" in d
+                else (128, 240)
+            ),
+            blink_hs=(
+                hex_to_qmk_hs(str(d["blink_color"]))
+                if "blink_color" in d
+                else (230, 250)
+            ),
+        )
+
+
+@dataclass
+class HardwareSettings:
+    left_handed: bool = False
+    drag_scroll_toggle: bool = True
+    drag_scroll_invert_v: bool = True
+    drag_scroll_invert_h: bool = False
+    drag_scroll_vertical_only: bool = False
+    drag_scroll_div_v: float = 0.3
+    drag_scroll_div_h: float = 1.0
+    active_dpi_index: int = 1
+    dpi_presets: List[int] = field(default_factory=lambda: [600, 900, 1200, 1600, 2400])
+    sniper_dpi: int = 300
+    sensor_angle_deg: int = 0
+    accel_enabled: bool = False
+    accel_takeoff: float = 2.0
+    accel_growth: float = 0.25
+    accel_offset: float = 2.2
+    accel_limit: float = 0.20
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "left_handed": self.left_handed,
+            "drag_scroll_toggle": self.drag_scroll_toggle,
+            "drag_scroll_invert_v": self.drag_scroll_invert_v,
+            "drag_scroll_invert_h": self.drag_scroll_invert_h,
+            "drag_scroll_vertical_only": self.drag_scroll_vertical_only,
+            "drag_scroll_div_v": round(self.drag_scroll_div_v, 1),
+            "drag_scroll_div_h": round(self.drag_scroll_div_h, 1),
+            "active_dpi_index": self.active_dpi_index,
+            "dpi_presets": list(self.dpi_presets[:5]),
+            "sniper_dpi": self.sniper_dpi,
+            "sensor_angle_deg": self.sensor_angle_deg,
+            "accel_enabled": self.accel_enabled,
+            "accel_takeoff": round(self.accel_takeoff, 1),
+            "accel_growth": round(self.accel_growth, 2),
+            "accel_offset": round(self.accel_offset, 1),
+            "accel_limit": round(self.accel_limit, 2),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "HardwareSettings":
+        raw_dpi = d.get("dpi_presets")
+        if isinstance(raw_dpi, list) and len(raw_dpi) == 5:
+            dpis = [max(100, min(12000, int(x))) for x in raw_dpi]
+        else:
+            dpis = [600, 900, 1200, 1600, 2400]
+        return cls(
+            left_handed=bool(d.get("left_handed", False)),
+            drag_scroll_toggle=bool(d.get("drag_scroll_toggle", True)),
+            drag_scroll_invert_v=bool(d.get("drag_scroll_invert_v", True)),
+            drag_scroll_invert_h=bool(d.get("drag_scroll_invert_h", False)),
+            drag_scroll_vertical_only=bool(d.get("drag_scroll_vertical_only", False)),
+            drag_scroll_div_v=max(0.1, min(20.0, float(d.get("drag_scroll_div_v", 0.3)))),
+            drag_scroll_div_h=max(0.1, min(20.0, float(d.get("drag_scroll_div_h", 1.0)))),
+            active_dpi_index=max(0, min(4, int(d.get("active_dpi_index", 1)))),
+            dpi_presets=dpis,
+            sniper_dpi=max(100, min(4000, int(d.get("sniper_dpi", 300)))),
+            sensor_angle_deg=max(-60, min(60, int(d.get("sensor_angle_deg", 0)))),
+            accel_enabled=bool(d.get("accel_enabled", False)),
+            accel_takeoff=max(0.1, min(10.0, float(d.get("accel_takeoff", 2.0)))),
+            accel_growth=max(0.01, min(2.50, float(d.get("accel_growth", 0.25)))),
+            accel_offset=max(0.1, min(10.0, float(d.get("accel_offset", 2.2)))),
+            accel_limit=max(0.01, min(1.00, float(d.get("accel_limit", 0.20)))),
+        )
+
+
+@dataclass
+class AplusCustomConfig:
+    wheels: WheelSettings = field(default_factory=WheelSettings)
+    gestures: GestureSettings = field(default_factory=GestureSettings)
+    leds: LedSettings = field(default_factory=LedSettings)
+    hardware: HardwareSettings = field(default_factory=HardwareSettings)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "wheels": self.wheels.to_dict(),
+            "gestures": self.gestures.to_dict(),
+            "leds": self.leds.to_dict(),
+            "hardware": self.hardware.to_dict(),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "AplusCustomConfig":
+        return cls(
+            wheels=WheelSettings.from_dict(d.get("wheels") or {}),
+            gestures=GestureSettings.from_dict(d.get("gestures") or {}),
+            leds=LedSettings.from_dict(d.get("leds") or {}),
+            hardware=HardwareSettings.from_dict(d.get("hardware") or {}),
+        )
+
+
+@dataclass(frozen=True)
+class LiveTelemetry:
+    protocol_version: int
+    capabilities: int
+    active_layer: int
+    drag_scroll_active: bool
+    sniper_active: bool
+    gesture_active: bool
+    left_handed: bool
+    active_dpi_index: int
+    current_cpi: int
+
+
+def describe_wheel_turn(
+    cfg: Optional[AplusCustomConfig],
+    layer: int,
+    is_right_wheel: bool,
+) -> Tuple[str, str]:
+    """Return (short_canvas_label, detailed_summary) for Left or Right wheel turning on `layer`."""
+    if cfg is None:
+        # Stock Ploopy A+ firmware behavior
+        if layer == 2:
+            return ("↻ Volume", "System Volume Up / Down (stock Control Layer)")
+        is_vert = is_right_wheel if layer == 1 else (not is_right_wheel)
+        if is_vert:
+            return (
+                "↻ Vert Scrl",
+                "Smooth Vertical Scroll (or Up/Down Arrows if toggled in Control Layer)",
+            )
+        return (
+            "↻ Horiz Scrl",
+            "Smooth Horizontal Scroll (or Left/Right Arrows if toggled in Control Layer)",
+        )
+
+    w = cfg.wheels
+    idx = max(0, min(7, layer))
+    wl = w.layers[idx]
+    raw_mode = wl.right_mode if is_right_wheel else wl.left_mode
+    cw = wl.right_cw if is_right_wheel else wl.left_cw
+    ccw = wl.right_ccw if is_right_wheel else wl.left_ccw
+
+    inherited = False
+    eff_mode = raw_mode
+    if eff_mode == WHEEL_MODE_INHERIT:
+        base_idx = 1 if cfg.hardware.left_handed else 0
+        base_wl = w.layers[base_idx]
+        eff_mode = base_wl.right_mode if is_right_wheel else base_wl.left_mode
+        cw = base_wl.right_cw if is_right_wheel else base_wl.left_cw
+        ccw = base_wl.right_ccw if is_right_wheel else base_wl.left_ccw
+        inherited = idx != base_idx
+
+    inv = w.invert_right if is_right_wheel else w.invert_left
+    inv_str = ", inverted" if inv else ""
+    inh_str = " [inherited]" if inherited else ""
+
+    if eff_mode == WHEEL_MODE_VERT_SCROLL:
+        return ("↻ Vert Scrl", f"Smooth Vertical Scroll (divisor {w.vert_speed_div}{inv_str}){inh_str}")
+    if eff_mode == WHEEL_MODE_HORIZ_SCROLL:
+        return ("↻ Horiz Scrl", f"Smooth Horizontal Scroll (divisor {w.horiz_speed_div}{inv_str}){inh_str}")
+    if eff_mode == WHEEL_MODE_VERT_ARROWS:
+        return ("↻ ↑/↓ Keys", f"Up / Down Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
+    if eff_mode == WHEEL_MODE_HORIZ_ARROWS:
+        return ("↻ ←/→ Keys", f"Left / Right Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
+    if eff_mode == WHEEL_MODE_VOLUME:
+        return ("↻ Volume", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
+    if eff_mode == WHEEL_MODE_CUSTOM_KEYS:
+        return (
+            "↻ Custom",
+            f"CW: {describe_keycode(cw)} [{format_keycode(cw)}] • "
+            f"CCW: {describe_keycode(ccw)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
+        )
+    if eff_mode == WHEEL_MODE_DISABLED:
+        return ("↻ Disabled", f"Wheel turning disabled{inh_str}")
+    return ("↻ Default", f"Default wheel scroll{inh_str}")
+
+
+def _u16_be(hi: int, lo: int) -> int:
+    return ((hi & 0xFF) << 8) | (lo & 0xFF)
+
+
+def _put_u16_be(val: int) -> Tuple[int, int]:
+    v = int(val) & 0xFFFF
+    return ((v >> 8) & 0xFF, v & 0xFF)
+
+
+class CustomChannelClient:
+    """Reads/writes AplusCustomConfig over a PloopyDevice supporting VIA Custom Channel 0x50."""
+
+    def __init__(self, xfer_fn) -> None:
+        """`xfer_fn(cmd, *args) -> bytes` sends a 32-byte VIA command and returns 32-byte reply."""
+        self._xfer = xfer_fn
+
+    def probe_telemetry(self) -> Optional[LiveTelemetry]:
+        try:
+            resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
+        except Exception:
+            return None
+        if len(resp) < 13 or resp[0] == 0xFF or bytes(resp[3:7]) != CUSTOM_MAGIC:
+            return None
+        flags = resp[9]
+        return LiveTelemetry(
+            protocol_version=resp[6],
+            capabilities=resp[7],
+            active_layer=resp[8],
+            drag_scroll_active=bool(flags & 0x01),
+            sniper_active=bool(flags & 0x02),
+            gesture_active=bool(flags & 0x04),
+            left_handed=bool(flags & 0x08),
+            active_dpi_index=resp[10],
+            current_cpi=_u16_be(resp[11], resp[12]),
+        )
+
+    def read_all(self) -> AplusCustomConfig:
+        return AplusCustomConfig(
+            wheels=self.read_wheels(),
+            gestures=self.read_gestures(),
+            leds=self.read_leds(),
+            hardware=self.read_hardware(),
+        )
+
+    def write_all(self, cfg: AplusCustomConfig, save: bool = True) -> None:
+        self.write_wheels(cfg.wheels)
+        self.write_gestures(cfg.gestures)
+        self.write_leds(cfg.leds)
+        self.write_hardware(cfg.hardware)
+        if save:
+            self.commit_eeprom()
+
+    def commit_eeprom(self) -> None:
+        self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_COMMIT)
+
+    def reset_defaults(self) -> None:
+        self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_RESET_DEFAULTS)
+
+    # ---- Wheels ----
+
+    def read_wheels(self) -> WheelSettings:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_WHEEL_GLOBAL)
+        flags = r[11]
+        layers: List[WheelLayerConfig] = []
+        for idx in range(8):
+            lr = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_WHEEL_LAYER, idx)
+            layers.append(
+                WheelLayerConfig(
+                    left_mode=lr[4],
+                    left_cw=_u16_be(lr[5], lr[6]),
+                    left_ccw=_u16_be(lr[7], lr[8]),
+                    right_mode=lr[9],
+                    right_cw=_u16_be(lr[10], lr[11]),
+                    right_ccw=_u16_be(lr[12], lr[13]),
+                )
+            )
+        return WheelSettings(
+            vert_speed_div=max(1, r[3]),
+            horiz_speed_div=max(1, r[4]),
+            keycode_tick_size=_u16_be(r[5], r[6]),
+            volume_tick_size=_u16_be(r[7], r[8]),
+            deadzone=_u16_be(r[9], r[10]),
+            invert_left=bool(flags & 0x01),
+            invert_right=bool(flags & 0x02),
+            suppress_while_pressed=bool(flags & 0x04),
+            hires_mode=(flags >> 3) & 0x03,
+            layers=layers,
+        )
+
+    def write_wheels_global(self, w: WheelSettings) -> None:
+        flags = (
+            (0x01 if w.invert_left else 0)
+            | (0x02 if w.invert_right else 0)
+            | (0x04 if w.suppress_while_pressed else 0)
+            | ((w.hires_mode & 0x03) << 3)
+        )
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_WHEEL_GLOBAL,
+            max(1, min(32, w.vert_speed_div)),
+            max(1, min(32, w.horiz_speed_div)),
+            *_put_u16_be(w.keycode_tick_size),
+            *_put_u16_be(w.volume_tick_size),
+            *_put_u16_be(w.deadzone),
+            flags,
+        )
+
+    def write_wheel_layer(self, layer: int, wl: WheelLayerConfig) -> None:
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_WHEEL_LAYER,
+            layer & 0x07,
+            wl.left_mode & 0x07,
+            *_put_u16_be(wl.left_cw),
+            *_put_u16_be(wl.left_ccw),
+            wl.right_mode & 0x07,
+            *_put_u16_be(wl.right_cw),
+            *_put_u16_be(wl.right_ccw),
+        )
+
+    def write_wheels(self, w: WheelSettings) -> None:
+        self.write_wheels_global(w)
+        for idx, wl in enumerate(w.layers[:8]):
+            self.write_wheel_layer(idx, wl)
+
+    # ---- Gestures ----
+
+    def read_gestures(self) -> GestureSettings:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_GESTURES)
+        flags = r[3]
+        kcs = [_u16_be(r[5 + i * 2], r[6 + i * 2]) for i in range(8)]
+        return GestureSettings(
+            enabled=bool(flags & 0x01),
+            blink_on_trigger=bool(flags & 0x02),
+            four_way_only=bool(flags & 0x04),
+            threshold=r[4],
+            keycodes=kcs,
+        )
+
+    def write_gestures(self, g: GestureSettings) -> None:
+        flags = (
+            (0x01 if g.enabled else 0)
+            | (0x02 if g.blink_on_trigger else 0)
+            | (0x04 if g.four_way_only else 0)
+        )
+        kc_bytes: List[int] = []
+        for kc in g.keycodes[:8]:
+            kc_bytes.extend(_put_u16_be(kc))
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_GESTURES,
+            flags,
+            max(10, min(240, g.threshold)),
+            *kc_bytes,
+        )
+
+    # ---- LEDs ----
+
+    def read_leds(self) -> LedSettings:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LEDS_LAYERS)
+        flags = r[4]
+        lhs = [(r[6 + i * 2], r[7 + i * 2]) for i in range(8)]
+        return LedSettings(
+            brightness=r[3],
+            enabled=bool(flags & 0x01),
+            blink_on_change=bool(flags & 0x02),
+            show_drag_scroll_color=bool(flags & 0x04),
+            idle_timeout_sec=r[5] * 10,
+            layer_hs=lhs,
+            gesture_hs=(r[22], r[23]),
+            drag_scroll_hs=(r[24], r[25]),
+            blink_hs=(r[26], r[27]),
+        )
+
+    def write_leds(self, l: LedSettings) -> None:
+        flags = (
+            (0x01 if l.enabled else 0)
+            | (0x02 if l.blink_on_change else 0)
+            | (0x04 if l.show_drag_scroll_color else 0)
+        )
+        hs_bytes: List[int] = []
+        for h, s in l.layer_hs[:8]:
+            hs_bytes.extend([h & 0xFF, s & 0xFF])
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_LEDS_LAYERS,
+            max(0, min(255, l.brightness)),
+            flags,
+            max(0, min(255, l.idle_timeout_sec // 10)),
+            *hs_bytes,
+            l.gesture_hs[0] & 0xFF,
+            l.gesture_hs[1] & 0xFF,
+            l.drag_scroll_hs[0] & 0xFF,
+            l.drag_scroll_hs[1] & 0xFF,
+            l.blink_hs[0] & 0xFF,
+            l.blink_hs[1] & 0xFF,
+        )
+
+    # ---- Hardware & Sensor ----
+
+    def read_hardware(self) -> HardwareSettings:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_HARDWARE)
+        flags = r[3]
+        dpis = [_u16_be(r[7 + i * 2], r[8 + i * 2]) for i in range(5)]
+        angle_raw = r[19]
+        angle_signed = angle_raw - 256 if angle_raw >= 128 else angle_raw
+        return HardwareSettings(
+            left_handed=bool(flags & 0x01),
+            drag_scroll_toggle=bool(flags & 0x02),
+            drag_scroll_invert_v=bool(flags & 0x04),
+            drag_scroll_invert_h=bool(flags & 0x08),
+            drag_scroll_vertical_only=bool(flags & 0x10),
+            accel_enabled=bool(flags & 0x20),
+            drag_scroll_div_v=max(1, r[4]) / 10.0,
+            drag_scroll_div_h=max(1, r[5]) / 10.0,
+            active_dpi_index=min(4, r[6]),
+            dpi_presets=dpis,
+            sniper_dpi=_u16_be(r[17], r[18]),
+            sensor_angle_deg=angle_signed,
+            accel_takeoff=max(1, r[20]) / 10.0,
+            accel_growth=max(1, r[21]) / 100.0,
+            accel_offset=max(1, r[22]) / 10.0,
+            accel_limit=max(1, r[23]) / 100.0,
+        )
+
+    def write_hardware(self, hw: HardwareSettings) -> None:
+        flags = (
+            (0x01 if hw.left_handed else 0)
+            | (0x02 if hw.drag_scroll_toggle else 0)
+            | (0x04 if hw.drag_scroll_invert_v else 0)
+            | (0x08 if hw.drag_scroll_invert_h else 0)
+            | (0x10 if hw.drag_scroll_vertical_only else 0)
+            | (0x20 if hw.accel_enabled else 0)
+        )
+        dpi_bytes: List[int] = []
+        for d in hw.dpi_presets[:5]:
+            dpi_bytes.extend(_put_u16_be(max(100, min(12000, d))))
+        angle_byte = hw.sensor_angle_deg & 0xFF
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_HARDWARE,
+            flags,
+            max(1, min(200, int(round(hw.drag_scroll_div_v * 10)))),
+            max(1, min(200, int(round(hw.drag_scroll_div_h * 10)))),
+            max(0, min(4, hw.active_dpi_index)),
+            *dpi_bytes,
+            *_put_u16_be(max(100, min(4000, hw.sniper_dpi))),
+            angle_byte,
+            max(1, min(100, int(round(hw.accel_takeoff * 10)))),
+            max(1, min(250, int(round(hw.accel_growth * 100)))),
+            max(1, min(100, int(round(hw.accel_offset * 10)))),
+            max(1, min(100, int(round(hw.accel_limit * 100)))),
+        )

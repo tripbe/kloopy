@@ -1,0 +1,211 @@
+{
+  "schema": "ploopy-aplus-profile-v1",
+  "device": "aplus",
+  "name": "my-backup",
+  "notes": "",
+  "created_at": "2026-12-14T22:12:19",
+  "columns": [
+    "Lower Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Lower Right",
+    "Left Wheel Press",
+    "Right Wheel Press"
+  ],
+  "layers": [
+    {
+      "layer": 0,
+      "name": "L0: Base (Right)",
+      "keys": [
+        "MS_BTN1",
+        "MS_BTN1",
+        "LAG(KC_C)",
+        "PKC_DRAG_SCROLL",
+        "MS_BTN2",
+        "MS_BTN3",
+        "PKC_GESTURE",
+        "TG(2)"
+      ],
+      "hex": [
+        "0x00D1",
+        "0x00D1",
+        "0x0C06",
+        "0x7E45",
+        "0x00D2",
+        "0x00D3",
+        "0x7E44",
+        "0x5262"
+      ]
+    },
+    {
+      "layer": 1,
+      "name": "L1: Base (Left)",
+      "keys": [
+        "MS_BTN3",
+        "MS_BTN2",
+        "PKC_DRAG_SCROLL",
+        "MS_BTN4",
+        "MS_BTN5",
+        "MS_BTN1",
+        "TG(2)",
+        "PKC_GESTURE"
+      ],
+      "hex": [
+        "0x00D3",
+        "0x00D2",
+        "0x7E45",
+        "0x00D4",
+        "0x00D5",
+        "0x00D1",
+        "0x5262",
+        "0x7E44"
+      ]
+    },
+    {
+      "layer": 2,
+      "name": "L2: Control",
+      "keys": [
+        "PKC_TGL_MIRROR",
+        "PKC_BLINKY_DPI_CONFIG",
+        "PKC_ADJUST_LED_BRIGHTNESS",
+        "PKC_TGL_VERT_SCRL",
+        "PKC_TGL_HORIZ_SCRL",
+        "PKC_TGL_DRAG_SCRL",
+        "TG(2)",
+        "TG(2)"
+      ],
+      "hex": [
+        "0x7E40",
+        "0x7E47",
+        "0x7E46",
+        "0x7E41",
+        "0x7E42",
+        "0x7E43",
+        "0x5262",
+        "0x5262"
+      ]
+    },
+    {
+      "layer": 3,
+      "name": "L3: KDE Linux",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001"
+      ]
+    },
+    {
+      "layer": 4,
+      "name": "L4: Custom 4",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001"
+      ]
+    },
+    {
+      "layer": 5,
+      "name": "L5: Custom 5",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001"
+      ]
+    },
+    {
+      "layer": 6,
+      "name": "L6: Custom 6",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001"
+      ]
+    },
+    {
+      "layer": 7,
+      "name": "L7: Custom 7",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,756 @@
+"""Interactive vector canvas for Ploopy Trackballs (Ploopy A+ and Ploopy Adept)."""
+
+from __future__ import annotations
+
+import math
+from typing import Dict, List, Optional, Tuple
+
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
+from PyQt6.QtWidgets import QSizePolicy, QWidget
+
+from .devices import DeviceModel, MODEL_APLUS
+from .keycodes import format_keycode, short_button_label
+
+
+LAYER_RING_COLORS: Dict[int, QColor] = {
+    0: QColor("#2d8cf0"),  # Layer 0: Nav Blue
+    1: QColor("#2db764"),  # Layer 1: Green (A+ LH / Classic KDE)
+    2: QColor("#e04848"),  # Layer 2: Red (A+ Control)
+    3: QColor("#9b5de5"),  # Layer 3: Plasma Purple (A+ KDE)
+    4: QColor("#00bbf9"),  # Cyan
+    5: QColor("#f59e0b"),  # Amber
+    6: QColor("#14b8a6"),  # Teal
+    7: QColor("#ec4899"),  # Pink
+}
+
+
+class TrackballCanvas(QWidget):
+    """Clickable diagram of the Ploopy A+ (8 buttons) or Ploopy Adept (6 buttons)."""
+
+    buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        model: DeviceModel = MODEL_APLUS,
+    ) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(400, 440)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
+
+        self._model: DeviceModel = model
+        self._layer: int = 0
+        self._keycodes: List[int] = [0x0001] * model.cols
+        self._selected_col: int = min(model.kde_trigger_col, model.cols - 1)
+        self._hovered_col: Optional[int] = None
+        self._pressed_cols: List[bool] = [False] * model.cols
+        self._hit_shapes: Dict[int, QPainterPath] = {}
+        self._custom_ring_colors: Dict[int, QColor] = {}
+        self._wheel_turn_labels: Dict[int, str] = {6: "↻ Vert Scrl", 7: "↻ Horiz Scrl"}
+
+    def set_custom_ring_colors(self, colors: Dict[int, QColor]) -> None:
+        self._custom_ring_colors = dict(colors)
+        self.update()
+
+    def set_wheel_turn_labels(self, left_turn: str, right_turn: str) -> None:
+        updated = {6: left_turn, 7: right_turn}
+        if updated != self._wheel_turn_labels:
+            self._wheel_turn_labels = updated
+            self.update()
+
+    def set_model(self, model: DeviceModel) -> None:
+        self._model = model
+        self._keycodes = [0x0001] * model.cols
+        self._pressed_cols = [False] * model.cols
+        self._selected_col = min(self._selected_col, model.cols - 1)
+        self._hovered_col = None
+        self.update()
+
+    def set_layer_state(self, layer: int, keycodes: List[int]) -> None:
+        self._layer = layer
+        self._keycodes = list(keycodes[: self._model.cols])
+        self.update()
+
+    def set_selected_col(self, col: int) -> None:
+        if 0 <= col < self._model.cols and col != self._selected_col:
+            self._selected_col = col
+            self.update()
+
+    def set_pressed_cols(self, pressed: List[bool]) -> None:
+        trimmed = list(pressed[: self._model.cols])
+        if trimmed != self._pressed_cols:
+            self._pressed_cols = trimmed
+            self.update()
+
+    def _compute_geometry(self):
+        w = self.width()
+        h = self.height()
+        logical_w, logical_h = 420.0, 460.0
+        scale = min((w - 24) / logical_w, (h - 24) / logical_h)
+        ox = (w - logical_w * scale) / 2.0
+        oy = (h - logical_h * scale) / 2.0
+
+        def rect(x: float, y: float, rw: float, rh: float) -> QRectF:
+            return QRectF(ox + x * scale, oy + y * scale, rw * scale, rh * scale)
+
+        def pt(x: float, y: float) -> QPointF:
+            return QPointF(ox + x * scale, oy + y * scale)
+
+        return scale, rect, pt
+
+    def _build_aplus_shapes(
+        self, scale: float, rect, pt
+    ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
+        """Build CAD-grade curved 8-button Ploopy A+ geometry (6 curved buttons + 2 large wheels)."""
+        cx, cy = 210.0, 198.0
+        r_well = 90.0
+        well_rect = rect(cx - r_well, cy - r_well, r_well * 2, r_well * 2)
+
+        # Larger scroll wheels positioned closer to the ball, protruding below buttons #1 and #6
+        lw_cx, lw_cy = 144.0, 348.0
+        rw_cx, rw_cy = 276.0, 348.0
+        r_wheel = 59.0
+        r_wheel_well = 70.0
+        lw_well_rect = rect(
+            lw_cx - r_wheel_well, lw_cy - r_wheel_well, r_wheel_well * 2, r_wheel_well * 2
+        )
+        rw_well_rect = rect(
+            rw_cx - r_wheel_well, rw_cy - r_wheel_well, r_wheel_well * 2, r_wheel_well * 2
+        )
+
+        def on_circle(ox: float, oy: float, r: float, deg: float) -> Tuple[float, float]:
+            rad = math.radians(deg)
+            return (ox + r * math.cos(rad), oy - r * math.sin(rad))
+
+        def qt_angle_deg(ox: float, oy: float, px: float, py: float) -> float:
+            return math.degrees(math.atan2(-(py - oy), px - ox)) % 360.0
+
+        def circle_intersection_left(
+            x1: float, y1: float, r1: float, x2: float, y2: float, r2: float
+        ) -> Tuple[float, float]:
+            """Return the outer-left intersection of two circles in screen coords."""
+            dx, dy = x2 - x1, y2 - y1
+            d = math.hypot(dx, dy)
+            a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d)
+            h = math.sqrt(max(0.0, r1 * r1 - a * a))
+            mx = x1 + a * (dx / d)
+            my = y1 + a * (dy / d)
+            # Two candidates: pick the one with smaller x (left side)
+            cand1 = (mx + h * (dy / d), my - h * (dx / d))
+            cand2 = (mx - h * (dy / d), my + h * (dx / d))
+            return cand1 if cand1[0] < cand2[0] else cand2
+
+        def lerp_dist(a: Tuple[float, float], b: Tuple[float, float], dist: float) -> Tuple[float, float]:
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length = math.hypot(dx, dy)
+            if length < 1e-6:
+                return a
+            t = min(0.45, dist / length)
+            return (a[0] + dx * t, a[1] + dy * t)
+
+        def build_top_button(
+            pts: List[Tuple[float, float]],
+            arc_start_deg: float,
+            arc_end_deg: float,
+            corner_radii: List[float],
+        ) -> QPainterPath:
+            p = QPainterPath()
+            p.moveTo(pt(*pts[0]))
+            for i in range(1, len(pts) - 1):
+                rad = corner_radii[i]
+                if rad > 0:
+                    p.lineTo(pt(*lerp_dist(pts[i], pts[i - 1], rad)))
+                    p.quadTo(pt(*pts[i]), pt(*lerp_dist(pts[i], pts[i + 1], rad)))
+                else:
+                    p.lineTo(pt(*pts[i]))
+            p.lineTo(pt(*pts[-1]))
+            p.arcTo(well_rect, arc_start_deg, arc_end_deg - arc_start_deg)
+            p.closeSubpath()
+            return p
+
+        dy_gap = 5.5
+        ang_top_mid = math.degrees(math.asin(dy_gap / r_well))
+        ang_center = math.degrees(math.asin(5.0 / r_well))
+        outer_l, outer_r = 42.0, 378.0
+
+        shapes: Dict[int, QPainterPath] = {}
+
+        # #2 (col 1): Top-Left
+        a2_top, a2_bot = 131.0, 180.0 - ang_top_mid
+        shapes[1] = build_top_button(
+            [on_circle(cx, cy, r_well, a2_bot), (outer_l, cy - dy_gap), (outer_l, 28), (114, 28), on_circle(cx, cy, r_well, a2_top)],
+            arc_start_deg=a2_top,
+            arc_end_deg=a2_bot,
+            corner_radii=[0, 9, 40, 9, 0],
+        )
+
+        # #3 (col 2): Top-Mid-Left
+        a3_r, a3_l = 90.0 + ang_center, 125.0
+        shapes[2] = build_top_button(
+            [on_circle(cx, cy, r_well, a3_l), (125, 28), (205, 28), on_circle(cx, cy, r_well, a3_r)],
+            arc_start_deg=a3_r,
+            arc_end_deg=a3_l,
+            corner_radii=[0, 9, 9, 0],
+        )
+
+        # #4 (col 3): Top-Mid-Right
+        a4_l, a4_r = 90.0 - ang_center, 55.0
+        shapes[3] = build_top_button(
+            [on_circle(cx, cy, r_well, a4_l), (215, 28), (295, 28), on_circle(cx, cy, r_well, a4_r)],
+            arc_start_deg=a4_r,
+            arc_end_deg=a4_l,
+            corner_radii=[0, 9, 9, 0],
+        )
+
+        # #5 (col 4): Top-Right
+        a5_bot, a5_top = ang_top_mid, 49.0
+        shapes[4] = build_top_button(
+            [on_circle(cx, cy, r_well, a5_top), (306, 28), (outer_r, 28), (outer_r, cy - dy_gap), on_circle(cx, cy, r_well, a5_bot)],
+            arc_start_deg=a5_bot,
+            arc_end_deg=a5_top,
+            corner_radii=[0, 9, 40, 9, 0],
+        )
+
+        # #1 (col 0) & #6 (col 5): Compact curved side buttons with C1-tangent nose fillet
+        # into ONE single continuous circular arc around the larger scroll wheels.
+        r_nose = 8.0
+        nf_lx, nf_ly = circle_intersection_left(
+            cx, cy, r_well + r_nose, lw_cx, lw_cy, r_wheel_well + r_nose
+        )
+        nose_l_rect = rect(nf_lx - r_nose, nf_ly - r_nose, r_nose * 2, r_nose * 2)
+
+        # Tangency angles for #1 (left)
+        a0_ball_start = 180.0 + ang_top_mid
+        a0_ball_end = qt_angle_deg(cx, cy, nf_lx, nf_ly)
+        nf_l_start = (a0_ball_end + 180.0) % 360.0
+        w0_arc_start = qt_angle_deg(lw_cx, lw_cy, nf_lx, nf_ly)
+        nf_l_end = (w0_arc_start + 180.0) % 360.0
+        nf_l_sweep = -((nf_l_start - nf_l_end) % 360.0)  # clockwise round over the nose
+
+        # Bottom rounded U-tip tangent to both outer_l (x=42) and lw_well (r=70)
+        # Center at x = outer_l + r_tip, distance (r_wheel_well + r_tip) from (lw_cx, lw_cy)
+        r_tip = (lw_cx - outer_l - r_wheel_well) / 2.0  # (144 - 42 - 70)/2 = 16.0 -> tangent at y=lw_cy!
+        tip_lx, tip_ly = outer_l + r_tip, lw_cy
+        tip_l_rect = rect(tip_lx - r_tip, tip_ly - r_tip, r_tip * 2, r_tip * 2)
+        w0_arc_end = 180.0  # exact horizontal tangency at (lw_cx - r_wheel_well, lw_cy)
+
+        p0 = QPainterPath()
+        p0_top_inner = on_circle(cx, cy, r_well, a0_ball_start)
+        p0_top_y = p0_top_inner[1]
+        r_tl = 9.0
+        p0.moveTo(pt(outer_l + r_tl, p0_top_y))
+        p0.lineTo(pt(p0_top_inner[0] - r_tl * 0.4, p0_top_y))
+        p0.arcTo(well_rect, a0_ball_start, a0_ball_end - a0_ball_start)
+        p0.arcTo(nose_l_rect, nf_l_start, nf_l_sweep)
+        # Single uninterrupted concave curve down along the left scroll wheel!
+        p0.arcTo(lw_well_rect, w0_arc_start, w0_arc_end - w0_arc_start)
+        # Smooth tangent U-bottom back to outer left vertical edge
+        p0.arcTo(tip_l_rect, 0.0, -180.0)
+        p0.lineTo(pt(outer_l, p0_top_y + r_tl))
+        p0.quadTo(pt(outer_l, p0_top_y), pt(outer_l + r_tl, p0_top_y))
+        p0.closeSubpath()
+        shapes[0] = p0
+
+        # #6 (col 5): Exact mirror of #1 across x = 210
+        nf_rx = 420.0 - nf_lx
+        nf_ry = nf_ly
+        nose_r_rect = rect(nf_rx - r_nose, nf_ry - r_nose, r_nose * 2, r_nose * 2)
+        a5_ball_end = 360.0 - ang_top_mid
+        a5_ball_start = qt_angle_deg(cx, cy, nf_rx, nf_ry)
+        w5_arc_end = qt_angle_deg(rw_cx, rw_cy, nf_rx, nf_ry)
+        w5_arc_start = 0.0
+        nf_r_start = (w5_arc_end + 180.0) % 360.0
+        nf_r_end = (a5_ball_start + 180.0) % 360.0
+        nf_r_sweep = -((nf_r_start - nf_r_end) % 360.0)
+
+        tip_rx, tip_ry = outer_r - r_tip, rw_cy
+        tip_r_rect = rect(tip_rx - r_tip, tip_ry - r_tip, r_tip * 2, r_tip * 2)
+
+        p5 = QPainterPath()
+        p5_top_inner = on_circle(cx, cy, r_well, a5_ball_end)
+        p5.moveTo(pt(p5_top_inner[0] + r_tl * 0.4, p0_top_y))
+        p5.lineTo(pt(outer_r - r_tl, p0_top_y))
+        p5.quadTo(pt(outer_r, p0_top_y), pt(outer_r, p0_top_y + r_tl))
+        p5.lineTo(pt(outer_r, tip_ry))
+        p5.arcTo(tip_r_rect, 0.0, -180.0)
+        # Single uninterrupted concave curve up along the right scroll wheel!
+        p5.arcTo(rw_well_rect, w5_arc_start, w5_arc_end - w5_arc_start)
+        p5.arcTo(nose_r_rect, nf_r_start, nf_r_sweep)
+        p5.arcTo(well_rect, a5_ball_start, a5_ball_end - a5_ball_start)
+        p5.closeSubpath()
+        shapes[5] = p5
+
+        # #7 (col 6) & #8 (col 7): Larger circular scroll wheels
+        for col, (wx, wy) in ((6, (lw_cx, lw_cy)), (7, (rw_cx, rw_cy))):
+            pw = QPainterPath()
+            pw.addEllipse(rect(wx - r_wheel, wy - r_wheel, r_wheel * 2, r_wheel * 2))
+            shapes[col] = pw
+
+        label_boxes: Dict[int, QRectF] = {
+            0: rect(42, 226, 56, 74),     # #1 Compact Lower-Left
+            1: rect(44, 52, 78, 134),     # #2 Top-Left
+            2: rect(144, 46, 59, 64),     # #3 Top-Mid-Left
+            3: rect(217, 46, 59, 64),     # #4 Top-Mid-Right
+            4: rect(298, 52, 78, 134),    # #5 Top-Right
+            5: rect(322, 226, 56, 74),    # #6 Compact Lower-Right
+            6: rect(lw_cx - 48, lw_cy - 26, 96, 70),  # #7 Larger Left Wheel
+            7: rect(rw_cx - 48, rw_cy - 26, 96, 70),  # #8 Larger Right Wheel
+        }
+        badge_centers: Dict[int, QPointF] = {
+            0: pt(56, 220),
+            1: pt(60, 48),
+            2: pt(138, 42),
+            3: pt(229, 42),
+            4: pt(360, 48),
+            5: pt(364, 220),
+            6: pt(lw_cx, lw_cy - 42),
+            7: pt(rw_cx, rw_cy - 42),
+        }
+        return shapes, label_boxes, badge_centers
+
+    def _build_adept_shapes(
+        self, scale: float, rect, pt
+    ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
+        """Build authentic curved 6-button Ploopy Adept shapes wrapping around the central ball."""
+        cx, cy = 210.0, 218.0
+        r_well = 92.0  # cutout radius around ball (ball r=70, ring r=78)
+        well_rect = rect(cx - r_well, cy - r_well, r_well * 2, r_well * 2)
+
+        def on_well(deg: float) -> Tuple[float, float]:
+            rad = math.radians(deg)
+            return (cx + r_well * math.cos(rad), cy - r_well * math.sin(rad))
+
+        def build_curved_button(
+            pts: List[Tuple[float, float]],
+            arc_start_deg: float,
+            arc_end_deg: float,
+            corner_radii: List[float],
+        ) -> QPainterPath:
+            """Create a closed path: polygon chain `pts` (rounded corners) + well arc from last->first."""
+            p = QPainterPath()
+            n = len(pts)
+
+            def lerp_dist(a: Tuple[float, float], b: Tuple[float, float], dist: float) -> Tuple[float, float]:
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                length = math.hypot(dx, dy)
+                if length < 1e-6:
+                    return a
+                t = min(0.45, dist / length)
+                return (a[0] + dx * t, a[1] + dy * t)
+
+            # Start at the arc end (pts[0] is on the well circle at arc_end_deg)
+            p.moveTo(pt(*pts[0]))
+            for i in range(1, n - 1):
+                prev_pt = pts[i - 1]
+                curr_pt = pts[i]
+                next_pt = pts[i + 1]
+                rad = corner_radii[i]
+                if rad > 0:
+                    enter = lerp_dist(curr_pt, prev_pt, rad)
+                    leave = lerp_dist(curr_pt, next_pt, rad)
+                    p.lineTo(pt(*enter))
+                    p.quadTo(pt(*curr_pt), pt(*leave))
+                else:
+                    p.lineTo(pt(*curr_pt))
+
+            # Connect to arc start point (pts[-1] is on the well circle at arc_start_deg)
+            p.lineTo(pt(*pts[-1]))
+            # Sweep along the circular trackball socket back to pts[0]
+            sweep = arc_end_deg - arc_start_deg
+            p.arcTo(well_rect, arc_start_deg, sweep)
+            p.closeSubpath()
+            return p
+
+        # Midline gap around y=218: upper buttons end at y=212, lower start at y=224
+        dy_gap = 6.0
+        ang_top_mid = math.degrees(math.asin(dy_gap / r_well))  # ~3.74 deg
+        ang_center = math.degrees(math.asin(5.0 / r_well))      # ~3.11 deg
+
+        shapes: Dict[int, QPainterPath] = {}
+
+        # #2 (col 1): Top-Left — wraps top-left of ball from 131° down to 176.3°
+        a2_top, a2_bot = 131.0, 180.0 - ang_top_mid
+        shapes[1] = build_curved_button(
+            [on_well(a2_bot), (36, 212), (36, 32), (112, 32), on_well(a2_top)],
+            arc_start_deg=a2_top,
+            arc_end_deg=a2_bot,
+            corner_radii=[0, 10, 28, 10, 0],
+        )
+
+        # #3 (col 2): Top-Mid-Left — wraps upper-left arc from 93.1° to 125°
+        a3_r, a3_l = 90.0 + ang_center, 125.0
+        shapes[2] = build_curved_button(
+            [on_well(a3_l), (124, 32), (205, 32), on_well(a3_r)],
+            arc_start_deg=a3_r,
+            arc_end_deg=a3_l,
+            corner_radii=[0, 10, 10, 0],
+        )
+
+        # #4 (col 3): Top-Mid-Right — mirror of #3 (55° to 86.9°)
+        a4_l, a4_r = 90.0 - ang_center, 55.0
+        shapes[3] = build_curved_button(
+            [on_well(a4_l), (215, 32), (296, 32), on_well(a4_r)],
+            arc_start_deg=a4_r,
+            arc_end_deg=a4_l,
+            corner_radii=[0, 10, 10, 0],
+        )
+
+        # #5 (col 4): Top-Right — mirror of #2 (3.7° to 49°)
+        a5_bot, a5_top = ang_top_mid, 49.0
+        shapes[4] = build_curved_button(
+            [on_well(a5_top), (308, 32), (384, 32), (384, 212), on_well(a5_bot)],
+            arc_start_deg=a5_bot,
+            arc_end_deg=a5_top,
+            corner_radii=[0, 10, 28, 10, 0],
+        )
+
+        # #1 (col 0): Bottom-Left — wraps lower-left arc from 183.7° to 238°, then straight down
+        a0_top, a0_bot = 180.0 + ang_top_mid, 238.0
+        bx0, _ = on_well(a0_bot)
+        shapes[0] = build_curved_button(
+            [on_well(a0_bot), (bx0, 370), (36, 370), (36, 224), on_well(a0_top)],
+            arc_start_deg=a0_top,
+            arc_end_deg=a0_bot,
+            corner_radii=[0, 12, 28, 10, 0],
+        )
+
+        # #6 (col 5): Bottom-Right — mirror of #1 (302° to 356.3°)
+        a5b_bot, a5b_top = 302.0, 360.0 - ang_top_mid
+        bx5, _ = on_well(a5b_bot)
+        shapes[5] = build_curved_button(
+            [on_well(a5b_top), (384, 224), (384, 370), (bx5, 370), on_well(a5b_bot)],
+            arc_start_deg=a5b_bot,
+            arc_end_deg=a5b_top,
+            corner_radii=[0, 10, 28, 12, 0],
+        )
+
+        # Tailored label boxes & badge positions inside the meaty area of each curved button
+        label_boxes: Dict[int, QRectF] = {
+            0: rect(42, 260, 108, 104),   # #1 Bottom-Left
+            1: rect(40, 58, 82, 148),     # #2 Top-Left
+            2: rect(144, 52, 59, 68),     # #3 Top-Mid-Left (stays clear of angled left edge)
+            3: rect(217, 52, 59, 68),     # #4 Top-Mid-Right (stays clear of angled right edge)
+            4: rect(298, 58, 82, 148),    # #5 Top-Right
+            5: rect(270, 260, 108, 104),  # #6 Bottom-Right
+        }
+        badge_centers: Dict[int, QPointF] = {
+            0: pt(52, 240),
+            1: pt(54, 48),
+            2: pt(138, 45),
+            3: pt(229, 45),
+            4: pt(366, 48),
+            5: pt(368, 240),
+        }
+        return shapes, label_boxes, badge_centers
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        pal = self.palette()
+        is_dark = pal.window().color().lightness() < 128
+        accent = pal.highlight().color()
+
+        scale, rect, pt = self._compute_geometry()
+        model_id = self._model.model_id
+        is_adept = model_id == "adept"
+        if is_adept:
+            self._hit_shapes, custom_label_boxes, custom_badge_centers = self._build_adept_shapes(
+                scale, rect, pt
+            )
+        else:
+            self._hit_shapes, custom_label_boxes, custom_badge_centers = self._build_aplus_shapes(
+                scale, rect, pt
+            )
+
+        # Chassis silhouette
+        body_fill = QColor("#23262c") if is_dark else QColor("#e3e7ee")
+        body_border = QColor("#3e4451") if is_dark else QColor("#bcc5d3")
+        painter.setPen(QPen(body_border, max(1.5, 2.0 * scale)))
+        painter.setBrush(QBrush(body_fill))
+        if is_adept:
+            body_rect = rect(18, 14, 384, 432)
+            painter.drawRoundedRect(body_rect, 44.0 * scale, 44.0 * scale)
+            # Subtle bottom triangular Ploopy Adept logo wedge
+            wedge = QPainterPath()
+            wedge.moveTo(pt(210, 344))
+            wedge.quadTo(pt(215, 344), pt(246, 412))
+            wedge.quadTo(pt(248, 420), pt(238, 422))
+            wedge.lineTo(pt(182, 422))
+            wedge.quadTo(pt(172, 420), pt(174, 412))
+            wedge.quadTo(pt(205, 344), pt(210, 344))
+            wedge.closeSubpath()
+            painter.setPen(QPen(body_border, max(1.0, 1.5 * scale)))
+            painter.setBrush(QBrush(QColor("#2c313a") if is_dark else QColor("#cfd7e3")))
+            painter.drawPath(wedge)
+        else:
+            body_rect = rect(22, 12, 376, 428)
+            painter.drawRoundedRect(body_rect, 78.0 * scale, 78.0 * scale)
+
+        # Central trackball + layer ring
+        ring_color = self._custom_ring_colors.get(
+            self._layer, LAYER_RING_COLORS.get(self._layer, QColor("#9b5de5"))
+        )
+        if is_adept:
+            ball_center = pt(210, 218)
+            ring_radius = 80.0 * scale
+            ball_radius = 71.0 * scale
+        else:
+            ball_center = pt(210, 198)
+            ring_radius = 78.0 * scale
+            ball_radius = 69.0 * scale
+
+        glow = QRadialGradient(ball_center, ring_radius * 1.15)
+        glow_c = QColor(ring_color)
+        glow_c.setAlpha(110)
+        glow_outer = QColor(ring_color)
+        glow_outer.setAlpha(0)
+        glow.setColorAt(0.70, glow_c)
+        glow.setColorAt(1.0, glow_outer)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(glow))
+        painter.drawEllipse(ball_center, ring_radius * 1.15, ring_radius * 1.15)
+
+        painter.setPen(QPen(ring_color, max(3.5, 6.5 * scale)))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(ball_center, ring_radius - 3.5 * scale, ring_radius - 3.5 * scale)
+
+        ball_grad = QRadialGradient(
+            QPointF(ball_center.x() - 20 * scale, ball_center.y() - 22 * scale),
+            ball_radius * 1.35,
+        )
+        ball_grad.setColorAt(0.0, QColor("#5c6473") if is_dark else QColor("#7c8798"))
+        ball_grad.setColorAt(0.55, QColor("#2c313a") if is_dark else QColor("#454e5d"))
+        ball_grad.setColorAt(1.0, QColor("#17191e") if is_dark else QColor("#262b34"))
+        painter.setPen(QPen(QColor("#111318"), max(1.0, 1.5 * scale)))
+        painter.setBrush(QBrush(ball_grad))
+        painter.drawEllipse(ball_center, ball_radius, ball_radius)
+
+        # Model + Layer label inside trackball
+        ball_text_font = QFont(self.font())
+        ball_text_font.setBold(True)
+        ball_text_font.setPointSizeF(max(7.5, 10.5 * scale))
+        painter.setFont(ball_text_font)
+        painter.setPen(QColor("#e6edf3"))
+        painter.drawText(
+            QRectF(
+                ball_center.x() - ball_radius,
+                ball_center.y() - 24 * scale,
+                ball_radius * 2,
+                48 * scale,
+            ),
+            Qt.AlignmentFlag.AlignCenter,
+            f"{self._model.short_name}\nLayer {self._layer}",
+        )
+
+        # Draw buttons & wheels
+        for col, shape in self._hit_shapes.items():
+            kc = self._keycodes[col] if col < len(self._keycodes) else 0x0001
+            is_selected = col == self._selected_col
+            is_hovered = col == self._hovered_col
+            is_pressed = col < len(self._pressed_cols) and self._pressed_cols[col]
+            is_round_wheel = (model_id == "aplus") and col in (6, 7)
+
+            if is_pressed:
+                fill = QColor("#22c55e")
+                border = QColor("#bbf7d0")
+                text_color = QColor("#052e16")
+            elif is_selected:
+                base = QColor("#313640") if is_dark else QColor("#ffffff")
+                fill = _blend(base, accent, 0.28)
+                border = accent
+                text_color = QColor("#f8fafc") if is_dark else QColor("#0f172a")
+            elif is_hovered:
+                fill = QColor("#3a404d") if is_dark else QColor("#f5f7fb")
+                border = QColor("#64748b") if is_dark else QColor("#94a3b8")
+                text_color = QColor("#f1f5f9") if is_dark else QColor("#1e293b")
+            else:
+                if is_round_wheel:
+                    fill = QColor("#2b303a") if is_dark else QColor("#d6dde8")
+                else:
+                    fill = QColor("#303540") if is_dark else QColor("#f8fafc")
+                border = QColor("#4b5363") if is_dark else QColor("#aeb8c7")
+                text_color = QColor("#e2e8f0") if is_dark else QColor("#1e293b")
+
+            pen_w = max(2.0, 3.0 * scale) if (is_selected or is_pressed) else max(1.0, 1.5 * scale)
+            painter.setPen(QPen(border, pen_w))
+            painter.setBrush(QBrush(fill))
+            painter.drawPath(shape)
+
+            bounds = shape.boundingRect()
+            if is_round_wheel:
+                inner = bounds.adjusted(6 * scale, 6 * scale, -6 * scale, -6 * scale)
+                painter.setPen(QPen(border, max(1.0, 1.0 * scale), Qt.PenStyle.DotLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(inner)
+
+            # Button number badge (1..N, matching col + 1)
+            badge_r = 9.0 * scale
+            if col in custom_badge_centers:
+                badge_center = custom_badge_centers[col]
+            elif is_round_wheel:
+                badge_center = QPointF(bounds.center().x(), bounds.top() + 14.0 * scale)
+            else:
+                badge_center = QPointF(bounds.left() + 14.0 * scale, bounds.top() + 14.0 * scale)
+            badge_bg = (
+                QColor("#15803d")
+                if is_pressed
+                else (accent if is_selected else (QColor("#1c2026") if is_dark else QColor("#cbd5e1")))
+            )
+            badge_fg = (
+                QColor("#ffffff")
+                if (is_pressed or is_selected or is_dark)
+                else QColor("#0f172a")
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(badge_bg))
+            painter.drawEllipse(badge_center, badge_r, badge_r)
+
+            badge_font = QFont(self.font())
+            badge_font.setBold(True)
+            badge_font.setPointSizeF(max(6.5, 7.5 * scale))
+            painter.setFont(badge_font)
+            painter.setPen(badge_fg)
+            painter.drawText(
+                QRectF(
+                    badge_center.x() - badge_r,
+                    badge_center.y() - badge_r,
+                    badge_r * 2,
+                    badge_r * 2,
+                ),
+                Qt.AlignmentFlag.AlignCenter,
+                str(col + 1),
+            )
+
+            # Friendly label & keycode footer
+            text_box = custom_label_boxes.get(col, bounds)
+            is_narrow_top = (is_adept or model_id == "aplus") and col in (2, 3)
+            is_aplus_cheek = (model_id == "aplus") and col in (0, 5)
+            label_font = QFont(self.font())
+            label_font.setBold(True)
+            label_font.setPointSizeF(
+                max(7.0, (8.4 if (is_adept or is_narrow_top or is_aplus_cheek or is_round_wheel) else 9.5) * scale)
+            )
+            painter.setFont(label_font)
+            painter.setPen(text_color)
+
+            if col in custom_label_boxes:
+                if is_round_wheel:
+                    label_rect = text_box.adjusted(2 * scale, 0, -2 * scale, -30 * scale)
+                    turn_rect = QRectF(
+                        text_box.left() + 2 * scale,
+                        text_box.bottom() - 31 * scale,
+                        text_box.width() - 4 * scale,
+                        15 * scale,
+                    )
+                    code_rect = QRectF(
+                        text_box.left() + 2 * scale,
+                        text_box.bottom() - 16 * scale,
+                        text_box.width() - 4 * scale,
+                        14 * scale,
+                    )
+                else:
+                    turn_rect = None
+                    label_rect = text_box.adjusted(2 * scale, 2 * scale, -2 * scale, -18 * scale)
+                    code_rect = QRectF(
+                        text_box.left() + 2 * scale,
+                        text_box.bottom() - 18 * scale,
+                        text_box.width() - 4 * scale,
+                        16 * scale,
+                    )
+            else:
+                turn_rect = None
+                top_pad = 24 * scale if is_round_wheel else 18 * scale
+                label_rect = bounds.adjusted(4 * scale, top_pad, -4 * scale, -22 * scale)
+                code_rect = QRectF(
+                    bounds.left() + 4 * scale,
+                    bounds.bottom() - 22 * scale,
+                    bounds.width() - 8 * scale,
+                    16 * scale,
+                )
+
+            painter.drawText(
+                label_rect,
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                short_button_label(kc),
+            )
+
+            # On Ploopy A+ scroll wheels (#7 and #8), show configured wheel turning mode too
+            if turn_rect is not None and col in self._wheel_turn_labels:
+                turn_font = QFont(self.font())
+                turn_font.setBold(True)
+                turn_font.setPointSizeF(max(6.0, 6.8 * scale))
+                painter.setFont(turn_font)
+                turn_color = (
+                    QColor("#052e16")
+                    if is_pressed
+                    else (QColor("#38bdf8") if is_dark else QColor("#0369a1"))
+                )
+                painter.setPen(turn_color)
+                painter.drawText(turn_rect, Qt.AlignmentFlag.AlignCenter, self._wheel_turn_labels[col])
+
+            # Small QMK keycode footer
+            code_font = QFont("monospace")
+            code_font.setPointSizeF(max(5.5, (5.8 if (is_narrow_top or is_aplus_cheek) else 6.8) * scale))
+            painter.setFont(code_font)
+            sub_color = QColor(text_color)
+            sub_color.setAlpha(175)
+            painter.setPen(sub_color)
+            code_txt = format_keycode(kc)
+            max_chars = 10 if (is_narrow_top or is_aplus_cheek or is_round_wheel) else 13
+            if len(code_txt) > max_chars:
+                code_txt = code_txt[: max_chars - 1] + "…"
+            painter.drawText(code_rect, Qt.AlignmentFlag.AlignCenter, code_txt)
+
+        painter.end()
+
+    def _hit_test(self, pos: QPointF) -> Optional[int]:
+        for col, path in self._hit_shapes.items():
+            if path.contains(pos):
+                return col
+        return None
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        hit = self._hit_test(event.position())
+        if hit != self._hovered_col:
+            self._hovered_col = hit
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor
+                if hit is not None
+                else Qt.CursorShape.ArrowCursor
+            )
+            self.update()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._hovered_col is not None:
+            self._hovered_col = None
+            self.update()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            hit = self._hit_test(event.position())
+            if hit is not None:
+                self._selected_col = hit
+                self.update()
+                self.buttonSelected.emit(hit)
+
+
+def _blend(base: QColor, overlay: QColor, alpha: float) -> QColor:
+    inv = 1.0 - alpha
+    return QColor(
+        int(base.red() * inv + overlay.red() * alpha),
+        int(base.green() * inv + overlay.green() * alpha),
+        int(base.blue() * inv + overlay.blue() * alpha),
+    )

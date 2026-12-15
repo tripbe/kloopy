@@ -1,0 +1,250 @@
+"""JSON layout/profile storage (native + VIA .layout.json compatible) for Ploopy A+ & Classic."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+from typing import Dict, List, Optional
+
+from .custom_channel import AplusCustomConfig
+from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
+from .kde_mouse import KdeMouseSettings
+from .keycodes import format_keycode, parse_keycode
+
+APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
+
+
+def default_config_dir() -> Path:
+    return Path.home() / ".config" / "ploopy-aplus-config"
+
+
+def _parse_key_for_model(token: str, model: DeviceModel) -> int:
+    s = token.strip()
+    m = re.match(r"^CUSTOM\((\d+)\)$", s, re.IGNORECASE)
+    if m:
+        return model.custom_keycode_base + int(m.group(1), 10)
+    return parse_keycode(s)
+
+
+def _infer_model_from_dict(data: Dict, fallback: DeviceModel = MODEL_APLUS) -> DeviceModel:
+    dev_id = data.get("device")
+    if isinstance(dev_id, str) and dev_id in MODELS_BY_ID:
+        return MODELS_BY_ID[dev_id]
+
+    vpid = data.get("vendorProductId")
+    if isinstance(vpid, int):
+        vid = (vpid >> 16) & 0xFFFF
+        pid = vpid & 0xFFFF
+        matched = model_for_usb(vid, pid)
+        if matched is not None:
+            return matched
+
+    layers = data.get("layers")
+    if isinstance(layers, list) and layers:
+        first = layers[0]
+        raw_len = len(first.get("keys") or first.get("hex") or []) if isinstance(first, dict) else (
+            len(first) if isinstance(first, list) else 0
+        )
+        if raw_len == 6:
+            return MODEL_ADEPT
+        if raw_len == 8:
+            return MODEL_APLUS
+    return fallback
+
+
+@dataclass
+class Profile:
+    name: str
+    keymap: List[List[int]]
+    layer_names: List[str]
+    notes: str = ""
+    created_at: str = ""
+    kde_mouse: Optional[KdeMouseSettings] = None
+    device: str = "aplus"
+    custom_config: Optional[AplusCustomConfig] = None
+
+    @property
+    def model(self) -> DeviceModel:
+        return MODELS_BY_ID.get(self.device, MODEL_APLUS)
+
+    def to_dict(self) -> Dict:
+        """Serialize to native readable Ploopy layout JSON."""
+        model = self.model
+        layers_readable = []
+        for idx, row in enumerate(self.keymap):
+            layers_readable.append(
+                {
+                    "layer": idx,
+                    "name": self.layer_names[idx] if idx < len(self.layer_names) else f"Layer {idx}",
+                    "keys": [format_keycode(kc) for kc in row[: model.cols]],
+                    "hex": [f"0x{kc:04X}" for kc in row[: model.cols]],
+                }
+            )
+        payload: Dict = {
+            "schema": "ploopy-aplus-profile-v1",
+            "device": model.model_id,
+            "name": self.name,
+            "notes": self.notes,
+            "created_at": self.created_at or datetime.now().isoformat(timespec="seconds"),
+            "columns": [b.name for b in model.buttons],
+            "layers": layers_readable,
+        }
+        if self.kde_mouse is not None:
+            payload["kde_mouse"] = self.kde_mouse.to_dict()
+        if self.custom_config is not None:
+            payload["aplus_custom"] = self.custom_config.to_dict()
+        return payload
+
+    def to_via_layout_dict(self) -> Dict:
+        """Serialize to usevia.app compatible .layout.json format."""
+        model = self.model
+        base = model.custom_keycode_base
+        via_layers: List[List[str]] = []
+        for row in self.keymap:
+            via_row: List[str] = []
+            for kc in row[: model.cols]:
+                if base <= kc < base + 32:
+                    via_row.append(f"CUSTOM({kc - base})")
+                else:
+                    via_row.append(format_keycode(kc))
+            via_layers.append(via_row)
+        return {
+            "name": self.name or model.name,
+            "vendorProductId": model.via_vendor_product_id,
+            "macros": [],
+            "layers": via_layers,
+        }
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: Dict,
+        fallback_name: str = "Imported Layout",
+        expected_model: Optional[DeviceModel] = None,
+    ) -> "Profile":
+        """Parse either native ploopy-aplus-profile-v1 JSON or VIA .layout.json."""
+        if "layers" not in data or not isinstance(data["layers"], list) or not data["layers"]:
+            raise ValueError("Invalid layout JSON: missing non-empty 'layers' list")
+
+        model = _infer_model_from_dict(data, fallback=expected_model or MODEL_APLUS)
+        keymap: List[List[int]] = []
+        layer_names: List[str] = []
+
+        for idx, entry in enumerate(data["layers"]):
+            default_layer_name = (
+                model.layer_names[idx] if idx < len(model.layer_names) else f"Layer {idx}"
+            )
+            if isinstance(entry, dict):
+                layer_names.append(str(entry.get("name", default_layer_name)))
+                raw_keys = entry.get("keys") or entry.get("hex")
+                if not isinstance(raw_keys, list) or len(raw_keys) < model.cols:
+                    raise ValueError(
+                        f"Layer {idx} has {len(raw_keys) if isinstance(raw_keys, list) else 0} "
+                        f"keycodes; expected {model.cols} for {model.short_name}"
+                    )
+                parsed_row = [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]]
+            elif isinstance(entry, list):
+                # VIA .layout.json: Classic may have 5 or 6 entries (col 5 unused); A+ has 8
+                if len(entry) < model.cols:
+                    raise ValueError(
+                        f"VIA layer {idx} has {len(entry)} entries; expected at least "
+                        f"{model.cols} for {model.short_name}"
+                    )
+                layer_names.append(default_layer_name)
+                parsed_row = [_parse_key_for_model(str(k), model) for k in entry[: model.cols]]
+            else:
+                raise ValueError(f"Unsupported layer {idx} format in JSON")
+            keymap.append(parsed_row)
+
+        target_layers = max(model.default_layer_count, len(keymap))
+        while len(keymap) < target_layers:
+            idx = len(keymap)
+            keymap.append([0x0001] * model.cols)
+            layer_names.append(
+                model.layer_names[idx] if idx < len(model.layer_names) else f"Layer {idx}"
+            )
+
+        kde_mouse: Optional[KdeMouseSettings] = None
+        if isinstance(data.get("kde_mouse"), dict):
+            kde_mouse = KdeMouseSettings.from_dict(data["kde_mouse"])
+
+        custom_cfg: Optional[AplusCustomConfig] = None
+        if isinstance(data.get("aplus_custom"), dict):
+            custom_cfg = AplusCustomConfig.from_dict(data["aplus_custom"])
+
+        return cls(
+            name=str(data.get("name") or fallback_name),
+            keymap=keymap,
+            layer_names=layer_names,
+            notes=str(data.get("notes", "")),
+            created_at=str(data.get("created_at", "")),
+            kde_mouse=kde_mouse,
+            device=model.model_id,
+            custom_config=custom_cfg,
+        )
+
+
+def save_layout_json(path: Path, profile: Profile, via_format: bool = False) -> Path:
+    """Write a layout Profile to an arbitrary JSON file path."""
+    payload = profile.to_via_layout_dict() if via_format else profile.to_dict()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def load_layout_json(path: Path, expected_model: Optional[DeviceModel] = None) -> Profile:
+    """Load a layout Profile from an arbitrary JSON file (native or VIA format)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Layout JSON root must be an object")
+    return Profile.from_dict(data, fallback_name=path.stem, expected_model=expected_model)
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", name.strip()).strip("_")
+    return slug or "profile"
+
+
+class ProfileStore:
+    """Manages saved profiles and automatic backups under ~/.config/ploopy-aplus-config."""
+
+    def __init__(self, base_dir: Optional[Path] = None) -> None:
+        self.base_dir = base_dir or default_config_dir()
+        self.profiles_dir = self.base_dir / "profiles"
+        self.backups_dir = self.base_dir / "backups"
+        self.profiles_dir.mkdir(parents=True, exist_ok=True)
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
+
+    def save_profile(self, profile: Profile) -> Path:
+        path = self.profiles_dir / f"{_slugify(profile.name)}.json"
+        return save_layout_json(path, profile, via_format=False)
+
+    def load_profile(self, path: Path, expected_model: Optional[DeviceModel] = None) -> Profile:
+        return load_layout_json(path, expected_model=expected_model)
+
+    def list_profiles(self) -> List[Path]:
+        return sorted(self.profiles_dir.glob("*.json"))
+
+    def delete_profile(self, path: Path) -> None:
+        if path.exists():
+            path.unlink()
+
+    def save_backup(
+        self,
+        keymap: List[List[int]],
+        label: str = "auto",
+        model: DeviceModel = MODEL_APLUS,
+    ) -> Path:
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        profile = Profile(
+            name=f"Backup ({model.short_name} {label}) {ts}",
+            keymap=keymap,
+            layer_names=list(model.layer_names[: len(keymap)]),
+            notes=f"Automatic backup before {label}",
+            device=model.model_id,
+        )
+        path = self.backups_dir / f"backup_{model.model_id}_{ts}_{_slugify(label)}.json"
+        return save_layout_json(path, profile, via_format=False)

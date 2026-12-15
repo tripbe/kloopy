@@ -1,0 +1,223 @@
+"""CLI & GUI entrypoint for Ploopy Trackball Configurator (A+ and Adept)."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+from typing import Optional
+
+from .custom_channel import CustomChannelClient
+from .devices import DeviceModel, MODEL_APLUS, MODELS_BY_ID
+from .hid_device import (
+    HidDeviceError,
+    MockPloopyDevice,
+    PloopyDevice,
+    list_connected_ploopy_devices,
+)
+from .keycodes import describe_keycode, format_keycode
+from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
+
+
+def _open_cli_device(device_id: Optional[str]) -> PloopyDevice:
+    discovered = list_connected_ploopy_devices()
+    if device_id:
+        model = MODELS_BY_ID[device_id]
+        match = next((d for d in discovered if d.model.model_id == model.model_id), None)
+        if match:
+            return PloopyDevice(device_path=match.path, model=match.model)
+        return PloopyDevice(model=model)
+    if discovered:
+        return PloopyDevice(device_path=discovered[0].path, model=discovered[0].model)
+    return PloopyDevice(model=MODEL_APLUS)
+
+
+def run_cli_check(device_id: Optional[str] = None) -> int:
+    discovered = list_connected_ploopy_devices()
+    if device_id:
+        discovered = [d for d in discovered if d.model.model_id == device_id]
+
+    if not discovered:
+        print("No connected Ploopy VIA devices found.", file=sys.stderr)
+        return 1
+
+    for disc in discovered:
+        dev = PloopyDevice(device_path=disc.path, model=disc.model)
+        try:
+            info = dev.connect()
+            km = dev.get_keymap()
+            telemetry = (
+                CustomChannelClient(dev.xfer).probe_telemetry()
+                if info.model.model_id == "aplus"
+                else None
+            )
+        except HidDeviceError as exc:
+            print(f"Error ({disc.path}): {exc}", file=sys.stderr)
+            continue
+        finally:
+            dev.close()
+
+        fw_str = (
+            f"Custom KDE FW v{telemetry.protocol_version} (Active L{telemetry.active_layer}, {telemetry.current_cpi} DPI)"
+            if telemetry
+            else "Stock VIA Firmware"
+        )
+        print(
+            f"Connected: {info.name} [{info.model.model_id}] ({info.path}) — "
+            f"VIA v{info.protocol_version}, {info.layer_count} layers, {fw_str}"
+        )
+        for layer_idx, row in enumerate(km):
+            non_trns = [(c, kc) for c, kc in enumerate(row) if kc != 0x0001]
+            if not non_trns:
+                print(f"  Layer {layer_idx}: (all transparent)")
+                continue
+            print(f"  Layer {layer_idx}:")
+            for col, kc in enumerate(row):
+                btn = info.model.buttons[col]
+                print(
+                    f"    #{col + 1} col {col} ({btn.name:18s}): "
+                    f"{format_keycode(kc):26s} [0x{kc:04X}]  {describe_keycode(kc)}"
+                )
+    return 0
+
+
+def run_cli_export(
+    out_path: Path, via_format: bool = False, device_id: Optional[str] = None
+) -> int:
+    dev = _open_cli_device(device_id)
+    try:
+        info = dev.connect()
+        km = dev.get_keymap()
+    except HidDeviceError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        dev.close()
+
+    model = info.model
+    profile = Profile(
+        name=out_path.stem.replace(".layout", ""),
+        keymap=km,
+        layer_names=[
+            model.layer_names[i] if i < len(model.layer_names) else f"Layer {i}"
+            for i in range(len(km))
+        ],
+        device=model.model_id,
+    )
+    save_layout_json(out_path, profile, via_format=via_format)
+    fmt = "VIA layout JSON" if via_format else "layout JSON"
+    print(f"Saved {model.short_name} {fmt} to {out_path}")
+    return 0
+
+
+def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
+    expected: Optional[DeviceModel] = MODELS_BY_ID[device_id] if device_id else None
+    try:
+        profile = load_layout_json(in_path, expected_model=expected)
+    except Exception as exc:
+        print(f"Error loading {in_path}: {exc}", file=sys.stderr)
+        return 1
+
+    dev = _open_cli_device(device_id or profile.device)
+    try:
+        info = dev.connect()
+        if info.model.model_id != profile.device:
+            print(
+                f"Error: {in_path} is for {profile.model.name}, "
+                f"but connected device is {info.model.name}",
+                file=sys.stderr,
+            )
+            return 1
+        current = dev.get_keymap()
+        backup = ProfileStore().save_backup(
+            current, label=f"cli_import_{in_path.stem}", model=info.model
+        )
+        dev.set_keymap(profile.keymap[: info.layer_count])
+    except HidDeviceError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        dev.close()
+
+    print(
+        f"Imported '{profile.name}' from {in_path} to {info.model.name} (backup: {backup})"
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Native KDE/Qt6 configurator for Ploopy Trackballs (A+ and Adept)"
+    )
+    parser.add_argument(
+        "--device",
+        choices=sorted(MODELS_BY_ID.keys()),
+        default=None,
+        help="Target device model (aplus or adept)",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Read and print connected Ploopy trackball keymaps to stdout (read-only) and exit",
+    )
+    parser.add_argument(
+        "--export-json",
+        metavar="FILE",
+        help="Save the current Ploopy layout to a JSON file and exit",
+    )
+    parser.add_argument(
+        "--via-format",
+        action="store_true",
+        help="With --export-json, write usevia.app compatible .layout.json format",
+    )
+    parser.add_argument(
+        "--import-json",
+        metavar="FILE",
+        help="Import a layout JSON file (native or VIA format) and write it to the trackball",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Launch in offline mock preview mode without touching hardware",
+    )
+    parser.add_argument(
+        "--tray",
+        action="store_true",
+        help="Start minimized in the KDE system tray",
+    )
+    args = parser.parse_args(argv)
+
+    if args.check:
+        return run_cli_check(device_id=args.device)
+    if args.export_json:
+        return run_cli_export(
+            Path(args.export_json), via_format=args.via_format, device_id=args.device
+        )
+    if args.import_json:
+        return run_cli_import(Path(args.import_json), device_id=args.device)
+
+    from PyQt6.QtWidgets import QApplication
+    from .main_window import MainWindow
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("ploopy-aplus-config")
+    app.setApplicationDisplayName("Ploopy Trackball Configurator")
+    app.setDesktopFileName("ploopy-aplus-config")
+
+    if args.offline:
+        model = MODELS_BY_ID[args.device] if args.device else MODEL_APLUS
+        win = MainWindow(device=MockPloopyDevice(model=model))
+    elif args.device:
+        win = MainWindow(device=_open_cli_device(args.device))
+    else:
+        win = MainWindow()
+
+    if args.tray and win.tray_icon is not None:
+        win.chk_tray.setChecked(True)
+    else:
+        win.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

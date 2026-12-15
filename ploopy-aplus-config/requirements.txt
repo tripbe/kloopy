@@ -1,0 +1,2 @@
+# No other third-party dependencies: HID goes through /dev/hidraw directly
+PyQt6>=6.5

@@ -1,0 +1,426 @@
+"""Pure-Python Linux /dev/hidraw VIA Raw HID backend for Ploopy Trackballs (A+ & Adept)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import glob
+import os
+import re
+import select
+from typing import Dict, List, Optional, Tuple
+
+from .custom_channel import (
+    AplusCustomConfig,
+    CMD_CUSTOM_GET_VALUE,
+    CMD_CUSTOM_SAVE,
+    CMD_CUSTOM_SET_VALUE,
+    CUSTOM_MAGIC,
+    PLOOPY_CUSTOM_CHANNEL,
+    SAVE_OP_BOOTLOADER,
+    SAVE_OP_RESET_DEFAULTS,
+    VAL_GESTURES,
+    VAL_HARDWARE,
+    VAL_INFO,
+    VAL_LEDS_LAYERS,
+    VAL_WHEEL_GLOBAL,
+    VAL_WHEEL_LAYER,
+)
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, PLOOPY_VID, model_for_usb
+
+APLUS_PID = 0x81DB
+APLUS_ROWS = 1
+APLUS_COLS = 8
+RAW_REPORT_SIZE = 32
+
+# VIA protocol command IDs
+CMD_GET_PROTOCOL_VERSION = 0x01
+CMD_GET_KEYBOARD_VALUE = 0x02
+CMD_DYNAMIC_KEYMAP_GET_KEYCODE = 0x04
+CMD_DYNAMIC_KEYMAP_SET_KEYCODE = 0x05
+CMD_DYNAMIC_KEYMAP_RESET = 0x06
+CMD_EEPROM_RESET = 0x0A
+# 0x0B (id_bootloader_jump) is reserved by VIA but not handled by this QMK version,
+# so the bootloader jump goes through custom channel 0x50 instead (custom firmware only).
+CMD_MACRO_GET_COUNT = 0x0C
+CMD_MACRO_GET_BUFFER_SIZE = 0x0D
+CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT = 0x11
+
+# Keyboard value subcommands
+VAL_UPTIME = 0x01
+VAL_SWITCH_MATRIX_STATE = 0x03
+
+_HID_ID_RE = re.compile(r"HID_ID=[0-9A-F]+:([0-9A-F]+):([0-9A-F]+)", re.IGNORECASE)
+_HID_NAME_RE = re.compile(r"HID_NAME=(.+)")
+
+
+class HidDeviceError(RuntimeError):
+    """Raised when communication with a Ploopy trackball fails."""
+
+
+@dataclass(frozen=True)
+class DiscoveredDevice:
+    path: str
+    model: DeviceModel
+    hid_name: str
+    vid: int
+    pid: int
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    path: str
+    name: str
+    model: DeviceModel
+    protocol_version: int
+    layer_count: int
+    macro_count: int
+    macro_buffer_size: int
+
+
+def list_connected_ploopy_devices() -> List[DiscoveredDevice]:
+    """Discover all connected Ploopy trackballs exposing a VIA Raw HID interface."""
+    found: List[DiscoveredDevice] = []
+    for sys_dir in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        uevent_path = os.path.join(sys_dir, "device", "uevent")
+        desc_path = os.path.join(sys_dir, "device", "report_descriptor")
+        try:
+            with open(uevent_path, "r", encoding="utf-8", errors="ignore") as f:
+                uevent = f.read()
+            m = _HID_ID_RE.search(uevent)
+            if not m:
+                continue
+            vid = int(m.group(1), 16)
+            pid = int(m.group(2), 16)
+            model = model_for_usb(vid, pid)
+            if model is None:
+                continue
+            with open(desc_path, "rb") as f:
+                desc = f.read()
+        except OSError:
+            continue
+
+        # Standard QMK Raw HID descriptor: Usage Page (0xFF60) = 06 60 FF, Usage (0x61) = 09 61
+        if b"\x06\x60\xff" in desc and b"\x09\x61" in desc:
+            name_m = _HID_NAME_RE.search(uevent)
+            hid_name = name_m.group(1).strip() if name_m else model.name
+            found.append(
+                DiscoveredDevice(
+                    path=os.path.join("/dev", os.path.basename(sys_dir)),
+                    model=model,
+                    hid_name=hid_name,
+                    vid=vid,
+                    pid=pid,
+                )
+            )
+    return found
+
+
+def find_aplus_via_hidraw() -> Optional[str]:
+    """Locate the /dev/hidraw* node for a connected Ploopy A+ Trackball."""
+    for dev in list_connected_ploopy_devices():
+        if dev.model.model_id == "aplus":
+            return dev.path
+    return None
+
+
+class PloopyDevice:
+    """Direct VIA Raw HID interface to any supported Ploopy trackball (A+ or Adept)."""
+
+    def __init__(
+        self,
+        device_path: Optional[str] = None,
+        model: DeviceModel = MODEL_APLUS,
+        timeout_s: float = 1.0,
+    ) -> None:
+        self.device_path = device_path
+        self.model = model
+        self.timeout_s = timeout_s
+        self._fd: Optional[int] = None
+        self.info: Optional[DeviceInfo] = None
+
+    @property
+    def connected(self) -> bool:
+        return self._fd is not None
+
+    def connect(self) -> DeviceInfo:
+        self.close()
+        path = self.device_path
+        hid_name = self.model.name
+
+        if not path:
+            discovered = list_connected_ploopy_devices()
+            # Prefer a connected device matching the requested model; else first Ploopy found
+            match = next((d for d in discovered if d.model.model_id == self.model.model_id), None)
+            if match is None and discovered:
+                match = discovered[0]
+            if match is not None:
+                path = match.path
+                self.model = match.model
+                hid_name = match.hid_name
+
+        if not path:
+            supported = ", ".join(m.short_name for m in ALL_MODELS)
+            raise HidDeviceError(
+                f"No supported Ploopy VIA device found ({supported}). Make sure it is plugged in."
+            )
+        try:
+            self._fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        except PermissionError as exc:
+            raise HidDeviceError(
+                f"Permission denied opening {path}. Install the udev rule from this repo "
+                f"(udev/70-ploopy.rules, see README.md) and replug the trackball."
+            ) from exc
+        except OSError as exc:
+            raise HidDeviceError(f"Failed to open {path}: {exc}") from exc
+
+        self.device_path = path
+        try:
+            ver_resp = self._xfer(CMD_GET_PROTOCOL_VERSION)
+            protocol_version = (ver_resp[1] << 8) | ver_resp[2]
+
+            layer_resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT)
+            layer_count = layer_resp[1] or self.model.default_layer_count
+
+            macro_count = 0
+            macro_buf = 0
+            try:
+                mc_resp = self._xfer(CMD_MACRO_GET_COUNT)
+                macro_count = mc_resp[1]
+                mb_resp = self._xfer(CMD_MACRO_GET_BUFFER_SIZE)
+                macro_buf = (mb_resp[1] << 8) | mb_resp[2]
+            except HidDeviceError:
+                pass
+
+            self.info = DeviceInfo(
+                path=path,
+                name=hid_name or self.model.name,
+                model=self.model,
+                protocol_version=protocol_version,
+                layer_count=layer_count,
+                macro_count=macro_count,
+                macro_buffer_size=macro_buf,
+            )
+            return self.info
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+        self.info = None
+
+    def _drain(self) -> None:
+        if self._fd is None:
+            return
+        while True:
+            r, _, _ = select.select([self._fd], [], [], 0.0)
+            if not r:
+                break
+            try:
+                os.read(self._fd, 64)
+            except (BlockingIOError, OSError):
+                break
+
+    def _xfer(self, cmd: int, *args: int) -> bytes:
+        if self._fd is None:
+            raise HidDeviceError(f"Not connected to {self.model.name}")
+        if len(args) > RAW_REPORT_SIZE - 1:
+            raise ValueError("Payload exceeds 32-byte Raw HID report")
+
+        self._drain()
+        # Leading 0x00 is Linux hidraw report ID for unnumbered reports
+        payload = bytes([0x00, cmd, *args]) + bytes(RAW_REPORT_SIZE - 1 - len(args))
+        try:
+            written = os.write(self._fd, payload)
+        except OSError as exc:
+            self.close()
+            raise HidDeviceError(f"HID write failed: {exc}") from exc
+        if written != len(payload):
+            raise HidDeviceError(f"Short HID write: {written}/{len(payload)}")
+
+        ready, _, _ = select.select([self._fd], [], [], self.timeout_s)
+        if not ready:
+            raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
+
+        try:
+            resp = os.read(self._fd, 64)
+        except OSError as exc:
+            self.close()
+            raise HidDeviceError(f"HID read failed: {exc}") from exc
+
+        if not resp or resp[0] == 0xFF:
+            raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
+        return resp
+
+    def xfer(self, cmd: int, *args: int) -> bytes:
+        """Send a raw 32-byte VIA command and return the 32-byte response."""
+        return self._xfer(cmd, *args)
+
+    def jump_to_bootloader(self) -> None:
+        """Reboot into the RP2040 UF2 bootloader (requires the custom KDE firmware).
+
+        Stock QMK VIA does not implement a bootloader command; the custom firmware
+        acknowledges SAVE_OP_BOOTLOADER on channel 0x50 and jumps ~50 ms later.
+        Raises HidDeviceError if the firmware does not acknowledge the request.
+        """
+        self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_BOOTLOADER)
+        self.close()
+
+    def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
+        resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_KEYCODE, layer, row, col)
+        return (resp[4] << 8) | resp[5]
+
+    def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
+        hi = (keycode >> 8) & 0xFF
+        lo = keycode & 0xFF
+        self._xfer(CMD_DYNAMIC_KEYMAP_SET_KEYCODE, layer, row, col, hi, lo)
+
+    def get_keymap(self) -> List[List[int]]:
+        n_layers = self.info.layer_count if self.info else self.model.default_layer_count
+        cols = self.model.cols
+        keymap: List[List[int]] = []
+        for layer in range(n_layers):
+            row = [self.get_keycode(layer, col) for col in range(cols)]
+            keymap.append(row)
+        return keymap
+
+    def set_keymap(self, keymap: List[List[int]]) -> None:
+        cols = self.model.cols
+        for layer, row in enumerate(keymap):
+            for col, kc in enumerate(row[:cols]):
+                self.set_keycode(layer, col, kc)
+
+    def get_matrix_state(self) -> List[bool]:
+        """Return booleans indicating which buttons (cols 0..N-1) are currently pressed."""
+        resp = self._xfer(CMD_GET_KEYBOARD_VALUE, VAL_SWITCH_MATRIX_STATE)
+        bits = resp[2]
+        return [bool((bits >> col) & 1) for col in range(self.model.cols)]
+
+    def reset_keymap(self) -> None:
+        """Reset dynamic keymap to firmware defaults."""
+        self._xfer(CMD_DYNAMIC_KEYMAP_RESET)
+
+
+class MockPloopyDevice:
+    """In-memory mock device for offline editing and automated tests."""
+
+    def __init__(
+        self,
+        model: DeviceModel = MODEL_APLUS,
+        initial_keymap: Optional[List[List[int]]] = None,
+        simulate_custom_firmware: bool = True,
+    ) -> None:
+        self.model = model
+        self.simulate_custom_firmware = simulate_custom_firmware and (model.model_id == "aplus")
+        self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
+        self._init_mock_custom_channel()
+        self._keymap = (
+            [list(row[: model.cols]) for row in initial_keymap]
+            if initial_keymap is not None
+            else model.factory_keymap_list()
+        )
+        self.connected = True
+        self.info = DeviceInfo(
+            path=f"offline://{model.model_id}",
+            name=f"{model.name} (Offline Preview)",
+            model=model,
+            protocol_version=0x000D,
+            layer_count=len(self._keymap),
+            macro_count=16,
+            macro_buffer_size=3907,
+        )
+
+    def connect(self) -> DeviceInfo:
+        self.connected = True
+        return self.info
+
+    def close(self) -> None:
+        self.connected = False
+
+    def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
+        return self._keymap[layer][col]
+
+    def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
+        self._keymap[layer][col] = keycode & 0xFFFF
+
+    def get_keymap(self) -> List[List[int]]:
+        return [list(r) for r in self._keymap]
+
+    def set_keymap(self, keymap: List[List[int]]) -> None:
+        self._keymap = [list(r[: self.model.cols]) for r in keymap]
+
+    def get_matrix_state(self) -> List[bool]:
+        return [False] * self.model.cols
+
+    def reset_keymap(self) -> None:
+        self._keymap = self.model.factory_keymap_list(len(self._keymap))
+
+    def _init_mock_custom_channel(self) -> None:
+        """Seed default custom channel 0x50 packets matching firmware defaults."""
+        from .custom_channel import CustomChannelClient
+
+        self._ext_buf.clear()
+        if not self.simulate_custom_firmware:
+            return
+        # Seed buffers by writing default AplusCustomConfig into our simulated RAM packets
+        client = CustomChannelClient(self.xfer)
+        client.write_all(AplusCustomConfig(), save=False)
+
+    def xfer(self, cmd: int, *args: int) -> bytes:
+        pkt = bytearray(32)
+        pkt[0] = cmd & 0xFF
+        for i, b in enumerate(args[:31]):
+            pkt[1 + i] = b & 0xFF
+
+        if not self.simulate_custom_firmware or pkt[1] != PLOOPY_CUSTOM_CHANNEL:
+            pkt[0] = 0xFF
+            raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
+
+        val_id = pkt[2]
+        if cmd == CMD_CUSTOM_SAVE:
+            if val_id == SAVE_OP_RESET_DEFAULTS:
+                self._init_mock_custom_channel()
+            return bytes(pkt)
+
+        if cmd == CMD_CUSTOM_SET_VALUE:
+            sub_idx = pkt[3] if val_id == VAL_WHEEL_LAYER else 0
+            self._ext_buf[(val_id, sub_idx)] = bytearray(pkt)
+            return bytes(pkt)
+
+        if cmd == CMD_CUSTOM_GET_VALUE:
+            if val_id == VAL_INFO:
+                pkt[3:7] = CUSTOM_MAGIC
+                pkt[7] = 0x0F
+                pkt[8] = 0
+                pkt[9] = 0
+                hw = self._ext_buf.get((VAL_HARDWARE, 0))
+                dpi_idx = hw[6] if hw else 1
+                pkt[10] = dpi_idx
+                if hw:
+                    pkt[11] = hw[7 + dpi_idx * 2]
+                    pkt[12] = hw[8 + dpi_idx * 2]
+                else:
+                    pkt[11], pkt[12] = (900 >> 8) & 0xFF, 900 & 0xFF
+                return bytes(pkt)
+
+            sub_idx = pkt[3] if val_id == VAL_WHEEL_LAYER else 0
+            stored = self._ext_buf.get((val_id, sub_idx))
+            if stored is None:
+                pkt[0] = 0xFF
+                raise HidDeviceError(f"Unknown custom value 0x{val_id:02X}")
+            out = bytearray(stored)
+            out[0] = CMD_CUSTOM_GET_VALUE
+            return bytes(out)
+
+        pkt[0] = 0xFF
+        raise HidDeviceError(f"Unsupported VIA command 0x{cmd:02X}")
+
+
+# Backwards-compatible aliases
+PloopyAplusDevice = PloopyDevice
+MockAplusDevice = MockPloopyDevice

@@ -1,0 +1,865 @@
+"""PyQt6 UI tabs for Ploopy A+ VIA Custom Channel 0x50: Wheels, Gestures, LEDs, Hardware."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .custom_channel import (
+    AplusCustomConfig,
+    CustomChannelClient,
+    DEFAULT_KDE_GESTURES,
+    GESTURE_DIRECTIONS,
+    GestureSettings,
+    HardwareSettings,
+    LedSettings,
+    WHEEL_MODE_CUSTOM_KEYS,
+    WHEEL_MODE_LABELS,
+    WheelLayerConfig,
+    WheelSettings,
+    hex_to_qmk_hs,
+    qmk_hs_to_hex,
+)
+from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode
+
+
+class GestureCompassWidget(QWidget):
+    """Interactive 8-sector compass diagram for editing Ploopy A+ Mouse Gestures."""
+
+    directionSelected = pyqtSignal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(270, 270)
+        self.setMouseTracking(True)
+        self._keycodes: List[int] = list(DEFAULT_KDE_GESTURES)
+        self._four_way: bool = False
+        self._selected: int = 0  # 0=East .. 7=NE
+        self._hovered: Optional[int] = None
+        self._sector_paths: Dict[int, QPainterPath] = {}
+
+    def set_state(self, keycodes: List[int], four_way: bool, selected: Optional[int] = None) -> None:
+        self._keycodes = list(keycodes[:8])
+        self._four_way = four_way
+        if selected is not None:
+            self._selected = selected
+        if self._four_way and (self._selected & 1):
+            self._selected = 0
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pal = self.palette()
+        is_dark = pal.window().color().lightness() < 128
+        accent = pal.highlight().color()
+
+        size = min(self.width(), self.height()) - 16
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        r_outer = size / 2.0
+        r_inner = r_outer * 0.34
+        outer_rect = QRectF(cx - r_outer, cy - r_outer, r_outer * 2, r_outer * 2)
+        inner_rect = QRectF(cx - r_inner, cy - r_inner, r_inner * 2, r_inner * 2)
+
+        self._sector_paths.clear()
+        # Direction idx 0=E (0° screen -> 0° Qt), 1=SE (-45° Qt / 315°), 2=S (270°), ..., 6=N (90°), 7=NE (45°)
+        for idx, short_dir, _full in GESTURE_DIRECTIONS:
+            disabled_diag = self._four_way and (idx & 1)
+            qt_center_deg = (-idx * 45) % 360
+            start_deg = qt_center_deg - 20.5
+            sweep_deg = 41.0
+
+            rad_s = math.radians(start_deg)
+            rad_e = math.radians(start_deg + sweep_deg)
+            path = QPainterPath()
+            path.moveTo(cx + r_inner * math.cos(rad_s), cy - r_inner * math.sin(rad_s))
+            path.arcTo(outer_rect, start_deg, sweep_deg)
+            path.arcTo(inner_rect, start_deg + sweep_deg, -sweep_deg)
+            path.closeSubpath()
+            if not disabled_diag:
+                self._sector_paths[idx] = path
+
+            if disabled_diag:
+                fill = QColor("#1e2228") if is_dark else QColor("#e2e8f0")
+                fill.setAlpha(90)
+                border = QColor("#333942") if is_dark else QColor("#cbd5e1")
+                txt_c = QColor("#64748b")
+            elif idx == self._selected:
+                fill = QColor(accent)
+                fill.setAlpha(100)
+                border = accent
+                txt_c = QColor("#f8fafc") if is_dark else QColor("#0f172a")
+            elif idx == self._hovered:
+                fill = QColor("#3a404d") if is_dark else QColor("#f1f5f9")
+                border = QColor("#94a3b8")
+                txt_c = QColor("#f8fafc") if is_dark else QColor("#0f172a")
+            else:
+                fill = QColor("#2c313c") if is_dark else QColor("#f8fafc")
+                border = QColor("#4b5363") if is_dark else QColor("#94a3b8")
+                txt_c = QColor("#e2e8f0") if is_dark else QColor("#1e293b")
+
+            p.setPen(QPen(border, 2.2 if idx == self._selected else 1.2))
+            p.setBrush(QBrush(fill))
+            p.drawPath(path)
+
+            # Label at mid-radius
+            rm = (r_inner + r_outer) * 0.52
+            rad_m = math.radians(qt_center_deg)
+            lx = cx + rm * math.cos(rad_m)
+            ly = cy - rm * math.sin(rad_m)
+            kc = self._keycodes[idx]
+            desc = "Off" if disabled_diag else describe_keycode(kc).split(" (")[0]
+            if len(desc) > 12:
+                desc = desc[:11] + "…"
+
+            f = QFont(self.font())
+            f.setBold(True)
+            f.setPointSizeF(max(7.0, r_outer * 0.068))
+            p.setFont(f)
+            p.setPen(txt_c)
+            p.drawText(
+                QRectF(lx - 38, ly - 18, 76, 36),
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                f"{short_dir}\n{desc}",
+            )
+
+        # Center yellow gesture ring cue
+        p.setPen(QPen(QColor("#facc15"), 3.5))
+        p.setBrush(QBrush(QColor("#23262c") if is_dark else QColor("#334155")))
+        p.drawEllipse(QPointF(cx, cy), r_inner - 5, r_inner - 5)
+        p.setPen(QColor("#fef08a"))
+        f_c = QFont(self.font())
+        f_c.setBold(True)
+        f_c.setPointSizeF(max(7.5, r_outer * 0.075))
+        p.setFont(f_c)
+        p.drawText(inner_rect, Qt.AlignmentFlag.AlignCenter, "Flick\nBall")
+        p.end()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+        if hit != self._hovered:
+            self._hovered = hit
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor if hit is not None else Qt.CursorShape.ArrowCursor
+            )
+            self.update()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+            if hit is not None:
+                self._selected = hit
+                self.update()
+                self.directionSelected.emit(hit)
+
+
+class CustomFirmwarePanel(QWidget):
+    """4-tab live editor for Ploopy A+ custom QMK firmware (Channel 0x50)."""
+
+    ledColorsChanged = pyqtSignal(dict)  # Dict[int, QColor] for TrackballCanvas
+    configEdited = pyqtSignal()
+    statusMessage = pyqtSignal(str)
+    bootloaderRequested = pyqtSignal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.client: Optional[CustomChannelClient] = None
+        self.cfg: AplusCustomConfig = AplusCustomConfig()
+        self._syncing: bool = False
+        self._current_layer: int = 0
+        self._selected_gesture_dir: int = 0
+        self._layer_color_btns: List[QPushButton] = []
+
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 4, 4, 4)
+
+        # Firmware status banner + flash button
+        banner_row = QHBoxLayout()
+        self.fw_banner = QLabel("Checking firmware capabilities…")
+        self.fw_banner.setWordWrap(True)
+        self.fw_banner.setStyleSheet("font-weight: bold; padding: 4px;")
+        banner_row.addWidget(self.fw_banner, stretch=1)
+
+        self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
+        self.btn_bootloader.setToolTip(
+            "Reboot the Ploopy A+ into RP2040 UF2 bootloader mode to flash firmware/ploopyco_aplus_rev2_001_kde_custom.uf2"
+        )
+        self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
+        banner_row.addWidget(self.btn_bootloader)
+        outer.addLayout(banner_row)
+
+        self.subtabs = QTabWidget()
+        self.subtabs.addTab(self._wrap_scroll(self._build_wheels_tab()), "1. Scroll Wheels")
+        self.subtabs.addTab(self._wrap_scroll(self._build_gestures_tab()), "2. Mouse Gestures")
+        self.subtabs.addTab(self._wrap_scroll(self._build_leds_tab()), "3. LED Ring")
+        self.subtabs.addTab(self._wrap_scroll(self._build_hardware_tab()), "4. Sensor && DPI")
+        outer.addWidget(self.subtabs, stretch=1)
+
+        # Save / Reset footer
+        footer = QHBoxLayout()
+        self.btn_apply_eeprom = QPushButton("Apply && Save to Trackball EEPROM")
+        self.btn_apply_eeprom.clicked.connect(self.push_to_device_and_save)
+        self.btn_reset_custom = QPushButton("Reset Custom Firmware Defaults")
+        self.btn_reset_custom.clicked.connect(self._reset_defaults)
+        footer.addWidget(self.btn_apply_eeprom)
+        footer.addWidget(self.btn_reset_custom)
+        footer.addStretch(1)
+        outer.addLayout(footer)
+
+    def _wrap_scroll(self, inner: QWidget) -> QScrollArea:
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setWidget(inner)
+        return sa
+
+    # ---- 1. Scroll Wheels Tab ----
+
+    def _build_wheels_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+
+        layer_box = QGroupBox("Per-Layer Wheel Turning Actions")
+        lf = QFormLayout(layer_box)
+
+        self.wheel_layer_combo = QComboBox()
+        for i in range(8):
+            self.wheel_layer_combo.addItem(f"Layer {i}")
+        self.wheel_layer_combo.currentIndexChanged.connect(self._on_wheel_layer_switched)
+        lf.addRow("Configure Layer:", self.wheel_layer_combo)
+
+        self.cmb_left_wheel_mode = QComboBox()
+        self.cmb_right_wheel_mode = QComboBox()
+        for code, lbl in WHEEL_MODE_LABELS:
+            self.cmb_left_wheel_mode.addItem(lbl, code)
+            self.cmb_right_wheel_mode.addItem(lbl, code)
+        self.cmb_left_wheel_mode.currentIndexChanged.connect(self._on_wheel_layer_edited)
+        self.cmb_right_wheel_mode.currentIndexChanged.connect(self._on_wheel_layer_edited)
+
+        self.edt_left_cw = QLineEdit()
+        self.edt_left_ccw = QLineEdit()
+        self.edt_right_cw = QLineEdit()
+        self.edt_right_ccw = QLineEdit()
+        for edt in (self.edt_left_cw, self.edt_left_ccw, self.edt_right_cw, self.edt_right_ccw):
+            edt.setPlaceholderText("e.g. ctrl+meta+right or LCG(KC_RGHT)")
+            edt.editingFinished.connect(self._on_wheel_layer_edited)
+
+        lf.addRow("#7 Left Wheel Mode:", self.cmb_left_wheel_mode)
+        lf.addRow("  Left Turn CW Key:", self._with_preset_picker(self.edt_left_cw))
+        lf.addRow("  Left Turn CCW Key:", self._with_preset_picker(self.edt_left_ccw))
+        lf.addRow("#8 Right Wheel Mode:", self.cmb_right_wheel_mode)
+        lf.addRow("  Right Turn CW Key:", self._with_preset_picker(self.edt_right_cw))
+        lf.addRow("  Right Turn CCW Key:", self._with_preset_picker(self.edt_right_ccw))
+        v.addWidget(layer_box)
+
+        glob_box = QGroupBox("Global Wheel Speed && Sensitivity")
+        gf = QFormLayout(glob_box)
+        self.spn_vert_div = QSpinBox()
+        self.spn_vert_div.setRange(1, 32)
+        self.spn_vert_div.setToolTip("Lower = faster smooth vertical scroll (default 4)")
+        self.spn_horiz_div = QSpinBox()
+        self.spn_horiz_div.setRange(1, 32)
+        self.spn_horiz_div.setToolTip("Lower = faster smooth horizontal scroll (default 2)")
+        self.spn_key_tick = QSpinBox()
+        self.spn_key_tick.setRange(60, 2000)
+        self.spn_key_tick.setSingleStep(20)
+        self.spn_vol_tick = QSpinBox()
+        self.spn_vol_tick.setRange(40, 1500)
+        self.spn_vol_tick.setSingleStep(20)
+        self.spn_deadzone = QSpinBox()
+        self.spn_deadzone.setRange(40, 512)
+        self.spn_deadzone.setSingleStep(8)
+
+        self.cmb_hires = QComboBox()
+        self.cmb_hires.addItems(["Auto (Hi-Res on Linux/Windows)", "Force Hi-Res Smooth", "Force Stepped Ticks"])
+        self.chk_inv_left = QCheckBox("Invert Left Wheel direction")
+        self.chk_inv_right = QCheckBox("Invert Right Wheel direction")
+        self.chk_suppress_press = QCheckBox("Suppress wheel scroll while wheel button is pressed")
+
+        gf.addRow("Vertical scroll divisor (1=fastest):", self.spn_vert_div)
+        gf.addRow("Horizontal scroll divisor (1=fastest):", self.spn_horiz_div)
+        gf.addRow("Arrow / Custom keycode tick size:", self.spn_key_tick)
+        gf.addRow("Volume tick size:", self.spn_vol_tick)
+        gf.addRow("Resting deadzone:", self.spn_deadzone)
+        gf.addRow("Scroll resolution:", self.cmb_hires)
+        gf.addRow("", self.chk_inv_left)
+        gf.addRow("", self.chk_inv_right)
+        gf.addRow("", self.chk_suppress_press)
+        v.addWidget(glob_box)
+        v.addStretch(1)
+        return w
+
+    def _with_preset_picker(self, line_edit: QLineEdit) -> QWidget:
+        row_w = QWidget()
+        h = QHBoxLayout(row_w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(line_edit, stretch=1)
+        cmb = QComboBox()
+        cmb.addItem("Preset…", None)
+        for label, code in PICKER_CATEGORIES["KDE Plasma 6"] + PICKER_CATEGORIES["Editing & Browser"] + PICKER_CATEGORIES["Media & System"]:
+            cmb.addItem(label, code)
+        cmb.currentIndexChanged.connect(
+            lambda idx, c=cmb, e=line_edit: self._pick_preset_into(c, e, idx)
+        )
+        h.addWidget(cmb)
+        return row_w
+
+    def _pick_preset_into(self, combo: QComboBox, edit: QLineEdit, idx: int) -> None:
+        code = combo.itemData(idx)
+        if code is not None:
+            edit.setText(format_keycode(int(code)))
+            combo.setCurrentIndex(0)
+            self._on_wheel_layer_edited()
+
+    # ---- 2. Mouse Gestures Tab ----
+
+    def _build_gestures_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+
+        top = QHBoxLayout()
+        self.compass = GestureCompassWidget()
+        self.compass.directionSelected.connect(self._on_gesture_dir_selected)
+        top.addWidget(self.compass, stretch=1)
+
+        right = QVBoxLayout()
+        edit_box = QGroupBox("Selected Flick Direction")
+        ef = QFormLayout(edit_box)
+        self.lbl_gesture_dir = QLabel("East (Right)")
+        self.edt_gesture_kc = QLineEdit()
+        self.edt_gesture_kc.setPlaceholderText("e.g. ctrl+meta+right or meta-alt-c")
+        self.edt_gesture_kc.editingFinished.connect(self._on_gesture_kc_edited)
+        self.cmb_gesture_preset = QComboBox()
+        self.cmb_gesture_preset.addItem("Pick KDE / Media Preset…", None)
+        for cat in ("KDE Plasma 6", "Editing & Browser", "Media & System"):
+            for lbl, code in PICKER_CATEGORIES[cat]:
+                self.cmb_gesture_preset.addItem(f"{lbl}", code)
+        self.cmb_gesture_preset.currentIndexChanged.connect(self._on_gesture_preset_picked)
+
+        ef.addRow("Direction:", self.lbl_gesture_dir)
+        ef.addRow("Shortcut / QMK:", self.edt_gesture_kc)
+        ef.addRow("Quick Preset:", self.cmb_gesture_preset)
+        right.addWidget(edit_box)
+
+        opt_box = QGroupBox("Gesture Engine Settings")
+        of = QFormLayout(opt_box)
+        self.chk_gest_enabled = QCheckBox("Enable Mouse Gestures (PKC_GESTURE)")
+        self.chk_gest_4way = QCheckBox("4-Way Cardinal Only (N/E/S/W — prevents diagonal mis-flicks)")
+        self.chk_gest_blink = QCheckBox("Blink LED ring when gesture triggers")
+        self.spn_gest_thresh = QSpinBox()
+        self.spn_gest_thresh.setRange(10, 240)
+        self.spn_gest_thresh.setSuffix(" counts")
+
+        for chk in (self.chk_gest_enabled, self.chk_gest_4way, self.chk_gest_blink):
+            chk.toggled.connect(self._on_gesture_opts_changed)
+        self.spn_gest_thresh.valueChanged.connect(self._on_gesture_opts_changed)
+
+        of.addRow("", self.chk_gest_enabled)
+        of.addRow("", self.chk_gest_4way)
+        of.addRow("", self.chk_gest_blink)
+        of.addRow("Flick distance:", self.spn_gest_thresh)
+        right.addWidget(opt_box)
+
+        btn_kde_gest = QPushButton("Load Recommended KDE Plasma 6 Gestures")
+        btn_kde_gest.clicked.connect(self._load_kde_gestures)
+        right.addWidget(btn_kde_gest)
+        right.addStretch(1)
+
+        top.addLayout(right, stretch=1)
+        v.addLayout(top)
+        return w
+
+    # ---- 3. LED Ring Tab ----
+
+    def _build_leds_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+
+        gen = QGroupBox("Brightness && Behavior")
+        gf = QFormLayout(gen)
+        self.chk_led_enabled = QCheckBox("Enable onboard RGB ring")
+        self.chk_led_enabled.toggled.connect(self._on_led_live_change)
+
+        b_row = QHBoxLayout()
+        self.sld_led_bright = QSlider(Qt.Orientation.Horizontal)
+        self.sld_led_bright.setRange(0, 255)
+        self.spn_led_bright = QSpinBox()
+        self.spn_led_bright.setRange(0, 255)
+        self.sld_led_bright.valueChanged.connect(self.spn_led_bright.setValue)
+        self.spn_led_bright.valueChanged.connect(self.sld_led_bright.setValue)
+        self.spn_led_bright.valueChanged.connect(self._on_led_live_change)
+        b_row.addWidget(self.sld_led_bright, stretch=1)
+        b_row.addWidget(self.spn_led_bright)
+
+        self.chk_led_drag = QCheckBox("Change LED ring color while Drag Scroll is active")
+        self.chk_led_blink = QCheckBox("Blink LED ring on DPI / mode / gesture triggers")
+        self.spn_led_idle = QSpinBox()
+        self.spn_led_idle.setRange(0, 2550)
+        self.spn_led_idle.setSingleStep(30)
+        self.spn_led_idle.setSuffix(" sec (0 = never sleep)")
+
+        gf.addRow("", self.chk_led_enabled)
+        gf.addRow("Brightness:", b_row)
+        gf.addRow("", self.chk_led_drag)
+        gf.addRow("", self.chk_led_blink)
+        gf.addRow("Idle LED timeout:", self.spn_led_idle)
+        v.addWidget(gen)
+
+        col_box = QGroupBox("Layer && State Colors (click swatch to pick color)")
+        grid = QGridLayout(col_box)
+        self._layer_color_btns.clear()
+        for i in range(8):
+            btn = QPushButton(f"Layer {i}")
+            btn.clicked.connect(lambda _c=False, idx=i: self._pick_layer_color(idx))
+            self._layer_color_btns.append(btn)
+            grid.addWidget(btn, i // 4, i % 4)
+
+        self.btn_col_drag = QPushButton("Drag Scroll Active")
+        self.btn_col_drag.clicked.connect(lambda: self._pick_state_color("drag"))
+        self.btn_col_gest = QPushButton("Gesture Active")
+        self.btn_col_gest.clicked.connect(lambda: self._pick_state_color("gesture"))
+        self.btn_col_blink = QPushButton("Confirm Blink")
+        self.btn_col_blink.clicked.connect(lambda: self._pick_state_color("blink"))
+        grid.addWidget(self.btn_col_drag, 2, 0, 1, 2)
+        grid.addWidget(self.btn_col_gest, 2, 2)
+        grid.addWidget(self.btn_col_blink, 2, 3)
+        v.addWidget(col_box)
+        v.addStretch(1)
+        return w
+
+    # ---- 4. Sensor & Hardware Tab ----
+
+    def _build_hardware_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+
+        dpi_box = QGroupBox("PMW3360 Sensor DPI && Precision Sniper Mode")
+        df = QFormLayout(dpi_box)
+        presets_row = QHBoxLayout()
+        self._dpi_spins: List[QSpinBox] = []
+        for i in range(5):
+            sp = QSpinBox()
+            sp.setRange(100, 12000)
+            sp.setSingleStep(100)
+            self._dpi_spins.append(sp)
+            presets_row.addWidget(sp)
+        df.addRow("5 DPI Stages:", presets_row)
+
+        self.cmb_active_dpi = QComboBox()
+        for i in range(5):
+            self.cmb_active_dpi.addItem(f"Stage {i + 1}")
+        self.spn_sniper_dpi = QSpinBox()
+        self.spn_sniper_dpi.setRange(100, 4000)
+        self.spn_sniper_dpi.setSingleStep(50)
+        self.spn_sensor_angle = QSpinBox()
+        self.spn_sensor_angle.setRange(-60, 60)
+        self.spn_sensor_angle.setSuffix("°")
+        self.chk_hw_lefty = QCheckBox("Left-handed Base Layer Mirror (activate Layer 1)")
+
+        df.addRow("Active DPI Stage:", self.cmb_active_dpi)
+        df.addRow("Sniper DPI (PKC_SNIPER):", self.spn_sniper_dpi)
+        df.addRow("Sensor rotation angle:", self.spn_sensor_angle)
+        df.addRow("", self.chk_hw_lefty)
+        v.addWidget(dpi_box)
+
+        ds_box = QGroupBox("Drag Scroll Tuning (Ball Scrolling)")
+        dsf = QFormLayout(ds_box)
+        self.cmb_drag_mode = QComboBox()
+        self.cmb_drag_mode.addItems(["Hold to Drag Scroll (Shift-style)", "Toggle Drag Scroll (Caps-Lock style)"])
+        self.spn_drag_v = QDoubleSpinBox()
+        self.spn_drag_v.setRange(0.1, 20.0)
+        self.spn_drag_v.setSingleStep(0.1)
+        self.spn_drag_v.setDecimals(1)
+        self.spn_drag_h = QDoubleSpinBox()
+        self.spn_drag_h.setRange(0.1, 20.0)
+        self.spn_drag_h.setSingleStep(0.1)
+        self.spn_drag_h.setDecimals(1)
+        self.chk_drag_inv_v = QCheckBox("Invert vertical drag scroll")
+        self.chk_drag_inv_h = QCheckBox("Invert horizontal drag scroll")
+        self.chk_drag_v_only = QCheckBox("Vertical-only lock (prevents horizontal drift while scrolling)")
+
+        dsf.addRow("Activation mode:", self.cmb_drag_mode)
+        dsf.addRow("Vertical divisor (lower=faster):", self.spn_drag_v)
+        dsf.addRow("Horizontal divisor (lower=faster):", self.spn_drag_h)
+        dsf.addRow("", self.chk_drag_inv_v)
+        dsf.addRow("", self.chk_drag_inv_h)
+        dsf.addRow("", self.chk_drag_v_only)
+        v.addWidget(ds_box)
+
+        acc_box = QGroupBox("Hardware Pointer Acceleration (QMK drashna/pointing_device_accel)")
+        af = QFormLayout(acc_box)
+        self.chk_accel_en = QCheckBox("Enable onboard sensor acceleration curve")
+        self.spn_acc_takeoff = QDoubleSpinBox()
+        self.spn_acc_takeoff.setRange(0.1, 10.0)
+        self.spn_acc_takeoff.setSingleStep(0.1)
+        self.spn_acc_growth = QDoubleSpinBox()
+        self.spn_acc_growth.setRange(0.01, 2.50)
+        self.spn_acc_growth.setSingleStep(0.05)
+        self.spn_acc_offset = QDoubleSpinBox()
+        self.spn_acc_offset.setRange(0.1, 10.0)
+        self.spn_acc_offset.setSingleStep(0.1)
+        self.spn_acc_limit = QDoubleSpinBox()
+        self.spn_acc_limit.setRange(0.01, 1.00)
+        self.spn_acc_limit.setSingleStep(0.05)
+
+        af.addRow("", self.chk_accel_en)
+        af.addRow("Takeoff:", self.spn_acc_takeoff)
+        af.addRow("Growth rate:", self.spn_acc_growth)
+        af.addRow("Offset:", self.spn_acc_offset)
+        af.addRow("Minimum factor:", self.spn_acc_limit)
+        v.addWidget(acc_box)
+        v.addStretch(1)
+        return w
+
+    # ------------------------------------------------------------------
+    # Binding & Live Sync
+    # ------------------------------------------------------------------
+
+    def attach_client(self, client: Optional[CustomChannelClient], is_aplus: bool, is_offline: bool) -> bool:
+        """Probe custom firmware channel 0x50 and populate UI. Returns True if supported."""
+        self.client = None
+        if not is_aplus:
+            self.fw_banner.setText("Ploopy A+ Custom Firmware features apply only to the Ploopy A+ model.")
+            self._set_controls_enabled(False)
+            self.btn_bootloader.setEnabled(False)
+            return False
+
+        self.btn_bootloader.setEnabled(not is_offline)
+        telemetry = client.probe_telemetry() if client is not None else None
+        if telemetry is None:
+            uf2_hint = Path(__file__).resolve().parent.parent / "firmware" / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+            self.fw_banner.setText(
+                "Stock Firmware Detected — flash custom firmware to unlock live Wheels, Gestures, LEDs & DPI "
+                f"(ready at {uf2_hint.name}; run ./flash-firmware.sh)."
+            )
+            self._set_controls_enabled(False)
+            return False
+
+        self.client = client
+        self.cfg = client.read_all()
+        mode_tag = "Offline Simulation" if is_offline else f"Custom FW v{telemetry.protocol_version} • {telemetry.current_cpi} DPI"
+        self.fw_banner.setText(f"Custom QMK Firmware Active ({mode_tag})")
+        self._set_controls_enabled(True)
+        self.load_config_into_ui(self.cfg)
+        return True
+
+    def _set_controls_enabled(self, enabled: bool) -> None:
+        self.subtabs.setEnabled(enabled)
+        self.btn_apply_eeprom.setEnabled(enabled)
+        self.btn_reset_custom.setEnabled(enabled)
+
+    def sync_selected_layer(self, layer: int) -> None:
+        if 0 <= layer < 8:
+            self._current_layer = layer
+            self.wheel_layer_combo.setCurrentIndex(layer)
+
+    def load_config_into_ui(self, cfg: AplusCustomConfig) -> None:
+        self._syncing = True
+        try:
+            self.cfg = cfg
+            # Wheels global
+            w = cfg.wheels
+            self.spn_vert_div.setValue(w.vert_speed_div)
+            self.spn_horiz_div.setValue(w.horiz_speed_div)
+            self.spn_key_tick.setValue(w.keycode_tick_size)
+            self.spn_vol_tick.setValue(w.volume_tick_size)
+            self.spn_deadzone.setValue(w.deadzone)
+            self.cmb_hires.setCurrentIndex(w.hires_mode)
+            self.chk_inv_left.setChecked(w.invert_left)
+            self.chk_inv_right.setChecked(w.invert_right)
+            self.chk_suppress_press.setChecked(w.suppress_while_pressed)
+            self._populate_wheel_layer_fields(self.wheel_layer_combo.currentIndex())
+
+            # Gestures
+            g = cfg.gestures
+            self.chk_gest_enabled.setChecked(g.enabled)
+            self.chk_gest_4way.setChecked(g.four_way_only)
+            self.chk_gest_blink.setChecked(g.blink_on_trigger)
+            self.spn_gest_thresh.setValue(g.threshold)
+            self.compass.set_state(g.keycodes, g.four_way_only, self._selected_gesture_dir)
+            self._populate_selected_gesture_field()
+
+            # LEDs
+            l = cfg.leds
+            self.chk_led_enabled.setChecked(l.enabled)
+            self.spn_led_bright.setValue(l.brightness)
+            self.chk_led_drag.setChecked(l.show_drag_scroll_color)
+            self.chk_led_blink.setChecked(l.blink_on_change)
+            self.spn_led_idle.setValue(l.idle_timeout_sec)
+            self._refresh_color_swatches()
+
+            # Hardware
+            hw = cfg.hardware
+            for i, sp in enumerate(self._dpi_spins):
+                sp.setValue(hw.dpi_presets[i])
+            self.cmb_active_dpi.setCurrentIndex(hw.active_dpi_index)
+            self.spn_sniper_dpi.setValue(hw.sniper_dpi)
+            self.spn_sensor_angle.setValue(hw.sensor_angle_deg)
+            self.chk_hw_lefty.setChecked(hw.left_handed)
+            self.cmb_drag_mode.setCurrentIndex(1 if hw.drag_scroll_toggle else 0)
+            self.spn_drag_v.setValue(hw.drag_scroll_div_v)
+            self.spn_drag_h.setValue(hw.drag_scroll_div_h)
+            self.chk_drag_inv_v.setChecked(hw.drag_scroll_invert_v)
+            self.chk_drag_inv_h.setChecked(hw.drag_scroll_invert_h)
+            self.chk_drag_v_only.setChecked(hw.drag_scroll_vertical_only)
+            self.chk_accel_en.setChecked(hw.accel_enabled)
+            self.spn_acc_takeoff.setValue(hw.accel_takeoff)
+            self.spn_acc_growth.setValue(hw.accel_growth)
+            self.spn_acc_offset.setValue(hw.accel_offset)
+            self.spn_acc_limit.setValue(hw.accel_limit)
+        finally:
+            self._syncing = False
+
+    def collect_config_from_ui(self) -> AplusCustomConfig:
+        self._save_current_wheel_layer_fields()
+        self.cfg.wheels.vert_speed_div = self.spn_vert_div.value()
+        self.cfg.wheels.horiz_speed_div = self.spn_horiz_div.value()
+        self.cfg.wheels.keycode_tick_size = self.spn_key_tick.value()
+        self.cfg.wheels.volume_tick_size = self.spn_vol_tick.value()
+        self.cfg.wheels.deadzone = self.spn_deadzone.value()
+        self.cfg.wheels.hires_mode = self.cmb_hires.currentIndex()
+        self.cfg.wheels.invert_left = self.chk_inv_left.isChecked()
+        self.cfg.wheels.invert_right = self.chk_inv_right.isChecked()
+        self.cfg.wheels.suppress_while_pressed = self.chk_suppress_press.isChecked()
+
+        self.cfg.gestures.enabled = self.chk_gest_enabled.isChecked()
+        self.cfg.gestures.four_way_only = self.chk_gest_4way.isChecked()
+        self.cfg.gestures.blink_on_trigger = self.chk_gest_blink.isChecked()
+        self.cfg.gestures.threshold = self.spn_gest_thresh.value()
+
+        self.cfg.leds.enabled = self.chk_led_enabled.isChecked()
+        self.cfg.leds.brightness = self.spn_led_bright.value()
+        self.cfg.leds.show_drag_scroll_color = self.chk_led_drag.isChecked()
+        self.cfg.leds.blink_on_change = self.chk_led_blink.isChecked()
+        self.cfg.leds.idle_timeout_sec = self.spn_led_idle.value()
+
+        hw = self.cfg.hardware
+        hw.dpi_presets = [sp.value() for sp in self._dpi_spins]
+        hw.active_dpi_index = self.cmb_active_dpi.currentIndex()
+        hw.sniper_dpi = self.spn_sniper_dpi.value()
+        hw.sensor_angle_deg = self.spn_sensor_angle.value()
+        hw.left_handed = self.chk_hw_lefty.isChecked()
+        hw.drag_scroll_toggle = self.cmb_drag_mode.currentIndex() == 1
+        hw.drag_scroll_div_v = self.spn_drag_v.value()
+        hw.drag_scroll_div_h = self.spn_drag_h.value()
+        hw.drag_scroll_invert_v = self.chk_drag_inv_v.isChecked()
+        hw.drag_scroll_invert_h = self.chk_drag_inv_h.isChecked()
+        hw.drag_scroll_vertical_only = self.chk_drag_v_only.isChecked()
+        hw.accel_enabled = self.chk_accel_en.isChecked()
+        hw.accel_takeoff = self.spn_acc_takeoff.value()
+        hw.accel_growth = self.spn_acc_growth.value()
+        hw.accel_offset = self.spn_acc_offset.value()
+        hw.accel_limit = self.spn_acc_limit.value()
+        return self.cfg
+
+    # ---- Wheel Layer Helpers ----
+
+    def _populate_wheel_layer_fields(self, idx: int) -> None:
+        if not (0 <= idx < 8):
+            return
+        was = self._syncing
+        self._syncing = True
+        try:
+            wl = self.cfg.wheels.layers[idx]
+            self.cmb_left_wheel_mode.setCurrentIndex(wl.left_mode)
+            self.edt_left_cw.setText(format_keycode(wl.left_cw))
+            self.edt_left_ccw.setText(format_keycode(wl.left_ccw))
+            self.cmb_right_wheel_mode.setCurrentIndex(wl.right_mode)
+            self.edt_right_cw.setText(format_keycode(wl.right_cw))
+            self.edt_right_ccw.setText(format_keycode(wl.right_ccw))
+            self._update_wheel_custom_key_enables()
+        finally:
+            self._syncing = was
+
+    def _update_wheel_custom_key_enables(self) -> None:
+        l_custom = self.cmb_left_wheel_mode.currentData() == WHEEL_MODE_CUSTOM_KEYS
+        r_custom = self.cmb_right_wheel_mode.currentData() == WHEEL_MODE_CUSTOM_KEYS
+        self.edt_left_cw.parentWidget().setEnabled(l_custom)
+        self.edt_left_ccw.parentWidget().setEnabled(l_custom)
+        self.edt_right_cw.parentWidget().setEnabled(r_custom)
+        self.edt_right_ccw.parentWidget().setEnabled(r_custom)
+
+    def _save_current_wheel_layer_fields(self) -> None:
+        idx = self.wheel_layer_combo.currentIndex()
+        if not (0 <= idx < 8):
+            return
+        wl = self.cfg.wheels.layers[idx]
+        wl.left_mode = int(self.cmb_left_wheel_mode.currentData() or 0)
+        wl.right_mode = int(self.cmb_right_wheel_mode.currentData() or 0)
+        for attr, edt in (
+            ("left_cw", self.edt_left_cw),
+            ("left_ccw", self.edt_left_ccw),
+            ("right_cw", self.edt_right_cw),
+            ("right_ccw", self.edt_right_ccw),
+        ):
+            try:
+                setattr(wl, attr, parse_keycode(edt.text()))
+            except ValueError:
+                pass
+
+    def _on_wheel_layer_switched(self, idx: int) -> None:
+        if self._syncing:
+            return
+        self._populate_wheel_layer_fields(idx)
+
+    def _on_wheel_layer_edited(self) -> None:
+        if self._syncing:
+            return
+        self._update_wheel_custom_key_enables()
+        self._save_current_wheel_layer_fields()
+        self.configEdited.emit()
+
+    # ---- Gesture Helpers ----
+
+    def _on_gesture_dir_selected(self, idx: int) -> None:
+        self._selected_gesture_dir = idx
+        self._populate_selected_gesture_field()
+
+    def _populate_selected_gesture_field(self) -> None:
+        idx = self._selected_gesture_dir
+        _, _, full_name = GESTURE_DIRECTIONS[idx]
+        kc = self.cfg.gestures.keycodes[idx]
+        self.lbl_gesture_dir.setText(f"<b>{full_name}</b> — {describe_keycode(kc)}")
+        self.edt_gesture_kc.setText(format_keycode(kc))
+
+    def _on_gesture_kc_edited(self) -> None:
+        if self._syncing:
+            return
+        try:
+            kc = parse_keycode(self.edt_gesture_kc.text())
+        except ValueError as exc:
+            self.statusMessage.emit(f"Invalid gesture shortcut: {exc}")
+            return
+        self.cfg.gestures.keycodes[self._selected_gesture_dir] = kc
+        self._populate_selected_gesture_field()
+        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+
+    def _on_gesture_preset_picked(self, combo_idx: int) -> None:
+        code = self.cmb_gesture_preset.itemData(combo_idx)
+        if code is None:
+            return
+        self.cfg.gestures.keycodes[self._selected_gesture_dir] = int(code)
+        self.cmb_gesture_preset.setCurrentIndex(0)
+        self._populate_selected_gesture_field()
+        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+
+    def _on_gesture_opts_changed(self) -> None:
+        if self._syncing:
+            return
+        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+
+    def _load_kde_gestures(self) -> None:
+        self.cfg.gestures.keycodes = list(DEFAULT_KDE_GESTURES)
+        self._populate_selected_gesture_field()
+        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+        self.statusMessage.emit("Loaded KDE Plasma 6 gesture defaults (click Apply & Save to write).")
+
+    # ---- LED Helpers ----
+
+    def _refresh_color_swatches(self) -> None:
+        canvas_colors: Dict[int, QColor] = {}
+        for i, btn in enumerate(self._layer_color_btns):
+            hx = qmk_hs_to_hex(*self.cfg.leds.layer_hs[i])
+            canvas_colors[i] = QColor(hx)
+            self._style_swatch(btn, f"L{i}", hx)
+        self._style_swatch(self.btn_col_drag, "Drag Scroll", qmk_hs_to_hex(*self.cfg.leds.drag_scroll_hs))
+        self._style_swatch(self.btn_col_gest, "Gesture", qmk_hs_to_hex(*self.cfg.leds.gesture_hs))
+        self._style_swatch(self.btn_col_blink, "Blink", qmk_hs_to_hex(*self.cfg.leds.blink_hs))
+        self.ledColorsChanged.emit(canvas_colors)
+
+    def _style_swatch(self, btn: QPushButton, title: str, hx: str) -> None:
+        c = QColor(hx)
+        fg = "#0f172a" if c.lightness() > 145 else "#f8fafc"
+        btn.setText(f"{title} ({hx})")
+        btn.setStyleSheet(
+            f"background-color: {hx}; color: {fg}; font-weight: bold; padding: 6px; border-radius: 5px;"
+        )
+
+    def _pick_layer_color(self, layer_idx: int) -> None:
+        cur = QColor(qmk_hs_to_hex(*self.cfg.leds.layer_hs[layer_idx]))
+        chosen = QColorDialog.getColor(cur, self, f"Pick Layer {layer_idx} LED Ring Color")
+        if not chosen.isValid():
+            return
+        self.cfg.leds.layer_hs[layer_idx] = hex_to_qmk_hs(chosen.name())
+        self._refresh_color_swatches()
+        self._on_led_live_change()
+
+    def _pick_state_color(self, which: str) -> None:
+        attr = {"drag": "drag_scroll_hs", "gesture": "gesture_hs", "blink": "blink_hs"}[which]
+        cur = QColor(qmk_hs_to_hex(*getattr(self.cfg.leds, attr)))
+        chosen = QColorDialog.getColor(cur, self, f"Pick {which.title()} LED Color")
+        if not chosen.isValid():
+            return
+        setattr(self.cfg.leds, attr, hex_to_qmk_hs(chosen.name()))
+        self._refresh_color_swatches()
+        self._on_led_live_change()
+
+    def _on_led_live_change(self) -> None:
+        """Preview LED changes immediately in RAM without wearing out flash."""
+        if self._syncing or self.client is None:
+            return
+        self.cfg.leds.enabled = self.chk_led_enabled.isChecked()
+        self.cfg.leds.brightness = self.spn_led_bright.value()
+        try:
+            self.client.write_leds(self.cfg.leds)
+        except Exception:
+            pass
+
+    # ---- Device Commit / Reset ----
+
+    def push_to_device_and_save(self) -> bool:
+        if self.client is None:
+            return False
+        cfg = self.collect_config_from_ui()
+        try:
+            self.client.write_all(cfg, save=True)
+            self.configEdited.emit()
+            self.statusMessage.emit("Saved Wheels, Gestures, LEDs & Sensor settings to Ploopy A+ EEPROM!")
+            return True
+        except Exception as exc:
+            QMessageBox.warning(self, "Custom Channel Write Error", str(exc))
+            return False
+
+    def _reset_defaults(self) -> None:
+        if self.client is None:
+            return
+        ans = QMessageBox.question(
+            self,
+            "Reset Custom Firmware Defaults",
+            "Reset Scroll Wheels, Mouse Gestures, LED colors, and DPI/Drag-Scroll settings back to defaults?",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.client.reset_defaults()
+            self.cfg = self.client.read_all()
+            self.load_config_into_ui(self.cfg)
+            self.statusMessage.emit("Reset custom firmware settings to defaults.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Reset Failed", str(exc))

@@ -1,0 +1,961 @@
+"""QMK v13 / VIA keycode definitions, parser, formatter, and KDE Plasma 6 presets."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from typing import Dict, List, Optional, Sequence, Tuple
+
+
+# ---------------------------------------------------------------------------
+# Basic QMK v13 keycodes (0x0000 - 0x00FF)
+# Verified against live Ploopy A+ Trackball running VIA protocol v13 (0x000D).
+# ---------------------------------------------------------------------------
+
+BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
+    0x0000: ("KC_NO", "None (Disabled)"),
+    0x0001: ("KC_TRNS", "Transparent (Pass-through)"),
+    # Letters
+    **{0x0004 + i: (f"KC_{chr(65 + i)}", chr(65 + i)) for i in range(26)},
+    # Numbers
+    0x001E: ("KC_1", "1"),
+    0x001F: ("KC_2", "2"),
+    0x0020: ("KC_3", "3"),
+    0x0021: ("KC_4", "4"),
+    0x0022: ("KC_5", "5"),
+    0x0023: ("KC_6", "6"),
+    0x0024: ("KC_7", "7"),
+    0x0025: ("KC_8", "8"),
+    0x0026: ("KC_9", "9"),
+    0x0027: ("KC_0", "0"),
+    # Common editing & whitespace
+    0x0028: ("KC_ENT", "Enter"),
+    0x0029: ("KC_ESC", "Escape"),
+    0x002A: ("KC_BSPC", "Backspace"),
+    0x002B: ("KC_TAB", "Tab"),
+    0x002C: ("KC_SPC", "Space"),
+    0x002D: ("KC_MINS", "-"),
+    0x002E: ("KC_EQL", "="),
+    0x002F: ("KC_LBRC", "["),
+    0x0030: ("KC_RBRC", "]"),
+    0x0031: ("KC_BSLS", "\\"),
+    0x0033: ("KC_SCLN", ";"),
+    0x0034: ("KC_QUOT", "'"),
+    0x0035: ("KC_GRV", "`"),
+    0x0036: ("KC_COMM", ","),
+    0x0037: ("KC_DOT", "."),
+    0x0038: ("KC_SLSH", "/"),
+    0x0039: ("KC_CAPS", "Caps Lock"),
+    # Function keys
+    **{0x003A + i: (f"KC_F{i + 1}", f"F{i + 1}") for i in range(12)},
+    # Navigation
+    0x0046: ("KC_PSCR", "Print Screen"),
+    0x0047: ("KC_SCRL", "Scroll Lock"),
+    0x0048: ("KC_PAUS", "Pause"),
+    0x0049: ("KC_INS", "Insert"),
+    0x004A: ("KC_HOME", "Home"),
+    0x004B: ("KC_PGUP", "Page Up"),
+    0x004C: ("KC_DEL", "Delete"),
+    0x004D: ("KC_END", "End"),
+    0x004E: ("KC_PGDN", "Page Down"),
+    0x004F: ("KC_RGHT", "Right"),
+    0x0050: ("KC_LEFT", "Left"),
+    0x0051: ("KC_DOWN", "Down"),
+    0x0052: ("KC_UP", "Up"),
+    # Extended F-keys
+    **{0x0068 + i: (f"KC_F{i + 13}", f"F{i + 13}") for i in range(12)},
+    # Consumer / Media (QMK v12+/v13)
+    0x00A5: ("KC_PWR", "System Power"),
+    0x00A6: ("KC_SLEP", "System Sleep"),
+    0x00A7: ("KC_WAKE", "System Wake"),
+    0x00A8: ("KC_MUTE", "Mute Audio"),
+    0x00A9: ("KC_VOLU", "Volume Up"),
+    0x00AA: ("KC_VOLD", "Volume Down"),
+    0x00AB: ("KC_MNXT", "Next Track"),
+    0x00AC: ("KC_MPRV", "Prev Track"),
+    0x00AD: ("KC_MSTP", "Media Stop"),
+    0x00AE: ("KC_MPLY", "Play / Pause"),
+    0x00AF: ("KC_MSEL", "Media Select"),
+    0x00B3: ("KC_CALC", "Calculator"),
+    0x00B6: ("KC_WBAK", "Browser Back"),
+    0x00B7: ("KC_WFWD", "Browser Forward"),
+    0x00B9: ("KC_WREF", "Browser Refresh"),
+    0x00BD: ("KC_BRIU", "Brightness Up"),
+    0x00BE: ("KC_BRID", "Brightness Down"),
+    # Mouse keys (QMK v13, verified live on Ploopy A+)
+    0x00CD: ("MS_UP", "Mouse Up"),
+    0x00CE: ("MS_DOWN", "Mouse Down"),
+    0x00CF: ("MS_LEFT", "Mouse Left"),
+    0x00D0: ("MS_RGHT", "Mouse Right"),
+    0x00D1: ("MS_BTN1", "Left Click"),
+    0x00D2: ("MS_BTN2", "Right Click"),
+    0x00D3: ("MS_BTN3", "Middle Click"),
+    0x00D4: ("MS_BTN4", "Back (Btn 4)"),
+    0x00D5: ("MS_BTN5", "Forward (Btn 5)"),
+    0x00D6: ("MS_BTN6", "Mouse Btn 6"),
+    0x00D7: ("MS_BTN7", "Mouse Btn 7"),
+    0x00D8: ("MS_BTN8", "Mouse Btn 8"),
+    0x00D9: ("MS_WHLU", "Scroll Up"),
+    0x00DA: ("MS_WHLD", "Scroll Down"),
+    0x00DB: ("MS_WHLL", "Scroll Left"),
+    0x00DC: ("MS_WHLR", "Scroll Right"),
+    # Modifiers
+    0x00E0: ("KC_LCTL", "Left Ctrl"),
+    0x00E1: ("KC_LSFT", "Left Shift"),
+    0x00E2: ("KC_LALT", "Left Alt"),
+    0x00E3: ("KC_LGUI", "Left Meta"),
+    0x00E4: ("KC_RCTL", "Right Ctrl"),
+    0x00E5: ("KC_RSFT", "Right Shift"),
+    0x00E6: ("KC_RALT", "Right Alt"),
+    0x00E7: ("KC_RGUI", "Right Meta"),
+}
+
+# Ploopy custom keycodes:
+# - Common Ploopy (Classic / Adept / Mini / Nano) via ploopyco.h: QK_KB_0 = 0x7E00
+# - Ploopy A+ custom keycodes (SAFE_RANGE = 0x7E40 with VIA enabled)
+PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
+    0x7E00: ("DPI_CONFIG", "Cycle DPI (Adept)"),
+    0x7E01: ("DRAG_SCROLL", "Drag Scroll (Adept)"),
+    0x7E40: ("PKC_TGL_MIRROR", "Mirror Base Layer"),
+    0x7E41: ("PKC_TGL_VERT_SCRL", "Vert Scroll: Scroll/Arrows"),
+    0x7E42: ("PKC_TGL_HORIZ_SCRL", "Horiz Scroll: Scroll/Arrows"),
+    0x7E43: ("PKC_TGL_DRAG_SCRL", "Drag Scroll: Hold/Toggle"),
+    0x7E44: ("PKC_GESTURE", "Mouse Gestures"),
+    0x7E45: ("PKC_DRAG_SCROLL", "Drag Scroll (A+)"),
+    0x7E46: ("PKC_ADJUST_LED_BRIGHTNESS", "LED Brightness"),
+    0x7E47: ("PKC_BLINKY_DPI_CONFIG", "Cycle DPI (A+)"),
+    0x7E48: ("PKC_SNIPER", "Sniper / Precision DPI (A+)"),
+    0x7C00: ("QK_BOOT", "Bootloader"),
+}
+
+# Aliases accepted by parser
+KEYCODE_ALIASES: Dict[str, int] = {
+    "_______": 0x0001,
+    "XXXXXXX": 0x0000,
+    "KC_TRANSPARENT": 0x0001,
+    "KC_ENTER": 0x0028,
+    "KC_RETURN": 0x0028,
+    "KC_ESCAPE": 0x0029,
+    "KC_SPACE": 0x002C,
+    "KC_RIGHT": 0x004F,
+    "KC_PAGEUP": 0x004B,
+    "KC_PAGEDOWN": 0x004E,
+    "KC_DELETE": 0x004C,
+    "KC_BACKSPACE": 0x002A,
+    "KC_MEDIA_PLAY_PAUSE": 0x00AE,
+    "KC_AUDIO_MUTE": 0x00A8,
+    "KC_AUDIO_VOL_UP": 0x00A9,
+    "KC_AUDIO_VOL_DOWN": 0x00AA,
+    "KC_BTN1": 0x00D1,
+    "KC_BTN2": 0x00D2,
+    "KC_BTN3": 0x00D3,
+    "KC_BTN4": 0x00D4,
+    "KC_BTN5": 0x00D5,
+    "KC_MS_BTN1": 0x00D1,
+    "KC_MS_BTN2": 0x00D2,
+    "KC_MS_BTN3": 0x00D3,
+    "KC_MS_BTN4": 0x00D4,
+    "KC_MS_BTN5": 0x00D5,
+    "USER00": 0x7E40,
+    "USER01": 0x7E41,
+    "USER02": 0x7E42,
+    "USER03": 0x7E43,
+    "USER04": 0x7E44,
+    "USER05": 0x7E45,
+    "USER06": 0x7E46,
+    "USER07": 0x7E47,
+    "QK_KB_0": 0x7E00,
+    "QK_KB_1": 0x7E01,
+}
+
+# Build reverse lookup name -> code
+_NAME_TO_CODE: Dict[str, int] = {}
+for _code, (_name, _label) in {**BASIC_KEYCODES, **PLOOPY_CUSTOM_KEYCODES}.items():
+    _NAME_TO_CODE[_name] = _code
+_NAME_TO_CODE.update(KEYCODE_ALIASES)
+
+# Modifier bitmasks (QK_MODS range 0x0100..0x1FFF)
+QK_LCTL = 0x0100
+QK_LSFT = 0x0200
+QK_LALT = 0x0400
+QK_LGUI = 0x0800
+QK_RMODS = 0x1000
+
+MOD_PREFIX_MASKS: Dict[str, int] = {
+    "C": QK_LCTL,
+    "LCTL": QK_LCTL,
+    "S": QK_LSFT,
+    "LSFT": QK_LSFT,
+    "A": QK_LALT,
+    "LALT": QK_LALT,
+    "G": QK_LGUI,
+    "LGUI": QK_LGUI,
+    "LCMD": QK_LGUI,
+    "LWIN": QK_LGUI,
+    "RCTL": QK_RMODS | QK_LCTL,
+    "RSFT": QK_RMODS | QK_LSFT,
+    "RALT": QK_RMODS | QK_LALT,
+    "RGUI": QK_RMODS | QK_LGUI,
+    "LCS": QK_LCTL | QK_LSFT,
+    "LCA": QK_LCTL | QK_LALT,
+    "LCG": QK_LCTL | QK_LGUI,
+    "LSA": QK_LSFT | QK_LALT,
+    "LSG": QK_LSFT | QK_LGUI,
+    "SGUI": QK_LSFT | QK_LGUI,
+    "LAG": QK_LALT | QK_LGUI,
+    "RCS": QK_RMODS | QK_LCTL | QK_LSFT,
+    "RCA": QK_RMODS | QK_LCTL | QK_LALT,
+    "RCG": QK_RMODS | QK_LCTL | QK_LGUI,
+    "MEH": QK_LCTL | QK_LSFT | QK_LALT,
+    "HYPR": QK_LCTL | QK_LSFT | QK_LALT | QK_LGUI,
+}
+
+# Reverse map for clean QMK display of modifier combinations
+_MASK_TO_WRAPPER: Dict[int, str] = {
+    QK_LCTL: "LCTL",
+    QK_LSFT: "LSFT",
+    QK_LALT: "LALT",
+    QK_LGUI: "LGUI",
+    QK_LCTL | QK_LSFT: "LCS",
+    QK_LCTL | QK_LALT: "LCA",
+    QK_LCTL | QK_LGUI: "LCG",
+    QK_LSFT | QK_LALT: "LSA",
+    QK_LSFT | QK_LGUI: "LSG",
+    QK_LALT | QK_LGUI: "LAG",
+    QK_LCTL | QK_LSFT | QK_LALT: "MEH",
+    QK_LCTL | QK_LSFT | QK_LALT | QK_LGUI: "HYPR",
+    QK_RMODS | QK_LCTL: "RCTL",
+    QK_RMODS | QK_LSFT: "RSFT",
+    QK_RMODS | QK_LALT: "RALT",
+    QK_RMODS | QK_LGUI: "RGUI",
+}
+
+# Layer keycode bases (QMK v13, verified TG(2) == 0x5262)
+QK_LAYER_TAP_MIN = 0x4000
+QK_LAYER_TAP_MAX = 0x4FFF
+QK_TO = 0x5200
+QK_MO = 0x5220
+QK_DF = 0x5240
+QK_TG = 0x5260
+QK_OSL = 0x5280
+QK_TT = 0x52C0
+
+LAYER_BASES: Dict[str, int] = {
+    "TO": QK_TO,
+    "MO": QK_MO,
+    "DF": QK_DF,
+    "TG": QK_TG,
+    "OSL": QK_OSL,
+    "TT": QK_TT,
+}
+
+# Friendly descriptions for common KDE Plasma 6 / Linux shortcuts
+FRIENDLY_COMBO_NAMES: Dict[int, str] = {
+    QK_LGUI | 0x001A: "KDE Overview (Meta+W)",
+    QK_LCTL | QK_LGUI | 0x0050: "Prev Desktop (Ctrl+Meta+Left)",
+    QK_LCTL | QK_LGUI | 0x004F: "Next Desktop (Ctrl+Meta+Right)",
+    QK_LCTL | QK_LGUI | 0x0052: "Desktop Above (Ctrl+Meta+Up)",
+    QK_LCTL | QK_LGUI | 0x0051: "Desktop Below (Ctrl+Meta+Down)",
+    QK_LGUI | 0x0050: "Tile Left (Meta+Left)",
+    QK_LGUI | 0x004F: "Tile Right (Meta+Right)",
+    QK_LGUI | 0x0052: "Tile Top (Meta+Up)",
+    QK_LGUI | 0x0051: "Tile Bottom (Meta+Down)",
+    QK_LGUI | 0x004B: "Maximize (Meta+PgUp)",
+    QK_LGUI | 0x004E: "Minimize (Meta+PgDn)",
+    QK_LGUI | 0x0007: "Peek Desktop (Meta+D)",
+    QK_LGUI | 0x0017: "Tile Editor (Meta+T)",
+    QK_LGUI | 0x000A: "Grid View (Meta+G)",
+    QK_LALT | 0x002C: "KRunner (Alt+Space)",
+    QK_LALT | 0x003D: "Close Window (Alt+F4)",
+    QK_LALT | 0x002B: "Switch Window (Alt+Tab)",
+    QK_LALT | QK_LSFT | 0x002B: "Prev Window (Alt+Shift+Tab)",
+    QK_LALT | 0x0035: "App Windows (Alt+`)",
+    QK_LCTL | 0x0042: "Present Windows (Ctrl+F9)",
+    QK_LCTL | 0x0043: "All Desktops Windows (Ctrl+F10)",
+    QK_LCTL | 0x0006: "Copy (Ctrl+C)",
+    QK_LCTL | 0x0019: "Paste (Ctrl+V)",
+    QK_LCTL | 0x001B: "Cut (Ctrl+X)",
+    QK_LCTL | 0x001D: "Undo (Ctrl+Z)",
+    QK_LCTL | QK_LSFT | 0x001D: "Redo (Ctrl+Shift+Z)",
+    QK_LCTL | 0x001C: "Redo (Ctrl+Y)",
+    QK_LCTL | 0x001A: "Close Tab (Ctrl+W)",
+    QK_LCTL | 0x0017: "New Tab (Ctrl+T)",
+    QK_LCTL | QK_LSFT | 0x0017: "Reopen Tab (Ctrl+Shift+T)",
+    QK_LCTL | 0x002B: "Next Tab (Ctrl+Tab)",
+    QK_LCTL | QK_LSFT | 0x002B: "Prev Tab (Ctrl+Shift+Tab)",
+    QK_LCTL | 0x002E: "Zoom In (Ctrl+=)",
+    QK_LCTL | 0x002D: "Zoom Out (Ctrl+-)",
+    QK_LCTL | 0x0027: "Zoom Reset (Ctrl+0)",
+    QK_LCTL | QK_LALT | 0x000F: "Lock Screen (Ctrl+Alt+L)",
+}
+
+
+def format_keycode(code: int) -> str:
+    """Return canonical QMK keycode string (e.g. 'TG(3)', 'LCG(KC_LEFT)', 'MS_BTN1')."""
+    code &= 0xFFFF
+    if code in BASIC_KEYCODES:
+        return BASIC_KEYCODES[code][0]
+    if code in PLOOPY_CUSTOM_KEYCODES:
+        return PLOOPY_CUSTOM_KEYCODES[code][0]
+
+    # Layer tap: LT(layer, kc)
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        layer = (code >> 8) & 0x0F
+        basic = code & 0xFF
+        basic_str = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", ""))[0]
+        return f"LT({layer}, {basic_str})"
+
+    # Layer switch ops
+    for name, base in LAYER_BASES.items():
+        if base <= code < base + 32:
+            return f"{name}({code - base})"
+
+    # Modifier-wrapped basic keycode (0x0100..0x1FFF)
+    if 0x0100 <= code <= 0x1FFF:
+        mods = code & 0x1F00
+        basic = code & 0x00FF
+        basic_str = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", ""))[0]
+        if mods in _MASK_TO_WRAPPER:
+            return f"{_MASK_TO_WRAPPER[mods]}({basic_str})"
+        # Compose nested wrappers if non-standard mod mask
+        prefix = "R" if (mods & QK_RMODS) else "L"
+        expr = basic_str
+        for bit, fn in (
+            (QK_LGUI, f"{prefix}GUI"),
+            (QK_LALT, f"{prefix}ALT"),
+            (QK_LSFT, f"{prefix}SFT"),
+            (QK_LCTL, f"{prefix}CTL"),
+        ):
+            if mods & bit:
+                expr = f"{fn}({expr})"
+        return expr
+
+    return f"0x{code:04X}"
+
+
+def describe_keycode(code: int) -> str:
+    """Return a short human-readable label for display on buttons and lists."""
+    code &= 0xFFFF
+    if code in FRIENDLY_COMBO_NAMES:
+        return FRIENDLY_COMBO_NAMES[code]
+    if code in BASIC_KEYCODES:
+        return BASIC_KEYCODES[code][1]
+    if code in PLOOPY_CUSTOM_KEYCODES:
+        return PLOOPY_CUSTOM_KEYCODES[code][1]
+
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        layer = (code >> 8) & 0x0F
+        basic = code & 0xFF
+        b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
+        return f"Hold L{layer} / Tap {b_label}"
+
+    for name, base, verb in (
+        ("TG", QK_TG, "Toggle L"),
+        ("MO", QK_MO, "Hold L"),
+        ("TO", QK_TO, "Switch L"),
+        ("DF", QK_DF, "Default L"),
+        ("OSL", QK_OSL, "One-Shot L"),
+        ("TT", QK_TT, "Tap-Toggle L"),
+    ):
+        if base <= code < base + 32:
+            return f"{verb}{code - base}"
+
+    if 0x0100 <= code <= 0x1FFF:
+        mods = code & 0x1F00
+        basic = code & 0x00FF
+        parts: List[str] = []
+        r = "R" if (mods & QK_RMODS) else ""
+        if mods & QK_LCTL:
+            parts.append(f"{r}Ctrl")
+        if mods & QK_LSFT:
+            parts.append(f"{r}Shift")
+        if mods & QK_LALT:
+            parts.append(f"{r}Alt")
+        if mods & QK_LGUI:
+            parts.append(f"{r}Meta")
+        b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
+        parts.append(b_label)
+        return "+".join(parts)
+
+    return f"0x{code:04X}"
+
+
+def short_button_label(code: int) -> str:
+    """Compact two-line-friendly label for drawing inside trackball buttons."""
+    code &= 0xFFFF
+    overrides = {
+        0x0000: "None",
+        0x0001: "▽",
+        0x00D1: "Left\nClick",
+        0x00D2: "Right\nClick",
+        0x00D3: "Middle\nClick",
+        0x00D4: "Back\n(Btn 4)",
+        0x00D5: "Forward\n(Btn 5)",
+        0x7E00: "Cycle\nDPI",
+        0x7E01: "Drag\nScroll",
+        0x7E40: "Mirror\nLH/RH",
+        0x7E41: "Vert\nScrl/Arr",
+        0x7E42: "Horiz\nScrl/Arr",
+        0x7E43: "DragScrl\nHold/Tgl",
+        0x7E44: "Mouse\nGestures",
+        0x7E45: "Drag\nScroll",
+        0x7E46: "LED\nBright",
+        0x7E47: "Cycle\nDPI",
+        0x7E48: "Sniper\nDPI",
+        QK_LGUI | 0x001A: "KDE\nOverview",
+        QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
+        QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
+        QK_LGUI | 0x0050: "Tile\nLeft",
+        QK_LGUI | 0x004F: "Tile\nRight",
+        QK_LGUI | 0x004B: "Maximize\nWindow",
+        QK_LGUI | 0x004E: "Minimize\nWindow",
+        QK_LGUI | 0x0007: "Peek\nDesktop",
+        QK_LALT | 0x002C: "KRunner",
+        QK_LALT | 0x003D: "Close\nWindow",
+        QK_LALT | 0x002B: "Switch\nWindow",
+        QK_LCTL | 0x0042: "Present\nWindows",
+        QK_LCTL | 0x0043: "All\nWindows",
+    }
+    if code in overrides:
+        return overrides[code]
+    label = describe_keycode(code)
+    if len(label) > 14 and " (" in label:
+        label = label.split(" (", 1)[0]
+    return label
+
+
+_CALL_RE = re.compile(r"^([A-Za-z0-9_]+)\((.*)\)$")
+
+_HUMAN_MOD_TOKENS: Dict[str, int] = {
+    "CTRL": QK_LCTL,
+    "CONTROL": QK_LCTL,
+    "CTL": QK_LCTL,
+    "LCTRL": QK_LCTL,
+    "LCTL": QK_LCTL,
+    "RCTRL": QK_RMODS | QK_LCTL,
+    "RCTL": QK_RMODS | QK_LCTL,
+    "SHIFT": QK_LSFT,
+    "SFT": QK_LSFT,
+    "LSHIFT": QK_LSFT,
+    "LSFT": QK_LSFT,
+    "RSHIFT": QK_RMODS | QK_LSFT,
+    "RSFT": QK_RMODS | QK_LSFT,
+    "ALT": QK_LALT,
+    "LALT": QK_LALT,
+    "RALT": QK_RMODS | QK_LALT,
+    "ALTGR": QK_RMODS | QK_LALT,
+    "META": QK_LGUI,
+    "SUPER": QK_LGUI,
+    "WIN": QK_LGUI,
+    "GUI": QK_LGUI,
+    "CMD": QK_LGUI,
+    "LMETA": QK_LGUI,
+    "LSUPER": QK_LGUI,
+    "LWIN": QK_LGUI,
+    "LGUI": QK_LGUI,
+    "RMETA": QK_RMODS | QK_LGUI,
+    "RSUPER": QK_RMODS | QK_LGUI,
+    "RWIN": QK_RMODS | QK_LGUI,
+    "RGUI": QK_RMODS | QK_LGUI,
+}
+
+_HUMAN_KEY_TOKENS: Dict[str, int] = {
+    **{chr(65 + i): 0x0004 + i for i in range(26)},
+    **{str(i): 0x001E + (i - 1) for i in range(1, 10)},
+    "0": 0x0027,
+    **{f"F{i}": 0x003A + (i - 1) for i in range(1, 13)},
+    **{f"F{i}": 0x0068 + (i - 13) for i in range(13, 25)},
+    "ENTER": 0x0028,
+    "RETURN": 0x0028,
+    "RET": 0x0028,
+    "ESC": 0x0029,
+    "ESCAPE": 0x0029,
+    "BACKSPACE": 0x002A,
+    "BSPC": 0x002A,
+    "BKSP": 0x002A,
+    "TAB": 0x002B,
+    "SPACE": 0x002C,
+    "SPC": 0x002C,
+    "-": 0x002D,
+    "MINUS": 0x002D,
+    "=": 0x002E,
+    "EQUAL": 0x002E,
+    "EQUALS": 0x002E,
+    "PLUS": 0x002E,
+    "[": 0x002F,
+    "]": 0x0030,
+    "\\": 0x0031,
+    ";": 0x0033,
+    "'": 0x0034,
+    "`": 0x0035,
+    "GRAVE": 0x0035,
+    "BACKTICK": 0x0035,
+    "TILDE": 0x0035,
+    ",": 0x0036,
+    "COMMA": 0x0036,
+    ".": 0x0037,
+    "DOT": 0x0037,
+    "PERIOD": 0x0037,
+    "/": 0x0038,
+    "SLASH": 0x0038,
+    "PRTSC": 0x0046,
+    "PRINT": 0x0046,
+    "PRINTSCREEN": 0x0046,
+    "INS": 0x0049,
+    "INSERT": 0x0049,
+    "HOME": 0x004A,
+    "PGUP": 0x004B,
+    "PAGEUP": 0x004B,
+    "DEL": 0x004C,
+    "DELETE": 0x004C,
+    "END": 0x004D,
+    "PGDN": 0x004E,
+    "PAGEDOWN": 0x004E,
+    "RIGHT": 0x004F,
+    "RGHT": 0x004F,
+    "LEFT": 0x0050,
+    "DOWN": 0x0051,
+    "UP": 0x0052,
+}
+
+
+def _parse_human_shortcut(text: str) -> Optional[int]:
+    """Parse human shortcuts like 'meta-alt-c', 'Ctrl+Meta+Left', 'alt+space', 'ctrl+-'."""
+    s = text.strip()
+    if not s:
+        return None
+
+    if "+" in s:
+        # Handle trailing '+' as key if someone writes 'ctrl++'
+        if s.endswith("++"):
+            parts = [p.strip() for p in s[:-2].split("+") if p.strip()] + ["PLUS"]
+        else:
+            parts = [p.strip() for p in s.split("+") if p.strip()]
+    elif "-" in s and len(s) > 1:
+        if s.endswith("--"):
+            parts = [p.strip() for p in s[:-2].split("-") if p.strip()] + ["-"]
+        else:
+            parts = [p.strip() for p in s.split("-") if p.strip()]
+    else:
+        return None
+
+    if len(parts) < 2:
+        return None
+
+    mod_mask = 0
+    for tok in parts[:-1]:
+        u = tok.upper()
+        if u not in _HUMAN_MOD_TOKENS:
+            return None
+        mod_mask |= _HUMAN_MOD_TOKENS[u]
+
+    key_tok = parts[-1].upper()
+    if key_tok in _HUMAN_KEY_TOKENS:
+        basic = _HUMAN_KEY_TOKENS[key_tok]
+    elif key_tok in _NAME_TO_CODE and _NAME_TO_CODE[key_tok] <= 0xFF:
+        basic = _NAME_TO_CODE[key_tok]
+    else:
+        return None
+
+    return mod_mask | basic
+
+
+# Curated list of basic keys for the interactive Shortcut Builder dropdown
+BUILDER_KEYS: List[Tuple[str, int]] = [
+    *[(chr(65 + i), 0x0004 + i) for i in range(26)],
+    *[(str(i), 0x001E + (i - 1)) for i in range(1, 10)],
+    ("0", 0x0027),
+    ("Left", 0x0050),
+    ("Right", 0x004F),
+    ("Up", 0x0052),
+    ("Down", 0x0051),
+    ("Space", 0x002C),
+    ("Tab", 0x002B),
+    ("Enter", 0x0028),
+    ("Escape", 0x0029),
+    ("Backspace", 0x002A),
+    ("Delete", 0x004C),
+    ("Page Up", 0x004B),
+    ("Page Down", 0x004E),
+    ("Home", 0x004A),
+    ("End", 0x004D),
+    ("Insert", 0x0049),
+    ("Print Screen", 0x0046),
+    *[(f"F{i}", 0x003A + (i - 1)) for i in range(1, 13)],
+    ("` (Backtick)", 0x0035),
+    ("- (Minus)", 0x002D),
+    ("= (Equal)", 0x002E),
+    ("[", 0x002F),
+    ("]", 0x0030),
+    ("\\", 0x0031),
+    (";", 0x0033),
+    ("'", 0x0034),
+    (",", 0x0036),
+    (".", 0x0037),
+    ("/", 0x0038),
+]
+
+
+_BASIC_TO_HUMAN_KEY: Dict[int, str] = {
+    **{0x0004 + i: chr(65 + i) for i in range(26)},
+    **{0x001E + (i - 1): str(i) for i in range(1, 10)},
+    0x0027: "0",
+    **{0x003A + (i - 1): f"F{i}" for i in range(1, 13)},
+    **{0x0068 + (i - 13): f"F{i}" for i in range(13, 25)},
+    0x0028: "Enter",
+    0x0029: "Esc",
+    0x002A: "Backspace",
+    0x002B: "Tab",
+    0x002C: "Space",
+    0x002D: "Minus",
+    0x002E: "Equal",
+    0x002F: "[",
+    0x0030: "]",
+    0x0031: "\\",
+    0x0033: ";",
+    0x0034: "'",
+    0x0035: "Grave",
+    0x0036: ",",
+    0x0037: ".",
+    0x0038: "/",
+    0x0046: "PrintScreen",
+    0x0049: "Insert",
+    0x004A: "Home",
+    0x004B: "PgUp",
+    0x004C: "Delete",
+    0x004D: "End",
+    0x004E: "PgDn",
+    0x004F: "Right",
+    0x0050: "Left",
+    0x0051: "Down",
+    0x0052: "Up",
+}
+
+
+def format_human_shortcut(code: int) -> Optional[str]:
+    """If `code` is a modifier+key combo (e.g. 0x0C06), return 'Meta+Alt+C'; else None."""
+    code &= 0xFFFF
+    if not (0x0100 <= code <= 0x1FFF):
+        return None
+    basic = code & 0x00FF
+    key_name = _BASIC_TO_HUMAN_KEY.get(basic)
+    if key_name is None:
+        return None
+    mods = code & 0x1F00
+    r = "R" if (mods & QK_RMODS) else ""
+    parts: List[str] = []
+    if mods & QK_LCTL:
+        parts.append(f"{r}Ctrl")
+    if mods & QK_LGUI:
+        parts.append(f"{r}Meta")
+    if mods & QK_LALT:
+        parts.append(f"{r}Alt")
+    if mods & QK_LSFT:
+        parts.append(f"{r}Shift")
+    if not parts:
+        return None
+    parts.append(key_name)
+    return "+".join(parts)
+
+
+def parse_keycode(text: str) -> int:
+    """Parse a QMK expression, human shortcut (e.g. 'meta-alt-c'), or hex into a 16-bit QMK keycode."""
+    s = text.strip()
+    if not s:
+        raise ValueError("Empty keycode")
+
+    # Hex or decimal literal
+    if s.lower().startswith("0x"):
+        val = int(s, 16)
+        if not (0 <= val <= 0xFFFF):
+            raise ValueError(f"Keycode out of range: {s}")
+        return val
+    if s.isdigit():
+        val = int(s, 10)
+        if not (0 <= val <= 0xFFFF):
+            raise ValueError(f"Keycode out of range: {s}")
+        return val
+
+    upper = s.upper()
+    if upper in _NAME_TO_CODE:
+        return _NAME_TO_CODE[upper]
+
+    m = _CALL_RE.match(s)
+    if m:
+        fn = m.group(1).upper()
+        arg = m.group(2).strip()
+        if fn in LAYER_BASES:
+            layer = int(arg, 0)
+            if not (0 <= layer < 32):
+                raise ValueError(f"Layer out of range (0-31): {layer}")
+            return LAYER_BASES[fn] | layer
+        if fn == "CUSTOM":
+            idx = int(arg, 0)
+            if not (0 <= idx < 64):
+                raise ValueError(f"CUSTOM index out of range (0-63): {idx}")
+            return 0x7E40 + idx
+        if fn == "LT":
+            parts = [p.strip() for p in arg.split(",", 1)]
+            if len(parts) != 2:
+                raise ValueError("LT requires 2 arguments: LT(layer, keycode)")
+            layer = int(parts[0], 0)
+            inner = parse_keycode(parts[1])
+            if not (0 <= layer < 16) or inner > 0xFF:
+                raise ValueError("LT supports layers 0-15 and basic keycodes only")
+            return QK_LAYER_TAP_MIN | (layer << 8) | inner
+        if fn in MOD_PREFIX_MASKS:
+            inner = parse_keycode(arg)
+            if inner > 0x1FFF:
+                raise ValueError(f"Cannot wrap non-basic keycode {arg} with {fn}")
+            return MOD_PREFIX_MASKS[fn] | inner
+
+    human = _parse_human_shortcut(s)
+    if human is not None:
+        return human
+
+    if upper in _HUMAN_KEY_TOKENS:
+        return _HUMAN_KEY_TOKENS[upper]
+
+    raise ValueError(f"Unrecognized QMK keycode or shortcut: {text!r}")
+
+
+# ---------------------------------------------------------------------------
+# Ploopy A+ button metadata (matrix row 0, cols 0..7)
+# Verified directly from keymap.c + live EEPROM readout:
+#   col 0: Lower-left  (Left Click on RH)
+#   col 1: Top-left    (Back / Btn 4 on RH)
+#   col 2: Top-mid-L   (Forward / Btn 5 on RH)
+#   col 3: Top-mid-R   (Drag Scroll on RH)
+#   col 4: Top-right   (Right Click on RH)
+#   col 5: Lower-right (Middle Click / Btn 3 on RH)
+#   col 6: Left wheel  (Mouse Gestures on RH)
+#   col 7: Right wheel (Control Layer on RH)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ButtonSpec:
+    col: int
+    name: str
+    position: str
+    default_rh: int
+
+
+APLUS_BUTTONS: Tuple[ButtonSpec, ...] = (
+    ButtonSpec(0, "Lower Left", "Side Left (L-Click)", 0x00D1),
+    ButtonSpec(1, "Top Left", "Top Outer Left (Btn 4)", 0x00D4),
+    ButtonSpec(2, "Top Mid-Left", "Top Inner Left (Btn 5)", 0x00D5),
+    ButtonSpec(3, "Top Mid-Right", "Top Inner Right (Drag Scroll)", 0x7E45),
+    ButtonSpec(4, "Top Right", "Top Outer Right (R-Click)", 0x00D2),
+    ButtonSpec(5, "Lower Right", "Side Right (M-Click)", 0x00D3),
+    ButtonSpec(6, "Left Wheel Press", "Bottom Left Wheel", 0x7E44),
+    ButtonSpec(7, "Right Wheel Press", "Bottom Right Wheel", 0x5262),
+)
+
+DEFAULT_LAYER_NAMES: Tuple[str, ...] = (
+    "L0: Base (Right)",
+    "L1: Base (Left)",
+    "L2: Control",
+    "L3: KDE Linux",
+    "L4: Custom 4",
+    "L5: Custom 5",
+    "L6: Custom 6",
+    "L7: Custom 7",
+)
+
+# Stock Ploopy A+ factory keymap (8 layers x 8 cols, ordered col 0..7)
+FACTORY_KEYMAP: List[List[int]] = [
+    [0x00D1, 0x00D4, 0x00D5, 0x7E45, 0x00D2, 0x00D3, 0x7E44, 0x5262],  # L0 RH
+    [0x00D3, 0x00D2, 0x7E45, 0x00D4, 0x00D5, 0x00D1, 0x5262, 0x7E44],  # L1 LH
+    [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],  # L2 Ctrl
+    [0x0001] * 8,
+    [0x0001] * 8,
+    [0x0001] * 8,
+    [0x0001] * 8,
+    [0x0001] * 8,
+]
+
+# Recommended Layer 3 keymap for KDE Plasma 6 (col 0..7)
+# col 0 (Lower-L): KDE Overview (Meta+W)
+# col 1 (Top-L):   Prev Virtual Desktop (Ctrl+Meta+Left)
+# col 2 (Top-ML):  Transparent (Button 5 stays Layer 3 toggle/hold!)
+# col 3 (Top-MR):  Next Virtual Desktop (Ctrl+Meta+Right)
+# col 4 (Top-R):   Close Window (Alt+F4)
+# col 5 (Lower-R): KRunner (Alt+Space)
+# col 6 (L-Wheel): Quick Tile Left (Meta+Left)
+# col 7 (R-Wheel): Quick Tile Right (Meta+Right)
+KDE_LAYER3_PRESET: List[int] = [
+    QK_LGUI | 0x001A,             # col 0: Meta+W (Overview)
+    QK_LCTL | QK_LGUI | 0x0050,   # col 1: Ctrl+Meta+Left (Prev Desktop)
+    0x0001,                       # col 2: KC_TRNS (Btn 5 stays L3 toggle/hold)
+    QK_LCTL | QK_LGUI | 0x004F,   # col 3: Ctrl+Meta+Right (Next Desktop)
+    QK_LALT | 0x003D,             # col 4: Alt+F4 (Close Window)
+    QK_LALT | 0x002C,             # col 5: Alt+Space (KRunner)
+    QK_LGUI | 0x0050,             # col 6: Meta+Left (Tile Left)
+    QK_LGUI | 0x004F,             # col 7: Meta+Right (Tile Right)
+]
+
+
+# Categorized picker entries: list of (label, code)
+PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
+    "KDE Plasma 6": [
+        ("KDE Overview (Meta+W)", QK_LGUI | 0x001A),
+        ("Prev Virtual Desktop (Ctrl+Meta+Left)", QK_LCTL | QK_LGUI | 0x0050),
+        ("Next Virtual Desktop (Ctrl+Meta+Right)", QK_LCTL | QK_LGUI | 0x004F),
+        ("Desktop Above (Ctrl+Meta+Up)", QK_LCTL | QK_LGUI | 0x0052),
+        ("Desktop Below (Ctrl+Meta+Down)", QK_LCTL | QK_LGUI | 0x0051),
+        ("Quick Tile Left (Meta+Left)", QK_LGUI | 0x0050),
+        ("Quick Tile Right (Meta+Right)", QK_LGUI | 0x004F),
+        ("Quick Tile Top (Meta+Up)", QK_LGUI | 0x0052),
+        ("Quick Tile Bottom (Meta+Down)", QK_LGUI | 0x0051),
+        ("Maximize Window (Meta+PgUp)", QK_LGUI | 0x004B),
+        ("Minimize Window (Meta+PgDn)", QK_LGUI | 0x004E),
+        ("KRunner Search (Alt+Space)", QK_LALT | 0x002C),
+        ("Close Window (Alt+F4)", QK_LALT | 0x003D),
+        ("Switch Window (Alt+Tab)", QK_LALT | 0x002B),
+        ("Prev Window (Alt+Shift+Tab)", QK_LALT | QK_LSFT | 0x002B),
+        ("Current App Windows (Alt+`)", QK_LALT | 0x0035),
+        ("Present Windows (Ctrl+F9)", QK_LCTL | 0x0042),
+        ("All Desktops Windows (Ctrl+F10)", QK_LCTL | 0x0043),
+        ("Peek at Desktop (Meta+D)", QK_LGUI | 0x0007),
+        ("Tiling Editor (Meta+T)", QK_LGUI | 0x0017),
+        ("Grid View (Meta+G)", QK_LGUI | 0x000A),
+        ("Lock Screen (Ctrl+Alt+L)", QK_LCTL | QK_LALT | 0x000F),
+    ],
+    "Ploopy & Mouse": [
+        ("Left Click (MS_BTN1)", 0x00D1),
+        ("Right Click (MS_BTN2)", 0x00D2),
+        ("Middle Click (MS_BTN3)", 0x00D3),
+        ("Back (MS_BTN4)", 0x00D4),
+        ("Forward (MS_BTN5)", 0x00D5),
+        ("Mouse Button 6", 0x00D6),
+        ("Mouse Button 7", 0x00D7),
+        ("Mouse Button 8", 0x00D8),
+        ("Drag Scroll (Ploopy A+)", 0x7E45),
+        ("Mouse Gestures (Ploopy A+)", 0x7E44),
+        ("Cycle DPI (Ploopy A+)", 0x7E47),
+        ("Sniper / Precision DPI Hold (Ploopy A+ Custom)", 0x7E48),
+        ("LED Brightness (Ploopy A+)", 0x7E46),
+        ("Drag Scroll: Hold/Toggle (Ploopy A+)", 0x7E43),
+        ("Mirror Base Layer LH/RH (Ploopy A+)", 0x7E40),
+        ("Vert Scroll: Scroll/Arrows (Ploopy A+)", 0x7E41),
+        ("Horiz Scroll: Scroll/Arrows (Ploopy A+)", 0x7E42),
+        ("Transparent (KC_TRNS)", 0x0001),
+        ("Disabled (KC_NO)", 0x0000),
+    ],
+    "Layers": [
+        *[
+            (f"Toggle Layer {i} — TG({i})", QK_TG | i)
+            for i in range(8)
+        ],
+        *[
+            (f"Hold Layer {i} — MO({i})", QK_MO | i)
+            for i in range(8)
+        ],
+        *[
+            (f"Tap-Toggle Layer {i} — TT({i})", QK_TT | i)
+            for i in range(8)
+        ],
+        *[
+            (f"One-Shot Layer {i} — OSL({i})", QK_OSL | i)
+            for i in range(8)
+        ],
+        *[
+            (f"Switch To Layer {i} — TO({i})", QK_TO | i)
+            for i in range(8)
+        ],
+    ],
+    "Editing & Browser": [
+        ("Copy (Ctrl+C)", QK_LCTL | 0x0006),
+        ("Paste (Ctrl+V)", QK_LCTL | 0x0019),
+        ("Cut (Ctrl+X)", QK_LCTL | 0x001B),
+        ("Undo (Ctrl+Z)", QK_LCTL | 0x001D),
+        ("Redo (Ctrl+Shift+Z)", QK_LCTL | QK_LSFT | 0x001D),
+        ("Redo (Ctrl+Y)", QK_LCTL | 0x001C),
+        ("Close Tab (Ctrl+W)", QK_LCTL | 0x001A),
+        ("New Tab (Ctrl+T)", QK_LCTL | 0x0017),
+        ("Reopen Tab (Ctrl+Shift+T)", QK_LCTL | QK_LSFT | 0x0017),
+        ("Next Tab (Ctrl+Tab)", QK_LCTL | 0x002B),
+        ("Prev Tab (Ctrl+Shift+Tab)", QK_LCTL | QK_LSFT | 0x002B),
+        ("Zoom In (Ctrl+=)", QK_LCTL | 0x002E),
+        ("Zoom Out (Ctrl+-)", QK_LCTL | 0x002D),
+        ("Zoom Reset (Ctrl+0)", QK_LCTL | 0x0027),
+        ("Browser Back", 0x00B6),
+        ("Browser Forward", 0x00B7),
+        ("Browser Refresh", 0x00B9),
+        ("Escape", 0x0029),
+        ("Enter", 0x0028),
+        ("Delete", 0x004C),
+    ],
+    "Media & System": [
+        ("Play / Pause", 0x00AE),
+        ("Next Track", 0x00AB),
+        ("Previous Track", 0x00AC),
+        ("Volume Up", 0x00A9),
+        ("Volume Down", 0x00AA),
+        ("Mute Audio", 0x00A8),
+        ("Brightness Up", 0x00BD),
+        ("Brightness Down", 0x00BE),
+        ("Print Screen", 0x0046),
+        ("Bootloader (QK_BOOT)", 0x7C00),
+    ],
+}
+
+
+def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> List[Tuple[str, int]]:
+    """Return model-specific Ploopy & Mouse keycode options for the active device."""
+    common_mouse: List[Tuple[str, int]] = [
+        ("Left Click (MS_BTN1)", 0x00D1),
+        ("Right Click (MS_BTN2)", 0x00D2),
+        ("Middle Click (MS_BTN3)", 0x00D3),
+        ("Back (MS_BTN4)", 0x00D4),
+        ("Forward (MS_BTN5)", 0x00D5),
+        ("Mouse Button 6", 0x00D6),
+        ("Mouse Button 7", 0x00D7),
+        ("Mouse Button 8", 0x00D8),
+        ("Scroll Up (MS_WHLU)", 0x00D9),
+        ("Scroll Down (MS_WHLD)", 0x00DA),
+        ("Scroll Left (MS_WHLL)", 0x00DB),
+        ("Scroll Right (MS_WHLR)", 0x00DC),
+    ]
+    if model_id == "adept":
+        model_specific = [
+            ("Drag Scroll (Adept)", 0x7E01),
+            ("Cycle DPI (Adept)", 0x7E00),
+        ]
+    else:
+        model_specific = [
+            ("Drag Scroll (A+)", 0x7E45),
+            ("Mouse Gestures (A+)", 0x7E44),
+            ("Cycle DPI (A+)", 0x7E47),
+            ("LED Brightness (A+)", 0x7E46),
+            ("Drag Scroll: Hold/Toggle (A+)", 0x7E43),
+            ("Mirror Base Layer LH/RH (A+)", 0x7E40),
+            ("Vert Wheel: Scroll/Arrows (A+)", 0x7E41),
+            ("Horiz Wheel: Scroll/Arrows (A+)", 0x7E42),
+        ]
+        if has_custom_fw:
+            model_specific.insert(3, ("Sniper / Precision DPI Hold (A+ Custom FW)", 0x7E48))
+
+    tail = [
+        ("Transparent (KC_TRNS)", 0x0001),
+        ("Disabled (KC_NO)", 0x0000),
+    ]
+    return common_mouse + model_specific + tail
+
+
+def layer_items_for_model(layer_names: Sequence[str]) -> List[Tuple[str, int]]:
+    """Return Layer keycodes labeled with the active model's layer names."""
+    n = len(layer_names)
+    items: List[Tuple[str, int]] = []
+    for verb, fn, base in (
+        ("Toggle", "TG", QK_TG),
+        ("Hold", "MO", QK_MO),
+        ("Tap-Toggle", "TT", QK_TT),
+        ("One-Shot", "OSL", QK_OSL),
+        ("Switch To", "TO", QK_TO),
+    ):
+        for i in range(n):
+            lname = layer_names[i]
+            items.append((f"{verb} {lname} — {fn}({i})", base | i))
+    return items
+
