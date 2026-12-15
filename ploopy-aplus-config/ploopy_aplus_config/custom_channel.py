@@ -526,6 +526,9 @@ class LiveTelemetry:
     device_type: int = DEVICE_TYPE_APLUS
     dpi_min: int = 100
     dpi_max: int = 12000
+    # build-time options (v2, VAL_INFO data[18..19]); None when the firmware doesn't report them
+    build_flags: Optional[int] = None
+    build_layer_count: Optional[int] = None
 
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
@@ -629,6 +632,8 @@ class CustomChannelClient:
                 dpi_min=_u16_be(resp[14], resp[15]),
                 dpi_max=_u16_be(resp[16], resp[17]),
             )
+            if len(resp) >= 20 and resp[19]:
+                extra.update(build_flags=resp[18], build_layer_count=resp[19])
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         return LiveTelemetry(
             protocol_version=resp[6],

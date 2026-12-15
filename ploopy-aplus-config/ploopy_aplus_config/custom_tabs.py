@@ -195,10 +195,12 @@ class CustomFirmwarePanel(QWidget):
     configEdited = pyqtSignal()
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
+    buildFlashRequested = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.client: Optional[CustomChannelClient] = None
+        self.telemetry: Optional[LiveTelemetry] = None
         self.cfg: AplusCustomConfig = AplusCustomConfig()
         self._syncing: bool = False
         self._current_layer: int = 0
@@ -218,9 +220,17 @@ class CustomFirmwarePanel(QWidget):
         self.fw_banner.setStyleSheet("font-weight: bold; padding: 4px;")
         banner_row.addWidget(self.fw_banner, stretch=1)
 
+        self.btn_build_flash = QPushButton("Build && Flash Firmware…")
+        self.btn_build_flash.setToolTip(
+            "Choose build-time options (hi-res scrolling, layers, …), build the KDE custom firmware "
+            "and flash it — also the way to install it the first time"
+        )
+        self.btn_build_flash.clicked.connect(self.buildFlashRequested.emit)
+        banner_row.addWidget(self.btn_build_flash)
+
         self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
         self.btn_bootloader.setToolTip(
-            "Reboot the Ploopy A+ into RP2040 UF2 bootloader mode to flash firmware/ploopyco_aplus_rev2_001_kde_custom.uf2"
+            "Reboot the trackball into RP2040 UF2 bootloader mode to flash a firmware by hand"
         )
         self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
         banner_row.addWidget(self.btn_bootloader)
@@ -701,7 +711,9 @@ class CustomFirmwarePanel(QWidget):
         is_supported: the selected model has a KDE custom firmware (DeviceModel.supports_custom_fw).
         """
         self.client = None
+        self.telemetry = None
         self._has_leds = False
+        self.btn_build_flash.setEnabled(is_supported)
         if not is_supported:
             self.fw_banner.setText("No KDE custom firmware exists for this model; these settings are unavailable.")
             self._set_controls_enabled(False)
@@ -719,6 +731,7 @@ class CustomFirmwarePanel(QWidget):
             return False
 
         self.client = client
+        self.telemetry = telemetry
         self._has_leds = telemetry.has(CAP_LEDS)
         self._apply_capabilities(telemetry)
         self.cfg = client.read_all()

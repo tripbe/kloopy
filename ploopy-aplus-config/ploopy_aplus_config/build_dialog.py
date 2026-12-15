@@ -1,0 +1,317 @@
+"""Build & Flash dialog: build-time firmware options → QMK build → bootloader → flash → reconnect."""
+
+from __future__ import annotations
+
+import re
+import time
+from typing import Callable, Dict, Optional
+
+from PyQt6.QtCore import QProcess, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QTextCursor
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import firmware_builder as fb
+from .custom_channel import CustomChannelClient, LiveTelemetry
+from .devices import DeviceModel
+from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+RP2_WAIT_S = 120  # time allowed to get the trackball into the bootloader
+REAPPEAR_WAIT_S = 30  # time allowed for the trackball to come back after flashing
+POLL_MS = 500
+
+# Manual bootloader steps per model (used when the firmware can't be asked to reboot)
+MANUAL_BOOT_STEPS: Dict[str, str] = {
+    "aplus": "Unplug the A+, hold Button #1 (lower-left, not a wheel) and plug it back in.",
+    "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in.",
+}
+
+
+class BuildFlashDialog(QDialog):
+    """Modal-less dialog driving one build (and optional flash) for a model.
+
+    reboot_to_bootloader: asks the connected trackball to enter its bootloader; returns
+    False when it can't (stock firmware, offline), in which case the user is told how.
+    """
+
+    # the trackball is back after a successful flash; argument: restore the button map
+    flashed = pyqtSignal(bool)
+
+    def __init__(
+        self,
+        model: DeviceModel,
+        reboot_to_bootloader: Callable[[], bool],
+        telemetry: Optional[LiveTelemetry] = None,
+        keymap_backup: Optional[str] = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.model = model
+        self._reboot = reboot_to_bootloader
+        self._proc: Optional[QProcess] = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(POLL_MS)
+        self._timer.timeout.connect(self._poll)
+        self._stage = "idle"  # idle | build | wait_rp2 | wait_device | done
+        self._deadline = 0.0
+        self._mount_tried = False
+
+        self.setWindowTitle(f"Build && Flash Firmware — {model.short_name}")
+        self.resize(760, 680)
+        v = QVBoxLayout(self)
+
+        intro = QLabel(
+            "Most settings change live over USB. These few are fixed when the firmware is built: "
+            "change them here, then build and flash. Trackball settings (wheels, DPI, gestures, …) "
+            "are kept. VIA resets the button map and macros whenever the new firmware was built on "
+            "a different day, so the app can put your button map back afterwards."
+        )
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+
+        if telemetry is not None and telemetry.build_flags is not None:
+            cur = fb.describe_build_flags(telemetry.build_flags, telemetry.build_layer_count or 0)
+            v.addWidget(QLabel(f"<b>Currently flashed:</b> {cur}"))
+
+        box = QGroupBox("Build-time options")
+        form = QFormLayout(box)
+        self._widgets: Dict[str, QWidget] = {}
+        opts = fb.load_options(model)
+        for opt in fb.BUILD_OPTIONS:
+            if opt.is_bool:
+                w = QCheckBox(opt.label)
+                w.setChecked(bool(opts[opt.key]))
+                form.addRow("", w)
+            else:
+                w = QSpinBox()
+                w.setRange(fb.option_minimum(opt, model), opt.maximum)
+                w.setValue(int(opts[opt.key]))
+                if opt.suffix:
+                    w.setSuffix(opt.suffix)
+                form.addRow(opt.label + ":", w)
+            w.setToolTip(opt.help)
+            self._widgets[opt.key] = w
+        hires = self._widgets["hires_scroll"]
+        assert isinstance(hires, QCheckBox)
+        hires.toggled.connect(lambda on: self._widgets["hires_multiplier"].setEnabled(on))
+        self._widgets["hires_multiplier"].setEnabled(hires.isChecked())
+        v.addWidget(box)
+
+        self.chk_restore = QCheckBox("Restore my current button map after flashing")
+        self._can_restore = bool(keymap_backup)
+        if keymap_backup:
+            self.chk_restore.setChecked(True)
+            self.chk_restore.setToolTip(f"Backup saved to {keymap_backup}")
+        else:
+            self.chk_restore.setChecked(False)
+            self.chk_restore.setEnabled(False)
+            self.chk_restore.setToolTip("No trackball connected, so there is no button map to restore")
+        v.addWidget(self.chk_restore)
+
+        row = QHBoxLayout()
+        self.chk_flash = QCheckBox("Flash after building")
+        self.chk_flash.setChecked(True)
+        self.btn_defaults = QPushButton("Defaults")
+        self.btn_defaults.clicked.connect(self._reset_defaults)
+        self.btn_start = QPushButton("Build && Flash")
+        self.btn_start.setDefault(True)
+        self.btn_start.clicked.connect(self.start)
+        self.chk_flash.toggled.connect(
+            lambda on: self.btn_start.setText("Build && Flash" if on else "Build")
+        )
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.setEnabled(False)
+        self.btn_cancel.clicked.connect(self.cancel)
+        self.btn_close = QPushButton("Close")
+        self.btn_close.clicked.connect(self.close)
+        row.addWidget(self.chk_flash)
+        row.addStretch(1)
+        for b in (self.btn_defaults, self.btn_start, self.btn_cancel, self.btn_close):
+            row.addWidget(b)
+        v.addLayout(row)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        mono = QFont("monospace")
+        mono.setStyleHint(QFont.StyleHint.Monospace)
+        self.log.setFont(mono)
+        self.log.setMaximumBlockCount(5000)
+        v.addWidget(self.log, stretch=1)
+
+        self.status = QLabel("")
+        v.addWidget(self.status)
+
+    # ---- options ----
+
+    def options(self) -> Dict[str, fb.OptionValue]:
+        out: Dict[str, fb.OptionValue] = {}
+        for key, w in self._widgets.items():
+            out[key] = w.isChecked() if isinstance(w, QCheckBox) else w.value()  # type: ignore[union-attr]
+        return fb.normalize_options(out, self.model)
+
+    def _reset_defaults(self) -> None:
+        for opt in fb.BUILD_OPTIONS:
+            w = self._widgets[opt.key]
+            if isinstance(w, QCheckBox):
+                w.setChecked(bool(opt.default))
+            else:
+                w.setValue(int(opt.default))  # type: ignore[union-attr]
+
+    # ---- flow ----
+
+    def _append(self, text: str) -> None:
+        self.log.moveCursor(QTextCursor.MoveOperation.End)
+        self.log.insertPlainText(_ANSI_RE.sub("", text))
+        self.log.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _say(self, text: str) -> None:
+        self._append(("\n" if self.log.toPlainText() else "") + f"▶ {text}\n")
+        self.status.setText(text)
+
+    def _set_busy(self, busy: bool) -> None:
+        self.btn_start.setEnabled(not busy)
+        self.btn_defaults.setEnabled(not busy)
+        self.chk_flash.setEnabled(not busy)
+        self.chk_restore.setEnabled(not busy and self._can_restore)
+        self.btn_cancel.setEnabled(busy)
+        for w in self._widgets.values():
+            w.setEnabled(not busy)
+        if not busy:
+            hires = self._widgets["hires_scroll"]
+            self._widgets["hires_multiplier"].setEnabled(hires.isChecked())  # type: ignore[union-attr]
+
+    def start(self) -> None:
+        self.log.clear()
+        kdir = fb.write_options(self.model, self.options())
+        self._say(f"Wrote build options to {kdir}/build_opts.*")
+        self._stage = "build"
+        self._set_busy(True)
+        cmd = fb.build_command(self.model)
+        self._say("Building: " + " ".join(cmd[1:]))
+        self._proc = QProcess(self)
+        self._proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._proc.readyReadStandardOutput.connect(
+            lambda: self._append(bytes(self._proc.readAllStandardOutput()).decode(errors="replace"))
+        )
+        self._proc.finished.connect(self._on_build_finished)
+        self._proc.start(cmd[0], cmd[1:])
+
+    def _on_build_finished(self, code: int, _status) -> None:
+        if self._stage != "build":
+            return
+        if code != 0:
+            self._fail(f"Build failed (exit {code}). See the log above.")
+            return
+        uf2 = fb.uf2_path(self.model)
+        self._say(f"Build OK: {uf2}")
+        if not self.chk_flash.isChecked():
+            self._finish("Done. Flash later with: ./flash-firmware.sh " + self.model.model_id)
+            return
+
+        if fb.find_rp2_mount() is not None:
+            self._say("Bootloader drive already mounted.")
+        elif self._reboot():
+            self._say("Asked the trackball to reboot into its bootloader…")
+        else:
+            self._say(
+                "Put the trackball into bootloader mode: "
+                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+            )
+        self._stage = "wait_rp2"
+        self._mount_tried = False
+        self._deadline = time.monotonic() + RP2_WAIT_S
+        self._timer.start()
+
+    def _poll(self) -> None:
+        if self._stage == "wait_rp2":
+            mnt = fb.find_rp2_mount()
+            if mnt is None and not self._mount_tried and fb.rp2_block_device() is not None:
+                self._mount_tried = True
+                self._say("Bootloader drive found, mounting…")
+                try:
+                    mnt = fb.try_mount_rp2()
+                except Exception as exc:  # udisksctl missing/timeout: keep waiting for KDE
+                    self._append(f"  mount failed: {exc}\n")
+            if mnt is not None:
+                self._timer.stop()
+                try:
+                    fb.copy_uf2(fb.uf2_path(self.model), mnt)
+                except OSError as exc:
+                    self._fail(f"Copying the firmware to {mnt} failed: {exc}")
+                    return
+                self._say(f"Flashed {fb.uf2_path(self.model).name} to {mnt}. Waiting for the trackball…")
+                self._stage = "wait_device"
+                self._deadline = time.monotonic() + REAPPEAR_WAIT_S
+                self._timer.start()
+            elif time.monotonic() > self._deadline:
+                self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
+        elif self._stage == "wait_device":
+            found = [d for d in list_connected_ploopy_devices() if d.model.model_id == self.model.model_id]
+            if found:
+                self._timer.stop()
+                self._report_new_firmware(found[0].path)
+            elif time.monotonic() > self._deadline:
+                self._fail(
+                    "The firmware was copied but the trackball did not come back as a VIA device. "
+                    "Replug it; if it still doesn't appear, flash the factory firmware."
+                )
+
+    def _report_new_firmware(self, path: str) -> None:
+        dev = PloopyDevice(device_path=path, model=self.model)
+        try:
+            dev.connect()
+            tel = CustomChannelClient(dev.xfer).probe_telemetry()
+        except HidDeviceError as exc:
+            tel = None
+            self._append(f"  could not query the trackball: {exc}\n")
+        finally:
+            dev.close()
+        if tel is None:
+            self._finish("Trackball is back, but it does not report the KDE custom firmware.")
+            return
+        flags = (
+            fb.describe_build_flags(tel.build_flags, tel.build_layer_count or 0)
+            if tel.build_flags is not None
+            else "build flags not reported"
+        )
+        self._finish(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
+        restore = self.chk_restore.isChecked()
+        if restore:
+            self._say("Restoring your button map…")
+        self.flashed.emit(restore)
+
+    def _finish(self, msg: str) -> None:
+        self._stage = "done"
+        self._timer.stop()
+        self._say(msg)
+        self._set_busy(False)
+
+    def _fail(self, msg: str) -> None:
+        self._stage = "done"
+        self._timer.stop()
+        self._say("✖ " + msg)
+        self._set_busy(False)
+
+    def cancel(self) -> None:
+        if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            self._proc.kill()
+            self._proc.waitForFinished(3000)
+        self._fail("Cancelled.")
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self._stage in ("build", "wait_rp2", "wait_device"):
+            self.cancel()
+        super().closeEvent(event)

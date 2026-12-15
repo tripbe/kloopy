@@ -1,0 +1,268 @@
+"""Build-time firmware options and the build → bootloader → flash → reconnect helpers.
+
+Most features of the KDE custom firmware are switched at runtime over VIA. The few
+that are fixed when the firmware is built (USB descriptor, VIA security, layer count,
+NKRO, debug console, timing constants) are collected here, written as
+firmware/<keymap>/build_opts.{h,mk,json} (git-ignored) and compiled by
+build-firmware.sh. GUI-free so it can be tested and used from the CLI.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from typing import Dict, List, Optional, Union
+
+from .devices import CUSTOM_FW_KEYBOARDS, DeviceModel, custom_uf2_name
+
+APP_DIR = Path(__file__).resolve().parent.parent          # ploopy-aplus-config/
+REPO_DIR = APP_DIR.parent                                  # repo root
+BUILD_SCRIPT = APP_DIR / "build-firmware.sh"
+UF2_DIR = APP_DIR / "firmware"
+
+# keymap source folder under firmware/ per model
+KEYMAP_DIRS: Dict[str, str] = {"aplus": "kde_custom", "nano2": "nano2_kde"}
+
+RP2_LABEL = "RPI-RP2"
+
+OptionValue = Union[bool, int]
+
+
+@dataclass(frozen=True)
+class BuildOption:
+    key: str
+    label: str
+    default: OptionValue
+    help: str
+    minimum: int = 0
+    maximum: int = 0
+    # how it reaches the build: C macro in build_opts.h, or make variable in build_opts.mk
+    macro: str = ""
+    make_var: str = ""
+    suffix: str = ""  # unit shown in the dialog
+
+    @property
+    def is_bool(self) -> bool:
+        return isinstance(self.default, bool)
+
+
+BUILD_OPTIONS: List[BuildOption] = [
+    BuildOption(
+        "matrix_test", "Live Matrix Test support", True,
+        "Lets the app see which buttons are held (VIA_INSECURE). Any program on the PC "
+        "could read button state; on a mouse that exposes nothing sensitive.",
+        macro="PK_OPT_MATRIX_TEST",
+    ),
+    BuildOption(
+        "hires_scroll", "Hi-res scrolling", True,
+        "Wheel reports in fractions of a notch (smooth scrolling on KDE). Off = classic "
+        "notches everywhere; drag-scroll divisors then act ~120x stronger, retune them.",
+        macro="PK_OPT_HIRES_SCROLL",
+    ),
+    BuildOption(
+        "hires_multiplier", "Hi-res units per notch", 120,
+        "Resolution multiplier announced to the PC (QMK allows 1-127; 120 matches Windows/Linux).",
+        minimum=1, maximum=127, macro="PK_OPT_HIRES_MULTIPLIER",
+    ),
+    BuildOption(
+        "layer_count", "Keymap layers", 8,
+        "Number of VIA keymap layers (1-8). Fewer layers leave more space for macros.",
+        minimum=1, maximum=8, macro="PK_OPT_LAYER_COUNT",
+    ),
+    BuildOption(
+        "tapping_term", "Double-tap window", 200,
+        "Milliseconds for tap / double-tap detection (drag scroll double-tap lock).",
+        minimum=100, maximum=600, macro="PK_TAPPING_TERM", suffix=" ms",
+    ),
+    BuildOption(
+        "wiggle_flips", "Wiggle: shakes needed", 5,
+        "Direction changes needed to toggle drag scroll by wiggling the ball.",
+        minimum=3, maximum=12, macro="WIGGLE_FLIPS",
+    ),
+    BuildOption(
+        "wiggle_amplitude", "Wiggle: minimum swing", 25,
+        "Sensor counts per swing before a direction change counts (higher = harder to trigger).",
+        minimum=8, maximum=120, macro="WIGGLE_AMPLITUDE", suffix=" counts",
+    ),
+    BuildOption(
+        "nkro", "N-key rollover", False,
+        "NKRO keyboard reports. Only matters for key combos with many keys.",
+        make_var="NKRO_ENABLE",
+    ),
+    BuildOption(
+        "console", "Debug console", False,
+        "QMK debug output (qmk console / hid_listen). Adds code and a USB interface.",
+        make_var="CONSOLE_ENABLE",
+    ),
+]
+
+OPTIONS_BY_KEY: Dict[str, BuildOption] = {o.key: o for o in BUILD_OPTIONS}
+
+# Per-model lower bounds that are stricter than the option's own range
+# (A+: L0 base, L1 left-handed mirror, L2 control layer are part of the firmware)
+MODEL_MINIMUMS: Dict[str, Dict[str, int]] = {"aplus": {"layer_count": 3}}
+
+
+def option_minimum(opt: BuildOption, model: Optional[DeviceModel] = None) -> int:
+    if model is not None:
+        return max(opt.minimum, MODEL_MINIMUMS.get(model.model_id, {}).get(opt.key, opt.minimum))
+    return opt.minimum
+
+
+def default_options() -> Dict[str, OptionValue]:
+    return {o.key: o.default for o in BUILD_OPTIONS}
+
+
+def normalize_options(
+    raw: Dict[str, object], model: Optional[DeviceModel] = None
+) -> Dict[str, OptionValue]:
+    """Fill missing keys with defaults, coerce types and clamp ranges; drop unknown keys."""
+    out = default_options()
+    for key, val in raw.items():
+        opt = OPTIONS_BY_KEY.get(key)
+        if opt is None:
+            continue
+        if opt.is_bool:
+            out[key] = bool(val)
+        else:
+            try:
+                n = int(val)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+            out[key] = max(option_minimum(opt, model), min(opt.maximum, n))
+    return out
+
+
+def keymap_dir(model: DeviceModel, repo_dir: Optional[Path] = None) -> Path:
+    if model.model_id not in KEYMAP_DIRS:
+        raise ValueError(f"No KDE custom firmware for {model.name}")
+    return (repo_dir or REPO_DIR) / "firmware" / KEYMAP_DIRS[model.model_id]
+
+
+def load_options(model: DeviceModel, repo_dir: Optional[Path] = None) -> Dict[str, OptionValue]:
+    path = keymap_dir(model, repo_dir) / "build_opts.json"
+    try:
+        return normalize_options(json.loads(path.read_text()), model)
+    except (OSError, ValueError):
+        return default_options()
+
+
+def render_header(opts: Dict[str, OptionValue]) -> str:
+    lines = [
+        "/* Generated by ploopy-aplus-config (Build & Flash dialog). Do not edit; git-ignored. */",
+        "#pragma once",
+        "",
+    ]
+    for opt in BUILD_OPTIONS:
+        if not opt.macro:
+            continue
+        val = opts[opt.key]
+        lines.append(f"#define {opt.macro} {int(val)}")
+    return "\n".join(lines) + "\n"
+
+
+def render_makefile(opts: Dict[str, OptionValue]) -> str:
+    lines = ["# Generated by ploopy-aplus-config (Build & Flash dialog). Do not edit; git-ignored."]
+    for opt in BUILD_OPTIONS:
+        if opt.make_var:
+            lines.append(f"{opt.make_var} = {'yes' if opts[opt.key] else 'no'}")
+    return "\n".join(lines) + "\n"
+
+
+def write_options(
+    model: DeviceModel, opts: Dict[str, OptionValue], repo_dir: Optional[Path] = None
+) -> Path:
+    """Write build_opts.{h,mk,json} next to the model's keymap. Returns the keymap dir."""
+    opts = normalize_options(opts, model)
+    kdir = keymap_dir(model, repo_dir)
+    (kdir / "build_opts.h").write_text(render_header(opts))
+    (kdir / "build_opts.mk").write_text(render_makefile(opts))
+    (kdir / "build_opts.json").write_text(json.dumps(opts, indent=2) + "\n")
+    return kdir
+
+
+def build_command(model: DeviceModel) -> List[str]:
+    if model.model_id not in CUSTOM_FW_KEYBOARDS:
+        raise ValueError(f"No KDE custom firmware for {model.name}")
+    return ["bash", str(BUILD_SCRIPT), model.model_id]
+
+
+def uf2_path(model: DeviceModel) -> Path:
+    return UF2_DIR / custom_uf2_name(model)
+
+
+def describe_build_flags(flags: int, layer_count: int) -> str:
+    """Human summary of the build flags a v2 firmware reports in VAL_INFO."""
+    parts = [
+        "hi-res on" if flags & 0x01 else "hi-res off",
+        "matrix test on" if flags & 0x02 else "matrix test off",
+    ]
+    if flags & 0x04:
+        parts.append("NKRO")
+    if flags & 0x08:
+        parts.append("console")
+    parts.append(f"{layer_count} layers")
+    return ", ".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# RP2040 bootloader drive
+# ---------------------------------------------------------------------------
+
+
+def _candidate_mounts() -> List[Path]:
+    user = os.environ.get("USER", "")
+    paths = [Path(f"/run/media/{user}/{RP2_LABEL}"), Path(f"/media/{user}/{RP2_LABEL}"), Path(f"/mnt/{RP2_LABEL}")]
+    try:
+        for line in Path("/proc/mounts").read_text().splitlines():
+            fields = line.split()
+            if len(fields) > 1 and fields[1].replace("\\040", " ").endswith(f"/{RP2_LABEL}"):
+                paths.append(Path(fields[1].replace("\\040", " ")))
+    except OSError:
+        pass
+    return paths
+
+
+def find_rp2_mount() -> Optional[Path]:
+    """Return the mount point of a mounted RP2040 bootloader drive, if any."""
+    for p in _candidate_mounts():
+        if (p / "INFO_UF2.TXT").is_file():
+            return p
+    return None
+
+
+def rp2_block_device() -> Optional[Path]:
+    dev = Path(f"/dev/disk/by-label/{RP2_LABEL}")
+    return dev if dev.exists() else None
+
+
+def try_mount_rp2() -> Optional[Path]:
+    """Mount the bootloader drive with udisks (no root needed on a desktop session)."""
+    mnt = find_rp2_mount()
+    if mnt is not None:
+        return mnt
+    dev = rp2_block_device()
+    if dev is None or shutil.which("udisksctl") is None:
+        return None
+    subprocess.run(
+        ["udisksctl", "mount", "--no-user-interaction", "-b", str(dev)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    return find_rp2_mount()
+
+
+def copy_uf2(uf2: Path, mount: Path) -> Path:
+    """Copy the firmware onto the bootloader drive; the RP2040 reboots when done."""
+    target = mount / uf2.name
+    with open(uf2, "rb") as src, open(target, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+        dst.flush()
+        os.fsync(dst.fileno())
+    return target

@@ -16,13 +16,28 @@
  * Holding it while plugging in enters the bootloader (bootmagic). */
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [0] = LAYOUT(PKC_DRAG_SCROLL_TD),
+    /* further layers exist only up to the build-time layer count (Build & Flash dialog) */
+#if PK_OPT_LAYER_COUNT > 1
     [1] = LAYOUT(_______),
+#endif
+#if PK_OPT_LAYER_COUNT > 2
     [2] = LAYOUT(_______),
+#endif
+#if PK_OPT_LAYER_COUNT > 3
     [3] = LAYOUT(_______),
+#endif
+#if PK_OPT_LAYER_COUNT > 4
     [4] = LAYOUT(_______),
+#endif
+#if PK_OPT_LAYER_COUNT > 5
     [5] = LAYOUT(_______),
+#endif
+#if PK_OPT_LAYER_COUNT > 6
     [6] = LAYOUT(_______),
-    [7] = LAYOUT(_______)
+#endif
+#if PK_OPT_LAYER_COUNT > 7
+    [7] = LAYOUT(_______),
+#endif
 };
 
 PK_GESTURES_TABLE;

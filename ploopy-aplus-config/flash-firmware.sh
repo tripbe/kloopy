@@ -49,7 +49,8 @@ find_rp2() {
   for candidate in \
     "/run/media/${USER}/RPI-RP2" \
     "/media/${USER}/RPI-RP2" \
-    "/mnt/RPI-RP2"; do
+    "/mnt/RPI-RP2" \
+    $(awk '$2 ~ /\/RPI-RP2$/ {print $2}' /proc/mounts 2>/dev/null); do
     if [[ -d "$candidate" && -f "$candidate/INFO_UF2.TXT" ]]; then
       echo "$candidate"
       return 0
@@ -58,22 +59,45 @@ find_rp2() {
   return 1
 }
 
+# VIA resets the button map + macros when the new firmware was built on a different day.
+# Save the current button map first (if the trackball is connected and answers).
+BACKUP=""
+if [[ "$FACTORY" == 0 ]]; then
+  BACKUP_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ploopy-aplus-config/backups"
+  mkdir -p "$BACKUP_DIR"
+  CANDIDATE="$BACKUP_DIR/pre_flash_${DEVICE}_$(date +%Y%m%d_%H%M%S).json"
+  if "$SCRIPT_DIR/ploopy-aplus-config" --device "$DEVICE" --export-json "$CANDIDATE" >/dev/null 2>&1; then
+    BACKUP="$CANDIDATE"
+    echo "Saved current button map to $BACKUP"
+  fi
+fi
+
 echo "Waiting for $DEVICE in RP2040 bootloader mode (RPI-RP2)..."
 echo "  (Already on custom firmware? Use 'Reboot into Bootloader' in the configurator instead.)"
 for i in "${!BOOT_STEPS[@]}"; do
   echo "  $((i + 1)). ${BOOT_STEPS[$i]}"
 done
 
+MOUNT_TRIED=0
 for _ in {1..60}; do
+  # KDE usually auto-mounts the drive; if not, mount it via udisks (no root needed)
+  if [[ "$MOUNT_TRIED" == 0 && -e /dev/disk/by-label/RPI-RP2 ]] && ! find_rp2 >/dev/null && command -v udisksctl >/dev/null; then
+    MOUNT_TRIED=1
+    udisksctl mount --no-user-interaction -b /dev/disk/by-label/RPI-RP2 >/dev/null 2>&1 || true
+  fi
   if MNT="$(find_rp2)"; then
     echo "Found RP2040 bootloader at $MNT — copying $(basename "$TARGET_UF2") ..."
     cp "$TARGET_UF2" "$MNT/"
     sync
     echo "Flashed successfully! The trackball will reboot automatically."
+    if [[ -n "$BACKUP" ]]; then
+      echo "If the button map was reset, restore it with:"
+      echo "  $SCRIPT_DIR/ploopy-aplus-config --device $DEVICE --import-json \"$BACKUP\""
+    fi
     exit 0
   fi
   sleep 1
 done
 
-echo "Timed out waiting for RPI-RP2 mount. If KDE showed 'RPI-RP2' in Dolphin, click it to mount and re-run." >&2
+echo "Timed out waiting for the RPI-RP2 drive. If Dolphin shows 'RPI-RP2', click it to mount and re-run." >&2
 exit 1

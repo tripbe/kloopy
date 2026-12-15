@@ -425,6 +425,8 @@ class MockPloopyDevice:
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = 0
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0)
+                pkt[18] = 0x03  # build flags: hi-res + matrix test
+                pkt[19] = 8  # layer count
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
                 dpi_idx = hw[6] if hw else 1
                 pkt[10] = dpi_idx

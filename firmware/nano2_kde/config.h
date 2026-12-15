@@ -1,13 +1,28 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
-#define DYNAMIC_KEYMAP_LAYER_COUNT 8
+/* Build-time options written by the configurator's "Build & Flash" dialog
+ * (git-ignored; absent = the defaults below). */
+#if __has_include("build_opts.h")
+#    include "build_opts.h"
+#endif
+
+#ifndef PK_OPT_LAYER_COUNT
+#    define PK_OPT_LAYER_COUNT 8
+#endif
+#undef DYNAMIC_KEYMAP_LAYER_COUNT /* QMK's generated info_config.h may set a default */
+#define DYNAMIC_KEYMAP_LAYER_COUNT PK_OPT_LAYER_COUNT
 
 /* 192-byte wear-leveled RP2040 EEPROM datablock for VIA Custom Channel 0x50 */
 #define EECONFIG_USER_DATA_SIZE 192
 
 /* Live Matrix Test in the configurator (single button, nothing sensitive to expose) */
-#define VIA_INSECURE
+#ifndef PK_OPT_MATRIX_TEST
+#    define PK_OPT_MATRIX_TEST 1
+#endif
+#if PK_OPT_MATRIX_TEST
+#    define VIA_INSECURE
+#endif
 
 /* firmware/common/ploopy_kde capabilities: PAW3222 sensor, one button, no wheels/LEDs */
 #define PK_DEVICE_TYPE PK_DEVICE_NANO2
@@ -16,7 +31,16 @@
 
 /* Hi-res wheel reports (1/120 notch), as on the A+: smooth drag scroll on KDE, and the
  * shared drag-scroll divisors (tuned for hi-res units) mean the same on both devices. */
-#define POINTING_DEVICE_HIRES_SCROLL_ENABLE
-#define POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER 120
-#define POINTING_DEVICE_HIRES_SCROLL_EXPONENT 0
+#ifndef PK_OPT_HIRES_SCROLL
+#    define PK_OPT_HIRES_SCROLL 1
+#endif
+#if PK_OPT_HIRES_SCROLL
+#    define POINTING_DEVICE_HIRES_SCROLL_ENABLE
+#    ifdef PK_OPT_HIRES_MULTIPLIER
+#        define POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER PK_OPT_HIRES_MULTIPLIER
+#    else
+#        define POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER 120
+#    endif
+#    define POINTING_DEVICE_HIRES_SCROLL_EXPONENT 0
+#endif
 #define WHEEL_EXTENDED_REPORT

@@ -603,6 +603,7 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.statusMessage.connect(lambda m: self.statusBar().showMessage(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
+        self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
         self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "A+ Custom FW")
 
         self.setStatusBar(QStatusBar(self))
@@ -1729,6 +1730,60 @@ class MainWindow(QMainWindow):
             "Trackball entered RP2040 bootloader. Run ./flash-firmware.sh or copy the UF2 to RPI-RP2.",
             10000,
         )
+
+    def _open_build_flash_dialog(self) -> None:
+        from .build_dialog import BuildFlashDialog
+
+        if not self.model.supports_custom_fw:
+            return
+        # VIA resets the button map when the firmware's build date changes: keep a copy
+        snapshot: Optional[List[List[int]]] = None
+        backup: Optional[str] = None
+        if isinstance(self.device, PloopyDevice) and self.device.connected:
+            snapshot = [list(r) for r in self.keymap]
+            backup = str(self.store.save_backup(snapshot, label="pre_flash", model=self.model))
+        dlg = BuildFlashDialog(
+            self.model,
+            reboot_to_bootloader=self._reboot_for_flash,
+            telemetry=self.custom_fw_panel.telemetry,
+            keymap_backup=backup,
+            parent=self,
+        )
+        dlg.flashed.connect(lambda restore: self._after_flash(snapshot if restore else None))
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._build_flash_dialog = dlg  # keep a reference while it is open
+        dlg.show()
+
+    def _after_flash(self, keymap: Optional[List[List[int]]]) -> None:
+        """Reconnect after Build & Flash and optionally write the saved button map back."""
+        self.reconnect_device()
+        if keymap is None or not self.device.connected:
+            return
+        n = len(self.keymap)  # the new firmware's layer count
+        restored = [list(r[: self.model.cols]) for r in keymap[:n]]
+        while len(restored) < n:
+            restored.append([0x0001] * self.model.cols)
+        if restored != self.keymap:
+            self._write_full_keymap(restored, record_undo=True, status_msg="Restored your button map after flashing.")
+        else:
+            self.statusBar().showMessage("Button map unchanged by the flash.", 5000)
+
+    def _reboot_for_flash(self) -> bool:
+        """Used by the Build & Flash dialog: True if the trackball was asked to reboot."""
+        if (
+            not isinstance(self.device, PloopyDevice)
+            or not self.device.connected
+            or not self._has_custom_fw
+        ):
+            return False
+        self._poll_timer.stop()
+        self.btn_live_test.setChecked(False)
+        try:
+            self.device.jump_to_bootloader()
+        except HidDeviceError:
+            return False
+        self.status_badge.setText("Bootloader (RPI-RP2)")
+        return True
 
     def _restore_factory_defaults(self) -> None:
         ans = QMessageBox.question(

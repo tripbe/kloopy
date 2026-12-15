@@ -9,3 +9,6 @@ __pycache__/
 # Build output (rebuild with ploopy-aplus-config/build-firmware.sh)
 *.uf2
 /ploopy_viamenus/
+
+# Local build options written by the configurator (Build & Flash dialog)
+/firmware/*/build_opts.*

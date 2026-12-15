@@ -744,5 +744,174 @@ class Nano2AndRuntimeTests(unittest.TestCase):
                 app.processEvents()
 
 
+class FirmwareBuilderTests(unittest.TestCase):
+    def setUp(self):
+        from ploopy_aplus_config import firmware_builder as fb
+
+        self.fb = fb
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        for d in fb.KEYMAP_DIRS.values():
+            (self.repo / "firmware" / d).mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_render_and_normalize(self):
+        fb = self.fb
+        opts = fb.normalize_options({"hires_scroll": 0, "layer_count": 99, "nkro": 1, "bogus": 5})
+        self.assertIs(opts["hires_scroll"], False)
+        self.assertEqual(opts["layer_count"], 8)
+        self.assertNotIn("bogus", opts)
+        hdr = fb.render_header(opts)
+        self.assertIn("#define PK_OPT_HIRES_SCROLL 0", hdr)
+        self.assertIn("#define PK_OPT_LAYER_COUNT 8", hdr)
+        self.assertIn("#define PK_TAPPING_TERM 200", hdr)
+        mk = fb.render_makefile(opts)
+        self.assertIn("NKRO_ENABLE = yes", mk)
+        self.assertIn("CONSOLE_ENABLE = no", mk)
+
+    def test_model_minimums_and_roundtrip(self):
+        from ploopy_aplus_config.devices import MODEL_NANO2
+
+        fb = self.fb
+        # The A+ keymap needs L0-L2; the Nano 2 can go down to one layer
+        self.assertEqual(fb.normalize_options({"layer_count": 1}, MODEL_APLUS)["layer_count"], 3)
+        self.assertEqual(fb.normalize_options({"layer_count": 1}, MODEL_NANO2)["layer_count"], 1)
+
+        self.assertEqual(fb.load_options(MODEL_NANO2, self.repo), fb.default_options())
+        kdir = fb.write_options(MODEL_NANO2, {"wiggle_flips": 7, "matrix_test": False}, self.repo)
+        self.assertTrue((kdir / "build_opts.h").is_file() and (kdir / "build_opts.mk").is_file())
+        back = fb.load_options(MODEL_NANO2, self.repo)
+        self.assertEqual((back["wiggle_flips"], back["matrix_test"]), (7, False))
+        with self.assertRaises(ValueError):
+            fb.keymap_dir(MODEL_ADEPT, self.repo)
+        with self.assertRaises(ValueError):
+            fb.build_command(MODEL_ADEPT)
+
+    def test_firmware_config_reads_every_macro(self):
+        """Each generated macro must be consumed by the real firmware sources."""
+        fb = self.fb
+        src = "".join(
+            p.read_text()
+            for p in (fb.REPO_DIR / "firmware").rglob("*")
+            if p.suffix in (".h", ".c", ".mk") and "build_opts" not in p.name
+        )
+        for opt in fb.BUILD_OPTIONS:
+            self.assertIn(opt.macro or opt.make_var, src, opt.key)
+
+    def test_copy_uf2_and_flags(self):
+        fb = self.fb
+        uf2 = self.repo / "fw.uf2"
+        uf2.write_bytes(b"UF2\n" * 64)
+        mnt = self.repo / "RPI-RP2"
+        mnt.mkdir()
+        self.assertEqual(fb.copy_uf2(uf2, mnt).read_bytes(), uf2.read_bytes())
+        self.assertEqual(fb.describe_build_flags(0x03, 8), "hi-res on, matrix test on, 8 layers")
+        self.assertEqual(fb.describe_build_flags(0x0C, 4), "hi-res off, matrix test off, NKRO, console, 4 layers")
+
+    def test_dialog_build_flash_flow(self):
+        """Full dialog flow with a fake build, fake bootloader drive and a mock device."""
+        from unittest import mock
+        from PyQt6.QtCore import QEventLoop, QTimer
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config import build_dialog
+        from ploopy_aplus_config.devices import MODEL_NANO2
+        from ploopy_aplus_config.hid_device import DiscoveredDevice
+
+        fb = self.fb
+        app = QApplication.instance() or QApplication([])
+        uf2 = self.repo / fb.uf2_path(MODEL_NANO2).name
+        uf2.write_bytes(b"firmware")
+        mnt = self.repo / "RPI-RP2"
+        mnt.mkdir()
+        rebooted = []
+        state = {"mounted": False}
+
+        def fake_mount():
+            return mnt if state["mounted"] else None
+
+        def reboot():
+            rebooted.append(True)
+            state["mounted"] = True  # the drive appears after the jump
+            return True
+
+        disc = DiscoveredDevice(path="/dev/fake", model=MODEL_NANO2, hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
+        with mock.patch.object(fb, "REPO_DIR", self.repo), \
+             mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "echo building; exit 0"]), \
+             mock.patch.object(fb, "uf2_path", lambda m: uf2), \
+             mock.patch.object(fb, "find_rp2_mount", fake_mount), \
+             mock.patch.object(fb, "rp2_block_device", lambda: None), \
+             mock.patch.object(build_dialog, "list_connected_ploopy_devices", lambda: [disc]), \
+             mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
+             mock.patch.object(build_dialog, "POLL_MS", 20):
+            dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg._timer.setInterval(20)
+            flashed = []
+            dlg.flashed.connect(lambda restore: flashed.append(restore))
+            loop = QEventLoop()
+            dlg.flashed.connect(loop.quit)
+            QTimer.singleShot(10000, loop.quit)
+            dlg.start()
+            loop.exec()
+            log = dlg.log.toPlainText()
+            self.assertEqual(flashed, [True], log)  # restore requested (backup existed)
+            self.assertEqual(rebooted, [True])
+            self.assertEqual((mnt / uf2.name).read_bytes(), b"firmware")
+            self.assertIn("building", log)
+            self.assertIn("custom firmware v2", log)
+            self.assertTrue((self.repo / "firmware" / "nano2_kde" / "build_opts.h").is_file())
+            dlg.close()
+            app.processEvents()
+
+    def test_after_flash_restores_button_map(self):
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        dev = MockPloopyDevice()
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=dev, store=ProfileStore(base_dir=Path(tmp)))
+            try:
+                saved = [list(r) for r in win.keymap]
+                saved[3][0] = parse_keycode("LGUI(KC_W)")
+                # simulate VIA having reset the map to firmware defaults on the new build
+                dev.reset_keymap()
+                win._after_flash(saved)
+                self.assertEqual(win.keymap, saved)
+                self.assertEqual(dev.get_keymap(), saved)
+                # restore declined: the map stays as the firmware left it
+                dev.reset_keymap()
+                win._after_flash(None)
+                self.assertEqual(win.keymap, dev.get_keymap())
+                self.assertNotEqual(win.keymap, saved)
+            finally:
+                win.close()
+                app.processEvents()
+
+    def test_dialog_build_failure(self):
+        from unittest import mock
+        from PyQt6.QtCore import QEventLoop, QTimer
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config import build_dialog
+
+        fb = self.fb
+        app = QApplication.instance() or QApplication([])
+        with mock.patch.object(fb, "REPO_DIR", self.repo), \
+             mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "echo 'boom' >&2; exit 3"]):
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: self.fail("no reboot"))
+            loop = QEventLoop()
+            dlg._proc_done = False
+            QTimer.singleShot(5000, loop.quit)
+            dlg.start()
+            dlg._proc.finished.connect(lambda *a: QTimer.singleShot(0, loop.quit))
+            loop.exec()
+            self.assertIn("Build failed (exit 3)", dlg.log.toPlainText())
+            self.assertIn("boom", dlg.log.toPlainText())
+            self.assertTrue(dlg.btn_start.isEnabled())
+            dlg.close()
+            app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

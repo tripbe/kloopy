@@ -14,6 +14,9 @@
 #include "tmag5273wheel.h" /* keyboards/ploopyco/common, on VPATH via aplus/post_rules.mk */
 #include "pointing_device_gestures.h"
 
+/* L0 right-handed, L1 left-handed mirror and L2 control layer are required */
+_Static_assert(PK_OPT_LAYER_COUNT >= 3, "The A+ keymap needs at least 3 layers");
+
 #ifdef RGBLIGHT_ENABLE
 #    include "rgblight.h"
 #endif
@@ -40,11 +43,22 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         PKC_TGL_MIRROR, PKC_TGL_DRAG_SCRL,
         TG(LAYER_CONTROL), TG(LAYER_CONTROL)
     ),
+    /* layers 3.. exist only up to the build-time layer count (Build & Flash dialog) */
+#if PK_OPT_LAYER_COUNT > 3
     [3] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+#endif
+#if PK_OPT_LAYER_COUNT > 4
     [4] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+#endif
+#if PK_OPT_LAYER_COUNT > 5
     [5] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+#endif
+#if PK_OPT_LAYER_COUNT > 6
     [6] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
-    [7] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______)
+#endif
+#if PK_OPT_LAYER_COUNT > 7
+    [7] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+#endif
 };
 
 PK_GESTURES_TABLE;
@@ -177,14 +191,22 @@ bool pk_device_process_record(uint16_t keycode, keyrecord_t *record) {
  * read 1 unit as 1/120 notch, so a stepped tick must send the full 120. macOS ignores
  * the multiplier, and for an unknown host we keep the stock behaviour of 1 unit. */
 static int16_t stepped_notch_units(void) {
+#ifndef POINTING_DEVICE_HIRES_SCROLL_ENABLE
+    return 1; /* hi-res disabled at build time: the host reads plain notches */
+#endif
     os_variant_t os = detected_host_os();
     if (os == OS_LINUX || os == OS_WINDOWS) {
+#ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
         return (int16_t)pointing_device_get_hires_scroll_resolution();
+#endif
     }
     return 1;
 }
 
 static bool use_hires_scroll(void) {
+#ifndef POINTING_DEVICE_HIRES_SCROLL_ENABLE
+    return false; /* hi-res disabled at build time */
+#endif
     uint8_t mode = (ext_cfg.wheel_flags >> 3) & 0x03;
     if (mode == 1) return true;
     if (mode == 2) return false;

@@ -479,6 +479,22 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[13] = PK_DEVICE_TYPE;
                 write_u16_be(&data[14], PK_DPI_MIN);
                 write_u16_be(&data[16], PK_DPI_MAX);
+                /* build-time options (Build & Flash dialog) */
+                data[18] = 0
+#ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
+                           | 0x01
+#endif
+#ifdef VIA_INSECURE
+                           | 0x02
+#endif
+#ifdef NKRO_ENABLE
+                           | 0x04
+#endif
+#ifdef CONSOLE_ENABLE
+                           | 0x08
+#endif
+                    ;
+                data[19] = DYNAMIC_KEYMAP_LAYER_COUNT;
                 break;
             }
             case VAL_WHEEL_GLOBAL: {

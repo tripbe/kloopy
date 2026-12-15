@@ -36,6 +36,21 @@ ploopy-aplus-config/flash-firmware.sh aplus --factory # roll back to stock (need
 ```
 
 The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders under `qmk_firmware/` are symlinks.
+
+### Build & Flash from the app
+
+The configurator's **Build & Flash Firmware…** button (custom firmware tab) does the whole
+round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
+on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
+→ verify. Build-time options (hi-res scrolling, Live Matrix Test support, layer count,
+double-tap window, wiggle sensitivity, NKRO, debug console) are written to
+`firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
+
+**Button map and flashing:** VIA resets the button map and macros whenever the new
+firmware was built on a different day than the one on the trackball. Trackball settings
+(wheels, DPI, gestures, LEDs, …) are kept. The app saves the button map before flashing
+and puts it back afterwards; `flash-firmware.sh` saves a backup and prints the
+`--import-json` command to restore it.
 Set `QMK_DIR` to build against a QMK tree elsewhere.
 
 ## Live control from KDE shortcuts
