@@ -11,7 +11,7 @@ the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
 | `kloopy/` | Desktop configurator (see its README) |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
-| `kde-ploopy-aplus-layout.json` | Saved KDE layout profile |
+| `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 
 ## Setup
 
@@ -80,3 +80,13 @@ custom firmware is used.
 ```bash
 cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
 ```
+
+## License
+
+GPL-2.0-or-later (see `LICENSE`), the same as QMK. The drag-scroll straightening and
+task-switch code in `firmware/common/` is adapted from
+[plodah/qmk_modules](https://github.com/plodah/qmk_modules) and stays under its GPL-2.0 license.
+
+Kloopy is an independent project and is not affiliated with or endorsed by Ploopy
+Corporation. "Ploopy" is used only to name the hardware it supports.
+
