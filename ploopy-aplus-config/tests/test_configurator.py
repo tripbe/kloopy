@@ -837,13 +837,27 @@ class FirmwareBuilderTests(unittest.TestCase):
             return True
 
         disc = DiscoveredDevice(path="/dev/fake", model=MODEL_NANO2, hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
+        # the hidraw node is not accessible on the first two attempts (udev race)
+        opens = {"n": 0}
+
+        def device_factory(**kw):
+            from ploopy_aplus_config.hid_device import HidDeviceError
+
+            dev = MockPloopyDevice(model=kw["model"])
+            opens["n"] += 1
+            if opens["n"] <= 2:
+                def denied():
+                    raise HidDeviceError("Permission denied opening /dev/fake")
+                dev.connect = denied
+            return dev
+
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
              mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "echo building; exit 0"]), \
              mock.patch.object(fb, "uf2_path", lambda m: uf2), \
              mock.patch.object(fb, "find_rp2_mount", fake_mount), \
              mock.patch.object(fb, "rp2_block_device", lambda: None), \
              mock.patch.object(build_dialog, "list_connected_ploopy_devices", lambda: [disc]), \
-             mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
+             mock.patch.object(build_dialog, "PloopyDevice", device_factory), \
              mock.patch.object(build_dialog, "POLL_MS", 20):
             dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
             dlg._timer.setInterval(20)
@@ -856,6 +870,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             loop.exec()
             log = dlg.log.toPlainText()
             self.assertEqual(flashed, [True], log)  # restore requested (backup existed)
+            self.assertGreaterEqual(opens["n"], 3)  # retried past the permission race
             self.assertEqual(rebooted, [True])
             self.assertEqual((mnt / uf2.name).read_bytes(), b"firmware")
             self.assertIn("building", log)

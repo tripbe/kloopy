@@ -260,28 +260,32 @@ class BuildFlashDialog(QDialog):
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
         elif self._stage == "wait_device":
             found = [d for d in list_connected_ploopy_devices() if d.model.model_id == self.model.model_id]
-            if found:
+            # The hidraw node appears before udev has applied its permissions, so the
+            # first open can fail with "Permission denied": keep retrying until the deadline.
+            if found and self._report_new_firmware(found[0].path, final=time.monotonic() > self._deadline):
                 self._timer.stop()
-                self._report_new_firmware(found[0].path)
-            elif time.monotonic() > self._deadline:
+            elif not found and time.monotonic() > self._deadline:
                 self._fail(
                     "The firmware was copied but the trackball did not come back as a VIA device. "
                     "Replug it; if it still doesn't appear, flash the factory firmware."
                 )
 
-    def _report_new_firmware(self, path: str) -> None:
+    def _report_new_firmware(self, path: str, final: bool = False) -> bool:
+        """Query the returned trackball. False = not reachable yet, poll again."""
         dev = PloopyDevice(device_path=path, model=self.model)
         try:
             dev.connect()
             tel = CustomChannelClient(dev.xfer).probe_telemetry()
         except HidDeviceError as exc:
-            tel = None
-            self._append(f"  could not query the trackball: {exc}\n")
+            if not final:
+                return False
+            self._fail(f"The trackball is back but could not be queried: {exc}")
+            return True
         finally:
             dev.close()
         if tel is None:
             self._finish("Trackball is back, but it does not report the KDE custom firmware.")
-            return
+            return True
         flags = (
             fb.describe_build_flags(tel.build_flags, tel.build_layer_count or 0)
             if tel.build_flags is not None
@@ -292,6 +296,7 @@ class BuildFlashDialog(QDialog):
         if restore:
             self._say("Restoring your button map…")
         self.flashed.emit(restore)
+        return True
 
     def _finish(self, msg: str) -> None:
         self._stage = "done"
