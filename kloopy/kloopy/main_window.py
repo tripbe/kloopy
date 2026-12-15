@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
@@ -1189,8 +1190,14 @@ class MainWindow(QMainWindow):
         self._log(f"{title}: {text}", logging.WARNING)
         return QMessageBox.warning(self, title, text, *args, **kwargs)
 
+    WATCH_TICK_MS = 25  # button presses: a quick click lasts well under 100 ms
+    WATCH_STATE_EVERY = 8  # modes/layer/DPI every 8th tick (200 ms)
+
     def _set_watch(self, on: bool) -> None:
         self._watch_last = None
+        self._watch_buttons = None
+        self._watch_pressed_at = {}
+        self._watch_ticks = 0
         if not on:
             self._watch_timer.stop()
             return
@@ -1198,19 +1205,52 @@ class MainWindow(QMainWindow):
             self._log("Watch trackball needs a connected trackball with the custom firmware.", logging.WARNING)
             self.log_pane.chk_watch.setChecked(False)
             return
-        self._log("Watching the trackball for drag scroll, sniper, layer and DPI changes.")
+        tel = self.custom_fw_panel.telemetry
+        if tel is not None and getattr(tel, "build_flags", 0x02) & 0x02 == 0:
+            self._log(
+                "Button presses can't be shown: this firmware was built without Live Matrix Test "
+                "support (Build & Flash option). Modes, layer and DPI are still watched.",
+                logging.WARNING,
+            )
+        self._log("Watching the trackball: button presses, drag scroll, sniper, layer and DPI.")
+        self._watch_timer.setInterval(self.WATCH_TICK_MS)
         self._watch_timer.start()
+
+    def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
+        """Keycode a press on `col` triggers with `layer` on top (transparent keys fall through)."""
+        layer = min(max(layer, 0), len(self.keymap) - 1)
+        while layer > 0 and self.keymap[layer][col] == 0x0001:
+            layer -= 1
+        return self.keymap[layer][col], layer
 
     def _watch_tick(self) -> None:
         try:
-            tel = CustomChannelClient(self.device.xfer).probe_telemetry()
+            if self._watch_ticks % self.WATCH_STATE_EVERY == 0:
+                tel = CustomChannelClient(self.device.xfer).probe_telemetry()
+                for change in watch_changes(self._watch_last, tel):
+                    self._log(change)
+                self._watch_last = tel
+            self._watch_ticks += 1
+            buttons = self.device.get_matrix_state()
         except (HidDeviceError, OSError) as exc:
             self._log(f"Stopped watching: {exc}", logging.WARNING)
             self.log_pane.chk_watch.setChecked(False)
             return
-        for change in watch_changes(self._watch_last, tel):
-            self._log(change)
-        self._watch_last = tel
+        prev = self._watch_buttons
+        self._watch_buttons = buttons
+        if prev is None:
+            return
+        now = time.monotonic()
+        active = self._watch_last.active_layer if self._watch_last is not None else self.current_layer
+        for col, (was, is_) in enumerate(zip(prev, buttons)):
+            if is_ and not was:
+                self._watch_pressed_at[col] = now
+                kc, layer = self._effective_keycode(active, col)
+                name = self.model.buttons[col].name
+                self._log(f"#{col + 1} {name} pressed → {describe_keycode(kc)} [{format_keycode(kc)}] (L{layer})")
+            elif was and not is_:
+                held = now - self._watch_pressed_at.pop(col, now)
+                self._log(f"#{col + 1} released after {held * 1000:.0f} ms")
 
     def _write_single_keycode(self, layer: int, col: int, kc: int) -> None:
         self._push_undo()

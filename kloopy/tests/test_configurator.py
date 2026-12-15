@@ -1356,8 +1356,20 @@ class LogPaneTests(unittest.TestCase):
                 self.assertTrue(win._watch_timer.isActive())
                 win._watch_tick()
                 CustomChannelClient(dev.xfer).set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_ON)
+                win._watch_ticks = 0  # modes are read every WATCH_STATE_EVERY ticks
                 win._watch_tick()
                 self.assertIn("drag scroll ON", pane.entries()[-1].message)
+                # button presses: what the button does on the active layer, and the release
+                states = iter([[False], [True], [False]])
+                dev.get_matrix_state = lambda: next(states)
+                win.keymap[0][0] = 0x7E4A  # drag scroll hold / double-tap lock
+                win._watch_ticks = 1  # skip the telemetry step
+                for _ in range(3):
+                    win._watch_tick()
+                msgs = [e.message for e in pane.entries()[-2:]]
+                self.assertTrue(msgs[0].startswith("#1 Button pressed → "), msgs[0])
+                self.assertIn("(L0)", msgs[0])
+                self.assertTrue(msgs[1].startswith("#1 released after "), msgs[1])
                 pane.chk_watch.setChecked(False)
                 self.assertFalse(win._watch_timer.isActive())
 
