@@ -35,8 +35,22 @@ else
 fi
 
 mkdir -p "$OUT_DIR"
+
+# make only rebuilds files whose recorded dependencies changed. The build options
+# (build_opts.h / .mk) are not reliably among them: build_opts.h may not have existed
+# at the last build, and .mk options change compiler flags. When they change, start
+# from a clean object directory so every file sees the new options.
+OBJ_DIR="$QMK_DIR/.build/obj_${KEYBOARD//\//_}_kde_custom"
+STAMP="$OBJ_DIR/.pk_build_opts.sha256"
+OPTS_HASH="$(cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null | sha256sum | cut -d' ' -f1)"
+if [[ -d "$OBJ_DIR" && "$(cat "$STAMP" 2>/dev/null)" != "$OPTS_HASH" ]]; then
+  echo "Build options changed since the last build: rebuilding everything."
+  rm -rf "$OBJ_DIR"
+fi
+
 echo "Compiling $KEYBOARD:kde_custom in $QMK_DIR ..."
 make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes "$KEYBOARD:kde_custom"
+echo "$OPTS_HASH" > "$STAMP"
 
 cp -f "$QMK_DIR/$UF2_NAME" "$OUT_DIR/"
 ls -lh "$OUT_DIR/$UF2_NAME"
