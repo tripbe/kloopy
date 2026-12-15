@@ -2,12 +2,12 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# Usage: flash-firmware.sh [aplus|nano2] [--factory]   (default: aplus)
+# Usage: flash-firmware.sh [aplus|nano2|adept] [--factory]   (default: aplus)
 DEVICE="aplus"
 FACTORY=0
 for arg in "$@"; do
   case "$arg" in
-    aplus|nano2) DEVICE="$arg" ;;
+    aplus|nano2|adept) DEVICE="$arg" ;;
     --factory) FACTORY=1 ;;
     *) echo "Unknown argument '$arg'" >&2; exit 2 ;;
   esac
@@ -26,12 +26,19 @@ case "$DEVICE" in
     BOOT_STEPS=("Unplug your Ploopy Nano 2"
                 "Hold its button (or bridge the two gold BOOT vias with tweezers)"
                 "Plug USB back in and release once RPI-RP2 mounts") ;;
+  adept)
+    CUSTOM_UF2="$SCRIPT_DIR/firmware/ploopyco_madromys_rev1_001_kde_custom.uf2"
+    FACTORY_UF2=""
+    BOOT_STEPS=("Unplug your Ploopy Adept"
+                "Hold the bottom-left button (left click)"
+                "Plug USB back in and release once RPI-RP2 mounts") ;;
 esac
 
 TARGET_UF2="$CUSTOM_UF2"
 if [[ "$FACTORY" == 1 ]]; then
   if [[ -z "$FACTORY_UF2" ]]; then
-    echo "No bundled factory UF2 for $DEVICE; build ploopyco/nano_2/rev2_003:via from qmk_firmware instead." >&2
+    echo "No bundled factory UF2 for $DEVICE; build its ':via' keymap from qmk_firmware instead" >&2
+    echo "  (nano2: ploopyco/nano_2/rev2_003:via, adept: ploopyco/madromys/rev1_001:via)." >&2
     exit 1
   fi
   TARGET_UF2="$FACTORY_UF2"

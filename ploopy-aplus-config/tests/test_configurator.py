@@ -23,6 +23,7 @@ from ploopy_aplus_config.kde_mouse import (
     slider_to_scroll_factor,
 )
 from ploopy_aplus_config.keycodes import (
+    ploopy_mouse_items_for_model,
     BUILDER_KEYS,
     FACTORY_KEYMAP,
     KDE_LAYER3_PRESET,
@@ -275,16 +276,24 @@ class ProfileStoreTests(unittest.TestCase):
                 win.switch_device_model(MODEL_ADEPT, hid_path=None)
 
                 self.assertEqual(win.model, MODEL_ADEPT)
-                self.assertFalse(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
-                self.assertNotEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+                # Adept has a KDE custom firmware too; the offline preview simulates it
+                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win._has_custom_fw)
+                self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
 
                 adept_labels = "\n".join(pm_list.item(i).text() for i in range(pm_list.count()))
-                self.assertIn("[DRAG_SCROLL]", adept_labels)
-                self.assertIn("[DPI_CONFIG]", adept_labels)
-                self.assertNotIn("PKC_GESTURE", adept_labels)
-                self.assertNotIn("PKC_SNIPER", adept_labels)
-                self.assertNotIn("PKC_TGL_VERT_SCRL", adept_labels)
+                self.assertIn("PKC_DRAG_SCROLL_TD", adept_labels)
+                self.assertIn("PKC_SNIPER", adept_labels)
+                self.assertNotIn("PKC_TGL_VERT_SCRL", adept_labels)  # A+ wheels only
+                self.assertNotIn("PKC_ADJUST_LED_BRIGHTNESS", adept_labels)
+
+                # On stock Adept firmware the picker offers the stock Ploopy keys instead
+                stock = ploopy_mouse_items_for_model("adept", has_custom_fw=False)
+                stock_codes = [c for _, c in stock]
+                self.assertIn(0x7E01, stock_codes)  # DRAG_SCROLL
+                self.assertIn(0x7E00, stock_codes)  # DPI_CONFIG
+                self.assertNotIn(0x7E44, stock_codes)  # PKC_GESTURE
 
                 # Switch back to A+: 'A+ Custom FW' tab reappears!
                 win.switch_device_model(MODEL_APLUS, hid_path=None)
@@ -670,7 +679,10 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertTrue(MODEL_NANO2.matches_name("Ploopy Corporation Ploopy Nano 2 Trackball"))
         self.assertEqual(MODEL_NANO2.cols, 1)
         self.assertEqual(custom_uf2_name(MODEL_NANO2), "ploopyco_nano_2_rev2_003_kde_custom.uf2")
-        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "")
+        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "ploopyco_madromys_rev1_001_kde_custom.uf2")
+        from dataclasses import replace as dc_replace
+
+        self.assertEqual(custom_uf2_name(dc_replace(MODEL_ADEPT, model_id="other", supports_custom_fw=False)), "")
 
         tel = CustomChannelClient(MockPloopyDevice(model=MODEL_NANO2).xfer).probe_telemetry()
         self.assertEqual(tel.device_type, DEVICE_TYPE_NANO2)
@@ -709,6 +721,34 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertEqual(sent[-1][3], 0x02)
         client.write_extras(ExtrasSettings(wiggle_toggle=True, end_on_keypress=True), 0)
         self.assertEqual(sent[-1][3], 0x03)
+
+    def test_adept_custom_firmware_offline(self):
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.custom_channel import CAP_LEDS, CAP_WHEELS, DEVICE_TYPE_ADEPT
+        from ploopy_aplus_config.main_window import MainWindow
+
+        self.assertTrue(MODEL_ADEPT.supports_custom_fw)
+        tel = CustomChannelClient(MockPloopyDevice(model=MODEL_ADEPT).xfer).probe_telemetry()
+        self.assertEqual(tel.device_type, DEVICE_TYPE_ADEPT)
+        self.assertFalse(tel.has(CAP_WHEELS) or tel.has(CAP_LEDS))
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_ADEPT), store=ProfileStore(base_dir=Path(tmp)))
+            try:
+                self.assertTrue(win._has_custom_fw)
+                panel = win.custom_fw_panel
+                # wheels, gestures, LEDs, sensor (with acceleration), extras
+                self.assertEqual(
+                    [panel.subtabs.isTabVisible(i) for i in range(5)], [False, True, False, True, True]
+                )
+                cfg = panel.collect_config_from_ui()
+                cfg.hardware.accel_enabled = True
+                panel.client.write_all(cfg, save=False)
+                self.assertTrue(panel.client.read_hardware().accel_enabled)
+            finally:
+                win.close()
+                app.processEvents()
 
     def test_cli_runtime_without_custom_firmware(self):
         from unittest import mock
@@ -784,10 +824,14 @@ class FirmwareBuilderTests(unittest.TestCase):
         self.assertTrue((kdir / "build_opts.h").is_file() and (kdir / "build_opts.mk").is_file())
         back = fb.load_options(MODEL_NANO2, self.repo)
         self.assertEqual((back["wiggle_flips"], back["matrix_test"]), (7, False))
+        from dataclasses import replace as dc_replace
+
+        no_fw = dc_replace(MODEL_ADEPT, model_id="other", supports_custom_fw=False)
         with self.assertRaises(ValueError):
-            fb.keymap_dir(MODEL_ADEPT, self.repo)
+            fb.keymap_dir(no_fw, self.repo)
         with self.assertRaises(ValueError):
-            fb.build_command(MODEL_ADEPT)
+            fb.build_command(no_fw)
+        self.assertEqual(fb.keymap_dir(MODEL_ADEPT, self.repo).name, "adept_kde")
 
     def test_firmware_config_reads_every_macro(self):
         """Each generated macro must be consumed by the real firmware sources."""

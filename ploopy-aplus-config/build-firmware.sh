@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build-firmware.sh [aplus|nano2]   (default: aplus)
+# Usage: build-firmware.sh [aplus|nano2|adept]   (default: aplus)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,7 +11,8 @@ DEVICE="${1:-aplus}"
 case "$DEVICE" in
   aplus) KEYBOARD="ploopyco/aplus/rev2_001"; KB_DIR="ploopyco/aplus";  SRC_DIR="kde_custom" ;;
   nano2) KEYBOARD="ploopyco/nano_2/rev2_003"; KB_DIR="ploopyco/nano_2"; SRC_DIR="nano2_kde" ;;
-  *) echo "Unknown device '$DEVICE' (expected: aplus, nano2)" >&2; exit 2 ;;
+  adept) KEYBOARD="ploopyco/madromys/rev1_001"; KB_DIR="ploopyco/madromys"; SRC_DIR="adept_kde" ;;
+  *) echo "Unknown device '$DEVICE' (expected: aplus, nano2, adept)" >&2; exit 2 ;;
 esac
 KEYMAP_SRC="$REPO_DIR/firmware/$SRC_DIR"
 KEYMAP_LINK="$QMK_DIR/keyboards/$KB_DIR/keymaps/kde_custom"

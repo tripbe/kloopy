@@ -149,6 +149,7 @@ MODEL_ADEPT = DeviceModel(
     kde_layer_preset=ADEPT_KDE_PRESET,
     via_vendor_product_id=(PLOOPY_VID << 16) | 0x5C47,
     custom_keycode_base=0x7E00,
+    supports_custom_fw=True,  # firmware/adept_kde
 )
 
 # ---------------------------------------------------------------------------
@@ -202,6 +203,7 @@ MODELS_BY_ID: Dict[str, DeviceModel] = {m.model_id: m for m in ALL_MODELS}
 CUSTOM_FW_KEYBOARDS: Dict[str, str] = {
     "aplus": "ploopyco/aplus/rev2_001",
     "nano2": "ploopyco/nano_2/rev2_003",
+    "adept": "ploopyco/madromys/rev1_001",
 }
 
 

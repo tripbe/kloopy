@@ -37,6 +37,7 @@ POLL_MS = 500
 MANUAL_BOOT_STEPS: Dict[str, str] = {
     "aplus": "Unplug the A+, hold Button #1 (lower-left, not a wheel) and plug it back in.",
     "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in.",
+    "adept": "Unplug the Adept, hold the bottom-left button (left click) and plug it back in.",
 }
 
 

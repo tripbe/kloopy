@@ -415,12 +415,13 @@ class MockPloopyDevice:
             if val_id == VAL_INFO:
                 # Simulates protocol v2 custom firmware for this model
                 is_nano = self.model.model_id == "nano2"
+                is_aplus = self.model.model_id == "aplus"
                 dpi_min, dpi_max = (480, 4020) if is_nano else (100, 12000)
                 pkt[3:6] = CUSTOM_MAGIC
                 pkt[6] = 0x02
-                # A+: all; Nano 2: gestures + hardware + extras + runtime (no wheels / LEDs)
-                pkt[7] = 0x3A if is_nano else 0x3F
-                pkt[13] = 0x02 if is_nano else 0x01
+                # A+: all; Nano 2 / Adept: gestures + hardware + extras + runtime (no wheels / LEDs)
+                pkt[7] = 0x3F if is_aplus else 0x3A
+                pkt[13] = {"aplus": 0x01, "nano2": 0x02, "adept": 0x03}[self.model.model_id]
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = 0

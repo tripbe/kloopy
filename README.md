@@ -1,13 +1,14 @@
 # Ploopy trackballs for KDE
 
 Custom QMK firmware and a native KDE/PyQt6 configurator for Ploopy trackballs:
-the A+ and the Nano 2 (custom firmware + app), and the Adept (app, stock VIA firmware).
+the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
 
 | Path | What |
 |---|---|
 | `firmware/common/` | Shared firmware core: settings over VIA custom channel `0x50` (protocol v2), DPI / sniper, drag scroll, rotation, acceleration, gestures, LEDs, bootloader jump |
 | `firmware/kde_custom/` | A+ keymap: magnetic scroll wheels, handedness, A+ keys |
 | `firmware/nano2_kde/` | Nano 2 keymap: one button (hold = drag scroll, double-tap = lock), wiggle-to-toggle drag scroll |
+| `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
 | `ploopy-aplus-config/` | Desktop configurator (see its README) |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `kde-ploopy-aplus-layout.json` | Saved KDE layout profile |
@@ -30,8 +31,8 @@ pip install -r ploopy-aplus-config/requirements.txt
 ## Build and flash firmware
 
 ```bash
-ploopy-aplus-config/build-firmware.sh [aplus|nano2]   # links the keymap into qmk_firmware, builds the UF2
-ploopy-aplus-config/flash-firmware.sh [aplus|nano2]   # waits for RPI-RP2, copies the UF2
+ploopy-aplus-config/build-firmware.sh [aplus|nano2|adept]   # links the keymap into qmk_firmware, builds the UF2
+ploopy-aplus-config/flash-firmware.sh [aplus|nano2|adept]   # waits for RPI-RP2, copies the UF2
 ploopy-aplus-config/flash-firmware.sh aplus --factory # roll back to stock (needs aplus-trackball/)
 ```
 

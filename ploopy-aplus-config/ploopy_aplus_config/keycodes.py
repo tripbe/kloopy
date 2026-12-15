@@ -932,12 +932,12 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
         ("Scroll Left (MS_WHLL)", 0x00DB),
         ("Scroll Right (MS_WHLR)", 0x00DC),
     ]
-    if model_id == "adept":
+    if model_id == "adept" and not has_custom_fw:
         model_specific = [
             ("Drag Scroll (Adept)", 0x7E01),
             ("Cycle DPI (Adept)", 0x7E00),
         ]
-    elif model_id == "nano2":
+    elif model_id in ("nano2", "adept"):
         if has_custom_fw:
             # KDE custom firmware: shared PKC_* codes, without the A+-only wheel/LED/mirror keys
             model_specific = [

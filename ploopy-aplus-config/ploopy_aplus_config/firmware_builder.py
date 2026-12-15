@@ -25,7 +25,7 @@ BUILD_SCRIPT = APP_DIR / "build-firmware.sh"
 UF2_DIR = APP_DIR / "firmware"
 
 # keymap source folder under firmware/ per model
-KEYMAP_DIRS: Dict[str, str] = {"aplus": "kde_custom", "nano2": "nano2_kde"}
+KEYMAP_DIRS: Dict[str, str] = {"aplus": "kde_custom", "nano2": "nano2_kde", "adept": "adept_kde"}
 
 RP2_LABEL = "RPI-RP2"
 
