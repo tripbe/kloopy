@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "via.h"
+#include "dynamic_keymap.h"
 
 #include "pointing_device_gestures.h"
 #include "pointing_device_accel.h"
@@ -75,8 +76,8 @@ static bool     ds_lock_on           = false;
 static bool     ds_layer_on          = false;
 static bool     ds_td_locked         = false;
 static bool     ds_td_ignore_release = false;
-static uint16_t ds_td_press_time     = 0;
-static uint16_t ds_td_last_tap       = 0;
+static uint32_t ds_td_press_time     = 0;
+static uint32_t ds_td_last_tap       = 0;
 static bool     ds_td_have_tap       = false;
 
 /* QMK assigns layer_state only after layer_state_set_user() returns, so an LED
@@ -734,6 +735,20 @@ bool led_update_user(led_t led_state) {
     return true;
 }
 
+/* After a flash that changed the layer count, the stored button map and macros are
+ * shifted garbage: reset both to the firmware defaults. Kloopy restores the user's copy. */
+static void pk_check_layer_count(void) {
+    if (ext_cfg.keymap_layers == DYNAMIC_KEYMAP_LAYER_COUNT) {
+        return;
+    }
+    if (ext_cfg.keymap_layers != 0 && ext_cfg.keymap_layers != 0xFF) {
+        dynamic_keymap_reset();
+        dynamic_keymap_macro_reset();
+    }
+    ext_cfg.keymap_layers = DYNAMIC_KEYMAP_LAYER_COUNT;
+    pk_save_config();
+}
+
 void eeconfig_init_user(void) {
     pk_set_factory_defaults();
     pk_save_config();
@@ -744,6 +759,7 @@ void keyboard_post_init_user(void) {
     pk_device_post_init();
     last_activity_timer = timer_read32();
     pk_load_config();
+    pk_check_layer_count();
 }
 
 void housekeeping_task_user(void) {
@@ -810,14 +826,18 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             return false;
 
         case PKC_GESTURE:
-            if (ext_cfg.gesture_flags & 0x01) {
-                if (record->event.pressed) {
+            /* Only the press depends on the enable flag: a release must always end the
+             * gesture, or switching gestures off while the key is held would freeze the
+             * pointer until the next press. */
+            if (record->event.pressed) {
+                if (ext_cfg.gesture_flags & 0x01) {
                     pointing_device_gestures_start();
                     gesture_led_active = true;
-                } else {
-                    pointing_device_gestures_end();
-                    gesture_led_active = false;
+                    pk_refresh_leds();
                 }
+            } else if (gesture_led_active) {
+                pointing_device_gestures_end();
+                gesture_led_active = false;
                 pk_refresh_leds();
             }
             return false;
@@ -841,11 +861,11 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     ds_td_ignore_release = true;
                     ds_td_have_tap       = false;
                 } else {
-                    bool second_tap = ds_td_have_tap && timer_elapsed(ds_td_last_tap) < PK_TAPPING_TERM;
+                    bool second_tap = ds_td_have_tap && timer_elapsed32(ds_td_last_tap) < PK_TAPPING_TERM;
                     pk_ds_key_set(true);
                     ds_td_locked     = second_tap;
                     ds_td_have_tap   = false;
-                    ds_td_press_time = timer_read();
+                    ds_td_press_time = timer_read32();
                     if (second_tap) {
                         pk_trigger_blink(1);
                     }
@@ -854,9 +874,9 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 if (ds_td_ignore_release) {
                     ds_td_ignore_release = false;
                 } else if (!ds_td_locked) {
-                    if (timer_elapsed(ds_td_press_time) < PK_TAPPING_TERM) {
+                    if (timer_elapsed32(ds_td_press_time) < PK_TAPPING_TERM) {
                         ds_td_have_tap = true;
-                        ds_td_last_tap = timer_read();
+                        ds_td_last_tap = timer_read32();
                     }
                     pk_ds_key_set(false);
                 }
@@ -932,14 +952,14 @@ typedef struct {
     int16_t  acc;       /* travel against the current direction */
     int8_t   dir;       /* current stroke direction, 0 = none yet */
     uint8_t  flips;
-    uint16_t last_flip;
+    uint32_t last_flip;
 } pk_wiggle_axis_t;
 
 static pk_wiggle_axis_t wiggle_x, wiggle_y;
 
 /* Feed one axis; true when this axis completed a wiggle. */
 static bool pk_wiggle_axis(pk_wiggle_axis_t *a, int16_t v) {
-    if (a->flips && timer_elapsed(a->last_flip) > WIGGLE_GAP_MS) {
+    if (a->flips && timer_elapsed32(a->last_flip) > WIGGLE_GAP_MS) {
         a->flips = 0;
         a->dir   = 0;
         a->acc   = 0;
@@ -963,19 +983,19 @@ static bool pk_wiggle_axis(pk_wiggle_axis_t *a, int16_t v) {
     }
     a->dir       = new_dir;
     a->acc       = 0;
-    a->last_flip = timer_read();
+    a->last_flip = timer_read32();
     return a->flips >= WIGGLE_FLIPS;
 }
 
 static void pk_wiggle_detect(int16_t x, int16_t y) {
-    static uint16_t cooldown = 0;
+    static uint32_t cooldown = 0;
     static bool     cooling  = false;
 
     if (cooling) {
         /* After a toggle, wait until the ball has been still for
          * WIGGLE_COOLDOWN_MS, so one long shake can't toggle twice. */
-        if (timer_elapsed(cooldown) < WIGGLE_COOLDOWN_MS) {
-            cooldown = timer_read();
+        if (timer_elapsed32(cooldown) < WIGGLE_COOLDOWN_MS) {
+            cooldown = timer_read32();
             return;
         }
         cooling = false;
@@ -986,7 +1006,7 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
         memset(&wiggle_x, 0, sizeof(wiggle_x));
         memset(&wiggle_y, 0, sizeof(wiggle_y));
         cooling  = true;
-        cooldown = timer_read();
+        cooldown = timer_read32();
         pk_ds_key_set(!ds_key_active);
         pk_trigger_blink(ds_key_active ? 1 : 2);
     }
@@ -1014,8 +1034,10 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
         if (ext_cfg.sensor_angle_full != 0) {
             float rx       = (float)mouse_report.x * sensor_cos - (float)mouse_report.y * sensor_sin;
             float ry       = (float)mouse_report.x * sensor_sin + (float)mouse_report.y * sensor_cos;
-            mouse_report.x = (mouse_xy_report_t)lrintf(rx);
-            mouse_report.y = (mouse_xy_report_t)lrintf(ry);
+            /* clamp: rotating a large 8-bit report (Adept) can exceed its range */
+            long lx = lrintf(rx), ly = lrintf(ry);
+            mouse_report.x = (mouse_xy_report_t)CONSTRAIN_HID_XY(lx);
+            mouse_report.y = (mouse_xy_report_t)CONSTRAIN_HID_XY(ly);
         }
 
         /* 2. Drag action: movement becomes key taps (takes precedence over drag scroll) */

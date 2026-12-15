@@ -325,8 +325,25 @@ def try_mount_rp2() -> Optional[Path]:
 def copy_uf2(uf2: Path, mount: Path) -> Path:
     """Copy the firmware onto the bootloader drive; the RP2040 reboots when done."""
     target = mount / uf2.name
-    with open(uf2, "rb") as src, open(target, "wb") as dst:
-        shutil.copyfileobj(src, dst)
+    size = uf2.stat().st_size
+    written = 0
+    dst = open(target, "wb")
+    try:
+        with open(uf2, "rb") as src:
+            while chunk := src.read(64 * 1024):
+                dst.write(chunk)
+                written += len(chunk)
         dst.flush()
         os.fsync(dst.fileno())
+    except OSError:
+        # The RP2040 reboots as soon as it has the last block, so the final flush/sync
+        # can fail even though the firmware arrived. Only a short write is a real failure.
+        if written < size:
+            raise
+    finally:
+        try:
+            dst.close()
+        except OSError:
+            if written < size:
+                raise
     return target

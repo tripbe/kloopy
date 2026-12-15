@@ -9,8 +9,9 @@
 
 #include <stdlib.h>
 
-static int8_t   history_x[SCROLL_HISTORY_SIZE];
-static int8_t   history_y[SCROLL_HISTORY_SIZE];
+/* int16: on the A+ / Nano 2 one report can carry more than 127 counts */
+static int16_t  history_x[SCROLL_HISTORY_SIZE];
+static int16_t  history_y[SCROLL_HISTORY_SIZE];
 static uint16_t history_time[SCROLL_HISTORY_SIZE];
 static uint8_t  history_head;
 static uint8_t  history_tail;

@@ -928,7 +928,10 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(fb, "uf2_path", lambda m: uf2), \
              mock.patch.object(fb, "find_rp2_mount", fake_mount), \
              mock.patch.object(fb, "rp2_block_device", lambda: None), \
-             mock.patch.object(build_dialog, "list_connected_ploopy_devices", lambda: [disc]), \
+             mock.patch.object(
+                 build_dialog, "list_connected_ploopy_devices",
+                 # gone while in the bootloader, back once the firmware was copied
+                 lambda: [] if state["mounted"] and not (mnt / uf2.name).exists() else [disc]), \
              mock.patch.object(build_dialog, "PloopyDevice", device_factory), \
              mock.patch.object(build_dialog, "POLL_MS", 20):
             dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
@@ -1375,6 +1378,118 @@ class LogPaneTests(unittest.TestCase):
 
                 pane.clear()
                 self.assertEqual(pane.text(), "")
+            finally:
+                win.close()
+                app.processEvents()
+
+
+class ReviewFixTests(unittest.TestCase):
+    def setUp(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    def test_premounted_drive_needs_confirmation_and_a_restart(self) -> None:
+        from unittest import mock
+        from PyQt6.QtCore import QEventLoop, QTimer
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import build_dialog
+        from kloopy import firmware_builder as fb
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import DiscoveredDevice
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            uf2 = tmp / "fw.uf2"
+            uf2.write_bytes(b"firmware")
+            mnt = tmp / "RPI-RP2"
+            mnt.mkdir()
+            disc = DiscoveredDevice(path="/dev/fake", model=MODEL_NANO2, hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
+            for answer in (False, True):
+                with mock.patch.object(fb, "REPO_DIR", tmp), \
+                     mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "exit 0"]), \
+                     mock.patch.object(fb, "uf2_path", lambda m: uf2), \
+                     mock.patch.object(fb, "find_rp2_mount", lambda: mnt), \
+                     mock.patch.object(fb, "rp2_block_device", lambda: None), \
+                     mock.patch.object(build_dialog, "list_connected_ploopy_devices", lambda: [disc]), \
+                     mock.patch.object(build_dialog, "REAPPEAR_WAIT_S", 0.3), \
+                     mock.patch.object(build_dialog.BuildFlashDialog, "_confirm_premounted", lambda self, m: answer):
+                    (tmp / "firmware" / "nano2_kde").mkdir(parents=True, exist_ok=True)
+                    dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: self.fail("no reboot"))
+                    dlg._timer.setInterval(20)
+                    loop = QEventLoop()
+                    QTimer.singleShot(3000, loop.quit)
+                    check = QTimer()
+                    check.timeout.connect(lambda: loop.quit() if dlg._stage in ("done", "failed") or "✖" in dlg.log.toPlainText() else None)
+                    check.start(20)
+                    dlg.start()
+                    loop.exec()
+                    log = dlg.log.toPlainText()
+                    if not answer:
+                        self.assertIn("Cancelled", log)
+                        self.assertFalse((mnt / uf2.name).exists())
+                    else:
+                        # copied, but the trackball never left: no false "Done"
+                        self.assertTrue((mnt / uf2.name).exists())
+                        self.assertIn("never restarted", log)
+                        self.assertNotIn("✔ Done", log)
+                    dlg.close()
+                    app.processEvents()
+
+    def test_copy_tolerates_error_after_last_block(self) -> None:
+        from unittest import mock
+        from kloopy import firmware_builder as fb
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "a.uf2"
+            src.write_bytes(b"x" * 1000)
+            dst = Path(tmp) / "drive"
+            dst.mkdir()
+            with mock.patch.object(fb.os, "fsync", side_effect=OSError(5, "EIO")):
+                self.assertEqual(fb.copy_uf2(src, dst).read_bytes(), b"x" * 1000)
+
+    def test_cancel_kills_the_whole_build(self) -> None:
+        import subprocess
+        import time as _t
+        from kloopy.build_dialog import _children, kill_process_tree
+
+        proc = subprocess.Popen(["bash", "-c", "sleep 30 & sleep 30 & wait"])
+        try:
+            deadline = _t.monotonic() + 3
+            while len(_children(proc.pid)) < 2 and _t.monotonic() < deadline:
+                _t.sleep(0.05)
+            kids = _children(proc.pid)
+            self.assertEqual(len(kids), 2)
+            kill_process_tree(proc.pid)
+            _t.sleep(0.3)
+            for k in kids:
+                self.assertFalse(Path(f"/proc/{k}").exists() and "Z" not in Path(f"/proc/{k}/stat").read_text().split()[2])
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_after_flash_restores_map_even_if_macros_fail(self) -> None:
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.hid_device import HidDeviceError
+        from kloopy.macros import MacroSlot, MacroStep
+        from kloopy.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        dev = MockPloopyDevice()
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=dev, store=ProfileStore(base_dir=Path(tmp)))
+            try:
+                saved = [list(r) for r in win.keymap]
+                saved[2][1] = 0x0119
+                dev.reset_keymap()
+
+                def broken(_data):
+                    raise HidDeviceError("verify failed")
+
+                dev.write_macro_buffer = broken
+                msg = win._after_flash(saved, [MacroSlot("x", [MacroStep("text", "hi")])])
+                self.assertEqual(win.keymap, saved)
+                self.assertIn("Restored your button map", msg)
+                self.assertIn("Macros NOT restored", msg)
             finally:
                 win.close()
                 app.processEvents()

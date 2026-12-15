@@ -84,6 +84,22 @@ if [[ "$FACTORY" == 0 ]]; then
   fi
 fi
 
+# A drive that is already mounted may belong to another device (a second Ploopy, a Pico):
+# copying there would flash the wrong board. Ask first.
+if PRE_MNT="$(find_rp2)"; then
+  echo "A bootloader drive is already mounted at $PRE_MNT." >&2
+  echo "It may belong to another device; firmware for the wrong board can damage it." >&2
+  if [[ -t 0 ]]; then
+    read -r -p "Copy the $DEVICE firmware to it anyway? [y/N] " ANSWER
+  else
+    ANSWER=n
+  fi
+  if [[ ! "$ANSWER" =~ ^[Yy]$ ]]; then
+    echo "Cancelled. Unplug the other device (or eject $PRE_MNT) and run this again." >&2
+    exit 1
+  fi
+fi
+
 echo "Waiting for $DEVICE in RP2040 bootloader mode (RPI-RP2)..."
 echo "  (Already on custom firmware? Use 'Reboot into Bootloader' in the configurator instead.)"
 for i in "${!BOOT_STEPS[@]}"; do

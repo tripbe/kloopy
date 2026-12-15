@@ -1874,27 +1874,35 @@ class MainWindow(QMainWindow):
         self.reconnect_device()
         if not self.device.connected:
             raise HidDeviceError("the app could not reconnect to the trackball (try Rescan / Read)")
-        macro_note = ""
-        if macros is not None and self._macro_count:
+        def restore_macros() -> str:
+            # after the button map, so a macro problem can't stop the map restore
+            if macros is None or not self._macro_count:
+                return ""
             current = [s.to_dict()["steps"] for s in self.macro_editor.saved_slots()]
             wanted = [s.to_dict()["steps"] for s in macros[: self._macro_count]]
-            if current[: len(wanted)] != wanted:
+            if current[: len(wanted)] == wanted:
+                return ""
+            try:
                 self._write_macros(macros)
-                macro_note = " Restored your macros."
+            except (HidDeviceError, ValueError) as exc:
+                self._log(f"Restoring macros failed: {exc}", logging.WARNING)
+                return f" Macros NOT restored ({exc}); import the pre_flash backup to get them back."
+            return " Restored your macros."
+
         if keymap is None:
-            return "Reconnected. Button map left as the new firmware set it." + macro_note
+            return "Reconnected. Button map left as the new firmware set it." + restore_macros()
         n = len(self.keymap)  # the new firmware's layer count
         restored = [list(r[: self.model.cols]) for r in keymap[:n]]
         while len(restored) < n:
             restored.append([0x0001] * self.model.cols)
         if restored == self.keymap:
-            return "Reconnected. Button map was not reset by the flash; nothing to restore." + macro_note
+            return "Reconnected. Button map was not reset by the flash; nothing to restore." + restore_macros()
         self._write_full_keymap(restored, record_undo=True, status_msg="Restored your button map after flashing.")
         if self.device.get_keymap() != restored:
             raise HidDeviceError("writing the button map back did not stick; import the pre_flash backup")
         dropped = len(keymap) - n
         extra = f" ({dropped} layer(s) beyond the new layer count were not restored)" if dropped > 0 else ""
-        return f"Reconnected. Restored your button map{extra}.{macro_note}"
+        return f"Reconnected. Restored your button map{extra}.{restore_macros()}"
 
     def _reboot_for_flash(self) -> bool:
         """Used by the Build & Flash dialog: True if the trackball was asked to reboot."""

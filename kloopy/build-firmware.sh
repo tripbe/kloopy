@@ -44,7 +44,7 @@ OBJ_DIR="$QMK_DIR/.build/obj_${KEYBOARD//\//_}_kde_custom"
 STAMP="$OBJ_DIR/.pk_build_opts.sha256"
 # The keymap folder's location is part of the stamp: dependency files record full
 # paths, so a moved or renamed folder also needs a clean build.
-OPTS_HASH="$( { echo "$KEYMAP_SRC"; cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null; } | sha256sum | cut -d' ' -f1)"
+OPTS_HASH="$( { echo "$KEYMAP_SRC"; cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)"
 if [[ -d "$OBJ_DIR" && "$(cat "$STAMP" 2>/dev/null)" != "$OPTS_HASH" ]]; then
   echo "Build options or keymap folder changed since the last build: rebuilding everything."
   rm -rf "$OBJ_DIR"

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import logging
+import os
+import signal
 
 import re
+from pathlib import Path
 import time
 from typing import Callable, Dict, Optional
 
 from PyQt6.QtCore import QProcess, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor
 from PyQt6.QtWidgets import (
+    QMessageBox,
     QCheckBox,
     QDialog,
     QFormLayout,
@@ -43,6 +47,35 @@ MANUAL_BOOT_STEPS: Dict[str, str] = {
     "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in.",
     "adept": "Unplug the Adept, hold the bottom-left button (left click) and plug it back in.",
 }
+
+
+def _children(pid: int) -> list:
+    out = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rsplit(")", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if len(fields) > 1 and int(fields[1]) == pid:
+            out.append(int(stat.parent.name))
+    return out
+
+
+def kill_process_tree(pid: int) -> None:
+    """SIGTERM pid's descendants (deepest first), so Cancel also stops make and the compilers."""
+    if pid <= 0:
+        return
+    todo, seen = [pid], []
+    while todo:
+        p = todo.pop()
+        for c in _children(p):
+            seen.append(c)
+            todo.append(c)
+    for p in reversed(seen):
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass
 
 
 class BuildFlashDialog(QDialog):
@@ -254,8 +287,14 @@ class BuildFlashDialog(QDialog):
             self._finish("Done. Flash later with: ./flash-firmware.sh " + self.model.model_id)
             return
 
-        if fb.find_rp2_mount() is not None:
-            self._say("Bootloader drive already mounted.")
+        self._device_gone = False
+        pre = fb.find_rp2_mount()
+        if pre is not None:
+            # It may belong to another device (a second Ploopy, a Pico): never assume
+            if not self._confirm_premounted(pre):
+                self._fail(f"Cancelled: unplug the other device or eject {pre}, then try again.")
+                return
+            self._say(f"Using the bootloader drive that was already mounted at {pre}.")
         elif self._reboot():
             self._say("Asked the trackball to reboot into its bootloader…")
         else:
@@ -268,8 +307,24 @@ class BuildFlashDialog(QDialog):
         self._deadline = time.monotonic() + RP2_WAIT_S
         self._timer.start()
 
+    def _confirm_premounted(self, mnt) -> bool:
+        ans = QMessageBox.question(
+            self,
+            "Bootloader Drive Already Mounted",
+            f"A bootloader drive (RPI-RP2) is already mounted at {mnt}.\n\n"
+            "It may belong to another device, such as a second trackball or a Raspberry Pi Pico. "
+            f"Firmware for the {self.model.short_name} can damage a different board.\n\n"
+            f"Copy the {self.model.short_name} firmware to it?",
+        )
+        return ans == QMessageBox.StandardButton.Yes
+
+    def _target_present(self) -> list:
+        return [d for d in list_connected_ploopy_devices() if d.model.model_id == self.model.model_id]
+
     def _poll(self) -> None:
         if self._stage == "wait_rp2":
+            if not self._target_present():
+                self._device_gone = True  # in its bootloader (or unplugged)
             mnt = fb.find_rp2_mount()
             if mnt is None and not self._mount_tried and fb.rp2_block_device() is not None:
                 self._mount_tried = True
@@ -292,7 +347,17 @@ class BuildFlashDialog(QDialog):
             elif time.monotonic() > self._deadline:
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
         elif self._stage == "wait_device":
-            found = [d for d in list_connected_ploopy_devices() if d.model.model_id == self.model.model_id]
+            found = self._target_present()
+            if not found:
+                self._device_gone = True
+            if found and not self._device_gone:
+                # Still the trackball that never left: the firmware went somewhere else
+                if time.monotonic() > self._deadline:
+                    self._fail(
+                        f"The {self.model.short_name} never restarted, so the firmware was probably "
+                        "copied to a different device. Check what is plugged in before trying again."
+                    )
+                return
             # The hidraw node appears before udev has applied its permissions, so the
             # first open can fail with "Permission denied": keep retrying until the deadline.
             if found and self._report_new_firmware(found[0].path, final=time.monotonic() > self._deadline):
@@ -352,6 +417,7 @@ class BuildFlashDialog(QDialog):
 
     def cancel(self) -> None:
         if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            kill_process_tree(int(self._proc.processId()))  # make -j runs as children of bash
             self._proc.kill()
             self._proc.waitForFinished(3000)
         self._fail("Cancelled.")
