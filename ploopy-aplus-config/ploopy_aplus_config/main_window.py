@@ -1747,26 +1747,35 @@ class MainWindow(QMainWindow):
             reboot_to_bootloader=self._reboot_for_flash,
             telemetry=self.custom_fw_panel.telemetry,
             keymap_backup=backup,
+            after_flash=lambda restore: self._after_flash(snapshot if restore else None),
             parent=self,
         )
-        dlg.flashed.connect(lambda restore: self._after_flash(snapshot if restore else None))
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
 
-    def _after_flash(self, keymap: Optional[List[List[int]]]) -> None:
-        """Reconnect after Build & Flash and optionally write the saved button map back."""
+    def _after_flash(self, keymap: Optional[List[List[int]]]) -> str:
+        """Reconnect after Build & Flash and optionally write the saved button map back.
+
+        Returns a one-line result for the Build & Flash log.
+        """
         self.reconnect_device()
-        if keymap is None or not self.device.connected:
-            return
+        if not self.device.connected:
+            raise HidDeviceError("the app could not reconnect to the trackball (try Rescan / Read)")
+        if keymap is None:
+            return "Reconnected. Button map left as the new firmware set it."
         n = len(self.keymap)  # the new firmware's layer count
         restored = [list(r[: self.model.cols]) for r in keymap[:n]]
         while len(restored) < n:
             restored.append([0x0001] * self.model.cols)
-        if restored != self.keymap:
-            self._write_full_keymap(restored, record_undo=True, status_msg="Restored your button map after flashing.")
-        else:
-            self.statusBar().showMessage("Button map unchanged by the flash.", 5000)
+        if restored == self.keymap:
+            return "Reconnected. Button map was not reset by the flash; nothing to restore."
+        self._write_full_keymap(restored, record_undo=True, status_msg="Restored your button map after flashing.")
+        if self.device.get_keymap() != restored:
+            raise HidDeviceError("writing the button map back did not stick; import the pre_flash backup")
+        dropped = len(keymap) - n
+        extra = f" ({dropped} layer(s) beyond the new layer count were not restored)" if dropped > 0 else ""
+        return f"Reconnected. Restored your button map{extra}."
 
     def _reboot_for_flash(self) -> bool:
         """Used by the Build & Flash dialog: True if the trackball was asked to reboot."""

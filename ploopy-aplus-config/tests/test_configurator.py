@@ -906,14 +906,20 @@ class FirmwareBuilderTests(unittest.TestCase):
             dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
             dlg._timer.setInterval(20)
             flashed = []
-            dlg.flashed.connect(lambda restore: flashed.append(restore))
+            restores = []
+            dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
+            dlg.flashed.connect(lambda: flashed.append(True))
             loop = QEventLoop()
             dlg.flashed.connect(loop.quit)
             QTimer.singleShot(10000, loop.quit)
             dlg.start()
             loop.exec()
             log = dlg.log.toPlainText()
-            self.assertEqual(flashed, [True], log)  # restore requested (backup existed)
+            self.assertEqual(flashed, [True], log)
+            self.assertEqual(restores, [True])  # restore requested (backup existed)
+            self.assertIn("Restored your button map", log)
+            self.assertIn("✔ Done", log)
+            self.assertIn("Done", dlg.status.text())
             self.assertGreaterEqual(opens["n"], 3)  # retried past the permission race
             self.assertEqual(rebooted, [True])
             self.assertEqual((mnt / uf2.name).read_bytes(), b"firmware")
@@ -936,12 +942,13 @@ class FirmwareBuilderTests(unittest.TestCase):
                 saved[3][0] = parse_keycode("LGUI(KC_W)")
                 # simulate VIA having reset the map to firmware defaults on the new build
                 dev.reset_keymap()
-                win._after_flash(saved)
+                self.assertIn("Restored your button map", win._after_flash(saved))
                 self.assertEqual(win.keymap, saved)
+                self.assertIn("nothing to restore", win._after_flash(saved))
                 self.assertEqual(dev.get_keymap(), saved)
                 # restore declined: the map stays as the firmware left it
                 dev.reset_keymap()
-                win._after_flash(None)
+                self.assertIn("left as the new firmware set it", win._after_flash(None))
                 self.assertEqual(win.keymap, dev.get_keymap())
                 self.assertNotEqual(win.keymap, saved)
             finally:

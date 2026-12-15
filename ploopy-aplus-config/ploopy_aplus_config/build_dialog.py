@@ -48,8 +48,8 @@ class BuildFlashDialog(QDialog):
     False when it can't (stock firmware, offline), in which case the user is told how.
     """
 
-    # the trackball is back after a successful flash; argument: restore the button map
-    flashed = pyqtSignal(bool)
+    # emitted after a successful flash, once after_flash (if any) has run
+    flashed = pyqtSignal()
 
     def __init__(
         self,
@@ -57,11 +57,14 @@ class BuildFlashDialog(QDialog):
         reboot_to_bootloader: Callable[[], bool],
         telemetry: Optional[LiveTelemetry] = None,
         keymap_backup: Optional[str] = None,
+        after_flash: Optional[Callable[[bool], str]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
+        """after_flash(restore_button_map) reconnects the app and returns a result line."""
         super().__init__(parent)
         self.model = model
         self._reboot = reboot_to_bootloader
+        self._after_flash = after_flash
         self._proc: Optional[QProcess] = None
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)
@@ -292,11 +295,18 @@ class BuildFlashDialog(QDialog):
             if tel.build_flags is not None
             else "build flags not reported"
         )
-        self._finish(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
+        self._say(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
         restore = self.chk_restore.isChecked()
-        if restore:
-            self._say("Restoring your button map…")
-        self.flashed.emit(restore)
+        if self._after_flash is not None:
+            if restore:
+                self._say("Restoring your button map…")
+            try:
+                self._say(self._after_flash(restore))
+            except Exception as exc:  # report, don't leave the dialog hanging
+                self._fail(f"Reconnecting after the flash failed: {exc}")
+                return True
+        self._finish("✔ Done. You can close this window.")
+        self.flashed.emit()
         return True
 
     def _finish(self, msg: str) -> None:
