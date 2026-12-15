@@ -103,6 +103,49 @@ kloopy --sniper toggle          # first trackball with custom firmware
 `on` / `off` work too. Without `--device` the first connected trackball running the
 custom firmware is used.
 
+## Troubleshooting
+
+**"Permission denied opening /dev/hidraw…"**
+The udev rule is missing or the trackball was plugged in before it was installed. Install
+`udev/70-ploopy.rules` (see Setup), then unplug and replug the trackball. Right after a
+flash the message can appear briefly while udev catches up; Kloopy retries on its own.
+
+**Build fails before compiling**
+`build-firmware.sh` names the missing tool, branch, submodule or module and prints the
+command that fixes it (see Requirements). A message about `keyboards/ploopyco/...` means
+the QMK tree is not on Ploopy's `ploopyco/a+` branch.
+
+**No RPI-RP2 drive appears when flashing**
+Trackballs running the custom firmware reboot into the bootloader from Kloopy. On stock
+firmware, or if that fails, do it by hand:
+
+| Model | Bootloader |
+|---|---|
+| A+ | Unplug, hold Button #1 (lower-left, not a wheel), plug back in |
+| Nano 2 | Unplug, hold its button (or bridge the two gold BOOT pads), plug back in |
+| Adept | Unplug, hold the bottom-left button (left click), plug back in |
+
+If the drive shows up in Dolphin but is not mounted, click it, or let Kloopy mount it
+(needs `udisksctl`). If a bootloader drive is *already* mounted when you start, Kloopy and
+`flash-firmware.sh` ask first: it may belong to another device, and firmware for the wrong
+board can damage it.
+
+**Button map or macros look reset after flashing**
+VIA resets them when the new firmware was built on a different day, and the custom
+firmware resets them when the number of layers changed. Kloopy puts them back if
+"Restore my current button map and macros" is ticked. Otherwise import the backup that
+was saved just before the flash, from `~/.config/kloopy/backups/` (Profiles → Import
+Layout JSON, or `kloopy --import-json <file>`).
+
+**Live Matrix Test, or button presses in the log, show nothing**
+The firmware was built without "Live Matrix Test support". Turn it on in Build & Flash and
+reflash. Stock VIA firmware never reports buttons.
+
+**Wiggle doesn't toggle drag scroll**
+Shake the ball quickly (about 3 back-and-forths), then stop. To make it easier, lower
+"Wiggle: shakes needed" or "Wiggle: minimum swing" in Build & Flash. Tick "Watch
+trackball" in the log to see when drag scroll switches.
+
 ## Tests
 
 ```bash

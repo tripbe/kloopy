@@ -1,0 +1,62 @@
+# Kloopy
+
+Custom QMK firmware for three Ploopy trackballs (A+, Nano 2, Adept) and Kloopy, the PyQt6
+KDE app that configures them over VIA raw HID. See README.md for setup and requirements.
+
+## Layout
+
+- `firmware/common/`: shared firmware core (`ploopy_kde.c/.h`), plus code adapted from
+  plodah (`dragscroll_straighten`, `task_switch`, GPL-2.0: keep their headers).
+- `firmware/{aplus_kde,nano2_kde,adept_kde}/`: per-device keymaps (device hooks
+  `pk_device_*`, layers, config). `build-firmware.sh` symlinks each into the QMK tree as
+  keymap `kde_custom`; edit them here, never under `qmk_firmware/`.
+- `kloopy/kloopy/`: the app. `hid_device.py` (VIA + mock device), `custom_channel.py`
+  (custom firmware protocol), `macros.py`, `picker.py` (Assign pane), `macro_editor.py`,
+  `build_dialog.py` + `firmware_builder.py` (Build & Flash), `log_pane.py`,
+  `main_window.py`.
+- `qmk_firmware/`, `aplus-trackball/`, `ploopy_viamenus/` are third-party clones,
+  git-ignored. QMK must be Ploopy's fork on branch `ploopyco/a+` (master lacks these
+  boards), with drashna/qmk_modules cloned into `qmk_firmware/modules/drashna`.
+
+## Commands
+
+```bash
+cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests   # all tests
+for d in aplus nano2 adept; do kloopy/build-firmware.sh $d; done              # firmware
+kloopy/bin/kloopy --offline --device nano2                                    # app, no hardware
+kloopy/bin/kloopy --check                                                     # read-only, real devices
+QT_QPA_PLATFORM=offscreen python3 docs/make_screenshots.py                    # docs images
+```
+
+A firmware change is done only when all three builds pass. An app change needs the tests
+to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware protocol.
+
+## Do not break
+
+- **Settings stored on the trackballs** (`pk_config_t` in `ploopy_kde.h`, 192-byte EEPROM
+  user datablock): never reorder, resize or remove fields. Only append, keep the
+  `_Static_assert` on the size, and give new fields a safe meaning for the zero bytes old
+  firmware leaves behind (see `ext2_version` and `keymap_layers`). `PK_CONFIG_MAGIC`'s
+  value must never change, or every trackball loses its settings.
+- **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`,
+  value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
+  sides together and keep the app working with protocol v1 firmware.
+- **VIA resets the button map and macros** when the firmware's build *date* changes; the
+  firmware also resets them when the layer count changes. Anything that flashes must back
+  up the button map and macros first and offer to restore them.
+- **Flashing safety**: never copy a UF2 to an RPI-RP2 drive that may belong to another
+  board without asking; only report success after the trackball left and came back.
+- **Old user data still loads**: profiles with schema `ploopy-aplus-profile-v1` /
+  key `aplus_custom`, and the settings folder `~/.config/ploopy-aplus-config` (moved to
+  `~/.config/kloopy` on first start).
+- Build options live in git-ignored `firmware/*/build_opts.{h,mk,json}`, written by the
+  Build & Flash dialog; `build-firmware.sh` rebuilds from scratch when they change.
+
+## Conventions
+
+- Before writing to a real trackball (keymap, macros, settings, flashing), ask the user;
+  reading (`--check`, telemetry) is fine.
+- Screenshots come from the offline preview (`docs/make_screenshots.py`), so they never
+  show personal data or real paths.
+- Commits in this repo use the GitHub address `6697512+tripbe@users.noreply.github.com`
+  (set in the repo's git config). Public repo: github.com/tripbe/kloopy. Ask before pushing.
