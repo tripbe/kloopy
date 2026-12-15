@@ -297,7 +297,7 @@ class CustomFirmwarePanel(QWidget):
         self.spn_deadzone.setSingleStep(8)
 
         self.cmb_hires = QComboBox()
-        self.cmb_hires.addItems(["Auto (Hi-Res on Linux/Windows)", "Force Hi-Res Smooth", "Force Stepped Ticks"])
+        self.cmb_hires.addItems(["Auto (Hi-Res on Linux/Windows)", "Force Hi-Res Smooth", "Hi-Res Off (one notch per tick)"])
         self.chk_inv_left = QCheckBox("Invert Left Wheel direction")
         self.chk_inv_right = QCheckBox("Invert Right Wheel direction")
         self.chk_suppress_press = QCheckBox("Suppress wheel scroll while wheel button is pressed")

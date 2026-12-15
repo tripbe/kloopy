@@ -68,7 +68,7 @@ typedef struct __attribute__((packed)) {
     uint16_t          keycode_tick_size;
     uint16_t          volume_tick_size;
     uint16_t          deadzone;
-    uint8_t           wheel_flags; /* bit0:inv_L, bit1:inv_R, bit2:suppress_pressed, bits3-4:hires_mode */
+    uint8_t           wheel_flags; /* bit0:inv_L, bit1:inv_R, bit2:suppress_pressed, bits3-4:hires_mode (0 auto, 1 smooth, 2 stepped = one notch per tick) */
     wheel_layer_cfg_t wheel_layers[8];
     /* Gestures */
     uint8_t           gesture_flags; /* bit0:enabled, bit1:blink, bit2:four_way_only */
@@ -782,6 +782,18 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
  * Scroll Wheels + Tunable Drag Scroll + Sensor Angle Rotation
  * ========================================================================= */
 
+/* Wheel units for one classic notch in stepped mode. The USB descriptor always
+ * advertises the hi-res Resolution Multiplier (120); Linux and Windows honour it and
+ * read 1 unit as 1/120 notch, so a stepped tick must send the full 120. macOS ignores
+ * the multiplier, and for an unknown host we keep the stock behaviour of 1 unit. */
+static int16_t stepped_notch_units(void) {
+    os_variant_t os = detected_host_os();
+    if (os == OS_LINUX || os == OS_WINDOWS) {
+        return (int16_t)pointing_device_get_hires_scroll_resolution();
+    }
+    return 1;
+}
+
 static bool use_hires_scroll(void) {
     uint8_t mode = (ext_cfg.wheel_flags >> 3) & 0x03;
     if (mode == 1) return true;
@@ -843,7 +855,7 @@ static void execute_wheel_action(
                     mouse_report->v -= hires_scroll_step(delta, ext_cfg.vert_speed_div, tick_acc);
                 }
             } else {
-                mouse_report->v -= tick_step(delta, TMAG5273_LOWRES_TICK_SIZE, tick_acc);
+                mouse_report->v -= tick_step(delta, TMAG5273_LOWRES_TICK_SIZE, tick_acc) * stepped_notch_units();
             }
             break;
 
@@ -853,7 +865,7 @@ static void execute_wheel_action(
                     mouse_report->h += hires_scroll_step(delta, ext_cfg.horiz_speed_div, tick_acc);
                 }
             } else {
-                mouse_report->h += tick_step(delta, TMAG5273_LOWRES_TICK_SIZE, tick_acc);
+                mouse_report->h += tick_step(delta, TMAG5273_LOWRES_TICK_SIZE, tick_acc) * stepped_notch_units();
             }
             break;
 
