@@ -920,10 +920,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 #    define WIGGLE_FLIPS 5
 #endif
 #ifndef WIGGLE_GAP_MS
-#    define WIGGLE_GAP_MS 250
+#    define WIGGLE_GAP_MS 300
 #endif
 #ifndef WIGGLE_COOLDOWN_MS
-#    define WIGGLE_COOLDOWN_MS 700
+#    define WIGGLE_COOLDOWN_MS 400
 #endif
 
 static void pk_wiggle_detect(int16_t x, int16_t y) {
@@ -935,7 +935,12 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
     static bool     cooling   = false;
 
     if (cooling) {
-        if (timer_elapsed(cooldown) < WIGGLE_COOLDOWN_MS) return;
+        /* After a toggle, wait until the ball has been still for
+         * WIGGLE_COOLDOWN_MS, so one long shake can't toggle twice. */
+        if (timer_elapsed(cooldown) < WIGGLE_COOLDOWN_MS) {
+            cooldown = timer_read();
+            return;
+        }
         cooling = false;
     }
     if (flips && timer_elapsed(last_flip) > WIGGLE_GAP_MS) {
@@ -945,6 +950,16 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
     }
     if (abs(y) > abs(x)) {
         return; /* only horizontal shakes */
+    }
+    if (x == 0) {
+        return;
+    }
+    /* acc measures travel against the current direction. Movement that keeps
+     * going the same way restarts it, so each reversal only needs
+     * WIGGLE_AMPLITUDE counts however long the previous stroke was. */
+    if (dir != 0 && (x > 0) == (dir > 0)) {
+        acc = 0;
+        return;
     }
     acc += x;
     int8_t new_dir = acc >= WIGGLE_AMPLITUDE ? 1 : (acc <= -WIGGLE_AMPLITUDE ? -1 : 0);

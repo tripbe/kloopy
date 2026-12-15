@@ -610,7 +610,7 @@ class CustomFirmwarePanel(QWidget):
             "75 % drops sideways scroll that is under 75 % of the vertical scroll; 100 % is fully one-dimensional."
         )
         self.chk_ds_end_on_key = QCheckBox("End drag scroll when any other button is pressed")
-        self.chk_ds_wiggle = QCheckBox("Wiggle the ball left-right (5 quick shakes) to toggle drag scroll")
+        self.chk_ds_wiggle = QCheckBox("Wiggle the ball left-right quickly (about 3 back-and-forths, then stop) to toggle drag scroll")
         self.cmb_ds_caps = QComboBox()
         self.cmb_ds_num = QComboBox()
         self.cmb_ds_scroll = QComboBox()
