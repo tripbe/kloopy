@@ -1,0 +1,493 @@
+"""Macros tab: edit, record and store the trackball's QMK dynamic macros."""
+
+from __future__ import annotations
+
+import copy
+from typing import Dict, List, Optional
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .keycodes import format_keycode, parse_keycode
+from .macros import (
+    MacroError,
+    MacroSlot,
+    MacroStep,
+    encode_buffer,
+    simplify_presses,
+    steps_for_keycode,
+    summarize,
+    validate_step,
+)
+from .qt_keys import qmk_for_qt_key
+
+
+class MacroRecorderButton(QPushButton):
+    """Checkable button: while checked it grabs the keyboard and records presses/releases."""
+
+    recorded = pyqtSignal(list)  # List[MacroStep]
+
+    IDLE_TEXT = "● Record Keys"
+    REC_TEXT = "■ Recording… type now, click here to stop"
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(self.IDLE_TEXT, parent)
+        self.setCheckable(True)
+        self.record_delays = True
+        self.min_delay_ms = 50
+        self.combine_taps = True
+        self._events: List[tuple] = []  # (kind, keycode, timestamp_ms)
+        self._held: List[int] = []
+        self.toggled.connect(self._on_toggled)
+
+    def _on_toggled(self, on: bool) -> None:
+        if on:
+            self._events = []
+            self._held = []
+            self.setText(self.REC_TEXT)
+            self.grabKeyboard()
+        else:
+            self.releaseKeyboard()
+            self.setText(self.IDLE_TEXT)
+            steps = self.steps_from_events(self._events)
+            # keys still held when recording stopped get released at the end
+            steps += [MacroStep("up", kc) for kc in reversed(self._held)]
+            if steps:
+                self.recorded.emit(steps)
+
+    def feed(self, kind: str, qt_key: int, timestamp_ms: int) -> None:
+        """Record one key event (also used by tests)."""
+        kc = qmk_for_qt_key(qt_key)
+        if kc is None:
+            return
+        if kind == "down":
+            if kc in self._held:
+                return  # auto-repeat
+            self._held.append(kc)
+        else:
+            if kc not in self._held:
+                return
+            self._held.remove(kc)
+        self._events.append((kind, kc, timestamp_ms))
+
+    def steps_from_events(self, events: List[tuple]) -> List[MacroStep]:
+        steps: List[MacroStep] = []
+        last_t: Optional[int] = None
+        for kind, kc, t in events:
+            if self.record_delays and last_t is not None:
+                gap = t - last_t
+                if gap >= self.min_delay_ms:
+                    steps.append(MacroStep("delay", min(gap, 60000)))
+            last_t = t
+            steps.append(MacroStep(kind, kc))
+        return simplify_presses(steps) if self.combine_taps else steps
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if not self.isChecked():
+            super().keyPressEvent(event)
+            return
+        if not event.isAutoRepeat():
+            self.feed("down", event.key(), event.timestamp())
+        event.accept()
+
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if not self.isChecked():
+            super().keyReleaseEvent(event)
+            return
+        if not event.isAutoRepeat():
+            self.feed("up", event.key(), event.timestamp())
+        event.accept()
+
+
+class MacroEditor(QWidget):
+    """List of macro slots + step editor + recorder; writes all slots to the trackball."""
+
+    assignRequested = pyqtSignal(int)  # slot index
+    macrosSaved = pyqtSignal()
+    statusMessage = pyqtSignal(str)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._device = None
+        self._buffer_size = 0
+        self._saved: List[MacroSlot] = []
+        self._slots: List[MacroSlot] = []
+        self._current = -1
+        self._loading = False
+
+        v = QVBoxLayout(self)
+        self.lbl_state = QLabel()
+        self.lbl_state.setWordWrap(True)
+        v.addWidget(self.lbl_state)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        self.slot_list = QListWidget()
+        self.slot_list.currentRowChanged.connect(self._on_slot_changed)
+        lv.addWidget(self.slot_list, stretch=1)
+        self.usage = QProgressBar()
+        self.usage.setFormat("%v / %m bytes used")
+        lv.addWidget(self.usage)
+        split.addWidget(left)
+
+        right = QWidget()
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(0, 0, 0, 0)
+        name_row = QHBoxLayout()
+        name_row.addWidget(QLabel("Name:"))
+        self.edt_name = QLineEdit()
+        self.edt_name.setPlaceholderText("e.g. Signature, Paste plain text…")
+        self.edt_name.textEdited.connect(self._on_name_edited)
+        name_row.addWidget(self.edt_name, stretch=1)
+        rv.addLayout(name_row)
+
+        self.step_list = QListWidget()
+        self.step_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.step_list.model().rowsMoved.connect(self._sync_steps_from_list)
+        self.step_list.itemDoubleClicked.connect(self._edit_step)
+        rv.addWidget(self.step_list, stretch=1)
+
+        add_row = QHBoxLayout()
+        self.btn_add_key = QPushButton("+ Key / Shortcut…")
+        self.btn_add_key.clicked.connect(self._add_key)
+        self.btn_add_text = QPushButton("+ Text…")
+        self.btn_add_text.clicked.connect(self._add_text)
+        self.btn_add_delay = QPushButton("+ Wait…")
+        self.btn_add_delay.clicked.connect(self._add_delay)
+        for b in (self.btn_add_key, self.btn_add_text, self.btn_add_delay):
+            add_row.addWidget(b)
+        rv.addLayout(add_row)
+
+        edit_row = QHBoxLayout()
+        self.btn_up = QPushButton("↑")
+        self.btn_up.clicked.connect(lambda: self._move_step(-1))
+        self.btn_down = QPushButton("↓")
+        self.btn_down.clicked.connect(lambda: self._move_step(1))
+        self.btn_del = QPushButton("Delete Step")
+        self.btn_del.clicked.connect(self._delete_step)
+        self.btn_clear = QPushButton("Clear Macro")
+        self.btn_clear.clicked.connect(self._clear_macro)
+        for b in (self.btn_up, self.btn_down, self.btn_del, self.btn_clear):
+            edit_row.addWidget(b)
+        rv.addLayout(edit_row)
+
+        rec_box = QGroupBox("Record")
+        rbv = QVBoxLayout(rec_box)
+        self.recorder = MacroRecorderButton()
+        self.recorder.recorded.connect(self._on_recorded)
+        rbv.addWidget(self.recorder)
+        opt_row = QHBoxLayout()
+        self.chk_delays = QCheckBox("Record pauses longer than")
+        self.chk_delays.setChecked(True)
+        self.spn_min_delay = QSpinBox()
+        self.spn_min_delay.setRange(10, 5000)
+        self.spn_min_delay.setValue(50)
+        self.spn_min_delay.setSuffix(" ms")
+        self.chk_taps = QCheckBox("Join press + release into taps")
+        self.chk_taps.setChecked(True)
+        for w in (self.chk_delays, self.spn_min_delay):
+            opt_row.addWidget(w)
+        opt_row.addStretch(1)
+        rbv.addLayout(opt_row)
+        rbv.addWidget(self.chk_taps)
+        rec_hint = QLabel(
+            "KDE global shortcuts (Meta+…) are caught by Plasma before the app sees them; "
+            "add those with “+ Key / Shortcut…”."
+        )
+        rec_hint.setWordWrap(True)
+        rec_hint.setStyleSheet("color: gray;")
+        rbv.addWidget(rec_hint)
+        rv.addWidget(rec_box)
+        self.chk_delays.toggled.connect(self._sync_recorder_options)
+        self.spn_min_delay.valueChanged.connect(self._sync_recorder_options)
+        self.chk_taps.toggled.connect(self._sync_recorder_options)
+        self._sync_recorder_options()
+        split.addWidget(right)
+        split.setSizes([220, 360])
+        v.addWidget(split, stretch=1)
+
+        note = QLabel("Text is typed as on a US keyboard layout.")
+        note.setStyleSheet("color: gray;")
+        v.addWidget(note)
+
+        bottom = QHBoxLayout()
+        self.btn_assign = QPushButton("Assign to Selected Button")
+        self.btn_assign.clicked.connect(self._assign)
+        self.btn_revert = QPushButton("Revert")
+        self.btn_revert.clicked.connect(self.revert)
+        self.btn_save = QPushButton("Save to Trackball")
+        self.btn_save.clicked.connect(self.save_to_device)
+        bottom.addWidget(self.btn_assign)
+        bottom.addStretch(1)
+        bottom.addWidget(self.btn_revert)
+        bottom.addWidget(self.btn_save)
+        v.addLayout(bottom)
+
+        self.set_slots(None, [], 0)
+
+    # ---- public API -------------------------------------------------------
+    def set_slots(self, device, slots: List[MacroSlot], buffer_size: int) -> None:
+        """Show the macros read from `device` (None: nothing to edit)."""
+        self._device = device
+        self._buffer_size = buffer_size
+        self._saved = copy.deepcopy(slots)
+        self._slots = copy.deepcopy(slots)
+        enabled = device is not None and bool(slots)
+        for w in self.findChildren(QPushButton) + [self.edt_name, self.step_list, self.slot_list]:
+            w.setEnabled(enabled)
+        if not enabled:
+            self.lbl_state.setText("Connect a trackball to edit its macros.")
+        else:
+            self.lbl_state.setText(
+                f"{len(slots)} macro slots. Assign a macro to a button in the Assign pane "
+                "(Macros) or with the button below."
+            )
+        self._rebuild_slot_list(select=max(0, self._current))
+        self._update_dirty()
+
+    def slots(self) -> List[MacroSlot]:
+        return copy.deepcopy(self._slots)
+
+    def saved_slots(self) -> List[MacroSlot]:
+        return copy.deepcopy(self._saved)
+
+    def names(self) -> Dict[int, str]:
+        return {i: s.name for i, s in enumerate(self._saved) if s.name}
+
+    def is_dirty(self) -> bool:
+        return [s.to_dict() for s in self._slots] != [s.to_dict() for s in self._saved]
+
+    def revert(self) -> None:
+        self._slots = copy.deepcopy(self._saved)
+        self._rebuild_slot_list(select=self._current)
+        self._update_dirty()
+
+    def save_to_device(self) -> bool:
+        if self._device is None:
+            return False
+        try:
+            data = encode_buffer([s.steps for s in self._slots], self._buffer_size)
+            self._device.write_macro_buffer(data)
+        except (MacroError, Exception) as exc:  # HidDeviceError comes from the device layer
+            QMessageBox.warning(self, "Macros Not Saved", str(exc))
+            return False
+        self._saved = copy.deepcopy(self._slots)
+        self._update_dirty()
+        self.statusMessage.emit(f"Saved {len(self._slots)} macros ({len(data)} bytes) to the trackball.")
+        self.macrosSaved.emit()
+        return True
+
+    def current_slot(self) -> int:
+        return self._current
+
+    def select_slot(self, idx: int) -> None:
+        self.slot_list.setCurrentRow(idx)
+
+    def append_steps(self, steps: List[MacroStep]) -> None:
+        if not (0 <= self._current < len(self._slots)):
+            return
+        row = self.step_list.currentRow()
+        at = row + 1 if row >= 0 else len(self._slots[self._current].steps)
+        self._slots[self._current].steps[at:at] = steps
+        self._refresh_steps(select=at + len(steps) - 1)
+
+    # ---- slots ------------------------------------------------------------
+    def _rebuild_slot_list(self, select: int = 0) -> None:
+        self._loading = True
+        self.slot_list.clear()
+        for i, slot in enumerate(self._slots):
+            it = QListWidgetItem(self._slot_text(i))
+            self.slot_list.addItem(it)
+        self._loading = False
+        if self._slots:
+            self.slot_list.setCurrentRow(min(max(select, 0), len(self._slots) - 1))
+        else:
+            self._current = -1
+            self.step_list.clear()
+            self.edt_name.clear()
+
+    def _slot_text(self, i: int) -> str:
+        slot = self._slots[i]
+        name = slot.name or ("(empty)" if not slot.steps else "")
+        body = summarize(slot.steps, 40) if slot.steps else ""
+        sep = " — " if name and body else ""
+        return f"M{i}  {name}{sep}{body}"
+
+    def _on_slot_changed(self, row: int) -> None:
+        if self._loading or row < 0:
+            return
+        self._current = row
+        self.edt_name.setText(self._slots[row].name)
+        self._refresh_steps()
+
+    def _on_name_edited(self, text: str) -> None:
+        if 0 <= self._current < len(self._slots):
+            self._slots[self._current].name = text.strip()
+            self._after_edit()
+
+    # ---- steps ------------------------------------------------------------
+    def _refresh_steps(self, select: int = -1) -> None:
+        self.step_list.clear()
+        if 0 <= self._current < len(self._slots):
+            for step in self._slots[self._current].steps:
+                it = QListWidgetItem(self._step_text(step))
+                it.setData(Qt.ItemDataRole.UserRole, step)
+                self.step_list.addItem(it)
+        if select >= 0:
+            self.step_list.setCurrentRow(min(select, self.step_list.count() - 1))
+        self._after_edit()
+
+    @staticmethod
+    def _step_text(step: MacroStep) -> str:
+        if step.kind in ("tap", "down", "up"):
+            return f"{step.describe()}   [{format_keycode(int(step.value))}]"
+        return step.describe()
+
+    def _sync_steps_from_list(self, *_args) -> None:
+        if not (0 <= self._current < len(self._slots)):
+            return
+        self._slots[self._current].steps = [
+            self.step_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.step_list.count())
+        ]
+        self._after_edit()
+
+    def _after_edit(self) -> None:
+        if 0 <= self._current < self.slot_list.count():
+            self.slot_list.item(self._current).setText(self._slot_text(self._current))
+        self._update_dirty()
+
+    def _update_dirty(self) -> None:
+        try:
+            used = len(encode_buffer([s.steps for s in self._slots], 1 << 30))
+        except MacroError:
+            used = 0
+        size = max(self._buffer_size, 1)
+        self.usage.setRange(0, size)
+        self.usage.setValue(min(used, size))
+        too_big = used > self._buffer_size
+        dirty = self.is_dirty()
+        self.btn_save.setEnabled(self._device is not None and dirty and not too_big)
+        self.btn_revert.setEnabled(self._device is not None and dirty)
+        self.btn_save.setText("Save to Trackball •" if dirty else "Save to Trackball")
+        if too_big:
+            self.statusMessage.emit(f"Macros need {used} bytes; the trackball has {self._buffer_size}.")
+
+    def _add_key(self) -> None:
+        text, ok = QInputDialog.getText(
+            self,
+            "Add Key or Shortcut",
+            "Key or shortcut, e.g. ctrl+c, enter, F5, KC_VOLU, MS_BTN1:",
+        )
+        if not ok or not text.strip():
+            return
+        try:
+            steps = steps_for_keycode(parse_keycode(text))
+        except (ValueError, MacroError) as exc:
+            QMessageBox.warning(self, "Not Added", str(exc))
+            return
+        self.append_steps(steps)
+
+    def _add_text(self) -> None:
+        text, ok = QInputDialog.getText(self, "Add Text", "Text to type (US keyboard characters):")
+        if not ok or not text:
+            return
+        step = MacroStep("text", text)
+        try:
+            validate_step(step)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Added", str(exc))
+            return
+        self.append_steps([step])
+
+    def _add_delay(self) -> None:
+        ms, ok = QInputDialog.getInt(self, "Add Wait", "Wait (ms):", 100, 0, 60000, 10)
+        if ok:
+            self.append_steps([MacroStep("delay", ms)])
+
+    def _edit_step(self, item: QListWidgetItem) -> None:
+        step: MacroStep = item.data(Qt.ItemDataRole.UserRole)
+        if step.kind == "delay":
+            ms, ok = QInputDialog.getInt(self, "Edit Wait", "Wait (ms):", int(step.value), 0, 60000, 10)
+            if not ok:
+                return
+            new = MacroStep("delay", ms)
+        elif step.kind == "text":
+            text, ok = QInputDialog.getText(self, "Edit Text", "Text to type:", text=str(step.value))
+            if not ok or not text:
+                return
+            new = MacroStep("text", text)
+        else:
+            text, ok = QInputDialog.getText(
+                self, "Edit Key", "Key (e.g. KC_A, enter, MS_BTN1):", text=format_keycode(int(step.value))
+            )
+            if not ok or not text.strip():
+                return
+            try:
+                new = MacroStep(step.kind, parse_keycode(text))
+            except ValueError as exc:
+                QMessageBox.warning(self, "Not Changed", str(exc))
+                return
+        try:
+            validate_step(new)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Changed", str(exc))
+            return
+        row = self.step_list.row(item)
+        self._slots[self._current].steps[row] = new
+        self._refresh_steps(select=row)
+
+    def _move_step(self, delta: int) -> None:
+        row = self.step_list.currentRow()
+        steps = self._slots[self._current].steps if 0 <= self._current < len(self._slots) else []
+        new = row + delta
+        if row < 0 or not (0 <= new < len(steps)):
+            return
+        steps[row], steps[new] = steps[new], steps[row]
+        self._refresh_steps(select=new)
+
+    def _delete_step(self) -> None:
+        row = self.step_list.currentRow()
+        if row < 0 or not (0 <= self._current < len(self._slots)):
+            return
+        del self._slots[self._current].steps[row]
+        self._refresh_steps(select=min(row, len(self._slots[self._current].steps) - 1))
+
+    def _clear_macro(self) -> None:
+        if 0 <= self._current < len(self._slots):
+            self._slots[self._current].steps = []
+            self._refresh_steps()
+
+    def _on_recorded(self, steps: List[MacroStep]) -> None:
+        self.append_steps(steps)
+        self.statusMessage.emit(f"Recorded {len(steps)} steps into M{self._current}.")
+
+    def _assign(self) -> None:
+        if 0 <= self._current < len(self._slots):
+            if self.is_dirty():
+                self.statusMessage.emit("Assigned. Remember to Save the macros to the trackball.")
+            self.assignRequested.emit(self._current)
+
+    def _sync_recorder_options(self) -> None:
+        self.recorder.record_delays = self.chk_delays.isChecked()
+        self.recorder.min_delay_ms = self.spn_min_delay.value()
+        self.recorder.combine_taps = self.chk_taps.isChecked()

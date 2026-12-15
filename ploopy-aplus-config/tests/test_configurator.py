@@ -1175,5 +1175,87 @@ class MacroCodecTests(unittest.TestCase):
             self.assertEqual(names.get("nano2"), {})
 
 
+class MacroEditorTests(unittest.TestCase):
+    def test_macros_tab_in_window(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+        from ploopy_aplus_config.devices import MODEL_APLUS
+        from ploopy_aplus_config.macros import MacroStep, decode_buffer
+        from ploopy_aplus_config.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProfileStore(base_dir=Path(tmp) / "cfg")
+            dev = MockPloopyDevice(model=MODEL_APLUS)
+            win = MainWindow(device=dev, store=store)
+            try:
+                self.assertEqual([win.right_tabs.tabText(i) for i in range(3)], ["Assign", "Macros", "Profiles"])
+                ed = win.macro_editor
+                self.assertEqual(ed.slot_list.count(), 16)
+                self.assertFalse(ed.btn_save.isEnabled())
+
+                # edit M2: name + Ctrl+C + text, then save to the trackball
+                ed.select_slot(2)
+                ed.edt_name.setText("Sig")
+                ed.edt_name.textEdited.emit("Sig")
+                ed.append_steps([MacroStep("down", 0xE0), MacroStep("tap", 0x06), MacroStep("up", 0xE0)])
+                ed.append_steps([MacroStep("text", "Best")])
+                self.assertTrue(ed.is_dirty())
+                self.assertTrue(ed.btn_save.isEnabled())
+                self.assertIn("Ctrl+C", ed.slot_list.item(2).text())
+                self.assertTrue(ed.save_to_device())
+                on_dev = decode_buffer(dev.read_macro_buffer(), 16)
+                self.assertEqual([st.kind for st in on_dev[2]], ["down", "tap", "up", "text"])
+                self.assertFalse(ed.is_dirty())
+                # names are kept by the app and shown in the Assign pane
+                self.assertEqual(win.macro_names_store.get("aplus"), {2: "Sig"})
+                win.picker.select("list", "Macros")
+                labels = [win.picker.list.item(i).text() for i in range(win.picker.list.count())]
+                self.assertTrue(any(lbl.startswith("Macro 2: Sig") for lbl in labels))
+
+                # assign it to button 5
+                win.selected_col = 4
+                ed.btn_assign.click()
+                app.processEvents()
+                self.assertEqual(win.keymap[win.current_layer][4], 0x7702)
+
+                # recorder: Shift down, A down/up, pause, Shift up
+                rec = ed.recorder
+                rec.combine_taps = True
+                rec.record_delays = True
+                rec.min_delay_ms = 50
+                rec.setChecked(True)
+                rec.feed("down", int(Qt.Key.Key_Shift), 1000)
+                rec.feed("down", int(Qt.Key.Key_A), 1010)
+                rec.feed("down", int(Qt.Key.Key_A), 1020)  # auto-repeat ignored
+                rec.feed("up", int(Qt.Key.Key_A), 1030)
+                rec.feed("up", int(Qt.Key.Key_Shift), 1200)
+                ed.select_slot(3)
+                rec.setChecked(False)
+                got = [(st.kind, st.value) for st in ed.slots()[3].steps]
+                self.assertEqual(got, [("down", 0xE1), ("tap", 0x04), ("delay", 170), ("up", 0xE1)])
+                ed.revert()
+                self.assertEqual(ed.slots()[3].steps, [])
+
+                # profiles carry macros; applying one writes them back
+                prof_path = win.save_layout_to_path(Path(tmp) / "p.json")
+                data = json.loads(prof_path.read_text())
+                self.assertEqual(data["macros"][2]["name"], "Sig")
+                dev.write_macro_buffer(bytes(16))  # wipe
+                win._load_and_apply_profile(prof_path)
+                self.assertEqual(decode_buffer(dev.read_macro_buffer(), 16)[2][3].value, "Best")
+
+                # after a flash that wiped the macros, they are restored
+                snapshot = win._current_macros()
+                dev.write_macro_buffer(bytes(64))
+                msg = win._after_flash(None, snapshot)
+                self.assertIn("Restored your macros", msg)
+                self.assertEqual(decode_buffer(dev.read_macro_buffer(), 16)[2][3].value, "Best")
+            finally:
+                win.close()
+                app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -88,54 +88,11 @@ from .keycodes import (
     format_keycode,
     parse_keycode,
 )
+from .macro_editor import MacroEditor
+from .macros import MacroNames, MacroSlot, read_slots, write_slots
 from .picker import KeyPickerWidget
+from .qt_keys import QT_KEY_TO_QMK
 from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
-
-
-# Qt.Key -> QMK basic keycode (0x00..0xFF) for interactive shortcut capture
-QT_KEY_TO_QMK = {
-    **{getattr(Qt.Key, f"Key_{chr(65 + i)}"): 0x0004 + i for i in range(26)},
-    Qt.Key.Key_1: 0x001E,
-    Qt.Key.Key_2: 0x001F,
-    Qt.Key.Key_3: 0x0020,
-    Qt.Key.Key_4: 0x0021,
-    Qt.Key.Key_5: 0x0022,
-    Qt.Key.Key_6: 0x0023,
-    Qt.Key.Key_7: 0x0024,
-    Qt.Key.Key_8: 0x0025,
-    Qt.Key.Key_9: 0x0026,
-    Qt.Key.Key_0: 0x0027,
-    Qt.Key.Key_Return: 0x0028,
-    Qt.Key.Key_Enter: 0x0028,
-    Qt.Key.Key_Escape: 0x0029,
-    Qt.Key.Key_Backspace: 0x002A,
-    Qt.Key.Key_Tab: 0x002B,
-    Qt.Key.Key_Backtab: 0x002B,
-    Qt.Key.Key_Space: 0x002C,
-    Qt.Key.Key_Minus: 0x002D,
-    Qt.Key.Key_Equal: 0x002E,
-    Qt.Key.Key_BracketLeft: 0x002F,
-    Qt.Key.Key_BracketRight: 0x0030,
-    Qt.Key.Key_Backslash: 0x0031,
-    Qt.Key.Key_Semicolon: 0x0033,
-    Qt.Key.Key_Apostrophe: 0x0034,
-    Qt.Key.Key_QuoteLeft: 0x0035,
-    Qt.Key.Key_Comma: 0x0036,
-    Qt.Key.Key_Period: 0x0037,
-    Qt.Key.Key_Slash: 0x0038,
-    **{getattr(Qt.Key, f"Key_F{i}"): 0x003A + (i - 1) for i in range(1, 13)},
-    Qt.Key.Key_Print: 0x0046,
-    Qt.Key.Key_Insert: 0x0049,
-    Qt.Key.Key_Home: 0x004A,
-    Qt.Key.Key_PageUp: 0x004B,
-    Qt.Key.Key_Delete: 0x004C,
-    Qt.Key.Key_End: 0x004D,
-    Qt.Key.Key_PageDown: 0x004E,
-    Qt.Key.Key_Right: 0x004F,
-    Qt.Key.Key_Left: 0x0050,
-    Qt.Key.Key_Down: 0x0051,
-    Qt.Key.Key_Up: 0x0052,
-}
 
 
 def make_app_icon() -> QIcon:
@@ -553,6 +510,14 @@ class MainWindow(QMainWindow):
         shortcut_scroll.setWidget(custom_tab)
         self.picker.add_page("Shortcut…", shortcut_scroll)
         self._update_builder_preview()
+
+        # Macros tab
+        self.macro_names_store = MacroNames(self.store.base_dir)
+        self.macro_editor = MacroEditor()
+        self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
+        self.macro_editor.macrosSaved.connect(self._on_macros_saved)
+        self.macro_editor.statusMessage.connect(lambda m: self.statusBar().showMessage(m, 5000))
+        self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
 
         # Profiles tab
         profiles_tab = QWidget()
@@ -975,6 +940,41 @@ class MainWindow(QMainWindow):
         self.layer_combo.setCurrentIndex(self.current_layer)
         self.layer_combo.blockSignals(False)
 
+    def _load_macros(self, info) -> None:
+        """Read the trackball's macros into the Macros tab (names come from the app)."""
+        try:
+            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id))
+        except HidDeviceError as exc:
+            self.statusBar().showMessage(f"Could not read macros: {exc}", 6000)
+            slots = []
+        self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
+
+    def _current_macros(self) -> Optional[List[MacroSlot]]:
+        """Saved macros for profiles/backups; None when there are none to keep."""
+        slots = self.macro_editor.saved_slots()
+        return slots if any(s.steps or s.name for s in slots) else None
+
+    def _write_macros(self, slots: List[MacroSlot]) -> None:
+        """Write macros (padded/trimmed to the device's slot count) and show them."""
+        n = self._macro_count
+        slots = list(slots[:n]) + [MacroSlot() for _ in range(n - min(n, len(slots)))]
+        size = self.device.info.macro_buffer_size if getattr(self.device, "info", None) else 0
+        write_slots(self.device, slots, size)
+        self.macro_names_store.set(self.model.model_id, {i: s.name for i, s in enumerate(slots) if s.name})
+        self.macro_editor.set_slots(self.device, slots, size)
+        self._on_macros_saved()
+
+    def _on_macros_saved(self) -> None:
+        self.macro_names_store.set(self.model.model_id, self.macro_editor.names())
+        self.picker.set_context(
+            self.model,
+            has_custom_fw=self._has_custom_fw,
+            layer_names=self.layer_names,
+            macro_count=self._macro_count,
+            macro_names=self.macro_editor.names(),
+        )
+        self._refresh_canvas_and_summary()
+
     def _refresh_model_specific_ui(self) -> None:
         """Update visible tabs and keycode options to match the currently selected Ploopy model."""
         supported = self.model.supports_custom_fw
@@ -990,6 +990,7 @@ class MainWindow(QMainWindow):
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
             macro_count=self._macro_count,
+            macro_names=self.macro_editor.names(),
         )
 
         # 4. Update KDE Quick Setup button label with model & target layer
@@ -1009,6 +1010,7 @@ class MainWindow(QMainWindow):
             self.canvas.set_model(self.model)
             self.keymap = self.device.get_keymap()
             self._sync_layer_combo(len(self.keymap))
+            self._load_macros(info)
             is_mock = isinstance(self.device, MockPloopyDevice)
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
             self._has_custom_fw = self.custom_fw_panel.attach_client(
@@ -1030,6 +1032,7 @@ class MainWindow(QMainWindow):
         except HidDeviceError as exc:
             self._has_custom_fw = False
             self._macro_count = 0
+            self.macro_editor.set_slots(None, [], 0)
             self.custom_fw_panel.attach_client(None, is_supported=self.model.supports_custom_fw, is_offline=True)
             self.canvas.set_custom_ring_colors({})
             self.keymap = self.model.factory_keymap_list()
@@ -1510,6 +1513,7 @@ class MainWindow(QMainWindow):
             custom_config=(
                 self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
             ),
+            macros=self._current_macros(),
         )
         path = self.store.save_profile(profile)
         self._refresh_profile_list()
@@ -1537,12 +1541,19 @@ class MainWindow(QMainWindow):
                 "Switch the Device dropdown first and try again.",
             )
             return
-        self.store.save_backup(self.keymap, label=f"pre_profile_{path.stem}", model=self.model)
+        self.store.save_backup(
+            self.keymap, label=f"pre_profile_{path.stem}", model=self.model, macros=self._current_macros()
+        )
         self._write_full_keymap(
             profile.keymap,
             record_undo=True,
             status_msg=f"Applied profile '{profile.name}' to {self.model.short_name}.",
         )
+        if profile.macros is not None and self._macro_count:
+            try:
+                self._write_macros(profile.macros)
+            except (HidDeviceError, ValueError) as exc:
+                QMessageBox.warning(self, "Macros Not Applied", str(exc))
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
@@ -1655,6 +1666,7 @@ class MainWindow(QMainWindow):
             custom_config=(
                 self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
             ),
+            macros=self._current_macros(),
         )
         out = save_layout_json(path, profile, via_format=via_format)
         fmt = "VIA layout JSON" if via_format else "layout JSON"
@@ -1711,22 +1723,29 @@ class MainWindow(QMainWindow):
         # VIA resets the button map when the firmware's build date changes: keep a copy
         snapshot: Optional[List[List[int]]] = None
         backup: Optional[str] = None
+        macro_snapshot = self._current_macros()
         if isinstance(self.device, PloopyDevice) and self.device.connected:
             snapshot = [list(r) for r in self.keymap]
-            backup = str(self.store.save_backup(snapshot, label="pre_flash", model=self.model))
+            backup = str(
+                self.store.save_backup(snapshot, label="pre_flash", model=self.model, macros=macro_snapshot)
+            )
         dlg = BuildFlashDialog(
             self.model,
             reboot_to_bootloader=self._reboot_for_flash,
             telemetry=self.custom_fw_panel.telemetry,
             keymap_backup=backup,
-            after_flash=lambda restore: self._after_flash(snapshot if restore else None),
+            after_flash=lambda restore: self._after_flash(
+                snapshot if restore else None, macro_snapshot if restore else None
+            ),
             parent=self,
         )
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
 
-    def _after_flash(self, keymap: Optional[List[List[int]]]) -> str:
+    def _after_flash(
+        self, keymap: Optional[List[List[int]]], macros: Optional[List[MacroSlot]] = None
+    ) -> str:
         """Reconnect after Build & Flash and optionally write the saved button map back.
 
         Returns a one-line result for the Build & Flash log.
@@ -1734,20 +1753,27 @@ class MainWindow(QMainWindow):
         self.reconnect_device()
         if not self.device.connected:
             raise HidDeviceError("the app could not reconnect to the trackball (try Rescan / Read)")
+        macro_note = ""
+        if macros is not None and self._macro_count:
+            current = [s.to_dict()["steps"] for s in self.macro_editor.saved_slots()]
+            wanted = [s.to_dict()["steps"] for s in macros[: self._macro_count]]
+            if current[: len(wanted)] != wanted:
+                self._write_macros(macros)
+                macro_note = " Restored your macros."
         if keymap is None:
-            return "Reconnected. Button map left as the new firmware set it."
+            return "Reconnected. Button map left as the new firmware set it." + macro_note
         n = len(self.keymap)  # the new firmware's layer count
         restored = [list(r[: self.model.cols]) for r in keymap[:n]]
         while len(restored) < n:
             restored.append([0x0001] * self.model.cols)
         if restored == self.keymap:
-            return "Reconnected. Button map was not reset by the flash; nothing to restore."
+            return "Reconnected. Button map was not reset by the flash; nothing to restore." + macro_note
         self._write_full_keymap(restored, record_undo=True, status_msg="Restored your button map after flashing.")
         if self.device.get_keymap() != restored:
             raise HidDeviceError("writing the button map back did not stick; import the pre_flash backup")
         dropped = len(keymap) - n
         extra = f" ({dropped} layer(s) beyond the new layer count were not restored)" if dropped > 0 else ""
-        return f"Reconnected. Restored your button map{extra}."
+        return f"Reconnected. Restored your button map{extra}.{macro_note}"
 
     def _reboot_for_flash(self) -> bool:
         """Used by the Build & Flash dialog: True if the trackball was asked to reboot."""
@@ -1775,7 +1801,9 @@ class MainWindow(QMainWindow):
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        backup = self.store.save_backup(self.keymap, label="pre_factory_reset", model=self.model)
+        backup = self.store.save_backup(
+            self.keymap, label="pre_factory_reset", model=self.model, macros=self._current_macros()
+        )
         self._write_full_keymap(
             self.model.factory_keymap_list(len(self.keymap)),
             record_undo=True,

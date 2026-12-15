@@ -82,7 +82,7 @@ class BuildFlashDialog(QDialog):
             "Most settings change live over USB. These few are fixed when the firmware is built: "
             "change them here, then build and flash. Trackball settings (DPI, gestures, drag scroll, …) "
             "are kept. VIA resets the button map and macros whenever the new firmware was built on "
-            "a different day, so the app can put your button map back afterwards."
+            "a different day, so the app can put your button map and macros back afterwards."
         )
         intro.setWordWrap(True)
         v.addWidget(intro)
@@ -137,7 +137,7 @@ class BuildFlashDialog(QDialog):
         scroll.setWidget(box)
         v.addWidget(scroll, stretch=3)
 
-        self.chk_restore = QCheckBox("Restore my current button map after flashing")
+        self.chk_restore = QCheckBox("Restore my current button map and macros after flashing")
         self._can_restore = bool(keymap_backup)
         if keymap_backup:
             self.chk_restore.setChecked(True)
@@ -323,7 +323,7 @@ class BuildFlashDialog(QDialog):
         restore = self.chk_restore.isChecked()
         if self._after_flash is not None:
             if restore:
-                self._say("Restoring your button map…")
+                self._say("Restoring your button map and macros…")
             try:
                 self._say(self._after_flash(restore))
             except Exception as exc:  # report, don't leave the dialog hanging
