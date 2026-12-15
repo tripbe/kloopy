@@ -342,8 +342,11 @@ class PloopyDevice:
 
     def get_matrix_state(self) -> List[bool]:
         """Return booleans indicating which buttons (cols 0..N-1) are currently pressed."""
-        resp = self._xfer(CMD_GET_KEYBOARD_VALUE, VAL_SWITCH_MATRIX_STATE)
-        bits = resp[2]
+        # Reply: [0x02, value id, row offset, row 0 bits...]; each row is
+        # (cols + 7) // 8 bytes, most significant byte first. Ploopy matrices have one row.
+        resp = self._xfer(CMD_GET_KEYBOARD_VALUE, VAL_SWITCH_MATRIX_STATE, 0)
+        n = (self.model.cols + 7) // 8
+        bits = int.from_bytes(bytes(resp[3 : 3 + n]), "big")
         return [bool((bits >> col) & 1) for col in range(self.model.cols)]
 
     def reset_keymap(self) -> None:

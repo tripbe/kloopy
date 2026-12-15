@@ -1290,5 +1290,29 @@ class RenameCompatibilityTests(unittest.TestCase):
                 self.assertEqual(prof_mod.default_config_dir(), new_dir)  # second call: no-op
 
 
+class MatrixStateTests(unittest.TestCase):
+    def test_matrix_reply_parsing(self) -> None:
+        from kloopy.devices import MODEL_APLUS, MODEL_NANO2
+        from kloopy.hid_device import PloopyDevice
+
+        sent = []
+
+        class Fake(PloopyDevice):
+            def __init__(self, model, reply):
+                super().__init__(device_path="/dev/null", model=model)
+                self.reply = reply
+
+            def _xfer(self, cmd, *args):
+                sent.append((cmd, args))
+                return bytes(self.reply) + bytes(32 - len(self.reply))
+
+        # A+: buttons #1 and #8 held -> row bits 0b1000_0001 in byte 3 (byte 2 is the offset)
+        aplus = Fake(MODEL_APLUS, [0x02, 0x03, 0x00, 0x81])
+        self.assertEqual(aplus.get_matrix_state(), [True] + [False] * 6 + [True])
+        self.assertEqual(sent[-1], (0x02, (0x03, 0)))
+        self.assertEqual(Fake(MODEL_NANO2, [0x02, 0x03, 0x00, 0x01]).get_matrix_state(), [True])
+        self.assertEqual(Fake(MODEL_NANO2, [0x02, 0x03, 0x00, 0x00]).get_matrix_state(), [False])
+
+
 if __name__ == "__main__":
     unittest.main()
