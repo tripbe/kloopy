@@ -969,7 +969,7 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
             ("Horiz Wheel: Scroll/Arrows (A+)", 0x7E42),
         ]
         if has_custom_fw:
-            model_specific.insert(3, ("Sniper / Precision DPI Hold (A+ Custom FW)", 0x7E48))
+            model_specific.insert(3, ("Sniper / Precision DPI Hold (Custom FW)", 0x7E48))
             model_specific[4:4] = [
                 ("Sniper DPI Toggle (Custom FW v2)", 0x7E49),
                 ("Drag Scroll: Hold, Double-Tap Locks (Custom FW v2)", 0x7E4A),

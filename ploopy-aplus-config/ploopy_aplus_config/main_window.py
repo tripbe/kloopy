@@ -597,14 +597,14 @@ class MainWindow(QMainWindow):
         kde_mouse_tab = self._build_kde_mouse_tab()
         self.kde_mouse_tab_index = self.right_tabs.addTab(kde_mouse_tab, "KDE Mouse")
 
-        # Ploopy A+ Custom Firmware (Channel 0x50: Wheels, Gestures, LEDs, Sensor/DPI) tab
+        # KDE custom firmware (Channel 0x50) tab — A+, Nano 2 and Adept
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.statusMessage.connect(lambda m: self.statusBar().showMessage(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
-        self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "A+ Custom FW")
+        self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
 
         self.setStatusBar(QStatusBar(self))
         self._refresh_profile_list()

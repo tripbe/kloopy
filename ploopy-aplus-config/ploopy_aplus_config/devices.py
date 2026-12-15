@@ -38,6 +38,11 @@ class DeviceModel:
     custom_keycode_base: int  # 0x7E40 for A+ (SAFE_RANGE), 0x7E00 for Adept (QK_KB_0)
     # Our KDE custom firmware (firmware/common) exists for this model
     supports_custom_fw: bool = False
+    # Hardware facts (from keyboards/ploopyco/<board>), shown in the Build & Flash dialog
+    sensor: str = ""
+    sensor_dpi_range: Tuple[int, int] = (100, 12000)
+    has_wheels: bool = False
+    has_leds: bool = False
 
     def matches_usb(self, vid: int, pid: int) -> bool:
         return vid == self.vid and pid in self.pids
@@ -83,6 +88,10 @@ MODEL_APLUS = DeviceModel(
     via_vendor_product_id=(PLOOPY_VID << 16) | 0x81DB,
     custom_keycode_base=0x7E40,
     supports_custom_fw=True,
+    sensor="PMW3360",
+    sensor_dpi_range=(100, 12000),
+    has_wheels=True,
+    has_leds=True,
 )
 
 
@@ -150,6 +159,8 @@ MODEL_ADEPT = DeviceModel(
     via_vendor_product_id=(PLOOPY_VID << 16) | 0x5C47,
     custom_keycode_base=0x7E00,
     supports_custom_fw=True,  # firmware/adept_kde
+    sensor="PMW3360",
+    sensor_dpi_range=(100, 12000),
 )
 
 # ---------------------------------------------------------------------------
@@ -193,6 +204,8 @@ MODEL_NANO2 = DeviceModel(
     via_vendor_product_id=(PLOOPY_VID << 16) | 0x4CE5,
     custom_keycode_base=0x7E40,
     supports_custom_fw=True,
+    sensor="PAW3222",
+    sensor_dpi_range=(480, 4020),
 )
 
 ALL_MODELS: Tuple[DeviceModel, ...] = (MODEL_APLUS, MODEL_ADEPT, MODEL_NANO2)

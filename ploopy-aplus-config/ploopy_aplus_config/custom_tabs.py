@@ -59,7 +59,7 @@ from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse
 
 
 class GestureCompassWidget(QWidget):
-    """Interactive 8-sector compass diagram for editing Ploopy A+ Mouse Gestures."""
+    """Interactive 8-sector compass diagram for editing mouse gestures."""
 
     directionSelected = pyqtSignal(int)
 
@@ -189,7 +189,7 @@ class GestureCompassWidget(QWidget):
 
 
 class CustomFirmwarePanel(QWidget):
-    """4-tab live editor for Ploopy A+ custom QMK firmware (Channel 0x50)."""
+    """Live editor for the KDE custom QMK firmware (Channel 0x50) on A+, Nano 2 and Adept."""
 
     ledColorsChanged = pyqtSignal(dict)  # Dict[int, QColor] for TrackballCanvas
     configEdited = pyqtSignal()
@@ -1030,7 +1030,7 @@ class CustomFirmwarePanel(QWidget):
         try:
             self.client.write_all(cfg, save=True)
             self.configEdited.emit()
-            self.statusMessage.emit("Saved Wheels, Gestures, LEDs & Sensor settings to Ploopy A+ EEPROM!")
+            self.statusMessage.emit("Saved custom firmware settings to the trackball's EEPROM.")
             return True
         except Exception as exc:
             QMessageBox.warning(self, "Custom Channel Write Error", str(exc))

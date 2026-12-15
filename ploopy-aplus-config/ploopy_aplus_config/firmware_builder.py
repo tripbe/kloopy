@@ -107,6 +107,70 @@ OPTIONS_BY_KEY: Dict[str, BuildOption] = {o.key: o for o in BUILD_OPTIONS}
 MODEL_MINIMUMS: Dict[str, Dict[str, int]] = {"aplus": {"layer_count": 3}}
 
 
+# Shared-core features every KDE custom firmware has (firmware/common)
+COMMON_FEATURES = (
+    "pointer acceleration",
+    "mouse gestures",
+    "DPI stages + sniper",
+    "drag scroll (straightening, lock-key / layer triggers, double-tap lock, wiggle)",
+    "drag actions",
+    "task switcher",
+    "sensor rotation",
+    "live control (--drag-scroll / --sniper)",
+)
+
+
+def hardware_summary(model: DeviceModel) -> str:
+    """One line describing the device's hardware as the firmware uses it."""
+    lo, hi = model.sensor_dpi_range
+    parts = [f"{model.sensor} sensor ({lo}–{hi} DPI)" if model.sensor else "sensor"]
+    n = model.cols - (2 if model.has_wheels else 0)  # A+ wheel presses are matrix cols 6/7
+    parts.append(f"{n} button{'s' if n != 1 else ''}")
+    parts.append("2 magnetic scroll wheels (with press)" if model.has_wheels else "no scroll wheels")
+    parts.append("LED ring" if model.has_leds else "no LEDs")
+    return ", ".join(parts)
+
+
+def firmware_notes(model: DeviceModel) -> List[str]:
+    """Device-specific notes about what the firmware does differently."""
+    notes: List[str] = []
+    lo, _ = model.sensor_dpi_range
+    if lo > 100:
+        notes.append(f"Sniper below {lo} DPI is done in software (the sensor can't go lower).")
+    if model.cols == 1:
+        notes.append("Single button: hold = drag scroll, double-tap = lock; wiggle-to-toggle is on by default.")
+    if model.has_wheels:
+        notes.append("Wheel modes per layer (scroll, arrows, volume, custom keys) and LED colours per layer.")
+    return notes
+
+
+def option_help(opt: BuildOption, model: Optional[DeviceModel] = None) -> str:
+    """Help text for an option, adjusted to what it affects on this device."""
+    if model is None:
+        return opt.help
+    if opt.key == "hires_scroll":
+        what = (
+            "the two scroll wheels and drag scroll"
+            if model.has_wheels
+            else "drag scroll (this device has no scroll wheels)"
+        )
+        return (
+            f"Wheel reports in fractions of a notch, for smooth scrolling on KDE. Affects {what}. "
+            "Off = classic notches; drag-scroll divisors then act ~120x stronger, retune them."
+        )
+    if opt.key == "layer_count" and model.model_id in MODEL_MINIMUMS:
+        return (
+            "Number of VIA keymap layers. The A+ needs at least 3: L0 base, L1 left-handed "
+            "mirror, L2 control layer."
+        )
+    if opt.key == "tapping_term" and model.cols == 1:
+        return (
+            "Milliseconds for tap / double-tap detection. On this device the only button uses it: "
+            "double-tap locks drag scroll."
+        )
+    return opt.help
+
+
 def option_minimum(opt: BuildOption, model: Optional[DeviceModel] = None) -> int:
     if model is not None:
         return max(opt.minimum, MODEL_MINIMUMS.get(model.model_id, {}).get(opt.key, opt.minimum))

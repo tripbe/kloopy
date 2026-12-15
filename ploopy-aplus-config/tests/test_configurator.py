@@ -263,15 +263,16 @@ class ProfileStoreTests(unittest.TestCase):
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
-                # 1. On Ploopy A+, 'A+ Custom FW' tab is visible and picker has A+-only keycodes
+                # 1. On Ploopy A+, 'Custom Firmware' tab is visible and picker has A+-only keycodes
                 self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertEqual(win.right_tabs.tabText(win._custom_fw_tab_index), "Custom Firmware")
                 pm_list, _ = win._category_lists_by_name["Ploopy & Mouse"]
                 aplus_labels = "\n".join(pm_list.item(i).text() for i in range(pm_list.count()))
                 self.assertIn("PKC_GESTURE", aplus_labels)
                 self.assertIn("PKC_SNIPER", aplus_labels)
                 self.assertNotIn("[DRAG_SCROLL]", aplus_labels)
 
-                # Activate the A+ Custom FW tab, then switch to Adept: tab must hide and switch away!
+                # Activate the Custom Firmware tab, then switch to the Adept
                 win.right_tabs.setCurrentIndex(win._custom_fw_tab_index)
                 win.switch_device_model(MODEL_ADEPT, hid_path=None)
 
@@ -295,7 +296,7 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertIn(0x7E00, stock_codes)  # DPI_CONFIG
                 self.assertNotIn(0x7E44, stock_codes)  # PKC_GESTURE
 
-                # Switch back to A+: 'A+ Custom FW' tab reappears!
+                # Switch back to A+: 'Custom Firmware' tab still there
                 win.switch_device_model(MODEL_APLUS, hid_path=None)
                 self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
             finally:
@@ -843,6 +844,28 @@ class FirmwareBuilderTests(unittest.TestCase):
         )
         for opt in fb.BUILD_OPTIONS:
             self.assertIn(opt.macro or opt.make_var, src, opt.key)
+
+    def test_device_specific_texts(self):
+        from ploopy_aplus_config.devices import MODEL_NANO2
+
+        fb = self.fb
+        self.assertEqual(
+            fb.hardware_summary(MODEL_APLUS),
+            "PMW3360 sensor (100–12000 DPI), 6 buttons, 2 magnetic scroll wheels (with press), LED ring",
+        )
+        self.assertEqual(
+            fb.hardware_summary(MODEL_NANO2), "PAW3222 sensor (480–4020 DPI), 1 button, no scroll wheels, no LEDs"
+        )
+        self.assertEqual(
+            fb.hardware_summary(MODEL_ADEPT), "PMW3360 sensor (100–12000 DPI), 6 buttons, no scroll wheels, no LEDs"
+        )
+        hires = fb.OPTIONS_BY_KEY["hires_scroll"]
+        self.assertIn("two scroll wheels", fb.option_help(hires, MODEL_APLUS))
+        self.assertIn("no scroll wheels", fb.option_help(hires, MODEL_ADEPT))
+        self.assertIn("at least 3", fb.option_help(fb.OPTIONS_BY_KEY["layer_count"], MODEL_APLUS))
+        self.assertIn("only button", fb.option_help(fb.OPTIONS_BY_KEY["tapping_term"], MODEL_NANO2))
+        self.assertTrue(any("software" in n for n in fb.firmware_notes(MODEL_NANO2)))
+        self.assertFalse(any("software" in n for n in fb.firmware_notes(MODEL_ADEPT)))
 
     def test_copy_uf2_and_flags(self):
         fb = self.fb

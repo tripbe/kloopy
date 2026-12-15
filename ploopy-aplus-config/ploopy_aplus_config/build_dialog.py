@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -74,27 +75,39 @@ class BuildFlashDialog(QDialog):
         self._mount_tried = False
 
         self.setWindowTitle(f"Build && Flash Firmware — {model.short_name}")
-        self.resize(760, 680)
+        self.resize(800, 820)
         v = QVBoxLayout(self)
 
         intro = QLabel(
             "Most settings change live over USB. These few are fixed when the firmware is built: "
-            "change them here, then build and flash. Trackball settings (wheels, DPI, gestures, …) "
+            "change them here, then build and flash. Trackball settings (DPI, gestures, drag scroll, …) "
             "are kept. VIA resets the button map and macros whenever the new firmware was built on "
             "a different day, so the app can put your button map back afterwards."
         )
         intro.setWordWrap(True)
         v.addWidget(intro)
 
+        info = QGroupBox(f"What's in the {model.short_name} firmware")
+        il = QVBoxLayout(info)
+        for text in (
+            f"<b>Hardware:</b> {fb.hardware_summary(model)}",
+            "<b>Features:</b> " + ", ".join(fb.COMMON_FEATURES),
+            *fb.firmware_notes(model),
+        ):
+            lbl = QLabel(text)
+            lbl.setWordWrap(True)
+            il.addWidget(lbl)
         if telemetry is not None and telemetry.build_flags is not None:
             cur = fb.describe_build_flags(telemetry.build_flags, telemetry.build_layer_count or 0)
-            v.addWidget(QLabel(f"<b>Currently flashed:</b> {cur}"))
+            il.addWidget(QLabel(f"<b>Currently flashed:</b> {cur}"))
+        v.addWidget(info)
 
         box = QGroupBox("Build-time options")
         form = QFormLayout(box)
         self._widgets: Dict[str, QWidget] = {}
         opts = fb.load_options(model)
         for opt in fb.BUILD_OPTIONS:
+            help_text = fb.option_help(opt, model)
             if opt.is_bool:
                 w = QCheckBox(opt.label)
                 w.setChecked(bool(opts[opt.key]))
@@ -106,13 +119,23 @@ class BuildFlashDialog(QDialog):
                 if opt.suffix:
                     w.setSuffix(opt.suffix)
                 form.addRow(opt.label + ":", w)
-            w.setToolTip(opt.help)
+            w.setToolTip(help_text)
+            # visible one-line explanation under each option
+            cap = QLabel(help_text)
+            cap.setWordWrap(True)
+            cap.setStyleSheet("color: palette(placeholder-text); font-size: 85%;")
+            form.addRow("", cap)
             self._widgets[opt.key] = w
         hires = self._widgets["hires_scroll"]
         assert isinstance(hires, QCheckBox)
         hires.toggled.connect(lambda on: self._widgets["hires_multiplier"].setEnabled(on))
         self._widgets["hires_multiplier"].setEnabled(hires.isChecked())
-        v.addWidget(box)
+        # the explanations make the form tall: scroll it so the log stays visible
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(box)
+        v.addWidget(scroll, stretch=3)
 
         self.chk_restore = QCheckBox("Restore my current button map after flashing")
         self._can_restore = bool(keymap_backup)
@@ -153,7 +176,8 @@ class BuildFlashDialog(QDialog):
         mono.setStyleHint(QFont.StyleHint.Monospace)
         self.log.setFont(mono)
         self.log.setMaximumBlockCount(5000)
-        v.addWidget(self.log, stretch=1)
+        self.log.setMinimumHeight(150)
+        v.addWidget(self.log, stretch=2)
 
         self.status = QLabel("")
         v.addWidget(self.status)
