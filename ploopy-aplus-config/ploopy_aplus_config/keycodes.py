@@ -125,6 +125,11 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E46: ("PKC_ADJUST_LED_BRIGHTNESS", "LED Brightness"),
     0x7E47: ("PKC_BLINKY_DPI_CONFIG", "Cycle DPI (A+)"),
     0x7E48: ("PKC_SNIPER", "Sniper / Precision DPI (A+)"),
+    0x7E49: ("PKC_SNIPER_TOGGLE", "Sniper DPI Toggle"),
+    0x7E4A: ("PKC_DRAG_SCROLL_TD", "Drag Scroll: Hold, Double-Tap Locks"),
+    0x7E4B: ("PKC_DRAG_ACTION", "Drag Action (ball sends keys)"),
+    0x7E4C: ("PKC_TASK_NEXT", "Task Switch Next (Alt+Tab)"),
+    0x7E4D: ("PKC_TASK_PREV", "Task Switch Previous"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -402,6 +407,11 @@ def short_button_label(code: int) -> str:
         0x7E46: "LED\nBright",
         0x7E47: "Cycle\nDPI",
         0x7E48: "Sniper\nDPI",
+        0x7E49: "Sniper\nToggle",
+        0x7E4A: "Drag\n2x=Lock",
+        0x7E4B: "Drag\nAction",
+        0x7E4C: "Task\nNext",
+        0x7E4D: "Task\nPrev",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -834,6 +844,11 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
         ("Mouse Gestures (Ploopy A+)", 0x7E44),
         ("Cycle DPI (Ploopy A+)", 0x7E47),
         ("Sniper / Precision DPI Hold (Ploopy A+ Custom)", 0x7E48),
+        ("Sniper DPI Toggle (Custom FW v2)", 0x7E49),
+        ("Drag Scroll: Hold, Double-Tap Locks (Custom FW v2)", 0x7E4A),
+        ("Drag Action: Ball Sends Keys (Custom FW v2)", 0x7E4B),
+        ("Task Switch Next / Alt+Tab (Custom FW v2)", 0x7E4C),
+        ("Task Switch Previous (Custom FW v2)", 0x7E4D),
         ("LED Brightness (Ploopy A+)", 0x7E46),
         ("Drag Scroll: Hold/Toggle (Ploopy A+)", 0x7E43),
         ("Mirror Base Layer LH/RH (Ploopy A+)", 0x7E40),
@@ -935,6 +950,13 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
         ]
         if has_custom_fw:
             model_specific.insert(3, ("Sniper / Precision DPI Hold (A+ Custom FW)", 0x7E48))
+            model_specific[4:4] = [
+                ("Sniper DPI Toggle (Custom FW v2)", 0x7E49),
+                ("Drag Scroll: Hold, Double-Tap Locks (Custom FW v2)", 0x7E4A),
+                ("Drag Action: Ball Sends Keys (Custom FW v2)", 0x7E4B),
+                ("Task Switch Next / Alt+Tab (Custom FW v2)", 0x7E4C),
+                ("Task Switch Previous (Custom FW v2)", 0x7E4D),
+            ]
 
     tail = [
         ("Transparent (KC_TRNS)", 0x0001),

@@ -358,6 +358,18 @@ class ProfileStoreTests(unittest.TestCase):
             win = MainWindow(device=mock_dev, store=store)
             try:
                 self.assertTrue(win._has_custom_fw)
+                # v2 firmware: the "Drag Scroll & Keys" extras tab is shown, angle range is ±180°
+                panel = win.custom_fw_panel
+                self.assertTrue(panel.subtabs.isTabVisible(4))
+                self.assertEqual(panel.spn_sensor_angle.maximum(), 180)
+                # v1 firmware (no extras capability): tab hidden, angle back to ±60°
+                from dataclasses import replace as dc_replace
+                v1_tel = dc_replace(client.probe_telemetry(), protocol_version=1, capabilities=0x0F)
+                panel._apply_capabilities(v1_tel)
+                self.assertFalse(panel.subtabs.isTabVisible(4))
+                self.assertTrue(panel.subtabs.isTabVisible(0))
+                self.assertEqual(panel.spn_sensor_angle.maximum(), 60)
+                panel._apply_capabilities(client.probe_telemetry())
                 # Render GestureCompassWidget offscreen
                 win.custom_fw_panel.compass.resize(280, 280)
                 self.assertFalse(win.custom_fw_panel.compass.grab().isNull())
@@ -554,6 +566,93 @@ class HidProtocolTests(unittest.TestCase):
         from ploopy_aplus_config import hid_device
 
         self.assertEqual(hid_device.CMD_EEPROM_RESET, 0x0A)
+
+
+class ExtrasProtocolTests(unittest.TestCase):
+    """Protocol v2 VAL_EXTRAS: byte layout must match firmware/common/ploopy_kde.c."""
+
+    def _capture_client(self):
+        sent = []
+        client = CustomChannelClient(lambda *a: sent.append(a) or bytes(32))
+        client.has_extras = True
+        return client, sent
+
+    def test_write_extras_byte_layout(self):
+        from ploopy_aplus_config.custom_channel import (
+            CMD_CUSTOM_SET_VALUE,
+            LOCK_TRIGGER_WHEN_OFF,
+            LOCK_TRIGGER_WHEN_ON,
+            MOD_LGUI,
+            VAL_EXTRAS,
+            ExtrasSettings,
+        )
+
+        client, sent = self._capture_client()
+        e = ExtrasSettings(
+            end_on_keypress=True,
+            straighten_pct=75,
+            caps_trigger=LOCK_TRIGGER_WHEN_ON,
+            num_trigger=LOCK_TRIGGER_WHEN_OFF,
+            layer_a=3,
+            drag_action_keys=[0x00A9, 0x00AA, 0x0950, 0x094F],
+            drag_action_step=40,
+            taskswitch_mods=MOD_LGUI,
+            taskswitch_key=0x002B,
+            taskswitch_hold_ms=800,
+        )
+        client.write_extras(e, -135)
+        args = sent[-1]
+        # args[i] corresponds to firmware data[i] (data[0] = command id)
+        self.assertEqual(args[0], CMD_CUSTOM_SET_VALUE)
+        self.assertEqual(args[1:3], (0x50, VAL_EXTRAS))
+        self.assertEqual(args[3], 0x01)  # ds2_flags: end on keypress
+        self.assertEqual(args[4], 75)  # straighten
+        self.assertEqual(args[5], 0b001001)  # caps=1, num=2 << 2, scroll=0
+        self.assertEqual(args[6:8], (3, 0xFF))  # layer a, layer b off
+        self.assertEqual(args[8:16], (0x00, 0xA9, 0x00, 0xAA, 0x09, 0x50, 0x09, 0x4F))
+        self.assertEqual(args[16], 40)
+        self.assertEqual(args[17], MOD_LGUI)
+        self.assertEqual(args[18:20], (0x00, 0x2B))
+        self.assertEqual(args[20], 80)  # x10 ms
+        self.assertEqual(((args[21] << 8) | args[22]) - 0x10000, -135)
+
+    def test_extras_roundtrip_via_mock_and_angle_merge(self):
+        from ploopy_aplus_config.custom_channel import ExtrasSettings
+
+        dev = MockPloopyDevice()
+        client = CustomChannelClient(dev.xfer)
+        self.assertIsNotNone(client.probe_telemetry())
+        self.assertTrue(client.has_extras)
+
+        cfg = client.read_all()
+        cfg.extras = ExtrasSettings(straighten_pct=60, layer_b=7, taskswitch_hold_ms=500)
+        cfg.hardware.sensor_angle_deg = 170  # beyond the v1 int8-safe ±127 range
+        client.write_all(cfg, save=False)
+
+        back = client.read_all()
+        self.assertEqual(back.extras.straighten_pct, 60)
+        self.assertEqual(back.extras.layer_b, 7)
+        self.assertEqual(back.extras.taskswitch_hold_ms, 500)
+        self.assertEqual(back.hardware.sensor_angle_deg, 170)
+
+    def test_extras_profile_dict_roundtrip(self):
+        from ploopy_aplus_config.custom_channel import AplusCustomConfig, ExtrasSettings
+
+        cfg = AplusCustomConfig(extras=ExtrasSettings(straighten_pct=90, caps_trigger=2, layer_a=4))
+        back = AplusCustomConfig.from_dict(cfg.to_dict())
+        self.assertEqual(back.extras, cfg.extras)
+        # profiles saved before extras existed still load, with defaults
+        legacy = cfg.to_dict()
+        legacy.pop("extras")
+        self.assertEqual(AplusCustomConfig.from_dict(legacy).extras, ExtrasSettings())
+
+    def test_v1_firmware_never_sees_extras(self):
+        client, sent = self._capture_client()
+        client.has_extras = False
+        from ploopy_aplus_config.custom_channel import AplusCustomConfig, VAL_EXTRAS
+
+        client.write_all(AplusCustomConfig(), save=False)
+        self.assertFalse(any(a[2] == VAL_EXTRAS for a in sent if len(a) > 2))
 
 
 if __name__ == "__main__":

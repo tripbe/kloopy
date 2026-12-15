@@ -40,6 +40,7 @@ enum aplus_custom_value_id {
     VAL_GESTURES     = 0x20,
     VAL_LEDS_LAYERS  = 0x30,
     VAL_HARDWARE     = 0x40,
+    VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
 };
 
 /* VAL_INFO capability bits (data[7]) */
@@ -47,6 +48,7 @@ enum aplus_custom_value_id {
 #define PK_CAP_GESTURES 0x02
 #define PK_CAP_LEDS     0x04
 #define PK_CAP_HARDWARE 0x08
+#define PK_CAP_EXTRAS   0x10
 
 /* VAL_INFO device type (data[13], protocol v2+) */
 #define PK_DEVICE_APLUS 0x01
@@ -121,7 +123,25 @@ typedef struct __attribute__((packed)) {
     uint8_t           accel_growth_x100;
     uint8_t           accel_offset_x10;
     uint8_t           accel_limit_x100;
+    /* ---- Extras (appended in protocol v2; ext2_version guards migration) ---- */
+    uint8_t           ext2_version;
+    uint8_t           ds2_flags;         /* bit0: end drag scroll on any other key press */
+    uint8_t           ds_straighten_pct; /* 0 = off, 100 = fully one-dimensional */
+    uint8_t           ds_lock_trigger;   /* 2 bits each: caps (0-1), num (2-3), scroll (4-5); 0 off, 1 when lit, 2 when unlit */
+    uint8_t           ds_layer_a;        /* drag scroll while this layer is on top; 0xFF = off */
+    uint8_t           ds_layer_b;
+    uint16_t          dragact_keys[4];   /* up, down, left, right */
+    uint8_t           dragact_step;      /* sensor counts per key tap */
+    uint8_t           ts_mods;           /* task switch modifier (MOD_* bitmask) */
+    uint16_t          ts_key;            /* task switch tap key */
+    uint8_t           ts_hold_x10ms;     /* modifier hold after release, x10 ms */
+    int16_t           sensor_angle_full; /* -180..180; supersedes sensor_angle_deg */
 } aplus_ext_config_t;
+
+#define PK_EXT2_VERSION 1
+
+#define DS2_FLAG_END_ON_KEYPRESS 0x01
+#define DS_LAYER_OFF             0xFF
 
 _Static_assert(sizeof(aplus_ext_config_t) <= EECONFIG_USER_DATA_SIZE, "aplus_ext_config_t exceeds EECONFIG_USER_DATA_SIZE");
 
@@ -152,7 +172,13 @@ enum my_keycodes {
     PKC_DRAG_SCROLL,
     PKC_ADJUST_LED_BRIGHTNESS,
     PKC_BLINKY_DPI_CONFIG,
-    PKC_SNIPER
+    PKC_SNIPER,
+    /* protocol v2 */
+    PKC_SNIPER_TOGGLE,  /* 0x7E49 */
+    PKC_DRAG_SCROLL_TD, /* 0x7E4A: hold = momentary, double-tap = lock on (tap again to unlock) */
+    PKC_DRAG_ACTION,    /* 0x7E4B: hold, ball movement sends dragact_keys */
+    PKC_TASK_NEXT,      /* 0x7E4C: Alt+Tab */
+    PKC_TASK_PREV       /* 0x7E4D: Alt+Shift+Tab */
 };
 
 /* Required by drashna/pointing_device_gestures; place in the keymap's keymap.c.

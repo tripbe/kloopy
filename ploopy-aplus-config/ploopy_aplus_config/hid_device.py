@@ -369,6 +369,7 @@ class MockPloopyDevice:
             return
         # Seed buffers by writing default AplusCustomConfig into our simulated RAM packets
         client = CustomChannelClient(self.xfer)
+        client.has_extras = True
         client.write_all(AplusCustomConfig(), save=False)
 
     def xfer(self, cmd: int, *args: int) -> bytes:
@@ -394,10 +395,10 @@ class MockPloopyDevice:
 
         if cmd == CMD_CUSTOM_GET_VALUE:
             if val_id == VAL_INFO:
-                # Simulates protocol v2 A+ firmware (wheels + gestures + LEDs + hardware)
+                # Simulates protocol v2 A+ firmware (wheels + gestures + LEDs + hardware + extras)
                 pkt[3:6] = CUSTOM_MAGIC
                 pkt[6] = 0x02
-                pkt[7] = 0x0F
+                pkt[7] = 0x1F
                 pkt[13] = 0x01  # DEVICE_TYPE_APLUS
                 pkt[14], pkt[15] = (100 >> 8) & 0xFF, 100 & 0xFF
                 pkt[16], pkt[17] = (12000 >> 8) & 0xFF, 12000 & 0xFF

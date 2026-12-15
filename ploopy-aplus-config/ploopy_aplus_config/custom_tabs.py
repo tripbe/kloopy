@@ -1,4 +1,4 @@
-"""PyQt6 UI tabs for Ploopy A+ VIA Custom Channel 0x50: Wheels, Gestures, LEDs, Hardware."""
+"""PyQt6 UI tabs for Ploopy VIA Custom Channel 0x50: Wheels, Gestures, LEDs, Hardware, Extras."""
 
 from __future__ import annotations
 
@@ -34,8 +34,14 @@ from .custom_channel import (
     CAP_GESTURES,
     CAP_HARDWARE,
     CAP_LEDS,
+    CAP_EXTRAS,
     CAP_WHEELS,
     CustomChannelClient,
+    DS_LAYER_OFF,
+    MOD_LALT,
+    MOD_LCTL,
+    MOD_LGUI,
+    MOD_LSFT,
     LiveTelemetry,
     DEFAULT_KDE_GESTURES,
     GESTURE_DIRECTIONS,
@@ -225,6 +231,7 @@ class CustomFirmwarePanel(QWidget):
         self.subtabs.addTab(self._wrap_scroll(self._build_gestures_tab()), "2. Mouse Gestures")
         self.subtabs.addTab(self._wrap_scroll(self._build_leds_tab()), "3. LED Ring")
         self.subtabs.addTab(self._wrap_scroll(self._build_hardware_tab()), "4. Sensor && DPI")
+        self.subtabs.addTab(self._wrap_scroll(self._build_extras_tab()), "5. Drag Scroll && Keys")
         outer.addWidget(self.subtabs, stretch=1)
 
         # Save / Reset footer
@@ -320,7 +327,7 @@ class CustomFirmwarePanel(QWidget):
         v.addStretch(1)
         return w
 
-    def _with_preset_picker(self, line_edit: QLineEdit) -> QWidget:
+    def _with_preset_picker(self, line_edit: QLineEdit, on_pick=None) -> QWidget:
         row_w = QWidget()
         h = QHBoxLayout(row_w)
         h.setContentsMargins(0, 0, 0, 0)
@@ -330,17 +337,17 @@ class CustomFirmwarePanel(QWidget):
         for label, code in PICKER_CATEGORIES["KDE Plasma 6"] + PICKER_CATEGORIES["Editing & Browser"] + PICKER_CATEGORIES["Media & System"]:
             cmb.addItem(label, code)
         cmb.currentIndexChanged.connect(
-            lambda idx, c=cmb, e=line_edit: self._pick_preset_into(c, e, idx)
+            lambda idx, c=cmb, e=line_edit: self._pick_preset_into(c, e, idx, on_pick)
         )
         h.addWidget(cmb)
         return row_w
 
-    def _pick_preset_into(self, combo: QComboBox, edit: QLineEdit, idx: int) -> None:
+    def _pick_preset_into(self, combo: QComboBox, edit: QLineEdit, idx: int, on_pick=None) -> None:
         code = combo.itemData(idx)
         if code is not None:
             edit.setText(format_keycode(int(code)))
             combo.setCurrentIndex(0)
-            self._on_wheel_layer_edited()
+            (on_pick or self._on_wheel_layer_edited)()
 
     # ---- 2. Mouse Gestures Tab ----
 
@@ -542,6 +549,138 @@ class CustomFirmwarePanel(QWidget):
         v.addStretch(1)
         return w
 
+    # ---- 5. Drag Scroll & Keys Tab (protocol v2 extras) ----
+
+    _LOCK_TRIGGER_LABELS = ("Off", "Drag scroll while lit", "Drag scroll while unlit")
+    _TASKSWITCH_MODS = (
+        ("Alt (Alt+Tab)", MOD_LALT),
+        ("Meta (Meta+Tab)", MOD_LGUI),
+        ("Ctrl (Ctrl+Tab)", MOD_LCTL),
+        ("Alt+Shift", MOD_LALT | MOD_LSFT),
+    )
+
+    def _build_extras_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+
+        trig_box = QGroupBox("Drag Scroll Behaviour && Automatic Triggers")
+        tf = QFormLayout(trig_box)
+        straighten_row = QWidget()
+        sh = QHBoxLayout(straighten_row)
+        sh.setContentsMargins(0, 0, 0, 0)
+        self.sld_straighten = QSlider(Qt.Orientation.Horizontal)
+        self.sld_straighten.setRange(0, 100)
+        self.lbl_straighten = QLabel("Off")
+        self.lbl_straighten.setMinimumWidth(48)
+        self.sld_straighten.valueChanged.connect(
+            lambda val: self.lbl_straighten.setText("Off" if val == 0 else f"{val} %")
+        )
+        sh.addWidget(self.sld_straighten, stretch=1)
+        sh.addWidget(self.lbl_straighten)
+        straighten_row.setToolTip(
+            "Ignore the lesser scroll direction while the other clearly dominates. "
+            "75 % drops sideways scroll that is under 75 % of the vertical scroll; 100 % is fully one-dimensional."
+        )
+        self.chk_ds_end_on_key = QCheckBox("End drag scroll when any other button is pressed")
+        self.cmb_ds_caps = QComboBox()
+        self.cmb_ds_num = QComboBox()
+        self.cmb_ds_scroll = QComboBox()
+        for cmb in (self.cmb_ds_caps, self.cmb_ds_num, self.cmb_ds_scroll):
+            cmb.addItems(self._LOCK_TRIGGER_LABELS)
+        self.cmb_ds_layer_a = QComboBox()
+        self.cmb_ds_layer_b = QComboBox()
+        for cmb in (self.cmb_ds_layer_a, self.cmb_ds_layer_b):
+            cmb.addItem("Off", DS_LAYER_OFF)
+            for i in range(8):
+                cmb.addItem(f"Layer {i}", i)
+
+        tf.addRow("Straightening:", straighten_row)
+        tf.addRow("", self.chk_ds_end_on_key)
+        tf.addRow("Caps Lock:", self.cmb_ds_caps)
+        tf.addRow("Num Lock:", self.cmb_ds_num)
+        tf.addRow("Scroll Lock:", self.cmb_ds_scroll)
+        tf.addRow("While layer is active:", self.cmb_ds_layer_a)
+        tf.addRow("…or while layer is active:", self.cmb_ds_layer_b)
+        v.addWidget(trig_box)
+
+        da_box = QGroupBox("Drag Action (hold PKC_DRAG_ACTION, roll the ball to send keys)")
+        daf = QFormLayout(da_box)
+        self._dragact_edits: List[QLineEdit] = []
+        for label in ("Roll up:", "Roll down:", "Roll left:", "Roll right:"):
+            edt = QLineEdit()
+            self._dragact_edits.append(edt)
+            daf.addRow(label, self._with_preset_picker(edt, on_pick=lambda: None))
+        self.spn_dragact_step = QSpinBox()
+        self.spn_dragact_step.setRange(5, 255)
+        self.spn_dragact_step.setSuffix(" counts per key")
+        self.spn_dragact_step.setToolTip("Ball movement (sensor counts) per key tap. Higher = more rolling per tap.")
+        daf.addRow("Step size:", self.spn_dragact_step)
+        v.addWidget(da_box)
+
+        ts_box = QGroupBox("Task Switcher (PKC_TASK_NEXT / PKC_TASK_PREV)")
+        tsf = QFormLayout(ts_box)
+        self.cmb_ts_mods = QComboBox()
+        for label, mods in self._TASKSWITCH_MODS:
+            self.cmb_ts_mods.addItem(label, mods)
+        self.edt_ts_key = QLineEdit()
+        self.edt_ts_key.setToolTip("Basic key tapped while the modifier is held (default KC_TAB)")
+        self.spn_ts_hold = QSpinBox()
+        self.spn_ts_hold.setRange(0, 2550)
+        self.spn_ts_hold.setSingleStep(100)
+        self.spn_ts_hold.setSuffix(" ms")
+        self.spn_ts_hold.setToolTip("How long the modifier stays held after release, so repeated presses keep stepping")
+        tsf.addRow("Modifier:", self.cmb_ts_mods)
+        tsf.addRow("Key:", self.edt_ts_key)
+        tsf.addRow("Hold after release:", self.spn_ts_hold)
+        v.addWidget(ts_box)
+
+        v.addStretch(1)
+        return w
+
+    def _load_extras_into_ui(self, e) -> None:
+        self.sld_straighten.setValue(e.straighten_pct)
+        self.chk_ds_end_on_key.setChecked(e.end_on_keypress)
+        self.cmb_ds_caps.setCurrentIndex(e.caps_trigger)
+        self.cmb_ds_num.setCurrentIndex(e.num_trigger)
+        self.cmb_ds_scroll.setCurrentIndex(e.scroll_trigger)
+        for cmb, layer in ((self.cmb_ds_layer_a, e.layer_a), (self.cmb_ds_layer_b, e.layer_b)):
+            idx = cmb.findData(layer)
+            cmb.setCurrentIndex(idx if idx >= 0 else 0)
+        for edt, kc in zip(self._dragact_edits, e.drag_action_keys):
+            edt.setText(format_keycode(kc))
+        self.spn_dragact_step.setValue(e.drag_action_step)
+        idx = self.cmb_ts_mods.findData(e.taskswitch_mods)
+        if idx < 0:
+            self.cmb_ts_mods.addItem(f"Custom mods 0x{e.taskswitch_mods:02X}", e.taskswitch_mods)
+            idx = self.cmb_ts_mods.count() - 1
+        self.cmb_ts_mods.setCurrentIndex(idx)
+        self.edt_ts_key.setText(format_keycode(e.taskswitch_key))
+        self.spn_ts_hold.setValue(e.taskswitch_hold_ms)
+
+    def _collect_extras_from_ui(self) -> None:
+        e = self.cfg.extras
+        e.straighten_pct = self.sld_straighten.value()
+        e.end_on_keypress = self.chk_ds_end_on_key.isChecked()
+        e.caps_trigger = self.cmb_ds_caps.currentIndex()
+        e.num_trigger = self.cmb_ds_num.currentIndex()
+        e.scroll_trigger = self.cmb_ds_scroll.currentIndex()
+        e.layer_a = int(self.cmb_ds_layer_a.currentData())
+        e.layer_b = int(self.cmb_ds_layer_b.currentData())
+        keys = list(e.drag_action_keys)
+        for i, edt in enumerate(self._dragact_edits):
+            try:
+                keys[i] = parse_keycode(edt.text())
+            except ValueError:
+                pass  # keep the previous value for an unparsable entry
+        e.drag_action_keys = keys
+        e.drag_action_step = self.spn_dragact_step.value()
+        e.taskswitch_mods = int(self.cmb_ts_mods.currentData())
+        try:
+            e.taskswitch_key = (parse_keycode(self.edt_ts_key.text()) & 0xFF) or 0x002B
+        except ValueError:
+            pass
+        e.taskswitch_hold_ms = self.spn_ts_hold.value()
+
     # ------------------------------------------------------------------
     # Binding & Live Sync
     # ------------------------------------------------------------------
@@ -577,8 +716,11 @@ class CustomFirmwarePanel(QWidget):
 
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
         """Show only the tabs the firmware reports (protocol v2 feature flags)."""
-        for idx, cap in enumerate((CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE)):
+        for idx, cap in enumerate((CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS)):
             self.subtabs.setTabVisible(idx, telemetry.has(cap))
+        # v1 firmware stores the angle as int8 and the UI historically offered ±60°
+        limit = 180 if telemetry.has(CAP_EXTRAS) else 60
+        self.spn_sensor_angle.setRange(-limit, limit)
         for sp in self._dpi_spins:
             sp.setRange(telemetry.dpi_min, telemetry.dpi_max)
         self.spn_sniper_dpi.setRange(telemetry.dpi_min, min(4000, telemetry.dpi_max))
@@ -647,6 +789,8 @@ class CustomFirmwarePanel(QWidget):
             self.spn_acc_growth.setValue(hw.accel_growth)
             self.spn_acc_offset.setValue(hw.accel_offset)
             self.spn_acc_limit.setValue(hw.accel_limit)
+
+            self._load_extras_into_ui(cfg.extras)
         finally:
             self._syncing = False
 
@@ -690,6 +834,8 @@ class CustomFirmwarePanel(QWidget):
         hw.accel_growth = self.spn_acc_growth.value()
         hw.accel_offset = self.spn_acc_offset.value()
         hw.accel_limit = self.spn_acc_limit.value()
+
+        self._collect_extras_from_ui()
         return self.cfg
 
     # ---- Wheel Layer Helpers ----

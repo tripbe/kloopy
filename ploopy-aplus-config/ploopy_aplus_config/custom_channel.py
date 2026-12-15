@@ -24,6 +24,7 @@ CAP_WHEELS = 0x01
 CAP_GESTURES = 0x02
 CAP_LEDS = 0x04
 CAP_HARDWARE = 0x08
+CAP_EXTRAS = 0x10  # protocol v2: VAL_EXTRAS
 
 # VAL_INFO device type (data[13], protocol v2+; v1 firmware was A+-only)
 DEVICE_TYPE_APLUS = 0x01
@@ -42,6 +43,7 @@ VAL_WHEEL_LAYER = 0x11
 VAL_GESTURES = 0x20
 VAL_LEDS_LAYERS = 0x30
 VAL_HARDWARE = 0x40
+VAL_EXTRAS = 0x50
 
 # Save sub-operations (data[2] on CMD_CUSTOM_SAVE)
 SAVE_OP_COMMIT = 0x00
@@ -358,12 +360,115 @@ class HardwareSettings:
             active_dpi_index=max(0, min(4, int(d.get("active_dpi_index", 1)))),
             dpi_presets=dpis,
             sniper_dpi=max(100, min(4000, int(d.get("sniper_dpi", 300)))),
-            sensor_angle_deg=max(-60, min(60, int(d.get("sensor_angle_deg", 0)))),
+            sensor_angle_deg=max(-180, min(180, int(d.get("sensor_angle_deg", 0)))),
             accel_enabled=bool(d.get("accel_enabled", False)),
             accel_takeoff=max(0.1, min(10.0, float(d.get("accel_takeoff", 2.0)))),
             accel_growth=max(0.01, min(2.50, float(d.get("accel_growth", 0.25)))),
             accel_offset=max(0.1, min(10.0, float(d.get("accel_offset", 2.2)))),
             accel_limit=max(0.01, min(1.00, float(d.get("accel_limit", 0.20)))),
+        )
+
+
+# Lock-key trigger modes (2 bits each in the firmware)
+LOCK_TRIGGER_OFF = 0
+LOCK_TRIGGER_WHEN_ON = 1
+LOCK_TRIGGER_WHEN_OFF = 2
+DS_LAYER_OFF = 0xFF
+
+# QMK MOD_* bitmask values for the task switcher modifier
+MOD_LCTL, MOD_LSFT, MOD_LALT, MOD_LGUI = 0x01, 0x02, 0x04, 0x08
+
+DEFAULT_DRAG_ACTION_KEYS = [
+    0x00A9,                         # up:    KC_VOLU
+    0x00AA,                         # down:  KC_VOLD
+    QK_LCTL | QK_LGUI | 0x0050,     # left:  Ctrl+Meta+Left  (KDE previous desktop)
+    QK_LCTL | QK_LGUI | 0x004F,     # right: Ctrl+Meta+Right (KDE next desktop)
+]
+
+
+@dataclass
+class ExtrasSettings:
+    """Protocol v2 extras: drag-scroll triggers/straightening, drag actions, task switcher.
+
+    The full-range sensor angle travels in the same packet but lives in
+    HardwareSettings.sensor_angle_deg.
+    """
+
+    end_on_keypress: bool = False
+    straighten_pct: int = 0  # 0 = off, 100 = fully one-dimensional
+    caps_trigger: int = LOCK_TRIGGER_OFF
+    num_trigger: int = LOCK_TRIGGER_OFF
+    scroll_trigger: int = LOCK_TRIGGER_OFF
+    layer_a: int = DS_LAYER_OFF  # 0..7 or DS_LAYER_OFF
+    layer_b: int = DS_LAYER_OFF
+    drag_action_keys: List[int] = field(default_factory=lambda: list(DEFAULT_DRAG_ACTION_KEYS))
+    drag_action_step: int = 60  # sensor counts per key tap
+    taskswitch_mods: int = MOD_LALT
+    taskswitch_key: int = 0x002B  # KC_TAB
+    taskswitch_hold_ms: int = 1000
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "end_on_keypress": self.end_on_keypress,
+            "straighten_pct": self.straighten_pct,
+            "caps_trigger": self.caps_trigger,
+            "num_trigger": self.num_trigger,
+            "scroll_trigger": self.scroll_trigger,
+            "layer_a": None if self.layer_a == DS_LAYER_OFF else self.layer_a,
+            "layer_b": None if self.layer_b == DS_LAYER_OFF else self.layer_b,
+            "drag_action_keys": [format_keycode(k) for k in self.drag_action_keys[:4]],
+            "drag_action_step": self.drag_action_step,
+            "taskswitch_mods": self.taskswitch_mods,
+            "taskswitch_key": format_keycode(self.taskswitch_key),
+            "taskswitch_hold_ms": self.taskswitch_hold_ms,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "ExtrasSettings":
+        def trig(v: Any) -> int:
+            try:
+                n = int(v)
+            except (TypeError, ValueError):
+                return LOCK_TRIGGER_OFF
+            return n if n in (0, 1, 2) else LOCK_TRIGGER_OFF
+
+        def layer(v: Any) -> int:
+            if v is None:
+                return DS_LAYER_OFF
+            try:
+                n = int(v)
+            except (TypeError, ValueError):
+                return DS_LAYER_OFF
+            return n if 0 <= n <= 7 else DS_LAYER_OFF
+
+        def kc(v: Any, default: int) -> int:
+            if isinstance(v, int):
+                return v & 0xFFFF
+            if isinstance(v, str):
+                try:
+                    return parse_keycode(v)
+                except ValueError:
+                    return default
+            return default
+
+        raw_keys = d.get("drag_action_keys")
+        keys = list(DEFAULT_DRAG_ACTION_KEYS)
+        if isinstance(raw_keys, list):
+            for i, v in enumerate(raw_keys[:4]):
+                keys[i] = kc(v, keys[i])
+        return cls(
+            end_on_keypress=bool(d.get("end_on_keypress", False)),
+            straighten_pct=max(0, min(100, int(d.get("straighten_pct", 0)))),
+            caps_trigger=trig(d.get("caps_trigger", 0)),
+            num_trigger=trig(d.get("num_trigger", 0)),
+            scroll_trigger=trig(d.get("scroll_trigger", 0)),
+            layer_a=layer(d.get("layer_a")),
+            layer_b=layer(d.get("layer_b")),
+            drag_action_keys=keys,
+            drag_action_step=max(5, min(255, int(d.get("drag_action_step", 60)))),
+            taskswitch_mods=(int(d.get("taskswitch_mods", MOD_LALT)) & 0xFF) or MOD_LALT,
+            taskswitch_key=kc(d.get("taskswitch_key"), 0x002B) & 0xFF or 0x002B,
+            taskswitch_hold_ms=max(0, min(2550, int(d.get("taskswitch_hold_ms", 1000)))),
         )
 
 
@@ -373,6 +478,7 @@ class AplusCustomConfig:
     gestures: GestureSettings = field(default_factory=GestureSettings)
     leds: LedSettings = field(default_factory=LedSettings)
     hardware: HardwareSettings = field(default_factory=HardwareSettings)
+    extras: ExtrasSettings = field(default_factory=ExtrasSettings)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -380,6 +486,7 @@ class AplusCustomConfig:
             "gestures": self.gestures.to_dict(),
             "leds": self.leds.to_dict(),
             "hardware": self.hardware.to_dict(),
+            "extras": self.extras.to_dict(),
         }
 
     @classmethod
@@ -389,6 +496,7 @@ class AplusCustomConfig:
             gestures=GestureSettings.from_dict(d.get("gestures") or {}),
             leds=LedSettings.from_dict(d.get("leds") or {}),
             hardware=HardwareSettings.from_dict(d.get("hardware") or {}),
+            extras=ExtrasSettings.from_dict(d.get("extras") or {}),
         )
 
 
@@ -489,6 +597,8 @@ class CustomChannelClient:
     def __init__(self, xfer_fn) -> None:
         """`xfer_fn(cmd, *args) -> bytes` sends a 32-byte VIA command and returns 32-byte reply."""
         self._xfer = xfer_fn
+        # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
+        self.has_extras = False
 
     def probe_telemetry(self) -> Optional[LiveTelemetry]:
         try:
@@ -507,6 +617,7 @@ class CustomChannelClient:
                 dpi_min=_u16_be(resp[14], resp[15]),
                 dpi_max=_u16_be(resp[16], resp[17]),
             )
+        self.has_extras = bool(resp[7] & CAP_EXTRAS)
         return LiveTelemetry(
             protocol_version=resp[6],
             capabilities=resp[7],
@@ -521,18 +632,25 @@ class CustomChannelClient:
         )
 
     def read_all(self) -> AplusCustomConfig:
-        return AplusCustomConfig(
+        cfg = AplusCustomConfig(
             wheels=self.read_wheels(),
             gestures=self.read_gestures(),
             leds=self.read_leds(),
             hardware=self.read_hardware(),
         )
+        if self.has_extras:
+            cfg.extras, angle = self.read_extras()
+            cfg.hardware.sensor_angle_deg = angle
+        return cfg
 
     def write_all(self, cfg: AplusCustomConfig, save: bool = True) -> None:
         self.write_wheels(cfg.wheels)
         self.write_gestures(cfg.gestures)
         self.write_leds(cfg.leds)
         self.write_hardware(cfg.hardware)
+        if self.has_extras:
+            # after hardware: carries the full-range angle that VAL_HARDWARE clamps
+            self.write_extras(cfg.extras, cfg.hardware.sensor_angle_deg)
         if save:
             self.commit_eeprom()
 
@@ -725,7 +843,7 @@ class CustomChannelClient:
         dpi_bytes: List[int] = []
         for d in hw.dpi_presets[:5]:
             dpi_bytes.extend(_put_u16_be(max(100, min(12000, d))))
-        angle_byte = hw.sensor_angle_deg & 0xFF
+        angle_byte = max(-128, min(127, hw.sensor_angle_deg)) & 0xFF
         self._xfer(
             CMD_CUSTOM_SET_VALUE,
             PLOOPY_CUSTOM_CHANNEL,
@@ -741,4 +859,51 @@ class CustomChannelClient:
             max(1, min(250, int(round(hw.accel_growth * 100)))),
             max(1, min(100, int(round(hw.accel_offset * 10)))),
             max(1, min(100, int(round(hw.accel_limit * 100)))),
+        )
+
+    # ---- Extras (protocol v2) ----
+
+    def read_extras(self) -> Tuple[ExtrasSettings, int]:
+        """Returns (extras, full-range sensor angle in degrees)."""
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_EXTRAS)
+        lock = r[5]
+        angle = _u16_be(r[21], r[22])
+        if angle >= 0x8000:
+            angle -= 0x10000
+        extras = ExtrasSettings(
+            end_on_keypress=bool(r[3] & 0x01),
+            straighten_pct=min(100, r[4]),
+            caps_trigger=lock & 0x03,
+            num_trigger=(lock >> 2) & 0x03,
+            scroll_trigger=(lock >> 4) & 0x03,
+            layer_a=r[6] if r[6] <= 7 else DS_LAYER_OFF,
+            layer_b=r[7] if r[7] <= 7 else DS_LAYER_OFF,
+            drag_action_keys=[_u16_be(r[8 + i * 2], r[9 + i * 2]) for i in range(4)],
+            drag_action_step=max(5, r[16]),
+            taskswitch_mods=r[17] or MOD_LALT,
+            taskswitch_key=_u16_be(r[18], r[19]) or 0x002B,
+            taskswitch_hold_ms=r[20] * 10,
+        )
+        return extras, max(-180, min(180, angle))
+
+    def write_extras(self, e: ExtrasSettings, sensor_angle_deg: int) -> None:
+        lock = (e.caps_trigger & 0x03) | ((e.num_trigger & 0x03) << 2) | ((e.scroll_trigger & 0x03) << 4)
+        key_bytes: List[int] = []
+        for kc in e.drag_action_keys[:4]:
+            key_bytes.extend(_put_u16_be(kc))
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_EXTRAS,
+            0x01 if e.end_on_keypress else 0x00,
+            max(0, min(100, e.straighten_pct)),
+            lock,
+            e.layer_a if 0 <= e.layer_a <= 7 else DS_LAYER_OFF,
+            e.layer_b if 0 <= e.layer_b <= 7 else DS_LAYER_OFF,
+            *key_bytes,
+            max(5, min(255, e.drag_action_step)),
+            (e.taskswitch_mods & 0xFF) or MOD_LALT,
+            *_put_u16_be(e.taskswitch_key & 0xFF),
+            max(0, min(255, e.taskswitch_hold_ms // 10)),
+            *_put_u16_be(max(-180, min(180, sensor_angle_deg))),
         )

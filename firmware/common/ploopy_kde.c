@@ -7,11 +7,14 @@
 #include "ploopy_kde.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "via.h"
 
 #include "pointing_device_gestures.h"
 #include "pointing_device_accel.h"
+#include "dragscroll_straighten.h"
+#include "task_switch.h"
 
 #ifdef RGBLIGHT_ENABLE
 #    include "rgblight.h"
@@ -37,14 +40,14 @@
 #else
 #    define PK_CAP_LEDS_BIT 0
 #endif
-#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE)
+#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE | PK_CAP_EXTRAS)
 
 /* The A+ must keep its full feature set: fail the build if wheels or LEDs drop out */
 #if PK_DEVICE_TYPE == PK_DEVICE_APLUS
 #    if !defined(PK_HAS_WHEELS) || !defined(RGBLIGHT_ENABLE)
 #        error "A+ build lost wheels or LEDs (check keymap config.h / RGBLIGHT_ENABLE)"
 #    endif
-_Static_assert(PK_CAPABILITIES == 0x0F, "A+ must report wheels + gestures + LEDs + hardware");
+_Static_assert(PK_CAPABILITIES == 0x1F, "A+ must report wheels + gestures + LEDs + hardware + extras");
 #endif
 
 aplus_ext_config_t ext_cfg;
@@ -63,6 +66,32 @@ static float sensor_sin          = 0.0f;
 static uint8_t  blink_toggles_remaining = 0;
 static bool     blink_phase_on          = false;
 static uint32_t blink_step_timer        = 0;
+
+/* Drag scroll sources: a button (momentary / toggle / tap-dance) or automatic
+ * (lock LED / layer). custom_drag_scroll_active is their OR. */
+static bool     ds_key_active        = false;
+static bool     ds_auto_active       = false;
+static bool     ds_lock_on           = false;
+static bool     ds_layer_on          = false;
+static bool     ds_td_locked         = false;
+static bool     ds_td_ignore_release = false;
+static uint16_t ds_td_press_time     = 0;
+static uint16_t ds_td_last_tap       = 0;
+static bool     ds_td_have_tap       = false;
+
+/* QMK assigns layer_state only after layer_state_set_user() returns, so an LED
+ * refresh from there would show the previous layer's colour. State changes set this
+ * flag instead and housekeeping refreshes. */
+static bool leds_dirty = false;
+
+/* Drag action: ball movement becomes key taps while PKC_DRAG_ACTION is held */
+static bool    dragact_active = false;
+static int16_t dragact_acc_x  = 0;
+static int16_t dragact_acc_y  = 0;
+
+#ifndef PK_TAPPING_TERM
+#    define PK_TAPPING_TERM 200
+#endif
 
 /* Deferred bootloader jump requested over VIA */
 static bool     bootloader_jump_pending = false;
@@ -106,6 +135,58 @@ static uint16_t clamp_dpi(uint16_t d) {
     if (d < PK_DPI_MIN) return PK_DPI_MIN;
     if (d > PK_DPI_MAX) return PK_DPI_MAX;
     return d;
+}
+
+static void pk_update_drag_scroll(void) {
+    ds_auto_active = ds_lock_on || ds_layer_on;
+    bool active    = ds_key_active || ds_auto_active;
+    if (active && !custom_drag_scroll_active) {
+        custom_scroll_acc_h = 0.0f;
+        custom_scroll_acc_v = 0.0f;
+        drgstraight_reset();
+    }
+    custom_drag_scroll_active = active;
+    leds_dirty                = true;
+}
+
+static void pk_ds_key_set(bool on) {
+    ds_key_active = on;
+    if (!on) {
+        ds_td_locked = false;
+    }
+    pk_update_drag_scroll();
+}
+
+/* 2-bit lock trigger: 0 off, 1 while lit, 2 while unlit */
+static bool lock_trigger_hit(uint8_t mode, bool lit) {
+    return (mode == 1 && lit) || (mode == 2 && !lit);
+}
+
+/* Before the settings are loaded the extras are zero, which would read as
+ * "drag scroll on layer 0": keep automatic triggers off until then. */
+static bool pk_extras_valid(void) {
+    return ext_cfg.magic == APLUS_EXT_MAGIC && ext_cfg.ext2_version == PK_EXT2_VERSION;
+}
+
+static void pk_update_lock_trigger(led_t leds) {
+    if (!pk_extras_valid()) {
+        ds_lock_on = false;
+        return;
+    }
+    uint8_t t  = ext_cfg.ds_lock_trigger;
+    ds_lock_on = lock_trigger_hit(t & 0x03, leds.caps_lock) ||
+                 lock_trigger_hit((t >> 2) & 0x03, leds.num_lock) ||
+                 lock_trigger_hit((t >> 4) & 0x03, leds.scroll_lock);
+}
+
+static void pk_update_layer_trigger(layer_state_t state) {
+    if (!pk_extras_valid()) {
+        ds_layer_on = false;
+        return;
+    }
+    uint8_t top = get_highest_layer(state | default_layer_state);
+    ds_layer_on = (ext_cfg.ds_layer_a != DS_LAYER_OFF && ext_cfg.ds_layer_a == top) ||
+                  (ext_cfg.ds_layer_b != DS_LAYER_OFF && ext_cfg.ds_layer_b == top);
 }
 
 uint16_t pk_current_cpi(void) {
@@ -180,7 +261,7 @@ void pk_apply_runtime_config(void) {
     pointing_device_set_cpi(pk_current_cpi());
 
     /* Sync sensor rotation */
-    float rad  = (float)ext_cfg.sensor_angle_deg * (float)(M_PI / 180.0);
+    float rad  = (float)ext_cfg.sensor_angle_full * (float)(M_PI / 180.0);
     sensor_cos = cosf(rad);
     sensor_sin = sinf(rad);
 
@@ -197,8 +278,33 @@ void pk_apply_runtime_config(void) {
     /* Keep ploopyco.c's internal drag scroll off so we handle tunable drag scroll here */
     is_drag_scroll = false;
 
+    /* Extras */
+    drgstraight_set_sensitivity(ext_cfg.ds_straighten_pct);
+    taskswitch_configure(ext_cfg.ts_mods, ext_cfg.ts_key, (uint16_t)ext_cfg.ts_hold_x10ms * 10);
+    pk_update_lock_trigger(host_keyboard_led_state());
+    pk_update_layer_trigger(layer_state);
+    pk_update_drag_scroll();
+
     pk_device_apply_runtime();
     pk_refresh_leds();
+}
+
+static void pk_set_ext2_defaults(void) {
+    ext_cfg.ext2_version      = PK_EXT2_VERSION;
+    ext_cfg.ds2_flags         = 0;
+    ext_cfg.ds_straighten_pct = 0;
+    ext_cfg.ds_lock_trigger   = 0;
+    ext_cfg.ds_layer_a        = DS_LAYER_OFF;
+    ext_cfg.ds_layer_b        = DS_LAYER_OFF;
+    ext_cfg.dragact_keys[0]   = KC_VOLU;      /* up */
+    ext_cfg.dragact_keys[1]   = KC_VOLD;      /* down */
+    ext_cfg.dragact_keys[2]   = LCG(KC_LEFT); /* left:  KDE previous desktop */
+    ext_cfg.dragact_keys[3]   = LCG(KC_RGHT); /* right: KDE next desktop */
+    ext_cfg.dragact_step      = 60;
+    ext_cfg.ts_mods           = MOD_LALT;
+    ext_cfg.ts_key            = KC_TAB;
+    ext_cfg.ts_hold_x10ms     = 100; /* 1 s */
+    ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg;
 }
 
 static void pk_set_factory_defaults(void) {
@@ -264,6 +370,7 @@ static void pk_set_factory_defaults(void) {
     ext_cfg.accel_offset_x10      = 22;
     ext_cfg.accel_limit_x100      = 20;
 
+    pk_set_ext2_defaults();
     pk_device_set_defaults(&ext_cfg);
 }
 
@@ -278,6 +385,10 @@ static void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     if (ext_cfg.magic != APLUS_EXT_MAGIC) {
         pk_set_factory_defaults();
+        pk_save_config();
+    } else if (ext_cfg.ext2_version != PK_EXT2_VERSION) {
+        /* Settings from protocol v1 firmware: keep them, add extras defaults */
+        pk_set_ext2_defaults();
         pk_save_config();
     }
     pk_apply_runtime_config();
@@ -397,11 +508,30 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     write_u16_be(&data[7 + i * 2], ext_cfg.dpi_presets[i]);
                 }
                 write_u16_be(&data[17], ext_cfg.sniper_dpi);
-                data[19] = (uint8_t)ext_cfg.sensor_angle_deg;
+                {
+                    int16_t a = ext_cfg.sensor_angle_full; /* v1 field is int8: clamp */
+                    data[19]  = (uint8_t)(int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
+                }
                 data[20] = ext_cfg.accel_takeoff_x10;
                 data[21] = ext_cfg.accel_growth_x100;
                 data[22] = ext_cfg.accel_offset_x10;
                 data[23] = ext_cfg.accel_limit_x100;
+                break;
+            }
+            case VAL_EXTRAS: {
+                data[3] = ext_cfg.ds2_flags;
+                data[4] = ext_cfg.ds_straighten_pct;
+                data[5] = ext_cfg.ds_lock_trigger;
+                data[6] = ext_cfg.ds_layer_a;
+                data[7] = ext_cfg.ds_layer_b;
+                for (uint8_t i = 0; i < 4; i++) {
+                    write_u16_be(&data[8 + i * 2], ext_cfg.dragact_keys[i]);
+                }
+                data[16] = ext_cfg.dragact_step;
+                data[17] = ext_cfg.ts_mods;
+                write_u16_be(&data[18], ext_cfg.ts_key);
+                data[20] = ext_cfg.ts_hold_x10ms;
+                write_u16_be(&data[21], (uint16_t)ext_cfg.sensor_angle_full);
                 break;
             }
             default:
@@ -472,10 +602,34 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 }
                 ext_cfg.sniper_dpi        = clamp_dpi(read_u16_be(&data[17]));
                 ext_cfg.sensor_angle_deg  = (int8_t)data[19];
+                ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg; /* VAL_EXTRAS may follow with the full angle */
                 ext_cfg.accel_takeoff_x10 = data[20] >= 1 ? data[20] : 1;
                 ext_cfg.accel_growth_x100 = data[21] >= 1 ? data[21] : 1;
                 ext_cfg.accel_offset_x10  = data[22] >= 1 ? data[22] : 1;
                 ext_cfg.accel_limit_x100  = data[23] >= 1 ? data[23] : 1;
+                pk_apply_runtime_config();
+                break;
+            }
+            case VAL_EXTRAS: {
+                ext_cfg.ds2_flags         = data[3];
+                ext_cfg.ds_straighten_pct = data[4] > 100 ? 100 : data[4];
+                ext_cfg.ds_lock_trigger   = data[5] & 0x3F;
+                ext_cfg.ds_layer_a        = data[6] <= 7 ? data[6] : DS_LAYER_OFF;
+                ext_cfg.ds_layer_b        = data[7] <= 7 ? data[7] : DS_LAYER_OFF;
+                for (uint8_t i = 0; i < 4; i++) {
+                    ext_cfg.dragact_keys[i] = read_u16_be(&data[8 + i * 2]);
+                }
+                ext_cfg.dragact_step  = data[16] >= 5 ? data[16] : 5;
+                ext_cfg.ts_mods       = data[17] ? data[17] : MOD_LALT;
+                ext_cfg.ts_key        = read_u16_be(&data[18]) & 0xFF;
+                ext_cfg.ts_hold_x10ms = data[20];
+                {
+                    int16_t a = (int16_t)read_u16_be(&data[21]);
+                    if (a > 180) a = 180;
+                    if (a < -180) a = -180;
+                    ext_cfg.sensor_angle_full = a;
+                    ext_cfg.sensor_angle_deg  = (int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
+                }
                 pk_apply_runtime_config();
                 break;
             }
@@ -511,8 +665,15 @@ void pointing_device_gestures_trigger(uint8_t direction) {
 }
 
 layer_state_t layer_state_set_user(layer_state_t state) {
-    pk_refresh_leds();
+    pk_update_layer_trigger(state);
+    pk_update_drag_scroll(); /* LED refresh is deferred, so it sees the new layer */
     return state;
+}
+
+bool led_update_user(led_t led_state) {
+    pk_update_lock_trigger(led_state);
+    pk_update_drag_scroll();
+    return true;
 }
 
 void eeconfig_init_user(void) {
@@ -528,6 +689,13 @@ void keyboard_post_init_user(void) {
 }
 
 void housekeeping_task_user(void) {
+    taskswitch_housekeeping();
+
+    if (leds_dirty) {
+        leds_dirty = false;
+        pk_refresh_leds();
+    }
+
     if (bootloader_jump_pending && timer_elapsed32(bootloader_jump_timer) >= BOOTLOADER_JUMP_DELAY_MS) {
         bootloader_jump_pending = false;
         reset_keyboard();
@@ -559,16 +727,26 @@ bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
     return true;
 }
 
+static bool is_drag_scroll_key(uint16_t keycode) {
+    return keycode == PKC_DRAG_SCROLL || keycode == DRAG_SCROLL || keycode == PKC_DRAG_SCROLL_TD ||
+           keycode == PKC_TGL_DRAG_SCRL;
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     last_activity_timer = timer_read32();
+
+    /* Optionally end a button-started drag scroll when any other key is pressed */
+    if (record->event.pressed && ds_key_active && (ext_cfg.ds2_flags & DS2_FLAG_END_ON_KEYPRESS) &&
+        !is_drag_scroll_key(keycode)) {
+        pk_ds_key_set(false);
+    }
 
     switch (keycode) {
         case PKC_TGL_DRAG_SCRL:
             if (record->event.pressed) {
                 ext_cfg.hw_flags ^= HW_FLAG_DRAG_TOGGLE;
-                custom_drag_scroll_active = false;
+                pk_ds_key_set(false);
                 pk_save_config();
-                pk_refresh_leds();
                 pk_trigger_blink((ext_cfg.hw_flags & HW_FLAG_DRAG_TOGGLE) ? 1 : 2);
             }
             return false;
@@ -590,12 +768,63 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case DRAG_SCROLL:
             if (ext_cfg.hw_flags & HW_FLAG_DRAG_TOGGLE) {
                 if (record->event.pressed) {
-                    custom_drag_scroll_active = !custom_drag_scroll_active;
-                    pk_refresh_leds();
+                    pk_ds_key_set(!ds_key_active);
                 }
             } else {
-                custom_drag_scroll_active = record->event.pressed;
-                pk_refresh_leds();
+                pk_ds_key_set(record->event.pressed);
+            }
+            return false;
+
+        case PKC_DRAG_SCROLL_TD:
+            /* hold = momentary; double-tap = lock on; any tap while locked = unlock */
+            if (record->event.pressed) {
+                if (ds_td_locked) {
+                    pk_ds_key_set(false);
+                    ds_td_ignore_release = true;
+                    ds_td_have_tap       = false;
+                } else {
+                    bool second_tap = ds_td_have_tap && timer_elapsed(ds_td_last_tap) < PK_TAPPING_TERM;
+                    pk_ds_key_set(true);
+                    ds_td_locked     = second_tap;
+                    ds_td_have_tap   = false;
+                    ds_td_press_time = timer_read();
+                    if (second_tap) {
+                        pk_trigger_blink(1);
+                    }
+                }
+            } else {
+                if (ds_td_ignore_release) {
+                    ds_td_ignore_release = false;
+                } else if (!ds_td_locked) {
+                    if (timer_elapsed(ds_td_press_time) < PK_TAPPING_TERM) {
+                        ds_td_have_tap = true;
+                        ds_td_last_tap = timer_read();
+                    }
+                    pk_ds_key_set(false);
+                }
+            }
+            return false;
+
+        case PKC_DRAG_ACTION:
+            dragact_active = record->event.pressed;
+            dragact_acc_x  = 0;
+            dragact_acc_y  = 0;
+            return false;
+
+        case PKC_TASK_NEXT:
+        case PKC_TASK_PREV:
+            if (record->event.pressed) {
+                taskswitch_press(keycode == PKC_TASK_PREV);
+            } else {
+                taskswitch_release();
+            }
+            return false;
+
+        case PKC_SNIPER_TOGGLE:
+            if (record->event.pressed) {
+                sniper_active = !sniper_active;
+                pointing_device_set_cpi(pk_current_cpi());
+                pk_trigger_blink(sniper_active ? 1 : 2);
             }
             return false;
 
@@ -635,8 +864,34 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             mouse_report.y = (mouse_xy_report_t)lrintf(ry);
         }
 
-        /* 2. Runtime-tunable Drag Scroll */
-        if (custom_drag_scroll_active) {
+        /* 2. Drag action: movement becomes key taps (takes precedence over drag scroll) */
+        if (dragact_active) {
+            uint8_t step = ext_cfg.dragact_step >= 5 ? ext_cfg.dragact_step : 5;
+            dragact_acc_x += mouse_report.x;
+            dragact_acc_y += mouse_report.y;
+            /* dominant axis only, so diagonal rolls don't fire both */
+            if (abs(dragact_acc_y) >= abs(dragact_acc_x)) {
+                if (dragact_acc_y <= -step || dragact_acc_y >= step) {
+                    uint16_t kc = ext_cfg.dragact_keys[dragact_acc_y < 0 ? 0 : 1];
+                    if (kc != KC_NO) tap_code16(kc);
+                    dragact_acc_y += dragact_acc_y < 0 ? step : -step;
+                    dragact_acc_x = 0;
+                }
+            } else if (dragact_acc_x <= -step || dragact_acc_x >= step) {
+                uint16_t kc = ext_cfg.dragact_keys[dragact_acc_x < 0 ? 2 : 3];
+                if (kc != KC_NO) tap_code16(kc);
+                dragact_acc_x += dragact_acc_x < 0 ? step : -step;
+                dragact_acc_y = 0;
+            }
+            mouse_report.x = 0;
+            mouse_report.y = 0;
+        }
+
+        /* 3. Runtime-tunable Drag Scroll */
+        else if (custom_drag_scroll_active) {
+            /* optional straightening: drop the lesser axis while one clearly dominates */
+            pointing_device_task_dragscroll_straighten(mouse_report);
+
             float div_h = (float)ext_cfg.drag_scroll_div_h_x10 / 10.0f;
             float div_v = (float)ext_cfg.drag_scroll_div_v_x10 / 10.0f;
             if (div_h < 0.1f) div_h = 0.1f;
@@ -649,6 +904,15 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             int16_t out_v = (int16_t)custom_scroll_acc_v;
             custom_scroll_acc_h -= (float)out_h;
             custom_scroll_acc_v -= (float)out_v;
+
+            if (drgstraight_cancel_x) {
+                out_h               = 0;
+                custom_scroll_acc_h = 0.0f;
+            }
+            if (drgstraight_cancel_y) {
+                out_v               = 0;
+                custom_scroll_acc_v = 0.0f;
+            }
 
             if (ext_cfg.hw_flags & HW_FLAG_DRAG_V_ONLY) {
                 out_h               = 0; /* Vertical-only lock */
