@@ -1,0 +1,308 @@
+"""QMK dynamic (VIA) macros: steps <-> the bytes stored on the trackball.
+
+QMK keeps all macros in one buffer, each ended by a 0x00 byte. Inside a macro
+plain ASCII characters are typed as text (assuming a US keyboard layout on the
+PC) and 0x01 starts a command:
+
+    01 01 kc        tap kc
+    01 02 kc        press kc
+    01 03 kc        release kc
+    01 04 <digits>| wait <digits> ms
+
+kc is a single byte, so only basic keycodes (keys, media, mouse buttons) fit.
+A shortcut such as Ctrl+C is stored as press Ctrl, tap C, release Ctrl.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Sequence
+
+from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
+
+SS_PREFIX = 0x01
+SS_TAP = 0x01
+SS_DOWN = 0x02
+SS_UP = 0x03
+SS_DELAY = 0x04
+
+QK_RMODS = 0x1000
+MAX_DELAY_MS = 60000
+
+KINDS = ("tap", "down", "up", "delay", "text")
+KIND_LABELS = {
+    "tap": "Tap",
+    "down": "Press",
+    "up": "Release",
+    "delay": "Wait",
+    "text": "Type text",
+}
+
+# printable US-ASCII plus newline/tab, which QMK types as Enter/Tab
+_TEXT_OK = set(range(0x20, 0x7F)) | {0x0A, 0x09}
+
+
+class MacroError(ValueError):
+    pass
+
+
+@dataclass
+class MacroStep:
+    kind: str  # one of KINDS
+    value: object  # keycode (int) for tap/down/up, ms (int) for delay, str for text
+
+    def describe(self) -> str:
+        if self.kind == "delay":
+            return f"Wait {self.value} ms"
+        if self.kind == "text":
+            return f"Type “{self.value}”"
+        return f"{KIND_LABELS[self.kind]} {describe_keycode(int(self.value))}"
+
+    def to_dict(self) -> Dict:
+        return {"kind": self.kind, "value": self.value}
+
+    @classmethod
+    def from_dict(cls, data: Dict) -> "MacroStep":
+        kind = data.get("kind")
+        if kind not in KINDS:
+            raise MacroError(f"Unknown macro step kind: {kind!r}")
+        value = data.get("value")
+        if kind == "text":
+            value = str(value)
+        else:
+            value = int(value)
+        step = cls(kind, value)
+        validate_step(step)
+        return step
+
+
+@dataclass
+class MacroSlot:
+    """One macro slot: a name (kept by the app; the trackball stores no names) and its steps."""
+
+    name: str = ""
+    steps: List[MacroStep] = field(default_factory=list)
+
+    def to_dict(self) -> Dict:
+        return {"name": self.name, "steps": [st.to_dict() for st in self.steps]}
+
+    @classmethod
+    def from_dict(cls, data: Dict) -> "MacroSlot":
+        steps = data.get("steps") or []
+        if not isinstance(steps, list):
+            raise MacroError("Macro 'steps' must be a list")
+        return cls(str(data.get("name", "")), [MacroStep.from_dict(st) for st in steps])
+
+
+def validate_step(step: MacroStep) -> None:
+    if step.kind in ("tap", "down", "up"):
+        kc = int(step.value)
+        if not 1 <= kc <= 0xFF or kc == 0x01:
+            raise MacroError(
+                f"{describe_keycode(kc)} can't be used in a macro: macros take keys, "
+                "media keys and mouse buttons only"
+            )
+    elif step.kind == "delay":
+        ms = int(step.value)
+        if not 0 <= ms <= MAX_DELAY_MS:
+            raise MacroError(f"Delay must be 0–{MAX_DELAY_MS} ms")
+    elif step.kind == "text":
+        bad = sorted({c for c in str(step.value) if ord(c) not in _TEXT_OK})
+        if bad:
+            raise MacroError(
+                "Text can only contain US-keyboard characters (A–Z, digits, punctuation); "
+                f"not allowed: {' '.join(repr(c) for c in bad)}"
+            )
+    else:
+        raise MacroError(f"Unknown macro step kind: {step.kind!r}")
+
+
+def steps_for_keycode(code: int) -> List[MacroStep]:
+    """Steps that send a (possibly modified) keycode, e.g. Ctrl+C -> press/tap/release."""
+    code &= 0xFFFF
+    if code <= 0xFF:
+        step = MacroStep("tap", code)
+        validate_step(step)
+        return [step]
+    if 0x0100 <= code <= 0x1FFF:
+        right = bool(code & QK_RMODS)
+        mods = []
+        for bit, left_kc in ((QK_LCTL, 0xE0), (QK_LSFT, 0xE1), (QK_LALT, 0xE2), (QK_LGUI, 0xE3)):
+            if code & bit:
+                mods.append(left_kc + (4 if right else 0))
+        basic = code & 0xFF
+        return (
+            [MacroStep("down", m) for m in mods]
+            + [MacroStep("tap", basic)]
+            + [MacroStep("up", m) for m in reversed(mods)]
+        )
+    raise MacroError(
+        f"{describe_keycode(code)} can't be used in a macro: macros take keys, "
+        "shortcuts, media keys and mouse buttons only"
+    )
+
+
+def encode_macro(steps: Sequence[MacroStep]) -> bytes:
+    """One macro's bytes, without the terminating 0x00."""
+    out = bytearray()
+    for step in steps:
+        validate_step(step)
+        if step.kind == "text":
+            out += str(step.value).encode("ascii")
+        elif step.kind == "delay":
+            out += bytes([SS_PREFIX, SS_DELAY]) + str(int(step.value)).encode("ascii") + b"|"
+        else:
+            op = {"tap": SS_TAP, "down": SS_DOWN, "up": SS_UP}[step.kind]
+            out += bytes([SS_PREFIX, op, int(step.value)])
+    return bytes(out)
+
+
+def decode_macro(data: bytes) -> List[MacroStep]:
+    """Steps from one macro's bytes (no 0x00 inside)."""
+    steps: List[MacroStep] = []
+    text = ""
+    i = 0
+
+    def flush_text() -> None:
+        nonlocal text
+        if text:
+            steps.append(MacroStep("text", text))
+            text = ""
+
+    while i < len(data):
+        b = data[i]
+        if b != SS_PREFIX:
+            text += chr(b) if b in _TEXT_OK else ""
+            i += 1
+            continue
+        flush_text()
+        op = data[i + 1] if i + 1 < len(data) else 0
+        if op in (SS_TAP, SS_DOWN, SS_UP) and i + 2 < len(data):
+            kind = {SS_TAP: "tap", SS_DOWN: "down", SS_UP: "up"}[op]
+            steps.append(MacroStep(kind, data[i + 2]))
+            i += 3
+        elif op == SS_DELAY:
+            j = i + 2
+            digits = ""
+            while j < len(data) and chr(data[j]).isdigit():
+                digits += chr(data[j])
+                j += 1
+            if j < len(data) and data[j] == ord("|"):
+                j += 1
+            steps.append(MacroStep("delay", int(digits or "0")))
+            i = j
+        else:
+            i += 2  # unknown command: skip it like the firmware would
+    flush_text()
+    return steps
+
+
+def encode_buffer(macros: Sequence[Sequence[MacroStep]], buffer_size: int) -> bytes:
+    """All macros joined, each ended by 0x00. Raises MacroError if they don't fit."""
+    out = bytearray()
+    for steps in macros:
+        out += encode_macro(steps) + b"\x00"
+    if len(out) > buffer_size:
+        raise MacroError(
+            f"Macros need {len(out)} bytes but the trackball has room for {buffer_size}"
+        )
+    return bytes(out)
+
+
+def decode_buffer(data: bytes, count: int) -> List[List[MacroStep]]:
+    """The first `count` macros in a buffer read from the trackball."""
+    parts = bytes(data).split(b"\x00")
+    macros = [decode_macro(p) for p in parts[:count]]
+    while len(macros) < count:
+        macros.append([])
+    return macros
+
+
+def macro_size(steps: Sequence[MacroStep]) -> int:
+    return len(encode_macro(steps)) + 1
+
+
+def simplify_presses(steps: Iterable[MacroStep]) -> List[MacroStep]:
+    """Turn a press immediately followed by its release into a single tap."""
+    out: List[MacroStep] = []
+    for step in steps:
+        if (
+            step.kind == "up"
+            and out
+            and out[-1].kind == "down"
+            and int(out[-1].value) == int(step.value)
+            and not (0xE0 <= int(step.value) <= 0xE7)
+        ):
+            out[-1] = MacroStep("tap", step.value)
+        else:
+            out.append(step)
+    return out
+
+
+def summarize(steps: Sequence[MacroStep], limit: int = 60) -> str:
+    """One-line description, e.g. 'Ctrl+C, wait 100 ms, “hello”'."""
+    parts: List[str] = []
+    held: List[int] = []
+    for step in steps:
+        if step.kind == "down" and 0xE0 <= int(step.value) <= 0xE7:
+            held.append(int(step.value))
+            continue
+        if step.kind == "up" and int(step.value) in held:
+            held.remove(int(step.value))
+            continue
+        if step.kind == "tap" and held:
+            mods = "+".join(BASIC_KEYCODES[m][1].replace("Left ", "").replace("Right ", "R") for m in held)
+            parts.append(f"{mods}+{describe_keycode(int(step.value))}")
+            continue
+        parts.append(step.describe())
+    text = ", ".join(parts) or "(empty)"
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def read_slots(device, count: int, names: Optional[Dict[int, str]] = None) -> List[MacroSlot]:
+    """Macros currently on the trackball, named from the app's own name list."""
+    names = names or {}
+    macros = decode_buffer(device.read_macros_raw(count), count) if count else []
+    return [MacroSlot(names.get(i, ""), steps) for i, steps in enumerate(macros)]
+
+
+def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
+    """Write every slot's steps to the trackball; returns the bytes used."""
+    data = encode_buffer([s.steps for s in slots], buffer_size)
+    device.write_macro_buffer(data)
+    return len(data)
+
+
+class MacroNames:
+    """Macro names per device model, kept in macro_names.json (the trackball stores none)."""
+
+    def __init__(self, base_dir: Optional[Path] = None) -> None:
+        base = base_dir or (Path.home() / ".config" / "ploopy-aplus-config")
+        self.path = base / "macro_names.json"
+
+    def _load(self) -> Dict[str, Dict[str, str]]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def get(self, model_id: str) -> Dict[int, str]:
+        raw = self._load().get(model_id, {})
+        out: Dict[int, str] = {}
+        if isinstance(raw, dict):
+            for k, v in raw.items():
+                if str(k).isdigit() and isinstance(v, str):
+                    out[int(k)] = v
+        return out
+
+    def set(self, model_id: str, names: Dict[int, str]) -> None:
+        data = self._load()
+        data[model_id] = {str(k): v for k, v in sorted(names.items()) if v}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            pass

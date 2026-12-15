@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -1100,6 +1101,78 @@ class AssignPaneTests(unittest.TestCase):
             finally:
                 win.close()
                 app.processEvents()
+
+
+class MacroCodecTests(unittest.TestCase):
+    def test_encode_decode_roundtrip(self) -> None:
+        from ploopy_aplus_config.macros import (
+            MacroError, MacroStep, decode_buffer, decode_macro, encode_buffer, encode_macro,
+            simplify_presses, steps_for_keycode, summarize,
+        )
+
+        steps = steps_for_keycode(0x0106)  # Ctrl+C
+        self.assertEqual([(s.kind, s.value) for s in steps], [("down", 0xE0), ("tap", 0x06), ("up", 0xE0)])
+        steps += [MacroStep("delay", 150), MacroStep("text", "hi there!\n"), MacroStep("tap", 0xD1)]
+        raw = encode_macro(steps)
+        # exactly the bytes QMK's send_string expects
+        self.assertEqual(
+            raw,
+            b"\x01\x02\xe0\x01\x01\x06\x01\x03\xe0\x01\x04150|hi there!\n\x01\x01\xd1",
+        )
+        back = decode_macro(raw)
+        self.assertEqual([(s.kind, s.value) for s in back], [(s.kind, s.value) for s in steps])
+        self.assertEqual(summarize(back, 200), "Ctrl+C, Wait 150 ms, Type “hi there!\n”, Tap Left Click")
+
+        buf = encode_buffer([steps, [], [MacroStep("text", "x")]], 100)
+        self.assertEqual(buf.count(0), 3)
+        macros = decode_buffer(buf + bytes(20), 5)
+        self.assertEqual(len(macros), 5)
+        self.assertEqual(macros[1], [])
+        self.assertEqual(macros[2][0].value, "x")
+        self.assertEqual(macros[3], [])
+
+        with self.assertRaises(MacroError):
+            encode_buffer([[MacroStep("text", "a" * 50)]], 20)  # too big
+        with self.assertRaises(MacroError):
+            encode_macro([MacroStep("text", "Grüße")])  # not US-ASCII
+        with self.assertRaises(MacroError):
+            steps_for_keycode(0x7E45)  # Ploopy drag scroll: not possible in a macro
+        with self.assertRaises(MacroError):
+            encode_macro([MacroStep("delay", 999999)])
+
+        rec = [MacroStep("down", 0x04), MacroStep("up", 0x04), MacroStep("down", 0xE1), MacroStep("up", 0xE1)]
+        self.assertEqual([(s.kind, s.value) for s in simplify_presses(rec)],
+                         [("tap", 0x04), ("down", 0xE1), ("up", 0xE1)])
+
+    def test_slots_device_profile_and_names(self) -> None:
+        from ploopy_aplus_config.devices import MODEL_APLUS
+        from ploopy_aplus_config.macros import MacroNames, MacroSlot, MacroStep, read_slots, write_slots
+
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        info = dev.connect()
+        slots = [MacroSlot() for _ in range(info.macro_count)]
+        slots[1] = MacroSlot("Sign", [MacroStep("text", "Regards")])
+        used = write_slots(dev, slots, info.macro_buffer_size)
+        self.assertEqual(used, 16 + 7)
+        again = read_slots(dev, info.macro_count, {1: "Sign"})
+        self.assertEqual(again[1].name, "Sign")
+        self.assertEqual(again[1].steps[0].value, "Regards")
+        self.assertEqual(again[0].steps, [])
+
+        prof = Profile(name="p", keymap=MODEL_APLUS.factory_keymap_list(), layer_names=list(MODEL_APLUS.layer_names),
+                       device="aplus", macros=again)
+        loaded = Profile.from_dict(json.loads(json.dumps(prof.to_dict())))
+        self.assertEqual(loaded.macros[1].name, "Sign")
+        self.assertEqual(loaded.macros[1].steps[0].value, "Regards")
+        # a profile without macros leaves them alone
+        plain = Profile(name="q", keymap=MODEL_APLUS.factory_keymap_list(), layer_names=list(MODEL_APLUS.layer_names))
+        self.assertIsNone(Profile.from_dict(plain.to_dict()).macros)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            names = MacroNames(Path(tmp))
+            names.set("aplus", {1: "Sign", 3: ""})
+            self.assertEqual(names.get("aplus"), {1: "Sign"})
+            self.assertEqual(names.get("nano2"), {})
 
 
 if __name__ == "__main__":

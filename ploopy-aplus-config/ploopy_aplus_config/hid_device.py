@@ -48,6 +48,9 @@ CMD_EEPROM_RESET = 0x0A
 # so the bootloader jump goes through custom channel 0x50 instead (custom firmware only).
 CMD_MACRO_GET_COUNT = 0x0C
 CMD_MACRO_GET_BUFFER_SIZE = 0x0D
+CMD_MACRO_GET_BUFFER = 0x0E
+CMD_MACRO_SET_BUFFER = 0x0F
+MACRO_CHUNK = 28
 CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT = 0x11
 
 # Keyboard value subcommands
@@ -300,6 +303,43 @@ class PloopyDevice:
             for col, kc in enumerate(row[:cols]):
                 self.set_keycode(layer, col, kc)
 
+    def read_macro_buffer(self, length: Optional[int] = None) -> bytes:
+        """Read the macro storage (the first `length` bytes, default all of it)."""
+        size = self.info.macro_buffer_size if self.info else 0
+        length = size if length is None else min(length, size)
+        out = bytearray()
+        offset = 0
+        while offset < length:
+            n = min(MACRO_CHUNK, length - offset)
+            resp = self._xfer(CMD_MACRO_GET_BUFFER, offset >> 8, offset & 0xFF, n)
+            out += resp[4 : 4 + n]
+            offset += n
+        return bytes(out)
+
+    def read_macros_raw(self, count: int) -> bytes:
+        """Read only as much macro storage as holds the first `count` macros."""
+        size = self.info.macro_buffer_size if self.info else 0
+        out = bytearray()
+        while out.count(0) < count and len(out) < size:
+            n = min(MACRO_CHUNK, size - len(out))
+            off = len(out)
+            resp = self._xfer(CMD_MACRO_GET_BUFFER, off >> 8, off & 0xFF, n)
+            out += resp[4 : 4 + n]
+        return bytes(out)
+
+    def write_macro_buffer(self, data: bytes) -> None:
+        """Write data to the start of the macro storage, then read it back to check."""
+        size = self.info.macro_buffer_size if self.info else 0
+        if len(data) > size:
+            raise HidDeviceError(f"Macros need {len(data)} bytes; the trackball has {size}")
+        offset = 0
+        while offset < len(data):
+            chunk = data[offset : offset + MACRO_CHUNK]
+            self._xfer(CMD_MACRO_SET_BUFFER, offset >> 8, offset & 0xFF, len(chunk), *chunk)
+            offset += len(chunk)
+        if self.read_macro_buffer(len(data)) != bytes(data):
+            raise HidDeviceError("Macro write could not be verified (read-back differs)")
+
     def get_matrix_state(self) -> List[bool]:
         """Return booleans indicating which buttons (cols 0..N-1) are currently pressed."""
         resp = self._xfer(CMD_GET_KEYBOARD_VALUE, VAL_SWITCH_MATRIX_STATE)
@@ -342,6 +382,7 @@ class MockPloopyDevice:
             macro_count=16,
             macro_buffer_size=3907,
         )
+        self._macro_buf = bytearray(self.info.macro_buffer_size)
 
     def connect(self) -> DeviceInfo:
         self.connected = True
@@ -352,6 +393,18 @@ class MockPloopyDevice:
 
     def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
         return self._keymap[layer][col]
+
+    def read_macro_buffer(self, length: Optional[int] = None) -> bytes:
+        size = len(self._macro_buf)
+        return bytes(self._macro_buf[: size if length is None else min(length, size)])
+
+    def read_macros_raw(self, count: int) -> bytes:
+        return bytes(self._macro_buf)
+
+    def write_macro_buffer(self, data: bytes) -> None:
+        if len(data) > len(self._macro_buf):
+            raise HidDeviceError(f"Macros need {len(data)} bytes; the trackball has {len(self._macro_buf)}")
+        self._macro_buf[: len(data)] = data
 
     def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
         self._keymap[layer][col] = keycode & 0xFFFF

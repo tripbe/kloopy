@@ -24,6 +24,7 @@ from .hid_device import (
     list_connected_ploopy_devices,
 )
 from .keycodes import describe_keycode, format_keycode
+from .macros import MacroNames, MacroSlot, read_slots, write_slots
 from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
 
 
@@ -96,6 +97,7 @@ def run_cli_export(
     try:
         info = dev.connect()
         km = dev.get_keymap()
+        macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -111,6 +113,7 @@ def run_cli_export(
             for i in range(len(km))
         ],
         device=model.model_id,
+        macros=macros if any(m.steps for m in macros) else None,
     )
     save_layout_json(out_path, profile, via_format=via_format)
     fmt = "VIA layout JSON" if via_format else "layout JSON"
@@ -137,10 +140,19 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
             )
             return 1
         current = dev.get_keymap()
+        current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
         backup = ProfileStore().save_backup(
-            current, label=f"cli_import_{in_path.stem}", model=info.model
+            current,
+            label=f"cli_import_{in_path.stem}",
+            model=info.model,
+            macros=current_macros if any(m.steps for m in current_macros) else None,
         )
         dev.set_keymap(profile.keymap[: info.layer_count])
+        if profile.macros is not None:
+            slots = list(profile.macros[: info.macro_count])
+            slots += [MacroSlot() for _ in range(info.macro_count - len(slots))]
+            write_slots(dev, slots, info.macro_buffer_size)
+            MacroNames().set(info.model.model_id, {i: m.name for i, m in enumerate(slots) if m.name})
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

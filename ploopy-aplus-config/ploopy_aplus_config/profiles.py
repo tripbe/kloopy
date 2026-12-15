@@ -13,6 +13,7 @@ from .custom_channel import AplusCustomConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import format_keycode, parse_keycode
+from .macros import MacroSlot
 
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
 
@@ -65,6 +66,7 @@ class Profile:
     kde_mouse: Optional[KdeMouseSettings] = None
     device: str = "aplus"
     custom_config: Optional[AplusCustomConfig] = None
+    macros: Optional[List[MacroSlot]] = None  # None: the profile does not touch macros
 
     @property
     def model(self) -> DeviceModel:
@@ -96,6 +98,8 @@ class Profile:
             payload["kde_mouse"] = self.kde_mouse.to_dict()
         if self.custom_config is not None:
             payload["aplus_custom"] = self.custom_config.to_dict()
+        if self.macros is not None:
+            payload["macros"] = [m.to_dict() for m in self.macros]
         return payload
 
     def to_via_layout_dict(self) -> Dict:
@@ -175,6 +179,12 @@ class Profile:
         if isinstance(data.get("aplus_custom"), dict):
             custom_cfg = AplusCustomConfig.from_dict(data["aplus_custom"])
 
+        # native profiles store macros as [{"name", "steps"}]; VIA's string macros are not read
+        macros: Optional[List[MacroSlot]] = None
+        raw_macros = data.get("macros")
+        if isinstance(raw_macros, list) and all(isinstance(m, dict) for m in raw_macros) and raw_macros:
+            macros = [MacroSlot.from_dict(m) for m in raw_macros]
+
         return cls(
             name=str(data.get("name") or fallback_name),
             keymap=keymap,
@@ -184,6 +194,7 @@ class Profile:
             kde_mouse=kde_mouse,
             device=model.model_id,
             custom_config=custom_cfg,
+            macros=macros,
         )
 
 
@@ -237,6 +248,7 @@ class ProfileStore:
         keymap: List[List[int]],
         label: str = "auto",
         model: DeviceModel = MODEL_APLUS,
+        macros: Optional[List[MacroSlot]] = None,
     ) -> Path:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         profile = Profile(
@@ -245,6 +257,7 @@ class ProfileStore:
             layer_names=list(model.layer_names[: len(keymap)]),
             notes=f"Automatic backup before {label}",
             device=model.model_id,
+            macros=macros,
         )
         path = self.backups_dir / f"backup_{model.model_id}_{ts}_{_slugify(label)}.json"
         return save_layout_json(path, profile, via_format=False)
