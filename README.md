@@ -18,12 +18,34 @@ the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 
+## Requirements
+
+**The app** needs Python 3 and PyQt6 (`pip install -r kloopy/requirements.txt`, or your
+distribution's `python-pyqt6` package). That's all you need to change button maps, macros
+and settings, on stock or custom firmware.
+
+**Building the firmware** needs a local QMK build environment:
+
+| What | Why | Arch / Manjaro | Others |
+|---|---|---|---|
+| `qmk` CLI and its Python packages | QMK's make calls it to generate code | `sudo pacman -S qmk` (pulls in everything below) | `python3 -m pip install --user qmk` |
+| ARM GCC: `arm-none-eabi-gcc`, `-binutils`, `-newlib` | compiles for the RP2040 | included with `qmk` | e.g. `gcc-arm-none-eabi` + `libnewlib-arm-none-eabi` on Debian/Ubuntu |
+| `make`, `git` | the build | `base-devel`, `git` | `build-essential`, `git` |
+| `udisks2` (`udisksctl`) | optional: mounts the RPI-RP2 drive if the desktop doesn't | usually installed | usually installed |
+
 ## Setup
 
 ```bash
-# Upstream sources (git-ignored here)
-git clone https://github.com/ploopyco/qmk_firmware qmk_firmware
-git clone https://github.com/ploopyco/aplus-trackball aplus-trackball   # factory UF2 + docs (optional)
+# Ploopy's QMK fork, on the branch that has the A+, Nano 2 and Adept (git-ignored here).
+# The default branch (master) does not have them.
+git clone -b ploopyco/a+ --recurse-submodules https://github.com/ploopyco/qmk_firmware qmk_firmware
+
+# drashna's QMK modules (pointer acceleration, gestures); the keymaps use them.
+# Tested with commit ac529c8.
+git clone https://github.com/drashna/qmk_modules qmk_firmware/modules/drashna
+
+# Optional: Ploopy's factory firmware, for flash-firmware.sh --factory
+git clone https://github.com/ploopyco/aplus-trackball aplus-trackball
 
 # HID access
 sudo install -m 644 udev/70-ploopy.rules /etc/udev/rules.d/
@@ -39,6 +61,7 @@ kloopy/install-desktop.sh
 Start the app with `kloopy` (after `install-desktop.sh`) or `kloopy/bin/kloopy`.
 Settings, profiles and backups live in `~/.config/kloopy/` (an older
 `~/.config/ploopy-aplus-config/` is moved there on first start).
+`build-firmware.sh` checks for all of the above and says what is missing.
 
 ## Build and flash firmware
 

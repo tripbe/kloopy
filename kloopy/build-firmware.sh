@@ -18,9 +18,36 @@ KEYMAP_SRC="$REPO_DIR/firmware/$SRC_DIR"
 KEYMAP_LINK="$QMK_DIR/keyboards/$KB_DIR/keymaps/kde_custom"
 UF2_NAME="${KEYBOARD//\//_}_kde_custom.uf2"
 
-if [[ ! -d "$QMK_DIR/keyboards/$KB_DIR" ]]; then
-  echo "Error: $KB_DIR not found in QMK tree at $QMK_DIR" >&2
-  echo "  git clone https://github.com/ploopyco/qmk_firmware \"$REPO_DIR/qmk_firmware\"  (or set QMK_DIR)" >&2
+# --- prerequisites: say exactly what is missing (see README "Requirements") ---
+MISSING=0
+need_cmd() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "Missing: $1 — $2" >&2
+    MISSING=1
+  fi
+}
+need_cmd make "install make (Arch: base-devel; Debian/Ubuntu: build-essential)"
+need_cmd qmk "install the QMK CLI (Arch: sudo pacman -S qmk; others: python3 -m pip install --user qmk)"
+need_cmd arm-none-eabi-gcc "install the ARM toolchain (Arch: comes with the qmk package; Debian/Ubuntu: gcc-arm-none-eabi libnewlib-arm-none-eabi)"
+if [[ ! -d "$QMK_DIR" ]]; then
+  echo "Missing: QMK tree at $QMK_DIR — git clone -b ploopyco/a+ --recurse-submodules https://github.com/ploopyco/qmk_firmware \"$QMK_DIR\"  (or set QMK_DIR)" >&2
+  MISSING=1
+else
+  if [[ ! -d "$QMK_DIR/keyboards/$KB_DIR" ]]; then
+    echo "Missing: keyboards/$KB_DIR in $QMK_DIR — use Ploopy's ploopyco/a+ branch: git -C \"$QMK_DIR\" checkout ploopyco/a+" >&2
+    MISSING=1
+  fi
+  if [[ -z "$(ls -A "$QMK_DIR/lib/chibios" 2>/dev/null)" ]]; then
+    echo "Missing: QMK submodules — git -C \"$QMK_DIR\" submodule update --init --recursive" >&2
+    MISSING=1
+  fi
+  if [[ ! -d "$QMK_DIR/modules/drashna/pointing_device_accel" ]]; then
+    echo "Missing: drashna's QMK modules — git clone https://github.com/drashna/qmk_modules \"$QMK_DIR/modules/drashna\"" >&2
+    MISSING=1
+  fi
+fi
+if [[ "$MISSING" != 0 ]]; then
+  echo "Cannot build until the items above are installed (README: Requirements / Setup)." >&2
   exit 1
 fi
 
