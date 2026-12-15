@@ -3,6 +3,10 @@
 Custom QMK firmware and **Kloopy**, a native KDE/PyQt6 configurator for Ploopy trackballs:
 the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
 
+![Kloopy main window](docs/screenshots/main-assign.png)
+
+**[Tour with screenshots and credits →](docs/TOUR.md)**
+
 | Path | What |
 |---|---|
 | `firmware/common/` | Shared firmware core: settings over VIA custom channel `0x50` (protocol v2), DPI / sniper, drag scroll, rotation, acceleration, gestures, LEDs, bootloader jump |
@@ -11,6 +15,7 @@ the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
 | `kloopy/` | Desktop configurator (see its README) |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
+| `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 
 ## Setup
@@ -86,6 +91,7 @@ cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
 GPL-2.0-or-later (see `LICENSE`), the same as QMK. The drag-scroll straightening and
 task-switch code in `firmware/common/` is adapted from
 [plodah/qmk_modules](https://github.com/plodah/qmk_modules) and stays under its GPL-2.0 license.
+Full credits are in [docs/TOUR.md](docs/TOUR.md#credits).
 
 Kloopy is an independent project and is not affiliated with or endorsed by Ploopy
 Corporation. "Ploopy" is used only to name the hardware it supports.

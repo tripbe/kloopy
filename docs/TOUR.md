@@ -1,0 +1,96 @@
+# Kloopy tour
+
+Kloopy is a KDE desktop configurator for Ploopy trackballs (A+, Nano 2, Adept), with
+custom QMK firmware for all three. These screenshots come from the app's offline
+preview (`kloopy --offline`), so they show a simulated trackball.
+
+## Button map and the Assign pane
+
+![Main window: A+ button map with the Assign pane](screenshots/main-assign.png)
+
+Click a button on the picture, then pick its action on the right. The Assign pane holds
+every action in one tree: KDE Plasma 6 shortcuts, mouse and Ploopy keys, editing,
+browsing, media, layers, macros and plain keys. A ★ Recent list keeps your last picks.
+
+| Search across all categories | Layer keys as a small form |
+|---|---|
+| ![Search](screenshots/assign-search.png) | ![Layers](screenshots/assign-layers.png) |
+
+Search matches names, shortcuts (`ctrl+c`), QMK names (`KC_MPLY`) and hex codes. The
+"Shortcut…" page builds any key combination, including KDE global shortcuts.
+
+## Macros
+
+![Macros tab](screenshots/macros.png)
+
+There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
+shortcuts, text (typed as on a US layout), waits and mouse buttons. You can record key
+presses, reorder steps by dragging, and assign a macro to a button. Kloopy keeps macro
+names, and profiles and backups include macros.
+
+## Custom firmware settings
+
+With the custom firmware, these settings change live over USB and are saved on the trackball.
+
+| Scroll wheels (A+) | Flick gestures |
+|---|---|
+| ![Wheels](screenshots/fw-wheels.png) | ![Gestures](screenshots/fw-gestures.png) |
+
+| LED ring (A+) | Sensor, DPI and drag-scroll tuning |
+|---|---|
+| ![LEDs](screenshots/fw-leds.png) | ![Sensor](screenshots/fw-sensor.png) |
+
+![Drag scroll and keys](screenshots/fw-dragscroll.png)
+
+- **Drag scroll** can be straightened, switched on by Caps / Num / Scroll Lock or by a
+  layer, locked by double-tap, and toggled by wiggling the ball (handy on the
+  one-button Nano 2).
+- **Drag action** turns ball movement into keys, by default volume and desktop switching.
+- **Task switcher** gives Alt+Tab on a button.
+
+## Build & Flash
+
+![Build & Flash dialog for the Nano 2](screenshots/build-flash.png)
+
+Build & Flash builds the firmware with your build-time options, reboots the trackball into
+its bootloader, copies the firmware and waits for the trackball to come back. It then puts
+your button map and macros back.
+
+## Log and live watch
+
+![Nano 2 with the log pane](screenshots/nano2-log.png)
+
+The log keeps every change Kloopy makes, along with warnings and errors. With **Watch
+trackball** on, it also shows what happens on the trackball itself: button presses with the
+action they trigger, drag scroll on and off, sniper, layer and DPI. Everything is also
+written to `~/.config/kloopy/kloopy.log`.
+
+## Credits
+
+Kloopy stands on the work of others:
+
+- **[Ploopy](https://ploopy.co/)**: the open-hardware trackballs, and the
+  [Ploopy QMK fork](https://github.com/ploopyco/qmk_firmware) with the A+, Nano 2 and
+  Adept keyboard definitions and the A+ magnetic wheel driver. Kloopy is an independent
+  project, not affiliated with or endorsed by Ploopy Corporation.
+- **[QMK Firmware](https://qmk.fm/)** and its contributors: the firmware this project
+  builds on (GPL-2.0-or-later).
+- **[VIA](https://www.caniusevia.com/)**: the USB protocol Kloopy uses to read and write
+  button maps and macros.
+- **[drashna/qmk_modules](https://github.com/drashna/qmk_modules)** by Christopher
+  Courtney (drashna), with burkfers and Wimads: the pointer acceleration
+  (`pointing_device_accel`) and mouse gesture (`pointing_device_gestures`) modules.
+- **[plodah](https://github.com/plodah)**:
+  [ploopy_viamenus](https://github.com/plodah/ploopy_viamenus) inspired several
+  features, including lock-key and layer triggers for drag scroll, drag actions and the
+  task switcher. The drag-scroll straightening and task-switch code is adapted from
+  [plodah/qmk_modules](https://github.com/plodah/qmk_modules) (GPL-2.0).
+- **[Qt](https://www.qt.io/)** and **[PyQt6](https://www.riverbankcomputing.com/software/pyqt/)**
+  (Riverbank Computing): the desktop UI.
+- **[KDE Plasma](https://kde.org/plasma-desktop/)**: the desktop Kloopy is made for. Its
+  per-device mouse settings come from KWin and libinput.
+- **Raspberry Pi**: the RP2040 and its UF2 bootloader, which make flashing a file copy.
+
+The project started as a prototype built with Google's Gemini agent. It was then developed
+further with [Claude Code](https://claude.com/claude-code) (Anthropic); commits it helped
+write carry a `Co-Authored-By` line.
