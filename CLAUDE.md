@@ -1,7 +1,8 @@
 # Kloopy
 
 Custom QMK firmware for three Ploopy trackballs (A+, Nano 2, Adept) and Kloopy, the PyQt6
-KDE app that configures them over VIA raw HID. See README.md for setup and requirements.
+app that configures them over VIA raw HID (made for KDE Plasma; on branch cross-platform
+also other Linux desktops, Windows and macOS). See README.md for setup and requirements.
 
 ## Layout
 

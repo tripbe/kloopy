@@ -1,6 +1,7 @@
 # Kloopy tour
 
-Kloopy is a KDE desktop configurator for Ploopy trackballs (A+, Nano 2, Adept), with
+Kloopy is a desktop configurator for Ploopy trackballs, made for KDE Plasma and also
+running on other Linux desktops, Windows and macOS (A+, Nano 2, Adept), with
 custom QMK firmware for all three. These screenshots come from the app's offline
 preview (`kloopy --offline`), so they show a simulated trackball.
 
