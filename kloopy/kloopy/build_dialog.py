@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QFileDialog,
     QScrollArea,
     QSpinBox,
     QVBoxLayout,
@@ -83,6 +84,9 @@ class BuildFlashDialog(QDialog):
         self._stage = "idle"  # idle | build | wait_rp2 | wait_device | done
         self._deadline = 0.0
         self._mount_tried = False
+        self._uf2: Path = fb.uf2_path(model)  # what gets flashed: the build output or a chosen file
+        self._file_mode = False
+        self._tools_missing = fb.build_tools_missing()
 
         self.setWindowTitle(f"Build && Flash Firmware — {model.short_name}")
         self.resize(800, 820)
@@ -146,6 +150,15 @@ class BuildFlashDialog(QDialog):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(box)
         v.addWidget(scroll, stretch=3)
+        if self._tools_missing:
+            box.setEnabled(False)
+            note = QLabel(
+                "<b>This computer can't build firmware</b> (missing: "
+                f"{self._tools_missing}). Use <b>Flash a Firmware File…</b> with a ready-made file, "
+                "for example the <i>kloopy-firmware</i> download from the project's GitHub Actions."
+            )
+            note.setWordWrap(True)
+            v.addWidget(note)
 
         self.chk_restore = QCheckBox("Restore my current button map and macros after flashing")
         self._can_restore = bool(keymap_backup)
@@ -169,6 +182,19 @@ class BuildFlashDialog(QDialog):
         self.chk_flash.toggled.connect(
             lambda on: self.btn_start.setText("Build && Flash" if on else "Build")
         )
+        self.btn_flash_file = QPushButton("Flash a Firmware File…")
+        self.btn_flash_file.setToolTip(
+            "Flash a ready-made .uf2 file (no build needed): the button map and macros are "
+            "backed up and restored the same way."
+        )
+        self.btn_flash_file.clicked.connect(lambda: self.flash_file())
+        if self._tools_missing:
+            self.btn_start.setEnabled(False)
+            self.btn_start.setToolTip(f"Missing build tools: {self._tools_missing}")
+            self.chk_flash.setEnabled(False)
+            self.btn_defaults.setEnabled(False)
+            self.btn_start.setDefault(False)
+            self.btn_flash_file.setDefault(True)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel)
@@ -176,7 +202,7 @@ class BuildFlashDialog(QDialog):
         self.btn_close.clicked.connect(self.close)
         row.addWidget(self.chk_flash)
         row.addStretch(1)
-        for b in (self.btn_defaults, self.btn_start, self.btn_cancel, self.btn_close):
+        for b in (self.btn_defaults, self.btn_start, self.btn_flash_file, self.btn_cancel, self.btn_close):
             row.addWidget(b)
         v.addLayout(row)
 
@@ -222,19 +248,23 @@ class BuildFlashDialog(QDialog):
         get_logger().log(level, f"Build & Flash: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
 
     def _set_busy(self, busy: bool) -> None:
-        self.btn_start.setEnabled(not busy)
-        self.btn_defaults.setEnabled(not busy)
-        self.chk_flash.setEnabled(not busy)
+        can_build = not busy and not self._tools_missing
+        self.btn_start.setEnabled(can_build)
+        self.btn_defaults.setEnabled(can_build)
+        self.chk_flash.setEnabled(can_build)
+        self.btn_flash_file.setEnabled(not busy)
         self.chk_restore.setEnabled(not busy and self._can_restore)
         self.btn_cancel.setEnabled(busy)
         for w in self._widgets.values():
-            w.setEnabled(not busy)
+            w.setEnabled(can_build)
         if not busy:
             hires = self._widgets["hires_scroll"]
             self._widgets["hires_multiplier"].setEnabled(hires.isChecked())  # type: ignore[union-attr]
 
     def start(self) -> None:
         self.log.clear()
+        self._file_mode = False
+        self._uf2 = fb.uf2_path(self.model)
         kdir = fb.write_options(self.model, self.options())
         self._say(f"Wrote build options to {kdir}/build_opts.*")
         self._stage = "build"
@@ -258,9 +288,46 @@ class BuildFlashDialog(QDialog):
         uf2 = fb.uf2_path(self.model)
         self._say(f"Build OK: {uf2}")
         if not self.chk_flash.isChecked():
-            self._finish("Done. Flash later with: ./flash-firmware.sh " + self.model.model_id)
+            self._finish("Done. Flash it later with Flash a Firmware File…")
             return
+        self._begin_flash()
 
+    def flash_file(self, path: Optional[str] = None) -> None:
+        """Flash a ready-made UF2 (no build): pick it, check it, confirm, then flash."""
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(
+                self, f"Firmware for the {self.model.short_name}", str(Path.home()), "UF2 firmware (*.uf2)"
+            )
+            if not path:
+                return
+        uf2 = Path(path)
+        try:
+            desc = fb.inspect_uf2(uf2)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Not Usable Firmware", str(exc))
+            return
+        warn = ""
+        if not fb.uf2_matches_model(uf2, self.model):
+            warn = (
+                f"\n\nThe file name does not mention the {self.model.short_name}. Firmware for a "
+                "different trackball will not work on this one."
+            )
+        ans = QMessageBox.question(
+            self,
+            "Flash Firmware File",
+            f"Flash {uf2.name} to the {self.model.short_name}?\n\n{desc}\n\n"
+            "This replaces the trackball's firmware." + warn,
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        self.log.clear()
+        self._file_mode = True
+        self._uf2 = uf2
+        self._set_busy(True)
+        self._say(f"Flashing {desc}")
+        self._begin_flash()
+
+    def _begin_flash(self) -> None:
         self._device_gone = False
         pre = fb.find_rp2_mount()
         if pre is not None:
@@ -310,11 +377,11 @@ class BuildFlashDialog(QDialog):
             if mnt is not None:
                 self._timer.stop()
                 try:
-                    fb.copy_uf2(fb.uf2_path(self.model), mnt)
+                    fb.copy_uf2(self._uf2, mnt)
                 except OSError as exc:
                     self._fail(f"Copying the firmware to {mnt} failed: {exc}")
                     return
-                self._say(f"Flashed {fb.uf2_path(self.model).name} to {mnt}. Waiting for the trackball…")
+                self._say(f"Flashed {self._uf2.name} to {mnt}. Waiting for the trackball…")
                 self._stage = "wait_device"
                 self._deadline = time.monotonic() + REAPPEAR_WAIT_S
                 self._timer.start()
@@ -356,14 +423,18 @@ class BuildFlashDialog(QDialog):
         finally:
             dev.close()
         if tel is None:
-            self._finish("Trackball is back, but it does not report the KDE custom firmware.")
-            return True
-        flags = (
-            fb.describe_build_flags(tel.build_flags, tel.build_layer_count or 0)
-            if tel.build_flags is not None
-            else "build flags not reported"
-        )
-        self._say(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
+            if not self._file_mode:
+                self._finish("Trackball is back, but it does not report the KDE custom firmware.")
+                return True
+            # a chosen file may well be stock firmware: still reconnect and restore
+            self._say("Trackball is back with firmware that is not Kloopy's custom firmware (e.g. stock).")
+        else:
+            flags = (
+                fb.describe_build_flags(tel.build_flags, tel.build_layer_count or 0)
+                if tel.build_flags is not None
+                else "build flags not reported"
+            )
+            self._say(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
         restore = self.chk_restore.isChecked()
         if self._after_flash is not None:
             if restore:

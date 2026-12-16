@@ -307,6 +307,55 @@ def try_mount_rp2() -> Optional[Path]:
     return find_rp2_mount()
 
 
+UF2_MAGIC_START0 = 0x0A324655  # "UF2\n"
+UF2_MAGIC_START1 = 0x9E5D5157
+UF2_MAGIC_END = 0x0AB16F30
+UF2_FLAG_FAMILY = 0x00002000
+RP2040_FAMILY_ID = 0xE48BFF56
+
+
+def inspect_uf2(path: Path) -> str:
+    """Check that a file is UF2 firmware for an RP2040 and describe it.
+
+    Raises ValueError with a readable reason otherwise (wrong file, another chip)."""
+    import struct
+
+    data = Path(path).read_bytes()
+    if len(data) < 512 or len(data) % 512:
+        raise ValueError(f"{Path(path).name} is not UF2 firmware (size {len(data)} bytes).")
+    blocks = len(data) // 512
+    families = set()
+    for i in range(blocks):
+        blk = data[i * 512 : (i + 1) * 512]
+        m0, m1, flags, _addr, _size, _no, _total, family = struct.unpack_from("<8I", blk)
+        (mend,) = struct.unpack_from("<I", blk, 508)
+        if (m0, m1, mend) != (UF2_MAGIC_START0, UF2_MAGIC_START1, UF2_MAGIC_END):
+            raise ValueError(f"{Path(path).name} is not UF2 firmware (bad block {i}).")
+        if flags & UF2_FLAG_FAMILY:
+            families.add(family)
+    if families and RP2040_FAMILY_ID not in families:
+        fam = ", ".join(f"0x{f:08X}" for f in sorted(families))
+        raise ValueError(f"{Path(path).name} is firmware for another chip (family {fam}), not an RP2040.")
+    return f"{Path(path).name}: RP2040 UF2, {blocks} blocks ({len(data) // 1024} KiB)"
+
+
+def uf2_matches_model(path: Path, model: DeviceModel) -> bool:
+    """Whether the file name names this trackball (custom or Ploopy's stock naming)."""
+    name = Path(path).name.lower()
+    kb = CUSTOM_FW_KEYBOARDS.get(model.model_id, "")
+    board = kb.split("/")[1] if kb.count("/") >= 1 else model.model_id
+    return board.lower() in name or model.model_id.lower() in name
+
+
+def build_tools_missing() -> Optional[str]:
+    """None when firmware can be built here, else what is missing."""
+    missing = [t for t in ("bash", "make", "qmk", "arm-none-eabi-gcc") if shutil.which(t) is None]
+    qmk_dir = Path(os.environ.get("QMK_DIR", APP_DIR.parent / "qmk_firmware"))
+    if not qmk_dir.is_dir():
+        missing.append(f"QMK tree ({qmk_dir})")
+    return ", ".join(missing) if missing else None
+
+
 def copy_uf2(uf2: Path, mount: Path) -> Path:
     """Copy the firmware onto the bootloader drive; the RP2040 reboots when done."""
     target = mount / uf2.name

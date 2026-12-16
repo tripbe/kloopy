@@ -961,6 +961,86 @@ class FirmwareBuilderTests(unittest.TestCase):
             dlg.close()
             app.processEvents()
 
+    @staticmethod
+    def _uf2(family=0xE48BFF56, blocks=3) -> bytes:
+        import struct
+
+        out = b""
+        for i in range(blocks):
+            head = struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + 256 * i, 256, i, blocks, family)
+            out += head + bytes(476) + struct.pack("<I", 0x0AB16F30)
+        return out
+
+    def test_inspect_uf2(self):
+        fb = self.fb
+        good = self.repo / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        good.write_bytes(self._uf2())
+        self.assertIn("RP2040 UF2, 3 blocks", fb.inspect_uf2(good))
+        other = self.repo / "samd.uf2"
+        other.write_bytes(self._uf2(family=0x68ED2B88))
+        with self.assertRaisesRegex(ValueError, "another chip"):
+            fb.inspect_uf2(other)
+        junk = self.repo / "notes.uf2"
+        junk.write_bytes(b"hello")
+        with self.assertRaisesRegex(ValueError, "not UF2"):
+            fb.inspect_uf2(junk)
+        self.assertTrue(fb.uf2_matches_model(good, MODEL_APLUS))
+        self.assertFalse(fb.uf2_matches_model(good, MODEL_ADEPT))
+
+    def test_flash_file_without_build_tools(self):
+        """Windows/macOS path: no toolchain, stock firmware (button-hold bootloader),
+        a ready-made UF2 picked by the user, then copy, reconnect and restore."""
+        from unittest import mock
+        from PyQt6.QtCore import QEventLoop, QTimer
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from kloopy import build_dialog
+        from kloopy.hid_device import DiscoveredDevice
+
+        fb = self.fb
+        app = QApplication.instance() or QApplication([])
+        uf2 = self.repo / "download" / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        uf2.parent.mkdir()
+        uf2.write_bytes(self._uf2())
+        mnt = self.repo / "E_drive"
+        mnt.mkdir()
+        state = {"mounted": False}
+        disc = DiscoveredDevice(path=r"\\?\HID#VID_5043&PID_81DB&MI_01", model=MODEL_APLUS,
+                                hid_name="A+", vid=0x5043, pid=0x81DB)
+
+        def reboot():
+            # stock firmware can't jump; the user holds button #1 while plugging in
+            QTimer.singleShot(150, lambda: state.update(mounted=True))
+            return False
+
+        with mock.patch.object(fb, "build_tools_missing", lambda: "bash, make, qmk"), \
+             mock.patch.object(fb, "find_rp2_mount", lambda: mnt if state["mounted"] else None), \
+             mock.patch.object(fb, "rp2_block_device", lambda: None), \
+             mock.patch.object(
+                 build_dialog, "list_connected_ploopy_devices",
+                 lambda: [] if state["mounted"] and not (mnt / uf2.name).exists() else [disc]), \
+             mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
+             mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
+             mock.patch.object(build_dialog, "POLL_MS", 20):
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg._timer.setInterval(20)
+            self.assertFalse(dlg.btn_start.isEnabled())  # can't build here
+            self.assertTrue(dlg.btn_flash_file.isEnabled())
+            restores = []
+            dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
+            loop = QEventLoop()
+            dlg.flashed.connect(loop.quit)
+            QTimer.singleShot(10000, loop.quit)
+            dlg.flash_file(str(uf2))
+            loop.exec()
+            log = dlg.log.toPlainText()
+            self.assertIn("hold Button #1", log)
+            self.assertEqual((mnt / uf2.name).read_bytes(), uf2.read_bytes(), log)
+            self.assertEqual(restores, [True], log)
+            self.assertIn("✔ Done", log)
+            self.assertFalse(dlg.btn_start.isEnabled())  # still no build tools afterwards
+            dlg.close()
+            app.processEvents()
+
     def test_after_flash_restores_button_map(self):
         from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
