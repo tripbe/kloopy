@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import platform_support
 from .devices import DeviceModel
 from .keycodes import (
     BASIC_KEYCODES,
@@ -262,9 +263,15 @@ def build_catalog(
     layer_names: Sequence[str],
     macro_count: int = 0,
     macro_names: Optional[Dict[int, str]] = None,
+    include_kde: Optional[bool] = None,
 ) -> List[KeyAction]:
-    """Every action the Assign pane offers for this device, in display order."""
+    """Every action the Assign pane offers for this device, in display order.
+
+    The KDE Plasma category (desktops, windows, overview: KDE shortcuts) is only offered on
+    KDE; include_kde=None decides by the running desktop."""
     macro_names = macro_names or {}
+    if include_kde is None:
+        include_kde = platform_support.desktop() == "kde"
     macros = [
         KeyAction(
             f"Macro {i}: {macro_names[i]}" if macro_names.get(i) else f"Macro {i}",
@@ -280,7 +287,7 @@ def build_catalog(
         KeyAction("Bootloader (QK_BOOT)", 0x7C00, ("Special", ""), "flash reset"),
     ]
     return (
-        _kde_actions()
+        (_kde_actions() if include_kde else [])
         + _mouse_actions(model, has_custom_fw)
         + _editing_actions()
         + _browsing_actions()

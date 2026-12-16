@@ -1198,7 +1198,8 @@ class AssignPaneTests(unittest.TestCase):
         from kloopy.picker import build_catalog, layer_keycode, search_catalog
 
         names = ["Base", "Left", "KDE"]
-        cat = build_catalog(MODEL_APLUS, True, names, macro_count=16, macro_names={2: "Sign-off"})
+        cat = build_catalog(MODEL_APLUS, True, names, macro_count=16, macro_names={2: "Sign-off"},
+                            include_kde=True)
         cats = []
         for a in cat:
             if a.path[0] not in cats:
@@ -1239,14 +1240,22 @@ class AssignPaneTests(unittest.TestCase):
         self.assertNotIn(0x7E41, {a.code for a in nano})
         self.assertNotIn("Macros", {a.path[0] for a in nano})
 
+        # off KDE the KDE shortcut category is not offered; everything else is
+        other = build_catalog(MODEL_APLUS, True, names, include_kde=False)
+        self.assertNotIn("KDE Plasma", {a.path[0] for a in other})
+        self.assertIn("Editing", {a.path[0] for a in other})
+
     def test_assign_pane_in_window(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.main_window import MainWindow
 
+        from unittest import mock
+        from kloopy import platform_support
+
         app = QApplication.instance() or QApplication([])
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(platform_support, "desktop", lambda: "kde"):
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:

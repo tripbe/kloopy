@@ -16,7 +16,7 @@ Status as of 2026-12-16 (branch `cross-platform`; `main` is still Linux/KDE only
 | Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware |
 | Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ⬜ not yet tested |
 | KDE Mouse tab (KWin per-device settings) | ✅ | hidden | hidden | hidden |
-| KDE layer Quick Setup, KDE shortcut presets | ✅ | Quick Setup hidden; presets still KDE shortcuts | Quick Setup hidden; presets still KDE shortcuts | Quick Setup hidden; presets still KDE shortcuts |
+| KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected |
 | Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ⬜ not yet (run from source) | ⬜ not yet (run from source) |
@@ -80,8 +80,9 @@ second A+ that came with stock firmware:
 - Retest flashing on Windows with `8baaa44`, including the automatic bootloader jump on
   custom firmware and the button-map restore.
 - First run on a real Mac (Intel, macOS 11).
-- Shortcut presets per desktop: the Assign pane's desktop, window and overview actions are
-  KDE shortcuts; GNOME, Windows and macOS need their own.
+- Shortcut presets for GNOME, Windows and macOS: the KDE Plasma category (desktops,
+  windows, overview) is hidden there, and they have no category of their own yet. Any
+  shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
 - Building firmware on Windows/macOS (QMK MSYS / Homebrew) or from the app via CI with
   custom build options.
 - Packaging: a Windows installer and a macOS app bundle.
