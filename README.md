@@ -31,6 +31,7 @@ macOS; KDE-only parts are hidden elsewhere.
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
+| `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |
 | `.github/` | CI: tests on Linux, Windows and macOS; firmware builds |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 

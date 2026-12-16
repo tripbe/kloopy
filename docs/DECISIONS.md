@@ -1,0 +1,81 @@
+# Design decisions
+
+Why Kloopy is built the way it is. Each entry: the decision, the reasons, and what was
+ruled out. Newest last.
+
+## 1. Plain Qt (PyQt6) for the interface, not KDE Frameworks (2026-12)
+
+**Decision:** Kloopy's interface uses Qt through PyQt6 only. It doesn't use KDE Frameworks
+(KF6) libraries such as KStatusNotifierItem, KNotifications, KGlobalAccel or KXmlGui.
+
+**Why:**
+- Qt runs natively on Linux, Windows and macOS from the same code. The window, dialogs,
+  tray icon and file pickers needed no changes for the Windows port: about 90% of the app
+  carried over as it was.
+- On KDE Plasma, Kloopy still looks native: Qt takes the Breeze style, colours and fonts
+  from Plasma without any KDE library.
+- KF6 would make Kloopy depend on KDE. On Windows and macOS KF6 is only available through
+  KDE's Craft build system, which is too heavy to ship with a small Python app.
+- KDE's Python bindings for KF6 are built for PySide6, not PyQt6, and the two can't be
+  mixed in one app. Using them would mean switching the whole app to PySide6 first.
+
+**What KDE gets anyway:** KDE-specific features that matter are done without KF6 and
+hidden on other desktops: per-device mouse settings through KWin's D-Bus interface (Qt's
+own QtDBus), the KDE layer Quick Setup, and the KDE shortcut presets in the Assign pane.
+
+**Ruled out for now:** native Plasma notifications and global shortcuts registered by
+Kloopy itself (KNotifications, KGlobalAccel). If they're ever wanted: switch to PySide6,
+then use them only when available, with plain Qt as the fallback. A System Settings module
+(C++/QML) would be fully native but is a rewrite and Linux-only.
+
+## 2. One repo for all systems, no forks
+
+**Decision:** Linux, Windows and macOS share one code base. Larger porting work happens on
+a branch (`cross-platform`) and is merged into `main` when it works.
+
+**Why:** the firmware is identical for every system and about 90% of the app is shared.
+Forks would need every fix applied three times. CI tests all three systems from the same
+code, and can build per-system downloads from it.
+
+## 3. All system differences in two modules
+
+**Decision:** OS-specific code lives only in `kloopy/kloopy/platform_support.py` (settings
+folder, desktop detection, bootloader drive, stopping a build, error hints) and
+`kloopy/kloopy/hid_device.py` (how the trackball is reached). The rest of the app doesn't
+check which system it runs on.
+
+**Why:** Qt covers the interface but not these: where settings belong, how the RP2040
+bootloader drive appears (`/run/media/…`, a drive letter, `/Volumes/…`), how processes are
+stopped, and USB access.
+
+## 4. Trackball access: hidraw on Linux, hidapi on Windows and macOS
+
+**Decision:** Linux keeps opening `/dev/hidraw*` directly; Windows and macOS use the
+`hidapi` package. Both carry the same 32-byte VIA packets.
+
+**Why:** Qt has no USB/HID access. The direct Linux route needs no dependencies and was
+already proven; Windows and macOS have no hidraw files, and hidapi wraps their native USB
+APIs (its pip package ships the library for both). Details that matter:
+- the device must be put into non-blocking mode, or hidapi's `read(n, 0)` blocks forever
+  (this hung the first Windows test);
+- on Linux, hidapi's default libusb backend reports no usage page, so its `hidraw` module
+  is used when hidapi is forced with `KLOOPY_HID_BACKEND=hidapi`.
+
+## 5. Firmware: built by CI, flashed by any computer
+
+**Decision:** CI builds the firmware for every push; ready-made files for all three
+trackballs are kept in `firmware/prebuilt/`. Kloopy's Build & Flash offers "Flash
+Ready-Made Firmware" and "Choose File…" when the computer can't build.
+
+**Why:** the firmware runs on the trackball, so one file works whatever computer flashes
+it. Installing the QMK toolchain on Windows (QMK MSYS) or an old Mac (unsupported by
+Homebrew) is the hardest part of a port; most users only need the default build.
+Building with custom options stays available where the tools are installed.
+
+## 6. KDE-only features are hidden, not shown disabled
+
+**Decision:** off KDE Plasma, the KDE Mouse tab, the KDE layer Quick Setup and the KDE
+shortcut presets are hidden. Presets for other desktops are a separate, later addition.
+
+**Why:** KDE shortcuts do nothing, or something else, on GNOME, Windows and macOS, and a
+dead tab looks broken (the first Windows test showed exactly that).

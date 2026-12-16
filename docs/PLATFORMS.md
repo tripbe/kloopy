@@ -23,6 +23,9 @@ Status as of 2026-12-16 (branch `cross-platform`; `main` is still Linux/KDE only
 
 ## How it differs per system
 
+Why it's built this way (Qt instead of KDE Frameworks, hidapi, one repo):
+[DECISIONS.md](DECISIONS.md).
+
 All differences live in two places, so the rest of the app is the same everywhere:
 
 - `kloopy/kloopy/platform_support.py`: settings folder, desktop detection, finding the

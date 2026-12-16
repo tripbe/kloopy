@@ -59,6 +59,9 @@ to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware
 
 ## Platforms
 
+Design decisions (plain Qt/PyQt6, no KDE Frameworks; hidapi; one repo) are recorded in
+`docs/DECISIONS.md`; add an entry there for decisions of that kind.
+
 Branch `cross-platform` adds GNOME/other desktops, Windows and macOS; keep
 `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
 `firmware/prebuilt/*.uf2` are CI builds with default options; refresh them (and the
