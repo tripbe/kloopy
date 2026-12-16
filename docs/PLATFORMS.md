@@ -73,12 +73,13 @@ second A+ that came with stock firmware:
 | Round | What | Result |
 |---|---|---|
 | 1 | Tests, `--check`, the app on stock firmware | ✅ after fixes: hidapi reads hung (`85d48d5`); device dropdown showed raw Windows paths (`72ad883`); stock-firmware tab ignored clicks and scrolling, KDE Mouse tab showed on Windows (`1d73f59`) |
-| 2 | First flash from the app: stock → custom firmware with Flash Ready-Made Firmware | ✅ bootloader drive found on `D:`, firmware copied, A+ runs Custom KDE FW v2. Kloopy stopped waiting after 30 s while Windows set the device up again, so the check and the button-map restore didn't run; fixed in `8baaa44` (90 s wait on Windows, "I've Replugged It — Check Again"), retest pending |
+| 2 | First flash from the app: stock → custom firmware with Flash Ready-Made Firmware | ✅ bootloader drive found on `D:`, firmware copied, A+ runs Custom KDE FW v2. Kloopy stopped waiting after 30 s while Windows set the device up again, so the check and the button-map restore didn't run; fixed in `8baaa44` (90 s wait on Windows, "I've Replugged It — Check Again") |
+| 2b | Flashing and assigning buttons with `8baaa44` | ✅ reported working from the GUI; `--check` afterwards: Custom KDE FW v2, 8 layers (dialog log not captured) |
 
 ## Still to do
 
-- Retest flashing on Windows with `8baaa44`, including the automatic bootloader jump on
-  custom firmware and the button-map restore.
+- Windows: confirm from a captured Build & Flash log that the automatic bootloader jump
+  (custom → custom) and the button-map restore run (flashing itself works with `8baaa44`).
 - First run on a real Mac (Intel, macOS 11).
 - Shortcut presets for GNOME, Windows and macOS: the KDE Plasma category (desktops,
   windows, overview) is hidden there, and they have no category of their own yet. Any
