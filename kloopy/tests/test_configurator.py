@@ -1286,7 +1286,9 @@ class RenameCompatibilityTests(unittest.TestCase):
             old_dir = Path(home) / ".config" / "ploopy-aplus-config"
             (old_dir / "profiles").mkdir(parents=True)
             (old_dir / "profiles" / "mine.json").write_text("{}")
-            with mock.patch.object(prof_mod.Path, "home", return_value=Path(home)):
+            # pin the base folder: CI sets XDG_CONFIG_HOME, and Windows/macOS use their own
+            from kloopy import platform_support
+            with mock.patch.object(platform_support, "config_base_dir", return_value=Path(home) / ".config"):
                 new_dir = prof_mod.default_config_dir()
                 self.assertEqual(new_dir, Path(home) / ".config" / "kloopy")
                 self.assertTrue((new_dir / "profiles" / "mine.json").exists())
