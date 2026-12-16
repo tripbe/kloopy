@@ -56,6 +56,13 @@ to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware
 - Build options live in git-ignored `firmware/*/build_opts.{h,mk,json}`, written by the
   Build & Flash dialog; `build-firmware.sh` rebuilds from scratch when they change.
 
+## Platforms
+
+Branch `cross-platform` adds GNOME/other desktops, Windows and macOS; keep
+`docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
+`firmware/prebuilt/*.uf2` are CI builds with default options; refresh them (and the
+"Built by" line in its README) when the firmware changes.
+
 ## Conventions
 
 - Before writing to a real trackball (keymap, macros, settings, flashing), ask the user;

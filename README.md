@@ -9,22 +9,33 @@ the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with
 
 **[Tour with screenshots and credits →](docs/TOUR.md)**
 
+> **Windows, macOS and other desktops (branch `cross-platform`):** Kloopy also runs on
+> GNOME and other Linux desktops, Windows and macOS. Tested on real hardware so far:
+> KDE Plasma (A+, Nano 2, Adept) and Windows 11 (A+, including flashing the custom
+> firmware from the app). macOS passes the tests in CI but hasn't run on a real Mac yet.
+> Computers without the QMK build tools flash the ready-made firmware in
+> `firmware/prebuilt/`. **[Status, setup and test log per system →](docs/PLATFORMS.md)**
+
 | Path | What |
 |---|---|
 | `firmware/common/` | Shared firmware core: settings over VIA custom channel `0x50` (protocol v2), DPI / sniper, drag scroll, rotation, acceleration, gestures, LEDs, bootloader jump |
 | `firmware/aplus_kde/` | A+ keymap: magnetic scroll wheels, handedness, A+ keys |
 | `firmware/nano2_kde/` | Nano 2 keymap: one button (hold = drag scroll, double-tap = lock), wiggle-to-toggle drag scroll |
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
-| `kloopy/` | Desktop configurator (see its README) |
+| `firmware/prebuilt/` | Ready-made firmware for all three trackballs (default build options), for computers without QMK tools |
+| `kloopy/` | Desktop configurator (see its README); OS differences in `platform_support.py` and `hid_device.py` |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
+| `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
+| `.github/` | CI: tests on Linux, Windows and macOS; firmware builds |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 
 ## Requirements
 
 **The app** needs Python 3 and PyQt6 (`pip install -r kloopy/requirements.txt`, or your
-distribution's `python-pyqt6` package). That's all you need to change button maps, macros
-and settings, on stock or custom firmware.
+distribution's `python-pyqt6` package); on Windows and macOS also `hidapi` (installed by
+the same command). That's all you need to change button maps, macros and settings, on
+stock or custom firmware, and to flash the ready-made firmware.
 
 **Building the firmware** needs a local QMK build environment:
 
@@ -60,8 +71,12 @@ pip install -r kloopy/requirements.txt
 kloopy/install-desktop.sh
 ```
 
+Windows and macOS: no udev rule and no QMK tree needed; see
+[docs/PLATFORMS.md](docs/PLATFORMS.md#running-kloopy-on-windows-or-macos).
+
 Start the app with `kloopy` (after `install-desktop.sh`) or `kloopy/bin/kloopy`.
-Settings, profiles and backups live in `~/.config/kloopy/` (an older
+Settings, profiles and backups live in `~/.config/kloopy/` (`%APPDATA%\kloopy` on
+Windows, `~/Library/Application Support/kloopy` on macOS; an older
 `~/.config/ploopy-aplus-config/` is moved there on first start).
 `build-firmware.sh` checks for all of the above and says what is missing.
 
@@ -89,6 +104,8 @@ on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait 
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, layer count,
 double-tap window, wiggle sensitivity, NKRO, debug console) are written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
+Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**
+(the file in `firmware/prebuilt/`) and **Choose File…** for any other `.uf2`.
 
 **Button map and flashing:** VIA resets the button map and macros whenever the new
 firmware was built on a different day than the one on the trackball. Trackball settings

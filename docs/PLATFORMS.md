@@ -1,0 +1,88 @@
+# Platform support
+
+Kloopy started as a KDE Plasma app on Linux. The `cross-platform` branch makes it work on
+other desktops and on Windows and macOS. The firmware is the same everywhere: it runs on the
+trackball, so one `.uf2` file per trackball works whatever computer flashes it.
+
+Status as of 2026-12-16 (branch `cross-platform`; `main` is still Linux/KDE only).
+
+| | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS |
+|---|---|---|---|---|
+| Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) |
+| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ⬜ not yet (Intel, Big Sur planned) |
+| Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (CI only) |
+| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
+| Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
+| Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware |
+| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ⬜ not yet tested |
+| KDE Mouse tab (KWin per-device settings) | ✅ | hidden | hidden | hidden |
+| KDE layer Quick Setup, KDE shortcut presets | ✅ | Quick Setup hidden; presets still KDE shortcuts | Quick Setup hidden; presets still KDE shortcuts | Quick Setup hidden; presets still KDE shortcuts |
+| Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
+| Device access setup | udev rule | udev rule | none needed | none expected |
+| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ⬜ not yet (run from source) | ⬜ not yet (run from source) |
+
+## How it differs per system
+
+All differences live in two places, so the rest of the app is the same everywhere:
+
+- `kloopy/kloopy/platform_support.py`: settings folder, desktop detection, finding the
+  RPI-RP2 bootloader drive (`/run/media/…` on Linux, a removable drive letter on Windows,
+  `/Volumes/…` on macOS), stopping a build, and OS-specific error hints.
+- `kloopy/kloopy/hid_device.py`: two ways to talk to the trackball. Linux opens
+  `/dev/hidraw*` directly (no dependencies); Windows and macOS use the
+  [hidapi](https://pypi.org/project/hidapi/) package. `KLOOPY_HID_BACKEND=hidapi` forces
+  hidapi on Linux too (it then uses hidapi's `hidraw` module, because its default libusb
+  backend doesn't report the usage page).
+
+## Running Kloopy on Windows or macOS
+
+```bash
+git clone -b cross-platform https://github.com/tripbe/kloopy
+cd kloopy
+python -m pip install -r kloopy/requirements.txt   # PyQt6 and hidapi
+python kloopy/bin/kloopy --check                   # read-only check of connected trackballs
+python kloopy/bin/kloopy                           # the app
+```
+
+- Python 3.12 or newer from python.org.
+- macOS 11 (Big Sur): Qt officially supports it only up to 6.7. If the app doesn't start,
+  `python -m pip install "PyQt6<6.8" "PyQt6-Qt6<6.8"`.
+
+## Flashing without build tools
+
+Computers without the QMK tools can't build firmware. Kloopy's Build & Flash dialog
+notices that and offers:
+
+- **Flash Ready-Made Firmware**: the file for the selected trackball in
+  [`firmware/prebuilt/`](../firmware/prebuilt/README.md), built by CI with the default
+  build options.
+- **Choose File…**: any other `.uf2`, e.g. the `kloopy-firmware` download of a newer CI
+  run (GitHub → Actions → CI → a run → Artifacts; needs a GitHub login).
+
+Kloopy checks the file (UF2 for the RP2040, name matches the trackball) and asks before
+writing. It backs up the button map and macros, gets the trackball into its bootloader
+(by itself on custom firmware; on stock firmware it tells you which button to hold while
+plugging in), copies the file, waits for the trackball to come back and restores the
+button map and macros.
+
+## Windows test log
+
+Real-hardware tests on a Windows 11 laptop (Python 3.12, PyQt6 6.12, hidapi 0.16) with a
+second A+ that came with stock firmware:
+
+| Round | What | Result |
+|---|---|---|
+| 1 | Tests, `--check`, the app on stock firmware | ✅ after fixes: hidapi reads hung (`85d48d5`); device dropdown showed raw Windows paths (`72ad883`); stock-firmware tab ignored clicks and scrolling, KDE Mouse tab showed on Windows (`1d73f59`) |
+| 2 | First flash from the app: stock → custom firmware with Flash Ready-Made Firmware | ✅ bootloader drive found on `D:`, firmware copied, A+ runs Custom KDE FW v2. Kloopy stopped waiting after 30 s while Windows set the device up again, so the check and the button-map restore didn't run; fixed in `8baaa44` (90 s wait on Windows, "I've Replugged It — Check Again"), retest pending |
+
+## Still to do
+
+- Retest flashing on Windows with `8baaa44`, including the automatic bootloader jump on
+  custom firmware and the button-map restore.
+- First run on a real Mac (Intel, macOS 11).
+- Shortcut presets per desktop: the Assign pane's desktop, window and overview actions are
+  KDE shortcuts; GNOME, Windows and macOS need their own.
+- Building firmware on Windows/macOS (QMK MSYS / Homebrew) or from the app via CI with
+  custom build options.
+- Packaging: a Windows installer and a macOS app bundle.
+- Stopping a running build is only tested on Linux.

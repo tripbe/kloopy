@@ -65,6 +65,12 @@ trackball** on, it also shows what happens on the trackball itself: button press
 action they trigger, drag scroll on and off, sniper, layer and DPI. Everything is also
 written to `~/.config/kloopy/kloopy.log`.
 
+## Platforms
+
+Screenshots show Kloopy on KDE Plasma. On other desktops and on Windows and macOS the
+KDE-only parts (the KDE Mouse tab, the KDE layer Quick Setup) are hidden; see
+[PLATFORMS.md](PLATFORMS.md) for what works where.
+
 ## Credits
 
 Kloopy stands on the work of others:
