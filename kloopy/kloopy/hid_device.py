@@ -247,8 +247,11 @@ class _HidapiTransport:
             if hasattr(hid, "device"):  # cython-hidapi
                 self._dev = hid.device()
                 self._dev.open_path(raw)
+                # Its read(n, 0) calls hid_read, which blocks forever unless the device
+                # is non-blocking. Timed reads (hid_read_timeout) are unaffected.
+                self._dev.set_nonblocking(1)
                 self._cython = True
-            else:  # ctypes binding
+            else:  # ctypes binding: read(n, 0) is already a non-blocking hid_read_timeout
                 self._dev = hid.Device(path=raw)
                 self._cython = False
         except Exception as exc:

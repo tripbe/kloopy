@@ -1500,6 +1500,26 @@ class ReviewFixTests(unittest.TestCase):
 
 
 
+
+# The GUI tests must never reach a real trackball: MainWindow rescans for devices, and a
+# plugged-in trackball (on a developer's machine, unlike CI) would be opened and queried.
+# Tests that need discovery patch it themselves on top of this.
+_no_hardware = None
+
+
+def setUpModule():
+    global _no_hardware
+    from unittest import mock
+    from kloopy import main_window
+
+    _no_hardware = mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [])
+    _no_hardware.start()
+
+
+def tearDownModule():
+    if _no_hardware is not None:
+        _no_hardware.stop()
+
 class PlatformSupportTests(unittest.TestCase):
     """The per-OS layer: settings folder, bootloader drive, desktop detection, hidapi."""
 
@@ -1547,11 +1567,16 @@ class PlatformSupportTests(unittest.TestCase):
         from kloopy import hid_device as hd
         from kloopy import platform_support as ps
 
-        written = []
+        written, hangs = [], []
 
         class FakeDev:
+            nonblocking = False
+
             def open_path(self, path):
                 self.path = path
+
+            def set_nonblocking(self, on):
+                self.nonblocking = bool(on)
 
             def write(self, data):
                 written.append(bytes(data))
@@ -1559,6 +1584,10 @@ class PlatformSupportTests(unittest.TestCase):
 
             def read(self, n, timeout_ms):
                 if timeout_ms == 0:
+                    # real cython-hidapi: read(n, 0) is hid_read, which blocks forever
+                    # unless the device was made non-blocking
+                    if not self.nonblocking:
+                        hangs.append("read(n, 0) on a blocking device")
                     return []
                 cmd = written[-1][1]
                 return [cmd, 0x00, 0x0C] + [0] * 29 if cmd == 0x01 else [cmd, 8] + [0] * 30
@@ -1585,6 +1614,7 @@ class PlatformSupportTests(unittest.TestCase):
             self.assertEqual(written[-1][:2], b"\x00\x01")
             self.assertEqual(len(written[-1]), 33)
             self.assertEqual(resp[0], 0x01)
+            self.assertEqual(hangs, [], "would hang on real hidapi")
             dev.close()
 
     def test_missing_hidapi_gives_install_hint(self):
