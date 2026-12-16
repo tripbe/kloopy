@@ -1495,5 +1495,103 @@ class ReviewFixTests(unittest.TestCase):
                 app.processEvents()
 
 
+
+class PlatformSupportTests(unittest.TestCase):
+    """The per-OS layer: settings folder, bootloader drive, desktop detection, hidapi."""
+
+    def test_config_dir_per_os(self):
+        from unittest import mock
+        from kloopy import platform_support as ps
+
+        with mock.patch.object(ps, "IS_WINDOWS", True), mock.patch.object(ps, "IS_MACOS", False), \
+                mock.patch.dict(os.environ, {"APPDATA": r"C:\Users\u\AppData\Roaming"}):
+            self.assertEqual(str(ps.config_base_dir()), r"C:\Users\u\AppData\Roaming")
+        with mock.patch.object(ps, "IS_WINDOWS", False), mock.patch.object(ps, "IS_MACOS", True):
+            self.assertEqual(ps.config_base_dir(), Path.home() / "Library" / "Application Support")
+        with mock.patch.object(ps, "IS_WINDOWS", False), mock.patch.object(ps, "IS_MACOS", False), \
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x/cfg"}):
+            self.assertEqual(ps.config_base_dir(), Path("/x/cfg"))
+
+    def test_desktop_detection(self):
+        from unittest import mock
+        from kloopy import platform_support as ps
+
+        cases = {"KDE": "kde", "ubuntu:GNOME": "gnome", "XFCE": "other"}
+        for env, want in cases.items():
+            with mock.patch.object(ps, "IS_WINDOWS", False), mock.patch.object(ps, "IS_MACOS", False), \
+                    mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": env, "DESKTOP_SESSION": ""}):
+                self.assertEqual(ps.desktop(), want, env)
+
+    def test_rp2_drive_found_by_marker_file(self):
+        from unittest import mock
+        from kloopy import platform_support as ps
+
+        with tempfile.TemporaryDirectory() as tmp:
+            other, rp2 = Path(tmp) / "USBSTICK", Path(tmp) / "RPI-RP2"
+            other.mkdir()
+            rp2.mkdir()
+            with mock.patch.object(ps, "rp2_candidates", lambda: [other, rp2]):
+                self.assertIsNone(ps.find_rp2_mount())  # no INFO_UF2.TXT yet
+                (rp2 / "INFO_UF2.TXT").write_text("UF2 Bootloader\n")
+                self.assertEqual(ps.find_rp2_mount(), rp2)
+
+    def test_hidapi_backend_with_fake_binding(self):
+        """Discovery keeps only the raw HID interface; packets keep the 0x00 report-ID prefix."""
+        import sys
+        import types
+        from unittest import mock
+        from kloopy import hid_device as hd
+        from kloopy import platform_support as ps
+
+        written = []
+
+        class FakeDev:
+            def open_path(self, path):
+                self.path = path
+
+            def write(self, data):
+                written.append(bytes(data))
+                return len(data)
+
+            def read(self, n, timeout_ms):
+                if timeout_ms == 0:
+                    return []
+                cmd = written[-1][1]
+                return [cmd, 0x00, 0x0C] + [0] * 29 if cmd == 0x01 else [cmd, 8] + [0] * 30
+
+            def close(self):
+                pass
+
+        entries = [
+            {"vendor_id": 0x5043, "product_id": 0x4CE5, "usage_page": 0x0001, "usage": 0x02,
+             "path": b"\\\\?\\hid#mouse", "product_string": "Ploopy Nano 2 Trackball"},
+            {"vendor_id": 0x5043, "product_id": 0x4CE5, "usage_page": 0xFF60, "usage": 0x61,
+             "path": b"\\\\?\\hid#raw", "product_string": "Ploopy Nano 2 Trackball"},
+        ]
+        fake = types.SimpleNamespace(device=FakeDev, enumerate=lambda vid, pid: entries)
+        with mock.patch.dict(sys.modules, {"hid": fake}), mock.patch.object(ps, "IS_LINUX", False), \
+                mock.patch.dict(os.environ, {"KLOOPY_HID_BACKEND": ""}):
+            self.assertEqual(hd.hid_backend(), "hidapi")
+            found = hd.list_connected_ploopy_devices()
+            self.assertEqual([d.path for d in found], ["\\\\?\\hid#raw"])
+            dev = hd.PloopyDevice(device_path=found[0].path, model=found[0].model)
+            info = dev.connect()
+            self.assertEqual((info.protocol_version, info.layer_count), (0x0C, 8))
+            resp = dev.xfer(0x01)
+            self.assertEqual(written[-1][:2], b"\x00\x01")
+            self.assertEqual(len(written[-1]), 33)
+            self.assertEqual(resp[0], 0x01)
+            dev.close()
+
+    def test_missing_hidapi_gives_install_hint(self):
+        import sys
+        from unittest import mock
+        from kloopy import hid_device as hd
+        from kloopy import platform_support as ps
+
+        with mock.patch.dict(sys.modules, {"hid": None, "hidraw": None}), mock.patch.object(ps, "IS_LINUX", False):
+            with self.assertRaisesRegex(hd.HidDeviceError, "pip install hidapi"):
+                hd._list_hidapi()
+
 if __name__ == "__main__":
     unittest.main()

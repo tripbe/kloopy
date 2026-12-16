@@ -886,7 +886,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def refresh_device_list(self, connect_initial: bool = True) -> None:
-        """Scan /dev/hidraw for connected Ploopy devices and populate the Device dropdown."""
+        """Scan for connected Ploopy devices and populate the Device dropdown."""
         self._syncing_device_combo = True
         try:
             self.device_combo.clear()

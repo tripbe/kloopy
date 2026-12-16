@@ -1,0 +1,203 @@
+"""Operating-system and desktop specifics, kept in one place.
+
+Everything else in Kloopy is plain Python and Qt. What differs between Linux, Windows and
+macOS lives here: where settings are stored, how the RP2040 bootloader drive is found,
+how a build is stopped, and what to tell the user when the trackball can't be opened.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from typing import List, Optional
+
+RP2_LABEL = "RPI-RP2"
+RP2_MARKER = "INFO_UF2.TXT"
+
+IS_LINUX = sys.platform.startswith("linux")
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
+
+
+def os_name() -> str:
+    """'linux', 'windows' or 'macos' (other Unixes count as linux)."""
+    if IS_WINDOWS:
+        return "windows"
+    if IS_MACOS:
+        return "macos"
+    return "linux"
+
+
+def desktop() -> str:
+    """The desktop whose shortcuts and mouse settings apply: kde, gnome, windows, macos or other."""
+    if IS_WINDOWS:
+        return "windows"
+    if IS_MACOS:
+        return "macos"
+    current = os.environ.get("XDG_CURRENT_DESKTOP", "") + ":" + os.environ.get("DESKTOP_SESSION", "")
+    current = current.lower()
+    if "kde" in current or "plasma" in current:
+        return "kde"
+    if "gnome" in current or "unity" in current or "ubuntu" in current:
+        return "gnome"
+    return "other"
+
+
+def config_base_dir() -> Path:
+    """The per-user folder that holds Kloopy's own settings folder."""
+    if IS_WINDOWS:
+        appdata = os.environ.get("APPDATA")
+        return Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+    if IS_MACOS:
+        return Path.home() / "Library" / "Application Support"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    return Path(xdg) if xdg else Path.home() / ".config"
+
+
+def permission_hint(path: str) -> str:
+    """What to do when the trackball's raw HID interface can't be opened."""
+    if IS_LINUX:
+        return (
+            f"Permission denied opening {path}. Install the udev rule from this repo "
+            f"(udev/70-ploopy.rules, see README.md) and replug the trackball."
+        )
+    if IS_MACOS:
+        return (
+            f"Permission denied opening the trackball ({path}). If macOS asked about "
+            f"Input Monitoring, allow Kloopy (or your terminal) in System Settings → "
+            f"Privacy & Security, then restart Kloopy."
+        )
+    return (
+        f"Could not open the trackball ({path}). Close other apps that talk to it "
+        f"(VIA in a browser, other configurators) and replug it."
+    )
+
+
+# ---------------------------------------------------------------------------
+# RP2040 bootloader drive
+# ---------------------------------------------------------------------------
+
+
+def _linux_candidates() -> List[Path]:
+    user = os.environ.get("USER", "")
+    paths = [Path(f"/run/media/{user}/{RP2_LABEL}"), Path(f"/media/{user}/{RP2_LABEL}"), Path(f"/mnt/{RP2_LABEL}")]
+    try:
+        for line in Path("/proc/mounts").read_text().splitlines():
+            fields = line.split()
+            if len(fields) > 1 and fields[1].replace("\\040", " ").endswith(f"/{RP2_LABEL}"):
+                paths.append(Path(fields[1].replace("\\040", " ")))
+    except OSError:
+        pass
+    return paths
+
+
+def _macos_candidates() -> List[Path]:
+    vols = Path("/Volumes")
+    try:
+        # a second RP2040 drive mounts as "RPI-RP2 1"
+        return sorted(p for p in vols.iterdir() if p.name.startswith(RP2_LABEL))
+    except OSError:
+        return []
+
+
+def _windows_removable_drives() -> List[Path]:
+    """Removable drive roots (skips network and optical drives, which can be slow)."""
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        mask = kernel32.GetLogicalDrives()
+        roots = []
+        for i in range(26):
+            if not mask & (1 << i):
+                continue
+            root = f"{chr(65 + i)}:\\"
+            if kernel32.GetDriveTypeW(ctypes.c_wchar_p(root)) == 2:  # DRIVE_REMOVABLE
+                roots.append(Path(root))
+        return roots
+    except Exception:
+        return [Path(f"{chr(c)}:\\") for c in range(ord("D"), ord("Z") + 1)]
+
+
+def rp2_candidates() -> List[Path]:
+    if IS_WINDOWS:
+        return _windows_removable_drives()
+    if IS_MACOS:
+        return _macos_candidates()
+    return _linux_candidates()
+
+
+def find_rp2_mount() -> Optional[Path]:
+    """The mounted RP2040 bootloader drive, recognised by its INFO_UF2.TXT, if any."""
+    for p in rp2_candidates():
+        try:
+            if (p / RP2_MARKER).is_file():
+                return p
+        except OSError:
+            continue
+    return None
+
+
+def rp2_block_device() -> Optional[Path]:
+    """Linux only: the unmounted bootloader drive, so it can be mounted with udisks."""
+    if not IS_LINUX:
+        return None
+    dev = Path(f"/dev/disk/by-label/{RP2_LABEL}")
+    return dev if dev.exists() else None
+
+
+# ---------------------------------------------------------------------------
+# Stopping a build
+# ---------------------------------------------------------------------------
+
+
+def _children_linux(pid: int) -> List[int]:
+    out = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rsplit(")", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if len(fields) > 1 and int(fields[1]) == pid:
+            out.append(int(stat.parent.name))
+    return out
+
+
+def _children_pgrep(pid: int) -> List[int]:
+    try:
+        out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(x) for x in out.split() if x.isdigit()]
+
+
+def child_pids(pid: int) -> List[int]:
+    return _children_linux(pid) if IS_LINUX else _children_pgrep(pid)
+
+
+def kill_process_tree(pid: int) -> None:
+    """Stop pid's descendants (deepest first), so Cancel also stops make and the compilers."""
+    if pid <= 0:
+        return
+    if IS_WINDOWS:
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            capture_output=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return
+    todo, seen = [pid], []
+    while todo:
+        p = todo.pop()
+        for c in child_pids(p):
+            seen.append(c)
+            todo.append(c)
+    for p in reversed(seen):
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass

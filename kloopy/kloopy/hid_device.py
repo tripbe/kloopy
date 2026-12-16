@@ -1,4 +1,11 @@
-"""Pure-Python Linux /dev/hidraw VIA Raw HID backend for Ploopy Trackballs (A+ & Adept)."""
+"""VIA Raw HID access to Ploopy trackballs (A+, Nano 2, Adept).
+
+Two transports carry the same 32-byte VIA packets:
+
+- hidraw: Linux /dev/hidraw* nodes, pure Python, no dependencies (the Linux default).
+- hidapi: the cross-platform hidapi library (``pip install hidapi``), used on Windows and
+  macOS. Linux can use it too: set KLOOPY_HID_BACKEND=hidapi.
+"""
 
 from __future__ import annotations
 
@@ -31,6 +38,10 @@ from .custom_channel import (
     VAL_WHEEL_LAYER,
 )
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, PLOOPY_VID, model_for_usb
+from . import platform_support
+
+RAW_USAGE_PAGE = 0xFF60  # QMK raw HID interface
+RAW_USAGE = 0x61
 
 APLUS_PID = 0x81DB
 APLUS_ROWS = 1
@@ -85,8 +96,22 @@ class DeviceInfo:
     macro_buffer_size: int
 
 
+def hid_backend() -> str:
+    """'hidraw' or 'hidapi': KLOOPY_HID_BACKEND wins, else hidraw on Linux, hidapi elsewhere."""
+    forced = os.environ.get("KLOOPY_HID_BACKEND", "").strip().lower()
+    if forced in ("hidraw", "hidapi"):
+        return forced
+    return "hidraw" if platform_support.IS_LINUX else "hidapi"
+
+
 def list_connected_ploopy_devices() -> List[DiscoveredDevice]:
     """Discover all connected Ploopy trackballs exposing a VIA Raw HID interface."""
+    if hid_backend() == "hidapi":
+        return _list_hidapi()
+    return _list_hidraw()
+
+
+def _list_hidraw() -> List[DiscoveredDevice]:
     found: List[DiscoveredDevice] = []
     for sys_dir in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
         uevent_path = os.path.join(sys_dir, "device", "uevent")
@@ -123,6 +148,155 @@ def list_connected_ploopy_devices() -> List[DiscoveredDevice]:
     return found
 
 
+def _hid_module():
+    """The hidapi binding. On Linux, pip's ``hidapi`` defaults to its libusb backend, which
+    reports no usage page; its ``hidraw`` module (same API) is the one that does."""
+    if platform_support.IS_LINUX:
+        try:
+            import hidraw  # type: ignore[import-not-found]
+
+            return hidraw
+        except Exception:
+            pass
+    try:
+        import hid  # type: ignore[import-not-found]
+    except Exception as exc:  # ImportError, or a missing shared library
+        raise HidDeviceError(
+            "The hidapi Python package is needed to talk to the trackball on this system: "
+            "pip install hidapi"
+        ) from exc
+    return hid
+
+
+def _list_hidapi() -> List[DiscoveredDevice]:
+    hid = _hid_module()
+    found: List[DiscoveredDevice] = []
+    seen = set()
+    for d in hid.enumerate(PLOOPY_VID, 0):
+        vid, pid = d.get("vendor_id", 0), d.get("product_id", 0)
+        model = model_for_usb(vid, pid)
+        if model is None:
+            continue
+        if d.get("usage_page") != RAW_USAGE_PAGE or d.get("usage") != RAW_USAGE:
+            continue
+        raw_path = d.get("path") or b""
+        path = raw_path.decode("latin-1") if isinstance(raw_path, bytes) else str(raw_path)
+        if path in seen:
+            continue
+        seen.add(path)
+        found.append(
+            DiscoveredDevice(
+                path=path,
+                model=model,
+                hid_name=(d.get("product_string") or model.name).strip(),
+                vid=vid,
+                pid=pid,
+            )
+        )
+    found.sort(key=lambda x: (x.model.model_id, x.path))
+    return found
+
+
+class _HidrawTransport:
+    """Linux /dev/hidraw node opened directly."""
+
+    def __init__(self, path: str) -> None:
+        try:
+            self._fd: Optional[int] = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        except PermissionError as exc:
+            raise HidDeviceError(platform_support.permission_hint(path)) from exc
+        except OSError as exc:
+            raise HidDeviceError(f"Failed to open {path}: {exc}") from exc
+
+    def write(self, payload: bytes) -> int:
+        return os.write(self._fd, payload)
+
+    def read(self, timeout_s: float) -> Optional[bytes]:
+        ready, _, _ = select.select([self._fd], [], [], timeout_s)
+        if not ready:
+            return None
+        return os.read(self._fd, 64)
+
+    def drain(self) -> None:
+        while True:
+            r, _, _ = select.select([self._fd], [], [], 0.0)
+            if not r:
+                break
+            try:
+                os.read(self._fd, 64)
+            except (BlockingIOError, OSError):
+                break
+
+    def close(self) -> None:
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+
+
+class _HidapiTransport:
+    """hidapi device. Works with both Python bindings: ``hidapi`` (hid.device, bundles the
+    library in its Windows/macOS wheels) and ``hid`` (hid.Device, needs libhidapi)."""
+
+    def __init__(self, path: str) -> None:
+        hid = _hid_module()
+        raw = path.encode("latin-1")
+        try:
+            if hasattr(hid, "device"):  # cython-hidapi
+                self._dev = hid.device()
+                self._dev.open_path(raw)
+                self._cython = True
+            else:  # ctypes binding
+                self._dev = hid.Device(path=raw)
+                self._cython = False
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "permission" in msg or "access" in msg or "denied" in msg:
+                raise HidDeviceError(platform_support.permission_hint(path)) from exc
+            raise HidDeviceError(f"Failed to open {path}: {exc}") from exc
+
+    def write(self, payload: bytes) -> int:
+        try:
+            n = self._dev.write(list(payload) if self._cython else bytes(payload))
+        except Exception as exc:
+            raise OSError(str(exc)) from exc
+        if n is None or n < 0:
+            raise OSError("hidapi write failed")
+        return n
+
+    def _read(self, timeout_ms: int) -> bytes:
+        try:
+            data = self._dev.read(64, timeout_ms)
+        except Exception as exc:
+            raise OSError(str(exc)) from exc
+        return bytes(data or b"")
+
+    def read(self, timeout_s: float) -> Optional[bytes]:
+        return self._read(max(1, int(timeout_s * 1000))) or None
+
+    def drain(self) -> None:
+        for _ in range(64):
+            try:
+                if not self._read(0):
+                    break
+            except OSError:
+                break
+
+    def close(self) -> None:
+        try:
+            self._dev.close()
+        except Exception:
+            pass
+
+
+def _open_transport(path: str):
+    if hid_backend() == "hidapi":
+        return _HidapiTransport(path)
+    return _HidrawTransport(path)
+
+
 def find_aplus_via_hidraw() -> Optional[str]:
     """Locate the /dev/hidraw* node for a connected Ploopy A+ Trackball."""
     for dev in list_connected_ploopy_devices():
@@ -143,12 +317,12 @@ class PloopyDevice:
         self.device_path = device_path
         self.model = model
         self.timeout_s = timeout_s
-        self._fd: Optional[int] = None
+        self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
 
     @property
     def connected(self) -> bool:
-        return self._fd is not None
+        return self._t is not None
 
     def connect(self) -> DeviceInfo:
         self.close()
@@ -171,15 +345,7 @@ class PloopyDevice:
             raise HidDeviceError(
                 f"No supported Ploopy VIA device found ({supported}). Make sure it is plugged in."
             )
-        try:
-            self._fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-        except PermissionError as exc:
-            raise HidDeviceError(
-                f"Permission denied opening {path}. Install the udev rule from this repo "
-                f"(udev/70-ploopy.rules, see README.md) and replug the trackball."
-            ) from exc
-        except OSError as exc:
-            raise HidDeviceError(f"Failed to open {path}: {exc}") from exc
+        self._t = _open_transport(path)
 
         self.device_path = path
         try:
@@ -214,53 +380,36 @@ class PloopyDevice:
             raise
 
     def close(self) -> None:
-        if self._fd is not None:
-            try:
-                os.close(self._fd)
-            except OSError:
-                pass
-            self._fd = None
+        if self._t is not None:
+            self._t.close()
+            self._t = None
         self.info = None
 
-    def _drain(self) -> None:
-        if self._fd is None:
-            return
-        while True:
-            r, _, _ = select.select([self._fd], [], [], 0.0)
-            if not r:
-                break
-            try:
-                os.read(self._fd, 64)
-            except (BlockingIOError, OSError):
-                break
-
     def _xfer(self, cmd: int, *args: int) -> bytes:
-        if self._fd is None:
+        if self._t is None:
             raise HidDeviceError(f"Not connected to {self.model.name}")
         if len(args) > RAW_REPORT_SIZE - 1:
             raise ValueError("Payload exceeds 32-byte Raw HID report")
 
-        self._drain()
-        # Leading 0x00 is Linux hidraw report ID for unnumbered reports
+        self._t.drain()
+        # Leading 0x00 is the report ID for unnumbered reports (hidraw and hidapi alike)
         payload = bytes([0x00, cmd, *args]) + bytes(RAW_REPORT_SIZE - 1 - len(args))
         try:
-            written = os.write(self._fd, payload)
+            written = self._t.write(payload)
         except OSError as exc:
             self.close()
             raise HidDeviceError(f"HID write failed: {exc}") from exc
         if written != len(payload):
             raise HidDeviceError(f"Short HID write: {written}/{len(payload)}")
 
-        ready, _, _ = select.select([self._fd], [], [], self.timeout_s)
-        if not ready:
-            raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
-
         try:
-            resp = os.read(self._fd, 64)
+            resp = self._t.read(self.timeout_s)
         except OSError as exc:
             self.close()
             raise HidDeviceError(f"HID read failed: {exc}") from exc
 
+        if resp is None:
+            raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
         if not resp or resp[0] == 0xFF:
             raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
         return resp

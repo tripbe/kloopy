@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from typing import Dict, List, Optional
 
+from . import platform_support
 from .custom_channel import CustomFwConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
@@ -23,8 +24,10 @@ LEGACY_CONFIG_DIRNAME = "ploopy-aplus-config"  # used before the rename to Kloop
 
 
 def default_config_dir() -> Path:
-    """~/.config/kloopy; moves the pre-rename ~/.config/ploopy-aplus-config there once."""
-    base = Path.home() / ".config"
+    """Kloopy's settings folder: ~/.config/kloopy on Linux, %APPDATA%\\kloopy on Windows,
+    ~/Library/Application Support/kloopy on macOS. On Linux the pre-rename
+    ~/.config/ploopy-aplus-config is moved there once."""
+    base = platform_support.config_base_dir()
     new = base / "kloopy"
     old = base / LEGACY_CONFIG_DIRNAME
     if not new.exists() and old.is_dir():

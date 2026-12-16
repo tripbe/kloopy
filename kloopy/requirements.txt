@@ -1,2 +1,3 @@
-# No other third-party dependencies: HID goes through /dev/hidraw directly
+# Linux talks to the trackball through /dev/hidraw directly; Windows and macOS use hidapi.
 PyQt6>=6.5
+hidapi>=0.14; sys_platform != "linux"

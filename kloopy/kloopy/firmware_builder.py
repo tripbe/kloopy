@@ -17,6 +17,7 @@ import shutil
 import subprocess
 from typing import Dict, List, Optional, Union
 
+from . import platform_support
 from .devices import CUSTOM_FW_KEYBOARDS, DeviceModel, custom_uf2_name
 
 APP_DIR = Path(__file__).resolve().parent.parent          # kloopy/
@@ -27,7 +28,7 @@ UF2_DIR = APP_DIR / "firmware"
 # keymap source folder under firmware/ per model
 KEYMAP_DIRS: Dict[str, str] = {"aplus": "aplus_kde", "nano2": "nano2_kde", "adept": "adept_kde"}
 
-RP2_LABEL = "RPI-RP2"
+RP2_LABEL = platform_support.RP2_LABEL
 
 OptionValue = Union[bool, int]
 
@@ -278,30 +279,14 @@ def describe_build_flags(flags: int, layer_count: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _candidate_mounts() -> List[Path]:
-    user = os.environ.get("USER", "")
-    paths = [Path(f"/run/media/{user}/{RP2_LABEL}"), Path(f"/media/{user}/{RP2_LABEL}"), Path(f"/mnt/{RP2_LABEL}")]
-    try:
-        for line in Path("/proc/mounts").read_text().splitlines():
-            fields = line.split()
-            if len(fields) > 1 and fields[1].replace("\\040", " ").endswith(f"/{RP2_LABEL}"):
-                paths.append(Path(fields[1].replace("\\040", " ")))
-    except OSError:
-        pass
-    return paths
-
-
 def find_rp2_mount() -> Optional[Path]:
-    """Return the mount point of a mounted RP2040 bootloader drive, if any."""
-    for p in _candidate_mounts():
-        if (p / "INFO_UF2.TXT").is_file():
-            return p
-    return None
+    """Return the mounted RP2040 bootloader drive (Linux, Windows or macOS), if any."""
+    return platform_support.find_rp2_mount()
 
 
 def rp2_block_device() -> Optional[Path]:
-    dev = Path(f"/dev/disk/by-label/{RP2_LABEL}")
-    return dev if dev.exists() else None
+    """Linux only: the not-yet-mounted bootloader drive."""
+    return platform_support.rp2_block_device()
 
 
 def try_mount_rp2() -> Optional[Path]:

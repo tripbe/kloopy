@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
-import signal
 
 import re
 from pathlib import Path
@@ -30,6 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import firmware_builder as fb
+from . import platform_support
 from .custom_channel import CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
 from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
@@ -49,33 +48,8 @@ MANUAL_BOOT_STEPS: Dict[str, str] = {
 }
 
 
-def _children(pid: int) -> list:
-    out = []
-    for stat in Path("/proc").glob("[0-9]*/stat"):
-        try:
-            fields = stat.read_text().rsplit(")", 1)[1].split()
-        except (OSError, IndexError):
-            continue
-        if len(fields) > 1 and int(fields[1]) == pid:
-            out.append(int(stat.parent.name))
-    return out
-
-
-def kill_process_tree(pid: int) -> None:
-    """SIGTERM pid's descendants (deepest first), so Cancel also stops make and the compilers."""
-    if pid <= 0:
-        return
-    todo, seen = [pid], []
-    while todo:
-        p = todo.pop()
-        for c in _children(p):
-            seen.append(c)
-            todo.append(c)
-    for p in reversed(seen):
-        try:
-            os.kill(p, signal.SIGTERM)
-        except OSError:
-            pass
+_children = platform_support.child_pids
+kill_process_tree = platform_support.kill_process_tree
 
 
 class BuildFlashDialog(QDialog):
