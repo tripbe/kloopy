@@ -800,6 +800,14 @@ class FirmwareBuilderTests(unittest.TestCase):
         self.repo = Path(self.tmp.name)
         for d in fb.KEYMAP_DIRS.values():
             (self.repo / "firmware" / d).mkdir(parents=True)
+        # Build tests use a fake build command, so they must not depend on whether this
+        # machine has bash/make/qmk (a Windows laptop doesn't). Tests that need "no tools"
+        # patch it again on top.
+        from unittest import mock
+
+        tools = mock.patch.object(fb, "build_tools_missing", lambda: None)
+        tools.start()
+        self.addCleanup(tools.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
