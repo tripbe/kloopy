@@ -1636,6 +1636,32 @@ class PlatformSupportTests(unittest.TestCase):
         with mock.patch.object(ps, "IS_LINUX", True):
             self.assertIn("(", device_labels(found[:1])[0])
 
+    def test_stock_firmware_tab_stays_browsable_and_kde_tab_hidden_off_kde(self):
+        """Stock firmware greys out the settings but keeps sub-tabs and scrolling usable
+        (reported from Windows: the whole pane ignored clicks and wheel); the KDE Mouse tab
+        only exists on KDE."""
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication, QScrollArea
+        from kloopy import platform_support as ps
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ps, "desktop", lambda: "windows"):
+            dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=False)
+            win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
+            app.processEvents()
+            panel = win.custom_fw_panel
+            self.assertTrue(panel.subtabs.isEnabled())
+            for i in range(panel.subtabs.count()):
+                page = panel.subtabs.widget(i)
+                self.assertIsInstance(page, QScrollArea)
+                self.assertTrue(page.verticalScrollBar().isEnabled())
+                self.assertFalse(page.widget().isEnabled())
+            self.assertFalse(win.right_tabs.isTabVisible(win.kde_mouse_tab_index))
+            win.close()
+
     def test_missing_hidapi_gives_install_hint(self):
         import sys
         from unittest import mock

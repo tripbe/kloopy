@@ -292,6 +292,8 @@ class MainWindow(QMainWindow):
         self._explicit_device = device is not None
         self.device: Union[PloopyDevice, MockPloopyDevice] = device or PloopyDevice()
         self.model: DeviceModel = self.device.model
+        # KWin's per-device settings exist only on KDE Plasma; elsewhere the tab would be dead
+        self._kde_mouse_supported = kde_mouse_backend is not None or platform_support.desktop() == "kde"
         self.kde_mouse: Union[KWinMouseBackend, MockKdeMouseBackend] = (
             kde_mouse_backend
             if kde_mouse_backend is not None
@@ -578,6 +580,7 @@ class MainWindow(QMainWindow):
         # KDE Mouse (KWin Wayland per-device libinput settings) tab
         kde_mouse_tab = self._build_kde_mouse_tab()
         self.kde_mouse_tab_index = self.right_tabs.addTab(kde_mouse_tab, "KDE Mouse")
+        self.right_tabs.setTabVisible(self.kde_mouse_tab_index, self._kde_mouse_supported)
 
         # KDE custom firmware (Channel 0x50) tab — A+, Nano 2 and Adept
         self.custom_fw_panel = CustomFirmwarePanel()
@@ -681,6 +684,7 @@ class MainWindow(QMainWindow):
         btn_jump_custom_fw = QPushButton("Custom FW Wheel Turning…")
         btn_jump_custom_fw.clicked.connect(self._jump_to_wheel_settings_tab)
         sr.addWidget(btn_jump_kde_mouse)
+        btn_jump_kde_mouse.setVisible(self._kde_mouse_supported)
         sr.addWidget(btn_jump_custom_fw)
         sr.addStretch(1)
         v.addWidget(self.wheel_ctx_stock_widget)
@@ -1521,6 +1525,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def refresh_kde_mouse(self) -> None:
+        if not self._kde_mouse_supported and not isinstance(self.kde_mouse, MockKdeMouseBackend):
+            return  # no KWin here (and maybe no QtDBus): the tab is hidden anyway
         try:
             cap = self.kde_mouse.discover(model=self.model)
             settings = self.kde_mouse.read_settings()

@@ -255,7 +255,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Start minimized in the KDE system tray",
     )
-    args = parser.parse_args(argv)
+    # Unknown options are left for Qt (e.g. -style fusion, -platform offscreen)
+    args, qt_args = parser.parse_known_args(argv)
+    bad = [a for a in qt_args if a.startswith("--")]
+    if bad:
+        parser.error(f"unrecognized arguments: {' '.join(bad)}")
 
     if args.drag_scroll:
         return run_cli_runtime(RT_TARGET_DRAG_SCROLL, args.drag_scroll, device_id=args.device)
@@ -285,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.excepthook = _log_uncaught
     get_logger().info(f"Kloopy started (log file: {log_path})")
 
-    app = QApplication(sys.argv)
+    app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("kloopy")
     app.setApplicationDisplayName("Kloopy")
     app.setDesktopFileName("kloopy")

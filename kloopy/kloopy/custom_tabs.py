@@ -742,8 +742,8 @@ class CustomFirmwarePanel(QWidget):
         telemetry = client.probe_telemetry() if client is not None else None
         if telemetry is None:
             self.fw_banner.setText(
-                "Stock Firmware Detected — flash the KDE custom firmware to unlock these settings "
-                f"(build it with ./build-firmware.sh, then flash {uf2_name} with ./flash-firmware.sh)."
+                "Stock firmware: these settings need Kloopy's custom firmware. You can browse them; "
+                "use Build && Flash Firmware… to install it."
             )
             self._set_controls_enabled(False)
             return False
@@ -773,7 +773,12 @@ class CustomFirmwarePanel(QWidget):
         self.spn_sniper_dpi.setRange(sniper_min, min(4000, telemetry.dpi_max))
 
     def _set_controls_enabled(self, enabled: bool) -> None:
-        self.subtabs.setEnabled(enabled)
+        # Disable only the settings inside each page: the sub-tab bar and the scroll areas
+        # stay usable, so the settings can be browsed on stock firmware too.
+        for i in range(self.subtabs.count()):
+            page = self.subtabs.widget(i)
+            inner = page.widget() if isinstance(page, QScrollArea) else None
+            (inner or page).setEnabled(enabled)
         self.btn_apply_eeprom.setEnabled(enabled)
         self.btn_reset_custom.setEnabled(enabled)
 
