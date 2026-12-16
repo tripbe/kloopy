@@ -28,7 +28,11 @@ kloopy/bin/kloopy --check                                                     # 
 QT_QPA_PLATFORM=offscreen python3 docs/make_screenshots.py                    # docs images
 ```
 
-A firmware change is done only when all three builds pass. An app change needs the tests
+A firmware change is done only when all three builds pass. CI
+(`.github/workflows/ci.yml`) runs the tests on Linux, Windows and an Intel Mac and builds the
+firmware from the QMK/drashna commits pinned in `.github/scripts/fetch-qmk.sh`. Platform
+differences (settings folder, bootloader drive, process kill, HID backend) belong in
+`platform_support.py` and `hid_device.py`, not scattered through the app. An app change needs the tests
 to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware protocol.
 
 ## Do not break

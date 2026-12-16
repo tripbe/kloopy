@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -924,7 +925,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             return dev
 
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
-             mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "echo building; exit 0"]), \
+             mock.patch.object(fb, "build_command", lambda m: [sys.executable, "-c", "print('building')"]), \
              mock.patch.object(fb, "uf2_path", lambda m: uf2), \
              mock.patch.object(fb, "find_rp2_mount", fake_mount), \
              mock.patch.object(fb, "rp2_block_device", lambda: None), \
@@ -995,7 +996,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         fb = self.fb
         app = QApplication.instance() or QApplication([])
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
-             mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "echo 'boom' >&2; exit 3"]):
+             mock.patch.object(fb, "build_command", lambda m: [sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"]):
             dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: self.fail("no reboot"))
             loop = QEventLoop()
             dlg._proc_done = False
@@ -1406,7 +1407,7 @@ class ReviewFixTests(unittest.TestCase):
             disc = DiscoveredDevice(path="/dev/fake", model=MODEL_NANO2, hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
             for answer in (False, True):
                 with mock.patch.object(fb, "REPO_DIR", tmp), \
-                     mock.patch.object(fb, "build_command", lambda m: ["bash", "-c", "exit 0"]), \
+                     mock.patch.object(fb, "build_command", lambda m: [sys.executable, "-c", "pass"]), \
                      mock.patch.object(fb, "uf2_path", lambda m: uf2), \
                      mock.patch.object(fb, "find_rp2_mount", lambda: mnt), \
                      mock.patch.object(fb, "rp2_block_device", lambda: None), \
@@ -1447,6 +1448,7 @@ class ReviewFixTests(unittest.TestCase):
             with mock.patch.object(fb.os, "fsync", side_effect=OSError(5, "EIO")):
                 self.assertEqual(fb.copy_uf2(src, dst).read_bytes(), b"x" * 1000)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "checks the process tree in /proc")
     def test_cancel_kills_the_whole_build(self) -> None:
         import subprocess
         import time as _t

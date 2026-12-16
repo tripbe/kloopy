@@ -1,5 +1,7 @@
 # Kloopy: Ploopy trackballs for KDE
 
+[![CI](https://github.com/tripbe/kloopy/actions/workflows/ci.yml/badge.svg)](https://github.com/tripbe/kloopy/actions/workflows/ci.yml)
+
 Custom QMK firmware and **Kloopy**, a native KDE/PyQt6 configurator for Ploopy trackballs:
 the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
 
@@ -64,6 +66,12 @@ Settings, profiles and backups live in `~/.config/kloopy/` (an older
 `build-firmware.sh` checks for all of the above and says what is missing.
 
 ## Build and flash firmware
+
+**Ready-built firmware:** every CI run builds the custom firmware for all three trackballs
+with the default build options. Open a run under
+[Actions](https://github.com/tripbe/kloopy/actions/workflows/ci.yml) and download the
+`kloopy-firmware` artifact (needs a GitHub login). To build yourself, or with your own
+build options:
 
 ```bash
 kloopy/build-firmware.sh [aplus|nano2|adept]   # links the keymap into qmk_firmware, builds the UF2
@@ -145,6 +153,14 @@ reflash. Stock VIA firmware never reports buttons.
 Shake the ball quickly (about 3 back-and-forths), then stop. To make it easier, lower
 "Wiggle: shakes needed" or "Wiggle: minimum swing" in Build & Flash. Tick "Watch
 trackball" in the log to see when drag scroll switches.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs the tests on Linux, Windows and an Intel Mac, and builds
+the three firmwares in QMK's `qmk_cli` container. `.github/scripts/fetch-qmk.sh` fetches
+the exact Ploopy QMK and drashna module commits the firmware is tested against; it also
+sets up a local QMK tree: `.github/scripts/fetch-qmk.sh qmk_firmware`. Bump the commits
+there when moving to a newer QMK.
 
 ## Tests
 
