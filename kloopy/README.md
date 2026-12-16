@@ -1,25 +1,37 @@
-# Kloopy (KDE / PyQt6)
+# Kloopy (PyQt6)
 
-Kloopy is a native KDE desktop configurator for **Ploopy trackballs**: the A+, the Nano 2 and the
-Adept. It works with stock QMK VIA firmware and, for more features, with the custom firmware in
-`../firmware/` (pure-Python `/dev/hidraw*` backend, no VIA web app needed).
+Kloopy is a desktop configurator for **Ploopy trackballs**: the A+, the Nano 2 and the Adept.
+It works with stock QMK VIA firmware and, for more features, with the custom firmware in
+`../firmware/`; no VIA web app needed. Made for KDE Plasma; also runs on other Linux desktops,
+Windows and macOS (status: [../docs/PLATFORMS.md](../docs/PLATFORMS.md)).
 
 ## Features
 - **Visual button map** for every layer, with Live Matrix Test (buttons light up as you press them).
-- **Assign pane**: one searchable tree of every action (KDE Plasma 6 shortcuts, mouse and Ploopy
-  keys, editing, browsing, media, layers, macros, plain keys), a Recent list and a shortcut builder.
+- **Assign pane**: one searchable tree of every action (mouse and Ploopy keys, editing, browsing,
+  media, layers, macros, plain keys; KDE Plasma shortcuts on KDE), a Recent list and a shortcut
+  builder.
 - **Macros**: edit, record and save the trackball's 16 macro slots; assign them to buttons.
 - **Custom firmware settings** (A+, Nano 2, Adept): DPI and sniper, drag scroll (straightening,
-  lock-key triggers, wiggle), gestures, acceleration, task switcher, A+ wheels and LEDs, and
-  **Build & Flash** with build-time options.
-- **KDE integration**: per-device libinput settings, Quick Setup for a KDE layer, tray icon,
-  command-line controls for KDE shortcuts (`kloopy --drag-scroll toggle`).
-- **Profiles & Backups**: JSON profiles (button map, macros, settings) in `~/.config/kloopy/`,
+  lock-key triggers, wiggle), gestures, acceleration, task switcher, A+ wheels and LEDs.
+- **Build & Flash**: build with build-time options, or flash the ready-made firmware / any
+  `.uf2` on computers without QMK tools; the button map and macros are backed up and restored.
+- **Log pane** with a live watch of button presses, modes, layer and DPI.
+- **KDE integration** (KDE only): per-device libinput settings, Quick Setup for a KDE layer,
+  KDE shortcut presets. Everywhere: tray icon and command-line controls for desktop shortcuts
+  (`kloopy --drag-scroll toggle`).
+- **Profiles & Backups**: JSON profiles (button map, macros, settings) in Kloopy's settings
+  folder (`~/.config/kloopy/`, `%APPDATA%\kloopy`, `~/Library/Application Support/kloopy`),
   automatic backups before every change that overwrites the map.
+
+## How it talks to the trackball
+Linux opens `/dev/hidraw*` directly (pure Python; needs the udev rule from `../udev/`).
+Windows and macOS use the `hidapi` package (`pip install -r requirements.txt`).
+`KLOOPY_HID_BACKEND=hidapi` forces hidapi on Linux too. OS differences live in
+`kloopy/platform_support.py` and `kloopy/hid_device.py`.
 
 ## Run
 ```bash
-# Launch GUI
+# Launch GUI (Windows: python bin\kloopy)
 ./bin/kloopy
 
 # Read-only CLI check of current trackball keymap
@@ -34,6 +46,9 @@ Adept. It works with stock QMK VIA firmware and, for more features, with the cus
 # Launch in offline mock mode (no hardware touched)
 ./bin/kloopy --offline
 
-# Install into KDE Application Launcher (~/.local/share/applications)
+# Qt options are passed through, e.g. another style
+./bin/kloopy -style fusion
+
+# Linux: install into the application menu (~/.local/share/applications)
 ./install-desktop.sh
 ```

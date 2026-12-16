@@ -1,20 +1,24 @@
-# Kloopy: Ploopy trackballs for KDE
+# Kloopy: Ploopy trackballs on KDE, other Linux desktops, Windows and macOS
 
 [![CI](https://github.com/tripbe/kloopy/actions/workflows/ci.yml/badge.svg)](https://github.com/tripbe/kloopy/actions/workflows/ci.yml)
 
-Custom QMK firmware and **Kloopy**, a native KDE/PyQt6 configurator for Ploopy trackballs:
-the A+, the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
+Custom QMK firmware and **Kloopy**, a PyQt6 configurator for Ploopy trackballs: the A+,
+the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
+Kloopy is made for KDE Plasma and also runs on GNOME and other Linux desktops, Windows and
+macOS; KDE-only parts are hidden elsewhere.
 
 ![Kloopy main window](docs/screenshots/main-assign.png)
 
 **[Tour with screenshots and credits →](docs/TOUR.md)**
 
-> **Windows, macOS and other desktops (branch `cross-platform`):** Kloopy also runs on
-> GNOME and other Linux desktops, Windows and macOS. Tested on real hardware so far:
-> KDE Plasma (A+, Nano 2, Adept) and Windows 11 (A+, including flashing the custom
-> firmware from the app). macOS passes the tests in CI but hasn't run on a real Mac yet.
+> **Platform status (branch `cross-platform`, 2026-12-16):**
+> ✅ KDE Plasma: tested on A+, Nano 2 and Adept.
+> ✅ Windows 11: tested on an A+, from stock firmware to flashing the custom firmware and
+> assigning buttons in the app.
+> 🧪 macOS: tests pass in CI (Intel); not yet run on a real Mac.
+> 🧪 GNOME / other Linux desktops: should work, not yet tested.
 > Computers without the QMK build tools flash the ready-made firmware in
-> `firmware/prebuilt/`. **[Status, setup and test log per system →](docs/PLATFORMS.md)**
+> `firmware/prebuilt/` from the app. **[Status, setup and test log per system →](docs/PLATFORMS.md)**
 
 | Path | What |
 |---|---|
@@ -114,11 +118,13 @@ flashing and puts them back afterwards; `flash-firmware.sh` saves a backup and p
 `--import-json` command to restore it.
 Set `QMK_DIR` to build against a QMK tree elsewhere.
 
-## Live control from KDE shortcuts
+## Live control from desktop shortcuts
 
 With the custom firmware (v2) Kloopy can switch drag scroll and sniper live, which is
-handy for a Nano 2 without a button. In System Settings → Keyboard → Shortcuts → Add New →
-Command, bind for example:
+handy for a Nano 2 without a button. Bind a command to a keyboard shortcut: on KDE in
+System Settings → Keyboard → Shortcuts → Add New → Command; on GNOME in Settings →
+Keyboard → Custom Shortcuts; on Windows with a shortcut file's "Shortcut key" or a tool
+such as AutoHotkey (run `python …\kloopy\bin\kloopy …`). For example:
 
 ```bash
 kloopy --device nano2 --drag-scroll toggle
@@ -130,7 +136,18 @@ custom firmware is used.
 
 ## Troubleshooting
 
-**"Permission denied opening /dev/hidraw…"**
+**Windows: the trackball doesn't come back after flashing**
+Windows sets the trackball up again after a flash, which can take a minute when the new
+firmware has different USB interfaces. Kloopy waits up to 90 s, then asks you to replug
+it and click "I've Replugged It — Check Again"; the firmware check and the button-map
+restore still run. Windows may also show "device removed" at the end of the copy or later
+offer to "scan and fix" the RPI-RP2 drive: both are harmless, dismiss them.
+
+**macOS 11: the app doesn't start**
+Qt officially supports macOS 11 only up to 6.7:
+`python -m pip install "PyQt6<6.8" "PyQt6-Qt6<6.8"`.
+
+**"Permission denied opening /dev/hidraw…"** (Linux)
 The udev rule is missing or the trackball was plugged in before it was installed. Install
 `udev/70-ploopy.rules` (see Setup), then unplug and replug the trackball. Right after a
 flash the message can appear briefly while udev catches up; Kloopy retries on its own.
@@ -150,8 +167,9 @@ firmware, or if that fails, do it by hand:
 | Nano 2 | Unplug, hold its button (or bridge the two gold BOOT pads), plug back in |
 | Adept | Unplug, hold the bottom-left button (left click), plug back in |
 
-If the drive shows up in Dolphin but is not mounted, click it, or let Kloopy mount it
-(needs `udisksctl`). If a bootloader drive is *already* mounted when you start, Kloopy and
+On Linux, if the drive shows up in Dolphin but is not mounted, click it, or let Kloopy
+mount it (needs `udisksctl`). Windows and macOS mount it by themselves (a drive letter,
+or `/Volumes/RPI-RP2`). If a bootloader drive is *already* mounted when you start, Kloopy and
 `flash-firmware.sh` ask first: it may belong to another device, and firmware for the wrong
 board can damage it.
 
@@ -159,7 +177,9 @@ board can damage it.
 VIA resets them when the new firmware was built on a different day, and the custom
 firmware resets them when the number of layers changed. Kloopy puts them back if
 "Restore my current button map and macros" is ticked. Otherwise import the backup that
-was saved just before the flash, from `~/.config/kloopy/backups/` (Profiles → Import
+was saved just before the flash, from the `backups` folder in Kloopy's settings folder
+(`~/.config/kloopy/`, `%APPDATA%\kloopy` or `~/Library/Application Support/kloopy`;
+Profiles → Import
 Layout JSON, or `kloopy --import-json <file>`).
 
 **Live Matrix Test, or button presses in the log, show nothing**
