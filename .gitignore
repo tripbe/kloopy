@@ -12,3 +12,6 @@ __pycache__/
 
 # Local build options written by the configurator (Build & Flash dialog)
 /firmware/*/build_opts.*
+
+# Ready-made firmware for computers without QMK tools (see firmware/prebuilt/README.md)
+!/firmware/prebuilt/*.uf2

@@ -1,0 +1,23 @@
+# Ready-made firmware
+
+Kloopy's custom firmware for the three trackballs, built by CI with the **default build
+options** (no local `build_opts`). The same file works whatever computer flashes it:
+the firmware runs on the trackball.
+
+| File | Trackball |
+|---|---|
+| `ploopyco_aplus_rev2_001_kde_custom.uf2` | A+ |
+| `ploopyco_nano_2_rev2_003_kde_custom.uf2` | Nano 2 |
+| `ploopyco_madromys_rev1_001_kde_custom.uf2` | Adept |
+
+Built by CI run 49893358195 (commit 4e2e557; the firmware sources are unchanged since
+1d73f59).
+
+Flash with Kloopy: Custom Firmware tab → **Build & Flash Firmware…** → **Flash a
+Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
+macros, guides you into the bootloader (on stock firmware: hold the bootloader button
+while plugging the trackball in) and restores them afterwards.
+
+These files are a snapshot for testing on machines without build tools. To build with
+your own options, use Build & Flash on a computer with the QMK tools (see the main
+README), or download the `kloopy-firmware` artifact of a newer CI run.
