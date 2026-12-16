@@ -6,7 +6,7 @@ import logging
 import time
 
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
@@ -55,6 +55,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import platform_support
 from .canvas import TrackballCanvas
 from .custom_channel import (
     CustomChannelClient,
@@ -255,6 +256,22 @@ class KdeLayer3Dialog(QDialog):
         return QK_TG | layer_idx
 
     selected_button5_keycode = selected_trigger_keycode
+
+
+def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
+    """Dropdown labels. Linux shows the short /dev/hidrawN node; Windows and macOS paths are
+    long and unreadable, so there it is the model name, numbered when several are connected."""
+    if platform_support.IS_LINUX:
+        return [f"{d.model.short_name} ({d.path})" for d in discovered]
+    totals: Dict[str, int] = {}
+    for d in discovered:
+        totals[d.model.model_id] = totals.get(d.model.model_id, 0) + 1
+    seen: Dict[str, int] = {}
+    labels = []
+    for d in discovered:
+        n = seen[d.model.model_id] = seen.get(d.model.model_id, 0) + 1
+        labels.append(d.model.short_name if totals[d.model.model_id] == 1 else f"{d.model.short_name} #{n}")
+    return labels
 
 
 class MainWindow(QMainWindow):
@@ -902,10 +919,10 @@ class MainWindow(QMainWindow):
                         )
             else:
                 discovered: List[DiscoveredDevice] = list_connected_ploopy_devices()
-                for d in discovered:
-                    self.device_combo.addItem(
-                        f"{d.model.short_name} ({d.path})",
-                        ("hid", d.model.model_id, d.path),
+                for d, label in zip(discovered, device_labels(discovered)):
+                    self.device_combo.addItem(label, ("hid", d.model.model_id, d.path))
+                    self.device_combo.setItemData(
+                        self.device_combo.count() - 1, d.path, Qt.ItemDataRole.ToolTipRole
                     )
                 for m in ALL_MODELS:
                     self.device_combo.addItem(

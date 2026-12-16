@@ -1617,6 +1617,25 @@ class PlatformSupportTests(unittest.TestCase):
             self.assertEqual(hangs, [], "would hang on real hidapi")
             dev.close()
 
+    def test_device_labels_short_off_linux(self):
+        from unittest import mock
+        from kloopy import platform_support as ps
+        from kloopy.devices import MODEL_APLUS, MODEL_NANO2
+        from kloopy.hid_device import DiscoveredDevice
+        from kloopy.main_window import device_labels
+
+        win = r"\\?\HID#VID_5043&PID_81DB&MI_01#8&23e2326c&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+        found = [
+            DiscoveredDevice(path=win + "a", model=MODEL_APLUS, hid_name="A+", vid=0x5043, pid=0x81DB),
+            DiscoveredDevice(path=win + "b", model=MODEL_NANO2, hid_name="Nano", vid=0x5043, pid=0x4CE5),
+            DiscoveredDevice(path=win + "c", model=MODEL_APLUS, hid_name="A+", vid=0x5043, pid=0x81DB),
+        ]
+        with mock.patch.object(ps, "IS_LINUX", False):
+            a, nano = MODEL_APLUS.short_name, MODEL_NANO2.short_name
+            self.assertEqual(device_labels(found), [f"{a} #1", nano, f"{a} #2"])
+        with mock.patch.object(ps, "IS_LINUX", True):
+            self.assertIn("(", device_labels(found[:1])[0])
+
     def test_missing_hidapi_gives_install_hint(self):
         import sys
         from unittest import mock
