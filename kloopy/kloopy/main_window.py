@@ -1888,8 +1888,17 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        # If the dialog ends without a completed flash (cancelled, or the trackball came back
+        # outside the dialog), the window may still show the old firmware: rescan on close.
+        flashed = {"ok": False}
+        dlg.flashed.connect(lambda: flashed.update(ok=True))
+        dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
+
+    def _rescan_after_flash_dialog(self) -> None:
+        self._log("Build & Flash closed: looking for the trackball again")
+        self.refresh_device_list()
 
     def _after_flash(
         self, keymap: Optional[List[List[int]]], macros: Optional[List[MacroSlot]] = None

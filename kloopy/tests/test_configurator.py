@@ -995,6 +995,68 @@ class FirmwareBuilderTests(unittest.TestCase):
         self.assertTrue(fb.uf2_matches_model(good, MODEL_APLUS))
         self.assertFalse(fb.uf2_matches_model(good, MODEL_ADEPT))
 
+    def test_slow_reappearance_offers_retry_then_restores(self):
+        """Windows: after the copy the trackball can take longer than the wait to come back.
+        The dialog must not give up: the user replugs and the check and restore still run."""
+        from unittest import mock
+        from PyQt6.QtCore import QEventLoop, QTimer
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from kloopy import build_dialog
+        from kloopy.hid_device import DiscoveredDevice
+
+        fb = self.fb
+        app = QApplication.instance() or QApplication([])
+        uf2 = self.repo / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        uf2.write_bytes(self._uf2())
+        mnt = self.repo / "D_drive"
+        mnt.mkdir()
+        state = {"mounted": False, "back": False}
+        disc = DiscoveredDevice(path="hid#a", model=MODEL_APLUS, hid_name="A+", vid=0x5043, pid=0x81DB)
+
+        def present():
+            if not state["mounted"]:
+                return [disc]
+            return [disc] if state["back"] else []
+
+        def reboot():
+            state["mounted"] = True
+            return False
+
+        with mock.patch.object(fb, "find_rp2_mount", lambda: mnt if state["mounted"] and not (mnt / uf2.name).exists() else None), \
+             mock.patch.object(fb, "rp2_block_device", lambda: None), \
+             mock.patch.object(build_dialog, "list_connected_ploopy_devices", present), \
+             mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
+             mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
+             mock.patch.object(build_dialog, "REAPPEAR_WAIT_S", 0.3):
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg._timer.setInterval(20)
+            restores = []
+            dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
+            loop = QEventLoop()
+            QTimer.singleShot(3000, loop.quit)
+            check = QTimer()
+            check.timeout.connect(lambda: loop.quit() if dlg._stage == "stalled" else None)
+            check.start(20)
+            dlg.flash_file(str(uf2))
+            loop.exec()
+            self.assertEqual(dlg._stage, "stalled", dlg.log.toPlainText())
+            self.assertFalse(dlg.btn_retry.isHidden())
+            self.assertEqual(restores, [])
+            # the user replugs; the trackball is back
+            state["back"] = True
+            loop2 = QEventLoop()
+            dlg.flashed.connect(loop2.quit)
+            QTimer.singleShot(5000, loop2.quit)
+            dlg.btn_retry.click()
+            loop2.exec()
+            check.stop()
+            log = dlg.log.toPlainText()
+            self.assertEqual(restores, [True], log)
+            self.assertIn("✔ Done", log)
+            self.assertTrue(dlg.btn_retry.isHidden())
+            dlg.close()
+            app.processEvents()
+
     def test_prebuilt_firmware_is_the_default_without_tools(self):
         from unittest import mock
         from PyQt6.QtWidgets import QApplication

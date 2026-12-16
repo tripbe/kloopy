@@ -38,7 +38,10 @@ from .log_pane import get_logger
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 RP2_WAIT_S = 120  # time allowed to get the trackball into the bootloader
-REAPPEAR_WAIT_S = 30  # time allowed for the trackball to come back after flashing
+# time allowed for the trackball to come back after flashing. Windows sets the device up
+# again (new driver binding when the firmware's interfaces changed), which can take a minute.
+REAPPEAR_WAIT_S = 90 if platform_support.IS_WINDOWS else 30
+WAIT_NOTE_EVERY_S = 15
 POLL_MS = 500
 
 # Manual bootloader steps per model (used when the firmware can't be asked to reboot)
@@ -84,6 +87,7 @@ class BuildFlashDialog(QDialog):
         self._stage = "idle"  # idle | build | wait_rp2 | wait_device | done
         self._deadline = 0.0
         self._mount_tried = False
+        self._next_note = 0.0
         self._uf2: Path = fb.uf2_path(model)  # what gets flashed: the build output or a chosen file
         self._file_mode = False
         self._tools_missing = fb.build_tools_missing()
@@ -217,6 +221,10 @@ class BuildFlashDialog(QDialog):
             self.btn_defaults.setEnabled(False)
             self.btn_start.setDefault(False)
             (self.btn_flash_prebuilt if self._prebuilt else self.btn_flash_file).setDefault(True)
+        self.btn_retry = QPushButton("I've Replugged It — Check Again")
+        self.btn_retry.setToolTip("Look for the trackball again, then check its firmware and restore the button map")
+        self.btn_retry.clicked.connect(self._retry_wait)
+        self.btn_retry.setVisible(False)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel)
@@ -229,6 +237,7 @@ class BuildFlashDialog(QDialog):
             self.btn_start,
             self.btn_flash_prebuilt,
             self.btn_flash_file,
+            self.btn_retry,
             self.btn_cancel,
             self.btn_close,
         ):
@@ -412,12 +421,15 @@ class BuildFlashDialog(QDialog):
                     self._fail(f"Copying the firmware to {mnt} failed: {exc}")
                     return
                 self._say(f"Flashed {self._uf2.name} to {mnt}. Waiting for the trackball…")
-                self._stage = "wait_device"
-                self._deadline = time.monotonic() + REAPPEAR_WAIT_S
-                self._timer.start()
+                self._start_device_wait()
             elif time.monotonic() > self._deadline:
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
         elif self._stage == "wait_device":
+            now = time.monotonic()
+            if now >= self._next_note:
+                self._next_note = now + WAIT_NOTE_EVERY_S
+                left = max(0, int(self._deadline - now))
+                self._append(f"  still waiting for the trackball ({left} s left)…\n")
             found = self._target_present()
             if not found:
                 self._device_gone = True
@@ -434,9 +446,10 @@ class BuildFlashDialog(QDialog):
             if found and self._report_new_firmware(found[0].path, final=time.monotonic() > self._deadline):
                 self._timer.stop()
             elif not found and time.monotonic() > self._deadline:
-                self._fail(
-                    "The firmware was copied but the trackball did not come back as a VIA device. "
-                    "Replug it; if it still doesn't appear, flash the factory firmware."
+                self._stall(
+                    "The firmware was copied, but the trackball hasn't come back yet. Unplug it, plug "
+                    "it back in, then click \"I've Replugged It — Check Again\": the firmware check "
+                    "and the button-map restore still run. If it never appears, flash the factory firmware."
                 )
 
     def _report_new_firmware(self, path: str, final: bool = False) -> bool:
@@ -478,15 +491,38 @@ class BuildFlashDialog(QDialog):
         self.flashed.emit()
         return True
 
+    def _start_device_wait(self) -> None:
+        self._stage = "wait_device"
+        self._deadline = time.monotonic() + REAPPEAR_WAIT_S
+        self._next_note = time.monotonic() + WAIT_NOTE_EVERY_S
+        self.btn_retry.setVisible(False)
+        self._timer.start()
+
+    def _stall(self, msg: str) -> None:
+        """Waiting gave up, but the job isn't lost: let the user replug and continue."""
+        self._timer.stop()
+        self._stage = "stalled"
+        self._say("⚠ " + msg)
+        self.btn_retry.setVisible(True)
+        self.btn_retry.setDefault(True)
+        self.btn_cancel.setEnabled(True)
+
+    def _retry_wait(self) -> None:
+        self._say("Looking for the trackball again…")
+        self._device_gone = True  # it was replugged: whatever appears now is the new firmware
+        self._start_device_wait()
+
     def _finish(self, msg: str) -> None:
         self._stage = "done"
         self._timer.stop()
+        self.btn_retry.setVisible(False)
         self._say(msg)
         self._set_busy(False)
 
     def _fail(self, msg: str) -> None:
         self._stage = "done"
         self._timer.stop()
+        self.btn_retry.setVisible(False)
         self._say("✖ " + msg)
         self._set_busy(False)
 
@@ -498,6 +534,6 @@ class BuildFlashDialog(QDialog):
         self._fail("Cancelled.")
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        if self._stage in ("build", "wait_rp2", "wait_device"):
+        if self._stage in ("build", "wait_rp2", "wait_device", "stalled"):
             self.cancel()
         super().closeEvent(event)
