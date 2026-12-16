@@ -995,6 +995,37 @@ class FirmwareBuilderTests(unittest.TestCase):
         self.assertTrue(fb.uf2_matches_model(good, MODEL_APLUS))
         self.assertFalse(fb.uf2_matches_model(good, MODEL_ADEPT))
 
+    def test_prebuilt_firmware_is_the_default_without_tools(self):
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import build_dialog
+        from kloopy.devices import MODEL_NANO2
+
+        fb = self.fb
+        app = QApplication.instance() or QApplication([])
+        pre = self.repo / "firmware" / "prebuilt"
+        pre.mkdir(parents=True)
+        (pre / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
+        (pre / "README.md").write_text("# x\n\nBuilt by CI run 1 (commit abc).\n\nOther.\n")
+        with mock.patch.object(fb, "REPO_DIR", self.repo), \
+             mock.patch.object(fb, "build_tools_missing", lambda: "qmk"):
+            self.assertEqual(fb.prebuilt_uf2(MODEL_ADEPT), None)  # only the A+ file exists here
+            self.assertEqual(fb.prebuilt_origin(fb.prebuilt_uf2(MODEL_APLUS)), "Built by CI run 1 (commit abc).")
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False, keymap_backup="x")
+            self.assertFalse(dlg.btn_flash_prebuilt.isHidden())
+            self.assertTrue(dlg.btn_flash_prebuilt.isDefault())
+            self.assertFalse(dlg.btn_start.isEnabled())
+            called = []
+            dlg.flash_file = lambda path=None: called.append(path)
+            dlg.btn_flash_prebuilt.click()
+            self.assertEqual(called, [str(pre / fb.custom_uf2_name(MODEL_APLUS))])
+            dlg.close()
+            nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, keymap_backup="x")
+            self.assertTrue(nano.btn_flash_prebuilt.isHidden())  # no file for it: Choose File… is the default
+            self.assertTrue(nano.btn_flash_file.isDefault())
+            nano.close()
+            app.processEvents()
+
     def test_flash_file_without_build_tools(self):
         """Windows/macOS path: no toolchain, stock firmware (button-hold bootloader),
         a ready-made UF2 picked by the user, then copy, reconnect and restore."""

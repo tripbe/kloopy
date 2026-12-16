@@ -87,6 +87,7 @@ class BuildFlashDialog(QDialog):
         self._uf2: Path = fb.uf2_path(model)  # what gets flashed: the build output or a chosen file
         self._file_mode = False
         self._tools_missing = fb.build_tools_missing()
+        self._prebuilt = fb.prebuilt_uf2(model)
 
         self.setWindowTitle(f"Build && Flash Firmware — {model.short_name}")
         self.resize(800, 820)
@@ -152,13 +153,26 @@ class BuildFlashDialog(QDialog):
         v.addWidget(scroll, stretch=3)
         if self._tools_missing:
             box.setEnabled(False)
+            how = (
+                "Use <b>Flash Ready-Made Firmware</b> below, or <b>Choose File…</b> for another .uf2."
+                if self._prebuilt
+                else "Use <b>Choose File…</b> with a ready-made .uf2, for example the "
+                "<i>kloopy-firmware</i> download from the project's GitHub Actions."
+            )
             note = QLabel(
-                "<b>This computer can't build firmware</b> (missing: "
-                f"{self._tools_missing}). Use <b>Flash a Firmware File…</b> with a ready-made file, "
-                "for example the <i>kloopy-firmware</i> download from the project's GitHub Actions."
+                f"<b>This computer can't build firmware</b> (missing: {self._tools_missing}). {how}"
             )
             note.setWordWrap(True)
             v.addWidget(note)
+        if self._prebuilt:
+            origin = fb.prebuilt_origin(self._prebuilt)
+            pre = QLabel(
+                f"<b>Ready-made firmware:</b> {self._prebuilt.name} (default build options). "
+                + (origin if origin else "")
+            )
+            pre.setWordWrap(True)
+            pre.setToolTip(str(self._prebuilt))
+            v.addWidget(pre)
 
         self.chk_restore = QCheckBox("Restore my current button map and macros after flashing")
         self._can_restore = bool(keymap_backup)
@@ -182,10 +196,18 @@ class BuildFlashDialog(QDialog):
         self.chk_flash.toggled.connect(
             lambda on: self.btn_start.setText("Build && Flash" if on else "Build")
         )
-        self.btn_flash_file = QPushButton("Flash a Firmware File…")
+        self.btn_flash_prebuilt = QPushButton("Flash Ready-Made Firmware")
+        self.btn_flash_prebuilt.setToolTip(
+            "Flash the firmware shipped with Kloopy (default build options), no build needed"
+        )
+        self.btn_flash_prebuilt.clicked.connect(
+            lambda: self.flash_file(str(self._prebuilt)) if self._prebuilt else None
+        )
+        self.btn_flash_prebuilt.setVisible(self._prebuilt is not None)
+        self.btn_flash_file = QPushButton("Choose File…")
         self.btn_flash_file.setToolTip(
-            "Flash a ready-made .uf2 file (no build needed): the button map and macros are "
-            "backed up and restored the same way."
+            "Flash another ready-made .uf2 file (no build needed): the button map and macros "
+            "are backed up and restored the same way."
         )
         self.btn_flash_file.clicked.connect(lambda: self.flash_file())
         if self._tools_missing:
@@ -194,7 +216,7 @@ class BuildFlashDialog(QDialog):
             self.chk_flash.setEnabled(False)
             self.btn_defaults.setEnabled(False)
             self.btn_start.setDefault(False)
-            self.btn_flash_file.setDefault(True)
+            (self.btn_flash_prebuilt if self._prebuilt else self.btn_flash_file).setDefault(True)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel)
@@ -202,7 +224,14 @@ class BuildFlashDialog(QDialog):
         self.btn_close.clicked.connect(self.close)
         row.addWidget(self.chk_flash)
         row.addStretch(1)
-        for b in (self.btn_defaults, self.btn_start, self.btn_flash_file, self.btn_cancel, self.btn_close):
+        for b in (
+            self.btn_defaults,
+            self.btn_start,
+            self.btn_flash_prebuilt,
+            self.btn_flash_file,
+            self.btn_cancel,
+            self.btn_close,
+        ):
             row.addWidget(b)
         v.addLayout(row)
 
@@ -253,6 +282,7 @@ class BuildFlashDialog(QDialog):
         self.btn_defaults.setEnabled(can_build)
         self.chk_flash.setEnabled(can_build)
         self.btn_flash_file.setEnabled(not busy)
+        self.btn_flash_prebuilt.setEnabled(not busy and self._prebuilt is not None)
         self.chk_restore.setEnabled(not busy and self._can_restore)
         self.btn_cancel.setEnabled(busy)
         for w in self._widgets.values():

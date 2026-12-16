@@ -743,7 +743,7 @@ class CustomFirmwarePanel(QWidget):
         if telemetry is None:
             self.fw_banner.setText(
                 "Stock firmware: these settings need Kloopy's custom firmware. You can browse them; "
-                "use Build && Flash Firmware… to install it."
+                "use Build & Flash Firmware… to install it."
             )
             self._set_controls_enabled(False)
             return False

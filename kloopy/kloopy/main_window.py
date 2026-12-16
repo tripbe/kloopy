@@ -373,6 +373,8 @@ class MainWindow(QMainWindow):
         self.btn_kde_setup = QPushButton("Quick Setup: KDE Layer…")
         self.btn_kde_setup.clicked.connect(self._run_kde_layer3_wizard)
         top_bar.addWidget(self.btn_kde_setup)
+        # the wizard fills a layer with KDE Plasma shortcuts: meaningless on other desktops
+        self.btn_kde_setup.setVisible(platform_support.desktop() == "kde")
 
         self.btn_undo = QPushButton("Undo")
         self.btn_undo.setEnabled(False)
@@ -394,7 +396,9 @@ class MainWindow(QMainWindow):
         self.layer_combo.currentIndexChanged.connect(self._on_layer_changed)
         layer_row.addWidget(self.layer_combo, stretch=1)
 
-        self.chk_tray = QCheckBox("Minimize to KDE tray on close")
+        self.chk_tray = QCheckBox(
+            "Minimize to KDE tray on close" if platform_support.desktop() == "kde" else "Minimize to system tray on close"
+        )
         self.chk_tray.toggled.connect(self._on_tray_toggle)
         layer_row.addWidget(self.chk_tray)
         main_layout.addLayout(layer_row)

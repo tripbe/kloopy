@@ -347,6 +347,30 @@ def uf2_matches_model(path: Path, model: DeviceModel) -> bool:
     return board.lower() in name or model.model_id.lower() in name
 
 
+PREBUILT_DIR_NAME = "prebuilt"
+
+
+def prebuilt_uf2(model: DeviceModel) -> Optional[Path]:
+    """The ready-made firmware shipped in firmware/prebuilt/ for this model, if any."""
+    name = custom_uf2_name(model)
+    if not name:
+        return None
+    p = REPO_DIR / "firmware" / PREBUILT_DIR_NAME / name
+    return p if p.is_file() else None
+
+
+def prebuilt_origin(uf2: Path) -> str:
+    """Where the ready-made firmware came from: the README's "Built by …" sentence."""
+    try:
+        text = (uf2.parent / "README.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for para in text.split("\n\n"):
+        if para.strip().startswith("Built by"):
+            return " ".join(para.split())
+    return ""
+
+
 def build_tools_missing() -> Optional[str]:
     """None when firmware can be built here, else what is missing."""
     missing = [t for t in ("bash", "make", "qmk", "arm-none-eabi-gcc") if shutil.which(t) is None]
