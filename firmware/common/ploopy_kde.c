@@ -62,6 +62,10 @@ static float custom_scroll_acc_h = 0.0f;
 static float custom_scroll_acc_v = 0.0f;
 static float sensor_cos          = 1.0f;
 static float sensor_sin          = 0.0f;
+/* Sub-count remainders of the rotated motion, carried to the next report so slow
+ * movement at angles other than multiples of 90 degrees keeps its direction. */
+static float rot_acc_x           = 0.0f;
+static float rot_acc_y           = 0.0f;
 
 /* Non-blocking LED blink state */
 static uint8_t  blink_toggles_remaining = 0;
@@ -291,6 +295,8 @@ void pk_apply_runtime_config(void) {
     float rad  = (float)ext_cfg.sensor_angle_full * (float)(M_PI / 180.0);
     sensor_cos = cosf(rad);
     sensor_sin = sinf(rad);
+    rot_acc_x  = 0.0f;
+    rot_acc_y  = 0.0f;
 
     /* Sync gesture threshold */
     pointing_device_gestures_set_threshold(ext_cfg.gesture_threshold >= 10 ? ext_cfg.gesture_threshold : 40);
@@ -1032,12 +1038,18 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
 
         /* 1. Optional ergonomic sensor rotation */
         if (ext_cfg.sensor_angle_full != 0) {
-            float rx       = (float)mouse_report.x * sensor_cos - (float)mouse_report.y * sensor_sin;
-            float ry       = (float)mouse_report.x * sensor_sin + (float)mouse_report.y * sensor_cos;
+            rot_acc_x += (float)mouse_report.x * sensor_cos - (float)mouse_report.y * sensor_sin;
+            rot_acc_y += (float)mouse_report.x * sensor_sin + (float)mouse_report.y * sensor_cos;
             /* clamp: rotating a large 8-bit report (Adept) can exceed its range */
-            long lx = lrintf(rx), ly = lrintf(ry);
-            mouse_report.x = (mouse_xy_report_t)CONSTRAIN_HID_XY(lx);
-            mouse_report.y = (mouse_xy_report_t)CONSTRAIN_HID_XY(ly);
+            long lx = CONSTRAIN_HID_XY(lrintf(rot_acc_x));
+            long ly = CONSTRAIN_HID_XY(lrintf(rot_acc_y));
+            mouse_report.x = (mouse_xy_report_t)lx;
+            mouse_report.y = (mouse_xy_report_t)ly;
+            /* keep only the rounding remainder; motion lost to the clamp is dropped */
+            rot_acc_x -= (float)lx;
+            rot_acc_y -= (float)ly;
+            if (rot_acc_x > 0.5f || rot_acc_x < -0.5f) rot_acc_x = 0.0f;
+            if (rot_acc_y > 0.5f || rot_acc_y < -0.5f) rot_acc_y = 0.0f;
         }
 
         /* 2. Drag action: movement becomes key taps (takes precedence over drag scroll) */
