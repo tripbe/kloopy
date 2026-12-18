@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -20,7 +20,10 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QListWidget,
+    QProgressBar,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSlider,
     QSpinBox,
@@ -36,7 +39,12 @@ from .custom_channel import (
     CAP_LEDS,
     CAP_EXTRAS,
     CAP_WHEELS,
+    CAP_SYSINFO,
+    CAP_TAPHOLD,
     CustomChannelClient,
+    SysInfo,
+    TAPHOLD_SLOTS,
+    TapHoldSlot,
     DS_LAYER_OFF,
     MOD_LALT,
     MOD_LCTL,
@@ -55,7 +63,7 @@ from .custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode
+from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode, short_button_label
 
 
 class GestureCompassWidget(QWidget):
@@ -206,6 +214,84 @@ class GestureCompassWidget(QWidget):
                 self.directionSelected.emit(hit)
 
 
+# The four tap/hold actions: field, label, press pattern drawn as a small timeline
+TAPHOLD_ROWS = (
+    ("tap", "Tap", "_-_"),
+    ("hold", "Hold", "_----"),
+    ("double_tap", "Double tap", "_-_-_"),
+    ("tap_hold", "Tap + hold", "_-_---"),
+)
+
+
+class PressPatternWidget(QWidget):
+    """A press pattern as a small step curve ("_-_" = up, down, up)."""
+
+    def __init__(self, pattern: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._pattern = pattern
+        self.setFixedSize(16 * len(pattern) + 4, 20)
+        self.setToolTip("Press pattern: high = button held down")
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QPen(self.palette().text().color(), 1.6))
+        high, low = 4.0, float(self.height() - 4)
+        x, prev = 2.0, None
+        for ch in self._pattern:
+            y = high if ch == "-" else low
+            if prev is not None and prev != y:
+                p.drawLine(QPointF(x, prev), QPointF(x, y))
+            p.drawLine(QPointF(x, y), QPointF(x + 16, y))
+            x += 16
+            prev = y
+        p.end()
+
+# One-click starting points for a slot
+TAPHOLD_PRESETS = (
+    ("Click, hold and flick for gestures", TapHoldSlot(tap=0x00D1, hold=0x7E44, movement=True)),
+    ("Middle click, hold and roll to drag scroll", TapHoldSlot(tap=0x00D3, hold=0x7E45, movement=True)),
+    ("Back, hold for forward", TapHoldSlot(tap=0x00D4, hold=0x00D5)),
+    ("Copy, double tap to paste", TapHoldSlot(tap=0x0106, double_tap=0x0119)),
+    ("Left click, hold for sniper DPI", TapHoldSlot(tap=0x00D1, hold=0x7E48)),
+)
+
+
+def taphold_summary(slot: TapHoldSlot) -> str:
+    """One line, e.g. "Middle Click · hold Mouse Gestures · 2× Copy"."""
+    if slot.empty:
+        return ""
+    parts = [describe_keycode(slot.tap) if slot.tap else "—"]
+    if slot.hold:
+        parts.append(("hold+move " if slot.movement else "hold ") + describe_keycode(slot.hold))
+    if slot.double_tap:
+        parts.append("2× " + describe_keycode(slot.double_tap))
+    if slot.tap_hold:
+        parts.append("tap+hold " + describe_keycode(slot.tap_hold))
+    return " · ".join(parts)
+
+
+def taphold_button_label(index: int, slot: TapHoldSlot) -> str:
+    """Two short lines for the button picture: the tap action, then hold (or double tap).
+    Narrow buttons have no room for more; the full summary is in the Assign list."""
+    if slot.empty:
+        return f"⏱{index + 1}\n(empty)"
+
+    def short(kc: int) -> str:
+        return short_button_label(kc).replace("\n", " ")
+
+    first = f"⏱{index + 1} " + (short(slot.tap) if slot.tap else "—")
+    if slot.hold:
+        second = ("↯ " if slot.movement else "hold ") + short(slot.hold)
+    elif slot.double_tap:
+        second = "2× " + short(slot.double_tap)
+    elif slot.tap_hold:
+        second = "tap+hold " + short(slot.tap_hold)
+    else:
+        return first
+    return f"{first}\n{second}"
+
+
 class CustomFirmwarePanel(QWidget):
     """Live editor for the KDE custom QMK firmware (Channel 0x50) on A+, Nano 2 and Adept."""
 
@@ -214,6 +300,7 @@ class CustomFirmwarePanel(QWidget):
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
     buildFlashRequested = pyqtSignal()
+    tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -224,6 +311,8 @@ class CustomFirmwarePanel(QWidget):
         self._current_layer: int = 0
         self._selected_gesture_dir: int = 0
         self._layer_color_btns: List[QPushButton] = []
+        # set by the main window: opens the Assign list in a dialog, returns a keycode or None
+        self.pick_keycode: Optional[Callable[[str], Optional[int]]] = None
 
         self._build_ui()
 
@@ -260,6 +349,8 @@ class CustomFirmwarePanel(QWidget):
         self.subtabs.addTab(self._wrap_scroll(self._build_leds_tab()), "3. LED Ring")
         self.subtabs.addTab(self._wrap_scroll(self._build_hardware_tab()), "4. Sensor && DPI")
         self.subtabs.addTab(self._wrap_scroll(self._build_extras_tab()), "5. Drag Scroll && Keys")
+        self.subtabs.addTab(self._wrap_scroll(self._build_taphold_tab()), "6. Tap / Hold")
+        self.subtabs.addTab(self._wrap_scroll(self._build_device_tab()), "7. Device")
         outer.addWidget(self.subtabs, stretch=1)
 
         # Save / Reset footer
@@ -667,6 +758,220 @@ class CustomFirmwarePanel(QWidget):
         v.addStretch(1)
         return w
 
+    # ---- Tap / Hold ----
+
+    def _build_taphold_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        intro = QLabel(
+            "Eight slots, each with up to four actions. Assign “Tap / Hold → Slot n” to any button "
+            "in the Assign tab. Actions can be anything from the Assign list: mouse buttons, keys, "
+            "macros, layers and Kloopy functions such as gestures or drag scroll. "
+            "<b>Decide by ball movement</b> starts the hold action at once and sends the tap action "
+            "only if the ball didn't move, so a tap is never delayed."
+        )
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        row = QHBoxLayout()
+        self.th_list = QListWidget()
+        self.th_list.setMaximumWidth(330)
+        for i in range(TAPHOLD_SLOTS):
+            self.th_list.addItem(f"Slot {i + 1}")
+        self.th_list.currentRowChanged.connect(self._th_slot_selected)
+        row.addWidget(self.th_list)
+        box = QGroupBox("Slot")
+        self.th_box = box
+        g = QGridLayout(box)
+        self.th_action_btns: Dict[str, QPushButton] = {}
+        for r, (key, label, pattern) in enumerate(TAPHOLD_ROWS):
+            g.addWidget(QLabel(label), r, 0)
+            g.addWidget(PressPatternWidget(pattern), r, 1)
+            btn = QPushButton("— none —")
+            btn.setToolTip(f"Choose the {label.lower()} action")
+            btn.clicked.connect(lambda _c=False, k=key: self._th_pick(k))
+            g.addWidget(btn, r, 2)
+            clr = QPushButton("Clear")
+            clr.clicked.connect(lambda _c=False, k=key: self._th_set(k, 0))
+            g.addWidget(clr, r, 3)
+            self.th_action_btns[key] = btn
+        self.th_rb_time = QRadioButton("time (held longer than the timing)")
+        self.th_rb_move = QRadioButton("ball movement (hold starts at once)")
+        self.th_rb_time.setChecked(True)
+        self.th_rb_move.toggled.connect(self._th_options_changed)
+        dec = QVBoxLayout()
+        dec.addWidget(self.th_rb_time)
+        dec.addWidget(self.th_rb_move)
+        g.addWidget(QLabel("Hold means"), len(TAPHOLD_ROWS), 0, 1, 2)
+        g.addLayout(dec, len(TAPHOLD_ROWS), 2, 1, 2)
+        self.th_term = QSpinBox()
+        self.th_term.setRange(0, 2550)
+        self.th_term.setSingleStep(10)
+        self.th_term.setSuffix(" ms")
+        self.th_term.setSpecialValueText("Default (build option)")
+        self.th_term.setToolTip("How long a press may last to count as a tap, and how long to wait for a second tap")
+        self.th_term.valueChanged.connect(self._th_options_changed)
+        g.addWidget(QLabel("Timing"), len(TAPHOLD_ROWS) + 1, 0, 1, 2)
+        g.addWidget(self.th_term, len(TAPHOLD_ROWS) + 1, 2, 1, 2)
+        self.th_preset = QComboBox()
+        self.th_preset.addItem("Start from a preset…")
+        for name, _slot in TAPHOLD_PRESETS:
+            self.th_preset.addItem(name)
+        self.th_preset.activated.connect(self._th_apply_preset)
+        g.addWidget(self.th_preset, len(TAPHOLD_ROWS) + 2, 0, 1, 3)
+        clear_all = QPushButton("Clear Slot")
+        clear_all.clicked.connect(self._th_clear_slot)
+        g.addWidget(clear_all, len(TAPHOLD_ROWS) + 2, 3)
+        g.setColumnStretch(2, 1)
+        row.addWidget(box, stretch=1)
+        v.addLayout(row)
+        note = QLabel("Changes take effect with <b>Apply &amp; Save to Trackball EEPROM</b> below.")
+        v.addWidget(note)
+        v.addStretch(1)
+        self.th_list.setCurrentRow(0)
+        return w
+
+    def _th_current(self) -> TapHoldSlot:
+        return self.cfg.taphold[max(0, self.th_list.currentRow())]
+
+    def _th_refresh_list(self) -> None:
+        for i, slot in enumerate(self.cfg.taphold[:TAPHOLD_SLOTS]):
+            text = taphold_summary(slot)
+            self.th_list.item(i).setText(f"Slot {i + 1}: {text}" if text else f"Slot {i + 1}: (empty)")
+
+    def _th_slot_selected(self, row: int) -> None:
+        if row < 0 or row >= len(self.cfg.taphold):
+            return
+        slot = self.cfg.taphold[row]
+        self.th_box.setTitle(f"Slot {row + 1}")
+        self._syncing = True
+        for key, btn in self.th_action_btns.items():
+            kc = getattr(slot, key)
+            btn.setText(f"{describe_keycode(kc)}  [{format_keycode(kc)}]" if kc else "— none —")
+        (self.th_rb_move if slot.movement else self.th_rb_time).setChecked(True)
+        self.th_term.setValue(slot.term_ms)
+        self._syncing = False
+
+    def _th_changed(self) -> None:
+        self._th_refresh_list()
+        self._th_slot_selected(self.th_list.currentRow())
+        self.tapHoldEdited.emit()
+
+    def _th_set(self, key: str, kc: int) -> None:
+        setattr(self._th_current(), key, kc & 0xFFFF)
+        self._th_changed()
+
+    def _th_pick(self, key: str) -> None:
+        if self.pick_keycode is None:
+            return
+        label = dict((k, lbl) for k, lbl, _p in TAPHOLD_ROWS)[key]
+        kc = self.pick_keycode(f"Slot {self.th_list.currentRow() + 1}: {label} action")
+        if kc is None:
+            return
+        if 0x7E4F <= kc <= 0x7E4F + TAPHOLD_SLOTS - 1:
+            QMessageBox.information(self, "Not Possible", "A tap/hold slot can't contain another slot.")
+            return
+        self._th_set(key, kc)
+
+    def _th_options_changed(self) -> None:
+        if self._syncing:
+            return
+        slot = self._th_current()
+        slot.movement = self.th_rb_move.isChecked()
+        slot.term_ms = self.th_term.value()
+        self._th_refresh_list()
+        self.tapHoldEdited.emit()
+
+    def _th_apply_preset(self, index: int) -> None:
+        if index <= 0:
+            return
+        preset = TAPHOLD_PRESETS[index - 1][1]
+        self.cfg.taphold[max(0, self.th_list.currentRow())] = TapHoldSlot(**preset.to_dict())
+        self.th_preset.setCurrentIndex(0)
+        self._th_changed()
+
+    def _th_clear_slot(self) -> None:
+        self.cfg.taphold[max(0, self.th_list.currentRow())] = TapHoldSlot()
+        self._th_changed()
+
+    # ---- Device (memory monitor) ----
+
+    def _build_device_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        intro = QLabel(
+            "Memory of the trackball's RP2040, as the firmware reports it. "
+            "<b>Stack peak</b> is the most the stack has ever held since the trackball started: "
+            "if it gets close to the size, something uses too much stack."
+        )
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        form = QFormLayout()
+        self.sys_bars: Dict[str, QProgressBar] = {}
+        for key, label in (
+            ("ram", "RAM in use (fixed)"),
+            ("main_stack", "Main loop stack (peak)"),
+            ("irq_stack", "Interrupt stack (peak)"),
+            ("settings", "Settings storage"),
+        ):
+            bar = QProgressBar()
+            bar.setTextVisible(True)
+            form.addRow(label + ":", bar)
+            self.sys_bars[key] = bar
+        self.sys_free = QLabel("—")
+        form.addRow("Free RAM:", self.sys_free)
+        self.sys_uptime = QLabel("—")
+        form.addRow("Running for:", self.sys_uptime)
+        v.addLayout(form)
+        row = QHBoxLayout()
+        btn = QPushButton("Refresh")
+        btn.clicked.connect(self.refresh_sysinfo)
+        self.chk_sys_auto = QCheckBox("Refresh every 2 seconds")
+        self._sys_timer = QTimer(self)
+        self._sys_timer.setInterval(2000)
+        self._sys_timer.timeout.connect(self.refresh_sysinfo)
+        self.chk_sys_auto.toggled.connect(lambda on: self._sys_timer.start() if on else self._sys_timer.stop())
+        row.addWidget(btn)
+        row.addWidget(self.chk_sys_auto)
+        row.addStretch(1)
+        v.addLayout(row)
+        v.addStretch(1)
+        return w
+
+    @staticmethod
+    def _set_bar(bar: QProgressBar, used: int, total: int) -> None:
+        total = max(1, total)
+        pct = round(100 * used / total)
+        bar.setRange(0, 1000)
+        bar.setValue(int(1000 * used / total))
+        bar.setFormat(f"{used:,} of {total:,} bytes ({pct} %)")
+
+    def show_sysinfo(self, info: Optional[SysInfo]) -> None:
+        if info is None:
+            for bar in self.sys_bars.values():
+                bar.setValue(0)
+                bar.setFormat("not reported by this firmware")
+            self.sys_free.setText("—")
+            self.sys_uptime.setText("—")
+            return
+        self._set_bar(self.sys_bars["ram"], info.ram_total - info.ram_free, info.ram_total)
+        self._set_bar(self.sys_bars["main_stack"], info.main_stack_size - info.main_stack_free, info.main_stack_size)
+        self._set_bar(self.sys_bars["irq_stack"], info.irq_stack_size - info.irq_stack_free, info.irq_stack_size)
+        self._set_bar(self.sys_bars["settings"], info.settings_used, info.settings_size)
+        self.sys_free.setText(
+            f"{info.ram_free:,} bytes ({info.ram_free / 1024:.0f} KB); program data {info.ram_static:,} bytes"
+        )
+        secs = info.uptime_ms // 1000
+        self.sys_uptime.setText(f"{secs // 3600} h {secs // 60 % 60} min {secs % 60} s")
+
+    def refresh_sysinfo(self) -> None:
+        info = None
+        if self.client is not None:
+            try:
+                info = self.client.read_sysinfo()
+            except Exception:
+                info = None
+        self.show_sysinfo(info)
+
     def _load_extras_into_ui(self, e) -> None:
         self.sld_straighten.setValue(e.straighten_pct)
         self.chk_ds_end_on_key.setChecked(e.end_on_keypress)
@@ -757,11 +1062,14 @@ class CustomFirmwarePanel(QWidget):
         self.fw_banner.setText(f"Custom QMK Firmware Active ({mode_tag})")
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
+        self.refresh_sysinfo()
         return True
 
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
         """Show only the tabs the firmware reports (protocol v2 feature flags)."""
-        for idx, cap in enumerate((CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS)):
+        for idx, cap in enumerate(
+            (CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS, CAP_TAPHOLD, CAP_SYSINFO)
+        ):
             self.subtabs.setTabVisible(idx, telemetry.has(cap))
         # v1 firmware stores the angle as int8 and the UI historically offered ±60°
         limit = 180 if telemetry.has(CAP_EXTRAS) else 60
@@ -845,6 +1153,9 @@ class CustomFirmwarePanel(QWidget):
             self._load_extras_into_ui(cfg.extras)
         finally:
             self._syncing = False
+        self._th_refresh_list()
+        self._th_slot_selected(max(0, self.th_list.currentRow()))
+        self.tapHoldEdited.emit()
 
     def collect_config_from_ui(self) -> CustomFwConfig:
         self._save_current_wheel_layer_fields()

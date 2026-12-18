@@ -42,6 +42,8 @@ enum aplus_custom_value_id {
     VAL_HARDWARE     = 0x40,
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
+    VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
+    VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
 };
 
 /* VAL_RUNTIME: data[3] target, data[4] action */
@@ -58,6 +60,8 @@ enum aplus_custom_value_id {
 #define PK_CAP_HARDWARE 0x08
 #define PK_CAP_EXTRAS   0x10
 #define PK_CAP_RUNTIME  0x20
+#define PK_CAP_TAPHOLD  0x40
+#define PK_CAP_SYSINFO  0x80
 
 /* VAL_INFO device type (data[13], protocol v2+) */
 #define PK_DEVICE_APLUS 0x01
@@ -205,7 +209,15 @@ enum my_keycodes {
     PKC_DRAG_ACTION,    /* 0x7E4B: hold, ball movement sends dragact_keys */
     PKC_TASK_NEXT,      /* 0x7E4C: Alt+Tab */
     PKC_TASK_PREV,      /* 0x7E4D: Alt+Shift+Tab */
-    PKC_CLICK_GESTURE   /* 0x7E4E: release without moving = left click; flick the ball while held = mouse gesture */
+    PKC_CLICK_GESTURE,  /* 0x7E4E: release without moving = left click; flick the ball while held = mouse gesture */
+    PKC_TH_0,           /* 0x7E4F..0x7E56: tap/hold slots 1..8 (pk_taphold.c) */
+    PKC_TH_1,
+    PKC_TH_2,
+    PKC_TH_3,
+    PKC_TH_4,
+    PKC_TH_5,
+    PKC_TH_6,
+    PKC_TH_7
 };
 
 /* Required by drashna/pointing_device_gestures; place in the keymap's keymap.c.
@@ -237,3 +249,6 @@ bool pk_device_process_record(uint16_t keycode, keyrecord_t *record);
 report_mouse_t pk_device_pointing_task(report_mouse_t mouse_report);
 /* Highest layer to use for LED colour selection (default: top of layer_state). */
 uint8_t pk_device_led_layer(void);
+
+/* pk_sysinfo.c */
+void pk_sysinfo_get(uint8_t *data);

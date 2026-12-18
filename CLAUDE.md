@@ -49,13 +49,17 @@ default branch for the cloud method. Experimental products stay `"status":
 
 ## Do not break
 
-- **Settings stored on the trackballs** (`pk_config_t` in `ploopy_kde.h`, 192-byte EEPROM
-  user datablock): never reorder, resize or remove fields. Only append, keep the
+- **Settings stored on the trackballs** (EEPROM user datablock, `EECONFIG_USER_DATA_SIZE`
+  288 in every keymap's config.h): bytes 0–191 `pk_config_t` (`ploopy_kde.h`), 192–287 the
+  tap/hold slots (`pk_taphold.h`, own magic). Never move either or shrink the block; growing
+  it moves VIA's area, which VIA then resets like a firmware date change. In `pk_config_t`
+  never reorder, resize or remove fields. Only append, keep the
   `_Static_assert` on the size, and give new fields a safe meaning for the zero bytes old
   firmware leaves behind (see `ext2_version` and `keymap_layers`). `PK_CONFIG_MAGIC`'s
   value must never change, or every trackball loses its settings.
 - **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`
-  (bytes 20–23 = recipe fingerprint, 0 = none),
+  (bytes 20–23 = recipe fingerprint, 0 = none; capability bits 0x40 tap/hold `VAL_TAPHOLD`,
+  0x80 memory report `VAL_SYSINFO`),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

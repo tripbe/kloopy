@@ -100,3 +100,17 @@ apps and older firmware keep working.
 Trackpad (its firmware lives on a separate, experimental QMK branch, and Kloopy's
 ball-based features don't apply; left for later). The Classic, Thumb and Mouse (RP2040)
 are marked experimental until someone tests them on hardware.
+
+## 8. Tap/hold: Kloopy's own slots, not QMK tap dance or Vial (2026-12)
+
+**Decision:** eight tap/hold slots stored on the trackball (`pk_taphold.c`, behind the
+settings in the EEPROM datablock), each with tap, hold, double tap and tap + hold actions, a
+timing, and an optional "decide by ball movement" mode. Buttons get a slot like any other
+action (`PKC_TH_0..7`). QMK's Mod-Tap (`MT`) is offered in the Assign tab as well.
+
+**Why:** QMK's tap dance is compiled in (every change = a new build) and VIA can't edit it;
+`MT`/`LT` only tap plain keys. Vial edits tap dances live, but means a different firmware
+fork and protocol. Own slots reuse Kloopy's custom channel and can hold any action,
+including mouse buttons and Kloopy functions. The movement mode is the trackball-specific
+part: a tap is never delayed, and "hold" means "rolled the ball while holding".
+

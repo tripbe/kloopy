@@ -26,6 +26,8 @@ CAP_LEDS = 0x04
 CAP_HARDWARE = 0x08
 CAP_EXTRAS = 0x10  # protocol v2: VAL_EXTRAS
 CAP_RUNTIME = 0x20  # protocol v2: VAL_RUNTIME live switches
+CAP_TAPHOLD = 0x40  # VAL_TAPHOLD: eight tap/hold slots
+CAP_SYSINFO = 0x80  # VAL_SYSINFO: memory report
 
 # VAL_INFO device type (data[13], protocol v2+; v1 firmware was A+-only)
 DEVICE_TYPE_APLUS = 0x01
@@ -49,6 +51,11 @@ VAL_LEDS_LAYERS = 0x30
 VAL_HARDWARE = 0x40
 VAL_EXTRAS = 0x50
 VAL_RUNTIME = 0x60  # set only; live state, not saved
+VAL_TAPHOLD = 0x70  # data[3] = slot 0..7
+VAL_SYSINFO = 0x71  # get only
+
+TAPHOLD_SLOTS = 8
+TAPHOLD_KEY_BASE = 0x7E4F  # PKC_TH_0; slot n = TAPHOLD_KEY_BASE + n
 
 # VAL_RUNTIME targets / actions
 RT_TARGET_DRAG_SCROLL = 0x01
@@ -488,12 +495,64 @@ class ExtrasSettings:
 
 
 @dataclass
+class TapHoldSlot:
+    """One tap/hold slot (firmware/common/pk_taphold.h). Keycode 0 = no action."""
+
+    tap: int = 0
+    hold: int = 0
+    double_tap: int = 0
+    tap_hold: int = 0
+    term_ms: int = 0  # 0 = the firmware's default tapping term
+    movement: bool = False  # hold = ball moved while held (hold action starts at once)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.tap or self.hold or self.double_tap or self.tap_hold)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "TapHoldSlot":
+        out = cls()
+        for k in ("tap", "hold", "double_tap", "tap_hold", "term_ms"):
+            try:
+                setattr(out, k, int(d.get(k, 0)) & 0xFFFF)
+            except (TypeError, ValueError):
+                pass
+        out.term_ms = max(0, min(2550, out.term_ms))
+        out.movement = bool(d.get("movement", False))
+        return out
+
+
+def _default_taphold() -> List[TapHoldSlot]:
+    return [TapHoldSlot() for _ in range(TAPHOLD_SLOTS)]
+
+
+@dataclass
+class SysInfo:
+    """Memory report of the custom firmware (VAL_SYSINFO)."""
+
+    ram_total: int
+    ram_static: int  # .data + .bss
+    ram_free: int  # free core memory
+    irq_stack_size: int
+    irq_stack_free: int  # never touched since start
+    main_stack_size: int
+    main_stack_free: int
+    uptime_ms: int
+    settings_used: int
+    settings_size: int
+
+
+@dataclass
 class CustomFwConfig:
     wheels: WheelSettings = field(default_factory=WheelSettings)
     gestures: GestureSettings = field(default_factory=GestureSettings)
     leds: LedSettings = field(default_factory=LedSettings)
     hardware: HardwareSettings = field(default_factory=HardwareSettings)
     extras: ExtrasSettings = field(default_factory=ExtrasSettings)
+    taphold: List[TapHoldSlot] = field(default_factory=_default_taphold)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -502,6 +561,7 @@ class CustomFwConfig:
             "leds": self.leds.to_dict(),
             "hardware": self.hardware.to_dict(),
             "extras": self.extras.to_dict(),
+            "taphold": [s.to_dict() for s in self.taphold],
         }
 
     @classmethod
@@ -512,6 +572,10 @@ class CustomFwConfig:
             leds=LedSettings.from_dict(d.get("leds") or {}),
             hardware=HardwareSettings.from_dict(d.get("hardware") or {}),
             extras=ExtrasSettings.from_dict(d.get("extras") or {}),
+            taphold=(
+                [TapHoldSlot.from_dict(x if isinstance(x, dict) else {}) for x in (d.get("taphold") or [])]
+                + _default_taphold()
+            )[:TAPHOLD_SLOTS],
         )
 
 
@@ -619,6 +683,8 @@ class CustomChannelClient:
         self._xfer = xfer_fn
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
+        self.has_taphold = False
+        self.has_sysinfo = False
 
     def probe_telemetry(self) -> Optional[LiveTelemetry]:
         try:
@@ -644,6 +710,8 @@ class CustomChannelClient:
                 if rid:
                     extra.update(recipe_id=rid)
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
+        self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
+        self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
         return LiveTelemetry(
             protocol_version=resp[6],
             capabilities=resp[7],
@@ -667,6 +735,8 @@ class CustomChannelClient:
         if self.has_extras:
             cfg.extras, angle = self.read_extras()
             cfg.hardware.sensor_angle_deg = angle
+        if self.has_taphold:
+            cfg.taphold = [self.read_taphold(i) for i in range(TAPHOLD_SLOTS)]
         return cfg
 
     def write_all(self, cfg: CustomFwConfig, save: bool = True) -> None:
@@ -677,8 +747,61 @@ class CustomChannelClient:
         if self.has_extras:
             # after hardware: carries the full-range angle that VAL_HARDWARE clamps
             self.write_extras(cfg.extras, cfg.hardware.sensor_angle_deg)
+        if self.has_taphold:
+            for i, slot in enumerate(cfg.taphold[:TAPHOLD_SLOTS]):
+                self.write_taphold(i, slot)
         if save:
             self.commit_eeprom()
+
+    # ---- Tap/hold slots and memory report ----
+
+    def read_taphold(self, slot: int) -> TapHoldSlot:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_TAPHOLD, slot & 0xFF)
+        return TapHoldSlot(
+            tap=_u16_be(r[4], r[5]),
+            hold=_u16_be(r[6], r[7]),
+            double_tap=_u16_be(r[8], r[9]),
+            tap_hold=_u16_be(r[10], r[11]),
+            term_ms=r[12] * 10,
+            movement=bool(r[13] & 0x01),
+        )
+
+    def write_taphold(self, slot: int, s: TapHoldSlot) -> None:
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE,
+            PLOOPY_CUSTOM_CHANNEL,
+            VAL_TAPHOLD,
+            slot & 0xFF,
+            *_put_u16_be(s.tap),
+            *_put_u16_be(s.hold),
+            *_put_u16_be(s.double_tap),
+            *_put_u16_be(s.tap_hold),
+            max(0, min(255, (s.term_ms + 5) // 10)),
+            0x01 if s.movement else 0,
+        )
+
+    def read_sysinfo(self) -> Optional[SysInfo]:
+        if not self.has_sysinfo:
+            return None
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_SYSINFO)
+        if r[0] == 0xFF:
+            return None
+
+        def u32(i: int) -> int:
+            return (r[i] << 24) | (r[i + 1] << 16) | (r[i + 2] << 8) | r[i + 3]
+
+        return SysInfo(
+            ram_total=u32(3),
+            ram_static=u32(7),
+            ram_free=u32(11),
+            irq_stack_size=_u16_be(r[15], r[16]),
+            irq_stack_free=_u16_be(r[17], r[18]),
+            main_stack_size=_u16_be(r[19], r[20]),
+            main_stack_free=_u16_be(r[21], r[22]),
+            uptime_ms=u32(23),
+            settings_used=_u16_be(r[27], r[28]),
+            settings_size=_u16_be(r[29], r[30]),
+        )
 
     def set_runtime(self, target: int, action: int) -> None:
         """Switch live state (drag scroll / sniper) without touching saved settings."""

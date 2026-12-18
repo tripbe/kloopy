@@ -8,11 +8,17 @@ Windows and macOS (status: [../docs/PLATFORMS.md](../docs/PLATFORMS.md)).
 ## Features
 - **Visual button map** for every layer, with Live Matrix Test (buttons light up as you press them).
 - **Assign pane**: one searchable tree of every action (mouse and Ploopy keys, editing, browsing,
-  media, layers, macros, plain keys; KDE Plasma shortcuts on KDE), a Recent list and a shortcut
-  builder.
+  media, layers, tap/hold slots, macros, plain keys; KDE Plasma shortcuts on KDE), a Recent
+  list, a shortcut builder and Mod-Tap (tap = key, hold = modifiers).
 - **Macros**: edit, record and save the trackball's 16 macro slots; assign them to buttons.
 - **Custom firmware settings** (A+, Nano 2, Adept): DPI and sniper, drag scroll (straightening,
   lock-key triggers, wiggle), gestures, acceleration, task switcher, A+ wheels and LEDs.
+- **Tap / Hold slots** (custom firmware): eight slots with tap, hold, double tap and tap + hold
+  actions (any action: mouse buttons, keys, macros, layers, gestures, drag scroll …), timing per
+  slot, or "decide by ball movement" (hold starts at once, a tap is never delayed). Buttons with
+  a slot show it in the picture (⏱n).
+- **Device monitor** (custom firmware): RAM in use, stack peaks, settings storage and uptime of
+  the trackball.
 - **Build & Flash**: build with build-time options, or flash the ready-made firmware / any
   `.uf2` on computers without QMK tools; the button map and macros are backed up and restored.
 - **Log pane** with a live watch of button presses, modes, layer and DPI.

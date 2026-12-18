@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import time
 
@@ -63,7 +64,7 @@ from .custom_channel import (
     WHEEL_MODE_LABELS,
     describe_wheel_turn,
 )
-from .custom_tabs import CustomFirmwarePanel
+from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name
 from .hid_device import (
     DiscoveredDevice,
@@ -590,6 +591,8 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
+        self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
+        self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
@@ -1046,13 +1049,7 @@ class MainWindow(QMainWindow):
 
     def _on_macros_saved(self) -> None:
         self.macro_names_store.set(self.model.model_id, self.macro_editor.names())
-        self.picker.set_context(
-            self.model,
-            has_custom_fw=self._has_custom_fw,
-            layer_names=self.layer_names,
-            macro_count=self._macro_count,
-            macro_names=self.macro_editor.names(),
-        )
+        self._update_picker_context()
         self._refresh_canvas_and_summary()
 
     def _refresh_model_specific_ui(self) -> None:
@@ -1065,13 +1062,7 @@ class MainWindow(QMainWindow):
         self.right_tabs.setTabVisible(self._custom_fw_tab_index, supported)
 
         # 2. Assign pane: this model's actions, layer names and macro slots
-        self.picker.set_context(
-            self.model,
-            has_custom_fw=self._has_custom_fw,
-            layer_names=self.layer_names,
-            macro_count=self._macro_count,
-            macro_names=self.macro_editor.names(),
-        )
+        self._update_picker_context()
 
         # 4. Update KDE Quick Setup button label with model & target layer
         self.btn_kde_setup.setText(
@@ -1125,7 +1116,62 @@ class MainWindow(QMainWindow):
         self.selected_col = min(self.selected_col, self.model.cols - 1)
         self._refresh_canvas_and_summary()
 
+    def _taphold_slots(self):
+        if not self._has_custom_fw or not self.custom_fw_panel.client or not self.custom_fw_panel.client.has_taphold:
+            return []
+        return list(self.custom_fw_panel.cfg.taphold)
+
+    def _taphold_detail(self, kc: int) -> str:
+        """Extra line for a button that runs a tap/hold slot."""
+        slots = self._taphold_slots()
+        i = kc - 0x7E4F
+        if not (0 <= i < len(slots)):
+            return ""
+        text = taphold_summary(slots[i]) or "empty: set it up in Custom Firmware → Tap / Hold"
+        return f"<br><b>Slot {i + 1}:</b> {html.escape(text)}"
+
+    def _update_picker_context(self) -> None:
+        names = {i: taphold_summary(s) for i, s in enumerate(self._taphold_slots()) if not s.empty}
+        self.picker.set_context(
+            self.model,
+            has_custom_fw=self._has_custom_fw,
+            layer_names=self.layer_names,
+            macro_count=self._macro_count,
+            macro_names=self.macro_editor.names(),
+            taphold_names=names,
+        )
+
+    def _on_taphold_edited(self) -> None:
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
+
+    def _pick_keycode_dialog(self, title: str) -> Optional[int]:
+        """The Assign list in a dialog (tap/hold slot editor); returns the chosen keycode."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.resize(720, 560)
+        lay = QVBoxLayout(dlg)
+        picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json")
+        picker.set_context(
+            self.model,
+            has_custom_fw=self._has_custom_fw,
+            layer_names=self.layer_names,
+            macro_count=self._macro_count,
+            macro_names=self.macro_editor.names(),
+        )
+        chosen: List[int] = []
+        picker.keycodeChosen.connect(lambda kc: (chosen.append(kc), dlg.accept()))
+        lay.addWidget(picker)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(dlg.reject)
+        lay.addWidget(cancel, alignment=Qt.AlignmentFlag.AlignRight)
+        dlg.exec()
+        return chosen[0] if chosen else None
+
     def _refresh_canvas_and_summary(self) -> None:
+        self.canvas.set_label_overrides(
+            {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
+        )
         row = self.keymap[self.current_layer]
         is_aplus = self.model.model_id == "aplus"
         ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
@@ -1163,6 +1209,7 @@ class MainWindow(QMainWindow):
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
                 f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
+                + self._taphold_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
 

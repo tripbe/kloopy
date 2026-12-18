@@ -10,6 +10,7 @@ from PyQt6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetricsF,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -58,6 +59,12 @@ class TrackballCanvas(QWidget):
         self._hit_shapes: Dict[int, QPainterPath] = {}
         self._custom_ring_colors: Dict[int, QColor] = {}
         self._wheel_turn_labels: Dict[int, str] = {6: "↻ Vert Scrl", 7: "↻ Horiz Scrl"}
+
+    def set_label_overrides(self, labels: Dict[int, str]) -> None:
+        """Labels to draw for some keycodes instead of the generic one (tap/hold slots)."""
+        if labels != getattr(self, "_label_overrides", {}):
+            self._label_overrides = dict(labels)
+            self.update()
 
     def set_custom_ring_colors(self, colors: Dict[int, QColor]) -> None:
         self._custom_ring_colors = dict(colors)
@@ -695,6 +702,10 @@ class TrackballCanvas(QWidget):
             label_font.setPointSizeF(
                 max(7.0, (8.4 if (is_adept or is_narrow_top or is_aplus_cheek or is_round_wheel) else 9.5) * scale)
             )
+            if kc in getattr(self, "_label_overrides", {}):
+                # tap/hold slot: two lines of detail in the same box, smaller and not bold
+                label_font.setBold(False)
+                label_font.setPointSizeF(max(6.0, label_font.pointSizeF() * (0.8 if is_narrow_top else 0.9)))
             painter.setFont(label_font)
             painter.setPen(text_color)
 
@@ -733,11 +744,21 @@ class TrackballCanvas(QWidget):
                     16 * scale,
                 )
 
-            painter.drawText(
-                label_rect,
-                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                short_button_label(kc),
-            )
+            override = getattr(self, "_label_overrides", {}).get(kc)
+            if override:
+                # one line per entry, shortened to fit (narrow buttons would wrap to 4 lines)
+                fm = QFontMetricsF(label_font)
+                lines = [
+                    fm.elidedText(line, Qt.TextElideMode.ElideRight, label_rect.width())
+                    for line in override.split("\n")
+                ]
+                painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, "\n".join(lines))
+            else:
+                painter.drawText(
+                    label_rect,
+                    Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                    short_button_label(kc),
+                )
 
             # On Ploopy A+ scroll wheels (#7 and #8), show configured wheel turning mode too
             if turn_rect is not None and col in self._wheel_turn_labels:

@@ -34,6 +34,8 @@ from .custom_channel import (
     VAL_INFO,
     VAL_LEDS_LAYERS,
     VAL_RUNTIME,
+    VAL_SYSINFO,
+    VAL_TAPHOLD,
     VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
 )
@@ -615,7 +617,7 @@ class MockPloopyDevice:
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_SET_VALUE:
-            sub_idx = pkt[3] if val_id == VAL_WHEEL_LAYER else 0
+            sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
             self._ext_buf[(val_id, sub_idx)] = bytearray(pkt)
             return bytes(pkt)
 
@@ -628,7 +630,7 @@ class MockPloopyDevice:
                 pkt[3:6] = CUSTOM_MAGIC
                 pkt[6] = 0x02
                 # A+: all; Nano 2 / Adept: gestures + hardware + extras + runtime (no wheels / LEDs)
-                pkt[7] = 0x3F if is_aplus else 0x3A
+                pkt[7] = 0xFF if is_aplus else 0xFA  # + tap/hold slots + memory report
                 pkt[13] = self.model.fw_device_type
                 rid = getattr(self, "recipe_id", 0)
                 pkt[20:24] = bytes(((rid >> 24) & 0xFF, (rid >> 16) & 0xFF, (rid >> 8) & 0xFF, rid & 0xFF))
@@ -648,8 +650,17 @@ class MockPloopyDevice:
                     pkt[11], pkt[12] = (900 >> 8) & 0xFF, 900 & 0xFF
                 return bytes(pkt)
 
-            sub_idx = pkt[3] if val_id == VAL_WHEEL_LAYER else 0
+            sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
+            if val_id == VAL_SYSINFO:
+                # plausible RP2040 numbers (pk_sysinfo.c)
+                vals = [(3, 270336, 4), (7, 11016, 4), (11, 250608, 4), (15, 1024, 2), (17, 760, 2),
+                        (19, 2048, 2), (21, 1180, 2), (23, 3_725_000, 4), (27, 267, 2), (29, 288, 2)]
+                for off, v, n in vals:
+                    pkt[off:off + n] = v.to_bytes(n, "big")
+                return bytes(pkt)
             stored = self._ext_buf.get((val_id, sub_idx))
+            if stored is None and val_id == VAL_TAPHOLD and sub_idx < 8:
+                return bytes(pkt[:4]) + bytes(len(pkt) - 4)  # empty slot
             if stored is None:
                 pkt[0] = 0xFF
                 raise HidDeviceError(f"Unknown custom value 0x{val_id:02X}")

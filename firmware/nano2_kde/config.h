@@ -13,8 +13,9 @@
 #undef DYNAMIC_KEYMAP_LAYER_COUNT /* QMK's generated info_config.h may set a default */
 #define DYNAMIC_KEYMAP_LAYER_COUNT PK_OPT_LAYER_COUNT
 
-/* 192-byte wear-leveled RP2040 EEPROM datablock for VIA Custom Channel 0x50 */
-#define EECONFIG_USER_DATA_SIZE 192
+/* Wear-leveled RP2040 EEPROM datablock for VIA Custom Channel 0x50:
+ * 0..191 pk_config_t, 192..287 tap/hold slots (pk_taphold.h). Never shrink or reorder. */
+#define EECONFIG_USER_DATA_SIZE 288
 
 /* Live Matrix Test in the configurator (single button, nothing sensitive to expose) */
 #ifndef PK_OPT_MATRIX_TEST

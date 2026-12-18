@@ -1214,7 +1214,7 @@ class AssignPaneTests(unittest.TestCase):
         self.assertEqual(
             cats,
             ["KDE Plasma", "Mouse", "Editing", "Browsing", "Media & System", "Layers",
-             "Macros", "Keyboard Keys", "Special"],
+             "Tap / Hold", "Macros", "Keyboard Keys", "Special"],
         )
         # nothing from the old picker got lost
         from kloopy.keycodes import PICKER_CATEGORIES
@@ -1297,8 +1297,18 @@ class AssignPaneTests(unittest.TestCase):
                 app.processEvents()
                 self.assertEqual(win.keymap[win.current_layer][2], 0x5261)
                 # the shortcut builder lives on the Shortcut… page
-                self.assertTrue(picker.select("page", 0))
+                titles = [t for t, _w in picker._pages]
+                self.assertTrue(picker.select("page", titles.index("Shortcut…")))
                 self.assertTrue(win.human_input.isVisibleTo(picker))
+                # Mod-Tap page: hold Ctrl+Shift, tap A
+                self.assertTrue(picker.select("page", titles.index("Mod-Tap…")))
+                mt = picker.modtap_form
+                mt.chk_mods[1].setChecked(True)  # Ctrl is preset; add Shift
+                mt.cmb_tap.setCurrentIndex(mt.cmb_tap.findData(0x0004))
+                mt.btn_apply.click()
+                app.processEvents()
+                self.assertEqual(win.keymap[win.current_layer][2], 0x2304)
+                self.assertEqual(format_keycode(0x2304), "MT(MOD_LCTL|MOD_LSFT, KC_A)")
             finally:
                 win.close()
                 app.processEvents()
@@ -2134,6 +2144,91 @@ class DeviceSelectionMemoryTests(unittest.TestCase):
                 win4 = MainWindow(store=store)
                 self.assertEqual(win4.device_combo.currentData(), ("hid", "adept", "/dev/a1"))
                 win4.close()
+            app.processEvents()
+
+
+class TapHoldAndDeviceTests(unittest.TestCase):
+    """Tap/hold slots (protocol, profiles, editor, picture) and the memory monitor."""
+
+    def test_slot_protocol_and_profile_round_trip(self):
+        from kloopy.custom_channel import CustomChannelClient, CustomFwConfig, TapHoldSlot
+        from kloopy.devices import MODEL_ADEPT
+
+        dev = MockPloopyDevice(model=MODEL_ADEPT)
+        dev.connect()
+        c = CustomChannelClient(dev.xfer)
+        c.probe_telemetry()
+        self.assertTrue(c.has_taphold and c.has_sysinfo)
+        cfg = c.read_all()
+        self.assertTrue(all(s.empty for s in cfg.taphold))
+        cfg.taphold[5] = TapHoldSlot(tap=0x00D3, hold=0x7E44, double_tap=0x0106, term_ms=250, movement=True)
+        c.write_all(cfg, save=True)
+        back = c.read_all().taphold[5]
+        self.assertEqual(back, cfg.taphold[5])
+        # profiles carry the slots; old profiles without them load with empty slots
+        again = CustomFwConfig.from_dict(cfg.to_dict())
+        self.assertEqual(again.taphold[5].hold, 0x7E44)
+        old = cfg.to_dict()
+        del old["taphold"]
+        self.assertEqual(len(CustomFwConfig.from_dict(old).taphold), 8)
+        info = c.read_sysinfo()
+        self.assertGreater(info.ram_total, info.ram_free)
+        self.assertLessEqual(info.settings_used, info.settings_size)
+
+    def test_summaries_and_labels(self):
+        from kloopy.custom_channel import TapHoldSlot
+        from kloopy.custom_tabs import taphold_button_label, taphold_summary
+
+        s = TapHoldSlot(tap=0x00D3, hold=0x7E44, double_tap=0x0106, movement=True)
+        text = taphold_summary(s)
+        self.assertIn("Middle", text)
+        self.assertIn("hold+move", text)
+        self.assertIn("2×", text)
+        label = taphold_button_label(2, s)
+        self.assertTrue(label.startswith("⏱3"))
+        self.assertLessEqual(len(label.splitlines()), 3)
+        self.assertEqual(taphold_summary(TapHoldSlot()), "")
+
+    def test_editor_canvas_and_monitor(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.custom_tabs import TAPHOLD_PRESETS
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
+            win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
+            panel = win.custom_fw_panel
+            self.assertTrue(panel.subtabs.isTabVisible(5) and panel.subtabs.isTabVisible(6))
+            # slot 1 from a preset, then assign slot 1 to button 2 on layer 0
+            panel.th_list.setCurrentRow(0)
+            panel.th_preset.activated.emit(1)
+            self.assertEqual(panel.cfg.taphold[0].hold, TAPHOLD_PRESETS[0][1].hold)
+            self.assertIn("Slot 1:", panel.th_list.item(0).text())
+            # the picture shows the slot's summary, the Assign list its name
+            self.assertIn(0x7E4F, win.canvas._label_overrides)
+            self.assertTrue(win.canvas._label_overrides[0x7E4F].startswith("⏱1"))
+            labels = [a.label for a in win.picker._catalog if a.code == 0x7E4F]
+            self.assertTrue(labels and "Left Click" in labels[0], labels)
+            # picking an action through the dialog hook
+            panel.pick_keycode = lambda title: 0x00D2
+            panel._th_pick("double_tap")
+            self.assertEqual(panel.cfg.taphold[0].double_tap, 0x00D2)
+            panel.pick_keycode = lambda title: 0x7E50  # another slot: refused
+            from unittest import mock
+            with mock.patch("kloopy.custom_tabs.QMessageBox.information"):
+                panel._th_pick("tap")
+            self.assertEqual(panel.cfg.taphold[0].tap, 0x00D1)
+            self.assertTrue(panel.push_to_device_and_save())
+            self.assertEqual(panel.client.read_taphold(0).double_tap, 0x00D2)
+            # memory monitor
+            panel.refresh_sysinfo()
+            self.assertIn("bytes", panel.sys_bars["ram"].format())
+            self.assertIn("267 of 288", panel.sys_bars["settings"].format())
+            win.close()
             app.processEvents()
 
 if __name__ == "__main__":

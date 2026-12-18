@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Tap/hold slots: eight configurable "tap dance" keys (PKC_TH_0..7). Each slot has four
+ * actions (tap, hold, double tap, tap then hold), its own timing, and an optional
+ * "decide by ball movement" mode (the hold action starts at once; releasing without
+ * moving the ball cancels it and sends the tap action instead).
+ *
+ * Stored in the EEPROM user datablock behind pk_config_t (offset PK_TH_OFFSET), with its
+ * own magic, so firmware without slots and trackballs that never had them start empty.
+ */
+#pragma once
+
+#include QMK_KEYBOARD_H
+
+#define PK_TH_SLOTS 8
+#define PK_TH_OFFSET 192 /* pk_config_t occupies 0..191; never move either */
+#define PK_TH_MAGIC 0x50544831UL /* "PTH1" */
+
+#define PK_TH_FLAG_MOVEMENT 0x01 /* hold = ball moved while held (see above) */
+
+typedef struct __attribute__((packed)) {
+    uint16_t tap;
+    uint16_t hold;
+    uint16_t double_tap;
+    uint16_t tap_hold;
+    uint8_t  term_div10; /* tapping term in 10 ms; 0 = the firmware's default */
+    uint8_t  flags;
+} pk_th_slot_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t     magic;
+    uint8_t      version;
+    uint8_t      reserved[3];
+    pk_th_slot_t slots[PK_TH_SLOTS];
+} pk_th_table_t;
+
+_Static_assert(sizeof(pk_th_slot_t) == 10, "pk_th_slot_t layout is part of the protocol");
+_Static_assert(PK_TH_OFFSET + sizeof(pk_th_table_t) <= EECONFIG_USER_DATA_SIZE,
+               "tap/hold table does not fit the EEPROM user datablock");
+
+void pk_taphold_load(void);
+void pk_taphold_save(void);
+void pk_taphold_reset(void);
+/* false = the keycode was a tap/hold slot and is handled */
+bool pk_taphold_process(uint16_t keycode, keyrecord_t *record);
+void pk_taphold_housekeeping(void);
+void pk_taphold_motion(int16_t x, int16_t y);
+void pk_taphold_gesture_fired(void);
+/* VIA custom channel: data[3] = slot, data[4..15] = slot fields */
+void pk_taphold_get(uint8_t *data);
+void pk_taphold_set(uint8_t *data);
+uint16_t pk_taphold_bytes_used(void);

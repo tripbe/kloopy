@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -46,6 +47,7 @@ from .keycodes import (
     QK_TO,
     QK_TT,
     describe_keycode,
+    mod_tap_keycode,
     format_human_shortcut,
     format_keycode,
     parse_keycode,
@@ -264,6 +266,7 @@ def build_catalog(
     macro_count: int = 0,
     macro_names: Optional[Dict[int, str]] = None,
     include_kde: Optional[bool] = None,
+    taphold_names: Optional[Dict[int, str]] = None,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -281,6 +284,18 @@ def build_catalog(
         )
         for i in range(macro_count)
     ]
+    taphold: List[KeyAction] = []
+    if has_custom_fw:
+        names = taphold_names or {}
+        taphold = [
+            KeyAction(
+                f"Slot {i + 1}: {names[i]}" if names.get(i) else f"Slot {i + 1} (empty: set it up in Custom Firmware → Tap / Hold)",
+                0x7E4F + i,
+                ("Tap / Hold", ""),
+                "tap dance hold double tap slot",
+            )
+            for i in range(8)
+        ]
     special = [
         KeyAction("Transparent (use the layer below)", 0x0001, ("Special", ""), "trns pass through"),
         KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
@@ -293,6 +308,7 @@ def build_catalog(
         + _browsing_actions()
         + _media_actions()
         + _layer_actions(layer_names)
+        + taphold
         + macros
         + _keyboard_actions()
         + special
@@ -397,6 +413,70 @@ class _LayerForm(QWidget):
         self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b> &nbsp; [{format_keycode(kc)}]")
 
 
+class _ModTapForm(QWidget):
+    """MT(mods, kc): tap the button for a key, hold it for modifiers (QMK, works on any
+    firmware with VIA). The tap can only be a plain key; for mouse buttons or Kloopy
+    functions use a tap/hold slot (custom firmware)."""
+
+    keycodeChosen = pyqtSignal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        intro = QLabel(
+            "<b>Mod-Tap:</b> tap the button for a key, hold it to act as modifier keys "
+            "(e.g. hold = Ctrl while you click or scroll). The tap can only be a keyboard key; "
+            "for mouse buttons or Kloopy functions use a Tap / Hold slot."
+        )
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        form = QFormLayout()
+        mods_row = QHBoxLayout()
+        self.chk_mods = []
+        for bit, label in ((0x01, "Ctrl"), (0x02, "Shift"), (0x04, "Alt"), (0x08, "Meta")):
+            c = QCheckBox(label)
+            c.setProperty("bit", bit)
+            c.toggled.connect(self._update)
+            mods_row.addWidget(c)
+            self.chk_mods.append(c)
+        self.chk_right = QCheckBox("right-hand keys")
+        self.chk_right.toggled.connect(self._update)
+        mods_row.addWidget(self.chk_right)
+        mods_row.addStretch(1)
+        form.addRow("Hold:", mods_row)
+        self.cmb_tap = QComboBox()
+        for label, code in BUILDER_KEYS:
+            self.cmb_tap.addItem(label, code)
+        self.cmb_tap.currentIndexChanged.connect(self._update)
+        form.addRow("Tap:", self.cmb_tap)
+        v.addLayout(form)
+        self.preview = QLabel()
+        self.preview.setWordWrap(True)
+        v.addWidget(self.preview)
+        self.btn_apply = QPushButton("Assign to Selected Button")
+        self.btn_apply.clicked.connect(lambda: self.keycodeChosen.emit(self.keycode()))
+        v.addWidget(self.btn_apply)
+        v.addStretch(1)
+        self.chk_mods[0].setChecked(True)
+        self._update()
+
+    def mods(self) -> int:
+        m = sum(int(c.property("bit")) for c in self.chk_mods if c.isChecked())
+        return m | (0x10 if self.chk_right.isChecked() else 0)
+
+    def keycode(self) -> int:
+        return mod_tap_keycode(self.mods(), int(self.cmb_tap.currentData() or 0x0004))
+
+    def _update(self) -> None:
+        ok = bool(self.mods() & 0x0F)
+        self.btn_apply.setEnabled(ok)
+        if ok:
+            kc = self.keycode()
+            self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b> &nbsp; [{format_keycode(kc)}]")
+        else:
+            self.preview.setText("Choose at least one modifier.")
+
+
 class KeyPickerWidget(QWidget):
     """Category tree + action list + search; emits keycodeChosen(code)."""
 
@@ -444,6 +524,10 @@ class KeyPickerWidget(QWidget):
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
 
+        self.modtap_form = _ModTapForm()
+        self.modtap_form.keycodeChosen.connect(self._choose)
+        self.add_page("Mod-Tap…", self.modtap_form)
+
     # ---- public API -------------------------------------------------------
     def set_context(
         self,
@@ -452,8 +536,11 @@ class KeyPickerWidget(QWidget):
         layer_names: Sequence[str],
         macro_count: int = 0,
         macro_names: Optional[Dict[int, str]] = None,
+        taphold_names: Optional[Dict[int, str]] = None,
     ) -> None:
-        self._catalog = build_catalog(model, has_custom_fw, layer_names, macro_count, macro_names)
+        self._catalog = build_catalog(
+            model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names
+        )
         self.layer_form.set_layer_names(layer_names)
         self._rebuild_tree()
 

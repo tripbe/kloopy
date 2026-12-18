@@ -142,6 +142,7 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E4C: ("PKC_TASK_NEXT", "Task Switch Next (Alt+Tab)"),
     0x7E4D: ("PKC_TASK_PREV", "Task Switch Previous"),
     0x7E4E: ("PKC_CLICK_GESTURE", "Click / Hold for Gestures"),
+    **{0x7E4F + i: (f"PKC_TH_{i}", f"Tap/Hold Slot {i + 1}") for i in range(8)},
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -255,6 +256,24 @@ _MASK_TO_WRAPPER: Dict[int, str] = {
 }
 
 # Layer keycode bases (QMK v13, verified TG(2) == 0x5262)
+QK_MOD_TAP_MIN = 0x2000  # MT(mods, kc): tap = kc, hold = mods (5-bit mods: C S A G, bit 4 = right)
+QK_MOD_TAP_MAX = 0x3FFF
+_MT_MOD_NAMES = ((0x01, "CTL", "Ctrl"), (0x02, "SFT", "Shift"), (0x04, "ALT", "Alt"), (0x08, "GUI", "Meta"))
+
+
+def mod_tap_keycode(mods: int, tap_key: int) -> int:
+    """MT(mods, kc); mods: 0x01 Ctrl, 0x02 Shift, 0x04 Alt, 0x08 GUI, | 0x10 for right-hand."""
+    return QK_MOD_TAP_MIN | ((mods & 0x1F) << 8) | (tap_key & 0xFF)
+
+
+def _mt_mod_text(mods: int, qmk: bool) -> str:
+    side = "R" if mods & 0x10 else "L"
+    if qmk:
+        return "|".join(f"MOD_{side}{n}" for bit, n, _h in _MT_MOD_NAMES if mods & bit) or "0"
+    names = [h for bit, _n, h in _MT_MOD_NAMES if mods & bit]
+    return ("Right " if mods & 0x10 else "") + "+".join(names)
+
+
 QK_LAYER_TAP_MIN = 0x4000
 QK_LAYER_TAP_MAX = 0x4FFF
 QK_TO = 0x5200
@@ -331,6 +350,12 @@ def format_keycode(code: int) -> str:
         basic_str = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", ""))[0]
         return f"LT({layer}, {basic_str})"
 
+    # Mod tap: MT(mods, kc)
+    if QK_MOD_TAP_MIN <= code <= QK_MOD_TAP_MAX:
+        basic = code & 0xFF
+        basic_str = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", ""))[0]
+        return f"MT({_mt_mod_text((code >> 8) & 0x1F, True)}, {basic_str})"
+
     # Layer switch ops
     for name, base in LAYER_BASES.items():
         if base <= code < base + 32:
@@ -376,6 +401,11 @@ def describe_keycode(code: int) -> str:
         basic = code & 0xFF
         b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
         return f"Hold L{layer} / Tap {b_label}"
+
+    if QK_MOD_TAP_MIN <= code <= QK_MOD_TAP_MAX:
+        basic = code & 0xFF
+        b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
+        return f"Hold {_mt_mod_text((code >> 8) & 0x1F, False)} / Tap {b_label}"
 
     for name, base, verb in (
         ("TG", QK_TG, "Toggle L"),
@@ -436,6 +466,7 @@ def short_button_label(code: int) -> str:
         0x7E4C: "Task\nNext",
         0x7E4D: "Task\nPrev",
         0x7E4E: "Click /\nGesture",
+        **{0x7E4F + i: f"Tap/Hold\n{i + 1}" for i in range(8)},
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -737,6 +768,22 @@ def parse_keycode(text: str) -> int:
             if not (0 <= layer < 16) or inner > 0xFF:
                 raise ValueError("LT supports layers 0-15 and basic keycodes only")
             return QK_LAYER_TAP_MIN | (layer << 8) | inner
+        if fn == "MT":
+            parts = [p.strip() for p in arg.split(",", 1)]
+            if len(parts) != 2:
+                raise ValueError("MT requires 2 arguments: MT(MOD_LCTL|MOD_LSFT, keycode)")
+            mods = 0
+            for tok in parts[0].replace(" ", "").split("|"):
+                m2 = re.fullmatch(r"MOD_([LR])(CTL|SFT|ALT|GUI)", tok.upper())
+                if not m2:
+                    raise ValueError(f"Unknown modifier {tok!r} (use MOD_LCTL, MOD_RSFT, …)")
+                mods |= {n: bit for bit, n, _h in _MT_MOD_NAMES}[m2.group(2)]
+                if m2.group(1) == "R":
+                    mods |= 0x10
+            inner = parse_keycode(parts[1])
+            if inner > 0xFF or not mods & 0x0F:
+                raise ValueError("MT needs at least one modifier and a basic keycode")
+            return mod_tap_keycode(mods, inner)
         if fn in MOD_PREFIX_MASKS:
             inner = parse_keycode(arg)
             if inner > 0x1FFF:

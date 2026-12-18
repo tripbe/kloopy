@@ -13,6 +13,7 @@
 #include "dynamic_keymap.h"
 
 #include "pointing_device_gestures.h"
+#include "pk_taphold.h"
 #include "pointing_device_accel.h"
 #include "dragscroll_straighten.h"
 #include "task_switch.h"
@@ -41,14 +42,14 @@
 #else
 #    define PK_CAP_LEDS_BIT 0
 #endif
-#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE | PK_CAP_EXTRAS | PK_CAP_RUNTIME)
+#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE | PK_CAP_EXTRAS | PK_CAP_RUNTIME | PK_CAP_TAPHOLD | PK_CAP_SYSINFO)
 
 /* The A+ must keep its full feature set: fail the build if wheels or LEDs drop out */
 #if PK_DEVICE_TYPE == PK_DEVICE_APLUS
 #    if !defined(PK_HAS_WHEELS) || !defined(RGBLIGHT_ENABLE)
 #        error "A+ build lost wheels or LEDs (check keymap config.h / RGBLIGHT_ENABLE)"
 #    endif
-_Static_assert(PK_CAPABILITIES == 0x3F, "A+ must report wheels + gestures + LEDs + hardware + extras + runtime");
+_Static_assert(PK_CAPABILITIES == 0xFF, "A+ must report every capability");
 #endif
 
 pk_config_t ext_cfg;
@@ -408,6 +409,7 @@ static void pk_set_factory_defaults(void) {
 }
 
 void pk_save_config(void) {
+    pk_taphold_save();
     ext_cfg.magic = PK_CONFIG_MAGIC;
     eeconfig_update_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     keyboard_config.dpi_config = ext_cfg.active_dpi_index;
@@ -453,6 +455,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     if (cmd_id == id_custom_save) {
         if (value_id == SAVE_OP_RESET_DEFAULTS) {
             pk_set_factory_defaults();
+            pk_taphold_reset();
             pk_save_config();
             pk_apply_runtime_config();
         } else if (value_id == SAVE_OP_BOOTLOADER) {
@@ -461,6 +464,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             bootloader_jump_timer   = timer_read32();
         } else if (value_id == SAVE_OP_RELOAD) {
             pk_load_config();
+            pk_taphold_load();
         } else {
             pk_save_config();
         }
@@ -572,6 +576,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[23] = ext_cfg.accel_limit_x100;
                 break;
             }
+            case VAL_TAPHOLD:
+                pk_taphold_get(data);
+                break;
+            case VAL_SYSINFO:
+                pk_sysinfo_get(data);
+                break;
             case VAL_EXTRAS: {
                 data[3] = ext_cfg.ds2_flags;
                 data[4] = ext_cfg.ds_straighten_pct;
@@ -680,6 +690,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 pk_trigger_blink(on ? 1 : 2);
                 break;
             }
+            case VAL_TAPHOLD:
+                pk_taphold_set(data);
+                break;
             case VAL_EXTRAS: {
                 ext_cfg.ds2_flags         = data[3];
                 ext_cfg.ds_straighten_pct = data[4] > 100 ? 100 : data[4];
@@ -727,6 +740,7 @@ static uint32_t click_gesture_release = 0;
 
 void pointing_device_gestures_trigger(uint8_t direction) {
     click_gesture_pending = false; /* a gesture fired (or was filtered): no click */
+    pk_taphold_gesture_fired();
     if (!(ext_cfg.gesture_flags & 0x01) || direction >= 8) {
         return;
     }
@@ -779,11 +793,13 @@ void keyboard_post_init_user(void) {
     pk_device_post_init();
     last_activity_timer = timer_read32();
     pk_load_config();
+    pk_taphold_load();
     pk_check_layer_count();
 }
 
 void housekeeping_task_user(void) {
     taskswitch_housekeeping();
+    pk_taphold_housekeeping();
 
     if (click_gesture_pending && timer_elapsed32(click_gesture_release) >= CLICK_GESTURE_RESOLVE_MS) {
         click_gesture_pending = false;
@@ -838,6 +854,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed && ds_key_active && (ext_cfg.ds2_flags & DS2_FLAG_END_ON_KEYPRESS) &&
         !is_drag_scroll_key(keycode)) {
         pk_ds_key_set(false);
+    }
+
+    if (!pk_taphold_process(keycode, record)) {
+        return false;
     }
 
     switch (keycode) {
@@ -1061,6 +1081,7 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
 }
 
 report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
+    pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {
         last_activity_timer = timer_read32();
 
