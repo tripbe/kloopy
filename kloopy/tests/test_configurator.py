@@ -1224,7 +1224,7 @@ class AssignPaneTests(unittest.TestCase):
                 continue
             for label, code in items:
                 if code in (0x7E40, 0x7E41, 0x7E42, 0x7E43, 0x7E44, 0x7E45, 0x7E46, 0x7E47,
-                            0x7E48, 0x7E49, 0x7E4A, 0x7E4B, 0x7E4C, 0x7E4D):
+                            0x7E48, 0x7E49, 0x7E4A, 0x7E4B, 0x7E4C, 0x7E4D, 0x7E4E):
                     continue  # model-specific, checked in the GUI test
                 self.assertIn(code, codes, label)
 
@@ -2020,6 +2020,25 @@ class FirmwareManagerTests(unittest.TestCase):
         h = (self.base / "firmware" / "thumb_kde" / "build_opts.h").read_text()
         self.assertIn("#define PK_OPT_LAYER_COUNT 4", h)
         self.assertIn(f"0x{r.recipe_id:08X}UL", h)
+
+    def test_nano_click_gesture_option_is_nano_only(self):
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+        from kloopy.devices import MODEL_APLUS, MODEL_NANO2
+        from kloopy.keycodes import format_keycode
+
+        self.assertIn("nano_click_gesture", [o.key for o in fb.options_for(MODEL_NANO2)])
+        self.assertNotIn("nano_click_gesture", [o.key for o in fb.options_for(MODEL_APLUS)])
+        # dropped for other products, so their recipes and fingerprints don't change
+        self.assertNotIn("nano_click_gesture", fb.normalize_options({"nano_click_gesture": True}, MODEL_APLUS))
+        a = fm.Recipe("x", "aplus")
+        self.assertEqual(a.recipe_id, fm.Recipe("x", "aplus", options={**a.options, "nano_click_gesture": True}).recipe_id)
+        on = fm.Recipe("Gestures", "nano2", options={**fb.default_options(MODEL_NANO2), "nano_click_gesture": True})
+        self.assertNotEqual(on.recipe_id, fm.Recipe("Gestures", "nano2").recipe_id)
+        self.assertIn("#define PK_OPT_NANO_CLICK_GESTURE 1", fb.render_header(on.normalized().options))
+        self.assertNotIn("NANO_CLICK", fb.render_header(fb.default_options(MODEL_APLUS)))
+        self.assertIn("Click, Hold For Gestures", fm.describe_recipe(on).title())
+        self.assertEqual(format_keycode(0x7E4E), "PKC_CLICK_GESTURE")
 
     def test_telemetry_reports_recipe_id(self):
         from kloopy.custom_channel import CustomChannelClient

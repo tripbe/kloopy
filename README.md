@@ -26,7 +26,7 @@ macOS; KDE-only parts are hidden elsewhere.
 |---|---|
 | `firmware/common/` | Shared firmware core: settings over VIA custom channel `0x50` (protocol v2), DPI / sniper, drag scroll, rotation, acceleration, gestures, LEDs, bootloader jump |
 | `firmware/aplus_kde/` | A+ keymap: magnetic scroll wheels, handedness, A+ keys |
-| `firmware/nano2_kde/` | Nano 2 keymap: one button (hold = drag scroll, double-tap = lock), wiggle-to-toggle drag scroll |
+| `firmware/nano2_kde/` | Nano 2 keymap: one button (hold = drag scroll, double-tap = lock; or, by recipe option, click + hold for mouse gestures), wiggle-to-toggle drag scroll |
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
 | `firmware/{classic,thumb,mouse}_kde/` | Experimental keymaps for the RP2040 Classic, Thumb and Mouse (stock base layer, optical wheel at full notches) |
 | `firmware/targets.json` | Product catalogue: QMK keyboard, keymap folder, chip, bootloader, tested or experimental (read by the build scripts, CI and the app) |

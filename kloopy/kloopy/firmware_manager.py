@@ -59,6 +59,9 @@ class Recipe:
         return self.kind == KIND_STOCK
 
     def normalized(self, model: Optional[DeviceModel] = None) -> "Recipe":
+        from .devices import MODELS_BY_ID
+
+        model = model or MODELS_BY_ID.get(self.model_id)
         opts = {} if self.stock else fb.normalize_options(dict(self.options), model)
         return Recipe(self.name, self.model_id, self.kind, opts)
 
@@ -66,7 +69,7 @@ class Recipe:
     def recipe_id(self) -> int:
         """Fingerprint of what the recipe builds (not its name); never 0."""
         canon = json.dumps(
-            {"model": self.model_id, "kind": self.kind, "options": self.options},
+            {"model": self.model_id, "kind": self.kind, "options": self.normalized().options},
             sort_keys=True,
             separators=(",", ":"),
         )

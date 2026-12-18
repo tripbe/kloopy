@@ -141,6 +141,7 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E4B: ("PKC_DRAG_ACTION", "Drag Action (ball sends keys)"),
     0x7E4C: ("PKC_TASK_NEXT", "Task Switch Next (Alt+Tab)"),
     0x7E4D: ("PKC_TASK_PREV", "Task Switch Previous"),
+    0x7E4E: ("PKC_CLICK_GESTURE", "Click / Hold for Gestures"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -434,6 +435,7 @@ def short_button_label(code: int) -> str:
         0x7E4B: "Drag\nAction",
         0x7E4C: "Task\nNext",
         0x7E4D: "Task\nPrev",
+        0x7E4E: "Click /\nGesture",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -871,6 +873,7 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
         ("Drag Action: Ball Sends Keys (Custom FW v2)", 0x7E4B),
         ("Task Switch Next / Alt+Tab (Custom FW v2)", 0x7E4C),
         ("Task Switch Previous (Custom FW v2)", 0x7E4D),
+        ("Click, Hold for Gestures (Custom FW v2)", 0x7E4E),
         ("LED Brightness (Ploopy A+)", 0x7E46),
         ("Drag Scroll: Hold/Toggle (Ploopy A+)", 0x7E43),
         ("Mirror Base Layer LH/RH (Ploopy A+)", 0x7E40),
@@ -973,6 +976,7 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
                 ("Drag Action: Ball Sends Keys", 0x7E4B),
                 ("Task Switch Next / Alt+Tab", 0x7E4C),
                 ("Task Switch Previous", 0x7E4D),
+                ("Click, Hold for Gestures", 0x7E4E),
             ]
         else:
             model_specific = [
@@ -998,6 +1002,7 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
                 ("Drag Action: Ball Sends Keys (Custom FW v2)", 0x7E4B),
                 ("Task Switch Next / Alt+Tab (Custom FW v2)", 0x7E4C),
                 ("Task Switch Previous (Custom FW v2)", 0x7E4D),
+                ("Click, Hold for Gestures (Custom FW v2)", 0x7E4E),
             ]
 
     tail = [

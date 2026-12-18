@@ -12,10 +12,21 @@
 #include "ploopy_kde.h"
 #include "pointing_device_gestures.h"
 
-/* The single button: hold = drag scroll, double-tap = lock drag scroll on.
+/* The single button, chosen by the recipe (build option "Button"):
+ *   default:                   hold = drag scroll, double-tap = lock drag scroll on
+ *   PK_OPT_NANO_CLICK_GESTURE: release without moving = left click, flick the ball while
+ *                              held = mouse gesture (drag scroll then via wiggle)
  * Holding it while plugging in enters the bootloader (bootmagic). */
+#ifndef PK_OPT_NANO_CLICK_GESTURE
+#    define PK_OPT_NANO_CLICK_GESTURE 0
+#endif
+#if PK_OPT_NANO_CLICK_GESTURE
+#    define PK_NANO_BUTTON PKC_CLICK_GESTURE
+#else
+#    define PK_NANO_BUTTON PKC_DRAG_SCROLL_TD
+#endif
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-    [0] = LAYOUT(PKC_DRAG_SCROLL_TD),
+    [0] = LAYOUT(PK_NANO_BUTTON),
     /* further layers exist only up to the build-time layer count (Build & Flash dialog) */
 #if PK_OPT_LAYER_COUNT > 1
     [1] = LAYOUT(_______),

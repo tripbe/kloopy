@@ -269,7 +269,7 @@ class BuildFlashDialog(QDialog):
         form = QFormLayout(box)
         self._widgets: Dict[str, QWidget] = {}
         opts = fb.load_options(model)
-        for opt in fb.BUILD_OPTIONS:
+        for opt in fb.options_for(self.model):
             help_text = fb.option_help(opt, model)
             if opt.is_bool:
                 w = QCheckBox(opt.label)
@@ -421,7 +421,7 @@ class BuildFlashDialog(QDialog):
         self.cmb_kind.setCurrentIndex(max(0, self.cmb_kind.findData(recipe.kind)))
         if not recipe.stock:
             opts = fb.normalize_options(recipe.options, self.model)
-            for opt in fb.BUILD_OPTIONS:
+            for opt in fb.options_for(self.model):
                 w = self._widgets[opt.key]
                 if isinstance(w, QCheckBox):
                     w.setChecked(bool(opts[opt.key]))
@@ -512,7 +512,7 @@ class BuildFlashDialog(QDialog):
             self.flash_file(str(dlg.chosen.uf2), entry=dlg.chosen)
 
     def _reset_defaults(self) -> None:
-        for opt in fb.BUILD_OPTIONS:
+        for opt in fb.options_for(self.model):
             w = self._widgets[opt.key]
             if isinstance(w, QCheckBox):
                 w.setChecked(bool(opt.default))

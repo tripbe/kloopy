@@ -204,7 +204,8 @@ enum my_keycodes {
     PKC_DRAG_SCROLL_TD, /* 0x7E4A: hold = momentary, double-tap = lock on (tap again to unlock) */
     PKC_DRAG_ACTION,    /* 0x7E4B: hold, ball movement sends dragact_keys */
     PKC_TASK_NEXT,      /* 0x7E4C: Alt+Tab */
-    PKC_TASK_PREV       /* 0x7E4D: Alt+Shift+Tab */
+    PKC_TASK_PREV,      /* 0x7E4D: Alt+Shift+Tab */
+    PKC_CLICK_GESTURE   /* 0x7E4E: release without moving = left click; flick the ball while held = mouse gesture */
 };
 
 /* Required by drashna/pointing_device_gestures; place in the keymap's keymap.c.

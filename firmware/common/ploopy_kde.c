@@ -717,7 +717,16 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
  * Gestures, Layer Changes, Lifecycle & Keycodes
  * ========================================================================= */
 
+/* PKC_CLICK_GESTURE: press starts a gesture; on release the gestures module decides
+ * on its next pointing task. If it fires a gesture, that clears the pending click;
+ * if the ball moved less than the threshold, housekeeping sends the click. */
+#define CLICK_GESTURE_RESOLVE_MS 30
+static bool     click_gesture_pending = false;
+static bool     click_gesture_plain   = false; /* gestures off: an ordinary left button */
+static uint32_t click_gesture_release = 0;
+
 void pointing_device_gestures_trigger(uint8_t direction) {
+    click_gesture_pending = false; /* a gesture fired (or was filtered): no click */
     if (!(ext_cfg.gesture_flags & 0x01) || direction >= 8) {
         return;
     }
@@ -775,6 +784,11 @@ void keyboard_post_init_user(void) {
 
 void housekeeping_task_user(void) {
     taskswitch_housekeeping();
+
+    if (click_gesture_pending && timer_elapsed32(click_gesture_release) >= CLICK_GESTURE_RESOLVE_MS) {
+        click_gesture_pending = false;
+        tap_code16(MS_BTN1);
+    }
 
     if (leds_dirty) {
         leds_dirty = false;
@@ -891,6 +905,29 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     }
                     pk_ds_key_set(false);
                 }
+            }
+            return false;
+
+        case PKC_CLICK_GESTURE:
+            if (record->event.pressed) {
+                click_gesture_pending = false;
+                click_gesture_plain   = !(ext_cfg.gesture_flags & 0x01);
+                if (click_gesture_plain) {
+                    register_code16(MS_BTN1); /* gestures off: click and drag as usual */
+                } else {
+                    pointing_device_gestures_start();
+                    gesture_led_active = true;
+                    pk_refresh_leds();
+                }
+            } else if (click_gesture_plain) {
+                unregister_code16(MS_BTN1);
+                click_gesture_plain = false;
+            } else {
+                pointing_device_gestures_end();
+                gesture_led_active    = false;
+                pk_refresh_leds();
+                click_gesture_pending = true;
+                click_gesture_release = timer_read32();
             }
             return false;
 
