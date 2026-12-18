@@ -2227,6 +2227,20 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             self.assertEqual(panel.cfg.taphold[0].tap, 0x00D1)
             self.assertTrue(panel.push_to_device_and_save())
             self.assertEqual(panel.client.read_taphold(0).double_tap, 0x00D2)
+            # assigning a slot opens its editor; clicking a slot button does too
+            win.right_tabs.setCurrentIndex(0)
+            win.selected_col = 1
+            win._apply_keycode_to_selected(0x7E51)  # slot 3
+            self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+            self.assertEqual(panel.subtabs.currentIndex(), panel.TAPHOLD_TAB)
+            self.assertEqual(panel.th_list.currentRow(), 2)
+            panel.assignTabRequested.emit()
+            self.assertEqual(win.right_tabs.currentIndex(), 0)
+            win._on_button_selected(0)  # an ordinary button: stays on Assign
+            self.assertEqual(win.right_tabs.currentIndex(), 0)
+            win._on_button_selected(1)
+            self.assertEqual(panel.th_list.currentRow(), 2)
+            self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
             # memory monitor
             panel.refresh_sysinfo()
             self.assertIn("bytes", panel.sys_bars["ram"].format())

@@ -304,6 +304,7 @@ class CustomFirmwarePanel(QWidget):
     bootloaderRequested = pyqtSignal()
     buildFlashRequested = pyqtSignal()
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
+    assignTabRequested = pyqtSignal()  # "← Back to Assign" on the Tap / Hold page
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -829,11 +830,24 @@ class CustomFirmwarePanel(QWidget):
         g.setColumnStretch(2, 1)
         row.addWidget(box, stretch=1)
         v.addLayout(row)
+        note_row = QHBoxLayout()
         note = QLabel("Changes take effect with <b>Apply &amp; Save to Trackball EEPROM</b> below.")
-        v.addWidget(note)
+        note_row.addWidget(note, stretch=1)
+        back = QPushButton("← Back to Assign")
+        back.setToolTip("Give the selected button another action")
+        back.clicked.connect(self.assignTabRequested.emit)
+        note_row.addWidget(back)
+        v.addLayout(note_row)
         v.addStretch(1)
         self.th_list.setCurrentRow(0)
         return w
+
+    TAPHOLD_TAB = 5  # index of "6. Tap / Hold" in subtabs
+
+    def show_taphold_slot(self, slot: int) -> None:
+        self.subtabs.setCurrentIndex(self.TAPHOLD_TAB)
+        if 0 <= slot < self.th_list.count():
+            self.th_list.setCurrentRow(slot)
 
     def _th_current(self) -> TapHoldSlot:
         return self.cfg.taphold[max(0, self.th_list.currentRow())]

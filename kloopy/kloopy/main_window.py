@@ -600,6 +600,7 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
         self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
+        self.custom_fw_panel.assignTabRequested.connect(lambda: self.right_tabs.setCurrentIndex(0))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
@@ -1416,10 +1417,21 @@ class MainWindow(QMainWindow):
     def _on_button_selected(self, col: int) -> None:
         self.selected_col = col
         self._refresh_canvas_and_summary()
+        self._open_taphold_editor_for(self.keymap[self.current_layer][col])
 
     def _apply_keycode_to_selected(self, kc: int) -> None:
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
         self.picker.note_recent(kc)
+        self._open_taphold_editor_for(kc)
+
+    def _open_taphold_editor_for(self, kc: int) -> bool:
+        """A button with a tap/hold slot: show that slot in Custom Firmware → Tap / Hold."""
+        slot = kc - 0x7E4F
+        if not (0 <= slot < len(self._taphold_slots())):
+            return False
+        self.right_tabs.setCurrentIndex(self._custom_fw_tab_index)
+        self.custom_fw_panel.show_taphold_slot(slot)
+        return True
 
     def _builder_keycode(self) -> int:
         mods = 0
