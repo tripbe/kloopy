@@ -2231,5 +2231,41 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             win.close()
             app.processEvents()
 
+
+class ProfileNameTests(unittest.TestCase):
+    """Saved profiles start with the device and the date/time (DDMMYY HHMM)."""
+
+    def test_prefix(self):
+        import datetime
+        from kloopy.profiles import prefixed_profile_name, profile_name_prefix
+
+        t = datetime.datetime(2026, 12, 18, 21, 40)
+        self.assertEqual(profile_name_prefix("Ploopy Nano 2", t), "Nano 2 181226 2140")
+        self.assertEqual(prefixed_profile_name("Ploopy A+", "  KDE-Daily ", t), "A+ 181226 2140 KDE-Daily")
+        self.assertEqual(prefixed_profile_name("Ploopy Adept", "", t), "Adept 181226 2140")
+
+    def test_save_dialog_uses_prefix(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import main_window
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProfileStore(Path(tmp))
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
+            with mock.patch.object(main_window.QInputDialog, "getText", lambda *a, **k: ("Work", True)):
+                win._save_profile()
+            with mock.patch.object(main_window.QInputDialog, "getText", lambda *a, **k: ("", True)):
+                win._save_profile()
+            names = sorted(p.name for p in store.list_profiles())
+            self.assertEqual(len(names), 2, names)
+            self.assertTrue(all(n.startswith("A+_") for n in names), names)
+            self.assertTrue(any(n.endswith("_Work.json") for n in names), names)
+            win.close()
+            app.processEvents()
+
 if __name__ == "__main__":
     unittest.main()

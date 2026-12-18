@@ -233,8 +233,23 @@ def load_layout_json(path: Path, expected_model: Optional[DeviceModel] = None) -
 
 
 def _slugify(name: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", name.strip()).strip("_")
+    slug = re.sub(r"[^a-zA-Z0-9._+-]+", "_", name.strip()).strip("_")
     return slug or "profile"
+
+
+def profile_name_prefix(short_name: str, now: Optional["datetime.datetime"] = None) -> str:
+    """Device and time a saved profile's name starts with, e.g. "Nano 2 181226 2140"."""
+    import datetime
+
+    now = now or datetime.datetime.now()
+    device = short_name[len("Ploopy "):] if short_name.startswith("Ploopy ") else short_name
+    return f"{device} {now:%d%m%y %H%M}"
+
+
+def prefixed_profile_name(short_name: str, name: str, now: Optional["datetime.datetime"] = None) -> str:
+    prefix = profile_name_prefix(short_name, now)
+    name = name.strip()
+    return f"{prefix} {name}" if name else prefix
 
 
 class ProfileStore:

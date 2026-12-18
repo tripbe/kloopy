@@ -100,7 +100,14 @@ from .macro_editor import MacroEditor
 from .macros import MacroNames, MacroSlot, read_slots, write_slots
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
-from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
+from .profiles import (
+    Profile,
+    ProfileStore,
+    load_layout_json,
+    prefixed_profile_name,
+    profile_name_prefix,
+    save_layout_json,
+)
 
 
 def make_app_icon() -> QIcon:
@@ -1719,11 +1726,16 @@ class MainWindow(QMainWindow):
         self._rebuild_tray_menu()
 
     def _save_profile(self) -> None:
-        name, ok = QInputDialog.getText(self, "Save Profile", "Profile name (e.g. KDE-Daily):")
-        if not ok or not name.strip():
+        prefix = profile_name_prefix(self.model.short_name)
+        name, ok = QInputDialog.getText(
+            self,
+            "Save Profile",
+            f"Name (optional, e.g. KDE-Daily). Saved as “{prefix} <name>”:",
+        )
+        if not ok:
             return
         profile = Profile(
-            name=name.strip(),
+            name=prefixed_profile_name(self.model.short_name, name),
             keymap=self.keymap,
             layer_names=self.layer_names,
             kde_mouse=self.kde_mouse_settings if self.kde_mouse.available else None,
