@@ -1038,6 +1038,7 @@ class MainWindow(QMainWindow):
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
+        self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
 
     def _current_macros(self) -> Optional[List[MacroSlot]]:
         """Saved macros for profiles/backups; None when there are none to keep."""
@@ -1056,6 +1057,7 @@ class MainWindow(QMainWindow):
 
     def _on_macros_saved(self) -> None:
         self.macro_names_store.set(self.model.model_id, self.macro_editor.names())
+        self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
         self._update_picker_context()
         self._refresh_canvas_and_summary()
 

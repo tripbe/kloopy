@@ -912,6 +912,7 @@ class CustomFirmwarePanel(QWidget):
             ("main_stack", "Main loop stack (peak)"),
             ("irq_stack", "Interrupt stack (peak)"),
             ("settings", "Settings storage"),
+            ("macros", "Macro storage"),
         ):
             bar = QProgressBar()
             bar.setTextVisible(True)
@@ -945,9 +946,21 @@ class CustomFirmwarePanel(QWidget):
         bar.setValue(int(1000 * used / total))
         bar.setFormat(f"{used:,} of {total:,} bytes ({pct} %)")
 
+    def set_macro_usage(self, used: int, size: int, slots_used: int, slot_count: int) -> None:
+        """Macro memory (VIA's macro buffer), from the Macros tab: what is on the trackball."""
+        bar = self.sys_bars["macros"]
+        if size <= 0:
+            bar.setValue(0)
+            bar.setFormat("no macro memory reported")
+            return
+        self._set_bar(bar, used, size)
+        bar.setFormat(bar.format() + f" — {slots_used} of {slot_count} macros in use")
+
     def show_sysinfo(self, info: Optional[SysInfo]) -> None:
         if info is None:
-            for bar in self.sys_bars.values():
+            for key, bar in self.sys_bars.items():
+                if key == "macros":
+                    continue  # comes from VIA, not from the custom firmware
                 bar.setValue(0)
                 bar.setFormat("not reported by this firmware")
             self.sys_free.setText("—")

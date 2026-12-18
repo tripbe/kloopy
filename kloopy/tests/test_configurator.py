@@ -2326,5 +2326,61 @@ class FlashCloseProtectionTests(unittest.TestCase):
             self.assertFalse(win.isVisible())
         app.processEvents()
 
+
+class MacroPresetTests(unittest.TestCase):
+    """Macro presets per system and the macro storage line on the Device page."""
+
+    def test_presets_encode_and_fit(self):
+        from kloopy import macro_presets as mp
+        from kloopy.macros import encode_buffer, encode_macro
+
+        for preset in mp.all_presets():
+            steps = preset.steps()
+            self.assertTrue(steps, preset.name)
+            encode_macro(steps)  # every step is valid on the trackball
+        # each system's set fits the A+'s macro memory together with the tests
+        for name, presets in mp.SYSTEM_PRESETS.items():
+            data = encode_buffer([p.steps() for p in mp.TEST_PRESETS + presets], 1 << 30)
+            self.assertLess(len(data), 900, name)
+        ctrl_a = mp.SYSTEM_PRESETS["KDE / Linux"][0].steps()
+        self.assertEqual([(s.kind, s.value) for s in ctrl_a[:3]], [("down", 0xE0), ("tap", 0x04), ("up", 0xE0)])
+        cmd_a = mp.SYSTEM_PRESETS["macOS"][0].steps()
+        self.assertEqual(cmd_a[0].value, 0xE3)  # Cmd = GUI
+
+    def test_editor_menu_fill_and_device_page(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import macro_editor, macro_presets as mp
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
+            win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
+            ed = win.macro_editor
+            menu_titles = [a.text() for a in ed.btn_presets.menu().actions()]
+            self.assertEqual(menu_titles[0], "Test macros")
+            self.assertTrue(any("(this computer)" in t for t in menu_titles), menu_titles)
+            ed.slot_list.setCurrentRow(0)
+            self.assertTrue(ed.load_preset(mp.TEST_PRESETS[0]))
+            self.assertEqual(ed.slots()[0].name, "Test: type hello")
+            # a filled slot is only replaced after asking
+            with mock.patch.object(macro_editor.QMessageBox, "question",
+                                   return_value=macro_editor.QMessageBox.StandardButton.No):
+                self.assertFalse(ed.load_preset(mp.TEST_PRESETS[1]))
+            placed = ed.fill_empty_slots(mp.SYSTEM_PRESETS["Windows"])
+            self.assertEqual(placed, len(mp.SYSTEM_PRESETS["Windows"]))
+            self.assertEqual(ed.slots()[1].name, "Select all + copy")
+            self.assertTrue(ed.save_to_device())
+            used, size, in_use, count = ed.stored_usage()
+            self.assertEqual(in_use, 1 + placed)
+            fmt = win.custom_fw_panel.sys_bars["macros"].format()
+            self.assertIn(f"{used:,} of {size:,} bytes", fmt)
+            self.assertIn(f"{in_use} of {count} macros in use", fmt)
+            win.close()
+            app.processEvents()
+
 if __name__ == "__main__":
     unittest.main()

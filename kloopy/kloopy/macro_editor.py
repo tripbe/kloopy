@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -26,6 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import macro_presets
 from .keycodes import format_keycode, parse_keycode
 from .macros import (
     MacroError,
@@ -174,7 +176,10 @@ class MacroEditor(QWidget):
         self.btn_add_text.clicked.connect(self._add_text)
         self.btn_add_delay = QPushButton("+ Wait…")
         self.btn_add_delay.clicked.connect(self._add_delay)
-        for b in (self.btn_add_key, self.btn_add_text, self.btn_add_delay):
+        self.btn_presets = QPushButton("Presets ▾")
+        self.btn_presets.setToolTip("Ready-made macros for KDE / Linux, Windows and macOS, and test macros")
+        self.btn_presets.setMenu(self._build_preset_menu())
+        for b in (self.btn_add_key, self.btn_add_text, self.btn_add_delay, self.btn_presets):
             add_row.addWidget(b)
         rv.addLayout(add_row)
 
@@ -244,6 +249,76 @@ class MacroEditor(QWidget):
         v.addLayout(bottom)
 
         self.set_slots(None, [], 0)
+
+    # ---- presets ----------------------------------------------------------
+
+    def _build_preset_menu(self) -> QMenu:
+        menu = QMenu(self)
+        tests = menu.addMenu("Test macros")
+        for preset in macro_presets.TEST_PRESETS:
+            self._add_preset_action(tests, preset)
+        here = macro_presets.system_for_this_computer()
+        systems = [here] + [n for n in macro_presets.SYSTEM_PRESETS if n != here]
+        for name in systems:
+            sub = menu.addMenu(name + (" (this computer)" if name == here else ""))
+            for preset in macro_presets.SYSTEM_PRESETS[name]:
+                self._add_preset_action(sub, preset)
+            sub.addSeparator()
+            act = sub.addAction("Fill the empty slots with all of these")
+            act.triggered.connect(lambda _c=False, n=name: self.fill_empty_slots(macro_presets.SYSTEM_PRESETS[n]))
+        return menu
+
+    def _add_preset_action(self, menu: QMenu, preset: "macro_presets.MacroPreset") -> None:
+        act = menu.addAction(preset.name)
+        act.setToolTip(preset.description)
+        act.setStatusTip(preset.description)
+        act.triggered.connect(lambda _c=False, p=preset: self.load_preset(p))
+        menu.setToolTipsVisible(True)
+
+    def load_preset(self, preset: "macro_presets.MacroPreset", confirm: bool = True) -> bool:
+        """Put a preset into the selected slot (asks before replacing a non-empty one)."""
+        if not (0 <= self._current < len(self._slots)):
+            return False
+        slot = self._slots[self._current]
+        if confirm and slot.steps:
+            ans = QMessageBox.question(
+                self, "Replace Macro", f"Replace macro {self._current} “{slot.name or 'unnamed'}” with “{preset.name}”?"
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return False
+        self._slots[self._current] = preset.slot()
+        self.edt_name.setText(preset.name)
+        self._refresh_steps()
+        self._after_edit()
+        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Save to use it.")
+        return True
+
+    def fill_empty_slots(self, presets) -> int:
+        """Put presets into the empty slots, in order. Returns how many were placed."""
+        placed = 0
+        queue = list(presets)
+        for i, slot in enumerate(self._slots):
+            if not queue:
+                break
+            if not slot.steps and not slot.name:
+                self._slots[i] = queue.pop(0).slot()
+                placed += 1
+        self._rebuild_slot_list(select=max(0, self._current))
+        self._update_dirty()
+        msg = f"Placed {placed} preset macros in empty slots. Save to use them."
+        if queue:
+            msg += f" {len(queue)} did not fit (no empty slot left)."
+        self.statusMessage.emit(msg)
+        return placed
+
+    def stored_usage(self):
+        """(bytes used, buffer size, slots used, slot count) of the macros on the trackball."""
+        try:
+            used = len(encode_buffer([s.steps for s in self._saved], 1 << 30))
+        except MacroError:
+            used = 0
+        in_use = sum(1 for s in self._saved if s.steps)
+        return used, self._buffer_size, in_use, len(self._saved)
 
     # ---- public API -------------------------------------------------------
     def set_slots(self, device, slots: List[MacroSlot], buffer_size: int) -> None:
