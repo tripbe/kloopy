@@ -330,6 +330,31 @@ class TrackballCanvas(QWidget):
         badge_centers = {0: pt(134, 336)}
         return shapes, label_boxes, badge_centers
 
+    def _build_generic_shapes(
+        self, scale: float, rect, pt
+    ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
+        """Simple layout for products without a drawn outline yet (Classic, Thumb, Mouse):
+        the first half of the buttons in a row above the ball, the rest below it."""
+        n = self._model.cols
+        top = (n + 1) // 2
+        rows = [(list(range(top)), 24.0), (list(range(top, n)), 292.0)]
+        shapes: Dict[int, QPainterPath] = {}
+        label_boxes: Dict[int, QRectF] = {}
+        badge_centers: Dict[int, QPointF] = {}
+        for cols, y in rows:
+            if not cols:
+                continue
+            gap = 8.0
+            width = (340.0 - gap * (len(cols) - 1)) / len(cols)
+            for i, col in enumerate(cols):
+                x = 40.0 + i * (width + gap)
+                path = QPainterPath()
+                path.addRoundedRect(rect(x, y, width, 88), 18.0 * scale, 18.0 * scale)
+                shapes[col] = path
+                label_boxes[col] = rect(x + 6, y + 14, width - 12, 64)
+                badge_centers[col] = pt(x + 12, y + 12)
+        return shapes, label_boxes, badge_centers
+
     def _build_adept_shapes(
         self, scale: float, rect, pt
     ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
@@ -484,6 +509,10 @@ class TrackballCanvas(QWidget):
             )
         elif is_nano2:
             self._hit_shapes, custom_label_boxes, custom_badge_centers = self._build_nano2_shapes(
+                scale, rect, pt
+            )
+        elif model_id != "aplus":
+            self._hit_shapes, custom_label_boxes, custom_badge_centers = self._build_generic_shapes(
                 scale, rect, pt
             )
         else:

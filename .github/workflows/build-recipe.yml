@@ -1,0 +1,53 @@
+# Builds one firmware recipe on request (Kloopy's Build & Flash dialog, method
+# "GitHub Actions"). Started with: gh workflow run build-recipe.yml -f recipe=<json> -f request=<id>
+name: Build firmware recipe
+run-name: Kloopy recipe ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      recipe:
+        description: Recipe JSON (schema kloopy-recipe-v1)
+        required: true
+      request:
+        description: Request id, used to find this run and its download
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/qmk/qmk_cli:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trust the checkout (container runs as root)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache QMK tree
+        uses: actions/cache@v4
+        with:
+          path: qmk_firmware
+          key: qmk-${{ hashFiles('.github/scripts/fetch-qmk.sh') }}
+      - name: Fetch pinned QMK and drashna modules
+        run: bash .github/scripts/fetch-qmk.sh qmk_firmware
+      - name: Build the recipe
+        env:
+          RECIPE: ${{ inputs.recipe }}
+        run: |
+          read -r DEVICE KIND < <(cd kloopy && python3 -m kloopy.cloud_build prepare --recipe "$RECIPE")
+          if [ "$KIND" = stock ]; then
+            bash kloopy/build-firmware.sh --stock "$DEVICE"
+          else
+            bash kloopy/build-firmware.sh "$DEVICE"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kloopy-recipe-${{ inputs.request }}
+          path: kloopy/firmware/*.uf2
+          if-no-files-found: error
+          retention-days: 3

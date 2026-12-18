@@ -1,10 +1,11 @@
-"""Supported Ploopy trackball device definitions (Ploopy A+, Adept and Nano 2)."""
+"""Supported Ploopy device definitions (A+, Adept, Nano 2; Classic, Thumb, Mouse experimental)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+from . import firmware_catalog
 from .keycodes import (
     APLUS_BUTTONS,
     ButtonSpec,
@@ -43,6 +44,14 @@ class DeviceModel:
     sensor_dpi_range: Tuple[int, int] = (100, 12000)
     has_wheels: bool = False
     has_leds: bool = False
+    # VAL_INFO device type the custom firmware reports (PK_DEVICE_* in ploopy_kde.h)
+    fw_device_type: int = 0
+    # lower-case words in the USB product name that identify this model
+    name_keys: Tuple[str, ...] = ()
+    # firmware builds, but has not been tested on real hardware
+    experimental: bool = False
+    # has a scroll wheel the stock board code drives (optical encoder)
+    has_encoder_wheel: bool = False
 
     def matches_usb(self, vid: int, pid: int) -> bool:
         return vid == self.vid and pid in self.pids
@@ -57,7 +66,7 @@ class DeviceModel:
             return "adept" in low or "madromys" in low
         if self.model_id == "nano2":
             return "nano 2" in low or "nano_2" in low or "nano2" in low
-        return False
+        return any(k in low for k in self.name_keys)
 
     def factory_keymap_list(self, layer_count: Optional[int] = None) -> List[List[int]]:
         n = layer_count or self.default_layer_count
@@ -92,6 +101,7 @@ MODEL_APLUS = DeviceModel(
     sensor_dpi_range=(100, 12000),
     has_wheels=True,
     has_leds=True,
+    fw_device_type=0x01,
 )
 
 
@@ -161,6 +171,7 @@ MODEL_ADEPT = DeviceModel(
     supports_custom_fw=True,  # firmware/adept_kde
     sensor="PMW3360",
     sensor_dpi_range=(100, 12000),
+    fw_device_type=0x03,
 )
 
 # ---------------------------------------------------------------------------
@@ -206,17 +217,113 @@ MODEL_NANO2 = DeviceModel(
     supports_custom_fw=True,
     sensor="PAW3222",
     sensor_dpi_range=(480, 4020),
+    fw_device_type=0x02,
 )
 
-ALL_MODELS: Tuple[DeviceModel, ...] = (MODEL_APLUS, MODEL_ADEPT, MODEL_NANO2)
+
+# ---------------------------------------------------------------------------
+# Experimental: RP2040 Classic, Thumb and Mouse. The firmware builds (firmware/
+# {classic,thumb,mouse}_kde); not yet tested on a real device. Button order and
+# defaults from keyboards/ploopyco/<board> (keyboard.json layout + stock keymap);
+# ButtonSpec.col is the matrix column, which is what VIA's keymap uses.
+# ---------------------------------------------------------------------------
+
+_BTN1, _BTN2, _BTN3, _BTN4, _BTN5 = 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5
+_DPI = 0x7E47  # PKC_BLINKY_DPI_CONFIG
+_TRNS = 0x0001
+
+
+def _layers(n: int) -> Tuple[str, ...]:
+    return ("L0: Base", "L1: KDE Linux") + tuple(f"L{i}: Custom {i}" for i in range(2, n))
+
+
+def _keymap(base: Tuple[int, ...]) -> Tuple[Tuple[int, ...], ...]:
+    return (base,) + tuple((_TRNS,) * len(base) for _ in range(7))
+
+
+CLASSIC_BUTTONS: Tuple[ButtonSpec, ...] = (
+    ButtonSpec(0, "Left", "Left (L-Click)", _BTN1),
+    ButtonSpec(1, "Middle", "Middle (M-Click)", _BTN3),
+    ButtonSpec(2, "Right", "Right (R-Click)", _BTN2),
+    ButtonSpec(3, "Back", "Lower Left (Btn 4)", _BTN4),
+    ButtonSpec(4, "Forward", "Lower Right (Btn 5)", _BTN5),
+)
+
+THUMB_BUTTONS: Tuple[ButtonSpec, ...] = (
+    ButtonSpec(0, "Back", "Outer Left (Btn 4)", _BTN4),
+    ButtonSpec(1, "DPI", "DPI Button", _DPI),
+    ButtonSpec(2, "Left", "Left (L-Click)", _BTN1),
+    ButtonSpec(3, "Middle", "Middle (M-Click)", _BTN3),
+    ButtonSpec(4, "Right", "Right (R-Click)", _BTN2),
+    ButtonSpec(5, "Forward", "Outer Right (Btn 5)", _BTN5),
+)
+
+MOUSE_BUTTONS: Tuple[ButtonSpec, ...] = (
+    ButtonSpec(0, "Left", "Left (L-Click)", _BTN1),
+    ButtonSpec(1, "Middle", "Wheel Press (M-Click)", _BTN3),
+    ButtonSpec(2, "Right", "Right (R-Click)", _BTN2),
+    ButtonSpec(3, "Back", "Side Rear (Btn 4)", _BTN4),
+    ButtonSpec(4, "Forward", "Side Front (Btn 5)", _BTN5),
+    ButtonSpec(5, "Paste", "Front Right (Ctrl+V)", 0x0119),
+    ButtonSpec(6, "Copy", "Front Left (Ctrl+C)", 0x0106),
+    ButtonSpec(7, "DPI", "DPI Button", _DPI),
+)
+
+
+def _experimental(
+    model_id: str, name: str, short: str, pid: int, buttons: Tuple[ButtonSpec, ...],
+    fw_type: int, name_keys: Tuple[str, ...], trigger_col: int,
+) -> DeviceModel:
+    base = tuple(b.default_rh for b in sorted(buttons, key=lambda b: b.col))
+    return DeviceModel(
+        model_id=model_id,
+        name=name,
+        short_name=short,
+        vid=PLOOPY_VID,
+        pids=(pid,),
+        cols=len(buttons),
+        default_layer_count=8,
+        buttons=buttons,
+        layer_names=_layers(8),
+        factory_keymap=_keymap(base),
+        kde_layer_index=1,
+        kde_trigger_col=trigger_col,
+        kde_layer_preset=(_TRNS,) * len(buttons),
+        via_vendor_product_id=(PLOOPY_VID << 16) | pid,
+        custom_keycode_base=0x7E00,  # QK_KB_0: DPI_CONFIG, DRAG_SCROLL (ploopyco.h)
+        supports_custom_fw=True,
+        sensor="PMW3360",
+        sensor_dpi_range=(100, 12000),
+        fw_device_type=fw_type,
+        name_keys=name_keys,
+        experimental=True,
+        has_encoder_wheel=True,
+    )
+
+
+MODEL_CLASSIC = _experimental(
+    "classic", "Ploopy Classic Trackball", "Ploopy Classic", 0x5442, CLASSIC_BUTTONS, 0x04,
+    ("classic",), trigger_col=4,
+)
+MODEL_THUMB = _experimental(
+    "thumb", "Ploopy Thumb Trackball", "Ploopy Thumb", 0x5C46, THUMB_BUTTONS, 0x05,
+    ("thumb",), trigger_col=5,
+)
+MODEL_MOUSE = _experimental(
+    "mouse", "Ploopy Mouse", "Ploopy Mouse", 0x4D6F, MOUSE_BUTTONS, 0x06,
+    ("ploopy mouse",), trigger_col=4,
+)
+
+ALL_MODELS: Tuple[DeviceModel, ...] = (
+    MODEL_APLUS, MODEL_ADEPT, MODEL_NANO2, MODEL_CLASSIC, MODEL_THUMB, MODEL_MOUSE,
+)
 MODELS_BY_ID: Dict[str, DeviceModel] = {m.model_id: m for m in ALL_MODELS}
 
 
-# QMK keyboard target per model that has the KDE custom firmware (keymap "kde_custom")
+# QMK keyboard target per model that has the KDE custom firmware (keymap "kde_custom"),
+# from the product catalogue firmware/targets.json
 CUSTOM_FW_KEYBOARDS: Dict[str, str] = {
-    "aplus": "ploopyco/aplus/rev2_001",
-    "nano2": "ploopyco/nano_2/rev2_003",
-    "adept": "ploopyco/madromys/rev1_001",
+    tid: t.keyboard for tid, t in firmware_catalog.TARGETS.items()
 }
 
 

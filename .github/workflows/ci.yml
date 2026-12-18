@@ -36,7 +36,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   firmware:
-    name: Firmware (A+, Nano 2, Adept)
+    name: Firmware (all products, plus stock for restore)
     runs-on: ubuntu-latest
     container: ghcr.io/qmk/qmk_cli:latest
     steps:
@@ -52,8 +52,12 @@ jobs:
         run: bash .github/scripts/fetch-qmk.sh qmk_firmware
       - name: Build
         run: |
-          for d in aplus nano2 adept; do
+          for d in aplus nano2 adept classic thumb mouse; do
             bash kloopy/build-firmware.sh "$d"
+          done
+          # Ploopy's stock firmware, so a trackball can go back without build tools
+          for d in aplus nano2 adept; do
+            bash kloopy/build-firmware.sh --stock "$d"
           done
       - uses: actions/upload-artifact@v4
         with:

@@ -17,6 +17,8 @@ macOS; KDE-only parts are hidden elsewhere.
 > assigning buttons in the app.
 > 🧪 macOS: tests pass in CI (Intel); not yet run on a real Mac.
 > 🧪 GNOME / other Linux desktops: should work, not yet tested.
+> 🧪 Ploopy Classic, Thumb and Mouse (RP2040 versions): the firmware builds and the app
+> supports them, but they have not been tested on a real device yet.
 > Computers without the QMK build tools flash the ready-made firmware in
 > `firmware/prebuilt/` from the app. **[Status, setup and test log per system →](docs/PLATFORMS.md)**
 
@@ -26,6 +28,8 @@ macOS; KDE-only parts are hidden elsewhere.
 | `firmware/aplus_kde/` | A+ keymap: magnetic scroll wheels, handedness, A+ keys |
 | `firmware/nano2_kde/` | Nano 2 keymap: one button (hold = drag scroll, double-tap = lock), wiggle-to-toggle drag scroll |
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
+| `firmware/{classic,thumb,mouse}_kde/` | Experimental keymaps for the RP2040 Classic, Thumb and Mouse (stock base layer, optical wheel at full notches) |
+| `firmware/targets.json` | Product catalogue: QMK keyboard, keymap folder, chip, bootloader, tested or experimental (read by the build scripts, CI and the app) |
 | `firmware/prebuilt/` | Ready-made firmware for all three trackballs (default build options), for computers without QMK tools |
 | `kloopy/` | Desktop configurator (see its README); OS differences in `platform_support.py` and `hid_device.py` |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
@@ -33,7 +37,7 @@ macOS; KDE-only parts are hidden elsewhere.
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
 | `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |
 | `docs/TODO.md` | Planned features not started yet |
-| `.github/` | CI: tests on Linux, Windows and macOS; firmware builds |
+| `.github/` | CI: tests on Linux, Windows and macOS; firmware builds; `build-recipe.yml` builds one recipe on request (firmware manager) |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 
 ## Requirements
@@ -88,16 +92,24 @@ Windows, `~/Library/Application Support/kloopy` on macOS; an older
 
 ## Build and flash firmware
 
-**Ready-built firmware:** every CI run builds the custom firmware for all three trackballs
-with the default build options. Open a run under
+**Supported products** are listed in `firmware/targets.json` (the product catalogue):
+A+, Nano 2 and Adept (tested), and the RP2040 Classic (rev1_007), Thumb (rev1_002) and
+Mouse (rev1_003) (experimental: they build, but nobody has tested them on hardware yet).
+The older ATmega32U4 models (Mini, Nano v1, early Classic/Thumb/Mouse) are not supported:
+too little flash for the shared core, and they don't flash by UF2.
+
+**Ready-built firmware:** every CI run builds the custom firmware for every product
+with the default build options, plus Ploopy's stock firmware for the tested ones. Open a run under
 [Actions](https://github.com/tripbe/kloopy/actions/workflows/ci.yml) and download the
 `kloopy-firmware` artifact (needs a GitHub login). To build yourself, or with your own
 build options:
 
 ```bash
-kloopy/build-firmware.sh [aplus|nano2|adept]   # links the keymap into qmk_firmware, builds the UF2
-kloopy/flash-firmware.sh [aplus|nano2|adept]   # waits for RPI-RP2, copies the UF2
-kloopy/flash-firmware.sh aplus --factory # roll back to stock (needs aplus-trackball/)
+kloopy/build-firmware.sh nano2           # links the keymap into qmk_firmware, builds the UF2
+kloopy/flash-firmware.sh nano2           # waits for RPI-RP2, copies the UF2
+kloopy/build-firmware.sh --stock nano2   # Ploopy's stock firmware (default keymap + VIA)
+kloopy/flash-firmware.sh nano2 --stock   # back to stock
+kloopy/flash-firmware.sh aplus --factory # A+: Ploopy's factory UF2 (needs aplus-trackball/)
 ```
 
 The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders under `qmk_firmware/` are symlinks.
@@ -112,6 +124,24 @@ double-tap window, wiggle sensitivity, NKRO, debug console) are written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
 Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**
 (the file in `firmware/prebuilt/`) and **Choose File…** for any other `.uf2`.
+
+### Firmware manager
+
+The Build & Flash dialog is also the firmware manager:
+
+- **Recipes:** a recipe is the product, the firmware (Kloopy's, or **Ploopy stock** to go
+  back) and the build options. Save, delete, import and export them; they live in the
+  settings folder under `recipes/`. A Kloopy build carries the recipe's fingerprint, and
+  the trackball reports it, so the dialog shows which recipe it runs.
+- **Build with:** *QMK on this computer* (the tools above), *QMK container* (Docker or
+  Podman with QMK's official `qmk_cli` image; no QMK install, works on Windows and macOS;
+  the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
+  (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy
+  downloads the result; needs the GitHub CLI `gh`, logged in, and the workflow on the
+  default branch).
+- **Firmware Library…:** every build is kept (the newest 10 per product, plus the one
+  flashed last) with its recipe, date, build method and git commit. Flash any of them
+  again to go back.
 
 **Button map and flashing:** VIA resets the button map and macros whenever the new
 firmware was built on a different day than the one on the trackball. Trackball settings

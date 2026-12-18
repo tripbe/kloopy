@@ -57,6 +57,17 @@ def config_base_dir() -> Path:
     return Path(xdg) if xdg else Path.home() / ".config"
 
 
+def cache_base_dir() -> Path:
+    """The per-user cache folder (downloads and checkouts that can be rebuilt)."""
+    if IS_WINDOWS:
+        local = os.environ.get("LOCALAPPDATA")
+        return Path(local) if local else Path.home() / "AppData" / "Local"
+    if IS_MACOS:
+        return Path.home() / "Library" / "Caches"
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    return Path(xdg) if xdg else Path.home() / ".cache"
+
+
 def permission_hint(path: str) -> str:
     """What to do when the trackball's raw HID interface can't be opened."""
     if IS_LINUX:

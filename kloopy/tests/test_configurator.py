@@ -94,8 +94,10 @@ class KeycodeTests(unittest.TestCase):
         self.assertEqual(format_keycode(0x7E01), "DRAG_SCROLL")
         self.assertEqual(model_for_usb(0x5043, 0x81DB), MODEL_APLUS)
         self.assertEqual(model_for_usb(0x5043, 0x5C47), MODEL_ADEPT)
-        self.assertIsNone(model_for_usb(0x5043, 0x5442))
-        self.assertEqual([m.model_id for m in ALL_MODELS], ["aplus", "adept", "nano2"])
+        self.assertIsNone(model_for_usb(0x5043, 0x1EAB))  # Mini (ATmega32U4): not supported
+        self.assertEqual(
+            [m.model_id for m in ALL_MODELS], ["aplus", "adept", "nano2", "classic", "thumb", "mouse"]
+        )
 
     def test_human_shortcuts(self) -> None:
         # Meta+Alt+C -> LAG(KC_C) = 0x0C06
@@ -966,6 +968,11 @@ class FirmwareBuilderTests(unittest.TestCase):
             self.assertIn("building", log)
             self.assertIn("custom firmware v2", log)
             self.assertTrue((self.repo / "firmware" / "nano2_kde" / "build_opts.h").is_file())
+            # the build went into the firmware library and is marked as flashed
+            from kloopy import firmware_manager as fm
+
+            self.assertIn("PK_OPT_RECIPE_ID", (self.repo / "firmware" / "nano2_kde" / "build_opts.h").read_text())
+            self.assertTrue(any(e.flashed_at for e in fm.list_library("nano2")), log)
             dlg.close()
             app.processEvents()
 
@@ -1704,11 +1711,33 @@ def setUpModule():
 
     _no_hardware = mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [])
     _no_hardware.start()
+    # Firmware manager: only the (patched) local build counts, and recipes / the library
+    # live in a temporary settings folder, never the real one
+    from kloopy import firmware_manager
+
+    global _fm_tmp
+    _fm_tmp = tempfile.TemporaryDirectory()
+    for p in (
+        mock.patch.object(firmware_manager, "container_runtime", lambda: None),
+        mock.patch.object(firmware_manager, "github_repo", lambda repo_dir=None: None),
+        mock.patch.object(firmware_manager, "default_config_dir", lambda: Path(_fm_tmp.name)),
+        mock.patch.object(firmware_manager, "git_commit", lambda repo_dir=None: "test"),
+    ):
+        p.start()
+        _module_patches.append(p)
+
+
+_module_patches = []
+_fm_tmp = None
 
 
 def tearDownModule():
     if _no_hardware is not None:
         _no_hardware.stop()
+    for p in _module_patches:
+        p.stop()
+    if _fm_tmp is not None:
+        _fm_tmp.cleanup()
 
 class PlatformSupportTests(unittest.TestCase):
     """The per-OS layer: settings folder, bootloader drive, desktop detection, hidapi."""
@@ -1861,6 +1890,181 @@ class PlatformSupportTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"hid": None, "hidraw": None}), mock.patch.object(ps, "IS_LINUX", False):
             with self.assertRaisesRegex(hd.HidDeviceError, "pip install hidapi"):
                 hd._list_hidapi()
+
+
+class FirmwareManagerTests(unittest.TestCase):
+    """Product catalogue, recipes, firmware library and build methods."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_catalogue_matches_models_and_keymaps(self):
+        from kloopy import firmware_catalog as fc
+        from kloopy.devices import ALL_MODELS
+
+        repo = fc.REPO_DIR
+        self.assertEqual(set(fc.TARGETS), {m.model_id for m in ALL_MODELS if m.supports_custom_fw})
+        for m in ALL_MODELS:
+            t = fc.target_for(m.model_id)
+            self.assertTrue((repo / "firmware" / t.keymap_src / "keymap.c").is_file(), t)
+            self.assertEqual(t.experimental, m.experimental, m.model_id)
+            self.assertTrue(m.fw_device_type, m.model_id)
+            # every button has a default and the base layer matches the button list
+            self.assertEqual(len(m.factory_keymap[0]), m.cols)
+            self.assertEqual(sorted(b.col for b in m.buttons), list(range(m.cols)))
+            self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text())
+        self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "ploopyco_nano_2_rev2_003_default.uf2")
+
+    def test_recipe_fingerprint_and_files(self):
+        from kloopy import firmware_manager as fm
+
+        a = fm.Recipe("Work", "nano2")
+        b = fm.Recipe("Home", "nano2")
+        self.assertEqual(a.recipe_id, b.recipe_id)  # the name is not part of what gets built
+        c = fm.Recipe("Work", "nano2", options={**a.options, "layer_count": 4})
+        self.assertNotEqual(a.recipe_id, c.recipe_id)
+        self.assertNotEqual(a.recipe_id, fm.Recipe("Work", "adept").recipe_id)
+        stock = fm.Recipe("Stock", "nano2", fm.KIND_STOCK, {})
+        self.assertNotEqual(stock.recipe_id, a.recipe_id)
+        path = fm.save_recipe(c, self.base)
+        self.assertEqual([r.name for r in fm.list_recipes("nano2", self.base)], ["Work"])
+        self.assertEqual(fm.load_recipe(path).options["layer_count"], 4)
+        self.assertEqual(fm.list_recipes("adept", self.base), [])
+        with self.assertRaises(ValueError):
+            fm.Recipe.from_json({"schema": "something-else"})
+        with self.assertRaises(ValueError):
+            fm.Recipe.from_json({"schema": fm.RECIPE_SCHEMA, "model_id": "trackpad"})
+        # out-of-range options are clamped when loaded
+        raw = c.to_json()
+        raw["options"]["layer_count"] = 99
+        self.assertLessEqual(fm.Recipe.from_json(raw).options["layer_count"], 8)
+        fm.delete_recipe(c, self.base)
+        self.assertEqual(fm.list_recipes("nano2", self.base), [])
+        self.assertIn("Layers", fm.describe_recipe(c).title())
+        self.assertIn("stock", fm.describe_recipe(stock))
+
+    def test_library_keeps_dedupes_and_prunes(self):
+        import datetime as dt
+        from kloopy import firmware_manager as fm
+
+        r = fm.Recipe("Work", "adept")
+        uf2 = self.base / "x.uf2"
+        entries = []
+        for i in range(13):
+            uf2.write_bytes(b"build %d" % i)
+            when = dt.datetime(2026, 12, 1, 10, i)
+            entries.append(fm.add_to_library(uf2, r, "test", base=self.base, commit="abc", now=when))
+            if i == 1:
+                fm.mark_flashed(entries[1], now=when)
+        # same file again: not stored twice
+        again = fm.add_to_library(uf2, r, "test", base=self.base, commit="abc")
+        self.assertEqual(again.uf2, entries[-1].uf2)
+        lib = fm.list_library("adept", self.base)
+        self.assertEqual(len(lib), fm.LIBRARY_KEEP + 1)  # newest 10 + the one flashed last
+        self.assertEqual(lib[0].uf2, entries[-1].uf2)  # newest first
+        self.assertIn(entries[1].uf2, [e.uf2 for e in lib])
+        self.assertNotIn(entries[0].uf2, [e.uf2 for e in lib])
+        self.assertEqual(lib[0].recipe.name, "Work")
+        self.assertIn("commit abc", lib[0].summary())
+        found = fm.find_by_recipe_id("adept", r.recipe_id, self.base)
+        self.assertIsNotNone(found)
+        fm.delete_from_library(lib[0])
+        self.assertEqual(len(fm.list_library("adept", self.base)), fm.LIBRARY_KEEP)
+
+    def test_build_commands_per_method(self):
+        from unittest import mock
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+        from kloopy.devices import MODEL_CLASSIC, MODEL_NANO2
+
+        stock = fm.Recipe("Stock", "nano2", fm.KIND_STOCK, {})
+        kloopy = fm.Recipe("K", "classic")
+        local = fm.build_command(MODEL_NANO2, stock, fm.METHOD_LOCAL)
+        self.assertEqual(local[-2:], ["--stock", "nano2"])
+        self.assertEqual(fm.output_uf2(MODEL_NANO2, stock).name, "ploopyco_nano_2_rev2_003_default.uf2")
+        self.assertEqual(fm.output_uf2(MODEL_CLASSIC, kloopy).name, "ploopyco_trackball_rev1_007_kde_custom.uf2")
+        with mock.patch.object(fm, "container_runtime", lambda: "podman"), \
+             mock.patch.object(fm, "container_cache_dir", lambda base=None: self.base / "qmk"):
+            c = fm.build_command(MODEL_CLASSIC, kloopy, fm.METHOD_CONTAINER)
+        self.assertEqual(c[:3], ["podman", "run", "--rm"])
+        self.assertIn(fm.CONTAINER_IMAGE, c)
+        self.assertIn(f"{fb.REPO_DIR}:/kloopy", c)
+        self.assertIn("build-firmware.sh classic", c[-1])
+        self.assertIn("fetch-qmk.sh", c[-1])
+        with mock.patch.object(fm, "github_repo", lambda repo_dir=None: "someone/kloopy"):
+            cloud = fm.build_command(MODEL_NANO2, stock, fm.METHOD_CLOUD)
+        self.assertEqual(cloud[1:3], ["-m", "kloopy.cloud_build"])
+        self.assertIn("someone/kloopy", cloud)
+        self.assertEqual(fm.Recipe.from_json(json.loads(cloud[cloud.index("--recipe") + 1])).kind, fm.KIND_STOCK)
+        # no build options for stock firmware
+        self.assertIsNone(fm.prepare_build(MODEL_NANO2, stock))
+
+    def test_cloud_prepare_writes_options(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        from kloopy import cloud_build
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+
+        (self.base / "firmware" / "thumb_kde").mkdir(parents=True)
+        r = fm.Recipe("T", "thumb", options={**fb.default_options(), "layer_count": 4})
+        out = io.StringIO()
+        with mock.patch.object(fb, "REPO_DIR", self.base), redirect_stdout(out):
+            cloud_build.main(["prepare", "--recipe", json.dumps(r.to_json())])
+        self.assertEqual(out.getvalue().split(), ["thumb", "kloopy"])
+        h = (self.base / "firmware" / "thumb_kde" / "build_opts.h").read_text()
+        self.assertIn("#define PK_OPT_LAYER_COUNT 4", h)
+        self.assertIn(f"0x{r.recipe_id:08X}UL", h)
+
+    def test_telemetry_reports_recipe_id(self):
+        from kloopy.custom_channel import CustomChannelClient
+        from kloopy.devices import MODEL_THUMB
+
+        dev = MockPloopyDevice(model=MODEL_THUMB)
+        dev.connect()
+        self.assertIsNone(CustomChannelClient(dev.xfer).probe_telemetry().recipe_id)
+        dev.recipe_id = 0x12345678
+        tel = CustomChannelClient(dev.xfer).probe_telemetry()
+        self.assertEqual(tel.recipe_id, 0x12345678)
+        self.assertEqual(tel.device_type, 0x05)
+
+    def test_dialog_stock_kind_and_recipes(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import build_dialog
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+        from kloopy.devices import MODEL_MOUSE
+
+        app = QApplication.instance() or QApplication([])
+        with mock.patch.object(fb, "build_tools_missing", lambda: None):
+            dlg = build_dialog.BuildFlashDialog(MODEL_MOUSE, reboot_to_bootloader=lambda: False)
+            self.assertIn("Experimental", " ".join(
+                w.text() for w in dlg.findChildren(build_dialog.QLabel)))
+            dlg.cmb_kind.setCurrentIndex(dlg.cmb_kind.findData(fm.KIND_STOCK))
+            self.assertFalse(dlg._widgets["layer_count"].isEnabled())
+            self.assertTrue(dlg.current_recipe().stock)
+            self.assertEqual(dlg.current_recipe().options, {})
+            dlg.cmb_kind.setCurrentIndex(dlg.cmb_kind.findData(fm.KIND_KLOOPY))
+            self.assertTrue(dlg._widgets["layer_count"].isEnabled())
+            dlg._widgets["layer_count"].setValue(3)
+            with mock.patch.object(build_dialog.QInputDialog, "getText", lambda *a, **k: ("Lean", True)):
+                dlg._save_recipe()
+            self.assertEqual(dlg.cmb_recipe.currentText(), "Lean")
+            dlg._widgets["layer_count"].setValue(8)
+            dlg.cmb_recipe.setCurrentIndex(0)
+            dlg.cmb_recipe.setCurrentIndex(dlg.cmb_recipe.findText("Lean"))
+            self.assertEqual(dlg._widgets["layer_count"].value(), 3)
+            self.assertIn("recipe “Lean”", dlg._describe_running_recipe(dlg.current_recipe().recipe_id))
+            self.assertIn("not in this computer", dlg._describe_running_recipe(0xDEADBEEF))
+            dlg.close()
+            app.processEvents()
 
 if __name__ == "__main__":
     unittest.main()

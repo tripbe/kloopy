@@ -1,0 +1,120 @@
+"""Build a firmware recipe with GitHub Actions and download the result.
+
+Run by the Build & Flash dialog (or by hand):
+
+    python -m kloopy.cloud_build --repo owner/name --recipe '<recipe json>' --out file.uf2
+
+Uses the GitHub CLI (gh), which must be logged in. Starts the build-recipe workflow in
+the repo, waits for it, downloads the firmware and copies it to --out. The workflow
+must exist on the repo's default branch (GitHub only offers manual workflows from
+there); it builds from --ref (default: the current local branch, if pushed).
+
+In CI the same module prepares the build from the recipe:
+
+    python -m kloopy.cloud_build prepare --recipe '<recipe json>'
+
+which writes the build options and prints "<device> <stock|kloopy>".
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+WORKFLOW = "build-recipe.yml"
+
+
+def _gh(*args: str, capture: bool = True) -> str:
+    res = subprocess.run(["gh", *args], capture_output=capture, text=True)
+    if res.returncode != 0:
+        msg = (res.stderr or res.stdout or "").strip() if capture else ""
+        raise SystemExit(f"gh {' '.join(args[:2])} failed: {msg}")
+    return res.stdout if capture else ""
+
+
+def _current_branch() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def prepare(recipe_json: str) -> int:
+    from . import firmware_manager as fm
+    from .devices import MODELS_BY_ID
+
+    recipe = fm.Recipe.from_json(json.loads(recipe_json))
+    model = MODELS_BY_ID[recipe.model_id]
+    fm.prepare_build(model, recipe)
+    print(recipe.model_id, "stock" if recipe.stock else "kloopy")
+    return 0
+
+
+def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
+    from . import firmware_manager as fm
+
+    recipe = fm.Recipe.from_json(json.loads(recipe_json))
+    request = uuid.uuid4().hex[:12]
+    ref = ref or _current_branch() or "main"
+    print(f"Starting the cloud build in {repo} (branch {ref}, request {request}) …", flush=True)
+    _gh(
+        "workflow", "run", WORKFLOW, "-R", repo, "--ref", ref,
+        "-f", f"recipe={json.dumps(recipe.to_json(), separators=(',', ':'))}",
+        "-f", f"request={request}",
+    )
+    run_id = ""
+    for _ in range(40):  # the run shows up after a few seconds
+        time.sleep(3)
+        runs = json.loads(
+            _gh("run", "list", "-R", repo, "-w", WORKFLOW, "-L", "20", "--json", "databaseId,displayTitle")
+        )
+        match = [r for r in runs if request in r.get("displayTitle", "")]
+        if match:
+            run_id = str(match[0]["databaseId"])
+            break
+    if not run_id:
+        raise SystemExit("The cloud build did not start (no run found). Check the repo's Actions tab.")
+    print(f"Build running: https://github.com/{repo}/actions/runs/{run_id}", flush=True)
+    res = subprocess.run(["gh", "run", "watch", run_id, "-R", repo, "--exit-status", "-i", "10"])
+    if res.returncode != 0:
+        raise SystemExit(f"The cloud build failed. Log: gh run view {run_id} -R {repo} --log-failed")
+    with tempfile.TemporaryDirectory() as tmp:
+        _gh("run", "download", run_id, "-R", repo, "-n", f"kloopy-recipe-{request}", "-D", tmp)
+        files = list(Path(tmp).rglob("*.uf2"))
+        if len(files) != 1:
+            raise SystemExit(f"Expected one .uf2 in the download, found {len(files)}")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(files[0], out)
+    print(f"Downloaded {out}", flush=True)
+    return 0
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "prepare":
+        p = argparse.ArgumentParser(prog="cloud_build prepare")
+        p.add_argument("--recipe", required=True)
+        a = p.parse_args(argv[1:])
+        return prepare(a.recipe)
+    p = argparse.ArgumentParser(prog="cloud_build")
+    p.add_argument("--repo", required=True, help="owner/name on GitHub")
+    p.add_argument("--recipe", required=True, help="recipe JSON")
+    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--ref", default="", help="branch to build (default: current)")
+    a = p.parse_args(argv)
+    if not shutil.which("gh"):
+        raise SystemExit("The GitHub CLI (gh) is not installed.")
+    return build(a.repo, a.recipe, a.out, a.ref)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -63,9 +63,16 @@ enum aplus_custom_value_id {
 #define PK_DEVICE_APLUS 0x01
 #define PK_DEVICE_NANO2 0x02
 #define PK_DEVICE_ADEPT 0x03
+#define PK_DEVICE_CLASSIC 0x04 /* experimental: built, not tested on hardware */
+#define PK_DEVICE_THUMB   0x05 /* experimental */
+#define PK_DEVICE_MOUSE   0x06 /* experimental */
 
 #ifndef PK_DEVICE_TYPE
 #    error "Define PK_DEVICE_TYPE in the keymap's config.h"
+#endif
+/* Fingerprint of the firmware manager recipe this build came from (build_opts.h) */
+#ifndef PK_OPT_RECIPE_ID
+#    define PK_OPT_RECIPE_ID 0UL
 #endif
 #ifndef PK_DPI_MIN
 #    define PK_DPI_MIN 100

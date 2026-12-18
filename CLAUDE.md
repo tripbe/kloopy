@@ -36,6 +36,17 @@ differences (settings folder, bootloader drive, process kill, HID backend) belon
 `platform_support.py` and `hid_device.py`, not scattered through the app. An app change needs the tests
 to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware protocol.
 
+## Firmware manager
+
+`firmware/targets.json` is the product catalogue (QMK keyboard, keymap folder, status);
+build-firmware.sh, flash-firmware.sh, CI and `firmware_catalog.py` read it. Adding a
+product: an entry there, a keymap folder under `firmware/` (copy the Adept's), a
+`PK_DEVICE_*` id, a `DeviceModel` in `devices.py`, and the product in CI's firmware job.
+Recipes, the firmware library and the build methods (local, container, GitHub Actions)
+are in `firmware_manager.py` and `cloud_build.py`; `build-recipe.yml` must stay on the
+default branch for the cloud method. Experimental products stay `"status":
+"experimental"` until tested on hardware.
+
 ## Do not break
 
 - **Settings stored on the trackballs** (`pk_config_t` in `ploopy_kde.h`, 192-byte EEPROM
@@ -43,7 +54,8 @@ to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware
   `_Static_assert` on the size, and give new fields a safe meaning for the zero bytes old
   firmware leaves behind (see `ext2_version` and `keymap_layers`). `PK_CONFIG_MAGIC`'s
   value must never change, or every trackball loses its settings.
-- **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`,
+- **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`
+  (bytes 20–23 = recipe fingerprint, 0 = none),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

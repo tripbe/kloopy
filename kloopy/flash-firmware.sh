@@ -2,43 +2,68 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# Usage: flash-firmware.sh [aplus|nano2|adept] [--factory]   (default: aplus)
+# Usage: flash-firmware.sh [DEVICE] [--factory|--stock]   (default: aplus)
+#   DEVICE: a target in firmware/targets.json (aplus, nano2, adept, classic, thumb, mouse)
+#   --stock: flash Ploopy's stock firmware built with build-firmware.sh --stock
+#   --factory: A+ only, the factory UF2 bundled in aplus-trackball/
+REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 DEVICE="aplus"
 FACTORY=0
+STOCK=0
 for arg in "$@"; do
   case "$arg" in
-    aplus|nano2|adept) DEVICE="$arg" ;;
     --factory) FACTORY=1 ;;
-    *) echo "Unknown argument '$arg'" >&2; exit 2 ;;
+    --stock) STOCK=1 ;;
+    -*) echo "Unknown argument '$arg'" >&2; exit 2 ;;
+    *) DEVICE="$arg" ;;
   esac
 done
 
+if ! KEYBOARD="$(python3 - "$REPO_DIR/firmware/targets.json" "$DEVICE" <<'PY'
+import json, sys
+targets = json.load(open(sys.argv[1]))["targets"]
+t = targets.get(sys.argv[2])
+if t is None:
+    sys.stderr.write("Unknown device '%s' (expected one of: %s)\n" % (sys.argv[2], ", ".join(targets)))
+    sys.exit(2)
+print(t["keyboard"] + " " + t.get("stock_keymap", "default"))
+PY
+)"; then
+  exit 2
+fi
+STOCK_KEYMAP="${KEYBOARD#* }"
+KEYBOARD="${KEYBOARD% *}"
+CUSTOM_UF2="$SCRIPT_DIR/firmware/${KEYBOARD//\//_}_kde_custom.uf2"
+FACTORY_UF2=""
 case "$DEVICE" in
   aplus)
-    CUSTOM_UF2="$SCRIPT_DIR/firmware/ploopyco_aplus_rev2_001_kde_custom.uf2"
     FACTORY_UF2="$SCRIPT_DIR/../aplus-trackball/firmwares/aplus.uf2"
     BOOT_STEPS=("Unplug your Ploopy A+"
                 "Hold Button #1 (Lower-Left / Left Click — NOT the wheel)"
                 "Plug USB back in and release once RPI-RP2 mounts") ;;
   nano2)
-    CUSTOM_UF2="$SCRIPT_DIR/firmware/ploopyco_nano_2_rev2_003_kde_custom.uf2"
-    FACTORY_UF2=""
     BOOT_STEPS=("Unplug your Ploopy Nano 2"
                 "Hold its button (or bridge the two gold BOOT vias with tweezers)"
                 "Plug USB back in and release once RPI-RP2 mounts") ;;
   adept)
-    CUSTOM_UF2="$SCRIPT_DIR/firmware/ploopyco_madromys_rev1_001_kde_custom.uf2"
-    FACTORY_UF2=""
     BOOT_STEPS=("Unplug your Ploopy Adept"
                 "Hold the bottom-left button (left click)"
                 "Plug USB back in and release once RPI-RP2 mounts") ;;
+  *)
+    BOOT_STEPS=("Unplug the device"
+                "Hold its bootmagic button (matrix 0,3; see the app's Build & Flash dialog)"
+                "Plug USB back in and release once RPI-RP2 mounts") ;;
 esac
+if [[ "$STOCK" == 1 ]]; then
+  FACTORY=1
+  FACTORY_UF2="$SCRIPT_DIR/firmware/${KEYBOARD//\//_}_${STOCK_KEYMAP}.uf2"
+fi
 
 TARGET_UF2="$CUSTOM_UF2"
 if [[ "$FACTORY" == 1 ]]; then
   if [[ -z "$FACTORY_UF2" ]]; then
-    echo "No bundled factory UF2 for $DEVICE; build its ':via' keymap from qmk_firmware instead" >&2
-    echo "  (nano2: ploopyco/nano_2/rev2_003:via, adept: ploopyco/madromys/rev1_001:via)." >&2
+    echo "No bundled factory UF2 for $DEVICE; build the stock firmware and use --stock:" >&2
+    echo "  kloopy/build-firmware.sh --stock $DEVICE && kloopy/flash-firmware.sh $DEVICE --stock" >&2
     exit 1
   fi
   TARGET_UF2="$FACTORY_UF2"

@@ -1,0 +1,421 @@
+"""Firmware manager: recipes, the firmware library and the ways to build.
+
+- A *recipe* is product + kind (Kloopy's firmware or Ploopy's stock firmware) + build
+  options, saved as JSON in the settings folder (recipes/). Its fingerprint (recipe_id)
+  is compiled into Kloopy firmware and reported in VAL_INFO, so the app can tell which
+  recipe a trackball runs.
+- The *library* keeps every firmware Kloopy built or flashed (firmware-library/<model>/),
+  each .uf2 with a .json describing it, so an earlier build can be flashed again.
+- *Build methods*: local QMK tools, a QMK container (Docker or Podman, no local QMK),
+  or GitHub Actions in the project's repo (needs the GitHub CLI, nothing else).
+
+GUI-free so the dialog, the CLI and the tests share it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import datetime as _dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from typing import Dict, List, Optional
+import zlib
+
+from . import firmware_builder as fb
+from . import firmware_catalog, platform_support
+from .devices import DeviceModel
+from .profiles import default_config_dir
+
+RECIPE_SCHEMA = "kloopy-recipe-v1"
+BUILD_SCHEMA = "kloopy-build-v1"
+KIND_KLOOPY = "kloopy"
+KIND_STOCK = "stock"
+LIBRARY_KEEP = 10  # builds kept per product (flashed ones count too)
+
+CONTAINER_IMAGE = "ghcr.io/qmk/qmk_cli:latest"
+CLOUD_WORKFLOW = "build-recipe.yml"
+
+
+# ---------------------------------------------------------------------------
+# Recipes
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Recipe:
+    name: str
+    model_id: str
+    kind: str = KIND_KLOOPY
+    options: Dict[str, fb.OptionValue] = field(default_factory=fb.default_options)
+
+    @property
+    def stock(self) -> bool:
+        return self.kind == KIND_STOCK
+
+    def normalized(self, model: Optional[DeviceModel] = None) -> "Recipe":
+        opts = {} if self.stock else fb.normalize_options(dict(self.options), model)
+        return Recipe(self.name, self.model_id, self.kind, opts)
+
+    @property
+    def recipe_id(self) -> int:
+        """Fingerprint of what the recipe builds (not its name); never 0."""
+        canon = json.dumps(
+            {"model": self.model_id, "kind": self.kind, "options": self.options},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return zlib.crc32(canon.encode()) or 1
+
+    def to_json(self) -> dict:
+        return {
+            "schema": RECIPE_SCHEMA,
+            "name": self.name,
+            "model_id": self.model_id,
+            "kind": self.kind,
+            "options": self.options,
+        }
+
+    @classmethod
+    def from_json(cls, raw: dict) -> "Recipe":
+        if raw.get("schema") != RECIPE_SCHEMA:
+            raise ValueError("not a Kloopy firmware recipe")
+        kind = raw.get("kind", KIND_KLOOPY)
+        if kind not in (KIND_KLOOPY, KIND_STOCK):
+            raise ValueError(f"unknown recipe kind {kind!r}")
+        model_id = str(raw.get("model_id", ""))
+        if model_id not in firmware_catalog.TARGETS:
+            raise ValueError(f"unknown product {model_id!r}")
+        r = cls(str(raw.get("name") or "Unnamed"), model_id, kind, dict(raw.get("options") or {}))
+        return r.normalized()
+
+
+def recipes_dir(base: Optional[Path] = None) -> Path:
+    return (base or default_config_dir()) / "recipes"
+
+
+def _slug(text: str) -> str:
+    s = re.sub(r"[^A-Za-z0-9._-]+", "-", text.strip()).strip("-.")
+    return s[:60] or "recipe"
+
+
+def recipe_path(recipe: Recipe, base: Optional[Path] = None) -> Path:
+    return recipes_dir(base) / f"{recipe.model_id}-{_slug(recipe.name)}.json"
+
+
+def save_recipe(recipe: Recipe, base: Optional[Path] = None) -> Path:
+    path = recipe_path(recipe, base)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(recipe.normalized().to_json(), indent=2) + "\n")
+    return path
+
+
+def load_recipe(path: Path) -> Recipe:
+    return Recipe.from_json(json.loads(Path(path).read_text()))
+
+
+def list_recipes(model_id: str, base: Optional[Path] = None) -> List[Recipe]:
+    out: List[Recipe] = []
+    d = recipes_dir(base)
+    for p in sorted(d.glob(f"{model_id}-*.json")) if d.is_dir() else []:
+        try:
+            r = load_recipe(p)
+        except (OSError, ValueError):
+            continue
+        if r.model_id == model_id:
+            out.append(r)
+    return out
+
+
+def delete_recipe(recipe: Recipe, base: Optional[Path] = None) -> None:
+    recipe_path(recipe, base).unlink(missing_ok=True)
+
+
+def describe_recipe(recipe: Recipe) -> str:
+    if recipe.stock:
+        return "Ploopy's stock firmware (QMK default keymap with VIA)"
+    diff = [
+        f"{o.label}: {recipe.options[o.key]}"
+        for o in fb.BUILD_OPTIONS
+        if o.key in recipe.options and recipe.options[o.key] != o.default
+    ]
+    return "Kloopy firmware, " + ("; ".join(diff) if diff else "default options")
+
+
+# ---------------------------------------------------------------------------
+# Firmware library
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class LibraryEntry:
+    uf2: Path
+    meta: dict
+
+    @property
+    def meta_path(self) -> Path:
+        return self.uf2.with_suffix(".json")
+
+    @property
+    def built_at(self) -> str:
+        return str(self.meta.get("built_at", ""))
+
+    @property
+    def recipe(self) -> Optional[Recipe]:
+        try:
+            return Recipe.from_json(self.meta.get("recipe") or {})
+        except ValueError:
+            return None
+
+    @property
+    def flashed_at(self) -> List[str]:
+        return list(self.meta.get("flashed_at") or [])
+
+    def summary(self) -> str:
+        r = self.recipe
+        what = describe_recipe(r) if r else "unknown recipe"
+        name = f"“{r.name}”, " if r and r.name else ""
+        src = self.meta.get("source", "?")
+        commit = self.meta.get("git_commit") or "?"
+        return f"{name}{what} — built {self.built_at} ({src}, commit {commit})"
+
+
+def library_dir(model_id: str, base: Optional[Path] = None) -> Path:
+    return (base or default_config_dir()) / "firmware-library" / model_id
+
+
+def git_commit(repo_dir: Optional[Path] = None) -> str:
+    repo = repo_dir or fb.REPO_DIR
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout.strip()
+        if not head:
+            return ""
+        dirty = subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain", "--", "firmware"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout.strip()
+        return head + ("-dirty" if dirty else "")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def add_to_library(
+    uf2: Path,
+    recipe: Recipe,
+    source: str,
+    base: Optional[Path] = None,
+    commit: Optional[str] = None,
+    now: Optional[_dt.datetime] = None,
+) -> LibraryEntry:
+    """Copy a built or chosen .uf2 into the library with a description; prunes old ones.
+    The same file (same SHA-256) is not stored twice."""
+    uf2 = Path(uf2)
+    sha = _sha256(uf2)
+    for e in list_library(recipe.model_id, base):
+        if e.meta.get("uf2_sha256") == sha:
+            return e
+    now = now or _dt.datetime.now()
+    d = library_dir(recipe.model_id, base)
+    d.mkdir(parents=True, exist_ok=True)
+    stem = f"{now:%Y%m%d-%H%M%S}-{recipe.kind}-{recipe.recipe_id:08x}"
+    target = d / f"{stem}.uf2"
+    shutil.copyfile(uf2, target)
+    meta = {
+        "schema": BUILD_SCHEMA,
+        "model_id": recipe.model_id,
+        "recipe": recipe.to_json(),
+        "recipe_id": recipe.recipe_id,
+        "built_at": f"{now:%Y-%m-%d %H:%M}",
+        "source": source,
+        "git_commit": commit if commit is not None else git_commit(),
+        "uf2_sha256": sha,
+        "original_name": uf2.name,
+        "flashed_at": [],
+    }
+    target.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
+    prune_library(recipe.model_id, base=base)
+    return LibraryEntry(target, meta)
+
+
+def list_library(model_id: str, base: Optional[Path] = None) -> List[LibraryEntry]:
+    """Newest first."""
+    d = library_dir(model_id, base)
+    out: List[LibraryEntry] = []
+    for meta_path in sorted(d.glob("*.json"), reverse=True) if d.is_dir() else []:
+        uf2 = meta_path.with_suffix(".uf2")
+        if not uf2.is_file():
+            continue
+        try:
+            meta = json.loads(meta_path.read_text())
+        except (OSError, ValueError):
+            continue
+        if meta.get("schema") == BUILD_SCHEMA:
+            out.append(LibraryEntry(uf2, meta))
+    return out
+
+
+def delete_from_library(entry: LibraryEntry) -> None:
+    entry.uf2.unlink(missing_ok=True)
+    entry.meta_path.unlink(missing_ok=True)
+
+
+def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] = None) -> None:
+    """Keep the newest `keep` builds, plus the one flashed most recently."""
+    entries = list_library(model_id, base)
+    flashed = [e for e in entries if e.flashed_at]
+    last_flashed = max(flashed, key=lambda e: e.flashed_at[-1]) if flashed else None
+    for e in entries[keep:]:
+        if e is not last_flashed:
+            delete_from_library(e)
+
+
+def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> None:
+    now = now or _dt.datetime.now()
+    entry.meta.setdefault("flashed_at", []).append(f"{now:%Y-%m-%d %H:%M}")
+    entry.meta_path.write_text(json.dumps(entry.meta, indent=2) + "\n")
+
+
+def find_by_recipe_id(model_id: str, recipe_id: int, base: Optional[Path] = None) -> Optional[LibraryEntry]:
+    for e in list_library(model_id, base):
+        if e.meta.get("recipe_id") == recipe_id:
+            return e
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Build methods
+# ---------------------------------------------------------------------------
+
+METHOD_LOCAL = "local"
+METHOD_CONTAINER = "container"
+METHOD_CLOUD = "cloud"
+
+METHOD_LABELS = {
+    METHOD_LOCAL: "QMK on this computer",
+    METHOD_CONTAINER: "QMK container (Docker / Podman)",
+    METHOD_CLOUD: "GitHub Actions (cloud)",
+}
+
+
+def container_runtime() -> Optional[str]:
+    for rt in ("podman", "docker"):
+        if shutil.which(rt):
+            return rt
+    return None
+
+
+def container_cache_dir(base: Optional[Path] = None) -> Path:
+    """Where the container keeps its QMK checkout between builds (about 1 GB; in the
+    user's cache folder, so it can be deleted any time)."""
+    return (base or platform_support.cache_base_dir() / "kloopy") / "qmk-container"
+
+
+def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
+    """owner/name of the project's GitHub remote (origin), or None."""
+    try:
+        url = subprocess.run(
+            ["git", "-C", str(repo_dir or fb.REPO_DIR), "remote", "get-url", "origin"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    return m.group(1) if m else None
+
+
+def method_missing(method: str) -> Optional[str]:
+    """None when the method can be used here, else what is missing."""
+    if method == METHOD_LOCAL:
+        return fb.build_tools_missing()
+    if method == METHOD_CONTAINER:
+        return None if container_runtime() else "Docker or Podman"
+    if method == METHOD_CLOUD:
+        if not shutil.which("gh"):
+            return "the GitHub CLI (gh), logged in with gh auth login"
+        if not github_repo():
+            return "a GitHub remote (origin) for this checkout"
+        return None
+    return f"unknown build method {method!r}"
+
+
+def available_methods() -> List[str]:
+    return [m for m in (METHOD_LOCAL, METHOD_CONTAINER, METHOD_CLOUD) if method_missing(m) is None]
+
+
+def output_uf2(model: DeviceModel, recipe: Recipe) -> Path:
+    if not recipe.stock:
+        return fb.uf2_path(model)
+    t = firmware_catalog.target_for(model.model_id)
+    if t is None:
+        raise ValueError(f"No firmware target for {model.name}")
+    return fb.UF2_DIR / t.uf2_name(stock=recipe.stock)
+
+
+def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
+    """Command that builds the recipe into output_uf2(). For Kloopy firmware the
+    caller writes the build options first (prepare_build)."""
+    stock = ["--stock"] if recipe.stock else []
+    if method == METHOD_LOCAL:
+        if not recipe.stock:
+            return fb.build_command(model)
+        return ["bash", str(fb.BUILD_SCRIPT), *stock, model.model_id]
+    if method == METHOD_CONTAINER:
+        rt = container_runtime() or "docker"
+        cache = container_cache_dir()
+        cache.mkdir(parents=True, exist_ok=True)
+        cmd = [rt, "run", "--rm", "-v", f"{fb.REPO_DIR}:/kloopy", "-v", f"{cache}:/qmk"]
+        if rt == "docker" and hasattr(os, "getuid"):
+            # files written into the checkout stay owned by the user, not root
+            cmd += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
+        script = (
+            "git config --global --add safe.directory '*' && "
+            "bash .github/scripts/fetch-qmk.sh /qmk/qmk_firmware && "
+            f"bash kloopy/build-firmware.sh {' '.join(stock + [model.model_id])}"
+        )
+        cmd += ["-e", "QMK_DIR=/qmk/qmk_firmware", "-w", "/kloopy", CONTAINER_IMAGE, "bash", "-c", script]
+        return cmd
+    if method == METHOD_CLOUD:
+        return [
+            sys.executable, "-m", "kloopy.cloud_build",
+            "--repo", github_repo() or "",
+            "--recipe", json.dumps(recipe.to_json(), separators=(",", ":")),
+            "--out", str(output_uf2(model, recipe)),
+        ]
+    raise ValueError(f"unknown build method {method!r}")
+
+
+def prepare_build(model: DeviceModel, recipe: Recipe) -> Optional[Path]:
+    """Write the recipe's build options (with its fingerprint) for local and container
+    builds. Stock firmware has no options. Returns the keymap dir written, if any."""
+    if recipe.stock:
+        return None
+    return fb.write_options(model, recipe.options, recipe_id=recipe.recipe_id)
+
+
+def method_cwd(method: str) -> Path:
+    """Working directory for the build process (the cloud helper runs as a module)."""
+    return fb.APP_DIR if method == METHOD_CLOUD else fb.REPO_DIR
+
+
+def platform_note(method: str) -> str:
+    if method == METHOD_CONTAINER and platform_support.IS_WINDOWS:
+        return "Docker Desktop must be running."
+    if method == METHOD_CLOUD:
+        return "Builds in the project's GitHub repo; takes a few minutes."
+    return ""

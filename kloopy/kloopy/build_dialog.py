@@ -12,6 +12,10 @@ from typing import Callable, Dict, Optional
 from PyQt6.QtCore import QProcess, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor
 from PyQt6.QtWidgets import (
+    QComboBox,
+    QInputDialog,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QCheckBox,
     QDialog,
@@ -29,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import firmware_builder as fb
+from . import firmware_manager as fm
 from . import platform_support
 from .custom_channel import CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
@@ -49,11 +54,85 @@ MANUAL_BOOT_STEPS: Dict[str, str] = {
     "aplus": "Unplug the A+, hold Button #1 (lower-left, not a wheel) and plug it back in.",
     "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in.",
     "adept": "Unplug the Adept, hold the bottom-left button (left click) and plug it back in.",
+    # QMK bootmagic key, matrix 0,3 (keyboards/ploopyco/<board>/info.json)
+    "classic": "Unplug the Classic, hold the back button (lower left) and plug it back in.",
+    "thumb": "Unplug the Thumb, hold the middle button and plug it back in.",
+    "mouse": "Unplug the Mouse, hold the rear side button (back) and plug it back in.",
 }
 
 
 _children = platform_support.child_pids
 kill_process_tree = platform_support.kill_process_tree
+
+
+class FirmwareLibraryDialog(QDialog):
+    """Earlier builds for one product: pick one to flash again, or delete it."""
+
+    def __init__(self, model: DeviceModel, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.model = model
+        self.chosen: Optional[fm.LibraryEntry] = None
+        self.setWindowTitle(f"Firmware Library — {model.short_name}")
+        self.resize(760, 420)
+        v = QVBoxLayout(self)
+        info = QLabel(
+            "Every firmware built here is kept (the newest "
+            f"{fm.LIBRARY_KEEP}, plus the one flashed last). Flash one again to go back to it."
+        )
+        info.setWordWrap(True)
+        v.addWidget(info)
+        self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda _i: self._flash())
+        v.addWidget(self.list, stretch=1)
+        row = QHBoxLayout()
+        self.btn_flash = QPushButton("Flash Selected")
+        self.btn_flash.clicked.connect(self._flash)
+        self.btn_delete = QPushButton("Delete")
+        self.btn_delete.clicked.connect(self._delete)
+        close = QPushButton("Close")
+        close.clicked.connect(self.reject)
+        row.addStretch(1)
+        for b in (self.btn_flash, self.btn_delete, close):
+            row.addWidget(b)
+        v.addLayout(row)
+        self._reload()
+
+    def _reload(self) -> None:
+        self.list.clear()
+        for e in fm.list_library(self.model.model_id):
+            text = e.summary()
+            if e.flashed_at:
+                text += f" — last flashed {e.flashed_at[-1]}"
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, e)
+            item.setToolTip(str(e.uf2))
+            self.list.addItem(item)
+        if self.list.count():
+            self.list.setCurrentRow(0)
+        else:
+            self.list.addItem(QListWidgetItem("No builds yet."))
+        has = self._selected() is not None
+        self.btn_flash.setEnabled(has)
+        self.btn_delete.setEnabled(has)
+
+    def _selected(self) -> Optional[fm.LibraryEntry]:
+        item = self.list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    def _flash(self) -> None:
+        e = self._selected()
+        if e is not None:
+            self.chosen = e
+            self.accept()
+
+    def _delete(self) -> None:
+        e = self._selected()
+        if e is None:
+            return
+        ans = QMessageBox.question(self, "Delete Build", f"Delete this build?\n\n{e.summary()}")
+        if ans == QMessageBox.StandardButton.Yes:
+            fm.delete_from_library(e)
+            self._reload()
 
 
 class BuildFlashDialog(QDialog):
@@ -90,8 +169,17 @@ class BuildFlashDialog(QDialog):
         self._next_note = 0.0
         self._uf2: Path = fb.uf2_path(model)  # what gets flashed: the build output or a chosen file
         self._file_mode = False
-        self._tools_missing = fb.build_tools_missing()
+        self._methods = fm.available_methods()
+        # building is possible with any of the methods (local QMK, container, cloud)
+        self._tools_missing = None if self._methods else (
+            f"QMK tools ({fb.build_tools_missing()}), Docker or Podman, or the GitHub CLI"
+        )
         self._prebuilt = fb.prebuilt_uf2(model)
+        self._library_entry: Optional[fm.LibraryEntry] = None  # what is being flashed, if from the library
+        self._build_recipe: Optional[fm.Recipe] = None
+        self._build_method = ""
+        self._expect_stock = False  # the firmware being flashed is Ploopy's stock firmware
+        self._recipe_id_now = telemetry.recipe_id if telemetry is not None else None
 
         self.setWindowTitle(f"Build && Flash Firmware — {model.short_name}")
         self.resize(800, 820)
@@ -116,10 +204,66 @@ class BuildFlashDialog(QDialog):
             lbl = QLabel(text)
             lbl.setWordWrap(True)
             il.addWidget(lbl)
+        if model.experimental:
+            exp = QLabel(
+                "<b>Experimental:</b> this firmware builds, but has not been tested on a real "
+                f"{model.short_name} yet. Keep the stock firmware at hand (Firmware: Ploopy stock)."
+            )
+            exp.setWordWrap(True)
+            il.addWidget(exp)
         if telemetry is not None and telemetry.build_flags is not None:
             cur = fb.describe_build_flags(telemetry.build_flags, telemetry.build_layer_count or 0)
+            cur += self._describe_running_recipe(telemetry.recipe_id)
             il.addWidget(QLabel(f"<b>Currently flashed:</b> {cur}"))
         v.addWidget(info)
+
+        rbox = QGroupBox("Firmware recipe")
+        rform = QFormLayout(rbox)
+        rrow = QHBoxLayout()
+        self.cmb_recipe = QComboBox()
+        self.cmb_recipe.setToolTip("Saved combinations of firmware and build options for this product")
+        self.cmb_recipe.currentIndexChanged.connect(self._recipe_chosen)
+        rrow.addWidget(self.cmb_recipe, stretch=1)
+        self.btn_recipe_save = QPushButton("Save As…")
+        self.btn_recipe_save.clicked.connect(self._save_recipe)
+        self.btn_recipe_delete = QPushButton("Delete")
+        self.btn_recipe_delete.clicked.connect(self._delete_recipe)
+        self.btn_recipe_import = QPushButton("Import…")
+        self.btn_recipe_import.clicked.connect(self._import_recipe)
+        self.btn_recipe_export = QPushButton("Export…")
+        self.btn_recipe_export.clicked.connect(self._export_recipe)
+        for b in (self.btn_recipe_save, self.btn_recipe_delete, self.btn_recipe_import, self.btn_recipe_export):
+            rrow.addWidget(b)
+        rform.addRow("Recipe:", rrow)
+        self.cmb_kind = QComboBox()
+        self.cmb_kind.addItem("Kloopy firmware (options below)", fm.KIND_KLOOPY)
+        self.cmb_kind.addItem("Ploopy stock firmware (back to stock, with VIA)", fm.KIND_STOCK)
+        self.cmb_kind.setToolTip(
+            "Stock = Ploopy's own firmware built from Ploopy's QMK source: the board's default "
+            "keymap with VIA. Kloopy's extra settings are not available with it."
+        )
+        self.cmb_kind.currentIndexChanged.connect(lambda _i: self._set_busy(False))
+        rform.addRow("Firmware:", self.cmb_kind)
+        mrow = QHBoxLayout()
+        self.cmb_method = QComboBox()
+        for m in (fm.METHOD_LOCAL, fm.METHOD_CONTAINER, fm.METHOD_CLOUD):
+            missing = fm.method_missing(m)
+            self.cmb_method.addItem(fm.METHOD_LABELS[m] + (f" — needs {missing}" if missing else ""), m)
+            item = self.cmb_method.model().item(self.cmb_method.count() - 1)  # type: ignore[union-attr]
+            if missing:
+                item.setEnabled(False)
+            note = fm.platform_note(m)
+            if note:
+                item.setToolTip(note)
+        if self._methods:
+            self.cmb_method.setCurrentIndex(self.cmb_method.findData(self._methods[0]))
+        mrow.addWidget(self.cmb_method, stretch=1)
+        self.btn_library = QPushButton("Firmware Library…")
+        self.btn_library.setToolTip("Earlier builds for this product: flash one again or delete it")
+        self.btn_library.clicked.connect(self._open_library)
+        mrow.addWidget(self.btn_library)
+        rform.addRow("Build with:", mrow)
+        v.addWidget(rbox)
 
         box = QGroupBox("Build-time options")
         form = QFormLayout(box)
@@ -255,6 +399,8 @@ class BuildFlashDialog(QDialog):
 
         self.status = QLabel("")
         v.addWidget(self.status)
+        self._reload_recipes()
+        self._set_busy(False)
 
     # ---- options ----
 
@@ -263,6 +409,107 @@ class BuildFlashDialog(QDialog):
         for key, w in self._widgets.items():
             out[key] = w.isChecked() if isinstance(w, QCheckBox) else w.value()  # type: ignore[union-attr]
         return fb.normalize_options(out, self.model)
+
+    def current_recipe(self) -> fm.Recipe:
+        saved = self.cmb_recipe.currentData()
+        name = saved.name if isinstance(saved, fm.Recipe) else "Custom"
+        kind = self.cmb_kind.currentData() or fm.KIND_KLOOPY
+        opts = {} if kind == fm.KIND_STOCK else self.options()
+        return fm.Recipe(name, self.model.model_id, kind, opts)
+
+    def _apply_recipe(self, recipe: fm.Recipe) -> None:
+        self.cmb_kind.setCurrentIndex(max(0, self.cmb_kind.findData(recipe.kind)))
+        if not recipe.stock:
+            opts = fb.normalize_options(recipe.options, self.model)
+            for opt in fb.BUILD_OPTIONS:
+                w = self._widgets[opt.key]
+                if isinstance(w, QCheckBox):
+                    w.setChecked(bool(opts[opt.key]))
+                else:
+                    w.setValue(int(opts[opt.key]))  # type: ignore[union-attr]
+
+    def _reload_recipes(self, select: str = "") -> None:
+        self.cmb_recipe.blockSignals(True)
+        self.cmb_recipe.clear()
+        self.cmb_recipe.addItem("Current options (not saved)", None)
+        for r in fm.list_recipes(self.model.model_id):
+            self.cmb_recipe.addItem(r.name, r)
+            if r.name == select:
+                self.cmb_recipe.setCurrentIndex(self.cmb_recipe.count() - 1)
+        self.cmb_recipe.blockSignals(False)
+        self.btn_recipe_delete.setEnabled(isinstance(self.cmb_recipe.currentData(), fm.Recipe))
+
+    def _recipe_chosen(self, _index: int) -> None:
+        r = self.cmb_recipe.currentData()
+        self.btn_recipe_delete.setEnabled(isinstance(r, fm.Recipe))
+        if isinstance(r, fm.Recipe):
+            self._apply_recipe(r)
+
+    def _save_recipe(self) -> None:
+        cur = self.cmb_recipe.currentData()
+        name, ok = QInputDialog.getText(
+            self, "Save Recipe", "Name for this recipe:", text=cur.name if isinstance(cur, fm.Recipe) else ""
+        )
+        if not ok or not name.strip():
+            return
+        r = self.current_recipe()
+        r.name = name.strip()
+        path = fm.save_recipe(r)
+        self._say(f"Saved recipe “{r.name}” to {path}")
+        self._reload_recipes(select=r.name)
+
+    def _delete_recipe(self) -> None:
+        r = self.cmb_recipe.currentData()
+        if not isinstance(r, fm.Recipe):
+            return
+        ans = QMessageBox.question(self, "Delete Recipe", f"Delete the recipe “{r.name}”?")
+        if ans == QMessageBox.StandardButton.Yes:
+            fm.delete_recipe(r)
+            self._reload_recipes()
+
+    def _import_recipe(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import Recipe", str(Path.home()), "Kloopy recipe (*.json)")
+        if not path:
+            return
+        try:
+            r = fm.load_recipe(Path(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Not a Recipe", f"{path}: {exc}")
+            return
+        if r.model_id != self.model.model_id:
+            QMessageBox.warning(
+                self, "Different Product", f"This recipe is for “{r.model_id}”, not the {self.model.short_name}."
+            )
+            return
+        fm.save_recipe(r)
+        self._reload_recipes(select=r.name)
+        self._apply_recipe(r)
+
+    def _export_recipe(self) -> None:
+        r = self.current_recipe()
+        default = str(Path.home() / fm.recipe_path(r).name)
+        path, _ = QFileDialog.getSaveFileName(self, "Export Recipe", default, "Kloopy recipe (*.json)")
+        if path:
+            import json as _json
+
+            Path(path).write_text(_json.dumps(r.to_json(), indent=2) + "\n")
+            self._say(f"Exported recipe to {path}")
+
+    def _describe_running_recipe(self, recipe_id: Optional[int]) -> str:
+        if not recipe_id:
+            return ""
+        entry = fm.find_by_recipe_id(self.model.model_id, recipe_id)
+        if entry is not None and entry.recipe is not None:
+            return f"; recipe “{entry.recipe.name}” (built {entry.built_at})"
+        for r in fm.list_recipes(self.model.model_id):
+            if r.recipe_id == recipe_id:
+                return f"; recipe “{r.name}”"
+        return f"; recipe {recipe_id:08x} (not in this computer's library)"
+
+    def _open_library(self) -> None:
+        dlg = FirmwareLibraryDialog(self.model, self)
+        if dlg.exec() and dlg.chosen is not None:
+            self.flash_file(str(dlg.chosen.uf2), entry=dlg.chosen)
 
     def _reset_defaults(self) -> None:
         for opt in fb.BUILD_OPTIONS:
@@ -286,16 +533,23 @@ class BuildFlashDialog(QDialog):
         get_logger().log(level, f"Build & Flash: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
 
     def _set_busy(self, busy: bool) -> None:
+        if not hasattr(self, "cmb_recipe"):
+            return  # still building the window
         can_build = not busy and not self._tools_missing
+        stock = self.cmb_kind.currentData() == fm.KIND_STOCK
         self.btn_start.setEnabled(can_build)
-        self.btn_defaults.setEnabled(can_build)
+        self.btn_defaults.setEnabled(can_build and not stock)
         self.chk_flash.setEnabled(can_build)
+        for w in (self.cmb_recipe, self.cmb_kind, self.cmb_method, self.btn_recipe_save,
+                  self.btn_recipe_import, self.btn_recipe_export, self.btn_library):
+            w.setEnabled(not busy)
+        self.btn_recipe_delete.setEnabled(not busy and isinstance(self.cmb_recipe.currentData(), fm.Recipe))
         self.btn_flash_file.setEnabled(not busy)
         self.btn_flash_prebuilt.setEnabled(not busy and self._prebuilt is not None)
         self.chk_restore.setEnabled(not busy and self._can_restore)
         self.btn_cancel.setEnabled(busy)
         for w in self._widgets.values():
-            w.setEnabled(can_build)
+            w.setEnabled(can_build and not stock)
         if not busy:
             hires = self._widgets["hires_scroll"]
             self._widgets["hires_multiplier"].setEnabled(hires.isChecked())  # type: ignore[union-attr]
@@ -303,14 +557,23 @@ class BuildFlashDialog(QDialog):
     def start(self) -> None:
         self.log.clear()
         self._file_mode = False
-        self._uf2 = fb.uf2_path(self.model)
-        kdir = fb.write_options(self.model, self.options())
-        self._say(f"Wrote build options to {kdir}/build_opts.*")
+        self._library_entry = None
+        recipe = self.current_recipe()
+        method = self.cmb_method.currentData() or fm.METHOD_LOCAL
+        self._build_recipe, self._build_method = recipe, method
+        self._expect_stock = recipe.stock
+        self._uf2 = fm.output_uf2(self.model, recipe)
+        kdir = fm.prepare_build(self.model, recipe)
+        if kdir is not None:
+            self._say(f"Wrote build options (recipe {recipe.recipe_id:08x}) to {kdir}/build_opts.*")
         self._stage = "build"
         self._set_busy(True)
-        cmd = fb.build_command(self.model)
-        self._say("Building: " + " ".join(cmd[1:]))
+        cmd = fm.build_command(self.model, recipe, method)
+        self._say(f"Building {fm.describe_recipe(recipe)} with {fm.METHOD_LABELS[method]}")
+        if fm.platform_note(method):
+            self._say(fm.platform_note(method))
         self._proc = QProcess(self)
+        self._proc.setWorkingDirectory(str(fm.method_cwd(method)))
         self._proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._proc.readyReadStandardOutput.connect(
             lambda: self._append(bytes(self._proc.readAllStandardOutput()).decode(errors="replace"))
@@ -324,14 +587,22 @@ class BuildFlashDialog(QDialog):
         if code != 0:
             self._fail(f"Build failed (exit {code}). See the log above.")
             return
-        uf2 = fb.uf2_path(self.model)
+        uf2 = self._uf2
         self._say(f"Build OK: {uf2}")
+        if self._build_recipe is not None:
+            try:
+                self._library_entry = fm.add_to_library(
+                    uf2, self._build_recipe, fm.METHOD_LABELS.get(self._build_method, self._build_method)
+                )
+                self._say(f"Kept in the firmware library: {self._library_entry.uf2.name}")
+            except OSError as exc:
+                self._say(f"Could not add the build to the firmware library: {exc}")
         if not self.chk_flash.isChecked():
             self._finish("Done. Flash it later with Flash a Firmware File…")
             return
         self._begin_flash()
 
-    def flash_file(self, path: Optional[str] = None) -> None:
+    def flash_file(self, path: Optional[str] = None, entry: Optional[fm.LibraryEntry] = None) -> None:
         """Flash a ready-made UF2 (no build): pick it, check it, confirm, then flash."""
         if path is None:
             path, _ = QFileDialog.getOpenFileName(
@@ -361,6 +632,8 @@ class BuildFlashDialog(QDialog):
             return
         self.log.clear()
         self._file_mode = True
+        self._library_entry = entry
+        self._expect_stock = bool(entry and entry.recipe and entry.recipe.stock)
         self._uf2 = uf2
         self._set_busy(True)
         self._say(f"Flashing {desc}")
@@ -466,11 +739,14 @@ class BuildFlashDialog(QDialog):
         finally:
             dev.close()
         if tel is None:
-            if not self._file_mode:
+            if self._expect_stock:
+                self._say("Trackball is back with Ploopy's stock firmware.")
+            elif not self._file_mode:
                 self._finish("Trackball is back, but it does not report the KDE custom firmware.")
                 return True
-            # a chosen file may well be stock firmware: still reconnect and restore
-            self._say("Trackball is back with firmware that is not Kloopy's custom firmware (e.g. stock).")
+            else:
+                # a chosen file may well be stock firmware: still reconnect and restore
+                self._say("Trackball is back with firmware that is not Kloopy's custom firmware (e.g. stock).")
         else:
             flags = (
                 fb.describe_build_flags(tel.build_flags, tel.build_layer_count or 0)
@@ -478,6 +754,10 @@ class BuildFlashDialog(QDialog):
                 else "build flags not reported"
             )
             self._say(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
+            if self._library_entry is not None and tel.recipe_id is not None:
+                want = self._library_entry.meta.get("recipe_id")
+                if want and tel.recipe_id != want:
+                    self._say(f"Note: it reports recipe {tel.recipe_id:08x}, the flashed build is {want:08x}.")
         restore = self.chk_restore.isChecked()
         if self._after_flash is not None:
             if restore:
@@ -487,6 +767,11 @@ class BuildFlashDialog(QDialog):
             except Exception as exc:  # report, don't leave the dialog hanging
                 self._fail(f"Reconnecting after the flash failed: {exc}")
                 return True
+        if self._library_entry is not None:
+            try:
+                fm.mark_flashed(self._library_entry)
+            except OSError:
+                pass
         self._finish("✔ Done. You can close this window.")
         self.flashed.emit()
         return True

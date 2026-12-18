@@ -31,6 +31,9 @@ CAP_RUNTIME = 0x20  # protocol v2: VAL_RUNTIME live switches
 DEVICE_TYPE_APLUS = 0x01
 DEVICE_TYPE_NANO2 = 0x02
 DEVICE_TYPE_ADEPT = 0x03
+DEVICE_TYPE_CLASSIC = 0x04
+DEVICE_TYPE_THUMB = 0x05
+DEVICE_TYPE_MOUSE = 0x06
 
 # VIA command IDs for custom channels
 CMD_CUSTOM_SET_VALUE = 0x07
@@ -529,6 +532,8 @@ class LiveTelemetry:
     # build-time options (v2, VAL_INFO data[18..19]); None when the firmware doesn't report them
     build_flags: Optional[int] = None
     build_layer_count: Optional[int] = None
+    # firmware manager recipe fingerprint (VAL_INFO data[20..23]); None = unknown / older firmware
+    recipe_id: Optional[int] = None
 
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
@@ -634,6 +639,10 @@ class CustomChannelClient:
             )
             if len(resp) >= 20 and resp[19]:
                 extra.update(build_flags=resp[18], build_layer_count=resp[19])
+            if len(resp) >= 24:
+                rid = (resp[20] << 24) | (resp[21] << 16) | (resp[22] << 8) | resp[23]
+                if rid:
+                    extra.update(recipe_id=rid)
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         return LiveTelemetry(
             protocol_version=resp[6],

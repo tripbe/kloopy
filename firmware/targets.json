@@ -1,0 +1,79 @@
+{
+  "schema": "kloopy-targets-v1",
+  "comment": "Product catalogue for the firmware manager: one entry per device Kloopy can build. Read by kloopy/build-firmware.sh, the CI workflows and the app (kloopy/kloopy/firmware_catalog.py).",
+  "qmk_sources": {
+    "ploopy-aplus": {
+      "repo": "https://github.com/ploopyco/qmk_firmware",
+      "branch": "ploopyco/a+",
+      "fetch_script": ".github/scripts/fetch-qmk.sh"
+    }
+  },
+  "targets": {
+    "aplus": {
+      "name": "Ploopy A+ Trackball",
+      "keyboard": "ploopyco/aplus/rev2_001",
+      "kb_dir": "ploopyco/aplus",
+      "keymap_src": "aplus_kde",
+      "mcu": "RP2040",
+      "bootloader": "rp2040-uf2",
+      "qmk_source": "ploopy-aplus",
+      "stock_keymap": "default",
+      "status": "tested"
+    },
+    "nano2": {
+      "name": "Ploopy Nano 2 Trackball",
+      "keyboard": "ploopyco/nano_2/rev2_003",
+      "kb_dir": "ploopyco/nano_2",
+      "keymap_src": "nano2_kde",
+      "mcu": "RP2040",
+      "bootloader": "rp2040-uf2",
+      "qmk_source": "ploopy-aplus",
+      "stock_keymap": "default",
+      "status": "tested"
+    },
+    "adept": {
+      "name": "Ploopy Adept Trackball",
+      "keyboard": "ploopyco/madromys/rev1_001",
+      "kb_dir": "ploopyco/madromys",
+      "keymap_src": "adept_kde",
+      "mcu": "RP2040",
+      "bootloader": "rp2040-uf2",
+      "qmk_source": "ploopy-aplus",
+      "stock_keymap": "default",
+      "status": "tested"
+    },
+    "classic": {
+      "name": "Ploopy Classic Trackball (RP2040, rev1_007)",
+      "keyboard": "ploopyco/trackball/rev1_007",
+      "kb_dir": "ploopyco/trackball",
+      "keymap_src": "classic_kde",
+      "mcu": "RP2040",
+      "bootloader": "rp2040-uf2",
+      "qmk_source": "ploopy-aplus",
+      "stock_keymap": "default",
+      "status": "experimental"
+    },
+    "thumb": {
+      "name": "Ploopy Thumb Trackball (RP2040, rev1_002)",
+      "keyboard": "ploopyco/trackball_thumb/rev1_002",
+      "kb_dir": "ploopyco/trackball_thumb",
+      "keymap_src": "thumb_kde",
+      "mcu": "RP2040",
+      "bootloader": "rp2040-uf2",
+      "qmk_source": "ploopy-aplus",
+      "stock_keymap": "default",
+      "status": "experimental"
+    },
+    "mouse": {
+      "name": "Ploopy Mouse (RP2040, rev1_003)",
+      "keyboard": "ploopyco/mouse/rev1_003",
+      "kb_dir": "ploopyco/mouse",
+      "keymap_src": "mouse_kde",
+      "mcu": "RP2040",
+      "bootloader": "rp2040-uf2",
+      "qmk_source": "ploopy-aplus",
+      "stock_keymap": "default",
+      "status": "experimental"
+    }
+  }
+}

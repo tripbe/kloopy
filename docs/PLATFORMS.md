@@ -87,7 +87,9 @@ second A+ that came with stock firmware:
 - Shortcut presets for GNOME, Windows and macOS: the KDE Plasma category (desktops,
   windows, overview) is hidden there, and they have no category of their own yet. Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
-- Building firmware on Windows/macOS (QMK MSYS / Homebrew) or from the app via CI with
-  custom build options.
+- Building firmware with custom options on Windows/macOS: the firmware manager can now
+  build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; both are
+  tested on Linux only so far, and the GitHub Actions method needs `build-recipe.yml` on
+  the default branch (after merging `cross-platform`).
 - Packaging: a Windows installer and a macOS app bundle.
 - Stopping a running build is only tested on Linux.

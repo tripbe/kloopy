@@ -502,6 +502,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #endif
                     ;
                 data[19] = DYNAMIC_KEYMAP_LAYER_COUNT;
+                /* recipe fingerprint (firmware manager); 0 = built without a recipe */
+                data[20] = (uint8_t)(PK_OPT_RECIPE_ID >> 24);
+                data[21] = (uint8_t)(PK_OPT_RECIPE_ID >> 16);
+                data[22] = (uint8_t)(PK_OPT_RECIPE_ID >> 8);
+                data[23] = (uint8_t)(PK_OPT_RECIPE_ID);
                 break;
             }
             case VAL_WHEEL_GLOBAL: {

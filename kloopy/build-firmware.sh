@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Usage: build-firmware.sh [aplus|nano2|adept]   (default: aplus)
+# Usage: build-firmware.sh [--stock] [DEVICE]   (default: aplus)
+#   DEVICE: a target in firmware/targets.json (aplus, nano2, adept, classic, thumb, mouse)
+#   --stock: build Ploopy's own firmware (the board's stock keymap, with VIA) instead
+#            of Kloopy's, e.g. to go back to stock.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,16 +10,29 @@ REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 QMK_DIR="${QMK_DIR:-$REPO_DIR/qmk_firmware}"
 OUT_DIR="$SCRIPT_DIR/firmware"
 
+STOCK=0
+if [[ "${1:-}" == "--stock" ]]; then STOCK=1; shift; fi
 DEVICE="${1:-aplus}"
-case "$DEVICE" in
-  aplus) KEYBOARD="ploopyco/aplus/rev2_001"; KB_DIR="ploopyco/aplus";  SRC_DIR="aplus_kde" ;;
-  nano2) KEYBOARD="ploopyco/nano_2/rev2_003"; KB_DIR="ploopyco/nano_2"; SRC_DIR="nano2_kde" ;;
-  adept) KEYBOARD="ploopyco/madromys/rev1_001"; KB_DIR="ploopyco/madromys"; SRC_DIR="adept_kde" ;;
-  *) echo "Unknown device '$DEVICE' (expected: aplus, nano2, adept)" >&2; exit 2 ;;
-esac
+TARGETS="$REPO_DIR/firmware/targets.json"
+# KEYBOARD KB_DIR SRC_DIR STOCK_KEYMAP from the product catalogue
+if ! read -r KEYBOARD KB_DIR SRC_DIR STOCK_KEYMAP < <(python3 - "$TARGETS" "$DEVICE" <<'PY'
+import json, sys
+targets = json.load(open(sys.argv[1]))["targets"]
+t = targets.get(sys.argv[2])
+if t is None:
+    sys.stderr.write("Unknown device '%s' (expected one of: %s)\n" % (sys.argv[2], ", ".join(targets)))
+    sys.exit(2)
+print(t["keyboard"], t["kb_dir"], t["keymap_src"], t.get("stock_keymap", "default"))
+PY
+); then
+  exit 2
+fi
 KEYMAP_SRC="$REPO_DIR/firmware/$SRC_DIR"
 KEYMAP_LINK="$QMK_DIR/keyboards/$KB_DIR/keymaps/kde_custom"
 UF2_NAME="${KEYBOARD//\//_}_kde_custom.uf2"
+if [[ "$STOCK" == 1 ]]; then
+  UF2_NAME="${KEYBOARD//\//_}_${STOCK_KEYMAP}.uf2"
+fi
 
 # --- prerequisites: say exactly what is missing (see README "Requirements") ---
 MISSING=0
@@ -49,6 +65,18 @@ fi
 if [[ "$MISSING" != 0 ]]; then
   echo "Cannot build until the items above are installed (README: Requirements / Setup)." >&2
   exit 1
+fi
+
+if [[ "$STOCK" == 1 ]]; then
+  # Ploopy's stock keymap, with VIA switched on as in Ploopy's shipped firmware
+  # (a command-line variable overrides the keymap's rules.mk).
+  mkdir -p "$OUT_DIR"
+  echo "Compiling stock $KEYBOARD:$STOCK_KEYMAP (with VIA) in $QMK_DIR ..."
+  make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes VIA_ENABLE=yes "$KEYBOARD:$STOCK_KEYMAP"
+  cp -f "$QMK_DIR/$UF2_NAME" "$OUT_DIR/"
+  ls -lh "$OUT_DIR/$UF2_NAME"
+  echo "Done! Stock firmware: $OUT_DIR/$UF2_NAME"
+  exit 0
 fi
 
 # The keymap lives in this repo; link it into the QMK tree.

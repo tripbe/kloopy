@@ -79,3 +79,24 @@ shortcut presets are hidden. Presets for other desktops are a separate, later ad
 
 **Why:** KDE shortcuts do nothing, or something else, on GNOME, Windows and macOS, and a
 dead tab looks broken (the first Windows test showed exactly that).
+
+## 7. Firmware manager: a product catalogue, recipes and three ways to build (2026-12)
+
+**Decision:** the products Kloopy builds firmware for are listed in one data file,
+`firmware/targets.json`, read by the build scripts, CI and the app. A *recipe* (product +
+Kloopy or stock firmware + build options) is saved as JSON; its fingerprint is compiled
+into the firmware and reported in `VAL_INFO` bytes 20–23 (0 = unknown), so the app can say
+which recipe a trackball runs. Builds run with local QMK, in QMK's official container
+(Docker/Podman), or with GitHub Actions (`build-recipe.yml`, driven through the `gh`
+CLI). Every build is kept in a firmware library for rolling back. "Back to stock" builds
+Ploopy's own keymap from Ploopy's QMK source with VIA switched on.
+
+**Why:** adding a product should be data plus a small keymap, not edits in five places.
+The container and cloud methods give Windows and macOS custom builds without installing
+QMK, reusing what CI already does. The fingerprint is appended to the reply, so older
+apps and older firmware keep working.
+
+**Not done:** ATmega32U4 models (too little flash, DFU instead of UF2) and the Ploopy
+Trackpad (its firmware lives on a separate, experimental QMK branch, and Kloopy's
+ball-based features don't apply; left for later). The Classic, Thumb and Mouse (RP2040)
+are marked experimental until someone tests them on hardware.

@@ -36,6 +36,22 @@ Trade-offs to state in the docs:
 Optional later: holding still for ~0.5 s turns into a held left button so drag and
 drop works again.
 
+## Ploopy Trackpad (Pavonis) (later, 2026-12-18)
+
+Not decided yet. Its firmware is on Ploopy's QMK branch `multitouch_experiment` (maXTouch
+"digitizer" driver, RP2040, UF2), 1,400+ commits behind `ploopyco/a+`; the stock build
+has no VIA and a placeholder USB ID. The firmware manager could build and flash it as a
+product with its own QMK source (`qmk_sources` in `firmware/targets.json`); Kloopy's
+ball features don't apply (Precision Touchpad mode leaves pointer and gestures to the
+OS). For macOS see grumpyoldman-io/PloopyMcTrack (third party, in testing).
+
+## Hardware tests for the experimental products
+
+Classic (rev1_007), Thumb (rev1_002) and Mouse (rev1_003): firmware builds, app support
+is in place (generic button picture). Needs someone with the device to flash it and check
+button order, the scroll wheel direction and notch size, and the bootmagic key. Then set
+`"status": "tested"` in `firmware/targets.json`.
+
 ## Settings in usevia.app (idea, 2026-12-18)
 
 Not decided; kept for later. Two ways:
