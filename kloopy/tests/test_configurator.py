@@ -2233,16 +2233,16 @@ class TapHoldAndDeviceTests(unittest.TestCase):
 
 
 class ProfileNameTests(unittest.TestCase):
-    """Saved profiles start with the device and the date/time (DDMMYY HHMM)."""
+    """Saved profiles start with the device and the ISO date/time (no seconds)."""
 
     def test_prefix(self):
         import datetime
         from kloopy.profiles import prefixed_profile_name, profile_name_prefix
 
         t = datetime.datetime(2026, 12, 18, 21, 40)
-        self.assertEqual(profile_name_prefix("Ploopy Nano 2", t), "Nano 2 181226 2140")
-        self.assertEqual(prefixed_profile_name("Ploopy A+", "  KDE-Daily ", t), "A+ 181226 2140 KDE-Daily")
-        self.assertEqual(prefixed_profile_name("Ploopy Adept", "", t), "Adept 181226 2140")
+        self.assertEqual(profile_name_prefix("Ploopy Nano 2", t), "Nano 2 2026-12-18T21:40")
+        self.assertEqual(prefixed_profile_name("Ploopy A+", "  KDE-Daily ", t), "A+ 2026-12-18T21:40 KDE-Daily")
+        self.assertEqual(prefixed_profile_name("Ploopy Adept", "", t), "Adept 2026-12-18T21:40")
 
     def test_save_dialog_uses_prefix(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

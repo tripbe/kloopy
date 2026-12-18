@@ -238,12 +238,13 @@ def _slugify(name: str) -> str:
 
 
 def profile_name_prefix(short_name: str, now: Optional["datetime.datetime"] = None) -> str:
-    """Device and time a saved profile's name starts with, e.g. "Nano 2 181226 2140"."""
+    """Device and time (ISO 8601, minutes) a saved profile's name starts with,
+    e.g. "Nano 2 2026-12-18T21:40"."""
     import datetime
 
     now = now or datetime.datetime.now()
     device = short_name[len("Ploopy "):] if short_name.startswith("Ploopy ") else short_name
-    return f"{device} {now:%d%m%y %H%M}"
+    return f"{device} {now:%Y-%m-%dT%H:%M}"
 
 
 def prefixed_profile_name(short_name: str, name: str, now: Optional["datetime.datetime"] = None) -> str:
