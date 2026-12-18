@@ -818,7 +818,56 @@ class BuildFlashDialog(QDialog):
             self._proc.waitForFinished(3000)
         self._fail("Cancelled.")
 
+    BUSY_STAGES = ("build", "wait_rp2", "wait_device", "stalled")
+
+    def is_busy(self) -> bool:
+        return self._stage in self.BUSY_STAGES
+
+    def confirm_stop(self) -> bool:
+        """Before closing while busy: explain what stopping now means and ask.
+        True = not busy, or the user chose to stop (the run is cancelled)."""
+        if not self.is_busy():
+            return True
+        if self._stage == "build":
+            what = "The firmware is still being built. Nothing has been written to the trackball yet."
+        elif self._stage == "wait_rp2":
+            what = (
+                "Kloopy is waiting for the trackball's bootloader drive (RPI-RP2). If you stop now and "
+                "the trackball is already in bootloader mode, unplug and replug it to start its "
+                "current firmware again."
+            )
+        else:
+            restore = (
+                " and put your button map and macros back (the backup is kept in the settings "
+                "folder under backups/)"
+                if self.chk_restore.isChecked()
+                else ""
+            )
+            what = (
+                "The new firmware has been written. Kloopy is waiting for the trackball to come back "
+                f"to check it{restore}. If you close now, that doesn't happen."
+            )
+        ans = QMessageBox.question(
+            self,
+            "Firmware Flash in Progress",
+            what + "\n\nThe trackball can't be damaged by stopping: it can always be flashed again "
+            "from its bootloader.\n\nStop and close?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return False
+        self.cancel()
+        return True
+
     def closeEvent(self, event) -> None:  # noqa: N802
-        if self._stage in ("build", "wait_rp2", "wait_device", "stalled"):
-            self.cancel()
+        if not self.confirm_stop():
+            event.ignore()
+            return
         super().closeEvent(event)
+
+    def reject(self) -> None:
+        """Esc: same question as closing, never a silent hide while the flash runs on."""
+        if not self.confirm_stop():
+            return
+        super().reject()

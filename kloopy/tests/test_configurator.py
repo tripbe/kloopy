@@ -2267,5 +2267,64 @@ class ProfileNameTests(unittest.TestCase):
             win.close()
             app.processEvents()
 
+
+class FlashCloseProtectionTests(unittest.TestCase):
+    """Closing Build & Flash (or Kloopy) during a flash asks first."""
+
+    def test_close_asks_while_busy(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from kloopy import build_dialog, main_window
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        No, Yes = QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes
+        dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False)
+        dlg.show()
+        # idle: closes without a question
+        with mock.patch.object(build_dialog.QMessageBox, "question") as q:
+            self.assertTrue(dlg.confirm_stop())
+            q.assert_not_called()
+        dlg._stage = "wait_device"
+        asked = []
+
+        def answer(value):
+            def f(*a, **k):
+                asked.append(a[2])
+                return value
+            return f
+
+        with mock.patch.object(build_dialog.QMessageBox, "question", answer(No)):
+            dlg.close()
+            self.assertTrue(dlg.isVisible())
+            dlg.reject()  # Esc
+            self.assertTrue(dlg.isVisible())
+        self.assertIn("has been written", asked[0])
+        self.assertEqual(dlg._stage, "wait_device")
+        with mock.patch.object(build_dialog.QMessageBox, "question", answer(Yes)):
+            dlg.close()
+        self.assertFalse(dlg.isVisible())
+        self.assertFalse(dlg.is_busy())
+
+        # quitting Kloopy while a flash runs asks too
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(Path(tmp)))
+            win._close_to_tray = False
+            win.show()
+            d2 = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False, parent=win)
+            win._build_flash_dialog = d2
+            d2.show()
+            d2._stage = "build"
+            with mock.patch.object(build_dialog.QMessageBox, "question", answer(No)):
+                win.close()
+            self.assertTrue(win.isVisible())
+            self.assertIn("still being built", asked[-1])
+            with mock.patch.object(build_dialog.QMessageBox, "question", answer(Yes)):
+                win.close()
+            self.assertFalse(win.isVisible())
+        app.processEvents()
+
 if __name__ == "__main__":
     unittest.main()

@@ -2083,7 +2083,21 @@ class MainWindow(QMainWindow):
             self.tray_icon.hide()
         QApplication.quit()
 
+    def _flash_dialog_busy(self) -> Optional["BuildFlashDialog"]:
+        dlg = getattr(self, "_build_flash_dialog", None)
+        try:
+            return dlg if dlg is not None and dlg.isVisible() and dlg.is_busy() else None
+        except RuntimeError:  # already deleted (WA_DeleteOnClose)
+            return None
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        busy = self._flash_dialog_busy()
+        if busy is not None:
+            busy.raise_()
+            busy.activateWindow()
+            if not busy.confirm_stop():
+                event.ignore()
+                return
         if self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible():
             self.hide()
             self.tray_icon.showMessage(
