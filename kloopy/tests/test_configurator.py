@@ -2085,5 +2085,56 @@ class FirmwareManagerTests(unittest.TestCase):
             dlg.close()
             app.processEvents()
 
+
+class DeviceSelectionMemoryTests(unittest.TestCase):
+    """The last selected device survives a rescan and a restart."""
+
+    def test_last_device_is_restored(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import main_window
+        from kloopy.hid_device import DiscoveredDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProfileStore(Path(tmp))
+            win = MainWindow(store=store)  # no trackball: offline previews only
+            idx = win.device_combo.findText("Ploopy Nano 2 (Offline Preview)")
+            self.assertGreater(idx, 0)
+            win.device_combo.setCurrentIndex(idx)
+            self.assertEqual(win.model.model_id, "nano2")
+            win.refresh_device_list(connect_initial=True)  # Rescan / Read
+            self.assertEqual(win.device_combo.currentText(), "Ploopy Nano 2 (Offline Preview)")
+            self.assertEqual(win.model.model_id, "nano2")
+            win.close()
+            win2 = MainWindow(store=store)  # restart
+            self.assertEqual(win2.model.model_id, "nano2")
+            win2.close()
+
+            # a connected trackball: remembered by path, then by product when the path changed
+            adept = DiscoveredDevice(path="/dev/a1", model=main_window.MODELS_BY_ID["adept"],
+                                     hid_name="Adept", vid=0x5043, pid=0x5C47)
+            nano = DiscoveredDevice(path="/dev/n1", model=main_window.MODELS_BY_ID["nano2"],
+                                    hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
+            store.update_ui_state(last_device={"kind": "hid", "model_id": "nano2", "path": "/dev/old"})
+            with mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [adept, nano]), \
+                 mock.patch.object(main_window, "PloopyDevice",
+                                   lambda device_path=None, model=None: MockPloopyDevice(model=model or MODEL_APLUS)):
+                win3 = MainWindow(store=store)
+                self.assertEqual(win3.device_combo.currentData(), ("hid", "nano2", "/dev/n1"))
+                win3.close()
+            # remembered trackball unplugged: first entry, not its offline preview
+            store.update_ui_state(last_device={"kind": "hid", "model_id": "thumb", "path": "/dev/t"})
+            with mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [adept]), \
+                 mock.patch.object(main_window, "PloopyDevice",
+                                   lambda device_path=None, model=None: MockPloopyDevice(model=model or MODEL_APLUS)):
+                win4 = MainWindow(store=store)
+                self.assertEqual(win4.device_combo.currentData(), ("hid", "adept", "/dev/a1"))
+                win4.close()
+            app.processEvents()
+
 if __name__ == "__main__":
     unittest.main()

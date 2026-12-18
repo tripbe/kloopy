@@ -910,6 +910,24 @@ class MainWindow(QMainWindow):
     # Device Discovery, Switching & Sync
     # ------------------------------------------------------------------
 
+    def _remembered_device_index(self) -> int:
+        """Index of the last selected device in the dropdown: the same trackball (path),
+        else the same product, else the first entry. A remembered connected trackball
+        that is not plugged in falls back to the first entry, not its offline preview."""
+        last = self.store.load_ui_state().get("last_device")
+        if not isinstance(last, dict):
+            return 0
+        kind, model_id, path = last.get("kind"), last.get("model_id"), last.get("path")
+        items = [self.device_combo.itemData(i) for i in range(self.device_combo.count())]
+        for wanted in (
+            lambda d: d == (kind, model_id, path),
+            lambda d: d[0] == kind and d[1] == model_id,
+        ):
+            for i, d in enumerate(items):
+                if d and wanted(d):
+                    return i
+        return 0
+
     def refresh_device_list(self, connect_initial: bool = True) -> None:
         """Scan for connected Ploopy devices and populate the Device dropdown."""
         self._syncing_device_combo = True
@@ -945,7 +963,11 @@ class MainWindow(QMainWindow):
                 self.reconnect_device()
                 self.refresh_kde_mouse()
             else:
-                self._select_device_from_combo(0)
+                index = self._remembered_device_index()
+                self._syncing_device_combo = True
+                self.device_combo.setCurrentIndex(index)
+                self._syncing_device_combo = False
+                self._select_device_from_combo(index)
 
     def _on_device_combo_changed(self, index: int) -> None:
         if self._syncing_device_combo or index < 0:
@@ -958,6 +980,7 @@ class MainWindow(QMainWindow):
             return
         kind, model_id, path = data
         model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
+        self.store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
         self.switch_device_model(model, hid_path=path if kind == "hid" else None)
 
     def switch_device_model(self, model: DeviceModel, hid_path: Optional[str] = None) -> None:

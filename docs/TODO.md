@@ -8,7 +8,7 @@ Planned features that are agreed in principle but not started. Platform work
 The button itself is done (2026-12-18): keycode `PKC_CLICK_GESTURE` (0x7E4E), and the Nano 2
 recipe option "Button: click, hold for gestures" makes it the default. Not done: holding the
 button still for ~0.5 s could turn into a held left button, so drag and drop works again.
-Not yet tested on the trackball.
+Tested on a Nano 2 on 2026-12-18: click and gestures work.
 
 ## Ploopy Trackpad (Pavonis) (later, 2026-12-18)
 

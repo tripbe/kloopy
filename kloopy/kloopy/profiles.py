@@ -247,6 +247,27 @@ class ProfileStore:
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
         self.backups_dir.mkdir(parents=True, exist_ok=True)
 
+    # ---- small UI state that survives a restart (last selected device, …) ----
+
+    @property
+    def ui_state_path(self) -> Path:
+        return self.base_dir / "ui_state.json"
+
+    def load_ui_state(self) -> dict:
+        try:
+            data = json.loads(self.ui_state_path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def update_ui_state(self, **values) -> None:
+        state = self.load_ui_state()
+        state.update(values)
+        try:
+            self.ui_state_path.write_text(json.dumps(state, indent=2) + "\n")
+        except OSError:
+            pass  # not worth interrupting the user for
+
     def save_profile(self, profile: Profile) -> Path:
         path = self.profiles_dir / f"{_slugify(profile.name)}.json"
         return save_layout_json(path, profile, via_format=False)
