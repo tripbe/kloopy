@@ -60,7 +60,8 @@ to pass; GUI tests use `MockPloopyDevice`, which must keep matching the firmware
 ## Platforms
 
 Design decisions (plain Qt/PyQt6, no KDE Frameworks; hidapi; one repo) are recorded in
-`docs/DECISIONS.md`; add an entry there for decisions of that kind.
+`docs/DECISIONS.md`; add an entry there for decisions of that kind. Agreed but
+unstarted features are listed in `docs/TODO.md`.
 
 Branch `cross-platform` adds GNOME/other desktops, Windows and macOS; keep
 `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
