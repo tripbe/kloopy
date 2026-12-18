@@ -35,3 +35,22 @@ Trade-offs to state in the docs:
 
 Optional later: holding still for ~0.5 s turns into a held left button so drag and
 drop works again.
+
+## Settings in usevia.app (idea, 2026-12-18)
+
+Not decided; kept for later. Two ways:
+
+- **A (preferred): VIA definition files, no fork.** One JSON per trackball (v3
+  `menus`) loaded via usevia.app's Design tab; works in Chrome/Edge on any system.
+  VIA menu controls send one 1–2 byte value per id, while Kloopy's protocol packs whole
+  groups (e.g. all gesture keycodes in `VAL_GESTURES`), so the firmware needs an added
+  per-setting value id range on the same custom channel (append only; protocol v1/v2
+  unchanged). Only simple controls (sliders, dropdowns, toggles, keycodes, colours);
+  no compass, log, build or flash. ~2–3 h. Reference: plodah's `ploopy_viamenus`
+  (`via_json/`).
+- **B: fork github.com/the-via/app** (TypeScript/React, GPL-3.0) as a separate
+  "Kloopy Web" with its own name and look. Days of work, a second UI to maintain,
+  upstream merges; still no flashing from the browser.
+
+Check first whether current Chrome still runs on macOS 11. If done in another session,
+use its own branch and avoid editing `firmware/common/ploopy_kde.c` in parallel.
