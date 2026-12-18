@@ -1,10 +1,10 @@
 # Platform support
 
-Kloopy started as a KDE Plasma app on Linux. The `cross-platform` branch makes it work on
-other desktops and on Windows and macOS. The firmware is the same everywhere: it runs on the
+Kloopy started as a KDE Plasma app on Linux. The `cross-platform` branch (merged into
+`main` on 2026-12-18) made it work on other desktops and on Windows and macOS. The firmware is the same everywhere: it runs on the
 trackball, so one `.uf2` file per trackball works whatever computer flashes it.
 
-Status as of 2026-12-16 (branch `cross-platform`; `main` is still Linux/KDE only).
+Status as of 2026-12-18 (on `main`).
 
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@ All differences live in two places, so the rest of the app is the same everywher
 ## Running Kloopy on Windows or macOS
 
 ```bash
-git clone -b cross-platform https://github.com/tripbe/kloopy
+git clone https://github.com/tripbe/kloopy
 cd kloopy
 python -m pip install -r kloopy/requirements.txt   # PyQt6 and hidapi
 python kloopy/bin/kloopy --check                   # read-only check of connected trackballs
@@ -90,6 +90,6 @@ second A+ that came with stock firmware:
 - Building firmware with custom options on Windows/macOS: the firmware manager can now
   build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; both are
   tested on Linux only so far, and the GitHub Actions method needs `build-recipe.yml` on
-  the default branch (after merging `cross-platform`).
+  the default branch (`main`, since 2026-12-18).
 - Packaging: a Windows installer and a macOS app bundle.
 - Stopping a running build is only tested on Linux.

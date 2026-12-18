@@ -31,7 +31,7 @@ then use them only when available, with plain Qt as the fallback. A System Setti
 ## 2. One repo for all systems, no forks
 
 **Decision:** Linux, Windows and macOS share one code base. Larger porting work happens on
-a branch (`cross-platform`) and is merged into `main` when it works.
+a branch (`cross-platform`) and is merged into `main` when it works (merged 2026-12-18).
 
 **Why:** the firmware is identical for every system and about 90% of the app is shared.
 Forks would need every fix applied three times. CI tests all three systems from the same

@@ -1,8 +1,8 @@
 # Kloopy
 
-Custom QMK firmware for three Ploopy trackballs (A+, Nano 2, Adept) and Kloopy, the PyQt6
-app that configures them over VIA raw HID (made for KDE Plasma; on branch cross-platform
-also other Linux desktops, Windows and macOS). See README.md for setup and requirements.
+Custom QMK firmware for Ploopy trackballs (A+, Nano 2, Adept; Classic, Thumb and Mouse
+experimental) and Kloopy, the PyQt6 app that configures them over VIA raw HID (made for KDE
+Plasma; also other Linux desktops, Windows and macOS). See README.md for setup and requirements.
 
 ## Layout
 
@@ -75,8 +75,8 @@ Design decisions (plain Qt/PyQt6, no KDE Frameworks; hidapi; one repo) are recor
 `docs/DECISIONS.md`; add an entry there for decisions of that kind. Agreed but
 unstarted features are listed in `docs/TODO.md`.
 
-Branch `cross-platform` adds GNOME/other desktops, Windows and macOS; keep
-`docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
+Support for GNOME/other desktops, Windows and macOS (merged from the `cross-platform`
+branch on 2026-12-18): keep `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
 `firmware/prebuilt/*.uf2` are CI builds with default options; refresh them (and the
 "Built by" line in its README) when the firmware changes.
 

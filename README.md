@@ -11,7 +11,7 @@ macOS; KDE-only parts are hidden elsewhere.
 
 **[Tour with screenshots and credits →](docs/TOUR.md)**
 
-> **Platform status (branch `cross-platform`, 2026-12-16):**
+> **Platform status (2026-12-18):**
 > ✅ KDE Plasma: tested on A+, Nano 2 and Adept.
 > ✅ Windows 11: tested on an A+, from stock firmware to flashing the custom firmware and
 > assigning buttons in the app.
