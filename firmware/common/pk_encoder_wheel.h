@@ -9,6 +9,8 @@
 
 #include QMK_KEYBOARD_H
 
+#include "pk_taphold.h"
+
 #ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
 #    define PK_WHEEL_NOTCH POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER
 #else
@@ -17,6 +19,7 @@
 
 bool encoder_update_user(uint8_t index, bool clockwise) {
     (void)index;
+    pk_taphold_used(); /* wheel turned while a tap/hold slot is held */
     report_mouse_t r = pointing_device_get_report();
     r.v              = clockwise ? PK_WHEEL_NOTCH : -PK_WHEEL_NOTCH;
     pointing_device_set_report(r);

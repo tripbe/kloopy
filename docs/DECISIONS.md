@@ -105,12 +105,13 @@ are marked experimental until someone tests them on hardware.
 
 **Decision:** eight tap/hold slots stored on the trackball (`pk_taphold.c`, behind the
 settings in the EEPROM datablock), each with tap, hold, double tap and tap + hold actions, a
-timing, and an optional "decide by ball movement" mode. Buttons get a slot like any other
+timing, and an optional "hold means use" mode (hold starts at once; the tap is sent only if
+the hold wasn't used: ball rolled, gesture made, scroll wheel turned, another button pressed). Buttons get a slot like any other
 action (`PKC_TH_0..7`). QMK's Mod-Tap (`MT`) is offered in the Assign tab as well.
 
 **Why:** QMK's tap dance is compiled in (every change = a new build) and VIA can't edit it;
 `MT`/`LT` only tap plain keys. Vial edits tap dances live, but means a different firmware
 fork and protocol. Own slots reuse Kloopy's custom channel and can hold any action,
-including mouse buttons and Kloopy functions. The movement mode is the trackball-specific
-part: a tap is never delayed, and "hold" means "rolled the ball while holding".
+including mouse buttons and Kloopy functions. The "use" mode is the trackball-specific
+part: neither tap nor hold is delayed, e.g. middle click on tap and Ctrl for Ctrl + wheel.
 

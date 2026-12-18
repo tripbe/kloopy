@@ -249,6 +249,9 @@ class PressPatternWidget(QWidget):
 
 # One-click starting points for a slot
 TAPHOLD_PRESETS = (
+    ("Middle click, hold for Ctrl", TapHoldSlot(tap=0x00D3, hold=0x00E0, movement=True)),
+    ("Back, hold for Ctrl", TapHoldSlot(tap=0x00D4, hold=0x00E0, movement=True)),
+    ("Forward, hold for Shift", TapHoldSlot(tap=0x00D5, hold=0x00E1, movement=True)),
     ("Click, hold and flick for gestures", TapHoldSlot(tap=0x00D1, hold=0x7E44, movement=True)),
     ("Middle click, hold and roll to drag scroll", TapHoldSlot(tap=0x00D3, hold=0x7E45, movement=True)),
     ("Back, hold for forward", TapHoldSlot(tap=0x00D4, hold=0x00D5)),
@@ -263,7 +266,7 @@ def taphold_summary(slot: TapHoldSlot) -> str:
         return ""
     parts = [describe_keycode(slot.tap) if slot.tap else "—"]
     if slot.hold:
-        parts.append(("hold+move " if slot.movement else "hold ") + describe_keycode(slot.hold))
+        parts.append(("hold (at once) " if slot.movement else "hold ") + describe_keycode(slot.hold))
     if slot.double_tap:
         parts.append("2× " + describe_keycode(slot.double_tap))
     if slot.tap_hold:
@@ -767,8 +770,10 @@ class CustomFirmwarePanel(QWidget):
             "Eight slots, each with up to four actions. Assign “Tap / Hold → Slot n” to any button "
             "in the Assign tab. Actions can be anything from the Assign list: mouse buttons, keys, "
             "macros, layers and Kloopy functions such as gestures or drag scroll. "
-            "<b>Decide by ball movement</b> starts the hold action at once and sends the tap action "
-            "only if the ball didn't move, so a tap is never delayed."
+            "<b>Hold means: use</b> starts the hold action at once and sends the tap action only if "
+            "the hold wasn't used (ball rolled, scroll wheel turned, gesture made or another "
+            "button pressed), so neither the tap nor the hold is delayed. Example: middle "
+            "click on tap, Ctrl while held for Ctrl + wheel zoom or Ctrl + click."
         )
         intro.setWordWrap(True)
         v.addWidget(intro)
@@ -795,7 +800,7 @@ class CustomFirmwarePanel(QWidget):
             g.addWidget(clr, r, 3)
             self.th_action_btns[key] = btn
         self.th_rb_time = QRadioButton("time (held longer than the timing)")
-        self.th_rb_move = QRadioButton("ball movement (hold starts at once)")
+        self.th_rb_move = QRadioButton("use: roll, scroll or another button (hold starts at once)")
         self.th_rb_time.setChecked(True)
         self.th_rb_move.toggled.connect(self._th_options_changed)
         dec = QVBoxLayout()

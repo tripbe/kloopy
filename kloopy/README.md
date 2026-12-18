@@ -15,7 +15,8 @@ Windows and macOS (status: [../docs/PLATFORMS.md](../docs/PLATFORMS.md)).
   lock-key triggers, wiggle), gestures, acceleration, task switcher, A+ wheels and LEDs.
 - **Tap / Hold slots** (custom firmware): eight slots with tap, hold, double tap and tap + hold
   actions (any action: mouse buttons, keys, macros, layers, gestures, drag scroll …), timing per
-  slot, or "decide by ball movement" (hold starts at once, a tap is never delayed). Buttons with
+  slot, or "hold means use" (hold starts at once; the tap is sent only if the hold wasn't
+  used: ball rolled, wheel turned, another button pressed), e.g. middle click / hold Ctrl. Buttons with
   a slot show it in the picture (⏱n).
 - **Device monitor** (custom firmware): RAM in use, stack peaks, settings storage and uptime of
   the trackball.

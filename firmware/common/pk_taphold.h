@@ -2,8 +2,9 @@
  *
  * Tap/hold slots: eight configurable "tap dance" keys (PKC_TH_0..7). Each slot has four
  * actions (tap, hold, double tap, tap then hold), its own timing, and an optional
- * "decide by ball movement" mode (the hold action starts at once; releasing without
- * moving the ball cancels it and sends the tap action instead).
+ * "decide by use" mode (PK_TH_FLAG_MOVEMENT): the hold action starts at once; if it was
+ * not used while held (ball rolled, a gesture fired, a scroll wheel turned, another
+ * button pressed), releasing sends the tap action instead.
  *
  * Stored in the EEPROM user datablock behind pk_config_t (offset PK_TH_OFFSET), with its
  * own magic, so firmware without slots and trackballs that never had them start empty.
@@ -46,6 +47,8 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record);
 void pk_taphold_housekeeping(void);
 void pk_taphold_motion(int16_t x, int16_t y);
 void pk_taphold_gesture_fired(void);
+/* The held action was used (another button, a scroll wheel): no tap on release */
+void pk_taphold_used(void);
 /* VIA custom channel: data[3] = slot, data[4..15] = slot fields */
 void pk_taphold_get(uint8_t *data);
 void pk_taphold_set(uint8_t *data);

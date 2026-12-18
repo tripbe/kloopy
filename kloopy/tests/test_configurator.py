@@ -2182,7 +2182,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
         s = TapHoldSlot(tap=0x00D3, hold=0x7E44, double_tap=0x0106, movement=True)
         text = taphold_summary(s)
         self.assertIn("Middle", text)
-        self.assertIn("hold+move", text)
+        self.assertIn("hold (at once)", text)
         self.assertIn("2×", text)
         label = taphold_button_label(2, s)
         self.assertTrue(label.startswith("⏱3"))
@@ -2205,8 +2205,11 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             self.assertTrue(panel.subtabs.isTabVisible(5) and panel.subtabs.isTabVisible(6))
             # slot 1 from a preset, then assign slot 1 to button 2 on layer 0
             panel.th_list.setCurrentRow(0)
-            panel.th_preset.activated.emit(1)
-            self.assertEqual(panel.cfg.taphold[0].hold, TAPHOLD_PRESETS[0][1].hold)
+            gi = [n for n, _p in TAPHOLD_PRESETS].index("Click, hold and flick for gestures")
+            panel.th_preset.activated.emit(gi + 1)
+            self.assertEqual(panel.cfg.taphold[0].hold, TAPHOLD_PRESETS[gi][1].hold)
+            mi = [n for n, _p in TAPHOLD_PRESETS].index("Middle click, hold for Ctrl")
+            self.assertEqual((TAPHOLD_PRESETS[mi][1].tap, TAPHOLD_PRESETS[mi][1].hold), (0x00D3, 0x00E0))
             self.assertIn("Slot 1:", panel.th_list.item(0).text())
             # the picture shows the slot's summary, the Assign list its name
             self.assertIn(0x7E4F, win.canvas._label_overrides)

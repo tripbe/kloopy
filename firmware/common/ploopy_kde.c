@@ -1182,5 +1182,9 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
         }
     }
 
-    return pk_device_pointing_task(mouse_report);
+    mouse_report = pk_device_pointing_task(mouse_report);
+    if (mouse_report.v != 0 || mouse_report.h != 0) {
+        pk_taphold_used(); /* scrolled (wheel or drag scroll) while a slot was held */
+    }
+    return mouse_report;
 }

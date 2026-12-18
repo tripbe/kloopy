@@ -11,6 +11,7 @@
 
 #include <stdlib.h>
 #include "ploopy_kde.h"
+#include "pk_taphold.h"
 #include "tmag5273wheel.h" /* keyboards/ploopyco/common, on VPATH via aplus/post_rules.mk */
 #include "pointing_device_gestures.h"
 
@@ -345,6 +346,7 @@ report_mouse_t pk_device_pointing_task(report_mouse_t mouse_report) {
         last_scroll_time = timer_read32();
 
         if (abs(lw_delta) > 2) {
+            pk_taphold_used(); /* any wheel mode (scroll, volume, keys) counts as use */
             leftwheel_timeout   = 0;
             last_activity_timer = last_scroll_time;
         } else if (leftwheel_timeout < TMAG5273_DEADZONE_PROTECTOR_TIMEOUT) {
@@ -352,6 +354,7 @@ report_mouse_t pk_device_pointing_task(report_mouse_t mouse_report) {
         }
 
         if (abs(rw_delta) > 2) {
+            pk_taphold_used();
             rightwheel_timeout  = 0;
             last_activity_timer = last_scroll_time;
         } else if (rightwheel_timeout < TMAG5273_DEADZONE_PROTECTOR_TIMEOUT) {

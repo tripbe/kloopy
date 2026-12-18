@@ -10,8 +10,9 @@
  * A slot with only a tap action behaves like a plain key (no delay). Actions left empty
  * fall back: no hold -> the tap action is held; no double tap -> two taps.
  *
- * Movement mode: the hold action is pressed at once and released with the key; if the
- * ball did not move (and no gesture fired), the tap action is sent after the release.
+ * Movement ("decide by use") mode: the hold action is pressed at once and released with
+ * the key; if it wasn't used meanwhile (ball rolled, gesture fired, scroll wheel turned,
+ * another button pressed), the tap action is sent after the release.
  */
 #include "pk_taphold.h"
 
@@ -37,6 +38,7 @@ typedef struct {
 static pk_th_table_t th_table;
 static th_state_t    th_st[PK_TH_SLOTS];
 static int8_t        th_move_slot = -1;
+static bool          th_dispatching = false; /* a slot's own action is being sent */
 
 extern bool process_record_user(uint16_t keycode, keyrecord_t *record);
 
@@ -83,7 +85,9 @@ static void th_action(uint16_t kc, bool pressed) {
     }
     if ((kc >= SAFE_RANGE && kc < PKC_TH_0) || kc == DPI_CONFIG) {
         keyrecord_t rec = {.event = {.pressed = pressed, .time = timer_read()}};
+        th_dispatching = true; /* not "another button" for the slot sending it */
         process_record_user(kc, &rec);
+        th_dispatching = false;
         return;
     }
     if (IS_QK_MACRO(kc)) {
@@ -139,6 +143,9 @@ static void th_hold_start(th_state_t *st, uint16_t kc) {
 
 bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
     if (keycode < PKC_TH_0 || keycode > PKC_TH_7) {
+        if (record->event.pressed && !th_dispatching) {
+            pk_taphold_used(); /* e.g. Ctrl held on a slot + click on another button */
+        }
         return true;
     }
     uint8_t             i  = keycode - PKC_TH_0;
@@ -147,6 +154,7 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
 
     if (record->event.pressed) {
         if (s->flags & PK_TH_FLAG_MOVEMENT) {
+            pk_taphold_used(); /* pressing this slot counts as use for another held slot */
             st->moved  = false;
             st->motion = 0;
             th_action(s->hold, true);
@@ -258,6 +266,14 @@ void pk_taphold_motion(int16_t x, int16_t y) {
     st->motion += (x < 0 ? -x : x) + (y < 0 ? -y : y);
     if (st->motion >= PK_TH_MOVE_COUNTS) {
         st->moved = true;
+    }
+}
+
+void pk_taphold_used(void) {
+    for (uint8_t i = 0; i < PK_TH_SLOTS; i++) {
+        if (th_st[i].state == TH_MOVE_HELD) {
+            th_st[i].moved = true;
+        }
     }
 }
 
