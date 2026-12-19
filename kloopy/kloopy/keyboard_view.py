@@ -46,9 +46,19 @@ def _row(y: float, x: float, items: List[Tuple[str, int]], w: float = 1.0) -> Li
     return out
 
 
-def _layout(mac: bool) -> Tuple[List[Key], List[Key]]:
+def gui_key_name(system: str, desktop: str = "") -> str:
+    """What this computer calls the GUI key: Cmd (macOS), Win (Windows), Meta (KDE Plasma),
+    Super (GNOME and other Linux desktops). The key and its keycode are the same everywhere."""
+    if system == "macos":
+        return "Cmd"
+    if system == "windows":
+        return "Win"
+    return "Meta" if desktop == "kde" else "Super"
+
+
+def _layout(mac: bool, gui: str = "") -> Tuple[List[Key], List[Key]]:
     """(main block with function and navigation keys, number pad)."""
-    gui, alt = ("Cmd", "Opt") if mac else ("Win", "Alt")
+    gui, alt = ("Cmd", "Opt") if mac else (gui or "Win", "Alt")
     keys: List[Key] = [Key("Esc", 0x29, 0, 0)]
     keys += _row(0, 2, [(f"F{i}", 0x3A + i - 1) for i in range(1, 5)])
     keys += _row(0, 6.5, [(f"F{i}", 0x3A + i - 1) for i in range(5, 9)])
@@ -103,9 +113,9 @@ class KeyboardView(QWidget):
 
     ROWS = 6.5
 
-    def __init__(self, mac: bool = False, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, mac: bool = False, gui: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self._main, self._pad = _layout(mac)
+        self._main, self._pad = _layout(mac, gui)
         self._numpad = False
         self._current_key: Optional[int] = None
         self._current_mods = 0
@@ -260,18 +270,19 @@ class KeyboardPage(QWidget):
 
     keycodeChosen = pyqtSignal(int)
 
-    def __init__(self, mac: bool = False, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, mac: bool = False, gui: str = "", parent: Optional[QWidget] = None) -> None:
+        """gui: the label for the GUI key (see gui_key_name); macOS always uses Cmd."""
         super().__init__(parent)
         v = QVBoxLayout(self)
         v.setContentsMargins(4, 4, 4, 4)
-        self.view = KeyboardView(mac)
+        self.view = KeyboardView(mac, gui)
         self.view.keyClicked.connect(self._on_key)
         self.view.combine = self._combine
         v.addWidget(self.view)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Hold with it:"))
-        gui, alt = ("Cmd", "Option") if mac else ("Win", "Alt")
+        gui, alt = ("Cmd", "Option") if mac else (gui or "Win", "Alt")
         self.mod_buttons = {}
         for title, bit in (("Ctrl", QK_LCTL), ("Shift", QK_LSFT), (alt, QK_LALT), (gui, QK_LGUI)):
             b = QPushButton(title)

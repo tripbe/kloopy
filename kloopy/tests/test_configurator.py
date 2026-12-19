@@ -2813,6 +2813,21 @@ class KeyboardPageTests(unittest.TestCase):
         self.assertEqual(page.mod_buttons[QK_LGUI].text(), "Cmd")
         self.assertIn("Cmd", [k.label for k in page.view.keys()])
 
+    def test_gui_key_label_per_system(self):
+        from kloopy.keyboard_view import KeyboardPage, gui_key_name
+        from kloopy.keycodes import QK_LGUI
+        self.assertEqual(gui_key_name("windows"), "Win")
+        self.assertEqual(gui_key_name("macos", "kde"), "Cmd")
+        self.assertEqual(gui_key_name("linux", "kde"), "Meta")
+        self.assertEqual(gui_key_name("linux", "gnome"), "Super")
+        self.assertEqual(gui_key_name("linux", ""), "Super")
+        for label in ("Meta", "Super", "Win"):
+            page = KeyboardPage(gui=label)
+            self.addCleanup(page.close)
+            self.assertEqual(page.mod_buttons[QK_LGUI].text(), label)
+            keys = [k for k in page.view.keys() if k.code in (0xE3, 0xE7)]
+            self.assertEqual({k.label for k in keys}, {label})
+
     def test_highlight_follows_selected_button(self):
         from kloopy.devices import MODEL_APLUS
         from kloopy.hid_device import MockPloopyDevice

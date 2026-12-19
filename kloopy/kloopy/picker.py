@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support
-from .keyboard_view import KeyboardPage
+from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
     mac_shortcut,
@@ -562,7 +562,10 @@ class KeyPickerWidget(QWidget):
         self.layer_form = _LayerForm()
         self.layer_form.keycodeChosen.connect(self._choose)
         self.stack.addWidget(self.layer_form)  # index 1
-        self.keyboard = KeyboardPage(mac=platform_support.IS_MACOS)
+        system = "macos" if platform_support.IS_MACOS else ("windows" if platform_support.IS_WINDOWS else "linux")
+        self.keyboard = KeyboardPage(
+            mac=platform_support.IS_MACOS, gui=gui_key_name(system, platform_support.desktop())
+        )
         self.keyboard.keycodeChosen.connect(self._choose)
         self.stack.addWidget(self.keyboard)  # index 2
         split.addWidget(self.stack)
