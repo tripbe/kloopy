@@ -31,7 +31,7 @@ TIMEOUT_S = 15
 
 _SOURCE_RE = re.compile(
     r"^\s*(?P<owner>[A-Za-z0-9-]+)/(?P<repo>[A-Za-z0-9._-]+)"
-    r"(?:@(?P<ref>[^:\s]+))?(?::(?P<path>[^\s]*))?\s*$"
+    r"(?:@(?P<ref>[A-Za-z0-9._/-]+))?(?::(?P<path>[^\s]*))?\s*$"
 )
 
 
@@ -56,7 +56,9 @@ class Source:
 
     @property
     def web_url(self) -> str:
-        return f"https://github.com/{self.owner}/{self.repo}/tree/{self.ref or 'HEAD'}/{self.path}".rstrip("/")
+        ref = urllib.parse.quote(self.ref or "HEAD", safe="/")
+        path = urllib.parse.quote(self.path, safe="/")
+        return f"https://github.com/{self.owner}/{self.repo}/tree/{ref}/{path}".rstrip("/")
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,13 @@ def parse_source(text: str) -> Source:
     path = (m.group("path") or "").strip("/")
     if ".." in path.split("/"):
         raise GitHubError("The folder can't contain '..'.")
+    if m.group("repo") in (".", ".."):
+        raise GitHubError("That isn't a repository name.")
+    ref = m.group("ref") or ""
+    if ref.startswith("-") or ".." in ref or ref.startswith("/") or ref.endswith("/"):
+        raise GitHubError("That isn't a branch or tag name.")
+    if any(ord(c) < 0x20 or c in "?#%" for c in path):
+        raise GitHubError("The folder contains characters that aren't allowed.")
     return Source(m.group("owner"), m.group("repo"), m.group("ref") or "", path)
 
 

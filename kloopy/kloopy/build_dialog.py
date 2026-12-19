@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+
 import logging
 
 import re
@@ -227,7 +229,7 @@ class BuildFlashDialog(QDialog):
         if telemetry is not None and telemetry.build_flags is not None:
             cur = fb.describe_build_flags(telemetry.build_flags, telemetry.build_layer_count or 0)
             cur += self._describe_running_recipe(telemetry.recipe_id)
-            il.addWidget(QLabel(f"<b>Currently flashed:</b> {cur}"))
+            il.addWidget(QLabel(f"<b>Currently flashed:</b> {html.escape(cur)}"))
         v.addWidget(info)
 
         rbox = QGroupBox("Firmware recipe")

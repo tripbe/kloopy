@@ -6,6 +6,8 @@ Nothing is written to the trackball here: presets go to the settings folder (men
 
 from __future__ import annotations
 
+import html
+
 import threading
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -216,7 +218,8 @@ class GitHubFilesDialog(QDialog):
             pv = preview(data, name, self._context_fn())
         except Exception as exc:  # parse errors from the app's loaders
             self._set_preview(None)
-            self.preview_view.setHtml(f"<p><b>{name}</b> can't be used:</p><p>{exc}</p>")
+            self.preview_view.setHtml(
+                f"<p><b>{html.escape(str(name))}</b> can't be used:</p><p>{html.escape(str(exc))}</p>")
             self.lbl_status.setText("Not a file Kloopy can use.")
             return
         self._current_name, self._current_data = name, data

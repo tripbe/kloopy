@@ -51,6 +51,18 @@ class SourceTests(unittest.TestCase):
             with self.assertRaises(gh.GitHubError):
                 gh.parse_source(bad)
 
+    def test_parse_rejects_odd_names(self):
+        """Security review finding 6: no '.'/'..' repo, no URL tricks in ref or path."""
+        for bad in ("a/..", "a/.", "a/b@..", "a/b@-x", "a/b@main?x", "a/b@main#x", "a/b@ma..in",
+                    "a/b:x?y", "a/b:x#y", "a/b:x%2e"):
+            with self.assertRaises(gh.GitHubError, msg=bad):
+                gh.parse_source(bad)
+        self.assertEqual(gh.parse_source("a/b@feature/x").ref, "feature/x")
+
+    def test_web_url_is_quoted(self):
+        src = gh.Source("a", "b", "main", "my presets")
+        self.assertEqual(src.web_url, "https://github.com/a/b/tree/main/my%20presets")
+
 
 class ListingTests(unittest.TestCase):
     def setUp(self):
@@ -287,6 +299,34 @@ class DialogTests(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_error_text_is_escaped(self):
+        """Security review finding 5: names and parser errors aren't rendered as HTML."""
+        from kloopy.github_dialog import GitHubFilesDialog
+
+        dlg = GitHubFilesDialog(lambda: pp.PreviewContext(model=MODELS_BY_ID["aplus"], system="Windows"))
+        bad = json.dumps({"schema": mp.PRESETS_SCHEMA, "macros": [
+            {"name": "x", "items": [["<img src=x>", 1]]}]}).encode()
+        dlg._show("<b>evil</b>.json", bad)
+        plain = dlg.preview_view.toPlainText()
+        self.assertIn("<b>evil</b>.json", plain)  # shown as text, not bold markup
+        self.assertIn("<img src=x>", plain)
+        dlg.close()
+
+    def test_build_dialog_escapes_recipe_name(self):
+        from PyQt6.QtWidgets import QLabel
+
+        from kloopy import build_dialog
+        from kloopy.custom_channel import LiveTelemetry
+
+        tel = LiveTelemetry(2, 0xFF, 0, False, False, False, False, 0, 800, build_flags=3,
+                            build_layer_count=8)
+        with mock.patch.object(build_dialog.BuildFlashDialog, "_describe_running_recipe",
+                               lambda self, rid: " <i>x</i>"):
+            dlg = build_dialog.BuildFlashDialog(MODELS_BY_ID["aplus"], lambda: False, telemetry=tel)
+        texts = [w.text() for w in dlg.findChildren(QLabel) if "Currently flashed" in w.text()]
+        self.assertTrue(texts and "&lt;i&gt;x&lt;/i&gt;" in texts[0])
+        dlg.close()
 
     def test_preview_add_and_import_signal(self):
         from kloopy.github_dialog import GitHubFilesDialog
