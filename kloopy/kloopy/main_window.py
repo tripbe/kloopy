@@ -621,6 +621,12 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.canvas.ballClicked.connect(self._on_ball_clicked)
+        self.canvas.keycodeDropped.connect(self._on_keycode_dropped)
+        self.custom_fw_panel.unsavedChanged.connect(self._on_unsaved_changed)
+        self._unsaved_timer = QTimer(self)
+        self._unsaved_timer.setInterval(1000)
+        self._unsaved_timer.timeout.connect(self.custom_fw_panel.check_unsaved)
+        self._unsaved_timer.start()
         self.canvas.set_tooltip_provider(self._button_tooltip)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
@@ -846,6 +852,7 @@ class MainWindow(QMainWindow):
                     client.write_wheels_global(cfg.wheels)
                 client.write_wheel_layer(self.current_layer, cfg.wheels.layers[self.current_layer])
                 client.commit_eeprom()
+                panel.mark_saved("wheels")
                 self.statusBar().showMessage(f"Saved the wheel setting for layer {self.current_layer}.", 4000)
             except Exception as exc:
                 QMessageBox.warning(self, "Wheel setting not saved", str(exc))
@@ -1142,6 +1149,14 @@ class MainWindow(QMainWindow):
         data = self.device_combo.itemData(index)
         if not data:
             return
+        if not self._confirm_unsaved("switching the trackball"):
+            prev = getattr(self, "_device_combo_index", -1)
+            if 0 <= prev < self.device_combo.count():
+                self._syncing_device_combo = True
+                self.device_combo.setCurrentIndex(prev)
+                self._syncing_device_combo = False
+            return
+        self._device_combo_index = index
         kind, model_id, path = data
         model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
         self.store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
@@ -1403,6 +1418,36 @@ class MainWindow(QMainWindow):
         new = [list(r) for r in self.keymap]
         new[idx] = [0x0001] * len(new[idx])
         self._write_full_keymap(new, status_msg=f"Cleared layer {idx}.")
+
+    def _on_keycode_dropped(self, col: int, code: int) -> None:
+        """An action dragged from the Assign pane onto a button in the picture."""
+        self.selected_col = col
+        self._refresh_canvas_and_summary()
+        self._apply_keycode_to_selected(code)
+
+    def _on_unsaved_changed(self, dirty: bool) -> None:
+        self.right_tabs.setTabText(self._custom_fw_tab_index, "Custom Firmware •" if dirty else "Custom Firmware")
+        self.right_tabs.setTabToolTip(
+            self._custom_fw_tab_index,
+            "Settings changed but not saved on the trackball: Apply & Save" if dirty else "",
+        )
+
+    def _confirm_unsaved(self, what: str) -> bool:
+        """Ask before `what` when custom firmware settings are not saved. True: go on."""
+        panel = self.custom_fw_panel
+        if not panel.check_unsaved():
+            return True
+        ans = QMessageBox.question(
+            self, "Unsaved settings",
+            f"The custom firmware settings were changed but not saved on the trackball.\n"
+            f"Save them before {what}?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if ans == QMessageBox.StandardButton.Save:
+            return panel.push_to_device_and_save()
+        return ans == QMessageBox.StandardButton.Discard
 
     def _leds_editable(self) -> bool:
         return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
@@ -2571,7 +2616,11 @@ class MainWindow(QMainWindow):
             if not busy.confirm_stop():
                 event.ignore()
                 return
-        if self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible():
+        to_tray = self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible()
+        if not to_tray and not self._confirm_unsaved("closing Kloopy"):
+            event.ignore()
+            return
+        if to_tray:
             self.hide()
             self.tray_icon.showMessage(
                 "Kloopy",

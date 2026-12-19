@@ -35,6 +35,19 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 Macros show by name on the buttons, and hovering over a button shows everything it does. On
 the A+, a click on the ball opens the colour of the shown layer's LED ring; OK saves it.
 
+### Layers
+
+![Layer tabs and the All layers table](screenshots/layers-overview.png)
+
+The tabs above the picture switch layers; on the A+ each shows its LED colour. Double-click a
+tab to name it ("Browser", "Video"); right-click to copy a layer to another one or clear it
+(both ask first and can be undone). **▦ All layers** shows every button on every layer in one
+table; click a cell to edit that button. Actions can also be dragged from the Assign pane (lists
+or keyboard) onto a button in the picture.
+
+When custom firmware settings are changed but not saved, the Custom Firmware tab shows a "•",
+and Kloopy asks before you close it or switch trackballs.
+
 ### Scroll wheels (A+)
 
 ![Wheel selected: assign targets and one-click uses](screenshots/wheel-card.png)

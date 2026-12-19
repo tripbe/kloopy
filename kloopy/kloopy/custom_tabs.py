@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
@@ -292,6 +293,7 @@ class CustomFirmwarePanel(QWidget):
     """Live editor for the KDE custom QMK firmware (Channel 0x50) on A+, Nano 2 and Adept."""
 
     ledColorsChanged = pyqtSignal(dict)  # Dict[int, QColor] for TrackballCanvas
+    unsavedChanged = pyqtSignal(bool)  # settings differ from what is saved on the trackball
     configEdited = pyqtSignal()
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
@@ -1204,8 +1206,45 @@ class CustomFirmwarePanel(QWidget):
         self.fw_banner.setText(f"Custom QMK Firmware Active ({mode_tag})")
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
+        self.mark_saved()
         self.refresh_sysinfo()
         return True
+
+    # ---- unsaved changes ----
+    def _ui_snapshot(self) -> Dict:
+        return copy.deepcopy(self.collect_config_from_ui().to_dict())
+
+    def mark_saved(self, part: Optional[str] = None) -> None:
+        """What is on the trackball now: everything, or one part ("wheels", "leds") after a
+        partial save."""
+        if self.client is None:
+            self._saved_snapshot = None
+        elif part is None or getattr(self, "_saved_snapshot", None) is None:
+            self._saved_snapshot = self._ui_snapshot()
+        else:
+            self._saved_snapshot[part] = self._ui_snapshot()[part]
+        self.check_unsaved()
+
+    def is_dirty(self) -> bool:
+        snap = getattr(self, "_saved_snapshot", None)
+        if self.client is None or snap is None:
+            return False
+        return self._ui_snapshot() != snap
+
+    def check_unsaved(self) -> bool:
+        """Update the Apply button and tell the window; returns whether anything is unsaved."""
+        dirty = self.is_dirty()
+        if dirty != getattr(self, "_shown_dirty", False):
+            self._shown_dirty = dirty
+            self.btn_apply_eeprom.setText(
+                "Apply && Save to Trackball EEPROM  •  unsaved changes" if dirty
+                else "Apply && Save to Trackball EEPROM"
+            )
+            f = self.btn_apply_eeprom.font()
+            f.setBold(dirty)
+            self.btn_apply_eeprom.setFont(f)
+            self.unsavedChanged.emit(dirty)
+        return dirty
 
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
         """Show only the tabs the firmware reports (protocol v2 feature flags)."""
@@ -1501,6 +1540,7 @@ class CustomFirmwarePanel(QWidget):
             except Exception as exc:
                 QMessageBox.warning(self, "LED colour not saved", str(exc))
                 return False
+            self.mark_saved("leds")
             return True
         self.cfg.leds.layer_hs[layer_idx] = old
         self._refresh_color_swatches()
@@ -1536,6 +1576,7 @@ class CustomFirmwarePanel(QWidget):
         cfg = self.collect_config_from_ui()
         try:
             self.client.write_all(cfg, save=True)
+            self.mark_saved()
             self.configEdited.emit()
             self.statusMessage.emit("Saved custom firmware settings to the trackball's EEPROM.")
             return True
@@ -1557,6 +1598,7 @@ class CustomFirmwarePanel(QWidget):
             self.client.reset_defaults()
             self.cfg = self.client.read_all()
             self.load_config_into_ui(self.cfg)
+            self.mark_saved()
             self.statusMessage.emit("Reset custom firmware settings to defaults.")
         except Exception as exc:
             QMessageBox.warning(self, "Reset Failed", str(exc))

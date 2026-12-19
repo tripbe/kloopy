@@ -54,15 +54,3 @@ Not decided; kept for later. Two ways:
 
 Check first whether current Chrome still runs on macOS 11. If done in another session,
 use its own branch and avoid editing `firmware/common/ploopy_kde.c` in parallel.
-
-## Interface, later steps (agreed 2026-12-19)
-
-Steps A–C (ball click for the LED colour, macro names, tooltips, keyboard page, scroll wheels)
-are done on the `ui-improvements` branch. Kept for later:
-
-- **D. "All layers" overview:** a table with one row per button and one column per layer;
-  clicking a cell selects that button and layer. **Layer bar:** layer tabs coloured with the
-  LED colour, names you can edit, right-click "Copy layer to…" / "Clear layer".
-- **E. Drag and drop** from the Assign pane onto a button in the picture, and a marker for
-  changes not saved yet. (Undo for button assignments exists already.)
-

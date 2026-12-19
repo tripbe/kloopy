@@ -55,6 +55,13 @@ w.wheel_target_buttons["cw"].click()
 shot(w, "wheel-card.png")
 w.wheel_target_buttons["press"].click()
 w._on_button_selected(2)
+w._set_layer_name(3, "Browser")  # layer tabs with names, and the all-layers table
+w.btn_overview.setChecked(True)
+w.resize(1300, 1000)
+shot(w, "layers-overview.png")
+w.btn_overview.setChecked(False)
+w._set_layer_name(3, "")
+w.resize(1300, 820)
 
 w.right_tabs.setCurrentIndex(w.macros_tab_index)
 ed = w.macro_editor
@@ -79,6 +86,7 @@ shot(w.right_tabs, "fw-taphold.png")
 p.subtabs.setCurrentIndex(p.TAPHOLD_TAB + 1)
 p.refresh_sysinfo()
 shot(w.right_tabs, "fw-device.png")
+p.mark_saved()  # the demo set was only for the picture: closing must not ask to save it
 w.close()
 
 n = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(base_dir=tmp / "n"))

@@ -23,6 +23,8 @@ from .devices import DeviceModel, MODEL_APLUS
 from .keycodes import format_keycode, short_button_label
 
 
+KEYCODE_MIME = "application/x-kloopy-keycode"  # drag and drop of an action (decimal keycode)
+
 LAYER_RING_COLORS: Dict[int, QColor] = {
     0: QColor("#2d8cf0"),  # Layer 0: Nav Blue
     1: QColor("#2db764"),  # Layer 1: Green (A+ LH / Classic KDE)
@@ -40,6 +42,7 @@ class TrackballCanvas(QWidget):
 
     buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
     ballClicked = pyqtSignal()  # the ball or its LED ring was clicked
+    keycodeDropped = pyqtSignal(int, int)  # col, keycode dragged from the Assign pane
 
     def __init__(
         self,
@@ -50,6 +53,7 @@ class TrackballCanvas(QWidget):
         self.setMinimumSize(400, 440)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
 
         self._model: DeviceModel = model
         self._layer: int = 0
@@ -851,6 +855,45 @@ class TrackballCanvas(QWidget):
         if hit != self._hovered_col:
             self._hovered_col = hit
             self.update()
+
+    # ---- drag and drop from the Assign pane --------------------------------
+    @staticmethod
+    def _dropped_code(event) -> Optional[int]:
+        md = event.mimeData()
+        if md is None or not md.hasFormat(KEYCODE_MIME):
+            return None
+        try:
+            return int(bytes(md.data(KEYCODE_MIME)).decode("ascii")) & 0xFFFF
+        except ValueError:
+            return None
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if self._dropped_code(event) is not None:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        hit = self._hit_test(event.position())
+        if hit != self._hovered_col:
+            self._hovered_col = hit
+            self.update()
+        if hit is not None and self._dropped_code(event) is not None:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._hovered_col = None
+        self.update()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        hit = self._hit_test(event.position())
+        code = self._dropped_code(event)
+        self._hovered_col = None
+        if hit is None or code is None:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.keycodeDropped.emit(hit, code)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         if self._hovered_col is not None:

@@ -8,9 +8,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPen
+from PyQt6.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QMouseEvent, QPainter, QPen
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QHBoxLayout,
     QLabel,
@@ -23,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
 
+KEYCODE_MIME = "application/x-kloopy-keycode"
 MOD_MASK = 0x1F00  # QMK's modifier bits on a basic keycode (left Ctrl/Shift/Alt/GUI, right flag)
 
 
@@ -108,6 +110,8 @@ class KeyboardView(QWidget):
         self._current_key: Optional[int] = None
         self._current_mods = 0
         self._hover: Optional[Key] = None
+        self._press: Optional[Tuple[Key, QPointF]] = None
+        self.combine = lambda code: code  # the page adds its modifier switches
         self.setMouseTracking(True)
         sp = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         sp.setHeightForWidth(True)
@@ -212,6 +216,18 @@ class KeyboardView(QWidget):
 
     # ---- mouse -------------------------------------------------------------
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            key, start = self._press
+            if (event.position() - start).manhattanLength() >= QApplication.startDragDistance():
+                self._press = None
+                md = QMimeData()
+                code = self.combine(key.code)
+                md.setData(KEYCODE_MIME, str(code).encode("ascii"))
+                md.setText(describe_keycode(code))
+                drag = QDrag(self)
+                drag.setMimeData(md)
+                drag.exec(Qt.DropAction.CopyAction)
+                return
         k = self.key_at(event.position())
         if k is not self._hover:
             self._hover = k
@@ -228,8 +244,15 @@ class KeyboardView(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
             k = self.key_at(event.position())
-            if k is not None:
-                self.keyClicked.emit(k.code)
+            self._press = (k, event.position()) if k is not None else None
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        # a click (no drag) assigns the key
+        if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
+            key, _ = self._press
+            self._press = None
+            if self.key_at(event.position()) is key:
+                self.keyClicked.emit(key.code)
 
 
 class KeyboardPage(QWidget):
@@ -243,6 +266,7 @@ class KeyboardPage(QWidget):
         v.setContentsMargins(4, 4, 4, 4)
         self.view = KeyboardView(mac)
         self.view.keyClicked.connect(self._on_key)
+        self.view.combine = self._combine
         v.addWidget(self.view)
 
         row = QHBoxLayout()
@@ -260,8 +284,8 @@ class KeyboardPage(QWidget):
         self.chk_numpad.toggled.connect(self.view.set_numpad)
         row.addWidget(self.chk_numpad)
         v.addLayout(row)
-        hint = QLabel("Click a key to assign it to the selected button. Media, F13–F24 and more: "
-                      "the lists on the left or the search.")
+        hint = QLabel("Click a key to assign it to the selected button, or drag it onto a button. "
+                      "Media, F13–F24 and more: the lists on the left or the search.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray;")
         v.addWidget(hint)
@@ -273,10 +297,14 @@ class KeyboardPage(QWidget):
     def set_current(self, code: Optional[int]) -> None:
         self.view.set_current(code)
 
-    def _on_key(self, code: int) -> None:
+    def _combine(self, code: int) -> int:
         mods = self.mods()
         if mods and code < 0xE0:  # a modifier key with modifiers makes no sense; send it plain
             code |= mods
+        return code
+
+    def _on_key(self, code: int) -> None:
+        code = self._combine(code)
         for b in self.mod_buttons.values():
             b.setChecked(False)  # one combination per click, like the Shortcut page
         self.keycodeChosen.emit(code)

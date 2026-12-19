@@ -2928,6 +2928,7 @@ class WheelUiTests(unittest.TestCase):
         self.assertEqual(spin.value(), spin.minimum())
         spin.setValue(spin.maximum())  # slowest
         self.assertEqual(sld.value(), sld.minimum())
+        panel.mark_saved()  # not saved on purpose; don't let closing the window ask about it
 
 
 
@@ -3014,6 +3015,113 @@ class LayerBarAndOverviewTests(unittest.TestCase):
         t.cellChosen.emit(2, 1)  # layer 2, button #2
         self.assertEqual((win.current_layer, win.selected_col), (2, 1))
         self.assertIn("Git status", t.item(1, 2).toolTip())
+
+
+
+class DragDropAndUnsavedTests(unittest.TestCase):
+    """UI step E: drag an action onto a button; marker and reminder for unsaved settings."""
+
+    def _window(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
+                         store=ProfileStore(Path(tmp.name)))
+        self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
+        return win
+
+    def _drop(self, canvas, col, code):
+        from PyQt6.QtCore import QMimeData, QPointF, Qt
+        from PyQt6.QtGui import QDropEvent
+        from kloopy.canvas import KEYCODE_MIME
+        canvas.resize(420, 460)
+        canvas.grab()  # paints, which records the button shapes
+        pos = canvas._hit_shapes[col].boundingRect().center()
+        md = QMimeData()
+        md.setData(KEYCODE_MIME, str(code).encode("ascii"))
+        ev = QDropEvent(QPointF(pos), Qt.DropAction.CopyAction, md,
+                        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        canvas.dropEvent(ev)
+
+    def test_drop_assigns_to_that_button(self):
+        win = self._window()
+        win.selected_col = 0
+        self._drop(win.canvas, 4, 0x0106)
+        self.assertEqual(win.selected_col, 4)
+        self.assertEqual(win.keymap[win.current_layer][4], 0x0106)
+
+    def test_list_and_keyboard_give_drag_data(self):
+        from kloopy.canvas import KEYCODE_MIME
+        win = self._window()
+        win.picker.select("list", "Mouse")
+        lst = win.picker.list
+        item = next(lst.item(i) for i in range(lst.count()) if lst.item(i).data(0x0100) is not None)
+        md = lst.mimeData([item])
+        self.assertEqual(int(bytes(md.data(KEYCODE_MIME)).decode()), int(item.data(0x0100)))
+        page = win.picker.keyboard
+        page.mod_buttons[0x0100].setChecked(True)
+        self.assertEqual(page.view.combine(0x06), 0x0106)  # a dragged key carries the modifiers
+
+    def test_keyboard_click_still_assigns(self):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.keyboard_view import KeyboardPage
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        self.app = QApplication.instance() or QApplication([])
+        page = KeyboardPage()
+        page.resize(700, 320)
+        page.show()
+        self.addCleanup(page.close)
+        got = []
+        page.keycodeChosen.connect(got.append)
+        key = next(k for k in page.view.keys() if k.code == 0x04)
+        c = page.view._rect(key).center()
+        QTest.mouseClick(page.view, Qt.MouseButton.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
+        self.assertEqual(got, [0x04])
+
+    def test_unsaved_marker_and_partial_saves(self):
+        win = self._window()
+        panel = win.custom_fw_panel
+        self.assertFalse(panel.check_unsaved())
+        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
+        self.assertTrue(panel.check_unsaved())
+        self.assertIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
+        self.assertIn("unsaved", panel.btn_apply_eeprom.text())
+        self.assertTrue(panel.push_to_device_and_save())
+        self.assertFalse(panel.check_unsaved())
+        self.assertNotIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
+        # a wheel preset saves only the wheels: an unsaved LED change stays marked
+        panel.spn_led_bright.setValue((panel.spn_led_bright.value() + 30) % 255)
+        win._on_button_selected(6)
+        win._wheel_preset_buttons["Volume"].click()
+        self.assertTrue(panel.check_unsaved())
+
+    def test_reminder_on_close_and_device_switch(self):
+        from unittest import mock
+        from PyQt6.QtWidgets import QMessageBox
+        from kloopy import main_window
+        win = self._window()
+        panel = win.custom_fw_panel
+        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
+        ask = mock.patch.object(main_window.QMessageBox, "question")
+        with ask as q:
+            q.return_value = QMessageBox.StandardButton.Cancel
+            self.assertFalse(win._confirm_unsaved("closing Kloopy"))
+            q.return_value = QMessageBox.StandardButton.Discard
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+            q.return_value = QMessageBox.StandardButton.Save
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+        self.assertFalse(panel.check_unsaved())  # Save wrote it
+        with mock.patch.object(main_window.QMessageBox, "question") as q:
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+            q.assert_not_called()  # nothing unsaved: no question
 
 
 if __name__ == "__main__":

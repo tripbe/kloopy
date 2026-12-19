@@ -505,6 +505,26 @@ class _ModTapForm(QWidget):
             self.preview.setText("Choose at least one modifier.")
 
 
+KEYCODE_MIME = "application/x-kloopy-keycode"
+
+
+class _ActionList(QListWidget):
+    """The action list; items can be dragged onto a button in the trackball picture."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QListWidget.DragDropMode.DragOnly)
+
+    def mimeData(self, items):  # noqa: N802
+        md = super().mimeData(items)
+        codes = [it.data(Qt.ItemDataRole.UserRole) for it in items]
+        codes = [c for c in codes if c is not None]
+        if md is not None and codes:
+            md.setData(KEYCODE_MIME, str(int(codes[0])).encode("ascii"))
+        return md
+
+
 class KeyPickerWidget(QWidget):
     """Category tree + action list + search; emits keycodeChosen(code)."""
 
@@ -535,7 +555,7 @@ class KeyPickerWidget(QWidget):
         split.addWidget(self.tree)
 
         self.stack = QStackedWidget()
-        self.list = QListWidget()
+        self.list = _ActionList()
         self.list.itemClicked.connect(self._on_item_activated)
         self.list.itemActivated.connect(self._on_item_activated)
         self.stack.addWidget(self.list)  # index 0
@@ -551,7 +571,7 @@ class KeyPickerWidget(QWidget):
         split.setSizes([170, 380])
         v.addWidget(split, stretch=1)
 
-        self.hint = QLabel("Click an action to assign it to the selected button.")
+        self.hint = QLabel("Click an action to assign it to the selected button, or drag it onto a button.")
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
 
