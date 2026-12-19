@@ -241,8 +241,17 @@ def simplify_presses(steps: Iterable[MacroStep]) -> List[MacroStep]:
     return out
 
 
-def summarize(steps: Sequence[MacroStep], limit: int = 60) -> str:
-    """One-line description, e.g. 'Ctrl+C, wait 100 ms, “hello”'."""
+def _mod_names(held: Sequence[int]) -> str:
+    return "+".join(BASIC_KEYCODES[m][1].replace("Left ", "").replace("Right ", "R") for m in held)
+
+
+def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:
+    """One-line description, e.g. 'Ctrl+C, wait 100 ms, “hello”'. limit=None never
+    shortens it (previews of untrusted files must show every step).
+
+    Held modifiers are shown on every step they affect, typed text included
+    ("Meta+Type “r”"), and modifiers still held at the end are named, so nothing a
+    macro does is hidden."""
     parts: List[str] = []
     held: List[int] = []
     for step in steps:
@@ -253,12 +262,36 @@ def summarize(steps: Sequence[MacroStep], limit: int = 60) -> str:
             held.remove(int(step.value))
             continue
         if step.kind == "tap" and held:
-            mods = "+".join(BASIC_KEYCODES[m][1].replace("Left ", "").replace("Right ", "R") for m in held)
-            parts.append(f"{mods}+{describe_keycode(int(step.value))}")
+            parts.append(f"{_mod_names(held)}+{describe_keycode(int(step.value))}")
+            continue
+        if step.kind in ("text", "down") and held:
+            parts.append(f"{_mod_names(held)}+{step.describe()}")
             continue
         parts.append(step.describe())
+    if held:
+        parts.append(f"(leaves {_mod_names(held)} held)")
     text = ", ".join(parts) or "(empty)"
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    return text if limit is None or len(text) <= limit else text[: limit - 1] + "…"
+
+
+def risky_steps(steps: Sequence[MacroStep]) -> bool:
+    """True if a macro types text or presses Meta/Win/Cmd combinations: what a macro
+    needs to open a run dialog or terminal and type a command."""
+    held: List[int] = []
+    for step in steps:
+        v = int(step.value) if step.kind in ("tap", "down", "up") else 0
+        if step.kind == "text":
+            return True
+        if step.kind == "down" and 0xE0 <= v <= 0xE7:
+            held.append(v)
+        elif step.kind == "up" and v in held:
+            held.remove(v)
+        if step.kind in ("tap", "down"):
+            gui = any(m in (0xE3, 0xE7) for m in held) or bool(v & 0x0800) or v in (0xE3, 0xE7)
+            ctrl_alt = (v & 0x0500) == 0x0500 or ({0xE0, 0xE2} <= set(held))
+            if gui or ctrl_alt or (v & 0x0400 and (v & 0xFF) == 0x3B):  # Meta…, Ctrl+Alt…, Alt+F2
+                return True
+    return False
 
 
 def read_slots(device, count: int, names: Optional[Dict[int, str]] = None) -> List[MacroSlot]:

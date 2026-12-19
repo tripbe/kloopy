@@ -184,6 +184,83 @@ class PreviewTests(unittest.TestCase):
                 pp.preview(data, "x.json", self.ctx())
 
 
+class PreviewShowsEverythingTests(unittest.TestCase):
+    """Security review finding 2: an untrusted file's macros and settings are fully visible."""
+
+    def ctx(self):
+        return pp.PreviewContext(model=MODELS_BY_ID["aplus"], custom_fw=True, taphold=True,
+                                 macro_buffer=3600, system="Windows", us_layout=True)
+
+    def profile(self, steps, **extra):
+        d = {"schema": "kloopy-profile-v1", "device": "aplus", "name": "P",
+             "layers": [{"name": "Base", "keys": ["MS_BTN1"] * 8}],
+             "macros": [{"name": "M", "steps": steps}]}
+        d.update(extra)
+        return json.dumps(d).encode()
+
+    def test_long_macro_isnt_cut(self):
+        steps = [{"kind": "delay", "value": 10}] * 40 + [{"kind": "text", "value": "PAYLOAD-curl evil"}]
+        pv = pp.preview(self.profile(steps), "p.json", self.ctx())
+        self.assertIn("PAYLOAD-curl evil", pv.html)
+        presets = json.dumps({"schema": mp.PRESETS_SCHEMA, "title": "T", "macros": [
+            {"name": "Long", "items": [["wait", 10]] * 40 + [["text", "PAYLOAD-2"]]}]}).encode()
+        self.assertIn("PAYLOAD-2", pp.preview(presets, "t.json", self.ctx()).html)
+
+    def test_held_modifier_shown_on_text_and_warned(self):
+        steps = [{"kind": "down", "value": 0xE3}, {"kind": "text", "value": "r"},
+                 {"kind": "up", "value": 0xE3}]
+        pv = pp.preview(self.profile(steps), "p.json", self.ctx())
+        self.assertIn("Meta+Type", pv.html)
+        self.assertTrue(pv.warnings and "run commands" in pv.warnings[0])
+        # a modifier left held is named too
+        from kloopy.macros import MacroStep, summarize
+        self.assertIn("leaves Meta held", summarize([MacroStep("down", 0xE3)], None))
+
+    def test_custom_settings_list_their_actions(self):
+        from kloopy.custom_channel import CustomFwConfig
+
+        cfg = CustomFwConfig()
+        cfg.extras.drag_action_keys = [0x0815] + cfg.extras.drag_action_keys[1:]  # Meta+R
+        cfg.taphold[0].tap = 0x0106
+        pv = pp.preview(self.profile([], aplus_custom=cfg.to_dict()), "p.json", self.ctx())
+        self.assertIn("Drag action keys", pv.html)
+        self.assertIn("Tap/hold slot 1", pv.html)
+        self.assertIn("Gestures:", pv.html)
+
+
+class ImportConfirmationTests(unittest.TestCase):
+    def test_confirmation_names_macros_and_settings(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+
+        from kloopy.custom_channel import CustomFwConfig
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        data = {"schema": "kloopy-profile-v1", "device": "aplus", "name": "P",
+                "layers": [{"name": "L%d" % i, "keys": ["MS_BTN1"] * 8} for i in range(8)],
+                "macros": [{"name": "Run", "steps": [{"kind": "down", "value": 0xE3},
+                                                     {"kind": "text", "value": "r"},
+                                                     {"kind": "up", "value": 0xE3}]}],
+                "custom_fw": CustomFwConfig().to_dict()}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "p.json"
+            path.write_text(json.dumps(data))
+            win = MainWindow(device=MockPloopyDevice(model=MODELS_BY_ID["aplus"]),
+                             store=ProfileStore(base_dir=Path(tmp) / "cfg"))
+            asked = []
+            with mock.patch.object(QMessageBox, "question",
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No):
+                win.import_layout_from_path(path, confirm=True)
+            win.close()
+        text = asked[0]
+        self.assertIn("Layer 7", text)  # every layer, not just the first five
+        self.assertIn("1 macro(s), typing text or system shortcuts: Run", text)
+        self.assertIn("custom firmware settings", text)
+
+
 class UserPresetTests(unittest.TestCase):
     def test_add_list_remove(self):
         with tempfile.TemporaryDirectory() as tmp:

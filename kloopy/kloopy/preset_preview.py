@@ -19,7 +19,7 @@ from typing import List, Optional
 from . import macro_presets as mp
 from .devices import DeviceModel
 from .keycodes import describe_keycode, format_keycode
-from .macros import MacroError, MacroStep, encode_buffer, summarize
+from .macros import MacroError, MacroStep, encode_buffer, risky_steps, summarize
 from .profiles import Profile, load_layout_json
 
 KIND_PRESETS = "presets"
@@ -97,6 +97,42 @@ def detect_kind(data: bytes) -> str:
     raise ValueError("not a Kloopy presets file, a Kloopy profile or a VIA layout")
 
 
+RISKY_WARNING = (
+    "Macros in this file type text or press system shortcuts (Meta/Win/Cmd, Ctrl+Alt, Alt+F2): "
+    "{names}. The trackball types them like a keyboard, so a macro can open a run dialog or "
+    "terminal and run commands. Read every step above and only apply files you trust.")
+
+
+def _custom_config_html(cfg) -> str:
+    """Every action stored in a profile's custom firmware settings, so none is hidden."""
+    from .custom_channel import GESTURE_DIRECTIONS
+    from .custom_tabs import taphold_summary
+
+    rows: List[str] = []
+    g = cfg.gestures
+    if g.enabled and any(g.keycodes):
+        rows.append("<li>Gestures: " + ", ".join(
+            f"{_e(full)} {_e(describe_keycode(g.keycodes[idx]))}"
+            for idx, _short, full in GESTURE_DIRECTIONS
+            if idx < len(g.keycodes) and g.keycodes[idx]) + "</li>")
+    keys = [k for k in cfg.extras.drag_action_keys if k]
+    if keys:
+        rows.append("<li>Drag action keys: " + ", ".join(_e(describe_keycode(k)) for k in keys) + "</li>")
+    if cfg.extras.taskswitch_key:
+        rows.append(f"<li>Task switch key: {_e(describe_keycode(cfg.extras.taskswitch_key))}"
+                    f" (modifiers 0x{cfg.extras.taskswitch_mods:02X})</li>")
+    for i, layer in enumerate(cfg.wheels.layers):
+        for side in ("left", "right"):
+            cw, ccw = getattr(layer, f"{side}_cw"), getattr(layer, f"{side}_ccw")
+            if cw or ccw:
+                rows.append(f"<li>Layer {i} {side} wheel keys: {_e(describe_keycode(cw))} / "
+                            f"{_e(describe_keycode(ccw))}</li>")
+    for i, slot in enumerate(cfg.taphold):
+        if not slot.empty:
+            rows.append(f"<li>Tap/hold slot {i + 1}: {_e(taphold_summary(slot))}</li>")
+    return "<ul>" + "".join(rows) + "</ul>" if rows else ""
+
+
 def _taphold_line(p: mp.TapHoldPreset) -> str:
     parts = [describe_keycode(p.tap) if p.tap else "—"]
     if p.hold:
@@ -135,14 +171,19 @@ def _preview_presets(data: bytes, name: str, ctx: PreviewContext) -> Preview:
     if sys_macros:
         out.append("<h4>Macros</h4><table cellspacing=4>")
         sensitive = []
+        risky = []
         for p in sys_macros:
             steps = p.steps()
             size = _macro_bytes([steps])
             if _layout_sensitive(steps):
                 sensitive.append(p.name)
+            if risky_steps(steps):
+                risky.append(p.name)
             out.append(f"<tr><td><b>{_e(p.name)}</b><br><small>{_e(p.description)}</small></td>"
-                       f"<td>{_e(summarize(steps, 90))}</td><td align=right>{size} B</td></tr>")
+                       f"<td>{_e(summarize(steps, None))}</td><td align=right>{size} B</td></tr>")
         out.append("</table>")
+        if risky:
+            warnings.insert(0, RISKY_WARNING.format(names=", ".join(risky)))
         if sensitive and ctx.us_layout is not True:
             warnings.append(
                 "Text is typed as on a US keyboard layout; on other layouts (e.g. German QWERTZ) these "
@@ -197,13 +238,18 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
     if profile.macros:
         out.append("<h4>Macros</h4><ul>")
         sensitive = []
+        risky = []
         for i, m in enumerate(profile.macros):
             if not m.steps:
                 continue
             if _layout_sensitive(m.steps):
                 sensitive.append(m.name or f"macro {i}")
-            out.append(f"<li><b>{i}: {_e(m.name or 'unnamed')}</b> — {_e(summarize(m.steps, 90))}</li>")
+            if risky_steps(m.steps):
+                risky.append(m.name or f"macro {i}")
+            out.append(f"<li><b>{i}: {_e(m.name or 'unnamed')}</b> — {_e(summarize(m.steps, None))}</li>")
         out.append("</ul>")
+        if risky:
+            warnings.insert(0, RISKY_WARNING.format(names=", ".join(risky)))
         size = _macro_bytes([m.steps for m in profile.macros])
         out.append(f"<p>Macros: {size} bytes" + (f" of {ctx.macro_buffer}" if ctx.macro_buffer else "") + "</p>")
         if ctx.macro_buffer and size > ctx.macro_buffer:
@@ -216,8 +262,9 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
     elif used & set(TAPHOLD_KEYCODES) and not ctx.taphold:
         warnings.append("The layout uses tap/hold slots; the connected firmware doesn't support them.")
     if profile.custom_config is not None:
-        out.append("<p>Includes custom firmware settings (wheels, DPI, gestures, LEDs)"
-                   + ("" if ctx.custom_fw else " — ignored on stock firmware") + ".</p>")
+        out.append("<h4>Custom firmware settings</h4><p>Wheels, DPI, gestures, LEDs"
+                   + ("" if ctx.custom_fw else " (ignored on stock firmware)") + ". Actions in them:</p>"
+                   + (_custom_config_html(profile.custom_config) or "<p>(none)</p>"))
     return Preview(KIND_PROFILE, profile.name, "\n".join(out), warnings, profile=profile)
 
 

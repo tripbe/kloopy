@@ -100,7 +100,7 @@ from .keycodes import (
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
-from .macros import MacroNames, MacroSlot, read_slots, write_slots
+from .macros import MacroNames, MacroSlot, read_slots, risky_steps, write_slots
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from .profiles import (
@@ -1889,12 +1889,20 @@ class MainWindow(QMainWindow):
                 for i, row in enumerate(profile.keymap)
                 if any(k != 0x0001 for k in row)
             ]
-            summary = "\n".join(active_layers[:5]) or "(all transparent)"
+            summary = "\n".join(active_layers) or "(all transparent)"
+            extra = []
+            macros = [m for m in profile.macros if m.steps]
+            if macros:
+                risky = [m.name or f"macro {i}" for i, m in enumerate(profile.macros) if m.steps and risky_steps(m.steps)]
+                extra.append(f"{len(macros)} macro(s)" + (f", typing text or system shortcuts: {', '.join(risky)}" if risky else ""))
+            if profile.custom_config is not None:
+                extra.append("custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots)")
+            more = ("\n\nAlso included: " + "; ".join(extra) + ".") if extra else ""
             ans = QMessageBox.question(
                 self,
                 "Import & Apply Layout",
                 f"Apply layout '{profile.name}' from {path.name} to your {self.model.name}?\n"
-                f"(Your current keymap will be backed up automatically.)\n\n{summary}",
+                f"(Your current keymap will be backed up automatically.)\n\n{summary}{more}",
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return False
