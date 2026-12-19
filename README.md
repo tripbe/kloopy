@@ -32,6 +32,7 @@ macOS; KDE-only parts are hidden elsewhere.
 | `firmware/targets.json` | Product catalogue: QMK keyboard, keymap folder, chip, bootloader, tested or experimental (read by the build scripts, CI and the app) |
 | `firmware/prebuilt/` | Ready-made firmware for all three trackballs (default build options), for computers without QMK tools |
 | `kloopy/` | Desktop configurator (see its README); OS differences in `platform_support.py` and `hid_device.py` |
+| `packaging/windows/`, `packaging/macos/` | Windows installer (`build.ps1`) and macOS app + disk image (`build.sh`, runs on macOS 11+) |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |

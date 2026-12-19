@@ -9,7 +9,7 @@ Status as of 2026-12-18 (on `main`).
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS |
 |---|---|---|---|---|
 | Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) |
-| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ⬜ not yet (Intel, Big Sur planned) |
+| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ runs from source (Intel, Big Sur), details pending |
 | Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (CI only) |
 | Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
 | Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
@@ -19,7 +19,7 @@ Status as of 2026-12-18 (on `main`).
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected |
-| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ⬜ not yet (run from source) |
+| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | 🟡 `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), not yet tested on a Mac |
 
 ## How it differs per system
 
@@ -83,12 +83,14 @@ second A+ that came with stock firmware:
 | 2 | First flash from the app: stock → custom firmware with Flash Ready-Made Firmware | ✅ bootloader drive found on `D:`, firmware copied, A+ runs Custom KDE FW v2. Kloopy stopped waiting after 30 s while Windows set the device up again, so the check and the button-map restore didn't run; fixed in `8baaa44` (90 s wait on Windows, "I've Replugged It — Check Again") |
 | 2b | Flashing and assigning buttons with `8baaa44` | ✅ reported working from the GUI; `--check` afterwards: Custom KDE FW v2, 8 layers (dialog log not captured) |
 | 3 | Windows app: `build.ps1` → PyInstaller folder + Inno Setup installer, per-user silent install, start from the Start menu | ✅ `kloopy-cli.exe --check` reads the A+; the installed app connects (Custom FW), finds the bundled ready-made firmware and offers GitHub Actions as its build method (cloud build itself not run yet) |
+| 4 | Mac (Intel, macOS 11 Big Sur): Kloopy from source (`pip install`, `python kloopy/bin/kloopy`) | ✅ reported working by the user on 2026-12-19 (details not captured) |
 
 ## Still to do
 
 - Windows: confirm from a captured Build & Flash log that the automatic bootloader jump
   (custom → custom) and the button-map restore run (flashing itself works with `8baaa44`).
-- First run on a real Mac (Intel, macOS 11).
+- Mac (Intel, macOS 11): runs from source (2026-12-19); record what was tried (`--check`,
+  button map, macros, flashing) and test the app bundle from `packaging/macos/build.sh`.
 - Shortcut presets for GNOME, Windows and macOS: the KDE Plasma category (desktops,
   windows, overview) is hidden there, and they have no category of their own yet. Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
@@ -96,7 +98,8 @@ second A+ that came with stock firmware:
   build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; both are
   tested on Linux only so far, and the GitHub Actions method needs `build-recipe.yml` on
   the default branch (`main`, since 2026-12-18).
-- Packaging: a macOS app bundle. The Windows installer exists but is unsigned
+- Packaging: the macOS app (`packaging/macos/build.sh`, CI workflow "macOS app") is unsigned
+  and untested on a real Mac. The Windows installer exists but is unsigned
   (SmartScreen warns on first start), and its GitHub Actions build hasn't been run from the
   installed app yet.
 - Stopping a running build is only tested on Linux.

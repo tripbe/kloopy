@@ -91,5 +91,22 @@ class AppEntryTests(unittest.TestCase):
                 self.assertEqual(os.environ["PATH"].split(os.pathsep).count(str(Path(tmp) / "GitHub CLI")), 1)
 
 
+    def test_add_tool_paths_macos(self):
+        """An app started from Finder gets a minimal PATH; Homebrew's folders are added once."""
+        from kloopy import platform_support
+
+        real_is_dir = Path.is_dir
+        brew = Path("/usr/local/bin")
+        with mock.patch.object(platform_support, "IS_WINDOWS", False), \
+                mock.patch.object(platform_support, "IS_MACOS", True), \
+                mock.patch.object(Path, "is_dir", lambda p: p == brew), \
+                mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            resources.add_tool_paths()
+            resources.add_tool_paths()
+            parts = os.environ["PATH"].split(os.pathsep)
+            self.assertEqual(parts.count(str(brew)), 1)
+            self.assertNotIn("/opt/homebrew/bin", parts)
+        self.assertIs(Path.is_dir, real_is_dir)
+
 if __name__ == "__main__":
     unittest.main()

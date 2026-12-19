@@ -41,13 +41,19 @@ def add_tool_paths() -> None:
     """Put the standard install folders of the tools Kloopy runs (GitHub CLI, Docker) on
     PATH when they are installed but missing from it, e.g. when the app was started by a
     process older than the install. Child processes inherit the result."""
-    if not platform_support.IS_WINDOWS:
-        return
-    pf = [os.environ.get(k) for k in ("ProgramFiles", "ProgramW6432", "LOCALAPPDATA")]
     candidates = []
-    for base in filter(None, pf):
-        candidates += [Path(base) / "GitHub CLI", Path(base) / "Docker" / "Docker" / "resources" / "bin",
-                       Path(base) / "RedHat" / "Podman"]
+    if platform_support.IS_WINDOWS:
+        pf = [os.environ.get(k) for k in ("ProgramFiles", "ProgramW6432", "LOCALAPPDATA")]
+        for base in filter(None, pf):
+            candidates += [Path(base) / "GitHub CLI", Path(base) / "Docker" / "Docker" / "resources" / "bin",
+                           Path(base) / "RedHat" / "Podman"]
+    elif platform_support.IS_MACOS:
+        # an app started from Finder gets only /usr/bin:/bin:/usr/sbin:/sbin
+        candidates += [Path("/usr/local/bin"), Path("/opt/homebrew/bin"),
+                       Path("/Applications/Docker.app/Contents/Resources/bin"),
+                       Path("/opt/podman/bin")]
+    else:
+        return
     path = os.environ.get("PATH", "")
     have = {p.strip().rstrip("\\").lower() for p in path.split(os.pathsep) if p.strip()}
     extra = [str(c) for c in candidates if c.is_dir() and str(c).rstrip("\\").lower() not in have]

@@ -1,0 +1,33 @@
+name: macOS app
+
+# Builds Kloopy.app and its disk image (Kloopy-<version>-macos-x86_64.dmg) for Intel Macs
+# with packaging/macos/build.sh, the same script used on a local Mac. The app must run on
+# macOS 11 Big Sur: build.sh pins Qt below 6.8 and fails if any binary needs a newer macOS.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+    paths: ["packaging/macos/**", "kloopy/**", "firmware/prebuilt/**", "firmware/targets.json",
+            ".github/workflows/macos-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build app and disk image
+        run: packaging/macos/build.sh --python "$(command -v python)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kloopy-macos-dmg
+          path: packaging/macos/build/*.dmg
+          if-no-files-found: error
