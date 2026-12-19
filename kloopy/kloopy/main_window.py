@@ -59,6 +59,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support, resources
+from .qt_util import submenu
 from .canvas import TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
@@ -1020,7 +1021,7 @@ class MainWindow(QMainWindow):
         return tab
 
     def _build_menubar(self) -> None:
-        file_menu = self.menuBar().addMenu("&File")
+        file_menu = submenu(self.menuBar(), "&File")
 
         act_import = QAction("&Import…", self)
         act_import.setStatusTip("Presets or a layout from a file or GitHub, previewed first")
@@ -1040,7 +1041,7 @@ class MainWindow(QMainWindow):
         act_quit.triggered.connect(self._quit_app)
         file_menu.addAction(act_quit)
 
-        self.view_menu = self.menuBar().addMenu("&View")
+        self.view_menu = submenu(self.menuBar(), "&View")
 
     def _build_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None
@@ -1060,7 +1061,7 @@ class MainWindow(QMainWindow):
         act_open.triggered.connect(self._restore_from_tray)
         menu.addAction(act_open)
 
-        profiles_menu = menu.addMenu("Switch Profile")
+        profiles_menu = submenu(menu, "Switch Profile")
         paths = self.store.list_profiles()
         if not paths:
             empty = QAction("(No saved profiles)", self)

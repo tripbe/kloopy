@@ -14,6 +14,8 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from .qt_util import submenu
+
 TRANSPARENT = 0x0001  # KC_TRNS
 
 
@@ -75,7 +77,7 @@ class LayerBar(QTabBar):
         """The right-click menu for layer `idx` (also used by the tests)."""
         m = QMenu(self)
         m.addAction("Rename…", lambda: self.renameRequested.emit(idx))
-        copy = m.addMenu("Copy this layer to")
+        copy = submenu(m, "Copy this layer to")
         for j in range(self.count()):
             if j != idx:
                 act = QAction(self.tabText(j), copy)

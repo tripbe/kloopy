@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import macro_presets
+from .qt_util import submenu
 from .keycodes import format_keycode, parse_keycode
 from .macros import (
     macro_title,
@@ -256,7 +257,7 @@ class MacroEditor(QWidget):
 
     def _build_preset_menu(self) -> QMenu:
         menu = QMenu(self)
-        tests = menu.addMenu("Test macros")
+        tests = submenu(menu, "Test macros")
         for preset in macro_presets.TEST_PRESETS:
             self._add_preset_action(tests, preset)
         here = macro_presets.system_for_this_computer()
@@ -268,14 +269,14 @@ class MacroEditor(QWidget):
             menu.addSeparator()
         systems = [here] + [n for n in macro_presets.SYSTEM_PRESETS if n != here]
         for name in systems:
-            sub = menu.addMenu(name + (" (this computer)" if name == here else ""))
+            sub = submenu(menu, name + (" (this computer)" if name == here else ""))
             for preset in macro_presets.SYSTEM_PRESETS[name]:
                 self._add_preset_action(sub, preset)
             sub.addSeparator()
             act = sub.addAction("Fill the empty slots with all of these")
             act.triggered.connect(lambda _c=False, n=name: self.fill_empty_slots(macro_presets.SYSTEM_PRESETS[n]))
         menu.addSeparator()
-        mine = menu.addMenu("My Presets")
+        mine = submenu(menu, "My Presets")
         mine.aboutToShow.connect(lambda m=mine: self._fill_user_preset_menu(m))
         get = menu.addAction("Import Presets… (file or GitHub)")
         get.triggered.connect(self.githubRequested.emit)
@@ -290,7 +291,7 @@ class MacroEditor(QWidget):
             presets = list(f.tests) + list(f.macros.get(here, ()))
             if not presets:
                 continue
-            sub = menu.addMenu(f.title)
+            sub = submenu(menu, f.title)
             for preset in presets:
                 self._add_preset_action(sub, preset)
             demo = f.demos.get(here)
