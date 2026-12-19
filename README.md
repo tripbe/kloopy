@@ -39,6 +39,7 @@ macOS; KDE-only parts are hidden elsewhere.
 | `docs/TODO.md` | Planned features not started yet |
 | `.github/` | CI: tests on Linux, Windows and macOS; firmware builds; `build-recipe.yml` builds one recipe on request (firmware manager) |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
+| `examples/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |
 
 ## Requirements
 
