@@ -2606,5 +2606,149 @@ class FirmwareFileChecksTests(unittest.TestCase):
             self.assertIn("not usable firmware", str(cm.exception))
             self.assertFalse(out.exists())
 
+
+class CanvasClickAndNamesTests(unittest.TestCase):
+    """UI step A: click the ball for the layer's LED colour, macro names on the buttons,
+    tooltips on the picture."""
+
+    def _window(self, model, custom=True):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        dev = MockPloopyDevice(model=model, simulate_custom_firmware=custom)
+        win = MainWindow(device=dev, store=ProfileStore(Path(self._tmp.name)))
+        self.addCleanup(win.close)
+        return win
+
+    def _fake_dialog(self, pick, accept):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QColorDialog
+
+        class FakeSignal:
+            def __init__(self):
+                self.fns = []
+
+            def connect(self, fn):
+                self.fns.append(fn)
+
+        class FakeDialog:
+            DialogCode = QColorDialog.DialogCode
+            opened = []
+
+            def __init__(self, color, parent=None):
+                self.currentColorChanged = FakeSignal()
+                self.start = QColor(color)
+                FakeDialog.opened.append(self)
+
+            def setWindowTitle(self, t):
+                self.title = t
+
+            def exec(self):
+                for fn in self.currentColorChanged.fns:
+                    fn(QColor(pick))
+                return QColorDialog.DialogCode.Accepted if accept else QColorDialog.DialogCode.Rejected
+
+            def selectedColor(self):
+                return QColor(pick) if accept else QColor()
+
+        return FakeDialog
+
+    def test_ball_click_saves_layer_colour(self):
+        from unittest import mock
+        from kloopy import custom_tabs
+        from kloopy.custom_channel import hex_to_qmk_hs
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        win.current_layer = 2
+        win._refresh_canvas_and_summary()
+        self.assertTrue(win.canvas._ball_clickable)
+        self.assertIn("layer 2", win.canvas._ball_hint)
+        fake = self._fake_dialog("#00ff00", accept=True)
+        client = win.custom_fw_panel.client
+        with mock.patch.object(custom_tabs, "QColorDialog", fake), \
+             mock.patch.object(client, "commit_eeprom") as commit:
+            win.canvas.ballClicked.emit()
+        self.assertEqual(len(fake.opened), 1)
+        self.assertIn("Layer 2", fake.opened[0].title)
+        self.assertEqual(tuple(win.custom_fw_panel.cfg.leds.layer_hs[2]), tuple(hex_to_qmk_hs("#00ff00")))
+        commit.assert_called_once()
+        self.assertEqual(client.read_leds().layer_hs[2], win.custom_fw_panel.cfg.leds.layer_hs[2])
+
+    def test_ball_click_cancel_restores_colour(self):
+        from unittest import mock
+        from kloopy import custom_tabs
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        old = tuple(win.custom_fw_panel.cfg.leds.layer_hs[0])
+        fake = self._fake_dialog("#ff0000", accept=False)
+        client = win.custom_fw_panel.client
+        with mock.patch.object(custom_tabs, "QColorDialog", fake), \
+             mock.patch.object(client, "commit_eeprom") as commit:
+            win.canvas.ballClicked.emit()
+        self.assertEqual(tuple(win.custom_fw_panel.cfg.leds.layer_hs[0]), old)
+        self.assertEqual(tuple(client.read_leds().layer_hs[0]), old)  # preview undone on the trackball
+        commit.assert_not_called()
+
+    def test_ball_on_nano_opens_nothing(self):
+        from unittest import mock
+        from kloopy import custom_tabs
+        from kloopy.devices import MODELS_BY_ID
+        win = self._window(MODELS_BY_ID["nano2"])
+        self.assertFalse(win.canvas._ball_clickable)
+        self.assertIn("no LEDs", win.canvas._ball_hint)
+        fake = self._fake_dialog("#00ff00", accept=True)
+        with mock.patch.object(custom_tabs, "QColorDialog", fake):
+            win.canvas.ballClicked.emit()
+        self.assertEqual(fake.opened, [])
+
+    def test_canvas_reports_ball_clicks(self):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        c = win.canvas
+        c.resize(420, 460)
+        c.grab()  # paints, which records where the ball is
+        got = []
+        c.ballClicked.disconnect()  # only the signal is tested here, not the colour window
+        c.ballClicked.connect(lambda: got.append(1))
+        centre, _r = c._ball_geom
+        QTest.mouseClick(c, Qt.MouseButton.LeftButton, pos=QPoint(int(centre.x()), int(centre.y())))
+        self.assertEqual(got, [1])
+
+    def test_macro_names_on_buttons_summary_and_tooltip(self):
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep, macro_title
+        win = self._window(MODEL_APLUS)
+        slots = [MacroSlot(name="Git status", steps=[MacroStep("text", "git status\n")]),
+                 MacroSlot(name="", steps=[MacroStep("text", "hello")])]
+        win.macro_editor.set_slots(win.device, slots, 1024)
+        win.keymap[win.current_layer][1] = QK_MACRO + 0
+        win.keymap[win.current_layer][2] = QK_MACRO + 1
+        win.selected_col = 1
+        win._on_macros_saved()
+        overrides = win.canvas._label_overrides
+        self.assertEqual(overrides[QK_MACRO], "M0\nGit status")
+        self.assertIn("hello", overrides[QK_MACRO + 1])  # unnamed: start of the text
+        self.assertIn("Git status", win.selection_summary.text())
+        tip = win._button_tooltip(2)
+        self.assertIn("hello", tip)
+        self.assertEqual(macro_title(5, MacroSlot()), "Macro 5")
+        actions = [a.label for a in win.picker._catalog if a.code == QK_MACRO]
+        self.assertTrue(any("Git status" in a for a in actions), actions)
+
+    def test_tooltip_names_wheel_turn(self):
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        self.assertIn("Turn:", win._button_tooltip(6))
+        self.assertNotIn("Turn:", win._button_tooltip(0))
+
+
 if __name__ == "__main__":
     unittest.main()

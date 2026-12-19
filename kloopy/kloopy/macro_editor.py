@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 from . import macro_presets
 from .keycodes import format_keycode, parse_keycode
 from .macros import (
+    macro_title,
     MacroError,
     MacroSlot,
     MacroStep,
@@ -385,6 +386,10 @@ class MacroEditor(QWidget):
 
     def names(self) -> Dict[int, str]:
         return {i: s.name for i, s in enumerate(self._saved) if s.name}
+
+    def titles(self) -> Dict[int, str]:
+        """Name, or the start of the steps, for every saved macro that is not empty."""
+        return {i: macro_title(i, s) for i, s in enumerate(self._saved) if s.name or s.steps}
 
     def is_dirty(self) -> bool:
         return [s.to_dict() for s in self._slots] != [s.to_dict() for s in self._saved]

@@ -90,6 +90,8 @@ from .keycodes import (
     QK_LCTL,
     QK_LGUI,
     QK_LSFT,
+    QK_MACRO,
+    QK_MACRO_MAX,
     QK_MO,
     QK_TG,
     QK_TT,
@@ -100,7 +102,7 @@ from .keycodes import (
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
-from .macros import MacroNames, MacroSlot, read_slots, risky_steps, write_slots
+from .macros import MacroNames, MacroSlot, macro_title, read_slots, risky_steps, summarize, write_slots
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from .profiles import (
@@ -597,6 +599,8 @@ class MainWindow(QMainWindow):
         # KDE custom firmware (Channel 0x50) tab — A+, Nano 2 and Adept
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
+        self.canvas.ballClicked.connect(self._on_ball_clicked)
+        self.canvas.set_tooltip_provider(self._button_tooltip)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
         self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
@@ -1130,6 +1134,55 @@ class MainWindow(QMainWindow):
             return []
         return list(self.custom_fw_panel.cfg.taphold)
 
+    def _macro_detail(self, kc: int) -> str:
+        """Extra line for a button that runs a macro: its name and what it does."""
+        i = kc - QK_MACRO
+        slots = self.macro_editor.saved_slots()
+        if not (0 <= i < len(slots)) or not (QK_MACRO <= kc <= QK_MACRO_MAX):
+            return ""
+        slot = slots[i]
+        if not slot.steps:
+            return f"<br><b>Macro {i}:</b> empty: record it in the Macros tab"
+        name = f"{html.escape(slot.name)}: " if slot.name else ""
+        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(slot.steps, limit=160))}"
+
+    def _button_tooltip(self, col: int) -> str:
+        """Tooltip for a button in the picture: everything it does on the shown layer."""
+        if not (0 <= col < len(self.model.buttons)):
+            return ""
+        spec = self.model.buttons[col]
+        kc = self.keymap[self.current_layer][col]
+        text = (
+            f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {self.current_layer})<br>"
+            f"{html.escape(describe_keycode(kc))} <code>{html.escape(format_keycode(kc))}</code>"
+            + self._taphold_detail(kc)
+            + self._macro_detail(kc)
+        )
+        if self.model.model_id == "aplus" and col in (6, 7):
+            ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
+            _, turn = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=(col == 7))
+            text += f"<br><b>Turn:</b> {html.escape(turn)}"
+        return text
+
+    def _leds_editable(self) -> bool:
+        return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
+
+    def _update_ball_action(self) -> None:
+        if self._leds_editable():
+            self.canvas.set_ball_action(True, f"Click to choose the LED colour for layer {self.current_layer}")
+        elif self.model.has_leds:
+            self.canvas.set_ball_action(False, "LED colours need the Kloopy custom firmware (Build && Flash)")
+        else:
+            self.canvas.set_ball_action(False, f"The {html.escape(self.model.short_name)} has no LEDs")
+
+    def _on_ball_clicked(self) -> None:
+        if not self._leds_editable():
+            self._update_ball_action()
+            self.statusBar().showMessage(self.canvas._ball_hint.replace("&&", "&"), 6000)
+            return
+        if self.custom_fw_panel.edit_layer_color(self.current_layer, self):
+            self.statusBar().showMessage(f"Saved the LED colour for layer {self.current_layer} on the trackball.", 6000)
+
     def _taphold_detail(self, kc: int) -> str:
         """Extra line for a button that runs a tap/hold slot."""
         slots = self._taphold_slots()
@@ -1146,7 +1199,7 @@ class MainWindow(QMainWindow):
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
             macro_count=self._macro_count,
-            macro_names=self.macro_editor.names(),
+            macro_names=self.macro_editor.titles(),
             taphold_names=names,
         )
 
@@ -1178,9 +1231,12 @@ class MainWindow(QMainWindow):
         return chosen[0] if chosen else None
 
     def _refresh_canvas_and_summary(self) -> None:
-        self.canvas.set_label_overrides(
+        overrides = {QK_MACRO + i: f"M{i}\n{t}" for i, t in self.macro_editor.titles().items()}
+        overrides.update(
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
         )
+        self.canvas.set_label_overrides(overrides)
+        self._update_ball_action()
         row = self.keymap[self.current_layer]
         is_aplus = self.model.model_id == "aplus"
         ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
@@ -1219,6 +1275,7 @@ class MainWindow(QMainWindow):
                 f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
                 + self._taphold_detail(kc)
+                + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
 

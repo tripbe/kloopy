@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
@@ -17,7 +17,7 @@ from PyQt6.QtGui import (
     QPen,
     QRadialGradient,
 )
-from PyQt6.QtWidgets import QSizePolicy, QWidget
+from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from .devices import DeviceModel, MODEL_APLUS
 from .keycodes import format_keycode, short_button_label
@@ -39,6 +39,7 @@ class TrackballCanvas(QWidget):
     """Clickable diagram of the Ploopy A+ (8 buttons) or Ploopy Adept (6 buttons)."""
 
     buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
+    ballClicked = pyqtSignal()  # the ball or its LED ring was clicked
 
     def __init__(
         self,
@@ -59,6 +60,19 @@ class TrackballCanvas(QWidget):
         self._hit_shapes: Dict[int, QPainterPath] = {}
         self._custom_ring_colors: Dict[int, QColor] = {}
         self._wheel_turn_labels: Dict[int, str] = {6: "↻ Vert Scrl", 7: "↻ Horiz Scrl"}
+        self._ball_geom: Optional[Tuple[QPointF, float]] = None  # centre, ring radius (last paint)
+        self._ball_clickable = False
+        self._ball_hint = ""
+        self._tooltip_provider: Optional[Callable[[int], str]] = None
+
+    def set_ball_action(self, clickable: bool, hint: str) -> None:
+        """Whether clicking the ball does something (the LED colour) and its tooltip."""
+        self._ball_clickable = clickable
+        self._ball_hint = hint
+
+    def set_tooltip_provider(self, provider: Optional[Callable[[int], str]]) -> None:
+        """provider(col) returns the tooltip (rich text) for a button."""
+        self._tooltip_provider = provider
 
     def set_label_overrides(self, labels: Dict[int, str]) -> None:
         """Labels to draw for some keycodes instead of the generic one (tap/hold slots)."""
@@ -570,6 +584,7 @@ class TrackballCanvas(QWidget):
             ball_center = pt(210, 198)
             ring_radius = 78.0 * scale
             ball_radius = 69.0 * scale
+        self._ball_geom = (QPointF(ball_center), ring_radius)
 
         glow = QRadialGradient(ball_center, ring_radius * 1.15)
         glow_c = QColor(ring_color)
@@ -795,15 +810,38 @@ class TrackballCanvas(QWidget):
                 return col
         return None
 
+    def _on_ball(self, pos: QPointF) -> bool:
+        if self._ball_geom is None:
+            return False
+        c, r = self._ball_geom
+        dx, dy = pos.x() - c.x(), pos.y() - c.y()
+        return dx * dx + dy * dy <= r * r
+
+    def event(self, ev) -> bool:  # noqa: D401
+        if ev.type() == QEvent.Type.ToolTip:
+            pos = QPointF(ev.pos())
+            col = self._hit_test(pos)
+            text = ""
+            if col is not None and self._tooltip_provider is not None:
+                text = self._tooltip_provider(col)
+            elif col is None and self._on_ball(pos):
+                text = self._ball_hint
+            if text:
+                QToolTip.showText(ev.globalPos(), text, self)
+            else:
+                QToolTip.hideText()
+                ev.ignore()
+            return True
+        return super().event(ev)
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         hit = self._hit_test(event.position())
+        on_ball = hit is None and self._ball_clickable and self._on_ball(event.position())
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if (hit is not None or on_ball) else Qt.CursorShape.ArrowCursor
+        )
         if hit != self._hovered_col:
             self._hovered_col = hit
-            self.setCursor(
-                Qt.CursorShape.PointingHandCursor
-                if hit is not None
-                else Qt.CursorShape.ArrowCursor
-            )
             self.update()
 
     def leaveEvent(self, event) -> None:  # noqa: N802
@@ -818,6 +856,8 @@ class TrackballCanvas(QWidget):
                 self._selected_col = hit
                 self.update()
                 self.buttonSelected.emit(hit)
+            elif self._on_ball(event.position()):
+                self.ballClicked.emit()
 
 
 def _blend(base: QColor, overlay: QColor, alpha: float) -> QColor:

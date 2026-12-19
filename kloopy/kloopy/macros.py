@@ -346,3 +346,19 @@ class MacroNames:
             self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except OSError:
             pass
+
+
+def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
+    """What to call a macro on buttons and in lists: its name, else the start of what it does
+    ("“git status⏎…”"), else "Macro N" for an empty slot."""
+    name = (slot.name or "").strip()
+    if name:
+        return name
+    if slot.steps:
+        text = summarize(slot.steps, limit=limit)
+        if text.startswith("Type “"):
+            text = text[len("Type "):]  # “git status⏎” says enough on a small button
+        if text:
+            return text
+    return f"Macro {index}"
+

@@ -1428,6 +1428,37 @@ class CustomFirmwarePanel(QWidget):
         self._refresh_color_swatches()
         self._on_led_live_change()
 
+    def edit_layer_color(self, layer_idx: int, parent: Optional[QWidget] = None) -> bool:
+        """Colour window for one layer's LED ring, opened from a click on the ball. The colour
+        shows on the trackball while choosing (RAM only); OK saves it, Cancel restores it."""
+        if self.client is None or not (0 <= layer_idx < len(self.cfg.leds.layer_hs)):
+            return False
+        old = tuple(self.cfg.leds.layer_hs[layer_idx])
+        dlg = QColorDialog(QColor(qmk_hs_to_hex(*old)), parent or self)
+        dlg.setWindowTitle(f"Layer {layer_idx} LED colour")
+
+        def preview(c: QColor) -> None:
+            if c.isValid():
+                self.cfg.leds.layer_hs[layer_idx] = hex_to_qmk_hs(c.name())
+                self._refresh_color_swatches()
+                self._on_led_live_change()
+
+        dlg.currentColorChanged.connect(preview)
+        accepted = dlg.exec() == QColorDialog.DialogCode.Accepted
+        if accepted and dlg.selectedColor().isValid():
+            preview(dlg.selectedColor())
+            try:
+                self.client.write_leds(self.cfg.leds)
+                self.client.commit_eeprom()
+            except Exception as exc:
+                QMessageBox.warning(self, "LED colour not saved", str(exc))
+                return False
+            return True
+        self.cfg.leds.layer_hs[layer_idx] = old
+        self._refresh_color_swatches()
+        self._on_led_live_change()
+        return False
+
     def _pick_state_color(self, which: str) -> None:
         attr = {"drag": "drag_scroll_hs", "gesture": "gesture_hs", "blink": "blink_hs"}[which]
         cur = QColor(qmk_hs_to_hex(*getattr(self.cfg.leds, attr)))
