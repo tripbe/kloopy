@@ -1,0 +1,43 @@
+name: Windows app
+
+# Builds the Windows app (Kloopy.exe folder) and its installer (Kloopy-Setup-<version>.exe)
+# with packaging/windows/build.ps1, the same script used on a local Windows machine.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+    paths: ["packaging/windows/**", "kloopy/**", "firmware/prebuilt/**", "firmware/targets.json",
+            ".github/workflows/windows-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
+          if (-not $iscc) { choco install innosetup -y --no-progress }
+      - name: Build app and installer
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Python python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kloopy-windows-installer
+          path: packaging/windows/build/installer/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kloopy-windows-app
+          path: packaging/windows/build/dist/Kloopy/
+          if-no-files-found: error

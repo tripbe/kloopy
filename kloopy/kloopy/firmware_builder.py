@@ -17,13 +17,13 @@ import shutil
 import subprocess
 from typing import Dict, List, Optional, Tuple, Union
 
-from . import firmware_catalog, platform_support
+from . import firmware_catalog, platform_support, resources
 from .devices import CUSTOM_FW_KEYBOARDS, DeviceModel, custom_uf2_name
 
-APP_DIR = Path(__file__).resolve().parent.parent          # kloopy/
-REPO_DIR = APP_DIR.parent                                  # repo root
+APP_DIR = resources.APP_DIR                                # kloopy/
+REPO_DIR = resources.REPO_DIR                              # repo root (or the app bundle)
 BUILD_SCRIPT = APP_DIR / "build-firmware.sh"
-UF2_DIR = APP_DIR / "firmware"
+UF2_DIR = resources.output_firmware_dir()                  # built / downloaded UF2s
 
 # keymap source folder under firmware/ per model
 KEYMAP_DIRS: Dict[str, str] = {t.target_id: t.keymap_src for t in firmware_catalog.TARGETS.values()}
@@ -407,7 +407,9 @@ def prebuilt_origin(uf2: Path) -> str:
 
 def build_tools_missing() -> Optional[str]:
     """None when firmware can be built here, else what is missing."""
-    missing = [t for t in ("bash", "make", "qmk", "arm-none-eabi-gcc") if shutil.which(t) is None]
+    if resources.FROZEN:
+        return "a source checkout with QMK; the installed app builds with GitHub Actions"
+    missing =[t for t in ("bash", "make", "qmk", "arm-none-eabi-gcc") if shutil.which(t) is None]
     qmk_dir = Path(os.environ.get("QMK_DIR", APP_DIR.parent / "qmk_firmware"))
     if not qmk_dir.is_dir():
         missing.append(f"QMK tree ({qmk_dir})")

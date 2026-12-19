@@ -1,0 +1,73 @@
+"""Where Kloopy's own files are: a source checkout, or a frozen (PyInstaller) app.
+
+From a checkout everything sits in the repo as before. A frozen app carries a read-only
+copy of the repo's `firmware/` folder (targets.json, prebuilt UF2s) in its bundle, and
+writes the firmware it builds or downloads to the per-user cache folder instead.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import List
+
+from . import platform_support
+
+FROZEN = bool(getattr(sys, "frozen", False))
+
+# The GitHub repo the installed app builds firmware in (the cloud method), when there is
+# no git checkout to read the remote from. KLOOPY_GITHUB_REPO=owner/name overrides it.
+DEFAULT_GITHUB_REPO = "tripbe/kloopy"
+
+if FROZEN:
+    # PyInstaller unpacks data next to the executable (one-folder) or into _MEIPASS
+    REPO_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    REPO_DIR = Path(__file__).resolve().parents[2]
+
+APP_DIR = REPO_DIR / "kloopy"          # build-firmware.sh lives here in a checkout
+FIRMWARE_DIR = REPO_DIR / "firmware"   # targets.json, prebuilt/, keymap folders
+
+
+def output_firmware_dir() -> Path:
+    """Where built or downloaded UF2 files are written."""
+    if FROZEN:
+        return platform_support.cache_base_dir() / "kloopy" / "firmware"
+    return APP_DIR / "firmware"
+
+
+def add_tool_paths() -> None:
+    """Put the standard install folders of the tools Kloopy runs (GitHub CLI, Docker) on
+    PATH when they are installed but missing from it, e.g. when the app was started by a
+    process older than the install. Child processes inherit the result."""
+    if not platform_support.IS_WINDOWS:
+        return
+    pf = [os.environ.get(k) for k in ("ProgramFiles", "ProgramW6432", "LOCALAPPDATA")]
+    candidates = []
+    for base in filter(None, pf):
+        candidates += [Path(base) / "GitHub CLI", Path(base) / "Docker" / "Docker" / "resources" / "bin",
+                       Path(base) / "RedHat" / "Podman"]
+    path = os.environ.get("PATH", "")
+    have = {p.strip().rstrip("\\").lower() for p in path.split(os.pathsep) if p.strip()}
+    extra = [str(c) for c in candidates if c.is_dir() and str(c).rstrip("\\").lower() not in have]
+    if extra:
+        os.environ["PATH"] = os.pathsep.join([path, *extra]) if path else os.pathsep.join(extra)
+
+
+def github_repo_override() -> str:
+    return os.environ.get("KLOOPY_GITHUB_REPO", "").strip()
+
+
+def cli_command() -> List[str]:
+    """How to start Kloopy's command-line side as a child process.
+
+    From a checkout that is this Python running a module; a frozen app ships a console
+    executable (kloopy-cli.exe) next to the windowed one, since a windowed executable
+    has no stdout for the parent to read.
+    """
+    if not FROZEN:
+        return [sys.executable]
+    exe = Path(sys.executable)
+    cli = exe.with_name("kloopy-cli" + exe.suffix)
+    return [str(cli if cli.is_file() else exe)]

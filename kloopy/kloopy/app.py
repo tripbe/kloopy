@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 from typing import Optional
@@ -205,6 +206,21 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A windowed (frozen) executable has no console: printing must not crash it
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    from . import resources
+
+    resources.add_tool_paths()
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["--cloud-build"]:
+        # the installed app's stand-in for "python -m kloopy.cloud_build" (see resources)
+        from .cloud_build import main as cloud_main
+
+        return cloud_main(raw[1:])
+
     parser = argparse.ArgumentParser(
         description="Kloopy: KDE/Qt6 configurator for Ploopy trackballs (A+, Adept and Nano 2)"
     )

@@ -1,0 +1,58 @@
+; Inno Setup script for Kloopy-Setup.exe. Run through build.ps1, which passes
+; /DAppVersion=... and /DSourceDir=<PyInstaller output folder>.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef SourceDir
+  #define SourceDir "build\dist\Kloopy"
+#endif
+#ifndef OutputDir
+  #define OutputDir "build\installer"
+#endif
+
+[Setup]
+AppId={{6A1F3C2E-8F4B-4E9A-9C1D-6B5E2A7F4D10}
+AppName=Kloopy
+AppVersion={#AppVersion}
+AppVerName=Kloopy {#AppVersion}
+AppPublisher=Kloopy project
+AppPublisherURL=https://github.com/tripbe/kloopy
+AppSupportURL=https://github.com/tripbe/kloopy/issues
+DefaultDirName={autopf}\Kloopy
+DefaultGroupName=Kloopy
+DisableProgramGroupPage=yes
+; Installs for the current user without admin rights; the dialog offers all users
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+LicenseFile=..\..\LICENSE
+OutputDir={#OutputDir}
+OutputBaseFilename=Kloopy-Setup-{#AppVersion}
+SetupIconFile=build\kloopy.ico
+UninstallDisplayIcon={app}\Kloopy.exe
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "autostart"; Description: "Start Kloopy in the system tray when I sign in"; GroupDescription: "Other:"; Flags: unchecked
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\Kloopy"; Filename: "{app}\Kloopy.exe"
+Name: "{autodesktop}\Kloopy"; Filename: "{app}\Kloopy.exe"; Tasks: desktopicon
+Name: "{userstartup}\Kloopy"; Filename: "{app}\Kloopy.exe"; Parameters: "--tray"; Tasks: autostart
+
+[Run]
+Filename: "{app}\Kloopy.exe"; Description: "{cm:LaunchProgram,Kloopy}"; Flags: nowait postinstall skipifsilent
+
+; Settings, profiles and backups in %APPDATA%\kloopy are the user's data and stay on uninstall.
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\kloopy\firmware"

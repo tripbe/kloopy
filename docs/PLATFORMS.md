@@ -19,7 +19,7 @@ Status as of 2026-12-18 (on `main`).
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected |
-| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ⬜ not yet (run from source) | ⬜ not yet (run from source) |
+| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ⬜ not yet (run from source) |
 
 ## How it differs per system
 
@@ -47,6 +47,10 @@ python kloopy/bin/kloopy --check                   # read-only check of connecte
 python kloopy/bin/kloopy                           # the app
 ```
 
+- Windows without Python: install `Kloopy-Setup-<version>.exe` (CI artifact
+  `kloopy-windows-installer`, or build it with `packaging\windows\build.ps1`; see
+  [packaging/windows](../packaging/windows/README.md)). The installed app flashes ready-made
+  firmware and builds with GitHub Actions; local and container builds need a checkout.
 - Python 3.12 or newer from python.org.
 - macOS 11 (Big Sur): Qt officially supports it only up to 6.7. If the app doesn't start,
   `python -m pip install "PyQt6<6.8" "PyQt6-Qt6<6.8"`.
@@ -78,6 +82,7 @@ second A+ that came with stock firmware:
 | 1 | Tests, `--check`, the app on stock firmware | ✅ after fixes: hidapi reads hung (`85d48d5`); device dropdown showed raw Windows paths (`72ad883`); stock-firmware tab ignored clicks and scrolling, KDE Mouse tab showed on Windows (`1d73f59`) |
 | 2 | First flash from the app: stock → custom firmware with Flash Ready-Made Firmware | ✅ bootloader drive found on `D:`, firmware copied, A+ runs Custom KDE FW v2. Kloopy stopped waiting after 30 s while Windows set the device up again, so the check and the button-map restore didn't run; fixed in `8baaa44` (90 s wait on Windows, "I've Replugged It — Check Again") |
 | 2b | Flashing and assigning buttons with `8baaa44` | ✅ reported working from the GUI; `--check` afterwards: Custom KDE FW v2, 8 layers (dialog log not captured) |
+| 3 | Windows app: `build.ps1` → PyInstaller folder + Inno Setup installer, per-user silent install, start from the Start menu | ✅ `kloopy-cli.exe --check` reads the A+; the installed app connects (Custom FW), finds the bundled ready-made firmware and offers GitHub Actions as its build method (cloud build itself not run yet) |
 
 ## Still to do
 
@@ -91,5 +96,7 @@ second A+ that came with stock firmware:
   build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; both are
   tested on Linux only so far, and the GitHub Actions method needs `build-recipe.yml` on
   the default branch (`main`, since 2026-12-18).
-- Packaging: a Windows installer and a macOS app bundle.
+- Packaging: a macOS app bundle. The Windows installer exists but is unsigned
+  (SmartScreen warns on first start), and its GitHub Actions build hasn't been run from the
+  installed app yet.
 - Stopping a running build is only tested on Linux.
