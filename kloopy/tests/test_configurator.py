@@ -2930,5 +2930,91 @@ class WheelUiTests(unittest.TestCase):
         self.assertEqual(sld.value(), sld.minimum())
 
 
+
+class LayerBarAndOverviewTests(unittest.TestCase):
+    """UI step D: layer tabs (colours, names, copy, clear) and the all-layers table."""
+
+    def _window(self, base=None):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        if base is None:
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            base = Path(tmp.name)
+        self.base = base
+        dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
+        win = MainWindow(device=dev, store=ProfileStore(base))
+        self.addCleanup(win.close)
+        return win, dev
+
+    def test_tabs_follow_layers_and_switch(self):
+        win, _ = self._window()
+        bar = win.layer_bar
+        self.assertEqual(bar.count(), len(win.keymap))
+        self.assertTrue(win.layer_combo.isHidden())
+        bar.setCurrentIndex(2)
+        self.assertEqual(win.current_layer, 2)
+        win.layer_combo.setCurrentIndex(4)  # e.g. from the overview or a profile
+        self.assertEqual(bar.currentIndex(), 4)
+        self.assertFalse(bar.tabIcon(0).isNull())  # colour swatch
+
+    def test_rename_is_stored_and_survives_restart(self):
+        win, _ = self._window()
+        win._set_layer_name(3, "Browser")
+        self.assertEqual(win.layer_names[3], "L3: Browser")
+        self.assertIn("Browser", win.layer_bar.tabText(3))
+        self.assertTrue(any("Browser" in a.label for a in win.picker._catalog))
+        win.close()
+        win2, _ = self._window(self.base)
+        self.assertEqual(win2.layer_names[3], "L3: Browser")
+        win2._set_layer_name(3, "")  # empty: back to the default
+        self.assertNotIn("Browser", win2.layer_names[3])
+
+    def test_copy_and_clear_ask_and_write(self):
+        from unittest import mock
+        from PyQt6.QtWidgets import QMessageBox
+        from kloopy import main_window
+        win, dev = self._window()
+        yes = mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes)
+        no = mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.No)
+        with no:
+            win._copy_layer(0, 5)
+        self.assertNotEqual(win.keymap[5], win.keymap[0])
+        with yes:
+            win._copy_layer(0, 5)
+        self.assertEqual(win.keymap[5], win.keymap[0])
+        self.assertEqual(dev.get_keymap()[5], win.keymap[0])  # written to the trackball
+        with yes:
+            win._clear_layer(5)
+            win._clear_layer(0)  # the base layer is never cleared
+        self.assertEqual(win.keymap[5], [0x0001] * win.model.cols)
+        self.assertNotEqual(win.keymap[0], [0x0001] * win.model.cols)
+        menu = win.layer_bar.build_menu(0)
+        clear = [a for a in menu.actions() if a.text().startswith("Clear")][0]
+        self.assertFalse(clear.isEnabled())
+
+    def test_overview_table(self):
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        win, _ = self._window()
+        win.macro_editor.set_slots(win.device, [MacroSlot("Git status", [MacroStep("text", "x")])], 1024)
+        win.keymap[2][1] = QK_MACRO
+        win._on_macros_saved()
+        win.btn_overview.setChecked(True)
+        win._refresh_overview()
+        t = win.overview
+        self.assertEqual((t.rowCount(), t.columnCount()), (win.model.cols, len(win.keymap)))
+        self.assertIn("Git status", t.item(1, 2).text())
+        self.assertEqual(t.item(0, 4).text(), "▽")  # transparent on an upper layer
+        t.cellChosen.emit(2, 1)  # layer 2, button #2
+        self.assertEqual((win.current_layer, win.selected_col), (2, 1))
+        self.assertIn("Git status", t.item(1, 2).toolTip())
+
+
 if __name__ == "__main__":
     unittest.main()

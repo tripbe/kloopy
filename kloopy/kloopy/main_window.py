@@ -101,10 +101,12 @@ from .keycodes import (
     format_human_shortcut,
     format_keycode,
     parse_keycode,
+    short_button_label,
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
 from .macros import MacroNames, MacroSlot, macro_title, read_slots, risky_steps, summarize, write_slots
+from .layer_views import LayerBar, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from .profiles import (
@@ -405,11 +407,27 @@ class MainWindow(QMainWindow):
         # Layer selector bar
         layer_row = QHBoxLayout()
         layer_row.addWidget(QLabel("Layer:"))
-        self.layer_combo = QComboBox()
+        self.layer_combo = QComboBox()  # kept in step with the tabs; hidden
         for name in self.layer_names:
             self.layer_combo.addItem(name)
         self.layer_combo.currentIndexChanged.connect(self._on_layer_changed)
-        layer_row.addWidget(self.layer_combo, stretch=1)
+        self.layer_combo.setVisible(False)
+        layer_row.addWidget(self.layer_combo)
+        self.layer_bar = LayerBar()
+        self.layer_bar.currentChanged.connect(lambda i: i >= 0 and self.layer_combo.setCurrentIndex(i))
+        self.layer_combo.currentIndexChanged.connect(
+            lambda i: (self.layer_bar.blockSignals(True), self.layer_bar.setCurrentIndex(i),
+                       self.layer_bar.blockSignals(False))
+        )
+        self.layer_bar.renameRequested.connect(self._rename_layer)
+        self.layer_bar.copyRequested.connect(self._copy_layer)
+        self.layer_bar.clearRequested.connect(self._clear_layer)
+        layer_row.addWidget(self.layer_bar, stretch=1)
+        self.btn_overview = QToolButton()
+        self.btn_overview.setText("▦ All layers")
+        self.btn_overview.setCheckable(True)
+        self.btn_overview.setToolTip("Show every button on every layer in one table")
+        layer_row.addWidget(self.btn_overview)
 
         self.chk_tray = QCheckBox(
             "Minimize to KDE tray on close" if platform_support.desktop() == "kde" else "Minimize to system tray on close"
@@ -557,6 +575,7 @@ class MainWindow(QMainWindow):
 
         # Macros tab
         self.macro_names_store = MacroNames(self.store.base_dir)
+        self.layer_names_store = MacroNames(self.store.base_dir, "layer_names.json")
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
@@ -633,6 +652,20 @@ class MainWindow(QMainWindow):
         self.log_dock.visibilityChanged.connect(self.btn_log.setChecked)
         self.statusBar().addPermanentWidget(self.btn_log)
         self.view_menu.addAction(self.log_dock.toggleViewAction())
+        self.overview = LayersOverview()
+        self.overview.cellChosen.connect(self._on_overview_cell)
+        self.overview_dock = QDockWidget("All layers", self)
+        self.overview_dock.setObjectName("OverviewDock")
+        self.overview_dock.setWidget(self.overview)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.overview_dock)
+        self.resizeDocks([self.overview_dock], [260], Qt.Orientation.Vertical)
+        self.overview_dock.hide()
+        self.btn_overview.toggled.connect(self.overview_dock.setVisible)
+        self.overview_dock.visibilityChanged.connect(self.btn_overview.setChecked)
+        self.overview_dock.visibilityChanged.connect(lambda on: on and self._refresh_overview())
+        act = self.overview_dock.toggleViewAction()
+        act.setText("All Layers Overview")
+        self.view_menu.addAction(act)
         self._watch_timer = QTimer(self)
         self._watch_timer.setInterval(200)
         self._watch_timer.timeout.connect(self._watch_tick)
@@ -1138,8 +1171,10 @@ class MainWindow(QMainWindow):
         self.refresh_kde_mouse()
 
     def _sync_layer_combo(self, layer_count: int) -> None:
+        stored = self.layer_names_store.get(self.model.model_id)
         names = [
-            self.model.layer_names[i] if i < len(self.model.layer_names) else f"L{i}: Layer {i}"
+            f"L{i}: {stored[i]}" if i in stored
+            else (self.model.layer_names[i] if i < len(self.model.layer_names) else f"L{i}: Layer {i}")
             for i in range(layer_count)
         ]
         self.layer_names = names
@@ -1150,6 +1185,7 @@ class MainWindow(QMainWindow):
         self.current_layer = min(self.current_layer, max(0, layer_count - 1))
         self.layer_combo.setCurrentIndex(self.current_layer)
         self.layer_combo.blockSignals(False)
+        self._refresh_layer_bar()
 
     def _load_macros(self, info) -> None:
         """Read the trackball's macros into the Macros tab (names come from the app)."""
@@ -1263,23 +1299,110 @@ class MainWindow(QMainWindow):
         name = f"{html.escape(slot.name)}: " if slot.name else ""
         return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(slot.steps, limit=160))}"
 
-    def _button_tooltip(self, col: int) -> str:
-        """Tooltip for a button in the picture: everything it does on the shown layer."""
-        if not (0 <= col < len(self.model.buttons)):
+    def _button_tooltip(self, col: int, layer: Optional[int] = None) -> str:
+        """Tooltip for a button: everything it does on `layer` (default: the shown layer)."""
+        layer = self.current_layer if layer is None else layer
+        if not (0 <= col < len(self.model.buttons)) or not (0 <= layer < len(self.keymap)):
             return ""
         spec = self.model.buttons[col]
-        kc = self.keymap[self.current_layer][col]
+        kc = self.keymap[layer][col]
         text = (
-            f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {self.current_layer})<br>"
+            f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {layer})<br>"
             f"{html.escape(describe_keycode(kc))} <code>{html.escape(format_keycode(kc))}</code>"
             + self._taphold_detail(kc)
             + self._macro_detail(kc)
         )
         if self.model.model_id == "aplus" and col in (6, 7):
             ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
-            _, turn = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=(col == 7))
+            _, turn = describe_wheel_turn(ext_cfg, layer, is_right_wheel=(col == 7))
             text += f"<br><b>Turn:</b> {html.escape(turn)}"
         return text
+
+    # ---- layer bar and overview ------------------------------------------
+    def _layer_colors(self) -> Dict[int, QColor]:
+        from .canvas import LAYER_RING_COLORS
+        colors = {i: QColor(c) for i, c in LAYER_RING_COLORS.items()}
+        colors.update(getattr(self.canvas, "_custom_ring_colors", {}) or {})
+        return colors
+
+    def _refresh_layer_bar(self) -> None:
+        if hasattr(self, "layer_bar"):
+            self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
+
+    def _overview_label(self, kc: int) -> str:
+        override = getattr(self.canvas, "_label_overrides", {}).get(kc)
+        if override:
+            return " ".join(override.split("\n"))
+        return short_button_label(kc).replace("\n", " ")
+
+    def _refresh_overview(self) -> None:
+        self.overview.populate(
+            [f"#{b.col + 1} {b.name}" for b in self.model.buttons],
+            self.layer_names,
+            self.keymap,
+            self._overview_label,
+            lambda layer, col: self._button_tooltip(col, layer),
+            (self.current_layer, self.selected_col),
+        )
+
+    def _on_overview_cell(self, layer: int, col: int) -> None:
+        self.selected_col = col
+        if layer != self.current_layer:
+            self.layer_combo.setCurrentIndex(layer)  # refreshes through _on_layer_changed
+        else:
+            self._refresh_canvas_and_summary()
+
+    def _set_layer_name(self, idx: int, name: str) -> None:
+        name = name.strip()
+        stored = self.layer_names_store.get(self.model.model_id)
+        default = self.model.layer_names[idx] if idx < len(self.model.layer_names) else f"L{idx}: Layer {idx}"
+        if name and name != layer_short_name(idx, default):
+            stored[idx] = name
+        else:
+            stored.pop(idx, None)  # empty or the default name: back to the default
+        self.layer_names_store.set(self.model.model_id, stored)
+        self.layer_names[idx] = f"L{idx}: {stored[idx]}" if idx in stored else default
+        self.layer_combo.setItemText(idx, self.layer_names[idx])
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
+
+    def _rename_layer(self, idx: int) -> None:
+        if not (0 <= idx < len(self.layer_names)):
+            return
+        current = layer_short_name(idx, self.layer_names[idx])
+        name, ok = QInputDialog.getText(
+            self, "Rename layer", f"Name for layer {idx} (stored in Kloopy; empty = default):", text=current
+        )
+        if ok:
+            self._set_layer_name(idx, name)
+
+    def _copy_layer(self, src: int, dst: int) -> None:
+        if src == dst or not (0 <= src < len(self.keymap)) or not (0 <= dst < len(self.keymap)):
+            return
+        ans = QMessageBox.question(
+            self, "Copy layer",
+            f"Copy every button of {self.layer_names[src]} to {self.layer_names[dst]}?\n"
+            f"This replaces layer {dst} on the trackball (Undo can bring it back).",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        new = [list(r) for r in self.keymap]
+        new[dst] = list(self.keymap[src])
+        self._write_full_keymap(new, status_msg=f"Copied layer {src} to layer {dst}.")
+
+    def _clear_layer(self, idx: int) -> None:
+        if idx <= 0 or idx >= len(self.keymap):
+            return
+        ans = QMessageBox.question(
+            self, "Clear layer",
+            f"Set every button of {self.layer_names[idx]} to transparent (▽, uses the layer below)?\n"
+            "Undo can bring it back.",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        new = [list(r) for r in self.keymap]
+        new[idx] = [0x0001] * len(new[idx])
+        self._write_full_keymap(new, status_msg=f"Cleared layer {idx}.")
 
     def _leds_editable(self) -> bool:
         return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
@@ -1354,6 +1477,10 @@ class MainWindow(QMainWindow):
         )
         self.canvas.set_label_overrides(overrides)
         self._update_ball_action()
+        self._refresh_layer_bar()
+        dock = getattr(self, "overview_dock", None)
+        if dock is not None and dock.isVisible():
+            self._refresh_overview()
         row = self.keymap[self.current_layer]
         is_aplus = self.model.model_id == "aplus"
         ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
@@ -2157,6 +2284,7 @@ class MainWindow(QMainWindow):
         self.layer_names = list(profile.layer_names[:n])
         for i, name in enumerate(self.layer_names):
             self.layer_combo.setItemText(i, name)
+        self._refresh_layer_bar()
         self._write_full_keymap(
             profile.keymap,
             record_undo=True,

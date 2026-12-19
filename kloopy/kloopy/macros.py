@@ -312,15 +312,16 @@ def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
 
 
 class MacroNames:
-    """Macro names per device model, kept in macro_names.json (the trackball stores none)."""
+    """Macro names per device model, kept in macro_names.json (the trackball stores none).
+    With filename="layer_names.json" it keeps the layer names the same way."""
 
-    def __init__(self, base_dir: Optional[Path] = None) -> None:
+    def __init__(self, base_dir: Optional[Path] = None, filename: str = "macro_names.json") -> None:
         if base_dir is None:
             from .profiles import default_config_dir  # late import: profiles imports this module
 
             base_dir = default_config_dir()
         base = base_dir
-        self.path = base / "macro_names.json"
+        self.path = base / filename
 
     def _load(self) -> Dict[str, Dict[str, str]]:
         try:

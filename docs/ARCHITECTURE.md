@@ -163,6 +163,7 @@ capability byte and still jumps at once.
 │  ├── picker.py          Assign pane (searchable action tree)     │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
 │  ├── wheel_presets.py   One-click uses for the A+ wheels         │
+│  ├── layer_views.py     Layer tabs and the "All layers" table    │
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
