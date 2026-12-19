@@ -4,7 +4,7 @@
 
 Custom QMK firmware and **Kloopy**, a PyQt6 configurator for Ploopy trackballs: the A+,
 the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
-Kloopy is made for KDE Plasma and also runs on GNOME and other Linux desktops, Windows and
+Kloopy was first only made for KDE Plasma and also runs on GNOME and other Linux desktops, Windows and
 macOS; KDE-only parts are hidden elsewhere.
 
 ## Download
