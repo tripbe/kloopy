@@ -1,5 +1,6 @@
 """Tests for github_files (fake network), preset_preview, user presets and the dialog."""
 
+import importlib.util
 import io
 import json
 import os
@@ -484,6 +485,7 @@ class CertificateTests(unittest.TestCase):
     """The packaged macOS app failed every GitHub request with "unable to get local issuer
     certificate": its OpenSSL does not see the keychain. certifi's bundle must be loaded."""
 
+    @unittest.skipUnless(importlib.util.find_spec("certifi"), "certifi not installed (it is optional)")
     def test_context_loads_certifi_bundle(self):
         import ssl
         from unittest import mock
