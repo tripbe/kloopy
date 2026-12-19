@@ -54,3 +54,26 @@ Not decided; kept for later. Two ways:
 
 Check first whether current Chrome still runs on macOS 11. If done in another session,
 use its own branch and avoid editing `firmware/common/ploopy_kde.c` in parallel.
+
+## Gesture / layer overlay (HUD) for KDE (idea, 2026-12-19)
+
+Agreed in principle; to be started in a new session with its own plan. Goal: while a
+gesture button is held (e.g. the Nano 2's "Click / Hold for Gestures"), or after a layer
+change, show an on-screen overlay with the available gestures or button actions, the
+current direction, and on release what was triggered. Helps when the config is not
+remembered.
+
+- **Firmware:** push small events on the custom VIA channel (QMK `raw_hid_send`) instead of
+  the app polling: gesture start (layer), direction change, release (action), layer change.
+  A new message type only: no change to the stored settings (`pk_config_t`) or existing value
+  ids; old apps must ignore it. Advertise it with a capability bit. All three builds (A+,
+  Nano 2, Adept) and a protocol test in `custom_channel.py` / `MockPloopyDevice`.
+- **Program:** in this repo (shares `custom_channel.py`, `devices.py`, keycode labels, macro
+  and layer names, gesture settings; see DECISIONS "one repo"), e.g. `kloopy-hud` or
+  `kloopy --hud` without a window, started at login. Read-only: never writes to the trackball.
+  On Linux it can share the hidraw device with an open Kloopy.
+- **Overlay on KDE Wayland:** normal windows can't stay on top or appear at the pointer.
+  First step: layer-shell (KDE's LayerShellQt) overlay, centred or in a corner. Later: at the
+  pointer via a small KWin script that supplies the cursor position. X11 is easy either way.
+- **Rough effort (agentic):** firmware events 1–2 h; program with overlay ~half a day;
+  testing on the real KDE desktop by the user.
