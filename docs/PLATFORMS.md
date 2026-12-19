@@ -9,7 +9,7 @@ Status as of 2026-12-18 (on `main`).
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS |
 |---|---|---|---|---|
 | Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) |
-| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ runs from source (Intel, Big Sur), details pending |
+| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ Adept (Intel, Big Sur): buttons and flashing |
 | Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (Adept on Big Sur) |
 | Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
 | Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
@@ -88,14 +88,15 @@ second A+ that came with stock firmware:
 | 3 | Windows app: `build.ps1` → PyInstaller folder + Inno Setup installer, per-user silent install, start from the Start menu | ✅ `kloopy-cli.exe --check` reads the A+; the installed app connects (Custom FW), finds the bundled ready-made firmware and offers GitHub Actions as its build method (cloud build itself not run yet) |
 | 4 | Mac (Intel, macOS 11 Big Sur): Kloopy from source (`pip install`, `python kloopy/bin/kloopy`) | ✅ reported working by the user on 2026-12-19 (details not captured) |
 | 5 | Mac (MacBook 2014, macOS 11.7.11, 4 GB, Python 3.14 from python.org): `packaging/macos/build.sh` over SSH | ✅ tests pass; app + 37 MB disk image built in 2 min; 79 binaries, newest minimum macOS 11.0; the bundled `Kloopy --check` reads an Adept on stock VIA firmware (8 layers, button map) without asking for Input Monitoring. Window not checked yet |
+| 7 | Mac (MacBook 2014, Big Sur) with an Adept: assigning buttons and flashing from the app | ✅ reported working by the user on 2026-12-19 (log not captured) |
 | 6 | Linux AppImage (`packaging/linux/build-appimage.sh`, built on Manjaro, glibc 2.44) | ✅ 73 MB AppImage; `--check` reads the A+ and the Nano 2 (Custom FW v2); bundles the ready-made firmware, SHA256SUMS and the udev rule. The downloadable build comes from CI on Ubuntu 22.04 (glibc 2.35+) |
 
 ## Still to do
 
 - Windows: confirm from a captured Build & Flash log that the automatic bootloader jump
   (custom → custom) and the button-map restore run (flashing itself works with `8baaa44`).
-- Mac (Intel, macOS 11): runs from source (2026-12-19); record what was tried (`--check`,
-  button map, macros, flashing) and test the app bundle from `packaging/macos/build.sh`.
+- Mac: tested with an Adept (buttons, flashing). Still open: an A+ or Nano 2 on macOS, and a
+  captured flash log showing the 2-second hold confirmation.
 - Shortcut presets for GNOME, Windows and macOS: the KDE Plasma category (desktops,
   windows, overview) is hidden there, and they have no category of their own yet. Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.

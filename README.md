@@ -31,8 +31,8 @@ needed). Or run from source, see [Setup](#setup).
 > ✅ KDE Plasma: tested on A+, Nano 2 and Adept.
 > ✅ Windows 11: tested on an A+, from stock firmware to flashing the custom firmware and
 > assigning buttons in the app.
-> ✅ macOS 11 Big Sur (Intel MacBook): the app runs from source and as `Kloopy.app`, and reads
-> an Adept.
+> ✅ macOS 11 Big Sur (Intel MacBook): tested with an Adept, assigning buttons and flashing
+> the custom firmware from the app.
 > ✅ Linux AppImage: runs on Manjaro and reads the A+ and Nano 2.
 > 🧪 GNOME / other Linux desktops: should work, not yet tested.
 > 🧪 Ploopy Classic, Thumb and Mouse (RP2040 versions): the firmware builds and the app
