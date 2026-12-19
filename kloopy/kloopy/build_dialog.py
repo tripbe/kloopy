@@ -187,7 +187,8 @@ class BuildFlashDialog(QDialog):
         self._expect_stock = False  # the firmware being flashed is Ploopy's stock firmware
         self._recipe_id_now = telemetry.recipe_id if telemetry is not None else None
 
-        self.setWindowTitle(f"Build && Flash Firmware — {model.short_name}")
+        # a window title shows "&" as is; only button and menu texts need "&&"
+        self.setWindowTitle(f"Build & Flash Firmware — {model.short_name}")
         self.resize(800, 820)
         v = QVBoxLayout(self)
 
