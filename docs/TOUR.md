@@ -26,6 +26,40 @@ editing and browser shortcuts use Cmd.
 **Mod-Tap…** makes one button do two things: tap for a key, hold for modifiers (for example
 tap = A, hold = Ctrl). For mouse buttons or Kloopy functions on tap, use a Tap / Hold slot.
 
+![Keyboard page](screenshots/assign-keyboard.png)
+
+**Keyboard Keys → ⌨ Keyboard** shows a US keyboard like usevia.app: click a key to assign it.
+Switch on Ctrl, Shift, Alt or Win (Cmd and Option on macOS) first for a combination. The key
+on the selected button is highlighted; "Numpad" adds the number pad.
+
+Macros show by name on the buttons, and hovering over a button shows everything it does. On
+the A+, a click on the ball opens the colour of the shown layer's LED ring; OK saves it.
+
+### Layers
+
+![Layer tabs and the All layers table](screenshots/layers-overview.png)
+
+The tabs above the picture switch layers; on the A+ each shows its LED colour. Double-click a
+tab to name it ("Browser", "Video"); right-click to copy a layer to another one or clear it
+(both ask first and can be undone). **▦ All layers** shows every button on every layer in one
+table, and on the A+ also what turning each wheel does. Click a cell to edit it: Kloopy selects
+that button and layer and opens where its action is set up (keyboard, Layers page, the macro,
+the tap/hold slot, or the wheel's turn settings). Actions can also be dragged from the Assign pane (lists
+or keyboard) onto a button in the picture.
+
+When custom firmware settings are changed but not saved, the Custom Firmware tab shows a "•",
+and Kloopy asks before you close it or switch trackballs.
+
+### Scroll wheels (A+)
+
+![Wheel selected: assign targets and one-click uses](screenshots/wheel-card.png)
+
+Select a wheel to choose what the Assign pane changes: **Press**, **Turn ↻** or **Turn ↺**.
+One click sets a ready-made use for both directions (scroll, volume, arrows, zoom, tabs,
+undo/redo, virtual desktops on KDE, brightness, off). The picture shows both directions, and
+the change is saved on the trackball at once. Speed sliders are in Custom Firmware → Scroll
+Wheels.
+
 ## Macros
 
 ![Macros tab](screenshots/macros.png)

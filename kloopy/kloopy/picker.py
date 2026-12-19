@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support
+from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
     mac_shortcut,
@@ -228,8 +229,11 @@ def _layer_actions(layer_names: Sequence[str]) -> List[KeyAction]:
     return out
 
 
+KEYBOARD_CATEGORY = "Keyboard Keys"
+
+
 def _keyboard_actions() -> List[KeyAction]:
-    cat = "Keyboard Keys"
+    cat = KEYBOARD_CATEGORY
 
     def sub_for(code: int) -> Optional[str]:
         if 0x04 <= code <= 0x1D:
@@ -501,6 +505,26 @@ class _ModTapForm(QWidget):
             self.preview.setText("Choose at least one modifier.")
 
 
+KEYCODE_MIME = "application/x-kloopy-keycode"
+
+
+class _ActionList(QListWidget):
+    """The action list; items can be dragged onto a button in the trackball picture."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QListWidget.DragDropMode.DragOnly)
+
+    def mimeData(self, items):  # noqa: N802
+        md = super().mimeData(items)
+        codes = [it.data(Qt.ItemDataRole.UserRole) for it in items]
+        codes = [c for c in codes if c is not None]
+        if md is not None and codes:
+            md.setData(KEYCODE_MIME, str(int(codes[0])).encode("ascii"))
+        return md
+
+
 class KeyPickerWidget(QWidget):
     """Category tree + action list + search; emits keycodeChosen(code)."""
 
@@ -531,20 +555,26 @@ class KeyPickerWidget(QWidget):
         split.addWidget(self.tree)
 
         self.stack = QStackedWidget()
-        self.list = QListWidget()
+        self.list = _ActionList()
         self.list.itemClicked.connect(self._on_item_activated)
         self.list.itemActivated.connect(self._on_item_activated)
         self.stack.addWidget(self.list)  # index 0
         self.layer_form = _LayerForm()
         self.layer_form.keycodeChosen.connect(self._choose)
         self.stack.addWidget(self.layer_form)  # index 1
+        system = "macos" if platform_support.IS_MACOS else ("windows" if platform_support.IS_WINDOWS else "linux")
+        self.keyboard = KeyboardPage(
+            mac=platform_support.IS_MACOS, gui=gui_key_name(system, platform_support.desktop())
+        )
+        self.keyboard.keycodeChosen.connect(self._choose)
+        self.stack.addWidget(self.keyboard)  # index 2
         split.addWidget(self.stack)
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setSizes([170, 380])
         v.addWidget(split, stretch=1)
 
-        self.hint = QLabel("Click an action to assign it to the selected button.")
+        self.hint = QLabel("Click an action to assign it to the selected button, or drag it onto a button.")
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
 
@@ -573,6 +603,10 @@ class KeyPickerWidget(QWidget):
         self.stack.addWidget(widget)
         self._pages.append((title, widget))
         self._rebuild_tree()
+
+    def set_current_code(self, code: Optional[int]) -> None:
+        """The selected button's keycode, highlighted on the keyboard page."""
+        self.keyboard.set_current(code)
 
     def note_recent(self, code: int) -> None:
         code &= 0xFFFF
@@ -629,6 +663,8 @@ class KeyPickerWidget(QWidget):
                 add(None, "Layers", ("layers",))
                 continue
             top = add(None, cat, ("list", cat))
+            if cat == KEYBOARD_CATEGORY:
+                add(top, "⌨ Keyboard", ("keyboard",))
             for sub in subs:
                 add(top, sub, ("list", cat, sub))
         for idx, (title, _w) in enumerate(self._pages):
@@ -662,6 +698,10 @@ class KeyPickerWidget(QWidget):
     def _refresh_list(self) -> None:
         text = self.search.text().strip()
         key = self._current_key
+        if not text and (key[0] == "keyboard" or key == ("list", KEYBOARD_CATEGORY)):
+            self.stack.setCurrentWidget(self.keyboard)
+            self.hint.hide()
+            return
         if not text and key[0] == "layers":
             self.stack.setCurrentIndex(1)
             self.hint.hide()

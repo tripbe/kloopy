@@ -426,8 +426,7 @@ class ProfileStoreTests(unittest.TestCase):
                 win._on_button_selected(7)
                 self.assertFalse(win.wheel_context_box.isHidden())
                 self.assertIn("LCG(KC_RGHT)", win.selection_summary.text())
-                win.chk_ctx_wheel_invert.setChecked(True)
-                win._save_ctx_wheel_to_device()
+                win.chk_ctx_wheel_invert.setChecked(True)  # saved on the trackball at once
                 self.assertTrue(client.read_wheels().invert_right)
 
                 # 6. Stock firmware fallback card when selecting wheel #7
@@ -2605,6 +2604,607 @@ class FirmwareFileChecksTests(unittest.TestCase):
                                             "kind": "kloopy", "options": {}}), out, "main")
             self.assertIn("not usable firmware", str(cm.exception))
             self.assertFalse(out.exists())
+
+
+class CanvasClickAndNamesTests(unittest.TestCase):
+    """UI step A: click the ball for the layer's LED colour, macro names on the buttons,
+    tooltips on the picture."""
+
+    def _window(self, model, custom=True):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        dev = MockPloopyDevice(model=model, simulate_custom_firmware=custom)
+        win = MainWindow(device=dev, store=ProfileStore(Path(self._tmp.name)))
+        self.addCleanup(win.close)
+        return win
+
+    def _fake_dialog(self, pick, accept):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QColorDialog
+
+        class FakeSignal:
+            def __init__(self):
+                self.fns = []
+
+            def connect(self, fn):
+                self.fns.append(fn)
+
+        class FakeDialog:
+            DialogCode = QColorDialog.DialogCode
+            opened = []
+
+            def __init__(self, color, parent=None):
+                self.currentColorChanged = FakeSignal()
+                self.start = QColor(color)
+                FakeDialog.opened.append(self)
+
+            def setWindowTitle(self, t):
+                self.title = t
+
+            def exec(self):
+                for fn in self.currentColorChanged.fns:
+                    fn(QColor(pick))
+                return QColorDialog.DialogCode.Accepted if accept else QColorDialog.DialogCode.Rejected
+
+            def selectedColor(self):
+                return QColor(pick) if accept else QColor()
+
+        return FakeDialog
+
+    def test_ball_click_saves_layer_colour(self):
+        from unittest import mock
+        from kloopy import custom_tabs
+        from kloopy.custom_channel import hex_to_qmk_hs
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        win.current_layer = 2
+        win._refresh_canvas_and_summary()
+        self.assertTrue(win.canvas._ball_clickable)
+        self.assertIn("layer 2", win.canvas._ball_hint)
+        fake = self._fake_dialog("#00ff00", accept=True)
+        client = win.custom_fw_panel.client
+        with mock.patch.object(custom_tabs, "QColorDialog", fake), \
+             mock.patch.object(client, "commit_eeprom") as commit:
+            win.canvas.ballClicked.emit()
+        self.assertEqual(len(fake.opened), 1)
+        self.assertIn("Layer 2", fake.opened[0].title)
+        self.assertEqual(tuple(win.custom_fw_panel.cfg.leds.layer_hs[2]), tuple(hex_to_qmk_hs("#00ff00")))
+        commit.assert_called_once()
+        self.assertEqual(client.read_leds().layer_hs[2], win.custom_fw_panel.cfg.leds.layer_hs[2])
+
+    def test_ball_click_cancel_restores_colour(self):
+        from unittest import mock
+        from kloopy import custom_tabs
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        old = tuple(win.custom_fw_panel.cfg.leds.layer_hs[0])
+        fake = self._fake_dialog("#ff0000", accept=False)
+        client = win.custom_fw_panel.client
+        with mock.patch.object(custom_tabs, "QColorDialog", fake), \
+             mock.patch.object(client, "commit_eeprom") as commit:
+            win.canvas.ballClicked.emit()
+        self.assertEqual(tuple(win.custom_fw_panel.cfg.leds.layer_hs[0]), old)
+        self.assertEqual(tuple(client.read_leds().layer_hs[0]), old)  # preview undone on the trackball
+        commit.assert_not_called()
+
+    def test_ball_on_nano_opens_nothing(self):
+        from unittest import mock
+        from kloopy import custom_tabs
+        from kloopy.devices import MODELS_BY_ID
+        win = self._window(MODELS_BY_ID["nano2"])
+        self.assertFalse(win.canvas._ball_clickable)
+        self.assertIn("no LEDs", win.canvas._ball_hint)
+        fake = self._fake_dialog("#00ff00", accept=True)
+        with mock.patch.object(custom_tabs, "QColorDialog", fake):
+            win.canvas.ballClicked.emit()
+        self.assertEqual(fake.opened, [])
+
+    def test_canvas_reports_ball_clicks(self):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        c = win.canvas
+        c.resize(420, 460)
+        c.grab()  # paints, which records where the ball is
+        got = []
+        c.ballClicked.disconnect()  # only the signal is tested here, not the colour window
+        c.ballClicked.connect(lambda: got.append(1))
+        centre, _r = c._ball_geom
+        QTest.mouseClick(c, Qt.MouseButton.LeftButton, pos=QPoint(int(centre.x()), int(centre.y())))
+        self.assertEqual(got, [1])
+
+    def test_macro_names_on_buttons_summary_and_tooltip(self):
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep, macro_title
+        win = self._window(MODEL_APLUS)
+        slots = [MacroSlot(name="Git status", steps=[MacroStep("text", "git status\n")]),
+                 MacroSlot(name="", steps=[MacroStep("text", "hello")])]
+        win.macro_editor.set_slots(win.device, slots, 1024)
+        win.keymap[win.current_layer][1] = QK_MACRO + 0
+        win.keymap[win.current_layer][2] = QK_MACRO + 1
+        win.selected_col = 1
+        win._on_macros_saved()
+        overrides = win.canvas._label_overrides
+        self.assertEqual(overrides[QK_MACRO], "M0\nGit status")
+        self.assertIn("hello", overrides[QK_MACRO + 1])  # unnamed: start of the text
+        self.assertIn("Git status", win.selection_summary.text())
+        tip = win._button_tooltip(2)
+        self.assertIn("hello", tip)
+        self.assertEqual(macro_title(5, MacroSlot()), "Macro 5")
+        actions = [a.label for a in win.picker._catalog if a.code == QK_MACRO]
+        self.assertTrue(any("Git status" in a for a in actions), actions)
+
+    def test_tooltip_names_wheel_turn(self):
+        from kloopy.devices import MODEL_APLUS
+        win = self._window(MODEL_APLUS)
+        self.assertIn("Turn:", win._button_tooltip(6))
+        self.assertNotIn("Turn:", win._button_tooltip(0))
+
+
+
+class KeyboardPageTests(unittest.TestCase):
+    """UI step B: the drawn US keyboard in the Assign pane."""
+
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+
+    def _click(self, view, code):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        key = next(k for k in view.keys() if k.code == code)
+        c = view._rect(key).center()
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
+
+    def _page(self, mac=False):
+        from kloopy.keyboard_view import KeyboardPage
+        page = KeyboardPage(mac=mac)
+        page.resize(700, 320)
+        page.show()
+        self.app.processEvents()
+        self.addCleanup(page.close)
+        got = []
+        page.keycodeChosen.connect(got.append)
+        return page, got
+
+    def test_layout_covers_the_us_keyboard(self):
+        from kloopy.keyboard_view import _layout
+        main, pad = _layout(False)
+        codes = {k.code for k in main}
+        for code in list(range(0x04, 0x53)) + [0x65] + list(range(0xE0, 0xE8)):
+            if code in (0x32,):  # non-US # key, not on ANSI
+                continue
+            self.assertIn(code, codes, hex(code))
+        self.assertEqual({k.code for k in pad}, set(range(0x53, 0x64)))
+        self.assertEqual(len(codes), len(main))  # no key twice
+
+    def test_click_assigns_key_and_modifiers(self):
+        from kloopy.keycodes import QK_LCTL, QK_LSFT
+        page, got = self._page()
+        self._click(page.view, 0x06)  # C
+        self.assertEqual(got, [0x06])
+        page.mod_buttons[QK_LCTL].setChecked(True)
+        page.mod_buttons[QK_LSFT].setChecked(True)
+        self._click(page.view, 0x06)
+        self.assertEqual(got[-1], QK_LCTL | QK_LSFT | 0x06)
+        self.assertFalse(page.mod_buttons[QK_LCTL].isChecked())  # one combination per click
+
+    def test_numpad_switch(self):
+        page, got = self._page()
+        self.assertFalse(any(k.code == 0x62 for k in page.view.keys()))
+        page.chk_numpad.setChecked(True)
+        page.resize(900, 360)
+        self.app.processEvents()
+        self._click(page.view, 0x62)  # KP 0
+        self.assertEqual(got, [0x62])
+
+    def test_mac_labels(self):
+        from kloopy.keycodes import QK_LGUI
+        page, _ = self._page(mac=True)
+        self.assertEqual(page.mod_buttons[QK_LGUI].text(), "Cmd")
+        self.assertIn("Cmd", [k.label for k in page.view.keys()])
+
+    def test_gui_key_label_per_system(self):
+        from kloopy.keyboard_view import KeyboardPage, gui_key_name
+        from kloopy.keycodes import QK_LGUI
+        self.assertEqual(gui_key_name("windows"), "Win")
+        self.assertEqual(gui_key_name("macos", "kde"), "Cmd")
+        self.assertEqual(gui_key_name("linux", "kde"), "Meta")
+        self.assertEqual(gui_key_name("linux", "gnome"), "Super")
+        self.assertEqual(gui_key_name("linux", ""), "Super")
+        for label in ("Meta", "Super", "Win"):
+            page = KeyboardPage(gui=label)
+            self.addCleanup(page.close)
+            self.assertEqual(page.mod_buttons[QK_LGUI].text(), label)
+            keys = [k for k in page.view.keys() if k.code in (0xE3, 0xE7)]
+            self.assertEqual({k.label for k in keys}, {label})
+
+    def test_highlight_follows_selected_button(self):
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(Path(tmp)))
+            win.keymap[0][1] = 0x0106  # Ctrl+C
+            win.selected_col = 1
+            win._refresh_canvas_and_summary()
+            self.assertEqual((win.picker.keyboard.view._current_key, win.picker.keyboard.view._current_mods),
+                             (0x06, 0x0100))
+            self.assertTrue(win.picker.select("keyboard"))
+            self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
+            # clicking a key assigns it to the selected button
+            win.resize(1400, 900)
+            win.show()
+            self.app.processEvents()
+            self._click(win.picker.keyboard.view, 0x19)  # V
+            self.assertEqual(win.keymap[0][1], 0x19)
+            win.close()
+
+
+
+class WheelUiTests(unittest.TestCase):
+    """UI step C: wheel presets, assigning to a turn direction, both directions on the picture,
+    one layer selector, speed sliders."""
+
+    def _window(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
+                         store=ProfileStore(Path(tmp.name)))
+        self.addCleanup(win.close)
+        return win
+
+    def test_presets_per_system(self):
+        from kloopy.custom_channel import WHEEL_MODE_INHERIT
+        from kloopy.keycodes import QK_LCTL, QK_LGUI
+        from kloopy.wheel_presets import wheel_presets
+        lin = {p.label: p for p in wheel_presets("linux", kde=True, base_layer=False)}
+        mac = {p.label: p for p in wheel_presets("macos", kde=False, base_layer=True)}
+        win = {p.label: p for p in wheel_presets("windows")}
+        self.assertIn("Desktops", lin)
+        self.assertNotIn("Desktops", mac)
+        self.assertEqual(lin["Zoom"].cw, QK_LCTL | 0x2E)
+        self.assertEqual(mac["Zoom"].cw, QK_LGUI | 0x2E)
+        self.assertEqual(win["Undo / Redo"].cw, QK_LCTL | 0x1C)  # Ctrl+Y
+        self.assertEqual(lin["Same as base"].mode, WHEEL_MODE_INHERIT)
+        self.assertNotIn("Same as base", mac)
+
+    def test_preset_sets_both_directions_and_saves(self):
+        from unittest import mock
+        from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_VOLUME
+        win = self._window()
+        win._on_layer_changed(3)
+        win._on_button_selected(7)
+        client = win.custom_fw_panel.client
+        with mock.patch.object(client, "commit_eeprom") as commit:
+            win._wheel_preset_buttons["Volume"].click()
+        commit.assert_called_once()
+        self.assertEqual(client.read_wheels().layers[3].right_mode, WHEEL_MODE_VOLUME)
+        self.assertIn("Vol+", win.canvas._wheel_turn_labels[7])
+        self.assertTrue(win._wheel_preset_buttons["Volume"].isChecked())
+        win._wheel_preset_buttons["Zoom"].click()
+        wl = client.read_wheels().layers[3]
+        self.assertEqual(wl.right_mode, WHEEL_MODE_CUSTOM_KEYS)
+        self.assertNotEqual(wl.right_cw, 0)
+        self.assertNotEqual(wl.right_ccw, 0)
+        self.assertIn("↻", win.canvas._wheel_turn_labels[7])
+        self.assertIn("↺", win.canvas._wheel_turn_labels[7])
+
+    def test_assign_to_turn_direction(self):
+        from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS
+        win = self._window()
+        win._on_button_selected(6)
+        press_before = win.keymap[0][6]
+        win.wheel_target_buttons["cw"].click()
+        self.assertEqual(win.wheel_target(), "cw")
+        win._apply_keycode_to_selected(0x0052)  # Up arrow
+        wl = win.custom_fw_panel.client.read_wheels().layers[0]
+        self.assertEqual((wl.left_mode, wl.left_cw, wl.left_ccw), (WHEEL_MODE_CUSTOM_KEYS, 0x52, 0))
+        self.assertEqual(win.keymap[0][6], press_before)  # the press is unchanged
+        self.assertEqual(win.picker.keyboard.view._current_key, 0x52)  # highlight shows the turn key
+        win.wheel_target_buttons["ccw"].click()
+        win._apply_keycode_to_selected(0x0051)
+        wl = win.custom_fw_panel.client.read_wheels().layers[0]
+        self.assertEqual((wl.left_cw, wl.left_ccw), (0x52, 0x51))
+        win.wheel_target_buttons["press"].click()
+        win._apply_keycode_to_selected(0x0004)
+        self.assertEqual(win.keymap[0][6], 0x0004)
+        # another (non-wheel) button always gets the press
+        win.wheel_target_buttons["cw"].click()
+        win._on_button_selected(1)
+        self.assertEqual(win.wheel_target(), "press")
+
+    def test_one_layer_selector_and_speed_slider(self):
+        win = self._window()
+        panel = win.custom_fw_panel
+        self.assertTrue(panel.wheel_layer_combo.isHidden())
+        win._on_layer_changed(5)
+        self.assertEqual(panel.wheel_layer_combo.currentIndex(), 5)
+        self.assertIn("Layer 5", panel.lbl_wheel_layer.text())
+        sld, spin = panel.sld_vert_speed, panel.spn_vert_div
+        sld.setValue(sld.maximum())  # fastest
+        self.assertEqual(spin.value(), spin.minimum())
+        spin.setValue(spin.maximum())  # slowest
+        self.assertEqual(sld.value(), sld.minimum())
+        panel.mark_saved()  # not saved on purpose; don't let closing the window ask about it
+
+
+
+class LayerBarAndOverviewTests(unittest.TestCase):
+    """UI step D: layer tabs (colours, names, copy, clear) and the all-layers table."""
+
+    def _window(self, base=None):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        if base is None:
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            base = Path(tmp.name)
+        self.base = base
+        dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
+        win = MainWindow(device=dev, store=ProfileStore(base))
+        self.addCleanup(win.close)
+        return win, dev
+
+    def test_tabs_follow_layers_and_switch(self):
+        win, _ = self._window()
+        bar = win.layer_bar
+        self.assertEqual(bar.count(), len(win.keymap))
+        self.assertTrue(win.layer_combo.isHidden())
+        bar.setCurrentIndex(2)
+        self.assertEqual(win.current_layer, 2)
+        win.layer_combo.setCurrentIndex(4)  # e.g. from the overview or a profile
+        self.assertEqual(bar.currentIndex(), 4)
+        self.assertFalse(bar.tabIcon(0).isNull())  # colour swatch
+
+    def test_rename_is_stored_and_survives_restart(self):
+        win, _ = self._window()
+        win._set_layer_name(3, "Browser")
+        self.assertEqual(win.layer_names[3], "L3: Browser")
+        self.assertIn("Browser", win.layer_bar.tabText(3))
+        self.assertTrue(any("Browser" in a.label for a in win.picker._catalog))
+        win.close()
+        win2, _ = self._window(self.base)
+        self.assertEqual(win2.layer_names[3], "L3: Browser")
+        win2._set_layer_name(3, "")  # empty: back to the default
+        self.assertNotIn("Browser", win2.layer_names[3])
+
+    def test_copy_and_clear_ask_and_write(self):
+        from unittest import mock
+        from PyQt6.QtWidgets import QMessageBox
+        from kloopy import main_window
+        win, dev = self._window()
+        yes = mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes)
+        no = mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.No)
+        with no:
+            win._copy_layer(0, 5)
+        self.assertNotEqual(win.keymap[5], win.keymap[0])
+        with yes:
+            win._copy_layer(0, 5)
+        self.assertEqual(win.keymap[5], win.keymap[0])
+        self.assertEqual(dev.get_keymap()[5], win.keymap[0])  # written to the trackball
+        with yes:
+            win._clear_layer(5)
+            win._clear_layer(0)  # the base layer is never cleared
+        self.assertEqual(win.keymap[5], [0x0001] * win.model.cols)
+        self.assertNotEqual(win.keymap[0], [0x0001] * win.model.cols)
+        menu = win.layer_bar.build_menu(0)
+        clear = [a for a in menu.actions() if a.text().startswith("Clear")][0]
+        self.assertFalse(clear.isEnabled())
+
+    def test_overview_table(self):
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        win, _ = self._window()
+        win.macro_editor.set_slots(win.device, [MacroSlot("Git status", [MacroStep("text", "x")])], 1024)
+        win.keymap[2][1] = QK_MACRO
+        win._on_macros_saved()
+        win.btn_overview.setChecked(True)
+        win._refresh_overview()
+        t = win.overview
+        # every button, plus the two A+ wheels' turning
+        self.assertEqual((t.rowCount(), t.columnCount()), (win.model.cols + 2, len(win.keymap)))
+        self.assertIn("Git status", t.item(1, 2).text())
+        self.assertEqual(t.item(0, 4).text(), "▽")  # transparent on an upper layer
+        t.cellChosen.emit(2, 1)  # layer 2, button #2
+        self.assertEqual((win.current_layer, win.selected_col), (2, 1))
+        self.assertIn("Git status", t.item(1, 2).toolTip())
+
+
+
+class DragDropAndUnsavedTests(unittest.TestCase):
+    """UI step E: drag an action onto a button; marker and reminder for unsaved settings."""
+
+    def _window(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
+                         store=ProfileStore(Path(tmp.name)))
+        self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
+        return win
+
+    def _drop(self, canvas, col, code):
+        from PyQt6.QtCore import QMimeData, QPointF, Qt
+        from PyQt6.QtGui import QDropEvent
+        from kloopy.canvas import KEYCODE_MIME
+        canvas.resize(420, 460)
+        canvas.grab()  # paints, which records the button shapes
+        pos = canvas._hit_shapes[col].boundingRect().center()
+        md = QMimeData()
+        md.setData(KEYCODE_MIME, str(code).encode("ascii"))
+        ev = QDropEvent(QPointF(pos), Qt.DropAction.CopyAction, md,
+                        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        canvas.dropEvent(ev)
+
+    def test_drop_assigns_to_that_button(self):
+        win = self._window()
+        win.selected_col = 0
+        self._drop(win.canvas, 4, 0x0106)
+        self.assertEqual(win.selected_col, 4)
+        self.assertEqual(win.keymap[win.current_layer][4], 0x0106)
+
+    def test_list_and_keyboard_give_drag_data(self):
+        from kloopy.canvas import KEYCODE_MIME
+        win = self._window()
+        win.picker.select("list", "Mouse")
+        lst = win.picker.list
+        item = next(lst.item(i) for i in range(lst.count()) if lst.item(i).data(0x0100) is not None)
+        md = lst.mimeData([item])
+        self.assertEqual(int(bytes(md.data(KEYCODE_MIME)).decode()), int(item.data(0x0100)))
+        page = win.picker.keyboard
+        page.mod_buttons[0x0100].setChecked(True)
+        self.assertEqual(page.view.combine(0x06), 0x0106)  # a dragged key carries the modifiers
+
+    def test_keyboard_click_still_assigns(self):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.keyboard_view import KeyboardPage
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        self.app = QApplication.instance() or QApplication([])
+        page = KeyboardPage()
+        page.resize(700, 320)
+        page.show()
+        self.addCleanup(page.close)
+        got = []
+        page.keycodeChosen.connect(got.append)
+        key = next(k for k in page.view.keys() if k.code == 0x04)
+        c = page.view._rect(key).center()
+        QTest.mouseClick(page.view, Qt.MouseButton.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
+        self.assertEqual(got, [0x04])
+
+    def test_unsaved_marker_and_partial_saves(self):
+        win = self._window()
+        panel = win.custom_fw_panel
+        self.assertFalse(panel.check_unsaved())
+        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
+        self.assertTrue(panel.check_unsaved())
+        self.assertIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
+        self.assertIn("unsaved", panel.btn_apply_eeprom.text())
+        self.assertTrue(panel.push_to_device_and_save())
+        self.assertFalse(panel.check_unsaved())
+        self.assertNotIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
+        # a wheel preset saves only the wheels: an unsaved LED change stays marked
+        panel.spn_led_bright.setValue((panel.spn_led_bright.value() + 30) % 255)
+        win._on_button_selected(6)
+        win._wheel_preset_buttons["Volume"].click()
+        self.assertTrue(panel.check_unsaved())
+
+    def test_reminder_on_close_and_device_switch(self):
+        from unittest import mock
+        from PyQt6.QtWidgets import QMessageBox
+        from kloopy import main_window
+        win = self._window()
+        panel = win.custom_fw_panel
+        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
+        ask = mock.patch.object(main_window.QMessageBox, "question")
+        with ask as q:
+            q.return_value = QMessageBox.StandardButton.Cancel
+            self.assertFalse(win._confirm_unsaved("closing Kloopy"))
+            q.return_value = QMessageBox.StandardButton.Discard
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+            q.return_value = QMessageBox.StandardButton.Save
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+        self.assertFalse(panel.check_unsaved())  # Save wrote it
+        with mock.patch.object(main_window.QMessageBox, "question") as q:
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+            q.assert_not_called()  # nothing unsaved: no question
+
+
+
+class OverviewJumpTests(unittest.TestCase):
+    """The All layers table: wheel turning rows, and a click opens the right editor."""
+
+    def _window(self, model=None):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = MainWindow(device=MockPloopyDevice(model=model or MODEL_APLUS, simulate_custom_firmware=True),
+                         store=ProfileStore(Path(tmp.name)))
+        self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
+        win.btn_overview.setChecked(True)
+        win._refresh_overview()
+        return win
+
+    def test_wheel_rows_and_click(self):
+        win = self._window()
+        t = win.overview
+        row = win.model.cols + 1  # right wheel turning
+        self.assertIn("turning", t.verticalHeaderItem(row).text())
+        self.assertIn("Scroll", t.item(row, 0).text())
+        t.extraChosen.emit(3, 1)
+        self.assertEqual((win.current_layer, win.selected_col), (3, 7))
+        self.assertEqual(win.wheel_target(), "cw")  # picks now change the turning
+        self.assertFalse(win.wheel_context_box.isHidden())
+        self.assertIs(win.right_tabs.currentWidget(), win.picker)
+        # the wheel's button row means the press again
+        t.cellChosen.emit(3, 7)
+        self.assertEqual(win.wheel_target(), "press")
+
+    def test_no_wheel_rows_on_nano(self):
+        from kloopy.devices import MODELS_BY_ID
+        win = self._window(MODELS_BY_ID["nano2"])
+        self.assertEqual(win.overview.rowCount(), win.model.cols)
+
+    def test_click_opens_the_right_editor(self):
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        win = self._window()
+        win.macro_editor.set_slots(win.device, [MacroSlot("A", [MacroStep("text", "a")]),
+                                                MacroSlot("B", [MacroStep("text", "b")])], 1024)
+        win._macro_count = max(win._macro_count, 2)
+        win.keymap[1][0] = QK_MACRO + 1
+        win.keymap[1][1] = 0x5222  # MO(2)
+        win.keymap[1][2] = 0x0106  # Ctrl+C
+        win.keymap[1][3] = 0x7E4F  # tap/hold slot 1
+        self.assertEqual(win._open_editor_for(QK_MACRO + 1), "macro")
+        self.assertEqual(win.right_tabs.currentIndex(), win.macros_tab_index)
+        self.assertEqual(win._open_editor_for(0x5222), "layers")
+        self.assertEqual(win.picker._current_key, ("layers",))
+        self.assertEqual(win._open_editor_for(0x0106), "keyboard")
+        self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
+        self.assertEqual(win._open_editor_for(0x7E4F), "taphold")
+        self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+        self.assertEqual(win._open_editor_for(0x00F0), "assign")  # e.g. a mouse button
+        win.overview.cellChosen.emit(1, 2)
+        self.assertEqual((win.current_layer, win.selected_col), (1, 2))
+        self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
+
 
 if __name__ == "__main__":
     unittest.main()

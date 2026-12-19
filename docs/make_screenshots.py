@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "kloopy"))
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 app = QApplication(sys.argv)
 app.setApplicationDisplayName("Kloopy")
@@ -45,6 +46,25 @@ shot(w.right_tabs, "assign-layers.png")
 modtap = next(i for i, (title, _w) in enumerate(w.picker._pages) if title.startswith("Mod-Tap"))
 w.picker.select("page", modtap)
 shot(w.right_tabs, "assign-modtap.png")
+w.keymap[0][2] = 0x0106  # Ctrl+C, highlighted on the keyboard
+w._refresh_canvas_and_summary()
+w.picker.select("keyboard")
+shot(w.right_tabs, "assign-keyboard.png")
+w._on_button_selected(7)  # right wheel: Assign to Press / Turn, one-click uses
+w._wheel_preset_buttons["Zoom"].click()
+w.wheel_target_buttons["cw"].click()
+shot(w, "wheel-card.png")
+w.wheel_target_buttons["press"].click()
+w._on_button_selected(2)
+w._set_layer_name(3, "Browser")  # layer tabs with names, and the all-layers table
+w.btn_overview.setChecked(True)
+w.resize(1300, 1080)
+w.resizeDocks([w.overview_dock], [340], Qt.Orientation.Vertical)
+QApplication.processEvents()
+shot(w, "layers-overview.png")
+w.btn_overview.setChecked(False)
+w._set_layer_name(3, "")
+w.resize(1300, 820)
 
 w.right_tabs.setCurrentIndex(w.macros_tab_index)
 ed = w.macro_editor
@@ -69,6 +89,7 @@ shot(w.right_tabs, "fw-taphold.png")
 p.subtabs.setCurrentIndex(p.TAPHOLD_TAB + 1)
 p.refresh_sysinfo()
 shot(w.right_tabs, "fw-device.png")
+p.mark_saved()  # the demo set was only for the picture: closing must not ask to save it
 w.close()
 
 n = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(base_dir=tmp / "n"))

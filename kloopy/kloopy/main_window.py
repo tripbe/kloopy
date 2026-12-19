@@ -24,6 +24,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -33,6 +34,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -90,6 +92,8 @@ from .keycodes import (
     QK_LCTL,
     QK_LGUI,
     QK_LSFT,
+    QK_MACRO,
+    QK_MACRO_MAX,
     QK_MO,
     QK_TG,
     QK_TT,
@@ -97,10 +101,12 @@ from .keycodes import (
     format_human_shortcut,
     format_keycode,
     parse_keycode,
+    short_button_label,
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
-from .macros import MacroNames, MacroSlot, read_slots, risky_steps, write_slots
+from .macros import MacroNames, MacroSlot, macro_title, read_slots, risky_steps, summarize, write_slots
+from .layer_views import LayerBar, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from .profiles import (
@@ -401,11 +407,27 @@ class MainWindow(QMainWindow):
         # Layer selector bar
         layer_row = QHBoxLayout()
         layer_row.addWidget(QLabel("Layer:"))
-        self.layer_combo = QComboBox()
+        self.layer_combo = QComboBox()  # kept in step with the tabs; hidden
         for name in self.layer_names:
             self.layer_combo.addItem(name)
         self.layer_combo.currentIndexChanged.connect(self._on_layer_changed)
-        layer_row.addWidget(self.layer_combo, stretch=1)
+        self.layer_combo.setVisible(False)
+        layer_row.addWidget(self.layer_combo)
+        self.layer_bar = LayerBar()
+        self.layer_bar.currentChanged.connect(lambda i: i >= 0 and self.layer_combo.setCurrentIndex(i))
+        self.layer_combo.currentIndexChanged.connect(
+            lambda i: (self.layer_bar.blockSignals(True), self.layer_bar.setCurrentIndex(i),
+                       self.layer_bar.blockSignals(False))
+        )
+        self.layer_bar.renameRequested.connect(self._rename_layer)
+        self.layer_bar.copyRequested.connect(self._copy_layer)
+        self.layer_bar.clearRequested.connect(self._clear_layer)
+        layer_row.addWidget(self.layer_bar, stretch=1)
+        self.btn_overview = QToolButton()
+        self.btn_overview.setText("▦ All layers")
+        self.btn_overview.setCheckable(True)
+        self.btn_overview.setToolTip("Show every button on every layer in one table")
+        layer_row.addWidget(self.btn_overview)
 
         self.chk_tray = QCheckBox(
             "Minimize to KDE tray on close" if platform_support.desktop() == "kde" else "Minimize to system tray on close"
@@ -553,6 +575,7 @@ class MainWindow(QMainWindow):
 
         # Macros tab
         self.macro_names_store = MacroNames(self.store.base_dir)
+        self.layer_names_store = MacroNames(self.store.base_dir, "layer_names.json")
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
@@ -597,6 +620,14 @@ class MainWindow(QMainWindow):
         # KDE custom firmware (Channel 0x50) tab — A+, Nano 2 and Adept
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
+        self.canvas.ballClicked.connect(self._on_ball_clicked)
+        self.canvas.keycodeDropped.connect(self._on_keycode_dropped)
+        self.custom_fw_panel.unsavedChanged.connect(self._on_unsaved_changed)
+        self._unsaved_timer = QTimer(self)
+        self._unsaved_timer.setInterval(1000)
+        self._unsaved_timer.timeout.connect(self.custom_fw_panel.check_unsaved)
+        self._unsaved_timer.start()
+        self.canvas.set_tooltip_provider(self._button_tooltip)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
         self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
@@ -627,6 +658,21 @@ class MainWindow(QMainWindow):
         self.log_dock.visibilityChanged.connect(self.btn_log.setChecked)
         self.statusBar().addPermanentWidget(self.btn_log)
         self.view_menu.addAction(self.log_dock.toggleViewAction())
+        self.overview = LayersOverview()
+        self.overview.cellChosen.connect(self._on_overview_cell)
+        self.overview.extraChosen.connect(self._on_overview_wheel)
+        self.overview_dock = QDockWidget("All layers", self)
+        self.overview_dock.setObjectName("OverviewDock")
+        self.overview_dock.setWidget(self.overview)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.overview_dock)
+        self.resizeDocks([self.overview_dock], [340], Qt.Orientation.Vertical)
+        self.overview_dock.hide()
+        self.btn_overview.toggled.connect(self.overview_dock.setVisible)
+        self.overview_dock.visibilityChanged.connect(self.btn_overview.setChecked)
+        self.overview_dock.visibilityChanged.connect(lambda on: on and self._refresh_overview())
+        act = self.overview_dock.toggleViewAction()
+        act.setText("All Layers Overview")
+        self.view_menu.addAction(act)
         self._watch_timer = QTimer(self)
         self._watch_timer.setInterval(200)
         self._watch_timer.timeout.connect(self._watch_tick)
@@ -650,6 +696,47 @@ class MainWindow(QMainWindow):
         cf.setContentsMargins(0, 0, 0, 0)
         cf.setSpacing(4)
 
+        # What a click in the Assign pane changes: the press, or one turn direction
+        tr = QHBoxLayout()
+        tr.addWidget(QLabel("Assign to:"))
+        self.wheel_target_group = QButtonGroup(box)
+        self.wheel_target_buttons = {}
+        for key, title, tip in (
+            ("press", "Press", "Actions from the Assign pane go to pressing the wheel"),
+            ("cw", "Turn ↻", "Actions from the Assign pane go to turning clockwise (↻)"),
+            ("ccw", "Turn ↺", "Actions from the Assign pane go to turning counter-clockwise (↺)"),
+        ):
+            b = QPushButton(title)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            self.wheel_target_group.addButton(b)
+            self.wheel_target_buttons[key] = b
+            tr.addWidget(b)
+        self.wheel_target_buttons["press"].setChecked(True)
+        self.wheel_target_group.buttonToggled.connect(lambda *_: self._on_wheel_target_changed())
+        tr.addStretch(1)
+        cf.addLayout(tr)
+
+        # One click sets both directions
+        self.wheel_preset_box = QWidget()
+        self.wheel_preset_grid = QGridLayout(self.wheel_preset_box)
+        self.wheel_preset_grid.setContentsMargins(0, 0, 0, 0)
+        self.wheel_preset_grid.setSpacing(3)
+        cf.addWidget(self.wheel_preset_box)
+        self._wheel_preset_buttons = {}
+
+        self.btn_wheel_advanced = QToolButton()
+        self.btn_wheel_advanced.setText("Advanced ▸")
+        self.btn_wheel_advanced.setCheckable(True)
+        self.btn_wheel_advanced.setAutoRaise(True)
+        cf.addWidget(self.btn_wheel_advanced)
+        self.wheel_ctx_advanced = QWidget()
+        self.wheel_ctx_advanced.setVisible(False)
+        self.btn_wheel_advanced.toggled.connect(self._toggle_wheel_advanced)
+        adv = QVBoxLayout(self.wheel_ctx_advanced)
+        adv.setContentsMargins(0, 0, 0, 0)
+        cf.addWidget(self.wheel_ctx_advanced)
+
         row1 = QHBoxLayout()
         row1.addWidget(QLabel("Turn Mode:"))
         self.cmb_ctx_wheel_mode = QComboBox()
@@ -661,7 +748,7 @@ class MainWindow(QMainWindow):
         self.chk_ctx_wheel_invert = QCheckBox("Invert")
         self.chk_ctx_wheel_invert.toggled.connect(self._on_ctx_wheel_edited)
         row1.addWidget(self.chk_ctx_wheel_invert)
-        cf.addLayout(row1)
+        adv.addLayout(row1)
 
         self.wheel_ctx_keys_row = QWidget()
         kr = QHBoxLayout(self.wheel_ctx_keys_row)
@@ -676,17 +763,14 @@ class MainWindow(QMainWindow):
         self.edt_ctx_wheel_ccw.setPlaceholderText("e.g. ctrl+meta+left")
         self.edt_ctx_wheel_ccw.editingFinished.connect(self._on_ctx_wheel_edited)
         kr.addWidget(self.edt_ctx_wheel_ccw, stretch=1)
-        cf.addWidget(self.wheel_ctx_keys_row)
+        adv.addWidget(self.wheel_ctx_keys_row)
 
         act_row = QHBoxLayout()
-        btn_ctx_save = QPushButton("Save Wheel to A+")
-        btn_ctx_save.clicked.connect(self._save_ctx_wheel_to_device)
-        btn_ctx_more = QPushButton("All Wheel Settings…")
+        btn_ctx_more = QPushButton("Speed && All Wheel Settings…")
         btn_ctx_more.clicked.connect(self._jump_to_wheel_settings_tab)
-        act_row.addWidget(btn_ctx_save)
         act_row.addWidget(btn_ctx_more)
         act_row.addStretch(1)
-        cf.addLayout(act_row)
+        adv.addLayout(act_row)
         v.addWidget(self.wheel_ctx_custom_widget)
 
         # Stock FW quick KDE scroll row
@@ -740,13 +824,91 @@ class MainWindow(QMainWindow):
             except ValueError:
                 pass
 
-        self.custom_fw_panel.load_config_into_ui(cfg)
+        self._store_wheel_config(cfg, also_global=True)
+
+    def _toggle_wheel_advanced(self, on: bool) -> None:
+        self.wheel_ctx_advanced.setVisible(on)
+        self.btn_wheel_advanced.setText("Advanced ▾" if on else "Advanced ▸")
+
+    def wheel_target(self) -> str:
+        """press | cw | ccw: what an action from the Assign pane changes on a selected wheel."""
+        if self.selected_col not in (6, 7) or not self._has_custom_fw or self.model.model_id != "aplus":
+            return "press"
+        for key, b in self.wheel_target_buttons.items():
+            if b.isChecked():
+                return key
+        return "press"
+
+    def _on_wheel_target_changed(self) -> None:
         self._refresh_canvas_and_summary()
 
-    def _save_ctx_wheel_to_device(self) -> None:
-        self._on_ctx_wheel_edited()
-        self.custom_fw_panel.push_to_device_and_save()
+    def _store_wheel_config(self, cfg, also_global: bool = False) -> None:
+        """Show `cfg` and save the shown layer's wheel settings on the trackball at once."""
+        panel = self.custom_fw_panel
+        panel.load_config_into_ui(cfg)
+        client = panel.client
+        if client is not None:
+            try:
+                if also_global:
+                    client.write_wheels_global(cfg.wheels)
+                client.write_wheel_layer(self.current_layer, cfg.wheels.layers[self.current_layer])
+                client.commit_eeprom()
+                panel.mark_saved("wheels")
+                self.statusBar().showMessage(f"Saved the wheel setting for layer {self.current_layer}.", 4000)
+            except Exception as exc:
+                QMessageBox.warning(self, "Wheel setting not saved", str(exc))
         self._refresh_canvas_and_summary()
+
+    def _set_wheel_turn(self, mode: int, cw: Optional[int] = None, ccw: Optional[int] = None) -> None:
+        if self.selected_col not in (6, 7) or not self._has_custom_fw:
+            return
+        side = "right" if self.selected_col == 7 else "left"
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        wl = cfg.wheels.layers[self.current_layer]
+        if mode == WHEEL_MODE_CUSTOM_KEYS and getattr(wl, f"{side}_mode") != WHEEL_MODE_CUSTOM_KEYS:
+            # switching to keys: don't keep stale keys from an earlier setup in the other direction
+            if cw is None:
+                setattr(wl, f"{side}_cw", 0)
+            if ccw is None:
+                setattr(wl, f"{side}_ccw", 0)
+        setattr(wl, f"{side}_mode", mode)
+        if cw is not None:
+            setattr(wl, f"{side}_cw", cw)
+        if ccw is not None:
+            setattr(wl, f"{side}_ccw", ccw)
+        self._store_wheel_config(cfg)
+
+    def apply_wheel_preset(self, preset) -> None:
+        if preset.mode == WHEEL_MODE_CUSTOM_KEYS:
+            self._set_wheel_turn(preset.mode, preset.cw, preset.ccw)
+        else:
+            self._set_wheel_turn(preset.mode)
+
+    def _rebuild_wheel_presets(self) -> None:
+        from .macro_presets import system_for_this_computer
+        from .wheel_presets import wheel_presets
+        grid = self.wheel_preset_grid
+        while grid.count():
+            w = grid.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        base = 1 if (self._has_custom_fw and self.custom_fw_panel.cfg.hardware.left_handed) else 0
+        presets = wheel_presets(system_for_this_computer(), kde=platform_support.desktop() == "kde",
+                                base_layer=self.current_layer == base)
+        self._wheel_preset_buttons = {}
+        side = "right" if self.selected_col == 7 else "left"
+        wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
+        now = (getattr(wl, f"{side}_mode"), getattr(wl, f"{side}_cw"), getattr(wl, f"{side}_ccw"))
+        for i, pr in enumerate(presets):
+            b = QPushButton(pr.label)
+            b.setToolTip(pr.tooltip)
+            active = now[0] == pr.mode and (pr.mode != WHEEL_MODE_CUSTOM_KEYS or now[1:] == (pr.cw, pr.ccw))
+            b.setCheckable(True)
+            b.setChecked(active)  # shows which use is set now
+            b.setProperty("active", active)
+            b.clicked.connect(lambda _c=False, p=pr: self.apply_wheel_preset(p))
+            grid.addWidget(b, i // 4, i % 4)
+            self._wheel_preset_buttons[pr.label] = b
 
     def _build_kde_mouse_tab(self) -> QWidget:
         tab = QWidget()
@@ -988,6 +1150,14 @@ class MainWindow(QMainWindow):
         data = self.device_combo.itemData(index)
         if not data:
             return
+        if not self._confirm_unsaved("switching the trackball"):
+            prev = getattr(self, "_device_combo_index", -1)
+            if 0 <= prev < self.device_combo.count():
+                self._syncing_device_combo = True
+                self.device_combo.setCurrentIndex(prev)
+                self._syncing_device_combo = False
+            return
+        self._device_combo_index = index
         kind, model_id, path = data
         model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
         self.store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
@@ -1017,8 +1187,10 @@ class MainWindow(QMainWindow):
         self.refresh_kde_mouse()
 
     def _sync_layer_combo(self, layer_count: int) -> None:
+        stored = self.layer_names_store.get(self.model.model_id)
         names = [
-            self.model.layer_names[i] if i < len(self.model.layer_names) else f"L{i}: Layer {i}"
+            f"L{i}: {stored[i]}" if i in stored
+            else (self.model.layer_names[i] if i < len(self.model.layer_names) else f"L{i}: Layer {i}")
             for i in range(layer_count)
         ]
         self.layer_names = names
@@ -1029,6 +1201,7 @@ class MainWindow(QMainWindow):
         self.current_layer = min(self.current_layer, max(0, layer_count - 1))
         self.layer_combo.setCurrentIndex(self.current_layer)
         self.layer_combo.blockSignals(False)
+        self._refresh_layer_bar()
 
     def _load_macros(self, info) -> None:
         """Read the trackball's macros into the Macros tab (names come from the app)."""
@@ -1130,6 +1303,227 @@ class MainWindow(QMainWindow):
             return []
         return list(self.custom_fw_panel.cfg.taphold)
 
+    def _macro_detail(self, kc: int) -> str:
+        """Extra line for a button that runs a macro: its name and what it does."""
+        i = kc - QK_MACRO
+        slots = self.macro_editor.saved_slots()
+        if not (0 <= i < len(slots)) or not (QK_MACRO <= kc <= QK_MACRO_MAX):
+            return ""
+        slot = slots[i]
+        if not slot.steps:
+            return f"<br><b>Macro {i}:</b> empty: record it in the Macros tab"
+        name = f"{html.escape(slot.name)}: " if slot.name else ""
+        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(slot.steps, limit=160))}"
+
+    def _button_tooltip(self, col: int, layer: Optional[int] = None) -> str:
+        """Tooltip for a button: everything it does on `layer` (default: the shown layer)."""
+        layer = self.current_layer if layer is None else layer
+        if not (0 <= col < len(self.model.buttons)) or not (0 <= layer < len(self.keymap)):
+            return ""
+        spec = self.model.buttons[col]
+        kc = self.keymap[layer][col]
+        text = (
+            f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {layer})<br>"
+            f"{html.escape(describe_keycode(kc))} <code>{html.escape(format_keycode(kc))}</code>"
+            + self._taphold_detail(kc)
+            + self._macro_detail(kc)
+        )
+        if self.model.model_id == "aplus" and col in (6, 7):
+            ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
+            _, turn = describe_wheel_turn(ext_cfg, layer, is_right_wheel=(col == 7))
+            text += f"<br><b>Turn:</b> {html.escape(turn)}"
+        return text
+
+    # ---- layer bar and overview ------------------------------------------
+    def _layer_colors(self) -> Dict[int, QColor]:
+        from .canvas import LAYER_RING_COLORS
+        colors = {i: QColor(c) for i, c in LAYER_RING_COLORS.items()}
+        colors.update(getattr(self.canvas, "_custom_ring_colors", {}) or {})
+        return colors
+
+    def _refresh_layer_bar(self) -> None:
+        if hasattr(self, "layer_bar"):
+            self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
+
+    def _overview_label(self, kc: int) -> str:
+        override = getattr(self.canvas, "_label_overrides", {}).get(kc)
+        if override:
+            return " ".join(override.split("\n"))
+        return short_button_label(kc).replace("\n", " ")
+
+    def _overview_wheel_rows(self):
+        """The A+ wheel turning per layer, as extra rows of the overview."""
+        if self.model.model_id != "aplus":
+            return []
+        cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
+        rows = []
+        for col, right in ((6, False), (7, True)):
+            texts, tips = [], []
+            for layer in range(len(self.keymap)):
+                short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right)
+                texts.append(short)
+                tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
+                            f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
+            rows.append((f"↻ #{col + 1} turning", texts, tips))
+        return rows
+
+    def _refresh_overview(self) -> None:
+        self.overview.populate(
+            [f"#{b.col + 1} {b.name}" for b in self.model.buttons],
+            self.layer_names,
+            self.keymap,
+            self._overview_label,
+            lambda layer, col: self._button_tooltip(col, layer),
+            (self.current_layer, self.selected_col),
+            extra_rows=self._overview_wheel_rows(),
+        )
+
+    def _on_overview_wheel(self, layer: int, index: int) -> None:
+        """A wheel-turning cell: select that wheel on that layer and show its turn settings."""
+        col = (6, 7)[index] if index in (0, 1) else None
+        if col is None:
+            return
+        self.selected_col = col
+        if self._has_custom_fw and self.wheel_target() == "press":
+            self.wheel_target_buttons["cw"].setChecked(True)  # picks now change the turning
+        self.right_tabs.setCurrentWidget(self.picker)
+        if layer != self.current_layer:
+            self.layer_combo.setCurrentIndex(layer)
+        else:
+            self._refresh_canvas_and_summary()
+        if not self._has_custom_fw:
+            self._jump_to_wheel_settings_tab()
+
+    def _on_overview_cell(self, layer: int, col: int) -> None:
+        """Select that button on that layer and open where its action is set up."""
+        self.selected_col = col
+        if self.model.model_id == "aplus" and col in (6, 7) and self._has_custom_fw:
+            self.wheel_target_buttons["press"].setChecked(True)  # the button row is the press
+        if layer != self.current_layer:
+            self.layer_combo.setCurrentIndex(layer)  # refreshes through _on_layer_changed
+        else:
+            self._refresh_canvas_and_summary()
+        self._open_editor_for(self.keymap[layer][col])
+
+    def _open_editor_for(self, kc: int) -> str:
+        """Show the page that sets up `kc`: tap/hold slot editor, the macro, the Layers page or
+        the keyboard. Returns which one (for the tests)."""
+        if self._open_taphold_editor_for(kc):
+            return "taphold"
+        if QK_MACRO <= kc <= QK_MACRO_MAX and (kc - QK_MACRO) < self._macro_count:
+            self.right_tabs.setCurrentIndex(self.macros_tab_index)
+            self.macro_editor.select_slot(kc - QK_MACRO)
+            return "macro"
+        self.right_tabs.setCurrentWidget(self.picker)
+        if 0x4000 <= kc <= 0x52FF:  # layer-tap and the layer keys (TO, MO, DF, TG, OSL, TT)
+            self.picker.select("layers")
+            return "layers"
+        if 0x0004 <= kc <= 0x1FFF and (kc & 0xFF) <= 0xE7:  # a key, maybe with modifiers
+            self.picker.select("keyboard")
+            return "keyboard"
+        return "assign"
+
+    def _set_layer_name(self, idx: int, name: str) -> None:
+        name = name.strip()
+        stored = self.layer_names_store.get(self.model.model_id)
+        default = self.model.layer_names[idx] if idx < len(self.model.layer_names) else f"L{idx}: Layer {idx}"
+        if name and name != layer_short_name(idx, default):
+            stored[idx] = name
+        else:
+            stored.pop(idx, None)  # empty or the default name: back to the default
+        self.layer_names_store.set(self.model.model_id, stored)
+        self.layer_names[idx] = f"L{idx}: {stored[idx]}" if idx in stored else default
+        self.layer_combo.setItemText(idx, self.layer_names[idx])
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
+
+    def _rename_layer(self, idx: int) -> None:
+        if not (0 <= idx < len(self.layer_names)):
+            return
+        current = layer_short_name(idx, self.layer_names[idx])
+        name, ok = QInputDialog.getText(
+            self, "Rename layer", f"Name for layer {idx} (stored in Kloopy; empty = default):", text=current
+        )
+        if ok:
+            self._set_layer_name(idx, name)
+
+    def _copy_layer(self, src: int, dst: int) -> None:
+        if src == dst or not (0 <= src < len(self.keymap)) or not (0 <= dst < len(self.keymap)):
+            return
+        ans = QMessageBox.question(
+            self, "Copy layer",
+            f"Copy every button of {self.layer_names[src]} to {self.layer_names[dst]}?\n"
+            f"This replaces layer {dst} on the trackball (Undo can bring it back).",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        new = [list(r) for r in self.keymap]
+        new[dst] = list(self.keymap[src])
+        self._write_full_keymap(new, status_msg=f"Copied layer {src} to layer {dst}.")
+
+    def _clear_layer(self, idx: int) -> None:
+        if idx <= 0 or idx >= len(self.keymap):
+            return
+        ans = QMessageBox.question(
+            self, "Clear layer",
+            f"Set every button of {self.layer_names[idx]} to transparent (▽, uses the layer below)?\n"
+            "Undo can bring it back.",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        new = [list(r) for r in self.keymap]
+        new[idx] = [0x0001] * len(new[idx])
+        self._write_full_keymap(new, status_msg=f"Cleared layer {idx}.")
+
+    def _on_keycode_dropped(self, col: int, code: int) -> None:
+        """An action dragged from the Assign pane onto a button in the picture."""
+        self.selected_col = col
+        self._refresh_canvas_and_summary()
+        self._apply_keycode_to_selected(code)
+
+    def _on_unsaved_changed(self, dirty: bool) -> None:
+        self.right_tabs.setTabText(self._custom_fw_tab_index, "Custom Firmware •" if dirty else "Custom Firmware")
+        self.right_tabs.setTabToolTip(
+            self._custom_fw_tab_index,
+            "Settings changed but not saved on the trackball: Apply & Save" if dirty else "",
+        )
+
+    def _confirm_unsaved(self, what: str) -> bool:
+        """Ask before `what` when custom firmware settings are not saved. True: go on."""
+        panel = self.custom_fw_panel
+        if not panel.check_unsaved():
+            return True
+        ans = QMessageBox.question(
+            self, "Unsaved settings",
+            f"The custom firmware settings were changed but not saved on the trackball.\n"
+            f"Save them before {what}?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if ans == QMessageBox.StandardButton.Save:
+            return panel.push_to_device_and_save()
+        return ans == QMessageBox.StandardButton.Discard
+
+    def _leds_editable(self) -> bool:
+        return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
+
+    def _update_ball_action(self) -> None:
+        if self._leds_editable():
+            self.canvas.set_ball_action(True, f"Click to choose the LED colour for layer {self.current_layer}")
+        elif self.model.has_leds:
+            self.canvas.set_ball_action(False, "LED colours need the Kloopy custom firmware (Build && Flash)")
+        else:
+            self.canvas.set_ball_action(False, f"The {html.escape(self.model.short_name)} has no LEDs")
+
+    def _on_ball_clicked(self) -> None:
+        if not self._leds_editable():
+            self._update_ball_action()
+            self.statusBar().showMessage(self.canvas._ball_hint.replace("&&", "&"), 6000)
+            return
+        if self.custom_fw_panel.edit_layer_color(self.current_layer, self):
+            self.statusBar().showMessage(f"Saved the LED colour for layer {self.current_layer} on the trackball.", 6000)
+
     def _taphold_detail(self, kc: int) -> str:
         """Extra line for a button that runs a tap/hold slot."""
         slots = self._taphold_slots()
@@ -1146,7 +1540,7 @@ class MainWindow(QMainWindow):
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
             macro_count=self._macro_count,
-            macro_names=self.macro_editor.names(),
+            macro_names=self.macro_editor.titles(),
             taphold_names=names,
         )
 
@@ -1178,9 +1572,16 @@ class MainWindow(QMainWindow):
         return chosen[0] if chosen else None
 
     def _refresh_canvas_and_summary(self) -> None:
-        self.canvas.set_label_overrides(
+        overrides = {QK_MACRO + i: f"M{i}\n{t}" for i, t in self.macro_editor.titles().items()}
+        overrides.update(
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
         )
+        self.canvas.set_label_overrides(overrides)
+        self._update_ball_action()
+        self._refresh_layer_bar()
+        dock = getattr(self, "overview_dock", None)
+        if dock is not None and dock.isVisible():
+            self._refresh_overview()
         row = self.keymap[self.current_layer]
         is_aplus = self.model.model_id == "aplus"
         ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
@@ -1192,6 +1593,13 @@ class MainWindow(QMainWindow):
 
         self.canvas.set_layer_state(self.current_layer, row)
         self.canvas.set_selected_col(self.selected_col)
+        target = self.wheel_target()
+        if target == "press":
+            self.picker.set_current_code(row[self.selected_col])
+        else:
+            wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
+            side = "right" if self.selected_col == 7 else "left"
+            self.picker.set_current_code(getattr(wl, f"{side}_{target}"))
 
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]
@@ -1219,6 +1627,7 @@ class MainWindow(QMainWindow):
                 f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
                 + self._taphold_detail(kc)
+                + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
 
@@ -1231,6 +1640,7 @@ class MainWindow(QMainWindow):
         if self._has_custom_fw:
             self.wheel_ctx_custom_widget.setVisible(True)
             self.wheel_ctx_stock_widget.setVisible(False)
+            self._rebuild_wheel_presets()
             cfg = self.custom_fw_panel.cfg
             wl = cfg.wheels.layers[self.current_layer]
             mode = wl.right_mode if is_right else wl.left_mode
@@ -1419,6 +1829,11 @@ class MainWindow(QMainWindow):
         self._open_taphold_editor_for(self.keymap[self.current_layer][col])
 
     def _apply_keycode_to_selected(self, kc: int) -> None:
+        target = self.wheel_target()
+        if target in ("cw", "ccw"):
+            self._set_wheel_turn(WHEEL_MODE_CUSTOM_KEYS, **{target: kc})
+            self.picker.note_recent(kc)
+            return
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
         self.picker.note_recent(kc)
         self._open_taphold_editor_for(kc)
@@ -1970,6 +2385,7 @@ class MainWindow(QMainWindow):
         self.layer_names = list(profile.layer_names[:n])
         for i, name in enumerate(self.layer_names):
             self.layer_combo.setItemText(i, name)
+        self._refresh_layer_bar()
         self._write_full_keymap(
             profile.keymap,
             record_undo=True,
@@ -2256,7 +2672,11 @@ class MainWindow(QMainWindow):
             if not busy.confirm_stop():
                 event.ignore()
                 return
-        if self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible():
+        to_tray = self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible()
+        if not to_tray and not self._confirm_unsaved("closing Kloopy"):
+            event.ignore()
+            return
+        if to_tray:
             self.hide()
             self.tray_icon.showMessage(
                 "Kloopy",
