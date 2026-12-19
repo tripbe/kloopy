@@ -71,6 +71,13 @@ def cache_base_dir() -> Path:
 def permission_hint(path: str) -> str:
     """What to do when the trackball's raw HID interface can't be opened."""
     if IS_LINUX:
+        if getattr(sys, "frozen", False):  # AppImage: the rule ships inside the app
+            rule = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "udev" / "70-ploopy.rules"
+            return (
+                f"Permission denied opening {path}. Install Kloopy's udev rule once, then replug "
+                f"the trackball:\n  sudo install -m 644 '{rule}' /etc/udev/rules.d/70-ploopy.rules"
+                f" && sudo udevadm control --reload && sudo udevadm trigger"
+            )
         return (
             f"Permission denied opening {path}. Install the udev rule from this repo "
             f"(udev/70-ploopy.rules, see README.md) and replug the trackball."

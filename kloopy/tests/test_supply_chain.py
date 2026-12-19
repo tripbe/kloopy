@@ -38,12 +38,18 @@ class PinnedSupplyChainTests(unittest.TestCase):
             self.assertNotIn(">=", lock)
 
     def test_builds_use_hash_checked_installs(self):
-        for path in ("packaging/macos/build.sh", "packaging/windows/build.ps1", ".github/workflows/ci.yml"):
+        for path in ("packaging/macos/build.sh", "packaging/windows/build.ps1", ".github/workflows/ci.yml",
+                     "packaging/linux/build-appimage.sh"):
             text = (ROOT / path).read_text()
             self.assertIn("--require-hashes", text, path)
             self.assertNotIn("--upgrade\", \"pip", text, path)
             self.assertNotIn("pip install --quiet --upgrade pip", text, path)
         self.assertIn("innosetup --version", (ROOT / ".github/workflows/windows-app.yml").read_text())
+        appimage = (ROOT / "packaging/linux/build-appimage.sh").read_text()
+        self.assertRegex(appimage, r'APPIMAGETOOL_SHA256="[0-9a-f]{64}"')
+        self.assertRegex(appimage, r'RUNTIME_SHA256="[0-9a-f]{64}"')
+        self.assertIn("--runtime-file", appimage)  # no "continuous" runtime download
+        self.assertNotIn("/continuous/", appimage)
 
 
 class ScriptHardeningTests(unittest.TestCase):

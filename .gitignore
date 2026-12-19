@@ -19,3 +19,5 @@ __pycache__/
 # Local virtual environment and Windows app build output (packaging/windows/build.ps1)
 /.venv/
 /packaging/windows/build/
+/packaging/macos/build/
+/packaging/linux/build/
