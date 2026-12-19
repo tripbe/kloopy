@@ -36,6 +36,7 @@ macOS; KDE-only parts are hidden elsewhere.
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
+| `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
 | `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |
 | `docs/TODO.md` | Planned features not started yet |
 | `.github/` | CI: tests on Linux, Windows and macOS; firmware builds; `build-recipe.yml` builds one recipe on request (firmware manager) |

@@ -25,12 +25,12 @@ that must not break are in [CLAUDE.md](../CLAUDE.md#do-not-break).
 │         │  (Kloopy custom) │                     │              │
 │         │                  │                     │              │
 │         ▼                  ▼                     ▼              │
-│   RP2040 trackball   Linux / Windows /     .exe / .app /       │
-│   (A+, Nano 2,       macOS desktop          AppImage            │
-│    Adept, …)                                  │              │
-│                                               ▼              │
-│                                          CI builds & tests    │
-│                                          (.github/workflows)  │
+│   RP2040 trackball   Linux / Windows /     .exe / .app /        │
+│   (A+, Nano 2,       macOS desktop         AppImage             │
+│    Adept, …)                                     │              │
+│                                                  ▼              │
+│                                          CI builds & tests      │
+│                                          (.github/workflows)    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -84,7 +84,8 @@ status. Read by `build-firmware.sh`, CI, and the app (`firmware_catalog.py`).
 EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes)
 ├── bytes 0–191:   pk_config_t (ploopy_kde.h)     ← magic, wheels, gestures, LEDs,
 │                                             DPI, drag scroll, extras (v2)
-├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic, 8 slots × ~12 bytes
+├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic "PTH1", 8-byte header +
+│                                             8 slots × 10 bytes (88 bytes used)
 └── (VIA's area follows; growing the block moves it and VIA resets)
 ```
 
@@ -98,7 +99,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 
 | Value ID | Name | Direction | Contents |
 |---|---|---|---|
-| 0x01 | `VAL_INFO` | get | Protocol version, capabilities, device type, recipe fingerprint, boot guard state |
+| 0x01 | `VAL_INFO` | get | Protocol version, capabilities (data[7]), device type, DPI range, build flags, recipe fingerprint (20–23), second capability byte (24: bootloader jump / hold needed) and guard state (25) |
 | 0x10 | `VAL_WHEEL_GLOBAL` | get/set | Wheel speed, tick size, deadzone, flags |
 | 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
@@ -119,22 +120,31 @@ firmware is handled gracefully.
 ### Bootloader guard (`pk_bootguard.c`)
 
 ```
-App sends SAVE_OP_BOOTLOADER ──► PK_BOOT_ARMED (10 s window opens)
-                                      │
-                                      ▼
-                          User holds any button 2 s (ball still)
-                                      │
-                                      ▼
-                              PK_BOOT_HOLDING ──► reset_keyboard() ──► UF2 bootloader
-                                      │
-                                      ▼ (timeout or motion)
-                              PK_BOOT_TIMED_OUT (back to idle)
+App sends SAVE_OP_BOOTLOADER
+   │  (built with PK_OPT_BOOTLOADER_JUMP 0: PK_BOOT_DISABLED, nothing happens)
+   ▼
+PK_BOOT_ARMED ── 10 s, no press ─────────────────────────────► PK_BOOT_TIMED_OUT
+   │  ▲                                                          (trackball works on;
+   │  │ released early, ball moved,                               the app can ask again)
+   │  │ or the button isn't physically down
+   ▼  │
+PK_BOOT_HOLDING ── window + hold time over, or a VIA write ──► PK_BOOT_TIMED_OUT
+   │
+   │ held 2 s with the ball still
+   ▼
+PK_BOOT_CONFIRMED ── 50 ms (reply sent) ──► reset_keyboard() ──► UF2 bootloader
 ```
+
+The app polls the state in `VAL_INFO` data[25] and shows "keep holding…", or offers "Ask
+the Trackball Again" after a timeout. Firmware from before the guard reports no second
+capability byte and still jumps at once.
 
 - Synthetic key events (from tap/hold slots) are ignored — only physical matrix state counts.
 - An overall deadline prevents the state getting stuck.
 - Ball motion during the hold cancels back to `PK_BOOT_ARMED` (re-press required).
-- VIA writes to the keymap or tap/hold slots while the window is open cancel it.
+- Any VIA write to the keymap, macros or custom settings (incl. tap/hold slots) while the
+  window is open ends it (`via_command_kb` → `pk_bootguard_cancel`).
+- A slot's tapping term can't be set below 50 ms.
 - `QK_BOOT`/`QK_REBOOT`/`QK_CLEAR_EEPROM` from the keymap are always ignored.
 - Build option `PK_OPT_BOOTLOADER_JUMP` (on by default) can disable the jump entirely.
 
@@ -155,7 +165,8 @@ App sends SAVE_OP_BOOTLOADER ──► PK_BOOT_ARMED (10 s window opens)
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
-│  ├── github_dialog.py   Import from GitHub (preview + apply)     │
+│  ├── github_dialog.py   Import window: file or GitHub, preview,  │
+│  │                      apply presets / import layout            │
 │  └── log_pane.py        Log + live watch (button presses, modes) │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │
@@ -169,17 +180,22 @@ App sends SAVE_OP_BOOTLOADER ──► PK_BOOT_ARMED (10 s window opens)
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
-│  └── cloud_build.py       GitHub Actions / container builds      │
+│  └── cloud_build.py       GitHub Actions builds (via gh); the    │
+│                             container method is in firmware_manager│
 ├──────────────────────────────────────────────────────────────────┤
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
 │  ├── macro_presets.py   Built-in + user presets                  │
-│  ├── preset_preview.py  Preview widget for imports               │
+│  ├── preset_preview.py  Preview HTML + warnings for imports      │
 │  ├── github_files.py    Fetch files from GitHub (allowlist, caps)│
-│  └── resources.py       Find bundled files in packaged apps      │
+│  ├── resources.py       Bundled files: the PyInstaller bundle in │
+│  │                      a packaged app, else the source tree     │
+│  ├── app.py             Entry point, command line (--check, …)   │
+│  └── qt_keys.py         Qt key events → QMK keycodes (recording) │
 ├──────────────────────────────────────────────────────────────────┤
-│  Platform abstraction (the ONLY place OS checks live)            │
+│  Platform abstraction (OS differences live here and in           │
+│  hid_device.py; a few UI modules only ask "is this macOS/KDE?")  │
 │  ├── platform_support.py  Settings/cache dirs, desktop detect,   │
 │  │                        RP2 drive finding, process kill, hints │
 │  └── kde_mouse.py         KWin D-Bus per-device mouse settings   │
@@ -253,13 +269,16 @@ User clicks Build & Flash ──► build_dialog.py
                           .uf2 file produced
                                   │
                                   ▼
-                    inspect_uf2() validates (magic, family ID)
+                    inspect_uf2() validates (magic, family ID);
+                    ready-made files also match firmware/prebuilt/SHA256SUMS
                                   │
                                   ▼
                     Back up button map + macros (profiles.py)
                                   │
                                   ▼
                     SAVE_OP_BOOTLOADER → bootguard window
+                    (stock firmware or jump switched off: manual
+                     steps, hold a button while plugging in)
                                   │
                                   ▼
                     User holds button 2 s → UF2 bootloader
