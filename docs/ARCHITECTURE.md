@@ -57,6 +57,9 @@ that must not break are in [CLAUDE.md](../CLAUDE.md#do-not-break).
 │  • ploopy_kde.c/.h: settings, VIA ch.   │
 │    DPI/sniper, drag scroll, gestures,    │
 │    LEDs, rotation, acceleration          │
+│  • pk_gestures.c: mouse gestures         │
+│    (adapted from drashna's module)       │
+│  • pk_events.c: gesture events (HUD)     │
 │  • pk_taphold.c: 8 tap/hold slots        │
 │  • pk_bootguard.c: bootloader confirm    │
 │  • pk_sysinfo.c: memory/uptime report    │
@@ -65,7 +68,7 @@ that must not break are in [CLAUDE.md](../CLAUDE.md#do-not-break).
 ├─────────────────────────────────────────┤
 │  QMK + drashna modules                   │  ← third-party (pinned commits)
 │  • Ploopy QMK fork (branch ploopyco/a+)  │
-│  • pointing_device_accel, gestures       │
+│  • pointing_device_accel                 │
 └─────────────────────────────────────────┘
 ```
 
@@ -109,6 +112,13 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
+| 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
+
+**Events.** While a program holds a `VAL_EVENTS` lease, the firmware sends gesture events
+on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, types gesture
+start, move (total x/y and the direction it would fire) and end (direction, keycode sent).
+Every open handle receives them, so request/response readers (Kloopy) skip reports that
+start with `0xEC`.
 
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).

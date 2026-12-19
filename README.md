@@ -86,7 +86,7 @@ stock or custom firmware, and to flash the ready-made firmware.
 # The default branch (master) does not have them.
 git clone -b ploopyco/a+ --recurse-submodules https://github.com/ploopyco/qmk_firmware qmk_firmware
 
-# drashna's QMK modules (pointer acceleration, gestures); the keymaps use them.
+# drashna's QMK modules (pointer acceleration); the keymaps use them.
 # Tested with commit ac529c8.
 git clone https://github.com/drashna/qmk_modules qmk_firmware/modules/drashna
 

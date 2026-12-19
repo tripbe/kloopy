@@ -16,7 +16,7 @@ from kloopy.custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, model_for_usb
+from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2, model_for_usb
 from kloopy.hid_device import MockAplusDevice, MockPloopyDevice
 from kloopy.kde_mouse import (
     KdeMouseSettings,
@@ -588,6 +588,105 @@ class HidProtocolTests(unittest.TestCase):
         from kloopy import hid_device
 
         self.assertEqual(hid_device.CMD_EEPROM_RESET, 0x0A)
+
+
+class GestureEventTests(unittest.TestCase):
+    """Event reports (firmware pk_events.h) must never be taken for a command's reply."""
+
+    class FakeTransport:
+        def __init__(self, reads):
+            self.reads = list(reads)
+            self.written = []
+
+        def write(self, payload):
+            self.written.append(bytes(payload))
+            return len(payload)
+
+        def read(self, timeout_s):
+            return self.reads.pop(0) if self.reads else None
+
+        def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+    @staticmethod
+    def event(kind, *payload):
+        from kloopy.custom_channel import EVT_MARKER, PLOOPY_CUSTOM_CHANNEL
+
+        pkt = bytes([EVT_MARKER, PLOOPY_CUSTOM_CHANNEL, kind, 7, *payload])
+        return pkt + bytes(32 - len(pkt))
+
+    def device(self, reads):
+        from kloopy.hid_device import PloopyDevice
+
+        dev = PloopyDevice(device_path="fake", model=MODEL_NANO2, timeout_s=0.2)
+        dev._t = self.FakeTransport(reads)
+        return dev
+
+    def test_xfer_skips_events_before_the_reply(self):
+        from kloopy.custom_channel import EVT_GESTURE_MOVE, EVT_GESTURE_START, parse_event
+
+        reply = bytes([0x08, 0x50, 0x01, *b"PA+"]) + bytes(26)
+        start = self.event(EVT_GESTURE_START, 0, 40, 3)
+        move = self.event(EVT_GESTURE_MOVE, 0xFF, 0xF3, 0, 13, 0xFF)
+        dev = self.device([start, move, reply])
+        seen = []
+        dev.on_event = seen.append
+        self.assertEqual(dev.xfer(0x08, 0x50, 0x01), reply)
+        self.assertEqual(seen, [start, move])
+        self.assertEqual(parse_event(move).x, -13)
+        self.assertEqual(parse_event(move).y, 13)
+
+    def test_xfer_times_out_on_events_only(self):
+        from kloopy.custom_channel import EVT_GESTURE_END
+        from kloopy.hid_device import HidDeviceError
+
+        dev = self.device([self.event(EVT_GESTURE_END, 0, 1)])  # on_event None: dropped
+        with self.assertRaises(HidDeviceError):
+            dev.xfer(0x08, 0x50, 0x01)
+
+    def test_request_is_a_get(self):
+        """A custom *set* cancels an open bootloader confirmation; renewing must not."""
+        from kloopy.custom_channel import CMD_CUSTOM_GET_VALUE, VAL_EVENTS
+
+        sent = []
+        client = CustomChannelClient(lambda *a: sent.append(a) or bytes([0x08, 0x50, VAL_EVENTS, 30, 1]) + bytes(27))
+        self.assertEqual(client.request_events(99), 30)
+        self.assertEqual(sent, [(CMD_CUSTOM_GET_VALUE, 0x50, VAL_EVENTS, 30)])
+
+    def test_mock_lease_and_gesture(self):
+        from kloopy.custom_channel import (
+            EVT_GESTURE_END,
+            EVT_GESTURE_MOVE,
+            EVT_GESTURE_START,
+            GESTURE_NONE,
+            parse_event,
+        )
+
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        client = CustomChannelClient(dev.xfer)
+        self.assertTrue(client.probe_telemetry().has_events)
+        dev.simulate_gesture([(50, 0, 0)], fired=0)
+        self.assertIsNone(dev.read_event(), "nothing without a lease")
+        self.assertEqual(client.request_events(10), 10)
+        dev.simulate_gesture([(-5, 3, GESTURE_NONE), (-60, 2, 4)], fired=4)
+        events = []
+        while (r := dev.read_event()) is not None:
+            events.append(parse_event(r))
+        self.assertEqual([e.kind for e in events],
+                         [EVT_GESTURE_START, EVT_GESTURE_MOVE, EVT_GESTURE_MOVE, EVT_GESTURE_END])
+        self.assertEqual((events[2].x, events[2].direction), (-60, 4))
+        self.assertTrue(events[3].sent)
+        self.assertEqual(client.request_events(0), 0)
+        dev.simulate_gesture([], fired=0)
+        self.assertIsNone(dev.read_event())
+
+    def test_old_firmware_has_no_events(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        dev.events_supported = False
+        self.assertFalse(CustomChannelClient(dev.xfer).probe_telemetry().has_events)
 
 
 class ExtrasProtocolTests(unittest.TestCase):

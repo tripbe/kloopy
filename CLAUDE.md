@@ -7,7 +7,8 @@ Plasma; also other Linux desktops, Windows and macOS). See README.md for setup a
 ## Layout
 
 - `firmware/common/`: shared firmware core (`ploopy_kde.c/.h`), plus code adapted from
-  plodah (`dragscroll_straighten`, `task_switch`, GPL-2.0: keep their headers).
+  plodah (`dragscroll_straighten`, `task_switch`) and drashna (`pk_gestures`), GPL-2.0: keep
+  their headers.
 - `firmware/{aplus_kde,nano2_kde,adept_kde}/`: per-device keymaps (device hooks
   `pk_device_*`, layers, config). `build-firmware.sh` symlinks each into the QMK tree as
   keymap `kde_custom`; edit them here, never under `qmk_firmware/`.

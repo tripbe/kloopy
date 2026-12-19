@@ -14,7 +14,8 @@ import glob
 import os
 import re
 import select
-from typing import Dict, List, Optional, Tuple
+import time
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .custom_channel import (
     BOOT_ARMED,
@@ -23,12 +24,19 @@ from .custom_channel import (
     BOOT_IDLE,
     CAP2_BOOT_CONFIRM,
     CAP2_BOOT_JUMP,
+    CAP2_EVENTS,
     CAP2_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
     CMD_CUSTOM_SET_VALUE,
     CUSTOM_MAGIC,
+    EVT_GESTURE_END,
+    EVT_GESTURE_MOVE,
+    EVT_GESTURE_START,
+    EVT_MARKER,
+    EVT_MAX_LEASE_S,
+    GESTURE_NONE,
     PLOOPY_CUSTOM_CHANNEL,
     RT_ACTION_ON,
     RT_ACTION_TOGGLE,
@@ -38,6 +46,7 @@ from .custom_channel import (
     SAVE_OP_RESET_DEFAULTS,
     VAL_GESTURES,
     VAL_HARDWARE,
+    VAL_EVENTS,
     VAL_INFO,
     VAL_LEDS_LAYERS,
     VAL_RUNTIME,
@@ -45,6 +54,7 @@ from .custom_channel import (
     VAL_TAPHOLD,
     VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
+    is_event_report,
 )
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, PLOOPY_VID, model_for_usb
 from . import platform_support
@@ -359,6 +369,9 @@ class PloopyDevice:
         self.timeout_s = timeout_s
         self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
+        # Gesture event reports (custom_channel.EVT_*) that arrive while waiting for a reply
+        # go here instead of being taken for the reply; None drops them.
+        self.on_event: Optional[Callable[[bytes], None]] = None
 
     @property
     def connected(self) -> bool:
@@ -442,11 +455,20 @@ class PloopyDevice:
         if written != len(payload):
             raise HidDeviceError(f"Short HID write: {written}/{len(payload)}")
 
-        try:
-            resp = self._t.read(self.timeout_s)
-        except OSError as exc:
-            self.close()
-            raise HidDeviceError(f"HID read failed: {exc}") from exc
+        # Every open handle gets the firmware's event reports (while some program, e.g. the
+        # on-screen gesture guide, holds a VAL_EVENTS lease): skip them, they're no reply.
+        deadline = time.monotonic() + self.timeout_s
+        while True:
+            try:
+                resp = self._t.read(max(0.0, deadline - time.monotonic()))
+            except OSError as exc:
+                self.close()
+                raise HidDeviceError(f"HID read failed: {exc}") from exc
+            if resp is None or not is_event_report(resp):
+                break
+            handler = getattr(self, "on_event", None)
+            if handler is not None:
+                handler(bytes(resp))
 
         if resp is None:
             raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
@@ -562,6 +584,12 @@ class MockPloopyDevice:
         self.boot_jump = True
         self.boot_state = BOOT_IDLE
         self.boot_auto_confirm = True
+        # gesture events (firmware pk_events.c): lease end (time.monotonic) and the reports
+        # "sent" while it runs, for the on-screen guide to read with read_event()
+        self.events_supported = True
+        self._events_until = 0.0
+        self._events: List[bytes] = []
+        self._evt_seq = 0
         self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
         self._init_mock_custom_channel()
         self._keymap = (
@@ -678,6 +706,8 @@ class MockPloopyDevice:
                 rid = getattr(self, "recipe_id", 0)
                 pkt[20:24] = bytes(((rid >> 24) & 0xFF, (rid >> 16) & 0xFF, (rid >> 8) & 0xFF, rid & 0xFF))
                 pkt[24] = CAP2_VALID | ((CAP2_BOOT_JUMP | CAP2_BOOT_CONFIRM) if self.boot_jump else 0)
+                if self.events_supported:
+                    pkt[24] |= CAP2_EVENTS
                 pkt[25] = self.boot_state
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
@@ -698,6 +728,11 @@ class MockPloopyDevice:
                     pkt[11], pkt[12] = (900 >> 8) & 0xFF, 900 & 0xFF
                 return bytes(pkt)
 
+            if val_id == VAL_EVENTS and self.events_supported:
+                lease = min(pkt[3], EVT_MAX_LEASE_S)
+                self._events_until = time.monotonic() + lease if lease else 0.0
+                pkt[3], pkt[4] = lease, 0x01
+                return bytes(pkt)
             sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
             if val_id == VAL_SYSINFO:
                 # plausible RP2040 numbers (pk_sysinfo.c)
@@ -718,6 +753,31 @@ class MockPloopyDevice:
 
         pkt[0] = 0xFF
         raise HidDeviceError(f"Unsupported VIA command 0x{cmd:02X}")
+
+
+    # ---- gesture events (what the firmware sends while a VAL_EVENTS lease runs) ----
+
+    def events_active(self) -> bool:
+        return time.monotonic() < self._events_until
+
+    def _emit(self, kind: int, payload: bytes) -> None:
+        if not self.events_active():
+            return  # like the firmware: nothing without a lease
+        pkt = bytes([EVT_MARKER, PLOOPY_CUSTOM_CHANNEL, kind, self._evt_seq & 0xFF]) + payload
+        self._evt_seq += 1
+        self._events.append(pkt + bytes(32 - len(pkt)))
+
+    def simulate_gesture(self, moves: List[Tuple[int, int, int]], fired: int = GESTURE_NONE,
+                         sent: bool = True, threshold: int = 40, flags: int = 0x03) -> None:
+        """Queue the reports of one gesture: start, each (x, y, direction) move, end."""
+        self._emit(EVT_GESTURE_START, bytes([(threshold >> 8) & 0xFF, threshold & 0xFF, flags]))
+        for x, y, d in moves:
+            self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d]))
+        self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0]))
+
+    def read_event(self) -> Optional[bytes]:
+        """Next queued event report, or None."""
+        return self._events.pop(0) if self._events else None
 
 
 # Backwards-compatible aliases

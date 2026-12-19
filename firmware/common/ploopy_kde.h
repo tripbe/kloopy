@@ -6,9 +6,7 @@
  * drag scroll, sensor rotation, pointer acceleration, mouse gestures, LEDs and
  * the deferred bootloader jump.
  *
- * A device keymap includes this header, defines its keymaps[] and the
- * pointing_device_gestures[] table (QMK only provides the gesture macros in keymap
- * context; use PK_GESTURES_TABLE), and implements the
+ * A device keymap includes this header, defines its keymaps[], and implements the
  * pk_device_* hooks it needs (all have weak no-op defaults). Capabilities are set
  * per device in its config.h:
  *   PK_DEVICE_TYPE     one of PK_DEVICE_*                     (required)
@@ -44,6 +42,7 @@ enum aplus_custom_value_id {
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
+    VAL_EVENTS       = 0x72, /* get only: ask for gesture events for a lease (pk_events.h, PK_CAP2_EVENTS) */
 };
 
 /* VAL_RUNTIME: data[3] target, data[4] action */
@@ -220,18 +219,13 @@ enum my_keycodes {
     PKC_TH_7
 };
 
-/* Required by drashna/pointing_device_gestures; place in the keymap's keymap.c.
- * The keycodes actually sent come from ext_cfg.gesture_keycodes. */
-#define PK_GESTURES_TABLE                                                       \
-    const uint16_t PROGMEM pointing_device_gestures[NUM_GESTURE_DIRECTIONS] = \
-        GESTURES_CARDINAL_AND_ORDINAL_DIRECTIONS(KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO)
-
 /* ---- Core API used by device keymaps ----------------------------------- */
 
 void     pk_save_config(void);
 void     pk_apply_runtime_config(void);
 void     pk_refresh_leds(void);
 void     pk_trigger_blink(uint8_t count);
+uint8_t  pk_gesture_flags(void); /* pk_config_t gesture_flags, for pk_events.c */
 uint16_t pk_current_cpi(void);  /* effective CPI, including a software-scaled sniper */
 void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ software scale) */
 

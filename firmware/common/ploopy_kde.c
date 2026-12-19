@@ -12,7 +12,8 @@
 #include "via.h"
 #include "dynamic_keymap.h"
 
-#include "pointing_device_gestures.h"
+#include "pk_gestures.h"
+#include "pk_events.h"
 #include "pk_taphold.h"
 #include "pk_bootguard.h"
 #include "pointing_device_accel.h"
@@ -297,7 +298,7 @@ void pk_apply_runtime_config(void) {
     rot_acc_y  = 0.0f;
 
     /* Sync gesture threshold */
-    pointing_device_gestures_set_threshold(ext_cfg.gesture_threshold >= 10 ? ext_cfg.gesture_threshold : 40);
+    pk_gesture_set_threshold(ext_cfg.gesture_threshold >= 10 ? ext_cfg.gesture_threshold : 40);
 
     /* Sync pointer acceleration module */
     g_pointing_device_accel_config.enabled     = (ext_cfg.hw_flags & HW_FLAG_ACCEL) != 0;
@@ -509,7 +510,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[22] = (uint8_t)(PK_OPT_RECIPE_ID >> 8);
                 data[23] = (uint8_t)(PK_OPT_RECIPE_ID);
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
-                data[24] = pk_bootguard_caps();
+                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS;
                 data[25] = pk_bootguard_state();
                 break;
             }
@@ -579,6 +580,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             case VAL_TAPHOLD:
                 pk_taphold_get(data);
                 break;
+            case VAL_EVENTS:
+                pk_events_request(data);
+                break;
             case VAL_SYSINFO:
                 pk_sysinfo_get(data);
                 break;
@@ -636,7 +640,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 for (uint8_t i = 0; i < 8; i++) {
                     ext_cfg.gesture_keycodes[i] = read_u16_be(&data[5 + i * 2]);
                 }
-                pointing_device_gestures_set_threshold(ext_cfg.gesture_threshold);
+                pk_gesture_set_threshold(ext_cfg.gesture_threshold);
                 break;
             }
             case VAL_LEDS_LAYERS: {
@@ -738,15 +742,19 @@ static bool     click_gesture_pending = false;
 static bool     click_gesture_plain   = false; /* gestures off: an ordinary left button */
 static uint32_t click_gesture_release = 0;
 
-void pointing_device_gestures_trigger(uint8_t direction) {
+uint8_t pk_gesture_flags(void) {
+    return ext_cfg.gesture_flags;
+}
+
+bool pk_gesture_fire(uint8_t direction) {
     click_gesture_pending = false; /* a gesture fired (or was filtered): no click */
     pk_taphold_gesture_fired();
     if (!(ext_cfg.gesture_flags & 0x01) || direction >= 8) {
-        return;
+        return false;
     }
     /* Optional 4-way cardinal lock (ignores odd diagonal slices 1,3,5,7) */
     if ((ext_cfg.gesture_flags & 0x04) && (direction & 0x01)) {
-        return;
+        return false;
     }
     uint16_t kc = ext_cfg.gesture_keycodes[direction];
     if (kc != KC_NO) {
@@ -755,6 +763,7 @@ void pointing_device_gestures_trigger(uint8_t direction) {
     if (ext_cfg.gesture_flags & 0x02) {
         pk_trigger_blink(1);
     }
+    return kc != KC_NO;
 }
 
 layer_state_t layer_state_set_user(layer_state_t state) {
@@ -897,12 +906,12 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
              * pointer until the next press. */
             if (record->event.pressed) {
                 if (ext_cfg.gesture_flags & 0x01) {
-                    pointing_device_gestures_start();
+                    pk_gesture_start();
                     gesture_led_active = true;
                     pk_refresh_leds();
                 }
             } else if (gesture_led_active) {
-                pointing_device_gestures_end();
+                pk_gesture_end();
                 gesture_led_active = false;
                 pk_refresh_leds();
             }
@@ -956,7 +965,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 if (click_gesture_plain) {
                     register_code16(MS_BTN1); /* gestures off: click and drag as usual */
                 } else {
-                    pointing_device_gestures_start();
+                    pk_gesture_start();
                     gesture_led_active = true;
                     pk_refresh_leds();
                 }
@@ -964,7 +973,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 unregister_code16(MS_BTN1);
                 click_gesture_plain = false;
             } else {
-                pointing_device_gestures_end();
+                pk_gesture_end();
                 gesture_led_active    = false;
                 pk_refresh_leds();
                 click_gesture_pending = true;
@@ -1102,6 +1111,9 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
 }
 
 report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
+    /* Gestures first, as when they were a QMK module (ran before the kb/user hooks): the
+     * movement of a gesture never reaches the code below. */
+    mouse_report = pk_gesture_task(mouse_report);
     pk_bootguard_motion(mouse_report.x, mouse_report.y);
     pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {

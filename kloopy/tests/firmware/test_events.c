@@ -1,0 +1,131 @@
+/* Host tests for pk_gestures.c and pk_events.c (gesture recognition and the events for the
+ * on-screen guide). Prints every event report as hex, one per line ("EVT <hex>"), so
+ * test_firmware_guard.py can check that the app's parser reads them. */
+#include <stdio.h>
+#include <string.h>
+
+#include "pk_events.h"
+#include "pk_gestures.h"
+
+uint32_t fake_now = 1000;
+static int     failures, sent_count, fired = -1;
+static bool    fire_result = true;
+static uint8_t last_report[32];
+
+void raw_hid_send(uint8_t *data, uint8_t length) {
+    memcpy(last_report, data, length);
+    sent_count++;
+    printf("EVT ");
+    for (int i = 0; i < length; i++) printf("%02x", data[i]);
+    printf("\n");
+}
+uint8_t pk_gesture_flags(void) { return 0x03; }
+bool pk_gesture_fire(uint8_t direction) { fired = direction; return fire_result; }
+
+#define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL %s (line %d)\n", msg, __LINE__); failures++; } } while (0)
+
+static report_mouse_t motion(int16_t x, int16_t y) {
+    report_mouse_t r = {0};
+    r.x = x; r.y = y; r.v = 1;
+    fake_now++;
+    return pk_gesture_task(r);
+}
+static void lease(uint8_t secs) {
+    uint8_t data[32] = {0x08, 0x50, 0x72, secs};
+    pk_events_request(data);
+}
+/* one gesture: press, `n` reports of (dx, dy) 1 ms apart, release, next pointing task */
+static void gesture(int16_t dx, int16_t dy, int n) {
+    fired = -1;
+    pk_gesture_start();
+    for (int i = 0; i < n; i++) {
+        report_mouse_t r = motion(dx, dy);
+        CHECK(r.x == 0 && r.y == 0 && r.v == 0, "movement swallowed during a gesture");
+    }
+    pk_gesture_end();
+    motion(0, 0);
+}
+
+int main(void) {
+    pk_gesture_set_threshold(40);
+
+    /* directions: 0 = E, clockwise on screen (y grows downwards), as the QMK module */
+    CHECK(pk_gesture_direction(100, 0) == 0, "E");
+    CHECK(pk_gesture_direction(70, 70) == 1, "SE");
+    CHECK(pk_gesture_direction(0, 100) == 2, "S");
+    CHECK(pk_gesture_direction(-70, 70) == 3, "SW");
+    CHECK(pk_gesture_direction(-100, 0) == 4, "W");
+    CHECK(pk_gesture_direction(-70, -70) == 5, "NW");
+    CHECK(pk_gesture_direction(0, -100) == 6, "N");
+    CHECK(pk_gesture_direction(70, -70) == 7, "NE");
+    CHECK(pk_gesture_direction(20, 20) == PK_GESTURE_NONE, "below threshold");
+
+    /* no lease: gestures work, nothing is sent */
+    gesture(10, 0, 10);
+    CHECK(fired == 0, "gesture fires without a lease");
+    CHECK(sent_count == 0, "no events without a lease");
+
+    /* outside a gesture the movement passes through untouched */
+    report_mouse_t r = motion(5, -3);
+    CHECK(r.x == 5 && r.y == -3 && r.v == 1, "movement passes outside a gesture");
+
+    /* a short press doesn't fire */
+    gesture(1, 1, 5);
+    CHECK(fired == -1, "below the threshold nothing fires");
+
+    /* lease requests: granted, clamped, version */
+    uint8_t data[32] = {0x08, 0x50, 0x72, 99};
+    pk_events_request(data);
+    CHECK(data[3] == PK_EVT_MAX_LEASE_S && data[4] == PK_EVT_VERSION, "lease clamped, version");
+    lease(10);
+    CHECK(pk_events_active(), "lease active");
+
+    printf("GESTURE east\n");
+    int before = sent_count;
+    gesture(10, 0, 10); /* 100 counts east, crosses 40 on the 4th report */
+    CHECK(fired == 0, "east fired");
+    CHECK(sent_count - before >= 3, "start, a move and end sent");
+    CHECK(last_report[0] == PK_EVT_MARKER && last_report[2] == PK_EVT_GESTURE_END, "ends with END");
+    CHECK(last_report[4] == 0 && last_report[5] == 1, "END carries E and sent");
+
+    printf("GESTURE north-west filtered\n");
+    fire_result = false;
+    gesture(-10, -10, 8);
+    CHECK(fired == 5, "NW recognised");
+    CHECK(last_report[4] == 5 && last_report[5] == 0, "END: NW, nothing sent");
+    fire_result = true;
+
+    printf("GESTURE too short\n");
+    gesture(1, 0, 3);
+    CHECK(last_report[2] == PK_EVT_GESTURE_END && last_report[4] == PK_GESTURE_NONE, "END none");
+
+    /* throttling: 100 reports in a straight line send far fewer moves */
+    before = sent_count;
+    gesture(1, 0, 100);
+    CHECK(sent_count - before < 10, "move events throttled");
+
+    /* cancel (threshold change) during a gesture ends it for the guide */
+    pk_gesture_start();
+    motion(3, 0);
+    pk_gesture_set_threshold(40);
+    CHECK(last_report[2] == PK_EVT_GESTURE_END && last_report[4] == PK_GESTURE_NONE, "cancel sends END");
+    CHECK(!pk_gesture_is_started(), "cancelled");
+
+    /* lease runs out: silence again */
+    fake_now += 11000;
+    before = sent_count;
+    gesture(10, 0, 10);
+    CHECK(fired == 0 && sent_count == before, "no events after the lease");
+
+    /* stop with 0 */
+    lease(10);
+    lease(0);
+    CHECK(!pk_events_active(), "lease 0 stops");
+
+    if (failures) {
+        printf("%d failure(s)\n", failures);
+        return 1;
+    }
+    printf("ok\n");
+    return 0;
+}

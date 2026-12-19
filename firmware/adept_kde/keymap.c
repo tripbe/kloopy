@@ -9,7 +9,6 @@
 #include QMK_KEYBOARD_H
 
 #include "ploopy_kde.h"
-#include "pointing_device_gestures.h"
 
 /* LAYOUT order (keyboards/ploopyco/madromys/info.json):
  *   top-left-outer, top-left-inner, top-right-inner, top-right-outer, bottom-left, bottom-right
@@ -41,4 +40,3 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 #endif
 };
 
-PK_GESTURES_TABLE;

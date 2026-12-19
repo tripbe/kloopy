@@ -1,6 +1,5 @@
 {
     "modules": [
-        "drashna/pointing_device_accel",
-        "drashna/pointing_device_gestures"
+        "drashna/pointing_device_accel"
     ]
 }

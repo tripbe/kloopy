@@ -44,5 +44,73 @@ class FirmwareGuardTests(unittest.TestCase):
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
 
+STUB_EVENTS = {
+    "report.h": """#pragma once
+#include <stdint.h>
+typedef struct { uint8_t buttons; int16_t x, y; int8_t v, h; } report_mouse_t;
+""",
+    "quantum.h": """#pragma once
+#include "qmk_stub.h"
+#include "report.h"
+#ifndef M_PI
+#    define M_PI 3.14159265358979323846
+#endif
+""",
+    "raw_hid.h": "#pragma once\n#include <stdint.h>\nvoid raw_hid_send(uint8_t *data, uint8_t length);\n",
+    "usb_descriptor.h": "#pragma once\n#define RAW_EPSIZE 32\n",
+    "ploopy_kde.h": "#pragma once\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\n",
+}
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class FirmwareEventsTests(unittest.TestCase):
+    """pk_gestures.c + pk_events.c on the host; the app must parse what they send."""
+
+    def test_gestures_and_events(self):
+        import sys
+        sys.path.insert(0, str(HERE.parent))
+        from kloopy import custom_channel as cc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            for name in ("pk_gestures.c", "pk_gestures.h", "pk_events.c", "pk_events.h"):
+                shutil.copy(COMMON / name, t / name)
+            shutil.copy(HERE / "firmware" / "qmk_stub.h", t / "qmk_stub.h")
+            shutil.copy(HERE / "firmware" / "test_events.c", t / "test_events.c")
+            for name, text in STUB_EVENTS.items():
+                (t / name).write_text(text)
+            exe = t / "test_events"
+            build = subprocess.run(
+                [CC, "-std=c11", "-Wall", "-Werror", "-I", str(t), "-o", str(exe),
+                 str(t / "test_events.c"), str(t / "pk_gestures.c"), str(t / "pk_events.c"), "-lm"],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+        # the shared protocol constants match the firmware
+        header = (COMMON / "pk_events.h").read_text()
+        self.assertIn("#define PK_EVT_MARKER 0x%02X" % cc.EVT_MARKER, header)
+        self.assertIn("#define PK_CAP2_EVENTS 0x%02X" % cc.CAP2_EVENTS, header)
+        self.assertIn("#define PK_EVT_MAX_LEASE_S %d" % cc.EVT_MAX_LEASE_S, header)
+        self.assertIn("VAL_EVENTS       = 0x%02X" % cc.VAL_EVENTS, (COMMON / "ploopy_kde.h").read_text())
+
+        # decode the east gesture with the app's parser
+        lines = out.stdout.splitlines()
+        east = lines[lines.index("GESTURE east") + 1: lines.index("GESTURE north-west filtered")]
+        events = [cc.parse_event(bytes.fromhex(line.split()[1])) for line in east]
+        self.assertTrue(all(events))
+        self.assertEqual(events[0].kind, cc.EVT_GESTURE_START)
+        self.assertEqual(events[0].threshold, 40)
+        moves = [e for e in events if e.kind == cc.EVT_GESTURE_MOVE]
+        self.assertTrue(moves)
+        self.assertEqual(moves[-1].direction, 0)
+        self.assertGreaterEqual(moves[-1].x, 40)
+        self.assertEqual(events[-1].kind, cc.EVT_GESTURE_END)
+        self.assertEqual((events[-1].direction, events[-1].sent), (0, True))
+        seqs = [e.seq for e in events]
+        self.assertEqual(seqs, list(range(seqs[0], seqs[0] + len(seqs))))
+
+
 if __name__ == "__main__":
     unittest.main()

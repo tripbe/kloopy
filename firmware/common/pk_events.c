@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Gesture events for the on-screen guide; see pk_events.h. */
+#include "pk_events.h"
+
+#include <string.h>
+
+#include "quantum.h"
+#include "raw_hid.h"
+#include "usb_descriptor.h" /* RAW_EPSIZE */
+#include "ploopy_kde.h"
+#include "pk_gestures.h"
+
+static uint32_t lease_start = 0;
+static uint32_t lease_ms    = 0; /* 0 = nobody asked */
+static uint8_t  seq         = 0;
+static uint32_t last_move   = 0;
+static uint8_t  last_dir    = PK_GESTURE_NONE;
+
+void pk_events_request(uint8_t *data) {
+    uint8_t secs = data[3] > PK_EVT_MAX_LEASE_S ? PK_EVT_MAX_LEASE_S : data[3];
+    lease_ms     = (uint32_t)secs * 1000;
+    lease_start  = timer_read32();
+    data[3]      = secs;
+    data[4]      = PK_EVT_VERSION;
+}
+
+bool pk_events_active(void) {
+    if (lease_ms == 0) {
+        return false;
+    }
+    if (timer_elapsed32(lease_start) >= lease_ms) {
+        lease_ms = 0;
+        return false;
+    }
+    return true;
+}
+
+static void put_i16(uint8_t *p, int32_t v) {
+    if (v > INT16_MAX) v = INT16_MAX;
+    if (v < INT16_MIN) v = INT16_MIN;
+    p[0] = (uint8_t)((uint16_t)v >> 8);
+    p[1] = (uint8_t)v;
+}
+
+static void send_event(uint8_t type, const uint8_t *payload, uint8_t len) {
+    uint8_t report[RAW_EPSIZE];
+    memset(report, 0, sizeof(report));
+    report[0] = PK_EVT_MARKER;
+    report[1] = PLOOPY_CUSTOM_CHANNEL;
+    report[2] = type;
+    report[3] = seq++;
+    memcpy(&report[4], payload, len);
+    raw_hid_send(report, sizeof(report));
+}
+
+void pk_events_gesture_start(uint16_t threshold) {
+    last_dir  = PK_GESTURE_NONE;
+    last_move = timer_read32();
+    if (!pk_events_active()) {
+        return;
+    }
+    uint8_t p[3] = {(uint8_t)(threshold >> 8), (uint8_t)threshold, pk_gesture_flags()};
+    send_event(PK_EVT_GESTURE_START, p, sizeof(p));
+}
+
+void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction) {
+    if (!pk_events_active()) {
+        return;
+    }
+    if (direction == last_dir && timer_elapsed32(last_move) < PK_EVT_MOVE_INTERVAL_MS) {
+        return; /* a direction change always goes out at once */
+    }
+    last_dir  = direction;
+    last_move = timer_read32();
+    uint8_t p[5];
+    put_i16(&p[0], x);
+    put_i16(&p[2], y);
+    p[4] = direction;
+    send_event(PK_EVT_GESTURE_MOVE, p, sizeof(p));
+}
+
+void pk_events_gesture_end(uint8_t direction, bool sent) {
+    if (!pk_events_active()) {
+        return;
+    }
+    uint8_t p[2] = {direction, sent ? 1 : 0};
+    send_event(PK_EVT_GESTURE_END, p, sizeof(p));
+}

@@ -140,3 +140,24 @@ physical access and always works.
 **Not covered:** a program can still change the button map or write a macro that types
 commands; that is the access VIA configuration is built on. The guard stops the persistent
 case (firmware replacement). An optional build without the jump is the strictest setting.
+
+## 10. Gesture events for the on-screen guide; gestures are our own code (2026-12)
+
+**Decision:** the firmware can send events over the raw HID interface on its own (gesture
+started, ball moved, gesture fired/ended; `pk_events.h`), for the on-screen gesture guide
+(`kloopy --hud`). Nothing is sent until a program asks with `VAL_EVENTS`, and the request
+lapses unless renewed (lease of up to 30 s, the HUD renews every few seconds). The request is
+a VIA *get*: every custom *set* cancels an open bootloader confirmation, and a HUD renewing
+during a flash must not do that. Event reports start with `0xEC`, which no VIA reply starts
+with; Kloopy skips them. Advertised by bit 0x04 of `VAL_INFO` byte 24 (`PK_CAP2_EVENTS`);
+nothing is stored on the trackball, and the guide's own settings live on the computer.
+Gesture recognition moved from the drashna/pointing_device_gestures module into
+`pk_gestures.c` (same maths, adapted with its copyright header), because the module keeps
+the movement to itself and swallows it before our code sees it; the guide needs the live
+direction.
+
+**Why:** polling `VAL_INFO` for "gesture held" would need no firmware change but can't show the
+direction, adds latency and keeps the interface busy. Sending only on request keeps the VIA
+website and other tools free of unexpected reports, and a send to an interface nobody reads
+can stall the firmware once for up to 100 ms, so a crashed HUD must not leave the trackball
+sending. The A+ settings storage is full; the guide adds nothing there.

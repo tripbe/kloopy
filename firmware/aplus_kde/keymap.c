@@ -13,7 +13,6 @@
 #include "ploopy_kde.h"
 #include "pk_taphold.h"
 #include "tmag5273wheel.h" /* keyboards/ploopyco/common, on VPATH via aplus/post_rules.mk */
-#include "pointing_device_gestures.h"
 
 /* L0 right-handed, L1 left-handed mirror and L2 control layer are required */
 _Static_assert(PK_OPT_LAYER_COUNT >= 3, "The A+ keymap needs at least 3 layers");
@@ -61,8 +60,6 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [7] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
 #endif
 };
-
-PK_GESTURES_TABLE;
 
 /* Wheel state */
 static uint16_t leftwheel_deadzone_center   = 0;

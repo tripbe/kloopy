@@ -169,8 +169,9 @@ Kloopy stands on the work of others:
 - **[VIA](https://www.caniusevia.com/)**: the USB protocol Kloopy uses to read and write
   button maps and macros.
 - **[drashna/qmk_modules](https://github.com/drashna/qmk_modules)** by Christopher
-  Courtney (drashna), with burkfers and Wimads: the pointer acceleration
-  (`pointing_device_accel`) and mouse gesture (`pointing_device_gestures`) modules.
+  Courtney (drashna), with burkfers and Wimads: the pointer acceleration module
+  (`pointing_device_accel`), and the mouse gesture module (`pointing_device_gestures`, with
+  tzarc) that Kloopy's gesture code is adapted from.
 - **[plodah](https://github.com/plodah)**:
   [ploopy_viamenus](https://github.com/plodah/ploopy_viamenus) inspired several
   features, including lock-key and layer triggers for drag scroll, drag actions and the

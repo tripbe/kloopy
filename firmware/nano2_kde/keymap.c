@@ -10,7 +10,6 @@
 #include QMK_KEYBOARD_H
 
 #include "ploopy_kde.h"
-#include "pointing_device_gestures.h"
 
 /* The single button, chosen by the recipe (build option "Button"):
  *   default:                   hold = drag scroll, double-tap = lock drag scroll on
@@ -50,8 +49,6 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [7] = LAYOUT(_______),
 #endif
 };
-
-PK_GESTURES_TABLE;
 
 void pk_device_set_defaults(pk_config_t *cfg) {
     /* No wheels or LEDs; a button may not be fitted, so wiggling the ball
