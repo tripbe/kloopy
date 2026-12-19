@@ -3024,7 +3024,8 @@ class LayerBarAndOverviewTests(unittest.TestCase):
         win.btn_overview.setChecked(True)
         win._refresh_overview()
         t = win.overview
-        self.assertEqual((t.rowCount(), t.columnCount()), (win.model.cols, len(win.keymap)))
+        # every button, plus the two A+ wheels' turning
+        self.assertEqual((t.rowCount(), t.columnCount()), (win.model.cols + 2, len(win.keymap)))
         self.assertIn("Git status", t.item(1, 2).text())
         self.assertEqual(t.item(0, 4).text(), "▽")  # transparent on an upper layer
         t.cellChosen.emit(2, 1)  # layer 2, button #2
@@ -3137,6 +3138,72 @@ class DragDropAndUnsavedTests(unittest.TestCase):
         with mock.patch.object(main_window.QMessageBox, "question") as q:
             self.assertTrue(win._confirm_unsaved("closing Kloopy"))
             q.assert_not_called()  # nothing unsaved: no question
+
+
+
+class OverviewJumpTests(unittest.TestCase):
+    """The All layers table: wheel turning rows, and a click opens the right editor."""
+
+    def _window(self, model=None):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = MainWindow(device=MockPloopyDevice(model=model or MODEL_APLUS, simulate_custom_firmware=True),
+                         store=ProfileStore(Path(tmp.name)))
+        self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
+        win.btn_overview.setChecked(True)
+        win._refresh_overview()
+        return win
+
+    def test_wheel_rows_and_click(self):
+        win = self._window()
+        t = win.overview
+        row = win.model.cols + 1  # right wheel turning
+        self.assertIn("turning", t.verticalHeaderItem(row).text())
+        self.assertIn("Scroll", t.item(row, 0).text())
+        t.extraChosen.emit(3, 1)
+        self.assertEqual((win.current_layer, win.selected_col), (3, 7))
+        self.assertEqual(win.wheel_target(), "cw")  # picks now change the turning
+        self.assertFalse(win.wheel_context_box.isHidden())
+        self.assertIs(win.right_tabs.currentWidget(), win.picker)
+        # the wheel's button row means the press again
+        t.cellChosen.emit(3, 7)
+        self.assertEqual(win.wheel_target(), "press")
+
+    def test_no_wheel_rows_on_nano(self):
+        from kloopy.devices import MODELS_BY_ID
+        win = self._window(MODELS_BY_ID["nano2"])
+        self.assertEqual(win.overview.rowCount(), win.model.cols)
+
+    def test_click_opens_the_right_editor(self):
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        win = self._window()
+        win.macro_editor.set_slots(win.device, [MacroSlot("A", [MacroStep("text", "a")]),
+                                                MacroSlot("B", [MacroStep("text", "b")])], 1024)
+        win._macro_count = max(win._macro_count, 2)
+        win.keymap[1][0] = QK_MACRO + 1
+        win.keymap[1][1] = 0x5222  # MO(2)
+        win.keymap[1][2] = 0x0106  # Ctrl+C
+        win.keymap[1][3] = 0x7E4F  # tap/hold slot 1
+        self.assertEqual(win._open_editor_for(QK_MACRO + 1), "macro")
+        self.assertEqual(win.right_tabs.currentIndex(), win.macros_tab_index)
+        self.assertEqual(win._open_editor_for(0x5222), "layers")
+        self.assertEqual(win.picker._current_key, ("layers",))
+        self.assertEqual(win._open_editor_for(0x0106), "keyboard")
+        self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
+        self.assertEqual(win._open_editor_for(0x7E4F), "taphold")
+        self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+        self.assertEqual(win._open_editor_for(0x00F0), "assign")  # e.g. a mouse button
+        win.overview.cellChosen.emit(1, 2)
+        self.assertEqual((win.current_layer, win.selected_col), (1, 2))
+        self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
 
 
 if __name__ == "__main__":

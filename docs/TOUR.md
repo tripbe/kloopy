@@ -42,7 +42,9 @@ the A+, a click on the ball opens the colour of the shown layer's LED ring; OK s
 The tabs above the picture switch layers; on the A+ each shows its LED colour. Double-click a
 tab to name it ("Browser", "Video"); right-click to copy a layer to another one or clear it
 (both ask first and can be undone). **▦ All layers** shows every button on every layer in one
-table; click a cell to edit that button. Actions can also be dragged from the Assign pane (lists
+table, and on the A+ also what turning each wheel does. Click a cell to edit it: Kloopy selects
+that button and layer and opens where its action is set up (keyboard, Layers page, the macro,
+the tap/hold slot, or the wheel's turn settings). Actions can also be dragged from the Assign pane (lists
 or keyboard) onto a button in the picture.
 
 When custom firmware settings are changed but not saved, the Custom Firmware tab shows a "•",

@@ -660,11 +660,12 @@ class MainWindow(QMainWindow):
         self.view_menu.addAction(self.log_dock.toggleViewAction())
         self.overview = LayersOverview()
         self.overview.cellChosen.connect(self._on_overview_cell)
+        self.overview.extraChosen.connect(self._on_overview_wheel)
         self.overview_dock = QDockWidget("All layers", self)
         self.overview_dock.setObjectName("OverviewDock")
         self.overview_dock.setWidget(self.overview)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.overview_dock)
-        self.resizeDocks([self.overview_dock], [260], Qt.Orientation.Vertical)
+        self.resizeDocks([self.overview_dock], [340], Qt.Orientation.Vertical)
         self.overview_dock.hide()
         self.btn_overview.toggled.connect(self.overview_dock.setVisible)
         self.overview_dock.visibilityChanged.connect(self.btn_overview.setChecked)
@@ -1350,6 +1351,22 @@ class MainWindow(QMainWindow):
             return " ".join(override.split("\n"))
         return short_button_label(kc).replace("\n", " ")
 
+    def _overview_wheel_rows(self):
+        """The A+ wheel turning per layer, as extra rows of the overview."""
+        if self.model.model_id != "aplus":
+            return []
+        cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
+        rows = []
+        for col, right in ((6, False), (7, True)):
+            texts, tips = [], []
+            for layer in range(len(self.keymap)):
+                short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right)
+                texts.append(short)
+                tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
+                            f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
+            rows.append((f"↻ #{col + 1} turning", texts, tips))
+        return rows
+
     def _refresh_overview(self) -> None:
         self.overview.populate(
             [f"#{b.col + 1} {b.name}" for b in self.model.buttons],
@@ -1358,14 +1375,53 @@ class MainWindow(QMainWindow):
             self._overview_label,
             lambda layer, col: self._button_tooltip(col, layer),
             (self.current_layer, self.selected_col),
+            extra_rows=self._overview_wheel_rows(),
         )
 
-    def _on_overview_cell(self, layer: int, col: int) -> None:
+    def _on_overview_wheel(self, layer: int, index: int) -> None:
+        """A wheel-turning cell: select that wheel on that layer and show its turn settings."""
+        col = (6, 7)[index] if index in (0, 1) else None
+        if col is None:
+            return
         self.selected_col = col
+        if self._has_custom_fw and self.wheel_target() == "press":
+            self.wheel_target_buttons["cw"].setChecked(True)  # picks now change the turning
+        self.right_tabs.setCurrentWidget(self.picker)
+        if layer != self.current_layer:
+            self.layer_combo.setCurrentIndex(layer)
+        else:
+            self._refresh_canvas_and_summary()
+        if not self._has_custom_fw:
+            self._jump_to_wheel_settings_tab()
+
+    def _on_overview_cell(self, layer: int, col: int) -> None:
+        """Select that button on that layer and open where its action is set up."""
+        self.selected_col = col
+        if self.model.model_id == "aplus" and col in (6, 7) and self._has_custom_fw:
+            self.wheel_target_buttons["press"].setChecked(True)  # the button row is the press
         if layer != self.current_layer:
             self.layer_combo.setCurrentIndex(layer)  # refreshes through _on_layer_changed
         else:
             self._refresh_canvas_and_summary()
+        self._open_editor_for(self.keymap[layer][col])
+
+    def _open_editor_for(self, kc: int) -> str:
+        """Show the page that sets up `kc`: tap/hold slot editor, the macro, the Layers page or
+        the keyboard. Returns which one (for the tests)."""
+        if self._open_taphold_editor_for(kc):
+            return "taphold"
+        if QK_MACRO <= kc <= QK_MACRO_MAX and (kc - QK_MACRO) < self._macro_count:
+            self.right_tabs.setCurrentIndex(self.macros_tab_index)
+            self.macro_editor.select_slot(kc - QK_MACRO)
+            return "macro"
+        self.right_tabs.setCurrentWidget(self.picker)
+        if 0x4000 <= kc <= 0x52FF:  # layer-tap and the layer keys (TO, MO, DF, TG, OSL, TT)
+            self.picker.select("layers")
+            return "layers"
+        if 0x0004 <= kc <= 0x1FFF and (kc & 0xFF) <= 0xE7:  # a key, maybe with modifiers
+            self.picker.select("keyboard")
+            return "keyboard"
+        return "assign"
 
     def _set_layer_name(self, idx: int, name: str) -> None:
         name = name.strip()

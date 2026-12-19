@@ -1,7 +1,7 @@
 """Layer bar (tabs above the trackball picture) and the "All layers" overview table."""
 from __future__ import annotations
 
-from typing import Callable, Dict, Sequence
+from typing import Callable, Dict, List, Sequence, Tuple
 
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
@@ -96,9 +96,12 @@ class LayerBar(QTabBar):
 
 
 class LayersOverview(QTableWidget):
-    """Rows: buttons. Columns: layers. A click selects that button on that layer."""
+    """Rows: buttons, then extra rows (the A+ wheel turning). Columns: layers.
+    A click on a button row selects that button on that layer (cellChosen); a click on an extra
+    row emits extraChosen(layer, extra_index)."""
 
     cellChosen = pyqtSignal(int, int)  # layer, col
+    extraChosen = pyqtSignal(int, int)  # layer, index into extra_rows
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -108,7 +111,14 @@ class LayersOverview(QTableWidget):
         self.setWordWrap(False)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.cellClicked.connect(lambda r, c: self.cellChosen.emit(c, r))
+        self._button_rows = 0
+        self.cellClicked.connect(self._clicked)
+
+    def _clicked(self, row: int, col: int) -> None:
+        if row < self._button_rows:
+            self.cellChosen.emit(col, row)
+        else:
+            self.extraChosen.emit(col, row - self._button_rows)
 
     def populate(
         self,
@@ -118,12 +128,15 @@ class LayersOverview(QTableWidget):
         label: Callable[[int], str],
         tooltip: Callable[[int, int], str],
         current: tuple,
+        extra_rows: Sequence[Tuple[str, List[str], List[str]]] = (),
     ) -> None:
-        """label(keycode) → one-line text; tooltip(layer, col) → rich text; current = (layer, col)."""
+        """label(keycode) → one-line text; tooltip(layer, col) → rich text; current = (layer, col).
+        extra_rows: (header, text per layer, tooltip per layer) shown below the buttons."""
         self.blockSignals(True)
-        self.setRowCount(len(button_names))
+        self._button_rows = len(button_names)
+        self.setRowCount(len(button_names) + len(extra_rows))
         self.setColumnCount(len(layer_names))
-        self.setVerticalHeaderLabels(list(button_names))
+        self.setVerticalHeaderLabels(list(button_names) + [r[0] for r in extra_rows])
         self.setHorizontalHeaderLabels([f"{i} · {layer_short_name(i, n)}" for i, n in enumerate(layer_names)])
         grey = self.palette().placeholderText().color()
         for li in range(len(layer_names)):
@@ -138,6 +151,14 @@ class LayersOverview(QTableWidget):
                 it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 it.setToolTip(tooltip(li, col))
                 self.setItem(col, li, it)
+            tint = self.palette().alternateBase()
+            for k, (_head, texts, tips) in enumerate(extra_rows):
+                it = QTableWidgetItem(texts[li] if li < len(texts) else "")
+                it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                it.setBackground(tint)
+                if li < len(tips):
+                    it.setToolTip(tips[li])
+                self.setItem(len(button_names) + k, li, it)
         layer, col = current
         if 0 <= col < self.rowCount() and 0 <= layer < self.columnCount():
             self.setCurrentCell(col, layer)

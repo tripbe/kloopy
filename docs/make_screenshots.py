@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "kloopy"))
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 app = QApplication(sys.argv)
 app.setApplicationDisplayName("Kloopy")
@@ -57,7 +58,9 @@ w.wheel_target_buttons["press"].click()
 w._on_button_selected(2)
 w._set_layer_name(3, "Browser")  # layer tabs with names, and the all-layers table
 w.btn_overview.setChecked(True)
-w.resize(1300, 1000)
+w.resize(1300, 1080)
+w.resizeDocks([w.overview_dock], [340], Qt.Orientation.Vertical)
+QApplication.processEvents()
 shot(w, "layers-overview.png")
 w.btn_overview.setChecked(False)
 w._set_layer_name(3, "")
