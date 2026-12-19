@@ -76,6 +76,16 @@ n._log("drag scroll OFF")
 n._log("DPI 900 → 1600")
 shot(n, "nano2-log.png")
 
+from kloopy.github_dialog import GitHubFilesDialog  # noqa: E402
+from kloopy.preset_preview import PreviewContext  # noqa: E402
+
+imp = GitHubFilesDialog(lambda: PreviewContext(model=MODEL_APLUS, custom_fw=True, taphold=True,
+                                               macro_buffer=3600, system="KDE / Linux", us_layout=True))
+imp.resize(1100, 680); imp.show()
+imp.open_file(Path(__file__).resolve().parents[1] / "presets" / "browser.json")
+shot(imp, "import.png")
+imp.close()
+
 dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, telemetry=None)
 dlg.resize(760, 900); dlg.show()
 shot(dlg, "build-flash.png")

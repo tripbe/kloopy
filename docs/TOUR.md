@@ -49,6 +49,17 @@ With the custom firmware, these settings change live over USB and are saved on t
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
+
+## Import and export
+
+**Import…** (top bar, File menu, Ctrl+O) opens one window for a file on disk or a GitHub
+folder (by default the repo's `presets/`). Every file is previewed first, with every macro
+step and warnings for macros that type text or press system shortcuts. Presets can be applied
+to the empty slots right away or kept under "My Presets"; layouts go through the normal
+import. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
+
+![Import window previewing a presets file](screenshots/import.png)
+
 ## Build & Flash
 
 ![Build & Flash dialog for the Nano 2](screenshots/build-flash.png)

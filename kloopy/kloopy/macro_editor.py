@@ -125,7 +125,7 @@ class MacroEditor(QWidget):
     assignRequested = pyqtSignal(int)  # slot index
     macrosSaved = pyqtSignal()
     statusMessage = pyqtSignal(str)
-    githubRequested = pyqtSignal()  # "Get Presets from GitHub…" in the presets menu
+    githubRequested = pyqtSignal()  # "Import Presets…" in the presets menu (the Import window)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -274,9 +274,9 @@ class MacroEditor(QWidget):
             act = sub.addAction("Fill the empty slots with all of these")
             act.triggered.connect(lambda _c=False, n=name: self.fill_empty_slots(macro_presets.SYSTEM_PRESETS[n]))
         menu.addSeparator()
-        mine = menu.addMenu("From GitHub")
+        mine = menu.addMenu("My Presets")
         mine.aboutToShow.connect(lambda m=mine: self._fill_user_preset_menu(m))
-        get = menu.addAction("Get Presets from GitHub…")
+        get = menu.addAction("Import Presets… (file or GitHub)")
         get.triggered.connect(self.githubRequested.emit)
         return menu
 
@@ -297,9 +297,13 @@ class MacroEditor(QWidget):
                 sub.addSeparator()
                 act = sub.addAction("Demo set: fill the empty slots")
                 act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
-        if menu.isEmpty():
-            act = menu.addAction("(none yet: use Get Presets from GitHub…)")
-            act.setEnabled(False)
+        if not menu.isEmpty():
+            menu.addSeparator()
+        else:
+            note = menu.addAction("No presets added yet.")
+            note.setEnabled(False)
+        get = menu.addAction("Import Presets… (file or GitHub)")
+        get.triggered.connect(self.githubRequested.emit)
 
     def _add_preset_action(self, menu: QMenu, preset: "macro_presets.MacroPreset") -> None:
         act = menu.addAction(preset.name)

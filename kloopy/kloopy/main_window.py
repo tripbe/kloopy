@@ -363,17 +363,17 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.status_badge)
         top_bar.addStretch(1)
 
-        self.btn_save_json = QPushButton("Save JSON…")
-        self.btn_save_json.setToolTip("Save current layout to a JSON file (Ctrl+S)")
-        self.btn_save_json.clicked.connect(self._save_layout_json)
-        top_bar.addWidget(self.btn_save_json)
-
-        self.btn_import_json = QPushButton("Import JSON…")
-        self.btn_import_json.setToolTip(
-            "Import a layout from JSON (native or VIA .layout.json) and apply to device (Ctrl+O)"
+        self.btn_import = QPushButton("Import…")
+        self.btn_import.setToolTip(
+            "Presets or a layout from a file or GitHub, previewed before anything changes (Ctrl+O)"
         )
-        self.btn_import_json.clicked.connect(self._import_layout_json)
-        top_bar.addWidget(self.btn_import_json)
+        self.btn_import.clicked.connect(self._open_import_dialog)
+        top_bar.addWidget(self.btn_import)
+
+        self.btn_export = QPushButton("Export…")
+        self.btn_export.setToolTip("Save the current layout as a Kloopy or VIA .layout.json file (Ctrl+S)")
+        self.btn_export.clicked.connect(self._save_layout_json)
+        top_bar.addWidget(self.btn_export)
 
         self.btn_live_test = QPushButton("Live Matrix Test")
         self.btn_live_test.setCheckable(True)
@@ -557,7 +557,7 @@ class MainWindow(QMainWindow):
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
         self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
-        self.macro_editor.githubRequested.connect(self._open_github_dialog)
+        self.macro_editor.githubRequested.connect(self._open_import_dialog)
         self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
 
         # Profiles tab
@@ -580,18 +580,10 @@ class MainWindow(QMainWindow):
         pv.addLayout(p_btns)
 
         p_btns2 = QHBoxLayout()
-        btn_import = QPushButton("Import Layout JSON…")
-        btn_import.clicked.connect(self._import_layout_json)
-        btn_export = QPushButton("Save Layout JSON…")
-        btn_export.clicked.connect(self._save_layout_json)
+        p_btns2.addWidget(QLabel("Files: Import… and Export… at the top (File menu: Ctrl+O, Ctrl+S)."))
+        p_btns2.addStretch(1)
         btn_factory = QPushButton("Restore Factory Defaults")
         btn_factory.clicked.connect(self._restore_factory_defaults)
-        btn_github = QPushButton("From GitHub…")
-        btn_github.setToolTip("Browse and preview presets and layouts in a GitHub folder (or a local file)")
-        btn_github.clicked.connect(self._open_github_dialog)
-        p_btns2.addWidget(btn_import)
-        p_btns2.addWidget(btn_github)
-        p_btns2.addWidget(btn_export)
         p_btns2.addWidget(btn_factory)
         pv.addLayout(p_btns2)
 
@@ -611,6 +603,7 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.right_tabs.setCurrentIndex(0))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
+        self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
         self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
 
@@ -867,23 +860,17 @@ class MainWindow(QMainWindow):
     def _build_menubar(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
 
-        act_save = QAction("&Save Layout as JSON…", self)
-        act_save.setShortcut(QKeySequence.StandardKey.Save)
-        act_save.triggered.connect(self._save_layout_json)
-        file_menu.addAction(act_save)
-
-        act_save_via = QAction("Export &VIA-Compatible Layout (.layout.json)…", self)
-        act_save_via.triggered.connect(lambda: self._save_layout_json(force_via=True))
-        file_menu.addAction(act_save_via)
-
-        act_import = QAction("&Import Layout from JSON…", self)
+        act_import = QAction("&Import…", self)
+        act_import.setStatusTip("Presets or a layout from a file or GitHub, previewed first")
         act_import.setShortcut(QKeySequence.StandardKey.Open)
-        act_import.triggered.connect(self._import_layout_json)
+        act_import.triggered.connect(self._open_import_dialog)
         file_menu.addAction(act_import)
 
-        act_github = QAction("Presets && Profiles from &GitHub…", self)
-        act_github.triggered.connect(self._open_github_dialog)
-        file_menu.addAction(act_github)
+        act_export = QAction("&Export…", self)
+        act_export.setStatusTip("Save the current layout (Kloopy JSON, or VIA .layout.json)")
+        act_export.setShortcut(QKeySequence.StandardKey.Save)
+        act_export.triggered.connect(self._save_layout_json)
+        file_menu.addAction(act_export)
 
         file_menu.addSeparator()
         act_quit = QAction("&Quit", self)
@@ -1827,17 +1814,6 @@ class MainWindow(QMainWindow):
             self.store.delete_profile(path)
             self._refresh_profile_list()
 
-    def _import_layout_json(self) -> None:
-        fn, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import Layout JSON",
-            str(Path.home()),
-            "JSON Layouts (*.json);;All Files (*)",
-        )
-        if not fn:
-            return
-        self.import_layout_from_path(Path(fn), confirm=True)
-
     # ---- presets & profiles from GitHub (preview first; see github_dialog.py) ----
 
     def _github_preview_context(self) -> PreviewContext:
@@ -1850,11 +1826,90 @@ class MainWindow(QMainWindow):
             us_layout=detect_us_layout(),
         )
 
-    def _open_github_dialog(self) -> None:
+    def _open_import_dialog(self) -> None:
+        """The one Import window: a file or a GitHub folder, always previewed first."""
         dlg = GitHubFilesDialog(self._github_preview_context, parent=self)
         dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
         dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data))
+        dlg.applyPresets.connect(lambda pf: self.apply_preset_file(pf, parent=dlg))
         dlg.exec()
+
+    def apply_preset_file(self, pf, parent=None, confirm: bool = True) -> bool:
+        """Put a presets file's entries for this computer (its demo set if it has one) into
+        the empty macro and tap/hold slots, then save both to the trackball. Asks first."""
+        from .macro_presets import system_for_this_computer
+        from .macros import MacroError, encode_buffer
+
+        parent = parent or self
+        here = system_for_this_computer()
+        demo = pf.demos.get(here)
+        macros = list(demo.macros) if demo else list(pf.macros.get(here, ()))
+        th = list(demo.taphold) if demo else list(pf.taphold.get(here, ()))
+        if not macros and not th:
+            QMessageBox.information(parent, "Apply Presets", f"{pf.title} has nothing for {here}.")
+            return False
+        if not isinstance(self.device, (PloopyDevice, MockPloopyDevice)) or not self.device.connected:
+            QMessageBox.information(parent, "Apply Presets", "Connect the trackball first.")
+            return False
+        ed = self.macro_editor
+        if macros and ed.is_dirty():
+            QMessageBox.information(parent, "Apply Presets", "The Macros tab has unsaved changes: save or "
+                                    "discard them first, so they aren't written along with the presets.")
+            return False
+        notes: List[str] = []
+        empty_m = [i for i, s in enumerate(ed._slots) if not s.steps and not s.name]
+        fit_m = macros[: len(empty_m)]
+        if len(macros) > len(fit_m):
+            notes.append(f"{len(macros) - len(fit_m)} macro(s) don't fit: no empty macro slot left.")
+        if fit_m:
+            trial = [s.steps for s in ed._slots]
+            for i, p in zip(empty_m, fit_m):
+                trial[i] = p.slot().steps
+            try:
+                encode_buffer(trial, ed._buffer_size)
+            except MacroError as exc:
+                QMessageBox.warning(parent, "Apply Presets", f"The macros don't fit the trackball's macro memory:\n{exc}")
+                return False
+        tel = getattr(self.custom_fw_panel, "telemetry", None)
+        has_th = bool(self._has_custom_fw and tel is not None and tel.has(CAP_TAPHOLD))
+        fit_t = []
+        if th and not has_th:
+            notes.append(f"{len(th)} tap/hold slot(s) skipped: the firmware has no tap/hold support.")
+        elif th:
+            empty_t = [i for i, s in enumerate(self.custom_fw_panel.cfg.taphold) if s.empty]
+            fit_t = th[: len(empty_t)]
+            if len(th) > len(fit_t):
+                notes.append(f"{len(th) - len(fit_t)} tap/hold preset(s) don't fit: no empty slot left.")
+        if not fit_m and not fit_t:
+            QMessageBox.information(parent, "Apply Presets", "Nothing to apply.\n\n" + "\n".join(notes))
+            return False
+        risky = [p.name for p in fit_m if risky_steps(p.slot().steps)]
+        if confirm:
+            lines = [f"Apply “{pf.title}” ({'demo set' if demo else 'all presets'} for {here}) to your "
+                     f"{self.model.short_name}?", ""]
+            if fit_m:
+                lines.append("Macros into empty slots: " + ", ".join(p.name for p in fit_m))
+            if fit_t:
+                lines.append("Tap/hold into empty slots: " + ", ".join(p.name for p in fit_t)
+                             + " (other unsaved Custom Firmware changes are saved too)")
+            if risky:
+                lines += ["", "⚠ These macros type text or press system shortcuts: " + ", ".join(risky)
+                          + ". Only apply files you trust."]
+            if notes:
+                lines += [""] + notes
+            if QMessageBox.question(parent, "Apply Presets to Trackball", "\n".join(lines)) \
+                    != QMessageBox.StandardButton.Yes:
+                return False
+        ok = True
+        if fit_m:
+            ed.fill_empty_slots(fit_m)
+            ok = ed.save_to_device() and ok
+        if fit_t:
+            self.custom_fw_panel.fill_empty_taphold_slots(fit_t)
+            ok = self.custom_fw_panel.push_to_device_and_save() and ok
+        self._report(f"Applied {len(fit_m)} macro(s) and {len(fit_t)} tap/hold slot(s) from {pf.title}."
+                     if ok else "Applying the presets failed; see the message.", 8000)
+        return ok
 
     def _import_layout_bytes(self, name: str, data: bytes) -> bool:
         """Import a downloaded layout through the normal path (it asks before writing)."""

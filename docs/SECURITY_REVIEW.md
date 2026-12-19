@@ -157,8 +157,8 @@
 | 5 | Unescaped rich text | Fixed: `html.escape` in the GitHub window and Build & Flash | `20900fe` | `tests/test_github_presets.py` (GitHubDialogTests) |
 | 6 | Loose GitHub source parsing | Fixed: repo `.`/`..` rejected, strict ref charset, no `?#%` in path, quoted `web_url` | `20900fe` | `tests/test_github_presets.py` (SourceTests) |
 | 4 | Built / downloaded UF2 not inspected | Fixed: `inspect_uf2` on every build, cloud download checked (plain file, inside the download folder), repo/ref validated, invalid `KLOOPY_GITHUB_REPO` ignored | `d1b88d3` | `tests/test_configurator.py` (FirmwareFileChecksTests) |
-| 3 | Mutable image / unpinned CI | Fixed: actions pinned to commit SHAs, `qmk_cli` by digest, hashed lock files per system (`packaging/requirements/`), Inno Setup version pinned, container mounts the checkout read-only | `b6c27a9` | `tests/test_supply_chain.py`, container test in `tests/test_configurator.py` |
-| 7 | Shell / distribution hygiene | Fixed: container args positional, flash script decodes `\040` and checks UF2 magic, quoted `Exec`, `firmware/prebuilt/SHA256SUMS` verified before flashing | `b6c27a9` | `tests/test_supply_chain.py` |
+| 3 | Mutable image / unpinned CI | Fixed: actions pinned to commit SHAs, `qmk_cli` by digest, hashed lock files per system (`packaging/requirements/`), Inno Setup version pinned, container mounts the checkout read-only | "Security #3, #7" (`6fb2ac9`) | `tests/test_supply_chain.py`, container test in `tests/test_configurator.py` |
+| 7 | Shell / distribution hygiene | Fixed: container args positional, flash script decodes `\040` and checks UF2 magic, quoted `Exec`, `firmware/prebuilt/SHA256SUMS` verified before flashing | "Security #3, #7" (`6fb2ac9`) | `tests/test_supply_chain.py` |
 
 Not changed: the "Live Matrix Test" build option (`VIA_INSECURE`) stays on by default; the
 guard no longer relies on it being off. Switch it off in Build & Flash if button state

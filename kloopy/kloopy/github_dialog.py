@@ -45,11 +45,12 @@ class _Relay(QObject):
 class GitHubFilesDialog(QDialog):
     presetsChanged = pyqtSignal()  # a preset file was added or removed
     importProfile = pyqtSignal(str, bytes)  # file name, contents: main window imports (asks first)
+    applyPresets = pyqtSignal(object)  # UserPresetFile: main window fills empty slots (asks first)
 
     def __init__(self, context_fn: Callable[[], PreviewContext], source: str = gh.DEFAULT_SOURCE,
                  parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Presets & Profiles from GitHub")
+        self.setWindowTitle("Import Presets & Layouts")
         self.resize(980, 640)
         self._context_fn = context_fn
         self._files: List[gh.RemoteFile] = []
@@ -67,7 +68,12 @@ class GitHubFilesDialog(QDialog):
         browse = QWidget()
         bv = QVBoxLayout(browse)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Source:"))
+        btn_local = QPushButton("Open File…")
+        btn_local.setToolTip("Preview a JSON file on this computer (presets, Kloopy layout or VIA .layout.json)")
+        btn_local.clicked.connect(self._open_local)
+        row.addWidget(btn_local)
+        row.addSpacing(12)
+        row.addWidget(QLabel("or from GitHub:"))
         self.edt_source = QLineEdit(source)
         self.edt_source.setToolTip("owner/repo, optionally @branch and :folder, e.g. " + gh.DEFAULT_SOURCE)
         self.edt_source.returnPressed.connect(self.fetch)
@@ -78,9 +84,6 @@ class GitHubFilesDialog(QDialog):
         btn_web = QPushButton("Open on GitHub")
         btn_web.clicked.connect(self._open_web)
         row.addWidget(btn_web)
-        btn_local = QPushButton("Preview Local File…")
-        btn_local.clicked.connect(self._open_local)
-        row.addWidget(btn_local)
         bv.addLayout(row)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -105,12 +108,18 @@ class GitHubFilesDialog(QDialog):
         bv.addWidget(split, stretch=1)
 
         act_row = QHBoxLayout()
-        self.lbl_status = QLabel("Fetch lists the JSON files in the folder; pick one to preview it.")
+        self.lbl_status = QLabel("Open a file, or Fetch the JSON files of a GitHub folder and pick one. "
+                                 "Every file is previewed before anything changes.")
         self.lbl_status.setWordWrap(True)
         act_row.addWidget(self.lbl_status, stretch=1)
+        self.btn_apply = QPushButton("Apply to Trackball…")
+        self.btn_apply.setToolTip("Puts this file's presets for this computer (its demo set if it has "
+                                  "one) into the empty macro and tap/hold slots and saves them (asks first)")
+        self.btn_apply.clicked.connect(self._apply_presets)
+        act_row.addWidget(self.btn_apply)
         self.btn_add = QPushButton("Add to My Presets")
-        self.btn_add.setToolTip("Stores the file in the settings folder; its presets appear under "
-                                "\"From GitHub\" in the Macros and Tap / Hold preset menus")
+        self.btn_add.setToolTip("Keeps the file in the settings folder; its presets appear under "
+                                "\"My Presets\" in the Macros and Tap / Hold preset menus")
         self.btn_add.clicked.connect(self._add_presets)
         act_row.addWidget(self.btn_add)
         self.btn_import = QPushButton("Import Layout…")
@@ -124,7 +133,8 @@ class GitHubFilesDialog(QDialog):
         # ---- My presets ----
         mine = QWidget()
         mv = QVBoxLayout(mine)
-        mv.addWidget(QLabel("Preset files you added. They show under \"From GitHub\" in the preset menus."))
+        mv.addWidget(QLabel("Preset files you added. They show under \"My Presets\" in the Macros and "
+                            "Tap / Hold preset menus."))
         self.lst_mine = QListWidget()
         mv.addWidget(self.lst_mine, stretch=1)
         mrow = QHBoxLayout()
@@ -202,11 +212,13 @@ class GitHubFilesDialog(QDialog):
         self._show(name, data)
 
     def _open_local(self) -> None:
-        fn, _ = QFileDialog.getOpenFileName(self, "Preview JSON File", str(Path.home()),
+        fn, _ = QFileDialog.getOpenFileName(self, "Open Presets or Layout", str(Path.home()),
                                             "JSON (*.json);;All Files (*)")
-        if not fn:
-            return
-        p = Path(fn)
+        if fn:
+            self.open_file(Path(fn))
+
+    def open_file(self, p: Path) -> None:
+        """Preview a local file (same checks and actions as a downloaded one)."""
         if p.stat().st_size > gh.MAX_FILE_BYTES:
             self.lbl_status.setText(f"{p.name} is larger than {gh.MAX_FILE_BYTES // 1024} KB.")
             return
@@ -237,6 +249,7 @@ class GitHubFilesDialog(QDialog):
         self.lbl_warn.setText("\n".join("⚠ " + w for w in warnings))
         self.lbl_warn.setVisible(bool(warnings))
         self.btn_add.setEnabled(pv is not None and pv.kind == KIND_PRESETS)
+        self.btn_apply.setEnabled(pv is not None and pv.kind == KIND_PRESETS)
         self.btn_import.setEnabled(pv is not None and pv.kind == KIND_PROFILE)
 
     def _add_presets(self) -> None:
@@ -249,8 +262,13 @@ class GitHubFilesDialog(QDialog):
             return
         self._refresh_mine()
         self.presetsChanged.emit()
-        self.lbl_status.setText(f"Added as {path.name}: find the presets under \"From GitHub\" in the "
+        self.lbl_status.setText(f"Added as {path.name}: find the presets under \"My Presets\" in the "
                                 "Macros tab's Presets menu and on the Tap / Hold page.")
+
+    def _apply_presets(self) -> None:
+        if self._current is None or self._current.kind != KIND_PRESETS or self._current.presets is None:
+            return
+        self.applyPresets.emit(self._current.presets)
 
     def _import_profile(self) -> None:
         if self._current is None or self._current.kind != KIND_PROFILE:

@@ -29,10 +29,15 @@ Windows and macOS (status: [../docs/PLATFORMS.md](../docs/PLATFORMS.md)).
 - **Profiles & Backups**: JSON profiles (button map, macros, settings) in Kloopy's settings
   folder (`~/.config/kloopy/`, `%APPDATA%\kloopy`, `~/Library/Application Support/kloopy`),
   automatic backups before every change that overwrites the map.
-- **Presets & profiles from GitHub**: File → "Presets & profiles from GitHub…" lists the
-  repo's [`presets/`](../presets/) folder (or any `owner/repo@branch:path`), previews each file
-  (macro steps, tap/hold slots, button maps, storage used, warnings) and adds presets to the
-  menus or imports profiles. "Preview Local File…" does the same for a file on disk.
+- **Import… / Export…** (top bar and File menu, Ctrl+O / Ctrl+S): Import opens one window for
+  a file on disk ("Open File…") or a GitHub folder (by default the repo's
+  [`presets/`](../presets/), or any `owner/repo@branch:path`). Every file is previewed first:
+  every macro step, tap/hold slots, button maps, the actions in custom firmware settings,
+  storage used and warnings (e.g. macros that type text or press system shortcuts). Presets
+  can be applied straight away ("Apply to Trackball…": fills the empty macro and tap/hold
+  slots, asks first) or kept under "My Presets" in the preset menus; layouts are imported
+  through the normal import, which asks first. Export saves the current layout as Kloopy
+  JSON or a VIA `.layout.json` (pick the type in the save dialog).
 
 ## How it talks to the trackball
 Linux opens `/dev/hidraw*` directly (pure Python; needs the udev rule from `../udev/`).

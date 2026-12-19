@@ -1,10 +1,11 @@
 # Presets
 
-Ready-made macros and tap/hold slots that Kloopy can fetch from here: **File → Presets &
-profiles from GitHub…** (or **From GitHub…** on the Profiles tab). The window lists this
-folder by default (`tripbe/kloopy@main:presets`), shows a preview of each file and adds it
-to the preset menus under "From GitHub". Nothing is written to a trackball until you load
-a preset into a slot and save.
+Ready-made macros and tap/hold slots that Kloopy can fetch from here: **Import…** (top bar,
+File menu or Ctrl+O; also "Import Presets…" in the Macros and Tap / Hold preset menus). The
+window lists this folder by default (`tripbe/kloopy@main:presets`) and previews each file.
+"Apply to Trackball…" puts a file's presets for your system into the empty macro and
+tap/hold slots and saves them (it asks first); "Add to My Presets" keeps the file for the
+preset menus ("My Presets"). Nothing is written to a trackball without asking.
 
 | File | What's in it |
 |---|---|

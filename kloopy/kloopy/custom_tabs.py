@@ -298,6 +298,7 @@ class CustomFirmwarePanel(QWidget):
     buildFlashRequested = pyqtSignal()
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
     assignTabRequested = pyqtSignal()  # "← Back to Assign" on the Tap / Hold page
+    importPresetsRequested = pyqtSignal()  # "Import Presets…" in the Tap / Hold preset list
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -894,7 +895,8 @@ class CustomFirmwarePanel(QWidget):
 
     def refresh_taphold_presets(self) -> None:
         """(Re)build the preset list: built-in presets, the demo set, then files the user
-        added from GitHub (settings folder), all for this computer's system."""
+        added (My Presets, settings folder), all for this computer's system, and a way to
+        import more."""
         combo, entries = self.th_preset, []
         combo.clear()
 
@@ -924,9 +926,12 @@ class CustomFirmwarePanel(QWidget):
                 continue
             separator()
             for p in presets:
-                add(f"From GitHub · {f.title}: {p.name}", ("slot", p.slot()), p.description)
+                add(f"My Presets · {f.title}: {p.name}", ("slot", p.slot()), p.description)
             if len(presets) > 1:
-                add(f"From GitHub · {f.title}: fill the empty slots", ("fill", presets))
+                add(f"My Presets · {f.title}: fill the empty slots", ("fill", presets))
+        separator()
+        add("Import Presets… (file or GitHub)", ("import", None),
+            "Opens the Import window: preview a presets file, then apply it or add it to My Presets")
         self._th_preset_entries = entries
 
     def _th_apply_preset(self, index: int) -> None:
@@ -935,6 +940,9 @@ class CustomFirmwarePanel(QWidget):
         if entry is None:
             return
         kind, payload = entry
+        if kind == "import":
+            self.importPresetsRequested.emit()
+            return
         if kind == "fill":
             self.fill_empty_taphold_slots(payload)
             return

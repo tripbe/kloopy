@@ -273,6 +273,95 @@ class ImportConfirmationTests(unittest.TestCase):
         self.assertIn("custom firmware settings", text)
 
 
+class ImportWindowAndApplyTests(unittest.TestCase):
+    """UX: one Import window (file or GitHub, always previewed), one Export, and presets
+    applied straight from the preview."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def window(self, tmp):
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        return MainWindow(device=MockPloopyDevice(model=MODELS_BY_ID["aplus"]),
+                          store=ProfileStore(base_dir=Path(tmp) / "cfg"))
+
+    def test_one_import_and_one_export_everywhere(self):
+        from PyQt6.QtWidgets import QPushButton
+
+        with tempfile.TemporaryDirectory() as tmp:
+            win = self.window(tmp)
+            labels = [b.text() for b in win.findChildren(QPushButton)]
+            for old in ("Save JSON…", "Import JSON…", "Import Layout JSON…", "Save Layout JSON…", "From GitHub…"):
+                self.assertNotIn(old, labels)
+            self.assertEqual(labels.count("Import…"), 1)
+            self.assertEqual(labels.count("Export…"), 1)
+            file_menu = win.menuBar().actions()[0].menu()
+            names = [a.text() for a in file_menu.actions() if a.text()]
+            self.assertIn("&Import…", names)
+            self.assertIn("&Export…", names)
+            self.assertFalse(any("GitHub" in n or "VIA" in n for n in names))
+            win.close()
+
+    def test_local_file_is_previewed_with_apply(self):
+        from kloopy.github_dialog import GitHubFilesDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "tiny.json"
+            f.write_bytes(SMALL_PRESETS)
+            dlg = GitHubFilesDialog(lambda: pp.PreviewContext(model=MODELS_BY_ID["aplus"], system="Windows"))
+            got = []
+            dlg.applyPresets.connect(got.append)
+            dlg.open_file(f)
+            self.assertTrue(dlg.btn_apply.isEnabled() and dlg.btn_add.isEnabled())
+            self.assertFalse(dlg.btn_import.isEnabled())
+            dlg.btn_apply.click()
+            self.assertEqual(got[0].title, "Tiny")
+            dlg.close()
+
+    def test_apply_fills_empty_slots_and_saves(self):
+        from PyQt6.QtWidgets import QMessageBox
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "tiny.json"
+            f.write_bytes(SMALL_PRESETS)
+            pf = pp.preview(SMALL_PRESETS, "tiny.json", pp.PreviewContext(system=mp.system_for_this_computer())).presets
+            win = self.window(tmp)
+            asked = []
+            with mock.patch.object(QMessageBox, "question",
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.Yes):
+                self.assertTrue(win.apply_preset_file(pf))
+            self.assertIn("Macros into empty slots: Hi", asked[0])
+            self.assertIn("type text", asked[0])  # the text macro is flagged
+            saved = [s.name for s in win.macro_editor._saved]
+            self.assertIn("Hi", saved)
+            self.assertFalse(win.macro_editor.is_dirty())
+            if win.custom_fw_panel.telemetry is not None:
+                self.assertTrue(any(s.tap == 0x00D3 for s in win.custom_fw_panel.cfg.taphold))
+            # declining changes nothing
+            before = [s.name for s in win.macro_editor._slots]
+            with mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No):
+                self.assertFalse(win.apply_preset_file(pf))
+            self.assertEqual([s.name for s in win.macro_editor._slots], before)
+            win.close()
+
+    def test_my_presets_menu_offers_import(self):
+        from kloopy.macro_editor import MacroEditor
+
+        ed = MacroEditor()
+        menu = ed._build_preset_menu()
+        mine = next(a.menu() for a in menu.actions() if a.text() == "My Presets")
+        mine.aboutToShow.emit()
+        texts = [a.text() for a in mine.actions()]
+        self.assertIn("Import Presets… (file or GitHub)", texts)
+
+
 class UserPresetTests(unittest.TestCase):
     def test_add_list_remove(self):
         with tempfile.TemporaryDirectory() as tmp:
