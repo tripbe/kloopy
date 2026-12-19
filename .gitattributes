@@ -1,0 +1,7 @@
+# Shell scripts run inside Linux containers and CI, also from Windows clones
+# (core.autocrlf=true would otherwise give them CRLF line endings and break bash).
+*.sh   text eol=lf
+# Firmware images and pictures are binary.
+*.uf2  binary
+*.png  binary
+*.ico  binary
