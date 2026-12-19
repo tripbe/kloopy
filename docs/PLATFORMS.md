@@ -9,17 +9,17 @@ Status as of 2026-12-18 (on `main`).
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS |
 |---|---|---|---|---|
 | Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) |
-| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ Adept (Intel, Big Sur): buttons and flashing |
+| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ Adept (Intel, Big Sur): buttons, flashing, matrix |
 | Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (Adept on Big Sur) |
-| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
-| Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
+| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ button map (Adept) |
+| Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (Adept) |
 | Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware |
-| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ⬜ not yet tested |
+| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ✅ ready-made file with the 2 s hold; button-map restore fixed after 0.2.1, see round 9 |
 | KDE Mouse tab (KWin per-device settings) | ✅ | hidden | hidden | hidden |
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected |
-| Installer / app bundle | `install-desktop.sh`, or the AppImage ([packaging/linux](../packaging/linux/README.md)) | same | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ✅ `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), built and reads an Adept on Big Sur |
+| Installer / app bundle | `install-desktop.sh`, or the AppImage ([packaging/linux](../packaging/linux/README.md)) | same | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ✅ `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), built and reads an Adept on Big Sur; the downloaded release app runs after right-click → Open |
 
 ## How it differs per system
 
@@ -90,6 +90,7 @@ second A+ that came with stock firmware:
 | 5 | Mac (MacBook 2014, macOS 11.7.11, 4 GB, Python 3.14 from python.org): `packaging/macos/build.sh` over SSH | ✅ tests pass; app + 37 MB disk image built in 2 min; 79 binaries, newest minimum macOS 11.0; the bundled `Kloopy --check` reads an Adept on stock VIA firmware (8 layers, button map) without asking for Input Monitoring. Window not checked yet |
 | 7 | Mac (MacBook 2014, Big Sur) with an Adept: assigning buttons and flashing from the app | ✅ reported working by the user on 2026-12-19 (log not captured) |
 | 6 | Linux AppImage (`packaging/linux/build-appimage.sh`, built on Manjaro, glibc 2.44) | ✅ 73 MB AppImage; `--check` reads the A+ and the Nano 2 (Custom FW v2); bundles the ready-made firmware, SHA256SUMS and the udev rule. The downloadable build comes from CI on Ubuntu 22.04 (glibc 2.35+) |
+| 9 | Mac (MacBook 2014, Big Sur, app 0.2.0) with an Adept: flashing from the app, Live Matrix Test; checked over SSH from `kloopy.log` and a read-only probe | ✅ three flashes; at 10:34 the app asked for the 2 s hold on the trackball, flashed the ready-made firmware to `/Volumes/RPI-RP2`, and the Adept came back with Custom FW v2 (matrix test on, 8 layers). The matrix reads correctly (6 buttons, also through a second connection). ✖ After every flash "Reconnecting after the flash failed", so the button map and macros weren't restored: hidapi opens devices exclusively on macOS, and the main window had already reconnected. Fixed in `6d0e4ec` (exclusive mode off); tested on the Mac with two connections at once. Not in a release yet |
 | 8 | Windows 11 laptop A+, main after v0.2.0: Build & Flash with the bootloader guard, then the new UI (layer tabs, wheel "Assign to: Turn", All layers table, Watch trackball log) | ✅ flash asked to hold a trackball button for 2 s, the A+ came back with Custom FW v2 and the button map was restored; per-layer wheel turns (L2: Zoom on the right wheel, Volume on the left) and button presses show in the log. Screenshot below |
 
 ![Kloopy on Windows 11 with the A+: Custom Firmware tab, wheel turn on layer 2, All layers table and the trackball log](images/windows-11.png)
@@ -98,10 +99,8 @@ second A+ that came with stock firmware:
 
 ## Still to do
 
-- Windows: confirm from a captured Build & Flash log that the automatic bootloader jump
-  (custom → custom) and the button-map restore run (flashing itself works with `8baaa44`).
-- Mac: tested with an Adept (buttons, flashing). Still open: an A+ or Nano 2 on macOS, and a
-  captured flash log showing the 2-second hold confirmation.
+- Mac: tested with an Adept (buttons, flashing with the 2 s hold, matrix). Still open: a flash
+  with `6d0e4ec` or later that restores the button map, and an A+ or Nano 2 on macOS.
 - Shortcut presets for GNOME, Windows and macOS: the KDE Plasma category (desktops,
   windows, overview) is hidden there, and they have no category of their own yet. Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
@@ -110,7 +109,7 @@ second A+ that came with stock firmware:
   tested on Linux only so far, and the GitHub Actions method needs `build-recipe.yml` on
   the default branch (`main`, since 2026-12-18).
 - Packaging: the macOS app (`packaging/macos/build.sh`, CI workflow "macOS app") is unsigned
-  and untested on a real Mac. The Windows installer exists but is unsigned
+  (right-click → Open on first start). The Windows installer exists but is unsigned
   (SmartScreen warns on first start), and its GitHub Actions build hasn't been run from the
   installed app yet.
 - Stopping a running build is only tested on Linux.
