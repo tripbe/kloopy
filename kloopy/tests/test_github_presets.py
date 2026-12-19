@@ -479,5 +479,62 @@ class DialogTests(unittest.TestCase):
             dlg.close()
 
 
+
+class CertificateTests(unittest.TestCase):
+    """The packaged macOS app failed every GitHub request with "unable to get local issuer
+    certificate": its OpenSSL does not see the keychain. certifi's bundle must be loaded."""
+
+    def test_context_loads_certifi_bundle(self):
+        import ssl
+        from unittest import mock
+        from kloopy import github_files
+        calls = []
+        real = ssl.SSLContext.load_verify_locations
+
+        def spy(ctx, *a, **kw):
+            calls.append(kw.get("cafile") or (a[0] if a else None))
+            return real(ctx, *a, **kw)
+
+        import certifi
+        with mock.patch.object(ssl.SSLContext, "load_verify_locations", spy):
+            ctx = github_files.ssl_context()
+        self.assertIn(certifi.where(), calls)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def test_context_without_certifi_still_verifies(self):
+        import ssl
+        import sys
+        from unittest import mock
+        from kloopy import github_files
+        with mock.patch.dict(sys.modules, {"certifi": None}):
+            ctx = github_files.ssl_context()
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_default_opener_uses_the_context(self):
+        import urllib.request
+        from unittest import mock
+        from kloopy import github_files
+        sentinel = object()
+        built = {}
+
+        def fake_build(*handlers):
+            built["handlers"] = handlers
+            raise RuntimeError("stop")
+
+        with mock.patch.object(github_files, "ssl_context", return_value=sentinel), \
+             mock.patch.object(urllib.request, "HTTPSHandler", side_effect=lambda context: ("https", context)), \
+             mock.patch.object(urllib.request, "build_opener", fake_build):
+            with self.assertRaises(RuntimeError):
+                github_files._default_open(urllib.request.Request("https://api.github.com/"))
+        self.assertIn(("https", sentinel), built["handlers"])
+
+    def test_certifi_is_pinned_for_the_app_builds(self):
+        from pathlib import Path
+        req = Path(__file__).resolve().parents[2] / "packaging" / "requirements"
+        for system in ("linux", "windows", "macos"):
+            self.assertIn("certifi==", (req / f"{system}.txt").read_text(), system)
+
+
 if __name__ == "__main__":
     unittest.main()

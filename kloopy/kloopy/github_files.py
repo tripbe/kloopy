@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 from typing import Callable, List, Optional
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -98,8 +99,27 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, f"redirect to {newurl} not followed", headers, fp)
 
 
+def ssl_context() -> ssl.SSLContext:
+    """The system's trusted certificates plus certifi's, when it is installed.
+
+    The packaged apps (and python.org's Python on macOS) carry their own OpenSSL, which does not
+    see the macOS keychain, so without certifi every HTTPS request fails with "unable to get
+    local issuer certificate". Loading both keeps company or self-added certificates working.
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+    except ImportError:
+        return ctx
+    try:
+        ctx.load_verify_locations(cafile=certifi.where())
+    except (OSError, ssl.SSLError):
+        pass
+    return ctx
+
+
 def _default_open(req: urllib.request.Request):
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ssl_context()))
     return opener.open(req, timeout=TIMEOUT_S)
 
 

@@ -1,3 +1,5 @@
 # Linux talks to the trackball through /dev/hidraw directly; Windows and macOS use hidapi.
 PyQt6>=6.5
 hidapi>=0.14; sys_platform != "linux"
+# Trusted certificates for the GitHub import (the packaged apps and python.org's macOS Python need it).
+certifi>=2024.2.2
