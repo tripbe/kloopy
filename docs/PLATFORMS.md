@@ -57,6 +57,9 @@ python kloopy/bin/kloopy                           # the app
 
 ## Flashing without build tools
 
+Flashing from the app asks you to confirm on the trackball (hold any button for 2 seconds);
+firmware built with the "Bootloader jump" option off needs the manual steps instead.
+
 Computers without the QMK tools can't build firmware. Kloopy's Build & Flash dialog
 notices that and offers:
 

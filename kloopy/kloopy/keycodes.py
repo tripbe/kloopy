@@ -1022,7 +1022,6 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
         ("Brightness Up", 0x00BD),
         ("Brightness Down", 0x00BE),
         ("Print Screen", 0x0046),
-        ("Bootloader (QK_BOOT)", 0x7C00),
     ],
 }
 

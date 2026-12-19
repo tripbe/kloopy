@@ -325,7 +325,6 @@ def build_catalog(
     special = [
         KeyAction("Transparent (use the layer below)", 0x0001, ("Special", ""), "trns pass through"),
         KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
-        KeyAction("Bootloader (QK_BOOT)", 0x7C00, ("Special", ""), "flash reset"),
     ]
     return (
         (_kde_actions() if include_kde else [])

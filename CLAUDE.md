@@ -59,12 +59,15 @@ default branch for the cloud method. Experimental products stay `"status":
   value must never change, or every trackball loses its settings.
 - **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`
   (bytes 20–23 = recipe fingerprint, 0 = none; capability bits 0x40 tap/hold `VAL_TAPHOLD`,
-  0x80 memory report `VAL_SYSINFO`),
+  0x80 memory report `VAL_SYSINFO`; byte 24 second capabilities 0x80 valid / 0x01 bootloader
+  jump / 0x02 needs the 2 s hold, byte 25 its state, see `pk_bootguard.h` and DECISIONS 9),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the
   firmware also resets them when the layer count changes. Anything that flashes must back
   up the button map and macros first and offer to restore them.
+- **Bootloader guard**: never let the app or the keymap reboot into the bootloader without the
+  on-device hold (`pk_bootguard.c`); `QK_BOOT` & co. from the keymap stay ignored.
 - **Flashing safety**: never copy a UF2 to an RPI-RP2 drive that may belong to another
   board without asking; only report success after the trackball left and came back.
 - **Old user data still loads**: profiles with schema `ploopy-aplus-profile-v1` /

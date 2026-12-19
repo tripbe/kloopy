@@ -115,3 +115,28 @@ fork and protocol. Own slots reuse Kloopy's custom channel and can hold any acti
 including mouse buttons and Kloopy functions. The "use" mode is the trackball-specific
 part: neither tap nor hold is delayed, e.g. middle click on tap and Ctrl for Ctrl + wheel.
 
+
+## 9. Bootloader jump: confirmed on the trackball, a build option, no boot keys (2026-12)
+
+**Decision:** the app's request to enter the UF2 bootloader (`SAVE_OP_BOOTLOADER`) no longer
+reboots at once. It opens a 10-second window in which the user confirms by **holding any
+trackball button for 2 seconds with the ball still** (`pk_bootguard.c`); presses in the window
+aren't sent to the computer, and the window times out on its own. The jump is a build option
+(`PK_OPT_BOOTLOADER_JUMP`, on by default); built without it, the firmware refuses the request
+and Kloopy shows the manual steps (hold a button while plugging in). Bootloader, reboot and
+clear-EEPROM keycodes (`QK_BOOT`, `QK_REBOOT`, `QK_CLEAR_EEPROM`, `QK_MAKE`) are ignored when
+they come from the keymap, and the Assign tab no longer offers "Bootloader".
+`VAL_INFO` reports a second capability byte (data[24]: 0x80 valid, 0x01 jump, 0x02 needs the
+hold) and the window's state (data[25]); firmware from before reports 0 and still jumps at once.
+
+**Why:** any program running as the user can open the trackball's raw HID interface (on
+Windows without admin rights). Without the guard it could reboot the trackball and flash a
+firmware that acts as a keyboard and survives reinstalling the computer. "Any press confirms"
+was rejected: programs can watch mouse clicks and time the request so a normal click confirms
+it; a still 2-second hold doesn't happen in normal use. A `QK_BOOT` written into the keymap
+would bypass the window (map it, wait for a click), hence ignored. The manual way needs
+physical access and always works.
+
+**Not covered:** a program can still change the button map or write a macro that types
+commands; that is the access VIA configuration is built on. The guard stops the persistent
+case (firmware replacement). An optional build without the jump is the strictest setting.

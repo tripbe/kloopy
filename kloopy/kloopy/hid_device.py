@@ -17,6 +17,13 @@ import select
 from typing import Dict, List, Optional, Tuple
 
 from .custom_channel import (
+    BOOT_ARMED,
+    BOOT_DISABLED,
+    BOOT_HOLDING,
+    BOOT_IDLE,
+    CAP2_BOOT_CONFIRM,
+    CAP2_BOOT_JUMP,
+    CAP2_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
@@ -423,7 +430,7 @@ class PloopyDevice:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
         return self._xfer(cmd, *args)
 
-    def jump_to_bootloader(self) -> None:
+    def jump_to_bootloader(self, close: bool = True) -> None:
         """Reboot into the RP2040 UF2 bootloader (requires the custom KDE firmware).
 
         Stock QMK VIA does not implement a bootloader command; the custom firmware
@@ -431,7 +438,8 @@ class PloopyDevice:
         Raises HidDeviceError if the firmware does not acknowledge the request.
         """
         self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_BOOTLOADER)
-        self.close()
+        if close:  # firmware with the guard stays connected until the hold confirms it
+            self.close()
 
     def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
         resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_KEYCODE, layer, row, col)
@@ -522,6 +530,10 @@ class MockPloopyDevice:
         # live state switched by VAL_RUNTIME (drag scroll, sniper)
         self._rt_drag_scroll = False
         self._rt_sniper = False
+        # bootloader guard: jump allowed (build option), state, and whether polling confirms
+        self.boot_jump = True
+        self.boot_state = BOOT_IDLE
+        self.boot_auto_confirm = True
         self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
         self._init_mock_custom_channel()
         self._keymap = (
@@ -604,6 +616,9 @@ class MockPloopyDevice:
         if cmd == CMD_CUSTOM_SAVE:
             if val_id == SAVE_OP_RESET_DEFAULTS:
                 self._init_mock_custom_channel()
+            elif val_id == SAVE_OP_BOOTLOADER:
+                # firmware with the guard: arms the confirmation window (see pk_bootguard.h)
+                self.boot_state = BOOT_ARMED if self.boot_jump else BOOT_DISABLED
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_SET_VALUE and val_id == VAL_RUNTIME:
@@ -634,6 +649,11 @@ class MockPloopyDevice:
                 pkt[13] = self.model.fw_device_type
                 rid = getattr(self, "recipe_id", 0)
                 pkt[20:24] = bytes(((rid >> 24) & 0xFF, (rid >> 16) & 0xFF, (rid >> 8) & 0xFF, rid & 0xFF))
+                pkt[24] = CAP2_VALID | ((CAP2_BOOT_JUMP | CAP2_BOOT_CONFIRM) if self.boot_jump else 0)
+                pkt[25] = self.boot_state
+                # the user "holds a button" on the next poll and the hold completes on the one after
+                if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
+                    self.boot_state += 1
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = 0

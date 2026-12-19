@@ -47,6 +47,9 @@ CLOUD_WORKFLOW = "build-recipe.yml"
 # ---------------------------------------------------------------------------
 
 
+# key → default of build options added later (see Recipe.recipe_id)
+FINGERPRINT_LATER_OPTIONS = {"bootloader_jump": True}
+
 @dataclass
 class Recipe:
     name: str
@@ -68,8 +71,14 @@ class Recipe:
     @property
     def recipe_id(self) -> int:
         """Fingerprint of what the recipe builds (not its name); never 0."""
+        opts = dict(self.normalized().options)
+        # options added after recipes existed count only when changed, so the fingerprints
+        # of existing recipes (and of firmware already built from them) stay the same
+        for key, default in FINGERPRINT_LATER_OPTIONS.items():
+            if opts.get(key) == default:
+                opts.pop(key, None)
         canon = json.dumps(
-            {"model": self.model_id, "kind": self.kind, "options": self.normalized().options},
+            {"model": self.model_id, "kind": self.kind, "options": opts},
             sort_keys=True,
             separators=(",", ":"),
         )

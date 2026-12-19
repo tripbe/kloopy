@@ -1957,6 +1957,8 @@ class MainWindow(QMainWindow):
         return out
 
     def _enter_bootloader_dialog(self) -> None:
+        from .build_dialog import MANUAL_BOOT_STEPS
+
         if not isinstance(self.device, PloopyDevice) or not self.device.connected:
             return
         if not self._has_custom_fw:
@@ -1979,20 +1981,35 @@ class MainWindow(QMainWindow):
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        self._poll_timer.stop()
-        self.btn_live_test.setChecked(False)
-        try:
-            self.device.jump_to_bootloader()
-        except HidDeviceError as exc:
+        mode = self._request_bootloader()
+        if mode == "off":
+            QMessageBox.information(
+                self,
+                "Bootloader Jump Switched Off",
+                "This firmware was built without the bootloader jump (Build & Flash option), so "
+                "no program can switch it into flashing mode.\n\nInstead: "
+                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in."),
+            )
+            return
+        if not mode:
             QMessageBox.warning(
                 self,
                 "Bootloader Jump Failed",
                 "The trackball did not accept the bootloader command. This needs the custom "
-                "KDE firmware; on stock firmware, unplug the trackball, hold Button #1 "
-                f"(lower-left) and plug it back in.\n\nDetails: {exc}",
+                "KDE firmware; on stock firmware: "
+                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in."),
             )
             return
-        self.status_badge.setText("Bootloader (RPI-RP2)")
+        if mode == "confirm":
+            self._report("Confirm on the trackball: hold any button for 2 seconds, ball still.", 12000)
+            QMessageBox.information(
+                self,
+                "Confirm on the Trackball",
+                "Hold any button on the trackball for 2 seconds without moving the ball "
+                "(within 10 seconds). It then restarts into flashing mode (RPI-RP2 drive).\n\n"
+                "If nothing happens, the request expired and the trackball works as before.",
+            )
+            return
         self._report(
             "Trackball entered RP2040 bootloader. Run ./flash-firmware.sh or copy the UF2 to RPI-RP2.",
             10000,
@@ -2015,6 +2032,7 @@ class MainWindow(QMainWindow):
         dlg = BuildFlashDialog(
             self.model,
             reboot_to_bootloader=self._reboot_for_flash,
+            boot_state=self._boot_state,
             telemetry=self.custom_fw_panel.telemetry,
             keymap_backup=backup,
             after_flash=lambda restore: self._after_flash(
@@ -2075,22 +2093,45 @@ class MainWindow(QMainWindow):
         extra = f" ({dropped} layer(s) beyond the new layer count were not restored)" if dropped > 0 else ""
         return f"Reconnected. Restored your button map{extra}.{restore_macros()}"
 
-    def _reboot_for_flash(self) -> bool:
-        """Used by the Build & Flash dialog: True if the trackball was asked to reboot."""
+    def _request_bootloader(self) -> str:
+        """Ask the trackball to enter its bootloader: "jump" (firmware from before the
+        guard reboots at once), "confirm" (waits for a 2 s button hold on the trackball),
+        "off" (built without the jump) or "" (no custom firmware, or it refused)."""
         if (
             not isinstance(self.device, PloopyDevice)
             or not self.device.connected
             or not self._has_custom_fw
         ):
-            return False
+            return ""
+        tel = CustomChannelClient(self.device.xfer).probe_telemetry()
+        mode = tel.boot_mode if tel else "jump"
+        if mode == "off":
+            return "off"
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
         try:
-            self.device.jump_to_bootloader()
+            self.device.jump_to_bootloader(close=mode == "jump")
         except HidDeviceError:
-            return False
-        self.status_badge.setText("Bootloader (RPI-RP2)")
-        return True
+            return ""
+        if mode == "jump":
+            self.status_badge.setText("Bootloader (RPI-RP2)")
+        return mode
+
+    def _boot_state(self) -> Optional[int]:
+        """The firmware's bootloader confirmation state (BOOT_*), None if it can't be read."""
+        if not isinstance(self.device, PloopyDevice) or not self.device.connected:
+            return None
+        try:
+            tel = CustomChannelClient(self.device.xfer).probe_telemetry()
+        except Exception:
+            return None
+        return tel.boot_state if tel else None
+
+    def _reboot_for_flash(self):
+        """Used by the Build & Flash dialog: True (asked, reboots at once), "confirm",
+        "off" or False; see BuildFlashDialog."""
+        mode = self._request_bootloader()
+        return {"jump": True, "confirm": "confirm", "off": "off"}.get(mode, False)
 
     def _restore_factory_defaults(self) -> None:
         ans = QMessageBox.question(

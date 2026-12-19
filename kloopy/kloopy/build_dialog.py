@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
 from . import firmware_builder as fb
 from . import firmware_manager as fm
 from . import platform_support, resources
-from .custom_channel import CustomChannelClient, LiveTelemetry
+from .custom_channel import BOOT_CONFIRMED, BOOT_HOLDING, BOOT_TIMED_OUT, CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
 from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
 from .log_pane import get_logger
@@ -139,7 +139,9 @@ class BuildFlashDialog(QDialog):
     """Modal-less dialog driving one build (and optional flash) for a model.
 
     reboot_to_bootloader: asks the connected trackball to enter its bootloader; returns
-    False when it can't (stock firmware, offline), in which case the user is told how.
+    False when it can't (stock firmware, offline), in which case the user is told how,
+    "off" when the firmware was built without the jump, and "confirm" when the firmware
+    waits for a 2 s hold of a trackball button (then boot_state() reports BOOT_* states).
     """
 
     # emitted after a successful flash, once after_flash (if any) has run
@@ -153,11 +155,15 @@ class BuildFlashDialog(QDialog):
         keymap_backup: Optional[str] = None,
         after_flash: Optional[Callable[[bool], str]] = None,
         parent: Optional[QWidget] = None,
+        boot_state: Optional[Callable[[], Optional[int]]] = None,
     ) -> None:
         """after_flash(restore_button_map) reconnects the app and returns a result line."""
         super().__init__(parent)
         self.model = model
         self._reboot = reboot_to_bootloader
+        self._boot_state = boot_state
+        self._boot_confirming = False
+        self._boot_last = None
         self._after_flash = after_flash
         self._proc: Optional[QProcess] = None
         self._timer = QTimer(self)
@@ -376,6 +382,10 @@ class BuildFlashDialog(QDialog):
         self.btn_retry.setToolTip("Look for the trackball again, then check its firmware and restore the button map")
         self.btn_retry.clicked.connect(self._retry_wait)
         self.btn_retry.setVisible(False)
+        self.btn_ask_again = QPushButton("Ask the Trackball Again")
+        self.btn_ask_again.setToolTip("Start another 10 s window to confirm on the trackball")
+        self.btn_ask_again.clicked.connect(self._ask_boot_again)
+        self.btn_ask_again.setVisible(False)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self.cancel)
@@ -389,6 +399,7 @@ class BuildFlashDialog(QDialog):
             self.btn_flash_prebuilt,
             self.btn_flash_file,
             self.btn_retry,
+            self.btn_ask_again,
             self.btn_cancel,
             self.btn_close,
         ):
@@ -657,17 +668,65 @@ class BuildFlashDialog(QDialog):
                 self._fail(f"Cancelled: unplug the other device or eject {pre}, then try again.")
                 return
             self._say(f"Using the bootloader drive that was already mounted at {pre}.")
-        elif self._reboot():
-            self._say("Asked the trackball to reboot into its bootloader…")
         else:
-            self._say(
-                "Put the trackball into bootloader mode: "
-                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
-            )
+            self._request_boot()
         self._stage = "wait_rp2"
         self._mount_tried = False
         self._deadline = time.monotonic() + RP2_WAIT_S
         self._timer.start()
+
+    def _manual_boot_steps(self) -> str:
+        return MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+
+    def _request_boot(self) -> None:
+        result = self._reboot()
+        self._boot_confirming = result == "confirm"
+        self._boot_last = None
+        self.btn_ask_again.setVisible(False)
+        if result == "confirm":
+            self._say(
+                "Confirm on the trackball: hold any of its buttons for 2 seconds without moving "
+                "the ball (within 10 s). The press isn't sent as a click."
+            )
+        elif result == "off":
+            self._say(
+                "This firmware was built without the bootloader jump. Put the trackball into "
+                "bootloader mode by hand: " + self._manual_boot_steps()
+            )
+        elif result:
+            self._say("Asked the trackball to reboot into its bootloader…")
+        else:
+            self._say("Put the trackball into bootloader mode: " + self._manual_boot_steps())
+
+    def _ask_boot_again(self) -> None:
+        if self._stage == "wait_rp2":
+            self._deadline = time.monotonic() + RP2_WAIT_S
+            self._request_boot()
+
+    def _watch_boot_confirmation(self) -> None:
+        """While the firmware waits for the hold: report it, and offer another try."""
+        if not (self._boot_confirming and self._boot_state):
+            return
+        try:
+            state = self._boot_state()
+        except Exception:
+            state = None
+        if state is None or state == self._boot_last:
+            return
+        self._boot_last = state
+        if state == BOOT_HOLDING:
+            self._append("  button held: keep holding…\n")
+        elif state == BOOT_CONFIRMED:
+            self._say("Confirmed on the trackball; it restarts into its bootloader…")
+            self._boot_confirming = False
+        elif state == BOOT_TIMED_OUT:
+            self._boot_confirming = False
+            self.btn_ask_again.setVisible(True)
+            self.btn_ask_again.setDefault(True)
+            self._say(
+                "No 2-second hold on the trackball, so it stays as it is. Click \"Ask the "
+                "Trackball Again\", or put it into bootloader mode by hand: " + self._manual_boot_steps()
+            )
 
     def _confirm_premounted(self, mnt) -> bool:
         ans = QMessageBox.question(
@@ -687,6 +746,10 @@ class BuildFlashDialog(QDialog):
         if self._stage == "wait_rp2":
             if not self._target_present():
                 self._device_gone = True  # in its bootloader (or unplugged)
+                self._boot_confirming = False
+                self.btn_ask_again.setVisible(False)
+            else:
+                self._watch_boot_confirmation()
             mnt = fb.find_rp2_mount()
             if mnt is None and not self._mount_tried and fb.rp2_block_device() is not None:
                 self._mount_tried = True
@@ -790,6 +853,7 @@ class BuildFlashDialog(QDialog):
         self._deadline = time.monotonic() + REAPPEAR_WAIT_S
         self._next_note = time.monotonic() + WAIT_NOTE_EVERY_S
         self.btn_retry.setVisible(False)
+        self.btn_ask_again.setVisible(False)
         self._timer.start()
 
     def _stall(self, msg: str) -> None:
@@ -810,6 +874,7 @@ class BuildFlashDialog(QDialog):
         self._stage = "done"
         self._timer.stop()
         self.btn_retry.setVisible(False)
+        self.btn_ask_again.setVisible(False)
         self._say(msg)
         self._set_busy(False)
 
@@ -817,6 +882,7 @@ class BuildFlashDialog(QDialog):
         self._stage = "done"
         self._timer.stop()
         self.btn_retry.setVisible(False)
+        self.btn_ask_again.setVisible(False)
         self._say("✖ " + msg)
         self._set_busy(False)
 

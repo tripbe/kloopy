@@ -63,6 +63,14 @@ BUILD_OPTIONS: List[BuildOption] = [
         macro="PK_OPT_MATRIX_TEST",
     ),
     BuildOption(
+        "bootloader_jump", "Bootloader jump from the app (confirm on the trackball)", True,
+        "Kloopy can switch the trackball into flashing mode; you confirm by holding any "
+        "trackball button for 2 seconds. Off = only by holding a button while plugging it "
+        "in, so no program on the PC can start a firmware change. Bootloader keys in the "
+        "button map are always ignored.",
+        macro="PK_OPT_BOOTLOADER_JUMP",
+    ),
+    BuildOption(
         "hires_scroll", "Hi-res scrolling", True,
         "Wheel reports in fractions of a notch (smooth scrolling on KDE). Off = classic "
         "notches everywhere; drag-scroll divisors then act ~120x stronger, retune them.",

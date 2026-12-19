@@ -2438,5 +2438,104 @@ class MacShortcutTests(unittest.TestCase):
             self.assertEqual(keycodes.describe_keycode(0x0106), "Copy (Ctrl+C)")
             self.assertEqual(keycodes.describe_keycode(0x0817), "Tile Editor (Meta+T)")
 
+
+class BootGuardTests(unittest.TestCase):
+    """The bootloader jump needs a 2 s hold on the trackball (pk_bootguard.h)."""
+
+    def test_boot_mode_from_val_info(self):
+        from kloopy.custom_channel import (BOOT_CONFIRMED, BOOT_DISABLED, BOOT_HOLDING,
+                                           CustomChannelClient)
+
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        client = CustomChannelClient(dev.xfer)
+        tel = client.probe_telemetry()
+        self.assertEqual(tel.boot_mode, "confirm")
+        # the mock "holds a button" on the next poll, and the hold completes on the one after
+        dev.xfer(0x09, 0x50, 0xFD)  # SAVE_OP_BOOTLOADER arms the window
+        self.assertEqual(client.probe_telemetry().boot_state, 1)
+        self.assertEqual(client.probe_telemetry().boot_state, BOOT_HOLDING)
+        self.assertEqual(client.probe_telemetry().boot_state, BOOT_CONFIRMED)
+        # built without the jump: refused
+        off = MockPloopyDevice(model=MODEL_ADEPT)
+        off.boot_jump = False
+        c2 = CustomChannelClient(off.xfer)
+        self.assertEqual(c2.probe_telemetry().boot_mode, "off")
+        off.xfer(0x09, 0x50, 0xFD)
+        self.assertEqual(c2.probe_telemetry().boot_state, BOOT_DISABLED)
+
+    def test_old_firmware_jumps_at_once(self):
+        from kloopy.custom_channel import LiveTelemetry
+
+        tel = LiveTelemetry(2, 0xFF, 0, False, False, False, False, 0, 800)
+        self.assertIsNone(tel.caps2)
+        self.assertEqual(tel.boot_mode, "jump")
+
+    def test_flash_dialog_asks_for_the_hold_and_offers_another_try(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QApplication
+
+        from kloopy import build_dialog
+        from kloopy import firmware_builder as fb
+        from kloopy.custom_channel import BOOT_ARMED, BOOT_HOLDING, BOOT_TIMED_OUT
+
+        app = QApplication.instance() or QApplication([])
+        states = iter([BOOT_ARMED, BOOT_HOLDING, BOOT_ARMED, BOOT_TIMED_OUT])
+        asked = []
+        with mock.patch.object(fb, "find_rp2_mount", lambda: None), \
+                mock.patch.object(build_dialog, "list_connected_ploopy_devices",
+                                  lambda: [mock.Mock(model=MODEL_APLUS)]):
+            dlg = build_dialog.BuildFlashDialog(
+                MODEL_APLUS, reboot_to_bootloader=lambda: asked.append(1) or "confirm",
+                boot_state=lambda: next(states, BOOT_TIMED_OUT))
+            dlg._stage = "wait_rp2"
+            dlg._deadline = 1e12
+            dlg._request_boot()
+            self.assertIn("hold any of its buttons for 2 seconds", dlg.log.toPlainText())
+            for _ in range(4):
+                dlg._poll()
+            text = dlg.log.toPlainText()
+            self.assertIn("keep holding", text)
+            self.assertIn("No 2-second hold", text)
+            self.assertFalse(dlg.btn_ask_again.isHidden())
+            dlg._ask_boot_again()
+            self.assertEqual(len(asked), 2)
+            self.assertTrue(dlg.btn_ask_again.isHidden())
+            dlg._timer.stop()
+            dlg._stage = "idle"
+            dlg.close()
+
+    def test_switched_off_build_gives_manual_steps(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        from kloopy import build_dialog
+
+        app = QApplication.instance() or QApplication([])
+        dlg = build_dialog.BuildFlashDialog(MODEL_ADEPT, reboot_to_bootloader=lambda: "off")
+        dlg._request_boot()
+        self.assertIn("built without the bootloader jump", dlg.log.toPlainText())
+        self.assertIn(build_dialog.MANUAL_BOOT_STEPS["adept"], dlg.log.toPlainText())
+        dlg.close()
+
+    def test_build_option_and_stable_fingerprints(self):
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+
+        opt = next(o for o in fb.BUILD_OPTIONS if o.key == "bootloader_jump")
+        self.assertIs(opt.default, True)
+        self.assertIn("#define PK_OPT_BOOTLOADER_JUMP 0", fb.render_header({"bootloader_jump": False}))
+        base = fm.Recipe("r", "aplus", "kloopy", {})
+        on = fm.Recipe("r", "aplus", "kloopy", {"bootloader_jump": True})
+        off = fm.Recipe("r", "aplus", "kloopy", {"bootloader_jump": False})
+        self.assertEqual(base.recipe_id, on.recipe_id)  # existing recipes keep their fingerprint
+        self.assertNotEqual(base.recipe_id, off.recipe_id)
+
+    def test_bootloader_key_not_offered(self):
+        from kloopy.picker import build_catalog
+
+        self.assertNotIn(0x7C00, [a.code for a in build_catalog(MODEL_APLUS, True, [])])
+
 if __name__ == "__main__":
     unittest.main()

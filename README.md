@@ -169,6 +169,15 @@ kloopy --sniper toggle          # first trackball with custom firmware
 `on` / `off` work too. Without `--device` the first connected trackball running the
 custom firmware is used.
 
+## Bootloader jump and security
+
+Kloopy can switch a trackball with its custom firmware into flashing mode, but the firmware
+waits for you to **hold any trackball button for 2 seconds** (ball still) before it restarts.
+That way no program on the computer can replace the firmware on its own. Build & Flash
+option "Bootloader jump from the app" (on by default) turns the jump off entirely; flashing
+then always means holding a button while plugging the trackball in. Bootloader keys in the
+button map are ignored. Details: [DECISIONS.md](docs/DECISIONS.md) #9.
+
 ## Troubleshooting
 
 **Windows: the trackball doesn't come back after flashing**

@@ -14,6 +14,7 @@
 
 #include "pointing_device_gestures.h"
 #include "pk_taphold.h"
+#include "pk_bootguard.h"
 #include "pointing_device_accel.h"
 #include "dragscroll_straighten.h"
 #include "task_switch.h"
@@ -30,7 +31,6 @@
 #endif
 
 /* Delay before jumping to the bootloader, so the VIA reply reaches the host first */
-#define BOOTLOADER_JUMP_DELAY_MS 50
 
 #ifdef PK_HAS_WHEELS
 #    define PK_CAP_WHEELS_BIT PK_CAP_WHEELS
@@ -99,9 +99,6 @@ static int16_t dragact_acc_y  = 0;
 #    define PK_TAPPING_TERM 200
 #endif
 
-/* Deferred bootloader jump requested over VIA */
-static bool     bootloader_jump_pending = false;
-static uint32_t bootloader_jump_timer   = 0;
 
 /* =========================================================================
  * Weak device hooks
@@ -459,9 +456,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             pk_save_config();
             pk_apply_runtime_config();
         } else if (value_id == SAVE_OP_BOOTLOADER) {
-            /* Stock VIA has no bootloader command; defer so this reply is sent first */
-            bootloader_jump_pending = true;
-            bootloader_jump_timer   = timer_read32();
+            /* Stock VIA has no bootloader command. Arms the on-device confirmation (or is
+             * refused when built without the jump); see pk_bootguard.h */
+            pk_bootguard_request();
         } else if (value_id == SAVE_OP_RELOAD) {
             pk_load_config();
             pk_taphold_load();
@@ -511,6 +508,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[21] = (uint8_t)(PK_OPT_RECIPE_ID >> 16);
                 data[22] = (uint8_t)(PK_OPT_RECIPE_ID >> 8);
                 data[23] = (uint8_t)(PK_OPT_RECIPE_ID);
+                /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
+                data[24] = pk_bootguard_caps();
+                data[25] = pk_bootguard_state();
                 break;
             }
             case VAL_WHEEL_GLOBAL: {
@@ -811,10 +811,7 @@ void housekeeping_task_user(void) {
         pk_refresh_leds();
     }
 
-    if (bootloader_jump_pending && timer_elapsed32(bootloader_jump_timer) >= BOOTLOADER_JUMP_DELAY_MS) {
-        bootloader_jump_pending = false;
-        reset_keyboard();
-    }
+    pk_bootguard_housekeeping();
 
     if (blink_toggles_remaining > 0 && timer_elapsed32(blink_step_timer) >= OPTION_CHANGE_BLINK_TIMEOUT) {
         blink_step_timer = timer_read32();
@@ -854,6 +851,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed && ds_key_active && (ext_cfg.ds2_flags & DS2_FLAG_END_ON_KEYPRESS) &&
         !is_drag_scroll_key(keycode)) {
         pk_ds_key_set(false);
+    }
+
+    if (!pk_bootguard_process(keycode, record)) {
+        return false;
     }
 
     if (!pk_taphold_process(keycode, record)) {
@@ -1081,6 +1082,7 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
 }
 
 report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
+    pk_bootguard_motion(mouse_report.x, mouse_report.y);
     pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {
         last_activity_timer = timer_read32();

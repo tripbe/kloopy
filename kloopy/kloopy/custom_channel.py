@@ -28,6 +28,11 @@ CAP_EXTRAS = 0x10  # protocol v2: VAL_EXTRAS
 CAP_RUNTIME = 0x20  # protocol v2: VAL_RUNTIME live switches
 CAP_TAPHOLD = 0x40  # VAL_TAPHOLD: eight tap/hold slots
 CAP_SYSINFO = 0x80  # VAL_SYSINFO: memory report
+# VAL_INFO data[24] (second capability byte) and data[25] (bootloader confirmation state)
+CAP2_BOOT_JUMP = 0x01     # the firmware accepts the bootloader request
+CAP2_BOOT_CONFIRM = 0x02  # ... and waits for a 2 s hold of any trackball button
+CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
+BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
 # VAL_INFO device type (data[13], protocol v2+; v1 firmware was A+-only)
 DEVICE_TYPE_APLUS = 0x01
@@ -598,6 +603,20 @@ class LiveTelemetry:
     build_layer_count: Optional[int] = None
     # firmware manager recipe fingerprint (VAL_INFO data[20..23]); None = unknown / older firmware
     recipe_id: Optional[int] = None
+    # second capability byte (data[24], CAP2_*; None = older firmware) and the state of the
+    # on-device bootloader confirmation (data[25], BOOT_*)
+    caps2: Optional[int] = None
+    boot_state: int = 0
+
+    @property
+    def boot_mode(self) -> str:
+        """How this firmware enters the bootloader when asked: "jump" (at once: firmware
+        from before the guard), "confirm" (after a 2 s hold on the trackball) or "off"."""
+        if self.caps2 is None:
+            return "jump"
+        if not self.caps2 & CAP2_BOOT_JUMP:
+            return "off"
+        return "confirm" if self.caps2 & CAP2_BOOT_CONFIRM else "jump"
 
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
@@ -709,6 +728,8 @@ class CustomChannelClient:
                 rid = (resp[20] << 24) | (resp[21] << 16) | (resp[22] << 8) | resp[23]
                 if rid:
                     extra.update(recipe_id=rid)
+            if len(resp) >= 26 and resp[24] & CAP2_VALID:
+                extra.update(caps2=resp[24], boot_state=resp[25])
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
