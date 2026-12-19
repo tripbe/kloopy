@@ -53,7 +53,7 @@ from .custom_channel import (
     GestureEvent,
     parse_event,
 )
-from .keycodes import QK_TO, describe_keycode
+from .keycodes import QK_MACRO, QK_TO, describe_keycode
 
 log = logging.getLogger("kloopy.hud")
 
@@ -133,10 +133,25 @@ def load_layer_names(model_id: str) -> Dict[int, str]:
         return {}
 
 
-def gesture_label(keycode: int) -> Tuple[str, str]:
-    """("Next Desktop", "Ctrl+Meta+Right") for the ring; ("", "") for no action."""
+def load_macro_names(model_id: str) -> Dict[int, str]:
+    """The macro names the user gave in Kloopy (macro_names.json); {} if none."""
+    from .macros import MacroNames
+
+    try:
+        return MacroNames().get(model_id)
+    except Exception:
+        return {}
+
+
+def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None) -> Tuple[str, str]:
+    """("Next Desktop", "Ctrl+Meta+Right") for the ring; ("", "") for no action.
+    A named macro shows its name ("Clone + vibe", "Macro 0")."""
     if not keycode:
         return ("", "")
+    if macro_names and QK_MACRO <= keycode < QK_MACRO + 32:
+        name = (macro_names.get(keycode - QK_MACRO) or "").strip()
+        if name:
+            return (name, f"Macro {keycode - QK_MACRO}")
     text = describe_keycode(keycode)
     if text.endswith(")") and " (" in text:
         name, keys = text[:-1].split(" (", 1)
@@ -162,6 +177,7 @@ class DeviceLink:
         self.per_layer = False
         self.cells: List[List[int]] = []
         self.layer_names: Dict[int, str] = {}
+        self.macro_names: Dict[int, str] = {}
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -186,12 +202,13 @@ class DeviceLink:
     def refresh_labels(self) -> None:
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
+        self.macro_names = load_macro_names(self.device.model.model_id)
         if self.per_layer:
             col = self.device.model.gesture_cells_col
             self.cells = [list(row[col:col + 8]) for row in self.device.read_keymap_buffer()]
             self.layer_names = load_layer_names(self.device.model.model_id)
         else:
-            self.labels = [gesture_label(k) for k in g.keycodes[:8]]
+            self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
 
     def layer_title(self, layer: int) -> str:
         return self.layer_names.get(layer) or f"Layer {layer}"
@@ -210,7 +227,7 @@ class DeviceLink:
             if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
                 out.append((self.layer_title(kc & 0x1F), "Switch layer"))
             else:
-                out.append(gesture_label(0 if kc == KC_TRNS else kc))
+                out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names))
         return out
 
     def title_for(self, layer: int) -> str:

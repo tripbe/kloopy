@@ -42,6 +42,8 @@ class FakeCursor:
 class HudTests(unittest.TestCase):
     def setUp(self):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
+        self._macro_names = hud.load_macro_names
+        hud.load_macro_names = lambda model_id: {}  # never the user's own names
         self.ring = hud.GestureRing("window", 300)
         self.cursor = FakeCursor()
 
@@ -59,6 +61,7 @@ class HudTests(unittest.TestCase):
         self.ctl.scan()
 
     def tearDown(self):
+        hud.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
 
@@ -151,6 +154,10 @@ class HudSettingsTests(unittest.TestCase):
         self.assertEqual(hud.gesture_label(0), ("", ""))
         self.assertEqual(hud.gesture_label(0x00AE), ("Play / Pause", ""))
         self.assertEqual(hud.gesture_label(0x0106), ("Copy", "Ctrl+C"))
+        names = {0: "Clone + vibe", 1: "  "}
+        self.assertEqual(hud.gesture_label(0x7700, names), ("Clone + vibe", "Macro 0"))
+        self.assertEqual(hud.gesture_label(0x7701, names), ("Macro 1", ""))  # blank name
+        self.assertEqual(hud.gesture_label(0x7700), ("Macro 0", ""))
 
     def test_window_mode_offscreen(self):
         self.assertEqual(platform_support.hud_window_mode(), "window")

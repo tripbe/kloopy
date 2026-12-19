@@ -139,6 +139,9 @@ class HudLayerTests(unittest.TestCase):
         self.dev.set_keycode(1, 1 + 5, TO | 0)                     # NW on layer 1: back
         self._names = hud.load_layer_names
         hud.load_layer_names = lambda model_id: {1: "Browsing"}
+        self._macro_names = hud.load_macro_names
+        hud.load_macro_names = lambda model_id: {0: "Clone + vibe"}
+        self.dev.set_keycode(1, 1 + 1, 0x7700)                     # SE on layer 1: macro 0
         self.ring = hud.GestureRing("window", 300)
 
         def open_devices(known):
@@ -153,6 +156,7 @@ class HudLayerTests(unittest.TestCase):
 
     def tearDown(self):
         hud.load_layer_names = self._names
+        hud.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
 
@@ -172,6 +176,7 @@ class HudLayerTests(unittest.TestCase):
         self.ctl.poll()
         self.assertEqual(self.ring.title, "Browsing")
         self.assertEqual(self.ring.labels[5], ("Layer 0", "Switch layer"))
+        self.assertEqual(self.ring.labels[1], ("Clone + vibe", "Macro 0"))
         self.assertNotEqual(self.ring.labels[6][0], "Browsing")
         # transparent cells show layer 0's gesture
         self.assertEqual(self.ring.labels[0], ("Next Desktop", "Ctrl+Meta+Right"))
