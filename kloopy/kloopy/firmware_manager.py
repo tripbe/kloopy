@@ -28,7 +28,7 @@ from typing import Dict, List, Optional
 import zlib
 
 from . import firmware_builder as fb
-from . import firmware_catalog, platform_support
+from . import firmware_catalog, platform_support, resources
 from .devices import DeviceModel
 from .profiles import default_config_dir
 
@@ -330,7 +330,15 @@ def container_cache_dir(base: Optional[Path] = None) -> Path:
 
 
 def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
-    """owner/name of the project's GitHub remote (origin), or None."""
+    """owner/name of the project's GitHub remote (origin), or None.
+
+    KLOOPY_GITHUB_REPO overrides it; the installed app has no checkout and uses
+    resources.DEFAULT_GITHUB_REPO."""
+    override = resources.github_repo_override()
+    if override:
+        return override
+    if resources.FROZEN and repo_dir is None:
+        return resources.DEFAULT_GITHUB_REPO
     try:
         url = subprocess.run(
             ["git", "-C", str(repo_dir or fb.REPO_DIR), "remote", "get-url", "origin"],
@@ -347,6 +355,8 @@ def method_missing(method: str) -> Optional[str]:
     if method == METHOD_LOCAL:
         return fb.build_tools_missing()
     if method == METHOD_CONTAINER:
+        if resources.FROZEN:
+            return "a source checkout; the installed app builds with GitHub Actions"
         return None if container_runtime() else "Docker or Podman"
     if method == METHOD_CLOUD:
         if not shutil.which("gh"):
@@ -394,8 +404,11 @@ def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
         cmd += ["-e", "QMK_DIR=/qmk/qmk_firmware", "-w", "/kloopy", CONTAINER_IMAGE, "bash", "-c", script]
         return cmd
     if method == METHOD_CLOUD:
+        # a frozen app has no "python -m": its CLI executable runs the helper instead
+        runner = [*resources.cli_command(), "--cloud-build"] if resources.FROZEN else [
+            sys.executable, "-m", "kloopy.cloud_build"]
         return [
-            sys.executable, "-m", "kloopy.cloud_build",
+            *runner,
             "--repo", github_repo() or "",
             "--recipe", json.dumps(recipe.to_json(), separators=(",", ":")),
             "--out", str(output_uf2(model, recipe)),
@@ -413,6 +426,12 @@ def prepare_build(model: DeviceModel, recipe: Recipe) -> Optional[Path]:
 
 def method_cwd(method: str) -> Path:
     """Working directory for the build process (the cloud helper runs as a module)."""
+    if resources.FROZEN:
+        # the bundle has no kloopy/ folder; any writable folder outside a git checkout
+        # does (the cloud helper then builds the repo's default branch)
+        out = resources.output_firmware_dir()
+        out.mkdir(parents=True, exist_ok=True)
+        return out
     return fb.APP_DIR if method == METHOD_CLOUD else fb.REPO_DIR
 
 

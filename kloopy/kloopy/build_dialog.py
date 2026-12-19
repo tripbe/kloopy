@@ -34,7 +34,7 @@ from PyQt6.QtWidgets import (
 
 from . import firmware_builder as fb
 from . import firmware_manager as fm
-from . import platform_support
+from . import platform_support, resources
 from .custom_channel import CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
 from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
@@ -171,9 +171,15 @@ class BuildFlashDialog(QDialog):
         self._file_mode = False
         self._methods = fm.available_methods()
         # building is possible with any of the methods (local QMK, container, cloud)
-        self._tools_missing = None if self._methods else (
-            f"QMK tools ({fb.build_tools_missing()}), Docker or Podman, or the GitHub CLI"
-        )
+        if self._methods:
+            self._tools_missing = None
+        elif resources.FROZEN:
+            # the installed app can only build in the cloud
+            self._tools_missing = f"{fm.method_missing(fm.METHOD_CLOUD)}, for building with GitHub Actions"
+        else:
+            self._tools_missing = (
+                f"QMK tools ({fb.build_tools_missing()}), Docker or Podman, or the GitHub CLI"
+            )
         self._prebuilt = fb.prebuilt_uf2(model)
         self._library_entry: Optional[fm.LibraryEntry] = None  # what is being flashed, if from the library
         self._build_recipe: Optional[fm.Recipe] = None
@@ -563,7 +569,9 @@ class BuildFlashDialog(QDialog):
         self._build_recipe, self._build_method = recipe, method
         self._expect_stock = recipe.stock
         self._uf2 = fm.output_uf2(self.model, recipe)
-        kdir = fm.prepare_build(self.model, recipe)
+        # The cloud build gets the recipe as JSON; the installed app's bundle is read-only
+        frozen_cloud = resources.FROZEN and method == fm.METHOD_CLOUD
+        kdir = None if frozen_cloud else fm.prepare_build(self.model, recipe)
         if kdir is not None:
             self._say(f"Wrote build options (recipe {recipe.recipe_id:08x}) to {kdir}/build_opts.*")
         self._stage = "build"

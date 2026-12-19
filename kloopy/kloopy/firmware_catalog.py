@@ -13,8 +13,10 @@ import json
 from pathlib import Path
 from typing import Dict, Optional
 
-REPO_DIR = Path(__file__).resolve().parents[2]
-TARGETS_FILE = REPO_DIR / "firmware" / "targets.json"
+from . import resources
+
+REPO_DIR = resources.REPO_DIR
+TARGETS_FILE = resources.FIRMWARE_DIR / "targets.json"
 
 
 @dataclass(frozen=True)

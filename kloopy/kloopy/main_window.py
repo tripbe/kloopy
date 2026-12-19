@@ -56,7 +56,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import platform_support
+from . import platform_support, resources
 from .canvas import TrackballCanvas
 from .custom_channel import (
     CustomChannelClient,
@@ -1928,7 +1928,7 @@ class MainWindow(QMainWindow):
                 "Instead: unplug the trackball, hold Button #1 (lower-left) and plug it back in.",
             )
             return
-        uf2_path = Path(__file__).resolve().parent.parent / "firmware" / custom_uf2_name(self.model)
+        uf2_path = resources.output_firmware_dir() / custom_uf2_name(self.model)
         ans = QMessageBox.question(
             self,
             f"Reboot {self.model.short_name} into Bootloader",
