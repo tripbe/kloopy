@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ import re
 from typing import Dict, List, Optional
 
 from . import platform_support
-from .custom_channel import CustomFwConfig
+from .custom_channel import CustomFwConfig, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import format_keycode, parse_keycode
@@ -83,6 +83,10 @@ class Profile:
     device: str = "aplus"
     custom_config: Optional[CustomFwConfig] = None
     macros: Optional[List[MacroSlot]] = None  # None: the profile does not touch macros
+    # A layer file ("scope": "layers"): keymap/layer_names hold only these layers, in order
+    layer_indices: Optional[List[int]] = None
+    layer_wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # layer → wheel turning
+    layer_macros: Dict[int, MacroSlot] = field(default_factory=dict)  # file slot → macro
 
     @property
     def model(self) -> DeviceModel:
@@ -92,11 +96,12 @@ class Profile:
         """Serialize to native readable Ploopy layout JSON."""
         model = self.model
         layers_readable = []
-        for idx, row in enumerate(self.keymap):
+        indices = self.layer_indices if self.layer_indices is not None else range(len(self.keymap))
+        for pos, (idx, row) in enumerate(zip(indices, self.keymap)):
             layers_readable.append(
                 {
                     "layer": idx,
-                    "name": self.layer_names[idx] if idx < len(self.layer_names) else f"Layer {idx}",
+                    "name": self.layer_names[pos] if pos < len(self.layer_names) else f"Layer {idx}",
                     "keys": [format_keycode(kc) for kc in row[: model.cols]],
                     "hex": [f"0x{kc:04X}" for kc in row[: model.cols]],
                 }
@@ -116,6 +121,12 @@ class Profile:
             payload["custom_fw"] = self.custom_config.to_dict()
         if self.macros is not None:
             payload["macros"] = [m.to_dict() for m in self.macros]
+        if self.layer_indices is not None:
+            payload["scope"] = "layers"
+            if self.layer_wheels:
+                payload["wheels"] = {str(i): w.to_dict() for i, w in sorted(self.layer_wheels.items())}
+            if self.layer_macros:
+                payload["layer_macros"] = [dict(m.to_dict(), slot=i) for i, m in sorted(self.layer_macros.items())]
         return payload
 
     def to_via_layout_dict(self) -> Dict:
@@ -150,6 +161,8 @@ class Profile:
             raise ValueError("Invalid layout JSON: missing non-empty 'layers' list")
 
         model = _infer_model_from_dict(data, fallback=expected_model or MODEL_APLUS)
+        if data.get("scope") == "layers":
+            return cls._layers_from_dict(data, model, fallback_name)
         keymap: List[List[int]] = []
         layer_names: List[str] = []
 
@@ -214,6 +227,45 @@ class Profile:
             custom_config=custom_cfg,
             macros=macros,
         )
+
+
+def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -> "Profile":
+    """A layer file: only the layers it names (by their "layer" number), their wheels and macros."""
+    keymap: List[List[int]] = []
+    names: List[str] = []
+    indices: List[int] = []
+    for pos, entry in enumerate(data["layers"]):
+        if not isinstance(entry, dict) or not isinstance(entry.get("layer"), int):
+            raise ValueError(f"Layer file entry {pos} needs a \"layer\" number")
+        idx = entry["layer"]
+        if not (0 <= idx < 32) or idx in indices:
+            raise ValueError(f"Layer file entry {pos}: layer {idx} is out of range or repeated")
+        raw_keys = entry.get("keys") or entry.get("hex")
+        if not isinstance(raw_keys, list) or len(raw_keys) < model.cols:
+            raise ValueError(f"Layer {idx} has too few keycodes; expected {model.cols} for {model.short_name}")
+        indices.append(idx)
+        names.append(str(entry.get("name", f"Layer {idx}")))
+        keymap.append([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]])
+    wheels: Dict[int, WheelLayerConfig] = {}
+    raw_w = data.get("wheels")
+    if isinstance(raw_w, dict):
+        for k, v in raw_w.items():
+            if str(k).isdigit() and isinstance(v, dict):
+                wheels[int(k)] = WheelLayerConfig.from_dict(v)
+    macros: Dict[int, MacroSlot] = {}
+    raw_m = data.get("layer_macros")
+    if isinstance(raw_m, list):
+        for m in raw_m:
+            if isinstance(m, dict) and isinstance(m.get("slot"), int):
+                macros[m["slot"]] = MacroSlot.from_dict(m)
+    return cls(
+        name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
+        notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
+        layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+    )
+
+
+Profile._layers_from_dict = classmethod(_layers_from_dict)
 
 
 def save_layout_json(path: Path, profile: Profile, via_format: bool = False) -> Path:

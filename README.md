@@ -60,6 +60,7 @@ needed). Or run from source, see [Setup](#setup).
 | `.github/` | CI: tests on Linux, Windows and macOS; firmware builds; `build-recipe.yml` builds one recipe on request (firmware manager) |
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 | `examples/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |
+| `examples/vim-layer-aplus.json` | A layer file: layer 4 for Vim / Neovim (Esc, save, undo/redo, search, wheels j/k and n/N); importing it changes only layer 4 |
 | `presets/` | Macro and tap/hold presets Kloopy fetches from GitHub (browser, editing, desktop, media and meetings) |
 
 ## Requirements

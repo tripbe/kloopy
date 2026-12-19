@@ -1,14 +1,23 @@
 """Layer bar (tabs above the trackball picture) and the "All layers" overview table."""
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
     QHeaderView,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
     QMenu,
+    QPushButton,
+    QVBoxLayout,
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
@@ -165,3 +174,82 @@ class LayersOverview(QTableWidget):
         if 0 <= col < self.rowCount() and 0 <= layer < self.columnCount():
             self.setCurrentCell(col, layer)
         self.blockSignals(False)
+
+
+class LayerPickDialog(QDialog):
+    """Choose layers for an export or an import. With exactly one layer ticked on import, a
+    "Put it into" list chooses the target layer (default: the same number)."""
+
+    def __init__(self, parent, title: str, intro: str, layers: Sequence[Tuple[int, str, str]],
+                 checked: Sequence[int], targets: Optional[Sequence[str]] = None, ok_text: str = "OK") -> None:
+        """layers: (index, name, summary); targets: target layer names (import only)."""
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(640, 420)
+        v = QVBoxLayout(self)
+        lbl = QLabel(intro)
+        lbl.setWordWrap(True)
+        v.addWidget(lbl)
+        self.list = QListWidget()
+        for idx, name, summary in layers:
+            it = QListWidgetItem(f"{idx} · {layer_short_name(idx, name)}  —  {summary}")
+            it.setData(Qt.ItemDataRole.UserRole, idx)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if idx in checked else Qt.CheckState.Unchecked)
+            it.setToolTip(summary)
+            self.list.addItem(it)
+        v.addWidget(self.list, stretch=1)
+        row = QHBoxLayout()
+        for text, state in (("All", Qt.CheckState.Checked), ("None", Qt.CheckState.Unchecked)):
+            b = QPushButton(text)
+            b.clicked.connect(lambda _c=False, s=state: self._set_all(s))
+            row.addWidget(b)
+        row.addStretch(1)
+        self.target = None
+        if targets is not None:
+            row.addWidget(QLabel("Put it into:"))
+            self.target = QComboBox()
+            for i, name in enumerate(targets):
+                self.target.addItem(f"{i} · {layer_short_name(i, name)}", i)
+            self.target.activated.connect(lambda *_: setattr(self, "_target_touched", True))
+            row.addWidget(self.target)
+        v.addLayout(row)
+        self.lbl_note = QLabel("")
+        self.lbl_note.setWordWrap(True)
+        self.lbl_note.setStyleSheet("color: gray;")
+        v.addWidget(self.lbl_note)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText(ok_text)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        self.ok_button = bb.button(QDialogButtonBox.StandardButton.Ok)
+        v.addWidget(bb)
+        self.list.itemChanged.connect(lambda *_: self._update())
+        self._update()
+
+    def _set_all(self, state) -> None:
+        for i in range(self.list.count()):
+            self.list.item(i).setCheckState(state)
+
+    def chosen(self) -> List[int]:
+        return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())
+                if self.list.item(i).checkState() == Qt.CheckState.Checked]
+
+    def mapping(self) -> Dict[int, int]:
+        """file layer → target layer."""
+        chosen = self.chosen()
+        if self.target is not None and len(chosen) == 1:
+            return {chosen[0]: int(self.target.currentData())}
+        return {i: i for i in chosen}
+
+    def _update(self) -> None:
+        chosen = self.chosen()
+        self.ok_button.setEnabled(bool(chosen))
+        if self.target is not None:
+            single = len(chosen) == 1
+            self.target.setEnabled(single)
+            if single:
+                i = self.target.findData(chosen[0])
+                if i >= 0 and not getattr(self, "_target_touched", False):
+                    self.target.setCurrentIndex(i)
+            self.lbl_note.setText("" if single else "Tick one layer to put it into a different layer number.")

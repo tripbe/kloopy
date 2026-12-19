@@ -3259,5 +3259,174 @@ class MacSharedOpenTests(unittest.TestCase):
             share.assert_called_once()
 
 
+
+class LayerTransferTests(unittest.TestCase):
+    """Export some layers to a layer file; import some layers (wheels and macros come along)."""
+
+    def _profile_with_layer3(self):
+        from kloopy.custom_channel import CustomFwConfig, WHEEL_MODE_CUSTOM_KEYS
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        from kloopy.profiles import Profile
+        keymap = [[0x0001] * 8 for _ in range(8)]
+        keymap[0] = [0x00D1] * 8
+        keymap[3] = [0x0029, QK_MACRO + 2, 0x0018, 0x0115, 0x0001, 0x0225, 0x5200, 0x0037]
+        cfg = CustomFwConfig()
+        wl = cfg.wheels.layers[3]
+        wl.left_mode, wl.left_cw, wl.left_ccw = WHEEL_MODE_CUSTOM_KEYS, 0x000D, 0x000E  # j / k
+        save = [MacroStep("down", 0xE1), MacroStep("tap", 0x33), MacroStep("up", 0xE1),
+                MacroStep("tap", 0x1A), MacroStep("tap", 0x28)]  # :w⏎
+        macros = [MacroSlot(), MacroSlot(), MacroSlot("Save", save)]
+        names = [f"L{i}: Layer {i}" for i in range(8)]
+        names[3] = "L3: Vim"
+        return Profile(name="t", keymap=keymap, layer_names=names, device="aplus", custom_config=cfg, macros=macros)
+
+    def test_layer_file_round_trip(self):
+        from kloopy import layer_transfer as lt
+        from kloopy.profiles import Profile
+        part = lt.make_layer_profile(self._profile_with_layer3(), [3])
+        d = part.to_dict()
+        self.assertEqual(d["scope"], "layers")
+        self.assertEqual([l["layer"] for l in d["layers"]], [3])
+        self.assertIn("3", d["wheels"])
+        self.assertEqual([m["slot"] for m in d["layer_macros"]], [2])
+        back = Profile.from_dict(json.loads(json.dumps(d)))
+        self.assertEqual(back.layer_indices, [3])
+        self.assertEqual(back.keymap[0][0], 0x0029)
+        self.assertEqual(back.layer_wheels[3].left_cw, 0x000D)
+        self.assertEqual(back.layer_macros[2].name, "Save")
+
+    def test_bad_layer_file_is_refused(self):
+        from kloopy.profiles import Profile
+        bad = {"schema": "kloopy-profile-v1", "device": "aplus", "scope": "layers",
+               "layers": [{"layer": 3, "keys": ["KC_A"] * 8}, {"layer": 3, "keys": ["KC_B"] * 8}]}
+        with self.assertRaises(ValueError):
+            Profile.from_dict(bad)
+        with self.assertRaises(ValueError):
+            Profile.from_dict({"scope": "layers", "device": "aplus", "layers": [{"keys": ["KC_A"] * 8}]})
+
+    def test_plan_moves_macros_and_keeps_other_layers(self):
+        from kloopy import layer_transfer as lt
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        part = lt.make_layer_profile(self._profile_with_layer3(), [3])
+        current_keymap = [[0x0004 + i] * 8 for i in range(8)]
+        mine = [MacroSlot("Mine", [MacroStep("text", "x")]), MacroSlot(), MacroSlot(), MacroSlot()]
+        plan = lt.plan_import(current_keymap, mine, part, {3: 4})
+        self.assertEqual(plan.macro_moves, {2: 1})  # first empty slot
+        self.assertEqual(plan.keymap[4][1], QK_MACRO + 1)  # button re-pointed
+        self.assertEqual(plan.keymap[4][0], 0x0029)
+        for i in (0, 1, 2, 3, 5, 6, 7):
+            self.assertEqual(plan.keymap[i], current_keymap[i])  # untouched
+        self.assertEqual(plan.names, {4: "Vim"})
+        self.assertIn(4, plan.wheels)
+        # the same macro already on the trackball: reused, nothing new written
+        mine[3] = MacroSlot("Save", part.layer_macros[2].steps)
+        plan2 = lt.plan_import(current_keymap, mine, part, {3: 3})
+        self.assertEqual(plan2.macro_moves, {2: 3})
+        self.assertEqual(plan2.macros, {})
+        # no free slot: a note, and the button keeps the old number
+        full = [MacroSlot("x", [MacroStep("text", "a")]) for _ in range(4)]
+        plan3 = lt.plan_import(current_keymap, full, part, {3: 3})
+        self.assertTrue(any("doesn't fit" in n for n in plan3.notes))
+
+    def test_taphold_keys_get_a_note(self):
+        from kloopy import layer_transfer as lt
+        prof = self._profile_with_layer3()
+        prof.keymap[3][4] = 0x7E4F
+        plan = lt.plan_import([[1] * 8 for _ in range(8)], [], lt.make_layer_profile(prof, [3]), {3: 3})
+        self.assertTrue(any("tap/hold slot 1" in n for n in plan.notes))
+
+    def _window(self, tmp, custom=True):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=custom),
+                         store=ProfileStore(Path(tmp)))
+        self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
+        return win
+
+    def test_export_and_import_one_layer_in_the_app(self):
+        from kloopy.custom_channel import WHEEL_MODE_VOLUME
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        with tempfile.TemporaryDirectory() as t1, tempfile.TemporaryDirectory() as t2:
+            a = self._window(t1)
+            a.keymap[3] = [0x0029, QK_MACRO + 0, 0x0018, 0x0115, 0x0001, 0x0225, 0x5200, 0x0037]
+            a.macro_editor.set_slots(a.device, [MacroSlot("Save", [MacroStep("tap", 0x1A)])], 1024)
+            a._on_layer_changed(3)
+            a._on_button_selected(6)
+            a._wheel_preset_buttons["Volume"].click()
+            a._set_layer_name(3, "Vim")
+            out = a.save_layout_to_path(Path(t1) / "vim.json", layers=[3])
+            data = json.loads(out.read_text())
+            self.assertEqual(data["scope"], "layers")
+
+            b = self._window(t2)
+            before = [list(r) for r in b.keymap]
+            self.assertTrue(b.import_layout_from_path(out, mapping={3: 4}))
+            self.assertEqual(b.keymap[4][0], 0x0029)
+            slot = b.keymap[4][1] - QK_MACRO
+            self.assertEqual(b.macro_editor.saved_slots()[slot].name, "Save")
+            for i in (0, 1, 2, 3, 5, 6, 7):
+                self.assertEqual(b.keymap[i], before[i])
+            self.assertEqual(b.device.get_keymap()[4][0], 0x0029)  # written to the trackball
+            self.assertEqual(b.custom_fw_panel.client.read_wheels().layers[4].left_mode, WHEEL_MODE_VOLUME)
+            self.assertEqual(b.layer_names[4], "L4: Vim")
+
+    def test_import_dialog_choices(self):
+        from unittest import mock
+        from PyQt6.QtCore import Qt
+        from kloopy import layer_views
+        from kloopy.profiles import save_layout_json
+        with tempfile.TemporaryDirectory() as tmp:
+            win = self._window(tmp)
+            full = Path(tmp) / "full.json"
+            save_layout_json(full, self._profile_with_layer3())
+            from kloopy.profiles import load_layout_json
+            prof = load_layout_json(full)
+
+            def accept_all(dlg):
+                return layer_views.QDialog.DialogCode.Accepted
+
+            with mock.patch.object(layer_views.LayerPickDialog, "exec", accept_all):
+                self.assertEqual(win._ask_layer_import(prof, full), "all")
+
+            def only_layer3_into_5(dlg):
+                for i in range(dlg.list.count()):
+                    it = dlg.list.item(i)
+                    it.setCheckState(Qt.CheckState.Checked if it.data(Qt.ItemDataRole.UserRole) == 3
+                                     else Qt.CheckState.Unchecked)
+                dlg.target.setCurrentIndex(dlg.target.findData(5))
+                return layer_views.QDialog.DialogCode.Accepted
+
+            with mock.patch.object(layer_views.LayerPickDialog, "exec", only_layer3_into_5):
+                self.assertEqual(win._ask_layer_import(prof, full), {3: 5})
+
+    def test_vim_example_file(self):
+        from kloopy import layer_transfer as lt
+        from kloopy.profiles import load_layout_json
+        path = Path(__file__).resolve().parents[2] / "examples" / "vim-layer-aplus.json"
+        prof = load_layout_json(path)
+        self.assertEqual(prof.layer_indices, [4])
+        self.assertEqual(prof.device, "aplus")
+        layer = lt.file_layers(prof)[0]
+        self.assertIsNotNone(layer.wheel)
+        self.assertEqual(sorted(prof.layer_macros), lt.used_macros([layer]))
+
+    def test_preview_of_a_layer_file(self):
+        from kloopy import preset_preview as pp
+        path = Path(__file__).resolve().parents[2] / "examples" / "vim-layer-aplus.json"
+        r = pp.preview(path.read_bytes(), path.name)
+        self.assertIn("Layer file", r.html)
+        self.assertIn("<td>4: L4: Vim</td>", r.html)  # its real layer number
+        self.assertIn("↻ KC_J ↺ KC_K", r.html)  # wheel turning shown
+        self.assertIn("Vim: save (:w)", r.html)  # the macro it brings is listed
+
+
 if __name__ == "__main__":
     unittest.main()

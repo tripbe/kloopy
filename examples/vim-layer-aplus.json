@@ -1,0 +1,82 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "aplus",
+  "name": "Vim / Neovim layer",
+  "notes": "Layer 4 for Vim / Neovim on the Ploopy A+. Buttons: #1 left click (transparent), #2 Esc, #3 save (:w Enter, a macro), #4 u (undo), #5 Ctrl+R (redo), #6 * (search the word under the cursor), #7 left wheel press: back to layer 0, #8 right wheel press: . (repeat). Wheels: left turn j / k (line down / up), right turn n / N (next / previous match). To get into layer 4, put TO(4) or TG(4) on a base-layer button, e.g. as the hold action of a tap/hold slot. Keys are sent as on a US keyboard layout (: * . differ on others, e.g. German). Use :set mouse=a for clicks.",
+  "created_at": "2026-12-19T15:00:00",
+  "columns": [
+    "Lower Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Lower Right",
+    "Left Wheel Press",
+    "Right Wheel Press"
+  ],
+  "layers": [
+    {
+      "layer": 4,
+      "name": "L4: Vim",
+      "keys": [
+        "KC_TRNS",
+        "KC_ESC",
+        "QK_MACRO_0",
+        "KC_U",
+        "LCTL(KC_R)",
+        "LSFT(KC_8)",
+        "TO(0)",
+        "KC_DOT"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0029",
+        "0x7700",
+        "0x0018",
+        "0x0115",
+        "0x0225",
+        "0x5200",
+        "0x0037"
+      ]
+    }
+  ],
+  "scope": "layers",
+  "wheels": {
+    "4": {
+      "left_mode": 6,
+      "left_cw": "KC_J",
+      "left_ccw": "KC_K",
+      "right_mode": 6,
+      "right_cw": "KC_N",
+      "right_ccw": "LSFT(KC_N)"
+    }
+  },
+  "layer_macros": [
+    {
+      "name": "Vim: save (:w)",
+      "steps": [
+        {
+          "kind": "down",
+          "value": 225
+        },
+        {
+          "kind": "tap",
+          "value": 51
+        },
+        {
+          "kind": "up",
+          "value": 225
+        },
+        {
+          "kind": "tap",
+          "value": 26
+        },
+        {
+          "kind": "tap",
+          "value": 40
+        }
+      ],
+      "slot": 0
+    }
+  ]
+}
