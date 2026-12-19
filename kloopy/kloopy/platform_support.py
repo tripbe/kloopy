@@ -46,6 +46,44 @@ def desktop() -> str:
     return "other"
 
 
+LAYER_SHELL_LIB = "libLayerShellQtInterface.so.6"
+
+
+def wayland_session() -> bool:
+    """A Wayland session that Qt will use as such (not forced to X11 or offscreen)."""
+    if not IS_LINUX:
+        return False
+    qpa = os.environ.get("QT_QPA_PLATFORM", "")
+    if qpa and not qpa.startswith("wayland"):
+        return False
+    return os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def layer_shell_available() -> bool:
+    """layer-shell-qt (KDE's wlr-layer-shell for Qt) is installed: its Qt plugin and the
+    library the gesture guide calls. Without it on Wayland a window can't stay on top
+    without taking the keyboard focus."""
+    if not wayland_session():
+        return False
+    import ctypes
+
+    try:
+        ctypes.CDLL(LAYER_SHELL_LIB)
+    except OSError:
+        return False
+    return True
+
+
+def hud_window_mode() -> str:
+    """How the on-screen gesture guide shows itself: "layer-shell" (KDE and other wlroots-
+    style Wayland compositors: on top, never focused, placed exactly), "window" (X11,
+    Windows, macOS: a frameless always-on-top tool window) or "plain" (Wayland without
+    layer-shell, e.g. GNOME: on top isn't guaranteed)."""
+    if wayland_session():
+        return "layer-shell" if layer_shell_available() else "plain"
+    return "window"
+
+
 def config_base_dir() -> Path:
     """The per-user folder that holds Kloopy's own settings folder."""
     if IS_WINDOWS:

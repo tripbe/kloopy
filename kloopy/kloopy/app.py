@@ -267,6 +267,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Launch in offline mock preview mode without touching hardware",
     )
     parser.add_argument(
+        "--hud",
+        action="store_true",
+        help="Run the on-screen gesture guide (shows the gesture actions while the gesture "
+        "button is held; needs firmware with gesture events)",
+    )
+    parser.add_argument(
         "--tray",
         action="store_true",
         help="Start minimized in the KDE system tray",
@@ -289,6 +295,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.import_json:
         return run_cli_import(Path(args.import_json), device_id=args.device)
+    if args.hud:
+        from .hud import build_hud
+
+        hud_app = build_hud(qt_args)
+        return 0 if hud_app is None else hud_app.exec()
 
     from PyQt6.QtWidgets import QApplication
     from .main_window import MainWindow

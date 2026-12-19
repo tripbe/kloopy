@@ -480,6 +480,22 @@ class PloopyDevice:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
         return self._xfer(cmd, *args)
 
+    def read_event(self) -> Optional[bytes]:
+        """Next gesture event report waiting on the interface, or None (doesn't wait).
+        Anything else read here (a late reply) is dropped."""
+        if self._t is None:
+            raise HidDeviceError(f"Not connected to {self.model.name}")
+        while True:
+            try:
+                r = self._t.read(0.0)
+            except OSError as exc:
+                self.close()
+                raise HidDeviceError(f"HID read failed: {exc}") from exc
+            if not r:
+                return None
+            if is_event_report(r):
+                return bytes(r)
+
     def jump_to_bootloader(self, close: bool = True) -> None:
         """Reboot into the RP2040 UF2 bootloader (requires the custom KDE firmware).
 

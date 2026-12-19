@@ -1,0 +1,160 @@
+"""On-screen gesture guide (kloopy/hud.py) with the mock trackball: no hardware, offscreen."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PyQt6.QtCore import QPoint  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from kloopy import hud, platform_support  # noqa: E402
+from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
+from kloopy.devices import MODEL_NANO2  # noqa: E402
+from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+
+def spin(ms: int) -> None:
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+
+
+class FakeCursor:
+    def __init__(self, pos=QPoint(400, 300)):
+        self.pos = pos
+        self.requests = 0
+
+    def request(self, callback):
+        self.requests += 1
+        callback(self.pos)
+
+
+class HudTests(unittest.TestCase):
+    def setUp(self):
+        self.dev = MockPloopyDevice(model=MODEL_NANO2)
+        self.ring = hud.GestureRing("window", 300)
+        self.cursor = FakeCursor()
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "mock")
+            if link.start():
+                return [link]
+            known["mock"] = None
+            return []
+
+        self.ctl = hud.HudController(self.ring, self.cursor, hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"mock"})
+        self.ctl.scan()
+
+    def tearDown(self):
+        self.ctl.stop()
+        self.ring.deleteLater()
+
+    def test_long_gesture_shows_highlights_and_fades(self):
+        self.assertIn("mock", self.ctl.links)
+        self.assertEqual(self.ctl.links["mock"].labels[0], ("Next Desktop", "Ctrl+Meta+Right"))
+        self.dev.simulate_gesture([(10, 0, GESTURE_NONE), (80, 5, 0)], fired=0)
+        # deliver only start + moves first: END is held back to look at the open ring
+        events = self.ctl.links["mock"].poll()
+        for ev in events[:-1]:
+            self.ctl.handle(self.ctl.links["mock"], ev)
+        spin(30)
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ring.hot, 0)
+        self.assertEqual(self.ring.vector, (80, 5))
+        self.assertEqual(self.cursor.requests, 1)
+        self.ring.grab()  # paints without errors
+        self.ctl.handle(self.ctl.links["mock"], events[-1])
+        self.assertEqual(self.ring.fired, 0)
+        spin(hud.FLASH_MS + hud.FADE_MS + 150)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_quick_gesture_never_shows(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=500))
+        self.dev.simulate_gesture([(80, 0, 0)], fired=0)
+        self.ctl.poll()
+        spin(600)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_disabled_shows_nothing(self):
+        self.ctl.apply_settings(hud.HudSettings(enabled=False, delay_ms=0))
+        self.dev.simulate_gesture([(80, 0, 0)])  # no END yet
+        self.dev._events.pop()
+        self.ctl.poll()
+        spin(30)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_short_press_fades_without_flash(self):
+        self.dev.simulate_gesture([(3, 0, GESTURE_NONE)], fired=GESTURE_NONE)
+        self.ctl.poll()
+        spin(30)
+        self.assertEqual(self.ring.fired, GESTURE_NONE)
+
+    def test_four_way_shows_four_directions(self):
+        from kloopy.custom_channel import CustomChannelClient
+
+        client = CustomChannelClient(self.dev.xfer)
+        g = client.read_gestures()
+        g.four_way_only = True
+        client.write_gestures(g)
+        link = self.ctl.links["mock"]
+        link.refresh_labels()
+        self.assertTrue(link.four_way)
+        self.dev.simulate_gesture([(80, 0, 0)])
+        self.dev._events.pop()  # no END: the ring stays open
+        self.ctl.poll()
+        self.assertEqual(self.ring.directions(), [0, 2, 4, 6])
+
+    def test_firmware_without_events_is_skipped(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        dev.events_supported = False
+        self.assertFalse(hud.DeviceLink(dev, "old").start())
+
+    def test_lost_trackball_is_dropped(self):
+        link = self.ctl.links["mock"]
+
+        def broken():
+            raise OSError("gone")
+
+        link.device.read_event = broken
+        self.ctl.poll()
+        self.assertNotIn("mock", self.ctl.links)
+
+
+class HudSettingsTests(unittest.TestCase):
+    def test_roundtrip_and_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            self.assertEqual(hud.load_settings(path), hud.HudSettings())  # missing file
+            hud.save_settings(hud.HudSettings(enabled=False, delay_ms=400, size=500, position="center"), path)
+            s = hud.load_settings(path)
+            self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (False, 400, 500, "center"))
+            path.write_text('{"delay_ms": 99999, "size": 5, "position": "moon", "enabled": "yes"}')
+            s = hud.load_settings(path)
+            self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (True, 2000, 200, "pointer"))
+            path.write_text("not json")
+            self.assertEqual(hud.load_settings(path), hud.HudSettings())
+
+    def test_labels(self):
+        self.assertEqual(hud.gesture_label(0), ("", ""))
+        self.assertEqual(hud.gesture_label(0x00AE), ("Play / Pause", ""))
+        self.assertEqual(hud.gesture_label(0x0106), ("Copy", "Ctrl+C"))
+
+    def test_window_mode_offscreen(self):
+        self.assertEqual(platform_support.hud_window_mode(), "window")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -181,7 +181,10 @@ capability byte and still jumps at once.
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
 │  ├── github_dialog.py   Import window: file or GitHub, preview,  │
 │  │                      apply presets / import layout            │
-│  └── log_pane.py        Log + live watch (button presses, modes) │
+│  ├── log_pane.py        Log + live watch (button presses, modes) │
+│  └── hud.py             On-screen gesture guide (kloopy --hud):  │
+│                         own process, event lease, layer-shell    │
+│                         ring on KDE Wayland, KWin pointer query  │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │
 │  ├── hid_device.py      VIA raw HID: hidraw (Linux) / hidapi     │
@@ -211,7 +214,8 @@ capability byte and still jumps at once.
 │  Platform abstraction (OS differences live here and in           │
 │  hid_device.py; a few UI modules only ask "is this macOS/KDE?")  │
 │  ├── platform_support.py  Settings/cache dirs, desktop detect,   │
-│  │                        RP2 drive finding, process kill, hints │
+│  │                        RP2 drive finding, process kill, hints,│
+│  │                        how the gesture guide's window works   │
 │  └── kde_mouse.py         KWin D-Bus per-device mouse settings   │
 │                           (KDE only, hidden elsewhere)           │
 └──────────────────────────────────────────────────────────────────┘
