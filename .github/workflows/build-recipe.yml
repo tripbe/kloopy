@@ -23,13 +23,13 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: ghcr.io/qmk/qmk_cli:latest
+    container: ghcr.io/qmk/qmk_cli@sha256:b7d7fa8fb4432b569931de5ad59098cb788f440ed61a62c5126746b71aee0f4a  # qmk_cli:latest on 2026-12-19
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Trust the checkout (container runs as root)
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Cache QMK tree
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: qmk_firmware
           key: qmk-${{ hashFiles('.github/scripts/fetch-qmk.sh') }}
@@ -45,7 +45,7 @@ jobs:
           else
             bash kloopy/build-firmware.sh "$DEVICE"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kloopy-recipe-${{ inputs.request }}
           path: kloopy/firmware/*.uf2

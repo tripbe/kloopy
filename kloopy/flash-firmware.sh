@@ -77,17 +77,25 @@ if [[ ! -f "$TARGET_UF2" ]]; then
   exit 1
 fi
 
+# Basic UF2 check (the app does a full one): 512-byte blocks starting with "UF2\n"
+if [[ "$(head -c 4 "$TARGET_UF2" | od -An -tx1 | tr -d ' \n')" != "5546320a" ]] \
+   || (( $(wc -c < "$TARGET_UF2") % 512 != 0 )); then
+  echo "Error: $TARGET_UF2 is not UF2 firmware." >&2
+  exit 1
+fi
+
 find_rp2() {
-  for candidate in \
-    "/run/media/${USER}/RPI-RP2" \
-    "/media/${USER}/RPI-RP2" \
-    "/mnt/RPI-RP2" \
-    $(awk '$2 ~ /\/RPI-RP2$/ {print $2}' /proc/mounts 2>/dev/null); do
-    if [[ -d "$candidate" && -f "$candidate/INFO_UF2.TXT" ]]; then
+  local candidate
+  # /proc/mounts escapes spaces as \040; read line by line so paths with spaces survive
+  while IFS= read -r candidate; do
+    if [[ -n "$candidate" && -d "$candidate" && -f "$candidate/INFO_UF2.TXT" ]]; then
       echo "$candidate"
       return 0
     fi
-  done
+  done < <(
+    printf '%s\n' "/run/media/${USER}/RPI-RP2" "/media/${USER}/RPI-RP2" "/mnt/RPI-RP2"
+    awk '$2 ~ /\/RPI-RP2$/ {print $2}' /proc/mounts 2>/dev/null | sed 's/\\040/ /g'
+  )
   return 1
 }
 

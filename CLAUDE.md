@@ -86,7 +86,9 @@ Support for GNOME/other desktops, Windows and macOS (merged from the `cross-plat
 branch on 2026-12-18): keep `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
 The installed apps (`packaging/windows/`, `packaging/macos/`, PyInstaller) find their bundled files through `kloopy/resources.py`; the macOS app must keep running on macOS 11, so `packaging/macos/build.sh` pins Qt below 6.8 and checks every binary.
 `firmware/prebuilt/*.uf2` are CI builds with default options; refresh them (and the
-"Built by" line in its README) when the firmware changes.
+"Built by" line in its README, and `SHA256SUMS`) when the firmware changes. Python packages for
+CI and the app builds are pinned with hashes in `packaging/requirements/` (edit `pins.json`, run
+`lock.py`); GitHub Actions are pinned to commit SHAs and the QMK image to a digest.
 
 ## Conventions
 

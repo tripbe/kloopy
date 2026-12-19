@@ -52,9 +52,9 @@ if [[ ! -x "$VENV/bin/python" ]]; then
 fi
 PY="$VENV/bin/python"
 
-step "Installing PyQt6 (< 6.8 for macOS 11), hidapi and PyInstaller"
-"$PY" -m pip install --quiet --upgrade pip
-"$PY" -m pip install --quiet "PyQt6>=6.5,<6.8" "PyQt6-Qt6<6.8" "hidapi>=0.14" "pyinstaller>=6.10"
+step "Installing PyQt6 6.7 (last Qt for macOS 11), hidapi and PyInstaller"
+# exact versions with hashes (packaging/requirements/pins.json; Qt < 6.8 for macOS 11)
+"$PY" -m pip install --quiet --require-hashes -r "$REPO/packaging/requirements/macos.txt"
 
 if [[ $SKIP_TESTS -eq 0 ]]; then
   step "Running the tests"

@@ -78,9 +78,8 @@ if (-not (Test-Path $Py)) {
     New-Item -ItemType Directory -Force $Build | Out-Null
     Invoke-Checked $Python ($pyArgs + @("-m", "venv", $Venv))
 }
-Write-Step "Installing requirements and PyInstaller"
-Invoke-Checked $Py @("-m", "pip", "install", "--quiet", "--upgrade", "pip")
-Invoke-Checked $Py @("-m", "pip", "install", "--quiet", "-r", (Join-Path $Repo "kloopy\requirements.txt"), "pyinstaller>=6.10")
+Write-Step "Installing requirements and PyInstaller (exact versions, hash-checked)"
+Invoke-Checked $Py @("-m", "pip", "install", "--quiet", "--require-hashes", "-r", (Join-Path $Repo "packaging\requirements\windows.txt"))
 
 # --- Tests --------------------------------------------------------------------------
 if (-not $SkipTests) {

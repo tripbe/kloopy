@@ -21,3 +21,6 @@ while plugging the trackball in) and restores them afterwards.
 These files are a snapshot for testing on machines without build tools. To build with
 your own options, use Build & Flash on a computer with the QMK tools (see the main
 README), or download the `kloopy-firmware` artifact of a newer CI run.
+
+`SHA256SUMS` lists the checksum of each file. Kloopy refuses to flash a ready-made file that
+doesn't match it; refresh it together with the files (`sha256sum *.uf2 > SHA256SUMS`).

@@ -1,0 +1,9 @@
+{
+  "_about": "Exact versions for the app builds and CI. Run lock.py after changing them; it writes <system>.txt with every file hash from PyPI (pip install --require-hashes).",
+  "common": {"hidapi": "0.16.0", "PyQt6-sip": "13.13.2", "pyinstaller": "6.22.3",
+             "pyinstaller-hooks-contrib": "2026.11", "packaging": "26.4", "setuptools": "84.2.1",
+             "altgraph": "0.17.5"},
+  "linux": {"PyQt6": "6.9.1", "PyQt6-Qt6": "6.9.2"},
+  "windows": {"PyQt6": "6.12.1", "PyQt6-Qt6": "6.12.1", "pefile": "2024.8.26", "pywin32-ctypes": "0.2.3"},
+  "macos": {"PyQt6": "6.7.1", "PyQt6-Qt6": "6.7.3", "macholib": "1.16.4"}
+}

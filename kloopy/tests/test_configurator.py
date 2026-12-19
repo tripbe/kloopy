@@ -2008,9 +2008,16 @@ class FirmwareManagerTests(unittest.TestCase):
             c = fm.build_command(MODEL_CLASSIC, kloopy, fm.METHOD_CONTAINER)
         self.assertEqual(c[:3], ["podman", "run", "--rm"])
         self.assertIn(fm.CONTAINER_IMAGE, c)
-        self.assertIn(f"{fb.REPO_DIR}:/kloopy", c)
-        self.assertIn("build-firmware.sh classic", c[-1])
-        self.assertIn("fetch-qmk.sh", c[-1])
+        # security review #3/#7: read-only checkout, writable output folder only, image by
+        # digest, and the model passed as an argument instead of inside the shell text
+        self.assertIn(f"{fb.REPO_DIR}:/kloopy:ro", c)
+        self.assertIn(f"{fb.REPO_DIR / 'kloopy' / 'firmware'}:/kloopy/kloopy/firmware", c)
+        self.assertIn("@sha256:", fm.CONTAINER_IMAGE)
+        script = c[c.index("-c") + 1]
+        self.assertIn('build-firmware.sh "$@"', script)
+        self.assertIn("fetch-qmk.sh", script)
+        self.assertNotIn("classic", script)
+        self.assertEqual(c[-2:], ["build", "classic"])
         with mock.patch.object(fm, "github_repo", lambda repo_dir=None: "someone/kloopy"):
             cloud = fm.build_command(MODEL_NANO2, stock, fm.METHOD_CLOUD)
         self.assertEqual(cloud[1:3], ["-m", "kloopy.cloud_build"])

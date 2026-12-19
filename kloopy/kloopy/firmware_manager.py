@@ -38,7 +38,8 @@ KIND_KLOOPY = "kloopy"
 KIND_STOCK = "stock"
 LIBRARY_KEEP = 10  # builds kept per product (flashed ones count too)
 
-CONTAINER_IMAGE = "ghcr.io/qmk/qmk_cli:latest"
+# pinned by digest (qmk_cli:latest on 2026-12-19); update together with .github/workflows
+CONTAINER_IMAGE = "ghcr.io/qmk/qmk_cli@sha256:b7d7fa8fb4432b569931de5ad59098cb788f440ed61a62c5126746b71aee0f4a"
 CLOUD_WORKFLOW = "build-recipe.yml"
 
 
@@ -403,16 +404,23 @@ def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
         rt = container_runtime() or "docker"
         cache = container_cache_dir()
         cache.mkdir(parents=True, exist_ok=True)
-        cmd = [rt, "run", "--rm", "-v", f"{fb.REPO_DIR}:/kloopy", "-v", f"{cache}:/qmk"]
+        out_dir = fb.REPO_DIR / "kloopy" / "firmware"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # the checkout is read-only in the container; it writes only the QMK cache and the
+        # firmware output folder
+        cmd = [rt, "run", "--rm", "-v", f"{fb.REPO_DIR}:/kloopy:ro",
+               "-v", f"{out_dir}:/kloopy/kloopy/firmware", "-v", f"{cache}:/qmk"]
         if rt == "docker" and hasattr(os, "getuid"):
             # files written into the checkout stay owned by the user, not root
             cmd += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
         script = (
             "git config --global --add safe.directory '*' && "
             "bash .github/scripts/fetch-qmk.sh /qmk/qmk_firmware && "
-            f"bash kloopy/build-firmware.sh {' '.join(stock + [model.model_id])}"
+            'bash kloopy/build-firmware.sh "$@"'
         )
-        cmd += ["-e", "QMK_DIR=/qmk/qmk_firmware", "-w", "/kloopy", CONTAINER_IMAGE, "bash", "-c", script]
+        # arguments are passed positionally, never spliced into the shell text
+        cmd += ["-e", "QMK_DIR=/qmk/qmk_firmware", "-w", "/kloopy", CONTAINER_IMAGE, "bash", "-c", script,
+                "build", *stock, model.model_id]
         return cmd
     if method == METHOD_CLOUD:
         # a frozen app has no "python -m": its CLI executable runs the helper instead

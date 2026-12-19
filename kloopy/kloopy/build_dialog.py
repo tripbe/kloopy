@@ -639,6 +639,7 @@ class BuildFlashDialog(QDialog):
         uf2 = Path(path)
         try:
             desc = fb.inspect_uf2(uf2)
+            fb.verify_prebuilt(uf2)  # ready-made firmware must match its SHA256SUMS
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Not Usable Firmware", str(exc))
             return

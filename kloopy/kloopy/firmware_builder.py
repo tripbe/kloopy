@@ -401,6 +401,32 @@ def prebuilt_uf2(model: DeviceModel) -> Optional[Path]:
     return p if p.is_file() else None
 
 
+PREBUILT_SUMS = "SHA256SUMS"
+
+
+def verify_prebuilt(uf2: Path) -> None:
+    """Check a file from firmware/prebuilt/ against the folder's SHA256SUMS (written with
+    the files, see its README). Raises ValueError on a missing entry or a mismatch; files
+    outside a prebuilt folder, or a folder without SHA256SUMS, aren't checked."""
+    import hashlib
+
+    uf2 = Path(uf2)
+    sums = uf2.parent / PREBUILT_SUMS
+    if uf2.parent.name != PREBUILT_DIR_NAME or not sums.is_file():
+        return
+    expected = {}
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            expected[parts[1].lstrip("*")] = parts[0].lower()
+    want = expected.get(uf2.name)
+    if want is None:
+        raise ValueError(f"{uf2.name} is not listed in {PREBUILT_SUMS}; it may not be the file Kloopy shipped.")
+    got = hashlib.sha256(uf2.read_bytes()).hexdigest()
+    if got != want:
+        raise ValueError(f"{uf2.name} doesn't match its checksum in {PREBUILT_SUMS}: the file was changed.")
+
+
 def prebuilt_origin(uf2: Path) -> str:
     """Where the ready-made firmware came from: the README's "Built by …" sentence."""
     try:

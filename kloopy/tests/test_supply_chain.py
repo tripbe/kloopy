@@ -1,0 +1,106 @@
+"""Security review findings 3 and 7: pinned CI and packages, hardened scripts, checksums
+for the ready-made firmware."""
+import hashlib
+import json
+import re
+import shutil
+import sys
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class PinnedSupplyChainTests(unittest.TestCase):
+    def test_actions_pinned_to_commits_and_image_to_digest(self):
+        for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
+            text = wf.read_text()
+            for uses in re.findall(r"uses:\s*(\S+)", text):
+                self.assertRegex(uses, r"@[0-9a-f]{40}$", f"{wf.name}: {uses}")
+            for image in re.findall(r"container:\s*(\S+)", text):
+                self.assertIn("@sha256:", image, f"{wf.name}: {image}")
+        import sys
+        sys.path.insert(0, str(ROOT / "kloopy"))
+        from kloopy import firmware_manager as fm
+        self.assertRegex(fm.CONTAINER_IMAGE, r"@sha256:[0-9a-f]{64}$")
+
+    def test_lock_files_match_pins(self):
+        req = ROOT / "packaging" / "requirements"
+        pins = json.loads((req / "pins.json").read_text())
+        for system in ("linux", "windows", "macos"):
+            lock = (req / f"{system}.txt").read_text()
+            for name, version in {**pins["common"], **pins[system]}.items():
+                m = re.search(rf"^{re.escape(name)}=={re.escape(version)} \\\n((?:\s+--hash=sha256:[0-9a-f]{{64}}.*\n)+)",
+                              lock, re.M | re.I)
+                self.assertIsNotNone(m, f"{system}: {name}=={version} missing or without hashes")
+            self.assertNotIn(">=", lock)
+
+    def test_builds_use_hash_checked_installs(self):
+        for path in ("packaging/macos/build.sh", "packaging/windows/build.ps1", ".github/workflows/ci.yml"):
+            text = (ROOT / path).read_text()
+            self.assertIn("--require-hashes", text, path)
+            self.assertNotIn("--upgrade\", \"pip", text, path)
+            self.assertNotIn("pip install --quiet --upgrade pip", text, path)
+        self.assertIn("innosetup --version", (ROOT / ".github/workflows/windows-app.yml").read_text())
+
+
+class ScriptHardeningTests(unittest.TestCase):
+    def test_desktop_entry_quotes_exec(self):
+        self.assertIn('Exec="$SCRIPT_DIR/bin/kloopy"', (ROOT / "kloopy" / "install-desktop.sh").read_text())
+
+    @unittest.skipIf(sys.platform == "win32" or shutil.which("bash") is None, "needs a POSIX shell")
+    def test_flash_script_rejects_non_uf2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "kloopy" / "firmware").mkdir(parents=True)
+            (t / "firmware").mkdir()
+            shutil.copy(ROOT / "kloopy" / "flash-firmware.sh", t / "kloopy")
+            shutil.copy(ROOT / "firmware" / "targets.json", t / "firmware")
+            (t / "kloopy" / "firmware" / "ploopyco_nano_2_rev2_003_kde_custom.uf2").write_bytes(b"MZ" * 300)
+            r = subprocess.run(["bash", str(t / "kloopy" / "flash-firmware.sh"), "nano2"],
+                               capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("not UF2 firmware", r.stderr)
+
+
+class PrebuiltChecksumTests(unittest.TestCase):
+    def setUp(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "kloopy"))
+        from kloopy import firmware_builder as fb
+        self.fb = fb
+
+    def test_shipped_files_match_sha256sums(self):
+        folder = ROOT / "firmware" / "prebuilt"
+        sums = (folder / "SHA256SUMS").read_text().split("\n")
+        listed = {line.split()[1]: line.split()[0] for line in sums if line.strip()}
+        files = {p.name for p in folder.glob("*.uf2")}
+        self.assertEqual(set(listed), files)
+        for name, digest in listed.items():
+            self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), digest, name)
+            self.fb.verify_prebuilt(folder / name)
+
+    def test_changed_or_unlisted_prebuilt_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "prebuilt"
+            folder.mkdir()
+            good = folder / "a.uf2"
+            good.write_bytes(b"x" * 512)
+            (folder / "SHA256SUMS").write_text(f"{hashlib.sha256(good.read_bytes()).hexdigest()}  a.uf2\n")
+            self.fb.verify_prebuilt(good)
+            good.write_bytes(b"y" * 512)
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                self.fb.verify_prebuilt(good)
+            other = folder / "b.uf2"
+            other.write_bytes(b"x" * 512)
+            with self.assertRaisesRegex(ValueError, "not listed"):
+                self.fb.verify_prebuilt(other)
+            outside = Path(tmp) / "c.uf2"
+            outside.write_bytes(b"z")
+            self.fb.verify_prebuilt(outside)  # not from a prebuilt folder: not checked here
+
+
+if __name__ == "__main__":
+    unittest.main()
