@@ -1946,9 +1946,10 @@ class MainWindow(QMainWindow):
             ]
             summary = "\n".join(active_layers) or "(all transparent)"
             extra = []
-            macros = [m for m in profile.macros if m.steps]
+            macros = [m for m in profile.macros or () if m.steps]  # None: VIA layout, no macros
             if macros:
-                risky = [m.name or f"macro {i}" for i, m in enumerate(profile.macros) if m.steps and risky_steps(m.steps)]
+                risky = [m.name or f"macro {i}" for i, m in enumerate(profile.macros or ())
+                         if m.steps and risky_steps(m.steps)]
                 extra.append(f"{len(macros)} macro(s)" + (f", typing text or system shortcuts: {', '.join(risky)}" if risky else ""))
             if profile.custom_config is not None:
                 extra.append("custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots)")

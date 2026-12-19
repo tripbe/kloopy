@@ -287,9 +287,12 @@ def risky_steps(steps: Sequence[MacroStep]) -> bool:
         elif step.kind == "up" and v in held:
             held.remove(v)
         if step.kind in ("tap", "down"):
+            ctrl = any(m in (0xE0, 0xE4) for m in held)  # left or right
+            alt = any(m in (0xE2, 0xE6) for m in held)
             gui = any(m in (0xE3, 0xE7) for m in held) or bool(v & 0x0800) or v in (0xE3, 0xE7)
-            ctrl_alt = (v & 0x0500) == 0x0500 or ({0xE0, 0xE2} <= set(held))
-            if gui or ctrl_alt or (v & 0x0400 and (v & 0xFF) == 0x3B):  # Meta…, Ctrl+Alt…, Alt+F2
+            ctrl_alt = (v & 0x0500) == 0x0500 or (ctrl and alt)
+            alt_f2 = (alt and v == 0x3B) or (bool(v & 0x0400) and (v & 0xFF) == 0x3B)
+            if gui or ctrl_alt or alt_f2:  # Meta…, Ctrl+Alt…, Alt+F2
                 return True
     return False
 

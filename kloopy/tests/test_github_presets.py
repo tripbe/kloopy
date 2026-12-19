@@ -362,6 +362,41 @@ class ImportWindowAndApplyTests(unittest.TestCase):
         self.assertIn("Import Presets… (file or GitHub)", texts)
 
 
+class FollowUpReviewTests(unittest.TestCase):
+    """docs/SECURITY_REVIEW_FOLLOWUP.md items 1 and 2."""
+
+    def test_import_without_macros_doesnt_crash(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.layout.json"  # VIA layout: no macros (Profile.macros is None)
+            path.write_text(json.dumps({"name": "VIA", "vendorProductId": 0, "layers": [["KC_A"] * 8]}))
+            win = MainWindow(device=MockPloopyDevice(model=MODELS_BY_ID["aplus"]),
+                             store=ProfileStore(base_dir=Path(tmp) / "cfg"))
+            asked = []
+            with mock.patch.object(QMessageBox, "question",
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No):
+                self.assertFalse(win.import_layout_from_path(path, confirm=True))
+            win.close()
+        self.assertTrue(asked and "Also included" not in asked[0])
+
+    def test_risky_alt_f2_and_right_modifiers(self):
+        from kloopy.macros import MacroStep, risky_steps, steps_for_keycode
+
+        self.assertTrue(risky_steps(steps_for_keycode(0x0400 | 0x3B)))           # LALT(KC_F2)
+        self.assertTrue(risky_steps(steps_for_keycode(0x1000 | 0x0400 | 0x3B)))  # RALT(KC_F2)
+        self.assertTrue(risky_steps([MacroStep("down", 0xE4), MacroStep("down", 0xE6),
+                                     MacroStep("tap", 0x17), MacroStep("up", 0xE6), MacroStep("up", 0xE4)]))
+        self.assertFalse(risky_steps(steps_for_keycode(0x0100 | 0x06)))           # Ctrl+C is fine
+        self.assertFalse(risky_steps([MacroStep("down", 0xE2), MacroStep("tap", 0x3A)]))  # Alt+F1
+
+
 class UserPresetTests(unittest.TestCase):
     def test_add_list_remove(self):
         with tempfile.TemporaryDirectory() as tmp:
