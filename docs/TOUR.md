@@ -18,7 +18,13 @@ browsing, media, layers, macros and plain keys. A ★ Recent list keeps your las
 | ![Search](screenshots/assign-search.png) | ![Layers](screenshots/assign-layers.png) |
 
 Search matches names, shortcuts (`ctrl+c`), QMK names (`KC_MPLY`) and hex codes. The
-"Shortcut…" page builds any key combination, including KDE global shortcuts.
+"Shortcut…" page builds any key combination, including KDE global shortcuts. On macOS the
+editing and browser shortcuts use Cmd.
+
+![Mod-Tap page](screenshots/assign-modtap.png)
+
+**Mod-Tap…** makes one button do two things: tap for a key, hold for modifiers (for example
+tap = A, hold = Ctrl). For mouse buttons or Kloopy functions on tap, use a Tap / Hold slot.
 
 ## Macros
 
@@ -49,6 +55,24 @@ With the custom firmware, these settings change live over USB and are saved on t
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
+### Tap / Hold slots
+
+![Tap / Hold page with the demo set loaded](screenshots/fw-taphold.png)
+
+Eight slots stored on the trackball, each with up to four actions: tap, hold, double tap and
+tap + hold. Each row shows its press pattern. Any action from the Assign list fits, including
+mouse buttons, macros and gestures. **Hold means: use** starts the hold action at once and
+sends the tap only if nothing happened while it was held, so middle click on tap and Ctrl on
+hold (Ctrl + wheel to zoom) don't delay each other. Assign "Tap / Hold → Slot n" to a button;
+clicking that button opens its slot here. Presets and a demo set fill the slots.
+
+### Device
+
+![Device page](screenshots/fw-device.png)
+
+What the trackball's RP2040 reports: RAM in use, the peak use of both stacks, settings and
+macro storage, and how long it has been running.
+
 
 ## Import and export
 
@@ -66,7 +90,15 @@ import. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout
 
 Build & Flash builds the firmware with your build-time options, reboots the trackball into
 its bootloader, copies the firmware and waits for the trackball to come back. It then puts
-your button map and macros back.
+your button map and macros back. Firmware is checked before it is copied; the ready-made
+files also against their checksums.
+
+![Confirming the bootloader jump on the trackball](screenshots/flash-confirm.png)
+
+Before the trackball restarts into flashing mode, it waits for you: hold any of its buttons
+for 2 seconds without moving the ball. No program on the computer can switch it into
+flashing mode on its own. If the 10 seconds pass, "Ask the Trackball Again" starts over;
+a build option switches the jump off entirely (then: hold a button while plugging in).
 
 ## Log and live watch
 

@@ -7,15 +7,33 @@ the Nano 2 and the Adept (custom firmware + app; the app also works with stock V
 Kloopy is made for KDE Plasma and also runs on GNOME and other Linux desktops, Windows and
 macOS; KDE-only parts are hidden elsewhere.
 
+## Download
+
+**[Kloopy 0.1.0 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.1.0)** Self-contained
+apps (no Python needed) with the ready-made firmware inside:
+
+| System | Download | First start |
+|---|---|---|
+| Windows 10/11 | [Kloopy-Setup-0.1.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.1.0/Kloopy-Setup-0.1.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
+| macOS 11+ (Intel; Apple silicon via Rosetta) | [Kloopy-0.1.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.1.0/Kloopy-0.1.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
+| Linux x86_64 (glibc 2.35+) | [Kloopy-0.1.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.1.0/Kloopy-0.1.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
+| Firmware only | [A+](https://github.com/tripbe/kloopy/releases/download/v0.1.0/ploopyco_aplus_rev2_001_kde_custom.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.1.0/ploopyco_nano_2_rev2_003_kde_custom.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.1.0/ploopyco_madromys_rev1_001_kde_custom.uf2) | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
+
+Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.1.0/SHA256SUMS). Newer, unreleased builds: the **Windows app**, **macOS app**
+and **Linux app** runs under [Actions](https://github.com/tripbe/kloopy/actions) (GitHub login
+needed). Or run from source, see [Setup](#setup).
+
 ![Kloopy main window](docs/screenshots/main-assign.png)
 
 **[Tour with screenshots and credits →](docs/TOUR.md)**
 
-> **Platform status (2026-12-18):**
+> **Platform status (2026-12-19):**
 > ✅ KDE Plasma: tested on A+, Nano 2 and Adept.
 > ✅ Windows 11: tested on an A+, from stock firmware to flashing the custom firmware and
 > assigning buttons in the app.
-> 🧪 macOS: tests pass in CI (Intel); not yet run on a real Mac.
+> ✅ macOS 11 Big Sur (Intel MacBook): the app runs from source and as `Kloopy.app`, and reads
+> an Adept.
+> ✅ Linux AppImage: runs on Manjaro and reads the A+ and Nano 2.
 > 🧪 GNOME / other Linux desktops: should work, not yet tested.
 > 🧪 Ploopy Classic, Thumb and Mouse (RP2040 versions): the firmware builds and the app
 > supports them, but they have not been tested on a real device yet.

@@ -42,6 +42,9 @@ shot(w.right_tabs, "assign-search.png")
 w.picker.search.clear()
 w.picker.select("layers")
 shot(w.right_tabs, "assign-layers.png")
+modtap = next(i for i, (title, _w) in enumerate(w.picker._pages) if title.startswith("Mod-Tap"))
+w.picker.select("page", modtap)
+shot(w.right_tabs, "assign-modtap.png")
 
 w.right_tabs.setCurrentIndex(w.macros_tab_index)
 ed = w.macro_editor
@@ -60,6 +63,12 @@ p = w.custom_fw_panel
 for idx, name in ((0, "fw-wheels.png"), (1, "fw-gestures.png"), (2, "fw-leds.png"), (3, "fw-sensor.png"), (4, "fw-dragscroll.png")):
     p.subtabs.setCurrentIndex(idx)
     shot(w.right_tabs, name)
+p.fill_empty_taphold_slots()  # this system's demo set, as a user would load it
+p.show_taphold_slot(1)
+shot(w.right_tabs, "fw-taphold.png")
+p.subtabs.setCurrentIndex(p.TAPHOLD_TAB + 1)
+p.refresh_sysinfo()
+shot(w.right_tabs, "fw-device.png")
 w.close()
 
 n = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(base_dir=tmp / "n"))
@@ -90,3 +99,21 @@ dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: Fa
 dlg.resize(760, 900); dlg.show()
 shot(dlg, "build-flash.png")
 dlg.close(); n.close()
+
+# the flashing step with the bootloader guard: the dialog asks for the hold on the trackball
+from kloopy.custom_channel import BOOT_ARMED, BOOT_HOLDING, BOOT_TIMED_OUT  # noqa: E402
+
+states = iter([BOOT_ARMED, BOOT_HOLDING, BOOT_ARMED, BOOT_TIMED_OUT])
+g = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: "confirm",
+                                  boot_state=lambda: next(states, BOOT_TIMED_OUT))
+g.resize(760, 900); g.show()
+g._say("Flashing ploopyco_aplus_rev2_001_kde_custom.uf2: RP2040 UF2, 292 blocks (146 KiB)")
+g._stage = "wait_rp2"; g._deadline = 1e12
+g._request_boot()
+import kloopy.build_dialog as _bd  # noqa: E402
+_bd.list_connected_ploopy_devices = lambda: [type("D", (), {"model": MODEL_APLUS})()]
+for _ in range(4):
+    g._poll()
+g._timer.stop(); g._stage = "idle"
+shot(g, "flash-confirm.png")
+g.close()
