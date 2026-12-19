@@ -910,7 +910,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         fb = self.fb
         app = QApplication.instance() or QApplication([])
         uf2 = self.repo / fb.uf2_path(MODEL_NANO2).name
-        uf2.write_bytes(b"firmware")
+        uf2.write_bytes(self._uf2())  # the dialog checks built firmware too
         mnt = self.repo / "RPI-RP2"
         mnt.mkdir()
         rebooted = []
@@ -969,7 +969,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             self.assertIn("Done", dlg.status.text())
             self.assertGreaterEqual(opens["n"], 3)  # retried past the permission race
             self.assertEqual(rebooted, [True])
-            self.assertEqual((mnt / uf2.name).read_bytes(), b"firmware")
+            self.assertEqual((mnt / uf2.name).read_bytes(), self._uf2())
             self.assertIn("building", log)
             self.assertIn("custom firmware v2", log)
             self.assertTrue((self.repo / "firmware" / "nano2_kde" / "build_opts.h").is_file())
@@ -1616,7 +1616,7 @@ class ReviewFixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             uf2 = tmp / "fw.uf2"
-            uf2.write_bytes(b"firmware")
+            uf2.write_bytes(FirmwareBuilderTests._uf2())
             mnt = tmp / "RPI-RP2"
             mnt.mkdir()
             disc = DiscoveredDevice(path="/dev/fake", model=MODEL_NANO2, hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
@@ -2536,6 +2536,68 @@ class BootGuardTests(unittest.TestCase):
         from kloopy.picker import build_catalog
 
         self.assertNotIn(0x7C00, [a.code for a in build_catalog(MODEL_APLUS, True, [])])
+
+
+class FirmwareFileChecksTests(unittest.TestCase):
+    """Security review finding 4: built and downloaded firmware is checked before flashing;
+    repo and branch names are validated before gh sees them."""
+
+    def test_repo_and_ref_validation(self):
+        from kloopy import cloud_build as cb
+
+        for good in ("tripbe/kloopy", "a-b/c.d_e"):
+            self.assertTrue(cb.valid_repo(good), good)
+        for bad in ("", "tripbe", "a/..", "a/.", "-R/x", "a/b/c", "a/b --help", "a b/c"):
+            self.assertFalse(cb.valid_repo(bad), bad)
+        self.assertTrue(cb.valid_ref("") and cb.valid_ref("main") and cb.valid_ref("feature/x"))
+        for bad in ("-x", "--exec=1", "a..b", "/x", "a b"):
+            self.assertFalse(cb.valid_ref(bad), bad)
+        with self.assertRaises(SystemExit):
+            cb.build("--repo=evil", "{}", Path("x.uf2"), "")
+        with self.assertRaises(SystemExit):
+            cb.build("a/b", "{}", Path("x.uf2"), "-o")
+
+    def test_github_repo_override_must_be_valid(self):
+        from unittest import mock
+
+        from kloopy import firmware_manager as fm
+        from kloopy import resources
+
+        stub = next(p for p in _module_patches if getattr(p, "attribute", "") == "github_repo")
+        stub.stop()  # setUpModule replaced github_repo; test the real one
+        try:
+            with mock.patch.object(resources, "github_repo_override", lambda: "--evil"):
+                self.assertIsNone(fm.github_repo())
+            with mock.patch.object(resources, "github_repo_override", lambda: "tripbe/kloopy"):
+                self.assertEqual(fm.github_repo(), "tripbe/kloopy")
+        finally:
+            stub.start()
+
+    def test_cloud_download_must_be_uf2(self):
+        from unittest import mock
+
+        from kloopy import cloud_build as cb
+
+        def fake_gh(*args):
+            if args[:2] == ("run", "list"):
+                return json.dumps([{"databaseId": 7, "displayTitle": "req " + fake_gh.request}])
+            if args[:2] == ("run", "download"):
+                d = Path(args[args.index("-D") + 1])
+                (d / "fw.uf2").write_bytes(b"not firmware")
+            return ""
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(cb, "_gh", fake_gh), \
+                mock.patch.object(cb.time, "sleep", lambda s: None), \
+                mock.patch.object(cb.uuid, "uuid4", lambda: mock.Mock(hex="abcdef1234567890")), \
+                mock.patch.object(cb.subprocess, "run", lambda *a, **k: mock.Mock(returncode=0)):
+            fake_gh.request = "abcdef123456"
+            out = Path(tmp) / "out.uf2"
+            with self.assertRaises(SystemExit) as cm:
+                cb.build("a/b", json.dumps({"schema": "kloopy-recipe-v1", "name": "r", "model_id": "aplus",
+                                            "kind": "kloopy", "options": {}}), out, "main")
+            self.assertIn("not usable firmware", str(cm.exception))
+            self.assertFalse(out.exists())
 
 if __name__ == "__main__":
     unittest.main()

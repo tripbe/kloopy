@@ -343,9 +343,11 @@ def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
 
     KLOOPY_GITHUB_REPO overrides it; the installed app has no checkout and uses
     resources.DEFAULT_GITHUB_REPO."""
+    from .cloud_build import valid_repo
+
     override = resources.github_repo_override()
     if override:
-        return override
+        return override if valid_repo(override) else None
     if resources.FROZEN and repo_dir is None:
         return resources.DEFAULT_GITHUB_REPO
     try:
@@ -356,7 +358,7 @@ def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
-    return m.group(1) if m else None
+    return m.group(1) if m and valid_repo(m.group(1)) else None
 
 
 def method_missing(method: str) -> Optional[str]:

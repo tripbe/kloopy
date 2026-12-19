@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -59,12 +60,33 @@ def prepare(recipe_json: str) -> int:
     return 0
 
 
+_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+_REF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+def valid_repo(repo: str) -> bool:
+    """owner/name as GitHub allows it; no "." / ".." name, nothing gh could read as an option."""
+    return bool(_REPO_RE.match(repo or "")) and repo.split("/")[1] not in (".", "..")
+
+
+def valid_ref(ref: str) -> bool:
+    return not ref or (bool(_REF_RE.match(ref)) and not ref.startswith(("-", "/")) and ".." not in ref)
+
+
 def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
+    from . import firmware_builder as fb
     from . import firmware_manager as fm
+
+    if not valid_repo(repo):
+        raise SystemExit(f"Not a GitHub repository name: {repo!r}")
+    if not valid_ref(ref):
+        raise SystemExit(f"Not a branch name: {ref!r}")
 
     recipe = fm.Recipe.from_json(json.loads(recipe_json))
     request = uuid.uuid4().hex[:12]
     ref = ref or _current_branch() or "main"
+    if not valid_ref(ref):
+        ref = "main"
     print(f"Starting the cloud build in {repo} (branch {ref}, request {request}) …", flush=True)
     _gh(
         "workflow", "run", WORKFLOW, "-R", repo, "--ref", ref,
@@ -92,8 +114,15 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
         files = list(Path(tmp).rglob("*.uf2"))
         if len(files) != 1:
             raise SystemExit(f"Expected one .uf2 in the download, found {len(files)}")
+        uf2 = files[0]
+        if uf2.is_symlink() or not uf2.is_file() or Path(tmp).resolve() not in uf2.resolve().parents:
+            raise SystemExit("The downloaded firmware is not a plain file in the download folder.")
+        try:
+            print(fb.inspect_uf2(uf2), flush=True)
+        except ValueError as exc:
+            raise SystemExit(f"The downloaded file is not usable firmware: {exc}")
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(files[0], out)
+        shutil.copyfile(uf2, out)
     print(f"Downloaded {out}", flush=True)
     return 0
 

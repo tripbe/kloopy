@@ -610,7 +610,11 @@ class BuildFlashDialog(QDialog):
             self._fail(f"Build failed (exit {code}). See the log above.")
             return
         uf2 = self._uf2
-        self._say(f"Build OK: {uf2}")
+        try:  # local, container and cloud builds get the same check as a chosen file
+            self._say(f"Build OK: {fb.inspect_uf2(uf2)}")
+        except (OSError, ValueError) as exc:
+            self._fail(f"The build didn't produce usable firmware: {exc}")
+            return
         if self._build_recipe is not None:
             try:
                 self._library_entry = fm.add_to_library(
