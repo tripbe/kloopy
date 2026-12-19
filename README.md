@@ -61,7 +61,7 @@ needed). Or run from source, see [Setup](#setup).
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 | `examples/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |
 | `examples/vim-layer-aplus.json` | A layer file: layer 4 for Vim / Neovim (Esc, save, undo/redo, search, wheels j/k and n/N); importing it changes only layer 4 |
-| `examples/gesture-layers-nano2.json` | Layers 0–3 for the Nano 2 with the experimental "gestures per layer" firmware: layer 0 picks Browsing, Desktops or Media by gesture, each of those has its own gestures and South goes back |
+| `examples/gesture-layers-nano2.json` | Layers 0–4 for the Nano 2 with the experimental "gestures per layer" firmware: layer 0 picks Browsing, Desktops, Media or Windows by gesture, each of those has its own gestures and a gesture back to layer 0 |
 | `presets/` | Macro and tap/hold presets Kloopy fetches from GitHub (browser, editing, desktop, media and meetings) |
 
 ## Requirements

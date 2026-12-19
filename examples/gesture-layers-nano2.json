@@ -2,7 +2,7 @@
   "schema": "kloopy-profile-v1",
   "device": "nano2",
   "name": "Gesture layers (Nano 2, experimental firmware)",
-  "notes": "For the Nano 2 with the experimental build option \"Gestures per layer\". Hold the button and flick the ball: on layer 0, North goes to Browsing (layer 1), East to Desktops (layer 2), West to Media (layer 3); the diagonals and South keep paste, copy, cut, undo and redo. On layers 1-3, South goes back to layer 0. Browsing: West / East back / forward, North new tab, NE / NW next / previous tab, SE reload, SW close tab. Desktops: West / East previous / next desktop, North overview, NE grid, NW peek at desktop, SE minimize, SW maximize. Media: North play / pause, East / West next / previous track, NE / SE volume up / down, NW mute. Layer 0's button becomes \"Click / Hold for Gestures\". Turn the four-way setting off for the diagonals. Shortcuts are KDE Plasma 6 defaults.",
+  "notes": "For the Nano 2 with the experimental build option \"Gestures per layer\". Hold the button and flick the ball: on layer 0, North goes to Browsing (layer 1), East to Desktops (layer 2), West to Media (layer 3), South-West to Windows (layer 4); South, South-East, North-West and North-East keep copy, paste, undo and redo. On layers 1-3, South goes back to layer 0; on Windows, South-West does. Browsing: West / East back / forward, North new tab, NE / NW next / previous tab, SE reload, SW close tab. Desktops: West / East previous / next desktop, North overview, NE grid, NW peek at desktop, SE minimize, SW maximize. Media: North play / pause, East / West next / previous track, NE / SE volume up / down, NW mute. Windows: West / East / North / South tile left / right / top / bottom (Meta+arrows), NE maximize (Meta+Return, a custom shortcut: KDE's default is Meta+PgUp), NW overview (Meta+W), SE move the window to the next screen (Meta+Shift+Right). Layer 0's button becomes \"Click / Hold for Gestures\". Turn the four-way setting off for the diagonals. Other shortcuts are KDE Plasma 6 defaults.",
   "created_at": "2026-12-19T18:00:00",
   "columns": [
     "Button",
@@ -24,7 +24,7 @@
         "TO(2)",
         "LCTL(KC_V)",
         "LCTL(KC_C)",
-        "LCTL(KC_X)",
+        "TO(4)",
         "TO(3)",
         "LCTL(KC_Z)",
         "TO(1)",
@@ -35,7 +35,7 @@
         "0x5202",
         "0x0119",
         "0x0106",
-        "0x011B",
+        "0x5204",
         "0x5203",
         "0x011D",
         "0x5201",
@@ -118,6 +118,32 @@
         "0x00A8",
         "0x00AE",
         "0x00A9"
+      ]
+    },
+    {
+      "layer": 4,
+      "name": "L4: Windows",
+      "keys": [
+        "KC_TRNS",
+        "LGUI(KC_RGHT)",
+        "LSG(KC_RGHT)",
+        "LGUI(KC_DOWN)",
+        "TO(0)",
+        "LGUI(KC_LEFT)",
+        "LGUI(KC_W)",
+        "LGUI(KC_UP)",
+        "LGUI(KC_ENT)"
+      ],
+      "hex": [
+        "0x0001",
+        "0x084F",
+        "0x0A4F",
+        "0x0851",
+        "0x5200",
+        "0x0850",
+        "0x081A",
+        "0x0852",
+        "0x0828"
       ]
     }
   ],
