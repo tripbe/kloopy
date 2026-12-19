@@ -426,8 +426,7 @@ class ProfileStoreTests(unittest.TestCase):
                 win._on_button_selected(7)
                 self.assertFalse(win.wheel_context_box.isHidden())
                 self.assertIn("LCG(KC_RGHT)", win.selection_summary.text())
-                win.chk_ctx_wheel_invert.setChecked(True)
-                win._save_ctx_wheel_to_device()
+                win.chk_ctx_wheel_invert.setChecked(True)  # saved on the trackball at once
                 self.assertTrue(client.read_wheels().invert_right)
 
                 # 6. Stock firmware fallback card when selecting wheel #7
@@ -2835,6 +2834,100 @@ class KeyboardPageTests(unittest.TestCase):
             self._click(win.picker.keyboard.view, 0x19)  # V
             self.assertEqual(win.keymap[0][1], 0x19)
             win.close()
+
+
+
+class WheelUiTests(unittest.TestCase):
+    """UI step C: wheel presets, assigning to a turn direction, both directions on the picture,
+    one layer selector, speed sliders."""
+
+    def _window(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
+                         store=ProfileStore(Path(tmp.name)))
+        self.addCleanup(win.close)
+        return win
+
+    def test_presets_per_system(self):
+        from kloopy.custom_channel import WHEEL_MODE_INHERIT
+        from kloopy.keycodes import QK_LCTL, QK_LGUI
+        from kloopy.wheel_presets import wheel_presets
+        lin = {p.label: p for p in wheel_presets("linux", kde=True, base_layer=False)}
+        mac = {p.label: p for p in wheel_presets("macos", kde=False, base_layer=True)}
+        win = {p.label: p for p in wheel_presets("windows")}
+        self.assertIn("Desktops", lin)
+        self.assertNotIn("Desktops", mac)
+        self.assertEqual(lin["Zoom"].cw, QK_LCTL | 0x2E)
+        self.assertEqual(mac["Zoom"].cw, QK_LGUI | 0x2E)
+        self.assertEqual(win["Undo / Redo"].cw, QK_LCTL | 0x1C)  # Ctrl+Y
+        self.assertEqual(lin["Same as base"].mode, WHEEL_MODE_INHERIT)
+        self.assertNotIn("Same as base", mac)
+
+    def test_preset_sets_both_directions_and_saves(self):
+        from unittest import mock
+        from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_VOLUME
+        win = self._window()
+        win._on_layer_changed(3)
+        win._on_button_selected(7)
+        client = win.custom_fw_panel.client
+        with mock.patch.object(client, "commit_eeprom") as commit:
+            win._wheel_preset_buttons["Volume"].click()
+        commit.assert_called_once()
+        self.assertEqual(client.read_wheels().layers[3].right_mode, WHEEL_MODE_VOLUME)
+        self.assertIn("Vol+", win.canvas._wheel_turn_labels[7])
+        self.assertTrue(win._wheel_preset_buttons["Volume"].isChecked())
+        win._wheel_preset_buttons["Zoom"].click()
+        wl = client.read_wheels().layers[3]
+        self.assertEqual(wl.right_mode, WHEEL_MODE_CUSTOM_KEYS)
+        self.assertNotEqual(wl.right_cw, 0)
+        self.assertNotEqual(wl.right_ccw, 0)
+        self.assertIn("↻", win.canvas._wheel_turn_labels[7])
+        self.assertIn("↺", win.canvas._wheel_turn_labels[7])
+
+    def test_assign_to_turn_direction(self):
+        from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS
+        win = self._window()
+        win._on_button_selected(6)
+        press_before = win.keymap[0][6]
+        win.wheel_target_buttons["cw"].click()
+        self.assertEqual(win.wheel_target(), "cw")
+        win._apply_keycode_to_selected(0x0052)  # Up arrow
+        wl = win.custom_fw_panel.client.read_wheels().layers[0]
+        self.assertEqual((wl.left_mode, wl.left_cw, wl.left_ccw), (WHEEL_MODE_CUSTOM_KEYS, 0x52, 0))
+        self.assertEqual(win.keymap[0][6], press_before)  # the press is unchanged
+        self.assertEqual(win.picker.keyboard.view._current_key, 0x52)  # highlight shows the turn key
+        win.wheel_target_buttons["ccw"].click()
+        win._apply_keycode_to_selected(0x0051)
+        wl = win.custom_fw_panel.client.read_wheels().layers[0]
+        self.assertEqual((wl.left_cw, wl.left_ccw), (0x52, 0x51))
+        win.wheel_target_buttons["press"].click()
+        win._apply_keycode_to_selected(0x0004)
+        self.assertEqual(win.keymap[0][6], 0x0004)
+        # another (non-wheel) button always gets the press
+        win.wheel_target_buttons["cw"].click()
+        win._on_button_selected(1)
+        self.assertEqual(win.wheel_target(), "press")
+
+    def test_one_layer_selector_and_speed_slider(self):
+        win = self._window()
+        panel = win.custom_fw_panel
+        self.assertTrue(panel.wheel_layer_combo.isHidden())
+        win._on_layer_changed(5)
+        self.assertEqual(panel.wheel_layer_combo.currentIndex(), 5)
+        self.assertIn("Layer 5", panel.lbl_wheel_layer.text())
+        sld, spin = panel.sld_vert_speed, panel.spn_vert_div
+        sld.setValue(sld.maximum())  # fastest
+        self.assertEqual(spin.value(), spin.minimum())
+        spin.setValue(spin.maximum())  # slowest
+        self.assertEqual(sld.value(), sld.minimum())
 
 
 if __name__ == "__main__":

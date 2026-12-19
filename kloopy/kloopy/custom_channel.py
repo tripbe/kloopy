@@ -13,6 +13,7 @@ from .keycodes import (
     describe_keycode,
     format_keycode,
     parse_keycode,
+    short_button_label,
 )
 
 PLOOPY_CUSTOM_CHANNEL = 0x50
@@ -665,23 +666,25 @@ def describe_wheel_turn(
     inh_str = " [inherited]" if inherited else ""
 
     if eff_mode == WHEEL_MODE_VERT_SCROLL:
-        return ("↻ Vert Scrl", f"Smooth Vertical Scroll (divisor {w.vert_speed_div}{inv_str}){inh_str}")
+        return ("↻↺ Scroll ↕", f"Smooth Vertical Scroll (divisor {w.vert_speed_div}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_HORIZ_SCROLL:
-        return ("↻ Horiz Scrl", f"Smooth Horizontal Scroll (divisor {w.horiz_speed_div}{inv_str}){inh_str}")
+        return ("↻↺ Scroll ↔", f"Smooth Horizontal Scroll (divisor {w.horiz_speed_div}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_VERT_ARROWS:
-        return ("↻ ↑/↓ Keys", f"Up / Down Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
+        return ("↻↺ ↑/↓ keys", f"Up / Down Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_HORIZ_ARROWS:
-        return ("↻ ←/→ Keys", f"Left / Right Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
+        return ("↻↺ ←/→ keys", f"Left / Right Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_VOLUME:
-        return ("↻ Volume", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
+        return ("↻ Vol+ ↺ Vol−", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_CUSTOM_KEYS:
+        def short(kc: int) -> str:
+            return short_button_label(kc).replace("\n", " ") if kc else "—"
         return (
-            "↻ Custom",
+            f"↻ {short(cw)} ↺ {short(ccw)}",
             f"CW: {describe_keycode(cw)} [{format_keycode(cw)}] • "
             f"CCW: {describe_keycode(ccw)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
         )
     if eff_mode == WHEEL_MODE_DISABLED:
-        return ("↻ Disabled", f"Wheel turning disabled{inh_str}")
+        return ("↻↺ off", f"Wheel turning disabled{inh_str}")
     return ("↻ Default", f"Default wheel scroll{inh_str}")
 
 

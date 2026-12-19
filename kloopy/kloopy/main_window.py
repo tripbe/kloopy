@@ -24,6 +24,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -33,6 +34,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -654,6 +656,47 @@ class MainWindow(QMainWindow):
         cf.setContentsMargins(0, 0, 0, 0)
         cf.setSpacing(4)
 
+        # What a click in the Assign pane changes: the press, or one turn direction
+        tr = QHBoxLayout()
+        tr.addWidget(QLabel("Assign to:"))
+        self.wheel_target_group = QButtonGroup(box)
+        self.wheel_target_buttons = {}
+        for key, title, tip in (
+            ("press", "Press", "Actions from the Assign pane go to pressing the wheel"),
+            ("cw", "Turn ↻", "Actions from the Assign pane go to turning clockwise (↻)"),
+            ("ccw", "Turn ↺", "Actions from the Assign pane go to turning counter-clockwise (↺)"),
+        ):
+            b = QPushButton(title)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            self.wheel_target_group.addButton(b)
+            self.wheel_target_buttons[key] = b
+            tr.addWidget(b)
+        self.wheel_target_buttons["press"].setChecked(True)
+        self.wheel_target_group.buttonToggled.connect(lambda *_: self._on_wheel_target_changed())
+        tr.addStretch(1)
+        cf.addLayout(tr)
+
+        # One click sets both directions
+        self.wheel_preset_box = QWidget()
+        self.wheel_preset_grid = QGridLayout(self.wheel_preset_box)
+        self.wheel_preset_grid.setContentsMargins(0, 0, 0, 0)
+        self.wheel_preset_grid.setSpacing(3)
+        cf.addWidget(self.wheel_preset_box)
+        self._wheel_preset_buttons = {}
+
+        self.btn_wheel_advanced = QToolButton()
+        self.btn_wheel_advanced.setText("Advanced ▸")
+        self.btn_wheel_advanced.setCheckable(True)
+        self.btn_wheel_advanced.setAutoRaise(True)
+        cf.addWidget(self.btn_wheel_advanced)
+        self.wheel_ctx_advanced = QWidget()
+        self.wheel_ctx_advanced.setVisible(False)
+        self.btn_wheel_advanced.toggled.connect(self._toggle_wheel_advanced)
+        adv = QVBoxLayout(self.wheel_ctx_advanced)
+        adv.setContentsMargins(0, 0, 0, 0)
+        cf.addWidget(self.wheel_ctx_advanced)
+
         row1 = QHBoxLayout()
         row1.addWidget(QLabel("Turn Mode:"))
         self.cmb_ctx_wheel_mode = QComboBox()
@@ -665,7 +708,7 @@ class MainWindow(QMainWindow):
         self.chk_ctx_wheel_invert = QCheckBox("Invert")
         self.chk_ctx_wheel_invert.toggled.connect(self._on_ctx_wheel_edited)
         row1.addWidget(self.chk_ctx_wheel_invert)
-        cf.addLayout(row1)
+        adv.addLayout(row1)
 
         self.wheel_ctx_keys_row = QWidget()
         kr = QHBoxLayout(self.wheel_ctx_keys_row)
@@ -680,17 +723,14 @@ class MainWindow(QMainWindow):
         self.edt_ctx_wheel_ccw.setPlaceholderText("e.g. ctrl+meta+left")
         self.edt_ctx_wheel_ccw.editingFinished.connect(self._on_ctx_wheel_edited)
         kr.addWidget(self.edt_ctx_wheel_ccw, stretch=1)
-        cf.addWidget(self.wheel_ctx_keys_row)
+        adv.addWidget(self.wheel_ctx_keys_row)
 
         act_row = QHBoxLayout()
-        btn_ctx_save = QPushButton("Save Wheel to A+")
-        btn_ctx_save.clicked.connect(self._save_ctx_wheel_to_device)
-        btn_ctx_more = QPushButton("All Wheel Settings…")
+        btn_ctx_more = QPushButton("Speed && All Wheel Settings…")
         btn_ctx_more.clicked.connect(self._jump_to_wheel_settings_tab)
-        act_row.addWidget(btn_ctx_save)
         act_row.addWidget(btn_ctx_more)
         act_row.addStretch(1)
-        cf.addLayout(act_row)
+        adv.addLayout(act_row)
         v.addWidget(self.wheel_ctx_custom_widget)
 
         # Stock FW quick KDE scroll row
@@ -744,13 +784,90 @@ class MainWindow(QMainWindow):
             except ValueError:
                 pass
 
-        self.custom_fw_panel.load_config_into_ui(cfg)
+        self._store_wheel_config(cfg, also_global=True)
+
+    def _toggle_wheel_advanced(self, on: bool) -> None:
+        self.wheel_ctx_advanced.setVisible(on)
+        self.btn_wheel_advanced.setText("Advanced ▾" if on else "Advanced ▸")
+
+    def wheel_target(self) -> str:
+        """press | cw | ccw: what an action from the Assign pane changes on a selected wheel."""
+        if self.selected_col not in (6, 7) or not self._has_custom_fw or self.model.model_id != "aplus":
+            return "press"
+        for key, b in self.wheel_target_buttons.items():
+            if b.isChecked():
+                return key
+        return "press"
+
+    def _on_wheel_target_changed(self) -> None:
         self._refresh_canvas_and_summary()
 
-    def _save_ctx_wheel_to_device(self) -> None:
-        self._on_ctx_wheel_edited()
-        self.custom_fw_panel.push_to_device_and_save()
+    def _store_wheel_config(self, cfg, also_global: bool = False) -> None:
+        """Show `cfg` and save the shown layer's wheel settings on the trackball at once."""
+        panel = self.custom_fw_panel
+        panel.load_config_into_ui(cfg)
+        client = panel.client
+        if client is not None:
+            try:
+                if also_global:
+                    client.write_wheels_global(cfg.wheels)
+                client.write_wheel_layer(self.current_layer, cfg.wheels.layers[self.current_layer])
+                client.commit_eeprom()
+                self.statusBar().showMessage(f"Saved the wheel setting for layer {self.current_layer}.", 4000)
+            except Exception as exc:
+                QMessageBox.warning(self, "Wheel setting not saved", str(exc))
         self._refresh_canvas_and_summary()
+
+    def _set_wheel_turn(self, mode: int, cw: Optional[int] = None, ccw: Optional[int] = None) -> None:
+        if self.selected_col not in (6, 7) or not self._has_custom_fw:
+            return
+        side = "right" if self.selected_col == 7 else "left"
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        wl = cfg.wheels.layers[self.current_layer]
+        if mode == WHEEL_MODE_CUSTOM_KEYS and getattr(wl, f"{side}_mode") != WHEEL_MODE_CUSTOM_KEYS:
+            # switching to keys: don't keep stale keys from an earlier setup in the other direction
+            if cw is None:
+                setattr(wl, f"{side}_cw", 0)
+            if ccw is None:
+                setattr(wl, f"{side}_ccw", 0)
+        setattr(wl, f"{side}_mode", mode)
+        if cw is not None:
+            setattr(wl, f"{side}_cw", cw)
+        if ccw is not None:
+            setattr(wl, f"{side}_ccw", ccw)
+        self._store_wheel_config(cfg)
+
+    def apply_wheel_preset(self, preset) -> None:
+        if preset.mode == WHEEL_MODE_CUSTOM_KEYS:
+            self._set_wheel_turn(preset.mode, preset.cw, preset.ccw)
+        else:
+            self._set_wheel_turn(preset.mode)
+
+    def _rebuild_wheel_presets(self) -> None:
+        from .macro_presets import system_for_this_computer
+        from .wheel_presets import wheel_presets
+        grid = self.wheel_preset_grid
+        while grid.count():
+            w = grid.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        base = 1 if (self._has_custom_fw and self.custom_fw_panel.cfg.hardware.left_handed) else 0
+        presets = wheel_presets(system_for_this_computer(), kde=platform_support.desktop() == "kde",
+                                base_layer=self.current_layer == base)
+        self._wheel_preset_buttons = {}
+        side = "right" if self.selected_col == 7 else "left"
+        wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
+        now = (getattr(wl, f"{side}_mode"), getattr(wl, f"{side}_cw"), getattr(wl, f"{side}_ccw"))
+        for i, pr in enumerate(presets):
+            b = QPushButton(pr.label)
+            b.setToolTip(pr.tooltip)
+            active = now[0] == pr.mode and (pr.mode != WHEEL_MODE_CUSTOM_KEYS or now[1:] == (pr.cw, pr.ccw))
+            b.setCheckable(True)
+            b.setChecked(active)  # shows which use is set now
+            b.setProperty("active", active)
+            b.clicked.connect(lambda _c=False, p=pr: self.apply_wheel_preset(p))
+            grid.addWidget(b, i // 4, i % 4)
+            self._wheel_preset_buttons[pr.label] = b
 
     def _build_kde_mouse_tab(self) -> QWidget:
         tab = QWidget()
@@ -1248,7 +1365,13 @@ class MainWindow(QMainWindow):
 
         self.canvas.set_layer_state(self.current_layer, row)
         self.canvas.set_selected_col(self.selected_col)
-        self.picker.set_current_code(row[self.selected_col])
+        target = self.wheel_target()
+        if target == "press":
+            self.picker.set_current_code(row[self.selected_col])
+        else:
+            wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
+            side = "right" if self.selected_col == 7 else "left"
+            self.picker.set_current_code(getattr(wl, f"{side}_{target}"))
 
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]
@@ -1289,6 +1412,7 @@ class MainWindow(QMainWindow):
         if self._has_custom_fw:
             self.wheel_ctx_custom_widget.setVisible(True)
             self.wheel_ctx_stock_widget.setVisible(False)
+            self._rebuild_wheel_presets()
             cfg = self.custom_fw_panel.cfg
             wl = cfg.wheels.layers[self.current_layer]
             mode = wl.right_mode if is_right else wl.left_mode
@@ -1477,6 +1601,11 @@ class MainWindow(QMainWindow):
         self._open_taphold_editor_for(self.keymap[self.current_layer][col])
 
     def _apply_keycode_to_selected(self, kc: int) -> None:
+        target = self.wheel_target()
+        if target in ("cw", "ccw"):
+            self._set_wheel_turn(WHEEL_MODE_CUSTOM_KEYS, **{target: kc})
+            self.picker.note_recent(kc)
+            return
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
         self.picker.note_recent(kc)
         self._open_taphold_editor_for(kc)

@@ -201,7 +201,7 @@ class KeyboardView(QWidget):
             width = fm.horizontalAdvance(k.label)
             if width > avail:  # long names (PrtSc, Home): smaller text rather than "Ho…"
                 small = QFont(font)
-                small.setPointSizeF(max(4.5, font.pointSizeF() * avail / width))
+                small.setPointSizeF(max(4.0, font.pointSizeF() * avail / width))
                 p.setFont(small)
                 label = QFontMetricsF(small).elidedText(k.label, Qt.TextElideMode.ElideRight, avail)
                 p.drawText(r, Qt.AlignmentFlag.AlignCenter, label)

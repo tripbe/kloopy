@@ -381,7 +381,13 @@ class CustomFirmwarePanel(QWidget):
         for i in range(8):
             self.wheel_layer_combo.addItem(f"Layer {i}")
         self.wheel_layer_combo.currentIndexChanged.connect(self._on_wheel_layer_switched)
-        lf.addRow("Configure Layer:", self.wheel_layer_combo)
+        self.wheel_layer_combo.setVisible(False)  # follows the layer chosen above the trackball picture
+        self.lbl_wheel_layer = QLabel("Layer 0 (the layer chosen above the picture)")
+        self.lbl_wheel_layer.setToolTip("Follows the layer chosen above the trackball picture")
+        self.wheel_layer_combo.currentIndexChanged.connect(
+            lambda i: self.lbl_wheel_layer.setText(f"Layer {i} (the layer chosen above the picture)")
+        )
+        lf.addRow("Layer:", self.lbl_wheel_layer)
 
         self.cmb_left_wheel_mode = QComboBox()
         self.cmb_right_wheel_mode = QComboBox()
@@ -431,18 +437,60 @@ class CustomFirmwarePanel(QWidget):
         self.chk_inv_right = QCheckBox("Invert Right Wheel direction")
         self.chk_suppress_press = QCheckBox("Suppress wheel scroll while wheel button is pressed")
 
-        gf.addRow("Vertical scroll divisor (1=fastest):", self.spn_vert_div)
-        gf.addRow("Horizontal scroll divisor (1=fastest):", self.spn_horiz_div)
-        gf.addRow("Arrow / Custom keycode tick size:", self.spn_key_tick)
-        gf.addRow("Volume tick size:", self.spn_vol_tick)
-        gf.addRow("Resting deadzone:", self.spn_deadzone)
+        # Speed sliders: slow … fast, kept in step with the divisors under Advanced
+        self.sld_vert_speed = self._speed_slider(self.spn_vert_div)
+        self.sld_horiz_speed = self._speed_slider(self.spn_horiz_div)
+        gf.addRow("Vertical scroll speed:", self._slider_row(self.sld_vert_speed))
+        gf.addRow("Horizontal scroll speed:", self._slider_row(self.sld_horiz_speed))
         gf.addRow("Scroll resolution:", self.cmb_hires)
+
+        self.btn_wheel_adv = QPushButton("Advanced ▸")
+        self.btn_wheel_adv.setCheckable(True)
+        self.btn_wheel_adv.setFlat(True)
+        gf.addRow("", self.btn_wheel_adv)
+        self.wheel_adv_box = QGroupBox("Advanced")
+        af = QFormLayout(self.wheel_adv_box)
+        af.addRow("Vertical scroll divisor (1=fastest):", self.spn_vert_div)
+        af.addRow("Horizontal scroll divisor (1=fastest):", self.spn_horiz_div)
+        af.addRow("Arrow / Custom keycode tick size:", self.spn_key_tick)
+        af.addRow("Volume tick size:", self.spn_vol_tick)
+        af.addRow("Resting deadzone:", self.spn_deadzone)
+        self.wheel_adv_box.setVisible(False)
+        self.btn_wheel_adv.toggled.connect(
+            lambda on: (self.wheel_adv_box.setVisible(on),
+                        self.btn_wheel_adv.setText("Advanced ▾" if on else "Advanced ▸"))
+        )
         gf.addRow("", self.chk_inv_left)
         gf.addRow("", self.chk_inv_right)
         gf.addRow("", self.chk_suppress_press)
         v.addWidget(glob_box)
+        v.addWidget(self.wheel_adv_box)
         v.addStretch(1)
         return w
+
+    @staticmethod
+    def _speed_slider(spin: QSpinBox) -> QSlider:
+        """Slider from slow (left) to fast (right) for a divisor spin box (1 = fastest)."""
+        sld = QSlider(Qt.Orientation.Horizontal)
+        lo, hi = spin.minimum(), spin.maximum()
+        sld.setRange(lo, hi)
+        sld.setValue(hi + lo - spin.value())
+        sld.setToolTip("Left: slower, right: faster. The exact divisor is under Advanced.")
+        sld.valueChanged.connect(lambda v: spin.setValue(hi + lo - v))
+        spin.valueChanged.connect(
+            lambda d: (sld.blockSignals(True), sld.setValue(hi + lo - d), sld.blockSignals(False))
+        )
+        return sld
+
+    @staticmethod
+    def _slider_row(sld: QSlider) -> QWidget:
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(QLabel("slow"))
+        h.addWidget(sld, stretch=1)
+        h.addWidget(QLabel("fast"))
+        return row
 
     def _with_preset_picker(self, line_edit: QLineEdit, on_pick=None) -> QWidget:
         row_w = QWidget()

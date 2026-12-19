@@ -159,8 +159,10 @@ capability byte and still jumps at once.
 │  • Profiles & backups, keyboard shortcuts, tray icon             │
 ├──────────────────────────────────────────────────────────────────┤
 │  Tabs                                                            │
-│  ├── canvas.py          Button map picture (click to select)     │
+│  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
+│  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
+│  ├── wheel_presets.py   One-click uses for the A+ wheels         │
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
