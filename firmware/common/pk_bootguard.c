@@ -6,6 +6,7 @@
 
 #include "quantum.h"
 #include "ploopy_kde.h"
+#include "pk_taphold.h"
 
 #define PK_BOOT_REPLY_DELAY_MS 50 /* let the HID reply leave before rebooting */
 
@@ -70,6 +71,9 @@ bool pk_bootguard_process(uint16_t keycode, keyrecord_t *record) {
     if (is_boot_keycode(keycode)) {
         return false; /* see pk_bootguard.h: never from the keymap */
     }
+    if (pk_taphold_is_dispatching()) {
+        return true; /* a tap/hold slot's synthetic event is not a button press */
+    }
     uint32_t bit = key_bit(record);
     if (window_open() && record->event.pressed) {
         swallowed |= bit;
@@ -96,9 +100,25 @@ void pk_bootguard_motion(int16_t x, int16_t y) {
     }
     hold_move += abs(x) + abs(y);
     if (hold_move > PK_BOOT_MOVE_COUNTS) {
-        hold_timer = timer_read32(); /* moved: the hold starts over */
+        boot_state = PK_BOOT_ARMED; /* moved: needs a fresh press (releases stay swallowed) */
         hold_move  = 0;
     }
+}
+
+void pk_bootguard_cancel(void) {
+    if (window_open()) {
+        boot_state = PK_BOOT_TIMED_OUT;
+    }
+}
+
+/* Is any button pressed during the window still physically down? */
+static bool swallowed_still_down(void) {
+    for (uint8_t idx = 0; idx < 32 && idx < MATRIX_ROWS * MATRIX_COLS; idx++) {
+        if ((swallowed & (1UL << idx)) && matrix_is_on(idx / MATRIX_COLS, idx % MATRIX_COLS)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void pk_bootguard_housekeeping(void) {
@@ -111,6 +131,15 @@ void pk_bootguard_housekeeping(void) {
             }
             break;
         case PK_BOOT_HOLDING:
+            if (timer_elapsed32(window_timer) >= PK_BOOT_WINDOW_MS + PK_BOOT_HOLD_MS) {
+                boot_state = PK_BOOT_TIMED_OUT; /* overall deadline, also while holding */
+                return;
+            }
+            if (!swallowed_still_down()) {
+                boot_state = PK_BOOT_ARMED; /* no button really held (missed release) */
+                swallowed  = 0;
+                break;
+            }
             if (timer_elapsed32(hold_timer) >= PK_BOOT_HOLD_MS) {
                 boot_state    = PK_BOOT_CONFIRMED;
                 confirm_timer = timer_read32();

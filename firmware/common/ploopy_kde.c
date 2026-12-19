@@ -844,6 +844,26 @@ static bool is_drag_scroll_key(uint16_t keycode) {
            keycode == PKC_TGL_DRAG_SCRL;
 }
 
+/* Any change to the button map, macros or (custom channel) slots ends an open bootloader
+ * confirmation window, so a program can't rearrange things during a user's hold. */
+bool via_command_kb(uint8_t *data, uint8_t length) {
+    switch (data[0]) {
+        case id_dynamic_keymap_set_keycode:
+        case id_dynamic_keymap_reset:
+        case id_dynamic_keymap_macro_set_buffer:
+        case id_dynamic_keymap_macro_reset:
+        case id_dynamic_keymap_set_buffer:
+        case id_dynamic_keymap_set_encoder:
+        case id_custom_set_value:
+        case id_eeprom_reset:
+            pk_bootguard_cancel();
+            break;
+        default:
+            break;
+    }
+    return false; /* VIA handles the command as usual */
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     last_activity_timer = timer_read32();
 

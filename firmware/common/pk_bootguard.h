@@ -49,3 +49,4 @@ void    pk_bootguard_request(void);
 bool    pk_bootguard_process(uint16_t keycode, keyrecord_t *record); /* false = swallowed */
 void    pk_bootguard_motion(int16_t x, int16_t y);
 void    pk_bootguard_housekeeping(void);
+void    pk_bootguard_cancel(void); /* keymap/macros/slots changed while the window was open */

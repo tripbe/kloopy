@@ -139,6 +139,10 @@ static void th_hold_start(th_state_t *st, uint16_t kc) {
     st->state   = TH_HOLDING;
 }
 
+bool pk_taphold_is_dispatching(void) {
+    return th_dispatching;
+}
+
 /* ---- key events ---- */
 
 bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
@@ -320,12 +324,16 @@ void pk_taphold_set(uint8_t *data) {
     pk_th_slot_t *s = &th_table.slots[i];
     if (th_st[i].state == TH_HOLDING) {
         th_action(th_st[i].held_kc, false); /* don't leave a key stuck */
+    } else if (th_st[i].state == TH_MOVE_HELD) {
+        th_action(s->hold, false); /* movement mode holds the old hold action */
     }
     s->tap          = get16(&data[4]);
     s->hold         = get16(&data[6]);
     s->double_tap   = get16(&data[8]);
     s->tap_hold     = get16(&data[10]);
-    s->term_div10   = data[12];
+    /* 0 = the build's tapping term; otherwise at least PK_TH_MIN_TERM_DIV10 (50 ms): a
+     * near-zero term would turn every click into a hold */
+    s->term_div10 = (data[12] && data[12] < PK_TH_MIN_TERM_DIV10) ? PK_TH_MIN_TERM_DIV10 : data[12];
     s->flags        = data[13] & PK_TH_FLAG_MOVEMENT;
     memset(&th_st[i], 0, sizeof(th_st[i])); /* a changed slot starts fresh */
     if (th_move_slot == i) {
