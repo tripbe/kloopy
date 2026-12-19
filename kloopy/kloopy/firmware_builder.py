@@ -124,6 +124,17 @@ BUILD_OPTIONS: List[BuildOption] = [
         models=("nano2",),
     ),
     BuildOption(
+        "layer_gestures", "Gestures per layer (experimental)", False,
+        "Each layer gets its own 8 gestures: the button map grows by 8 gesture cells around "
+        "the ball, set like buttons, with layer keys (e.g. Switch to Layer) working as "
+        "gestures. Layer 0 can then pick a layer by gesture, and each layer bring you back. "
+        "Replaces the Gestures tab's table (its threshold and four-way setting still apply). "
+        "Changes the button map's shape: back it up first; after flashing, Kloopy restores it "
+        "with the default gestures in the new cells.",
+        macro="PK_OPT_LAYER_GESTURES",
+        models=("nano2",),
+    ),
+    BuildOption(
         "console", "Debug console", False,
         "QMK debug output (qmk console / hid_listen). Adds code and a USB interface.",
         make_var="CONSOLE_ENABLE",
@@ -154,7 +165,7 @@ def hardware_summary(model: DeviceModel) -> str:
     """One line describing the device's hardware as the firmware uses it."""
     lo, hi = model.sensor_dpi_range
     parts = [f"{model.sensor} sensor ({lo}–{hi} DPI)" if model.sensor else "sensor"]
-    n = model.cols - (2 if model.has_wheels else 0)  # A+ wheel presses are matrix cols 6/7
+    n = model.real_cols - (2 if model.has_wheels else 0)  # A+ wheel presses are matrix cols 6/7
     parts.append(f"{n} button{'s' if n != 1 else ''}")
     if model.has_wheels:
         parts.append("2 magnetic scroll wheels (with press)")
@@ -172,7 +183,7 @@ def firmware_notes(model: DeviceModel) -> List[str]:
     lo, _ = model.sensor_dpi_range
     if lo > 100:
         notes.append(f"Sniper below {lo} DPI is done in software (the sensor can't go lower).")
-    if model.cols == 1:
+    if model.real_cols == 1:
         notes.append(
             "Single button: hold = drag scroll, double-tap = lock (or, with the build option, click + "
             "hold for gestures); wiggle-to-toggle is on by default."
@@ -202,7 +213,7 @@ def option_help(opt: BuildOption, model: Optional[DeviceModel] = None) -> str:
             "Number of VIA keymap layers. The A+ needs at least 3: L0 base, L1 left-handed "
             "mirror, L2 control layer."
         )
-    if opt.key == "tapping_term" and model.cols == 1:
+    if opt.key == "tapping_term" and model.real_cols == 1:
         return (
             "Milliseconds for tap / double-tap detection. On this device the only button uses it: "
             "double-tap locks drag scroll."

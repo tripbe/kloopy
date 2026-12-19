@@ -61,7 +61,8 @@ default branch for the cloud method. Experimental products stay `"status":
 - **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`
   (bytes 20–23 = recipe fingerprint, 0 = none; capability bits 0x40 tap/hold `VAL_TAPHOLD`,
   0x80 memory report `VAL_SYSINFO`; byte 24 second capabilities 0x80 valid / 0x01 bootloader
-  jump / 0x02 needs the 2 s hold, byte 25 its state, see `pk_bootguard.h` and DECISIONS 9),
+  jump / 0x02 needs the 2 s hold / 0x04 gesture events / 0x08 gestures per layer (wider
+  button map), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

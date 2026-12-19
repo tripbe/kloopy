@@ -3,6 +3,15 @@
 Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do).
 
+## Gestures per layer: from experimental to tested (started 2026-12-19)
+
+The Nano 2 build option "Gestures per layer (experimental)" (DECISIONS 11) is built and
+covered by tests, not yet tried on a trackball. Still to do: test on the Nano 2 (cells,
+layer switching by gesture, the guide's per-layer labels), then decide whether the A+ and
+Adept get it too (their keymap `config.h` would widen the matrix the same way). Importing a
+layer file with gesture cells into the plain firmware drops the cells without a word; a
+note in the Import window would help.
+
 ## Layout-aware text macros (e.g. German QWERTZ)
 
 Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not

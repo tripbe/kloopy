@@ -164,3 +164,25 @@ direction, adds latency and keeps the interface busy. Sending only on request ke
 website and other tools free of unexpected reports, and a send to an interface nobody reads
 can stall the firmware once for up to 100 ms, so a crashed HUD must not leave the trackball
 sending. The A+ settings storage is full; the guide adds nothing there.
+
+## 11. Gestures per layer as virtual button-map cells (experimental, 2026-12)
+
+**Decision:** a different set of gestures per layer comes from 8 virtual cells in VIA's
+button map, one per direction, after the real buttons (Nano 2: matrix 1×9, cells at columns
+1–8). Layers, transparent cells, Switch-to-Layer keys, macros and Kloopy's own keycodes then
+work as gestures through QMK's normal key handling (the firmware taps the cell with
+`action_exec`), the Assign pane edits them like buttons, and profiles and backups carry them.
+The trackball's own settings block was full (`pk_config_t` 179/192 bytes, tap/hold area
+88/96), and a separate 128-byte table would have had to grow it, which moves VIA's area
+anyway; the cells cost the same 128 bytes of macro space with none of the extra code.
+It is a build option (`PK_OPT_LAYER_GESTURES`, "Gestures per layer (experimental)", off by
+default, Nano 2 only), not a second product: the keymap's `config.h` is read after QMK's
+generated `info_config.h`, so it can widen the matrix (`MATRIX_COLS`, `NO_PIN` direct pins)
+without touching the QMK tree. Bit 0x08 of `VAL_INFO` byte 24 (`PK_CAP2_LAYER_GESTURES`)
+tells Kloopy the button map is wider; `devices.with_gesture_cells()` gives the model with
+the cells, and backups or profiles from the other firmware are fitted (cut, or filled from
+the factory row). The Gestures tab's table is not used by this firmware; its threshold and
+four-way settings are. Gesture start events carry the active layer, so the on-screen guide
+shows that layer's set and name. Off, the firmware is byte-for-byte the usual one, and the
+option counts in a recipe's fingerprint only when on.
+

@@ -20,6 +20,7 @@ void raw_hid_send(uint8_t *data, uint8_t length) {
     printf("\n");
 }
 uint8_t pk_gesture_flags(void) { return 0x03; }
+uint8_t pk_gesture_layer(void) { return 2; }
 bool pk_gesture_fire(uint8_t direction) { fired = direction; return fire_result; }
 
 #define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL %s (line %d)\n", msg, __LINE__); failures++; } } while (0)

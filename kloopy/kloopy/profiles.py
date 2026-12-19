@@ -47,6 +47,12 @@ def _parse_key_for_model(token: str, model: DeviceModel) -> int:
 
 
 def _infer_model_from_dict(data: Dict, fallback: DeviceModel = MODEL_APLUS) -> DeviceModel:
+    found = _infer_base_model(data, fallback)
+    # the connected trackball's variant of the same product (e.g. with gesture cells)
+    return fallback if found.model_id == fallback.model_id else found
+
+
+def _infer_base_model(data: Dict, fallback: DeviceModel) -> DeviceModel:
     dev_id = data.get("device")
     if isinstance(dev_id, str) and dev_id in MODELS_BY_ID:
         return MODELS_BY_ID[dev_id]
@@ -173,21 +179,24 @@ class Profile:
             if isinstance(entry, dict):
                 layer_names.append(str(entry.get("name", default_layer_name)))
                 raw_keys = entry.get("keys") or entry.get("hex")
-                if not isinstance(raw_keys, list) or len(raw_keys) < model.cols:
+                if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
                     raise ValueError(
                         f"Layer {idx} has {len(raw_keys) if isinstance(raw_keys, list) else 0} "
                         f"keycodes; expected {model.cols} for {model.short_name}"
                     )
-                parsed_row = [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]]
+                # a profile from the firmware without gesture cells gets the factory ones
+                parsed_row = model.fit_row(
+                    [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx)
             elif isinstance(entry, list):
                 # VIA .layout.json: Classic may have 5 or 6 entries (col 5 unused); A+ has 8
-                if len(entry) < model.cols:
+                if len(entry) < model.real_cols:
                     raise ValueError(
                         f"VIA layer {idx} has {len(entry)} entries; expected at least "
                         f"{model.cols} for {model.short_name}"
                     )
                 layer_names.append(default_layer_name)
-                parsed_row = [_parse_key_for_model(str(k), model) for k in entry[: model.cols]]
+                parsed_row = model.fit_row(
+                    [_parse_key_for_model(str(k), model) for k in entry[: model.cols]], idx)
             else:
                 raise ValueError(f"Unsupported layer {idx} format in JSON")
             keymap.append(parsed_row)
@@ -241,11 +250,11 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         if not (0 <= idx < 32) or idx in indices:
             raise ValueError(f"Layer file entry {pos}: layer {idx} is out of range or repeated")
         raw_keys = entry.get("keys") or entry.get("hex")
-        if not isinstance(raw_keys, list) or len(raw_keys) < model.cols:
+        if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
             raise ValueError(f"Layer {idx} has too few keycodes; expected {model.cols} for {model.short_name}")
         indices.append(idx)
         names.append(str(entry.get("name", f"Layer {idx}")))
-        keymap.append([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]])
+        keymap.append(model.fit_row([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx))
     wheels: Dict[int, WheelLayerConfig] = {}
     raw_w = data.get("wheels")
     if isinstance(raw_w, dict):

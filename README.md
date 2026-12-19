@@ -61,6 +61,7 @@ needed). Or run from source, see [Setup](#setup).
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 | `examples/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |
 | `examples/vim-layer-aplus.json` | A layer file: layer 4 for Vim / Neovim (Esc, save, undo/redo, search, wheels j/k and n/N); importing it changes only layer 4 |
+| `examples/gesture-layers-nano2.json` | Layers 0–3 for the Nano 2 with the experimental "gestures per layer" firmware: layer 0 picks Browsing, Desktops or Media by gesture, each of those has its own gestures and South goes back |
 | `presets/` | Macro and tap/hold presets Kloopy fetches from GitHub (browser, editing, desktop, media and meetings) |
 
 ## Requirements
@@ -143,7 +144,8 @@ The configurator's **Build & Flash Firmware…** button (custom firmware tab) do
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
-guide support, layer count, double-tap window, wiggle sensitivity, NKRO, debug console) are
+guide support, layer count, double-tap window, wiggle sensitivity, NKRO, debug console; on
+the Nano 2 also the button mode and the experimental gestures per layer) are
 written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
 Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**

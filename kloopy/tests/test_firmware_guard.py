@@ -58,7 +58,7 @@ typedef struct { uint8_t buttons; int16_t x, y; int8_t v, h; } report_mouse_t;
 """,
     "raw_hid.h": "#pragma once\n#include <stdint.h>\nvoid raw_hid_send(uint8_t *data, uint8_t length);\n",
     "usb_descriptor.h": "#pragma once\n#define RAW_EPSIZE 32\n",
-    "ploopy_kde.h": "#pragma once\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\n",
+    "ploopy_kde.h": "#pragma once\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\n",
 }
 
 
@@ -114,6 +114,7 @@ class FirmwareEventsTests(unittest.TestCase):
         self.assertTrue(all(events))
         self.assertEqual(events[0].kind, cc.EVT_GESTURE_START)
         self.assertEqual(events[0].threshold, 40)
+        self.assertEqual(events[0].layer, 2)  # the stub reports layer 2
         moves = [e for e in events if e.kind == cc.EVT_GESTURE_MOVE]
         self.assertTrue(moves)
         self.assertEqual(moves[-1].direction, 0)

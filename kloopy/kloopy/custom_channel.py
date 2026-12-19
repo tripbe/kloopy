@@ -33,6 +33,7 @@ CAP_SYSINFO = 0x80  # VAL_SYSINFO: memory report
 CAP2_BOOT_JUMP = 0x01     # the firmware accepts the bootloader request
 CAP2_BOOT_CONFIRM = 0x02  # ... and waits for a 2 s hold of any trackball button
 CAP2_EVENTS = 0x04        # VAL_EVENTS: gesture events on request (firmware pk_events.h)
+CAP2_LAYER_GESTURES = 0x08  # experimental: gestures from 8 button-map cells per layer
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
@@ -636,6 +637,12 @@ class LiveTelemetry:
         """The firmware sends gesture events on request (VAL_EVENTS, for the on-screen guide)."""
         return bool(self.caps2 and self.caps2 & CAP2_EVENTS)
 
+    @property
+    def has_layer_gestures(self) -> bool:
+        """Experimental build: the gestures come from 8 virtual button-map cells, per layer
+        (devices.with_gesture_cells), not from the Gestures tab's table."""
+        return bool(self.caps2 and self.caps2 & CAP2_LAYER_GESTURES)
+
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
 
@@ -653,6 +660,7 @@ class GestureEvent:
     y: int = 0
     direction: int = GESTURE_NONE
     sent: bool = False
+    layer: int = 0  # START: the active layer (older firmware sends 0)
 
 
 def is_event_report(report: bytes) -> bool:
@@ -671,7 +679,8 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
         return None
     kind, seq = report[2], report[3]
     if kind == EVT_GESTURE_START:
-        return GestureEvent(kind, seq, threshold=_u16_be(report[4], report[5]), flags=report[6])
+        return GestureEvent(kind, seq, threshold=_u16_be(report[4], report[5]), flags=report[6],
+                            layer=report[7])
     if kind == EVT_GESTURE_MOVE:
         return GestureEvent(kind, seq, x=_i16_be(report[4], report[5]), y=_i16_be(report[6], report[7]),
                             direction=report[8])

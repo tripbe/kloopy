@@ -522,6 +522,17 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
+        # experimental "gestures per layer" firmware: the table below is not used
+        self.lbl_layer_gestures = QLabel(
+            "<b>Gestures per layer (experimental firmware):</b> this trackball takes its gestures "
+            "from the 8 gesture cells around the ball in the button map, one set per layer. "
+            "Select a cell there and assign an action, or a layer key such as "
+            "<i>Switch to Layer</i>. The threshold and four-way settings below still apply."
+        )
+        self.lbl_layer_gestures.setWordWrap(True)
+        self.lbl_layer_gestures.setVisible(False)
+        v.addWidget(self.lbl_layer_gestures)
+
         top = QHBoxLayout()
         self.compass = GestureCompassWidget()
         self.compass.directionSelected.connect(self._on_gesture_dir_selected)
@@ -545,6 +556,7 @@ class CustomFirmwarePanel(QWidget):
         ef.addRow("Shortcut / QMK:", self.edt_gesture_kc)
         ef.addRow("Quick Preset:", self.cmb_gesture_preset)
         right.addWidget(edit_box)
+        self._gesture_edit_box = edit_box
 
         opt_box = QGroupBox("Gesture Engine Settings")
         of = QFormLayout(opt_box)
@@ -568,6 +580,7 @@ class CustomFirmwarePanel(QWidget):
         btn_kde_gest = QPushButton("Load Recommended KDE Plasma 6 Gestures")
         btn_kde_gest.clicked.connect(self._load_kde_gestures)
         right.addWidget(btn_kde_gest)
+        self._btn_kde_gest = btn_kde_gest
         right.addStretch(1)
 
         top.addLayout(right, stretch=1)
@@ -1252,6 +1265,10 @@ class CustomFirmwarePanel(QWidget):
             (CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS, CAP_TAPHOLD, CAP_SYSINFO)
         ):
             self.subtabs.setTabVisible(idx, telemetry.has(cap))
+        per_layer = telemetry.has_layer_gestures
+        self.lbl_layer_gestures.setVisible(per_layer)
+        for wdg in (self.compass, self._gesture_edit_box, self._btn_kde_gest):
+            wdg.setEnabled(not per_layer)
         # v1 firmware stores the angle as int8 and the UI historically offered ±60°
         limit = 180 if telemetry.has(CAP_EXTRAS) else 60
         self.spn_sensor_angle.setRange(-limit, limit)

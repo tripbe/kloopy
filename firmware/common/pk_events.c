@@ -61,7 +61,7 @@ void pk_events_gesture_start(uint16_t threshold) {
     if (!pk_events_active()) {
         return;
     }
-    uint8_t p[3] = {(uint8_t)(threshold >> 8), (uint8_t)threshold, pk_gesture_flags()};
+    uint8_t p[4] = {(uint8_t)(threshold >> 8), (uint8_t)threshold, pk_gesture_flags(), pk_gesture_layer()};
     send_event(PK_EVT_GESTURE_START, p, sizeof(p));
 }
 

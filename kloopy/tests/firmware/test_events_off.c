@@ -11,6 +11,7 @@ static int sent_count, fired = -1;
 
 void raw_hid_send(uint8_t *data, uint8_t length) { (void)data; (void)length; sent_count++; }
 uint8_t pk_gesture_flags(void) { return 0x03; }
+uint8_t pk_gesture_layer(void) { return 2; }
 bool pk_gesture_fire(uint8_t direction) { fired = direction; return true; }
 
 int main(void) {

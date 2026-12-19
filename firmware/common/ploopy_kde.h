@@ -226,6 +226,20 @@ void     pk_apply_runtime_config(void);
 void     pk_refresh_leds(void);
 void     pk_trigger_blink(uint8_t count);
 uint8_t  pk_gesture_flags(void); /* pk_config_t gesture_flags, for pk_events.c */
+uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
+
+/* Experimental "gestures per layer" build (keymap config.h, Nano 2 for now): the gesture
+ * actions come from 8 virtual button-map cells, one per direction, starting at matrix
+ * column PK_GESTURE_CELL_COL of row 0, instead of pk_config_t's gesture table. */
+#ifndef PK_OPT_LAYER_GESTURES
+#    define PK_OPT_LAYER_GESTURES 0
+#endif
+#define PK_CAP2_LAYER_GESTURES 0x08 /* VAL_INFO byte 24: this build has the gesture cells */
+#if PK_OPT_LAYER_GESTURES
+#    define PK_CAP2_LAYER_GESTURES_IF_BUILT PK_CAP2_LAYER_GESTURES
+#else
+#    define PK_CAP2_LAYER_GESTURES_IF_BUILT 0
+#endif
 uint16_t pk_current_cpi(void);  /* effective CPI, including a software-scaled sniper */
 void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ software scale) */
 

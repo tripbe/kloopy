@@ -119,6 +119,13 @@ on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, t
 start, move (total x/y and the direction it would fire) and end (direction, keycode sent).
 Every open handle receives them, so request/response readers (Kloopy) skip reports that
 start with `0xEC`. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
+Gesture start carries the active layer (byte 7).
+
+**Gestures per layer (experimental).** Build option `PK_OPT_LAYER_GESTURES` (Nano 2): the
+button map gets 8 virtual gesture cells per layer after the real buttons; the firmware taps
+the cell of the direction that fired. Bit 0x08 of byte 24; Kloopy then uses
+`devices.with_gesture_cells(model)` (wider button map, cells drawn around the ball) and the
+guide shows the active layer's cells. See DECISIONS 11.
 
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).

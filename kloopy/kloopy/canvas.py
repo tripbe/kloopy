@@ -19,7 +19,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
-from .devices import DeviceModel, MODEL_APLUS
+from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
 from .keycodes import format_keycode, short_button_label
 
 
@@ -347,12 +347,27 @@ class TrackballCanvas(QWidget):
     def _build_nano2_shapes(
         self, scale: float, rect, pt
     ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
-        """Ploopy Nano 2: a small board with the ball and a single button below it."""
+        """Ploopy Nano 2: a small board with the ball and a single button below it. The
+        experimental "gestures per layer" firmware adds 8 gesture cells around the ball."""
+        first = self._model.gesture_cells_col
         btn = QPainterPath()
-        btn.addRoundedRect(rect(120, 330, 180, 78), 22.0 * scale, 22.0 * scale)
+        btn_y = 344.0 if first >= 0 else 330.0
+        btn.addRoundedRect(rect(120, btn_y, 180, 70 if first >= 0 else 78), 22.0 * scale, 22.0 * scale)
         shapes = {0: btn}
-        label_boxes = {0: rect(130, 340, 160, 58)}
-        badge_centers = {0: pt(134, 336)}
+        label_boxes = {0: rect(130, btn_y + 10, 160, 52 if first >= 0 else 58)}
+        badge_centers = {0: pt(134, btn_y + 6)}
+        if first >= 0:
+            # compass around the ball (centre 210/180), East first, clockwise on screen
+            w, h = 86.0, 46.0
+            for i in range(8):
+                ang = math.radians(-45.0 * i)
+                cx = 210.0 + 150.0 * math.cos(ang)
+                cy = 180.0 - 128.0 * math.sin(ang)
+                chip = QPainterPath()
+                chip.addRoundedRect(rect(cx - w / 2, cy - h / 2, w, h), 12.0 * scale, 12.0 * scale)
+                shapes[first + i] = chip
+                label_boxes[first + i] = rect(cx - w / 2 + 14, cy - h / 2 + 2, w - 16, h - 4)
+                badge_centers[first + i] = pt(cx - w / 2 + 2, cy - h / 2 + 2)
         return shapes, label_boxes, badge_centers
 
     def _build_generic_shapes(
@@ -580,6 +595,10 @@ class TrackballCanvas(QWidget):
             ball_center = pt(210, 218)
             ring_radius = 80.0 * scale
             ball_radius = 71.0 * scale
+        elif is_nano2 and self._model.gesture_cells_col >= 0:
+            ball_center = pt(210, 180)  # smaller, inside the gesture compass
+            ring_radius = 80.0 * scale
+            ball_radius = 71.0 * scale
         elif is_nano2:
             ball_center = pt(210, 180)
             ring_radius = 98.0 * scale
@@ -709,7 +728,8 @@ class TrackballCanvas(QWidget):
                     badge_r * 2,
                 ),
                 Qt.AlignmentFlag.AlignCenter,
-                str(col + 1),
+                (GESTURE_ARROWS[col - self._model.gesture_cells_col]
+                 if self._model.is_gesture_cell(col) else str(col + 1)),
             )
 
             # Friendly label & keycode footer
@@ -772,6 +792,14 @@ class TrackballCanvas(QWidget):
                     for line in override.split("\n")
                 ]
                 painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, "\n".join(lines))
+            elif self._model.is_gesture_cell(col):
+                # small gesture cell: the action's name on one line, the keys in the footer
+                label_font.setPointSizeF(max(6.5, 8.0 * scale))
+                painter.setFont(label_font)
+                text = short_button_label(kc).replace("\n", " ").split(" (")[0]
+                fm = QFontMetricsF(label_font)
+                painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter,
+                                 fm.elidedText(text, Qt.TextElideMode.ElideRight, label_rect.width()))
             else:
                 painter.drawText(
                     label_rect,

@@ -53,7 +53,7 @@ from .custom_channel import (
     GestureEvent,
     parse_event,
 )
-from .keycodes import describe_keycode
+from .keycodes import QK_TO, describe_keycode
 
 log = logging.getLogger("kloopy.hud")
 
@@ -120,6 +120,19 @@ def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
 # ---------------------------------------------------------------------------
 
 
+KC_TRNS = 0x0001
+
+
+def load_layer_names(model_id: str) -> Dict[int, str]:
+    """The layer names the user gave in Kloopy (layer_names.json); {} if none."""
+    from .macros import MacroNames  # late import: keeps the guide's start light
+
+    try:
+        return MacroNames(filename="layer_names.json").get(model_id)
+    except Exception:
+        return {}
+
+
 def gesture_label(keycode: int) -> Tuple[str, str]:
     """("Next Desktop", "Ctrl+Meta+Right") for the ring; ("", "") for no action."""
     if not keycode:
@@ -145,6 +158,10 @@ class DeviceLink:
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
+        # experimental "gestures per layer" firmware: the 8 gesture cells of every layer
+        self.per_layer = False
+        self.cells: List[List[int]] = []
+        self.layer_names: Dict[int, str] = {}
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -158,6 +175,7 @@ class DeviceLink:
         tel = self.client.probe_telemetry()
         if tel is None or not tel.has_events:
             return False
+        self.per_layer = tel.has_layer_gestures and self.device.model.gesture_cells_col >= 0
         self.refresh_labels()
         return self.client.request_events(LEASE_S) > 0
 
@@ -167,8 +185,37 @@ class DeviceLink:
 
     def refresh_labels(self) -> None:
         g = self.client.read_gestures()
-        self.labels = [gesture_label(k) for k in g.keycodes[:8]]
         self.four_way = g.four_way_only
+        if self.per_layer:
+            col = self.device.model.gesture_cells_col
+            self.cells = [list(row[col:col + 8]) for row in self.device.read_keymap_buffer()]
+            self.layer_names = load_layer_names(self.device.model.model_id)
+        else:
+            self.labels = [gesture_label(k) for k in g.keycodes[:8]]
+
+    def layer_title(self, layer: int) -> str:
+        return self.layer_names.get(layer) or f"Layer {layer}"
+
+    def labels_for(self, layer: int) -> List[Tuple[str, str]]:
+        """The ring's labels while `layer` is the active one. Per-layer cells that are
+        transparent show layer 0's (layers switched with Switch to Layer sit on layer 0)."""
+        if not self.per_layer or not self.cells:
+            return self.labels
+        row = self.cells[layer] if layer < len(self.cells) else self.cells[0]
+        out = []
+        for d in range(8):
+            kc = row[d] if d < len(row) else 0
+            if kc == KC_TRNS and self.cells[0]:
+                kc = self.cells[0][d]
+            if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
+                out.append((self.layer_title(kc & 0x1F), "Switch layer"))
+            else:
+                out.append(gesture_label(0 if kc == KC_TRNS else kc))
+        return out
+
+    def title_for(self, layer: int) -> str:
+        """Shown in the middle of the ring: the active layer, when gestures are per layer."""
+        return self.layer_title(layer) if self.per_layer else ""
 
     def poll(self, limit: int = 64) -> List[GestureEvent]:
         events, self.pending = self.pending, []
@@ -357,6 +404,7 @@ class GestureRing(QWidget):
         self.mode = mode
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
+        self.title = ""  # the active layer, when gestures are per layer
         self.vector = (0, 0)
         self.threshold = 40
         self.hot = GESTURE_NONE      # direction it would fire now
@@ -375,8 +423,8 @@ class GestureRing(QWidget):
     def set_ring_size(self, size: int) -> None:
         self.resize(size, size)
 
-    def set_labels(self, labels: List[Tuple[str, str]], four_way: bool) -> None:
-        self.labels, self.four_way = list(labels), four_way
+    def set_labels(self, labels: List[Tuple[str, str]], four_way: bool, title: str = "") -> None:
+        self.labels, self.four_way, self.title = list(labels), four_way, title
         self.update()
 
     def begin(self, threshold: int) -> None:
@@ -454,6 +502,13 @@ class GestureRing(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 50), 1.5, Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
+        if self.title:
+            title_font = QFont(self.font())
+            title_font.setPointSizeF(max(7.0, size / 44))
+            p.setFont(title_font)
+            p.setPen(QColor(200, 200, 210, 170))
+            p.drawText(QRectF(c.x() - radius * 0.4, c.y() + radius * 0.34, radius * 0.8, radius * 0.16),
+                       Qt.AlignmentFlag.AlignCenter, self.title)
         vx, vy = self.vector
         length = math.hypot(vx, vy)
         max_len = radius * 0.42
@@ -629,7 +684,7 @@ class HudController(QObject):
             return
         self._flash.stop()
         self._active = link
-        self.ring.set_labels(link.labels, link.four_way)
+        self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None

@@ -510,7 +510,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[22] = (uint8_t)(PK_OPT_RECIPE_ID >> 8);
                 data[23] = (uint8_t)(PK_OPT_RECIPE_ID);
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
-                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT;
+                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT;
                 data[25] = pk_bootguard_state();
                 break;
             }
@@ -744,6 +744,10 @@ static bool     click_gesture_pending = false;
 static bool     click_gesture_plain   = false; /* gestures off: an ordinary left button */
 static uint32_t click_gesture_release = 0;
 
+uint8_t pk_gesture_layer(void) {
+    return get_highest_layer(layer_state | default_layer_state);
+}
+
 uint8_t pk_gesture_flags(void) {
     return ext_cfg.gesture_flags;
 }
@@ -758,10 +762,21 @@ bool pk_gesture_fire(uint8_t direction) {
     if ((ext_cfg.gesture_flags & 0x04) && (direction & 0x01)) {
         return false;
     }
+#if PK_OPT_LAYER_GESTURES
+    /* A tap of the direction's virtual cell, through QMK's normal key handling: layers
+     * (TO/TG/MO), transparency, macros and Kloopy's own keycodes all work as gestures. */
+    uint8_t  col = PK_GESTURE_CELL_COL + direction;
+    uint16_t kc  = keymap_key_to_keycode(layer_switch_get_layer(MAKE_KEYPOS(0, col)), MAKE_KEYPOS(0, col));
+    if (kc != KC_NO) {
+        action_exec(MAKE_KEYEVENT(0, col, true));
+        action_exec(MAKE_KEYEVENT(0, col, false));
+    }
+#else
     uint16_t kc = ext_cfg.gesture_keycodes[direction];
     if (kc != KC_NO) {
         tap_code16(kc);
     }
+#endif
     if (ext_cfg.gesture_flags & 0x02) {
         pk_trigger_blink(1);
     }

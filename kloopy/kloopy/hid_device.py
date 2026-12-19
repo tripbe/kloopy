@@ -25,6 +25,7 @@ from .custom_channel import (
     CAP2_BOOT_CONFIRM,
     CAP2_BOOT_JUMP,
     CAP2_EVENTS,
+    CAP2_LAYER_GESTURES,
     CAP2_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
@@ -56,7 +57,16 @@ from .custom_channel import (
     VAL_WHEEL_LAYER,
     is_event_report,
 )
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, PLOOPY_VID, model_for_usb
+from .devices import (
+    ALL_MODELS,
+    DeviceModel,
+    LAYER_GESTURE_MODELS,
+    MODEL_APLUS,
+    MODELS_BY_ID,
+    PLOOPY_VID,
+    model_for_usb,
+    with_gesture_cells,
+)
 from . import platform_support
 
 RAW_USAGE_PAGE = 0xFF60  # QMK raw HID interface
@@ -82,6 +92,7 @@ CMD_MACRO_GET_BUFFER = 0x0E
 CMD_MACRO_SET_BUFFER = 0x0F
 MACRO_CHUNK = 28
 CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT = 0x11
+CMD_DYNAMIC_KEYMAP_GET_BUFFER = 0x12
 
 # Keyboard value subcommands
 VAL_UPTIME = 0x01
@@ -407,6 +418,7 @@ class PloopyDevice:
 
             layer_resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT)
             layer_count = layer_resp[1] or self.model.default_layer_count
+            self.model = self._detect_gesture_cells(MODELS_BY_ID.get(self.model.model_id, self.model))
 
             macro_count = 0
             macro_buf = 0
@@ -431,6 +443,20 @@ class PloopyDevice:
         except Exception:
             self.close()
             raise
+
+    def _detect_gesture_cells(self, base: DeviceModel) -> DeviceModel:
+        """The model with its 8 gesture cells when the trackball runs the experimental
+        "gestures per layer" firmware (CAP2_LAYER_GESTURES): its button map is wider."""
+        if base.model_id not in LAYER_GESTURE_MODELS:
+            return base
+        try:
+            r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
+        except Exception:
+            return base
+        if (len(r) >= 26 and bytes(r[3:6]) == CUSTOM_MAGIC and r[24] & CAP2_VALID
+                and r[24] & CAP2_LAYER_GESTURES):
+            return with_gesture_cells(base)
+        return base
 
     def close(self) -> None:
         if self._t is not None:
@@ -525,6 +551,20 @@ class PloopyDevice:
             keymap.append(row)
         return keymap
 
+    def read_keymap_buffer(self) -> List[List[int]]:
+        """The whole button map in a few transfers (VIA's buffer read, 28 bytes each);
+        get_keymap() asks for every cell on its own."""
+        n_layers = self.info.layer_count if self.info else self.model.default_layer_count
+        cols = self.model.cols
+        size = n_layers * cols * 2
+        raw = bytearray()
+        while len(raw) < size:
+            off, n = len(raw), min(28, size - len(raw))
+            resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_BUFFER, off >> 8, off & 0xFF, n)
+            raw += bytes(resp[4:4 + n])
+        codes = [(raw[i] << 8) | raw[i + 1] for i in range(0, size, 2)]
+        return [codes[layer * cols:(layer + 1) * cols] for layer in range(n_layers)]
+
     def set_keymap(self, keymap: List[List[int]]) -> None:
         cols = self.model.cols
         for layer, row in enumerate(keymap):
@@ -590,8 +630,14 @@ class MockPloopyDevice:
         model: DeviceModel = MODEL_APLUS,
         initial_keymap: Optional[List[List[int]]] = None,
         simulate_custom_firmware: bool = True,
+        layer_gestures: bool = False,
     ) -> None:
+        # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
+        self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
+        if self.layer_gestures:
+            model = with_gesture_cells(model)
         self.model = model
+        self.active_layer = 0  # reported in gesture START events
         self.simulate_custom_firmware = simulate_custom_firmware and model.supports_custom_fw
         # live state switched by VAL_RUNTIME (drag scroll, sniper)
         self._rt_drag_scroll = False
@@ -652,6 +698,8 @@ class MockPloopyDevice:
 
     def get_keymap(self) -> List[List[int]]:
         return [list(r) for r in self._keymap]
+
+    read_keymap_buffer = get_keymap
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
         self._keymap = [list(r[: self.model.cols]) for r in keymap]
@@ -724,13 +772,15 @@ class MockPloopyDevice:
                 pkt[24] = CAP2_VALID | ((CAP2_BOOT_JUMP | CAP2_BOOT_CONFIRM) if self.boot_jump else 0)
                 if self.events_supported:
                     pkt[24] |= CAP2_EVENTS
+                if self.layer_gestures:
+                    pkt[24] |= CAP2_LAYER_GESTURES
                 pkt[25] = self.boot_state
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
                     self.boot_state += 1
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
-                pkt[8] = 0
+                pkt[8] = self.active_layer & 0xFF
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0)
                 pkt[18] = 0x03  # build flags: hi-res + matrix test
                 pkt[19] = 8  # layer count
@@ -786,7 +836,8 @@ class MockPloopyDevice:
     def simulate_gesture(self, moves: List[Tuple[int, int, int]], fired: int = GESTURE_NONE,
                          sent: bool = True, threshold: int = 40, flags: int = 0x03) -> None:
         """Queue the reports of one gesture: start, each (x, y, direction) move, end."""
-        self._emit(EVT_GESTURE_START, bytes([(threshold >> 8) & 0xFF, threshold & 0xFF, flags]))
+        self._emit(EVT_GESTURE_START,
+                   bytes([(threshold >> 8) & 0xFF, threshold & 0xFF, flags, self.active_layer & 0xFF]))
         for x, y, d in moves:
             self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d]))
         self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0]))

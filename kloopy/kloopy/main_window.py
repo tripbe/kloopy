@@ -1253,7 +1253,7 @@ class MainWindow(QMainWindow):
             f"Quick Setup: KDE L{self.model.kde_layer_index} ({self.model.short_name})…"
         )
         # The wizard turns one button into a layer key; a one-button device has none to spare
-        self.btn_kde_setup.setEnabled(self.model.cols > 1)
+        self.btn_kde_setup.setEnabled(self.model.real_cols > 1)
 
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
@@ -2678,7 +2678,8 @@ class MainWindow(QMainWindow):
         if keymap is None:
             return "Reconnected. Button map left as the new firmware set it." + restore_macros()
         n = len(self.keymap)  # the new firmware's layer count
-        restored = [list(r[: self.model.cols]) for r in keymap[:n]]
+        # fit_row: a backup from before (or without) the gesture cells gets the factory ones
+        restored = [self.model.fit_row(r, layer) for layer, r in enumerate(keymap[:n])]
         while len(restored) < n:
             restored.append([0x0001] * self.model.cols)
         if restored == self.keymap:

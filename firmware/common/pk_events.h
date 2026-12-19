@@ -14,6 +14,7 @@
  * Report layout (32 bytes):
  *   [0] PK_EVT_MARKER  [1] PLOOPY_CUSTOM_CHANNEL  [2] event type  [3] sequence number
  *   PK_EVT_GESTURE_START: [4..5] threshold (BE)  [6] gesture flags (pk_config_t)
+ *                         [7] active layer (highest; firmware before 2026-12 sends 0)
  *   PK_EVT_GESTURE_MOVE:  [4..5] x  [6..7] y (int16 BE, total since the press, clamped)
  *                         [8] direction 0..7 it would fire now, or PK_GESTURE_NONE
  *   PK_EVT_GESTURE_END:   [4] direction recognised, or PK_GESTURE_NONE

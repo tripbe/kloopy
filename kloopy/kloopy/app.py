@@ -267,6 +267,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Launch in offline mock preview mode without touching hardware",
     )
     parser.add_argument(
+        "--layer-gestures",
+        action="store_true",
+        help="With --offline --device nano2: preview the experimental \"gestures per layer\" "
+        "firmware (8 gesture cells per layer in the button map)",
+    )
+    parser.add_argument(
         "--hud",
         action="store_true",
         help="Run the on-screen gesture guide (shows the gesture actions while the gesture "
@@ -323,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.offline:
         model = MODELS_BY_ID[args.device] if args.device else MODEL_APLUS
-        win = MainWindow(device=MockPloopyDevice(model=model))
+        win = MainWindow(device=MockPloopyDevice(model=model, layer_gestures=args.layer_gestures))
     elif args.device:
         win = MainWindow(device=_open_cli_device(args.device))
     else:

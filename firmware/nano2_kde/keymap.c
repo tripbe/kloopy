@@ -24,29 +24,41 @@
 #else
 #    define PK_NANO_BUTTON PKC_DRAG_SCROLL_TD
 #endif
+#if PK_OPT_LAYER_GESTURES
+/* Experimental gestures per layer (config.h): the real button, then one cell per gesture
+ * direction, E SE S SW W NW N NE. Layer 0 starts with the usual default gestures; the other
+ * layers are transparent, so they fall through to layer 0 until set. */
+#    define PK_LAYER_0 \
+        { { PK_NANO_BUTTON, LCG(KC_RGHT), C(KC_V), C(KC_C), C(KC_X), LCG(KC_LEFT), C(KC_Z), KC_MPLY, LCS(KC_Z) } }
+#    define PK_LAYER_N \
+        { { _______, _______, _______, _______, _______, _______, _______, _______, _______ } }
+#else
+#    define PK_LAYER_0 LAYOUT(PK_NANO_BUTTON)
+#    define PK_LAYER_N LAYOUT(_______)
+#endif
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-    [0] = LAYOUT(PK_NANO_BUTTON),
+    [0] = PK_LAYER_0,
     /* further layers exist only up to the build-time layer count (Build & Flash dialog) */
 #if PK_OPT_LAYER_COUNT > 1
-    [1] = LAYOUT(_______),
+    [1] = PK_LAYER_N,
 #endif
 #if PK_OPT_LAYER_COUNT > 2
-    [2] = LAYOUT(_______),
+    [2] = PK_LAYER_N,
 #endif
 #if PK_OPT_LAYER_COUNT > 3
-    [3] = LAYOUT(_______),
+    [3] = PK_LAYER_N,
 #endif
 #if PK_OPT_LAYER_COUNT > 4
-    [4] = LAYOUT(_______),
+    [4] = PK_LAYER_N,
 #endif
 #if PK_OPT_LAYER_COUNT > 5
-    [5] = LAYOUT(_______),
+    [5] = PK_LAYER_N,
 #endif
 #if PK_OPT_LAYER_COUNT > 6
-    [6] = LAYOUT(_______),
+    [6] = PK_LAYER_N,
 #endif
 #if PK_OPT_LAYER_COUNT > 7
-    [7] = LAYOUT(_______),
+    [7] = PK_LAYER_N,
 #endif
 };
 
