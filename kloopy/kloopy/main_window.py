@@ -1248,6 +1248,7 @@ class MainWindow(QMainWindow):
 
         self.canvas.set_layer_state(self.current_layer, row)
         self.canvas.set_selected_col(self.selected_col)
+        self.picker.set_current_code(row[self.selected_col])
 
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]

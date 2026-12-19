@@ -1,0 +1,282 @@
+"""A clickable US (ANSI) keyboard for the Assign pane, like usevia.app's key picker.
+
+Clicking a key emits its QMK keycode, combined with the modifiers switched on below the
+keyboard (Ctrl + C gives LCTL(KC_C)). The key on the selected button is highlighted.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
+
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPen
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QToolTip,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
+
+MOD_MASK = 0x1F00  # QMK's modifier bits on a basic keycode (left Ctrl/Shift/Alt/GUI, right flag)
+
+
+@dataclass(frozen=True)
+class Key:
+    label: str
+    code: int
+    x: float  # key units (1u = one letter key)
+    y: float
+    w: float = 1.0
+    h: float = 1.0
+
+
+def _row(y: float, x: float, items: List[Tuple[str, int]], w: float = 1.0) -> List[Key]:
+    out = []
+    for label, code in items:
+        out.append(Key(label, code, x, y, w))
+        x += w
+    return out
+
+
+def _layout(mac: bool) -> Tuple[List[Key], List[Key]]:
+    """(main block with function and navigation keys, number pad)."""
+    gui, alt = ("Cmd", "Opt") if mac else ("Win", "Alt")
+    keys: List[Key] = [Key("Esc", 0x29, 0, 0)]
+    keys += _row(0, 2, [(f"F{i}", 0x3A + i - 1) for i in range(1, 5)])
+    keys += _row(0, 6.5, [(f"F{i}", 0x3A + i - 1) for i in range(5, 9)])
+    keys += _row(0, 11, [(f"F{i}", 0x3A + i - 1) for i in range(9, 13)])
+    keys += _row(0, 15.5, [("PrtSc", 0x46), ("ScLk", 0x47), ("Pause", 0x48)])
+
+    y = 1.5
+    keys += _row(y, 0, [("`", 0x35)] + [(str((i + 1) % 10), 0x1E + i) for i in range(10)] + [("-", 0x2D), ("=", 0x2E)])
+    keys.append(Key("Bksp", 0x2A, 13, y, 2))
+    keys += _row(y, 15.5, [("Ins", 0x49), ("Home", 0x4A), ("PgUp", 0x4B)])
+
+    y = 2.5
+    keys.append(Key("Tab", 0x2B, 0, y, 1.5))
+    keys += _row(y, 1.5, [(c, 0x04 + ord(c) - ord("A")) for c in "QWERTYUIOP"] + [("[", 0x2F), ("]", 0x30)])
+    keys.append(Key("\\", 0x31, 13.5, y, 1.5))
+    keys += _row(y, 15.5, [("Del", 0x4C), ("End", 0x4D), ("PgDn", 0x4E)])
+
+    y = 3.5
+    keys.append(Key("Caps", 0x39, 0, y, 1.75))
+    keys += _row(y, 1.75, [(c, 0x04 + ord(c) - ord("A")) for c in "ASDFGHJKL"] + [(";", 0x33), ("'", 0x34)])
+    keys.append(Key("Enter", 0x28, 12.75, y, 2.25))
+
+    y = 4.5
+    keys.append(Key("Shift", 0xE1, 0, y, 2.25))
+    keys += _row(y, 2.25, [(c, 0x04 + ord(c) - ord("A")) for c in "ZXCVBNM"] + [(",", 0x36), (".", 0x37), ("/", 0x38)])
+    keys.append(Key("Shift", 0xE5, 12.25, y, 2.75))
+    keys.append(Key("↑", 0x52, 16.5, y))
+
+    y = 5.5
+    keys += _row(y, 0, [("Ctrl", 0xE0), (gui, 0xE3), (alt, 0xE2)], 1.25)
+    keys.append(Key("Space", 0x2C, 3.75, y, 6.25))
+    keys += _row(y, 10, [(alt, 0xE6), (gui, 0xE7), ("Menu", 0x65), ("Ctrl", 0xE4)], 1.25)
+    keys += _row(y, 15.5, [("←", 0x50), ("↓", 0x51), ("→", 0x4F)])
+
+    pad: List[Key] = []
+    px = 19.0
+    pad += _row(1.5, px, [("Num", 0x53), ("/", 0x54), ("*", 0x55), ("-", 0x56)])
+    pad += _row(2.5, px, [("7", 0x5F), ("8", 0x60), ("9", 0x61)])
+    pad.append(Key("+", 0x57, px + 3, 2.5, 1, 2))
+    pad += _row(3.5, px, [("4", 0x5C), ("5", 0x5D), ("6", 0x5E)])
+    pad += _row(4.5, px, [("1", 0x59), ("2", 0x5A), ("3", 0x5B)])
+    pad.append(Key("Enter", 0x58, px + 3, 4.5, 1, 2))
+    pad.append(Key("0", 0x62, px, 5.5, 2))
+    pad.append(Key(".", 0x63, px + 2, 5.5))
+    return keys, pad
+
+
+class KeyboardView(QWidget):
+    """The drawn keyboard. keyClicked(code) carries the plain key; the page adds modifiers."""
+
+    keyClicked = pyqtSignal(int)
+
+    ROWS = 6.5
+
+    def __init__(self, mac: bool = False, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._main, self._pad = _layout(mac)
+        self._numpad = False
+        self._current_key: Optional[int] = None
+        self._current_mods = 0
+        self._hover: Optional[Key] = None
+        self.setMouseTracking(True)
+        sp = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        sp.setHeightForWidth(True)
+        self.setSizePolicy(sp)
+
+    # ---- public ------------------------------------------------------------
+    def set_numpad(self, on: bool) -> None:
+        self._numpad = on
+        self.updateGeometry()
+        self.update()
+
+    def set_current(self, code: Optional[int]) -> None:
+        """Highlight the key (and modifiers) of `code`, if it is a plain or modified key."""
+        key, mods = None, 0
+        if code is not None and 0 <= code <= 0x1FFF:
+            key, mods = code & 0xFF, code & MOD_MASK
+            if key == 0:
+                key = None
+        if (key, mods) != (self._current_key, self._current_mods):
+            self._current_key, self._current_mods = key, mods
+            self.update()
+
+    def keys(self) -> List[Key]:
+        return self._main + (self._pad if self._numpad else [])
+
+    # ---- geometry ----------------------------------------------------------
+    def _units_wide(self) -> float:
+        return 23.0 if self._numpad else 18.5
+
+    def _unit(self) -> float:
+        return max(8.0, (self.width() - 4) / self._units_wide())
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, w: int) -> int:  # noqa: N802
+        return int(max(8.0, (w - 4) / self._units_wide()) * self.ROWS) + 4
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        w = int(self._units_wide() * 26) + 4
+        return QSize(w, self.heightForWidth(w))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        w = int(self._units_wide() * 14) + 4
+        return QSize(w, self.heightForWidth(w))
+
+    def _rect(self, k: Key) -> QRectF:
+        u = self._unit()
+        gap = max(1.0, u * 0.08)
+        return QRectF(2 + k.x * u + gap / 2, 2 + k.y * u + gap / 2, k.w * u - gap, k.h * u - gap)
+
+    def key_at(self, pos: QPointF) -> Optional[Key]:
+        for k in self.keys():
+            if self._rect(k).contains(pos):
+                return k
+        return None
+
+    # ---- painting ----------------------------------------------------------
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pal = self.palette()
+        base = pal.base().color()
+        dark = base.lightness() < 128
+        face = QColor("#2f3542") if dark else QColor("#f4f6fa")
+        edge = QColor("#4b5563") if dark else QColor("#b8c2d0")
+        text = pal.text().color()
+        accent = pal.highlight().color()
+        mod_tint = QColor(accent)
+        mod_tint.setAlpha(110)
+        u = self._unit()
+        font = QFont(self.font())
+        font.setPointSizeF(max(6.0, min(11.0, u * 0.30)))
+        p.setFont(font)
+        fm = QFontMetricsF(font)
+        mod_codes = {0xE0: QK_LCTL, 0xE1: QK_LSFT, 0xE2: QK_LALT, 0xE3: QK_LGUI}
+        for k in self.keys():
+            r = self._rect(k)
+            fill = face
+            if k.code == self._current_key:
+                fill = accent
+            elif self._current_mods and mod_codes.get(k.code, 0) & self._current_mods:
+                fill = mod_tint
+            elif self._hover is k:
+                fill = face.lighter(115) if dark else face.darker(108)
+            p.setPen(QPen(edge, 1.0))
+            p.setBrush(fill)
+            p.drawRoundedRect(r, u * 0.12, u * 0.12)
+            p.setPen(pal.highlightedText().color() if k.code == self._current_key else text)
+            avail = r.width() - 3
+            width = fm.horizontalAdvance(k.label)
+            if width > avail:  # long names (PrtSc, Home): smaller text rather than "Ho…"
+                small = QFont(font)
+                small.setPointSizeF(max(4.5, font.pointSizeF() * avail / width))
+                p.setFont(small)
+                label = QFontMetricsF(small).elidedText(k.label, Qt.TextElideMode.ElideRight, avail)
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, label)
+                p.setFont(font)
+            else:
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, k.label)
+        p.end()
+
+    # ---- mouse -------------------------------------------------------------
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        k = self.key_at(event.position())
+        if k is not self._hover:
+            self._hover = k
+            self.setCursor(Qt.CursorShape.PointingHandCursor if k else Qt.CursorShape.ArrowCursor)
+            if k:
+                QToolTip.showText(event.globalPosition().toPoint(), describe_keycode(k.code), self)
+            self.update()
+
+    def leaveEvent(self, _event) -> None:  # noqa: N802
+        if self._hover is not None:
+            self._hover = None
+            self.update()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            k = self.key_at(event.position())
+            if k is not None:
+                self.keyClicked.emit(k.code)
+
+
+class KeyboardPage(QWidget):
+    """Keyboard plus "hold with it" modifier switches; emits keycodeChosen(code)."""
+
+    keycodeChosen = pyqtSignal(int)
+
+    def __init__(self, mac: bool = False, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(4, 4, 4, 4)
+        self.view = KeyboardView(mac)
+        self.view.keyClicked.connect(self._on_key)
+        v.addWidget(self.view)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Hold with it:"))
+        gui, alt = ("Cmd", "Option") if mac else ("Win", "Alt")
+        self.mod_buttons = {}
+        for title, bit in (("Ctrl", QK_LCTL), ("Shift", QK_LSFT), (alt, QK_LALT), (gui, QK_LGUI)):
+            b = QPushButton(title)
+            b.setCheckable(True)
+            b.setToolTip(f"Switch on, then click a key: assigns {title}+key")
+            self.mod_buttons[bit] = b
+            row.addWidget(b)
+        row.addStretch(1)
+        self.chk_numpad = QCheckBox("Numpad")
+        self.chk_numpad.toggled.connect(self.view.set_numpad)
+        row.addWidget(self.chk_numpad)
+        v.addLayout(row)
+        hint = QLabel("Click a key to assign it to the selected button. Media, F13–F24 and more: "
+                      "the lists on the left or the search.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: gray;")
+        v.addWidget(hint)
+        v.addStretch(1)
+
+    def mods(self) -> int:
+        return sum(bit for bit, b in self.mod_buttons.items() if b.isChecked())
+
+    def set_current(self, code: Optional[int]) -> None:
+        self.view.set_current(code)
+
+    def _on_key(self, code: int) -> None:
+        mods = self.mods()
+        if mods and code < 0xE0:  # a modifier key with modifiers makes no sense; send it plain
+            code |= mods
+        for b in self.mod_buttons.values():
+            b.setChecked(False)  # one combination per click, like the Shortcut page
+        self.keycodeChosen.emit(code)

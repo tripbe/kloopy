@@ -2750,5 +2750,92 @@ class CanvasClickAndNamesTests(unittest.TestCase):
         self.assertNotIn("Turn:", win._button_tooltip(0))
 
 
+
+class KeyboardPageTests(unittest.TestCase):
+    """UI step B: the drawn US keyboard in the Assign pane."""
+
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+
+    def _click(self, view, code):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        key = next(k for k in view.keys() if k.code == code)
+        c = view._rect(key).center()
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
+
+    def _page(self, mac=False):
+        from kloopy.keyboard_view import KeyboardPage
+        page = KeyboardPage(mac=mac)
+        page.resize(700, 320)
+        page.show()
+        self.app.processEvents()
+        self.addCleanup(page.close)
+        got = []
+        page.keycodeChosen.connect(got.append)
+        return page, got
+
+    def test_layout_covers_the_us_keyboard(self):
+        from kloopy.keyboard_view import _layout
+        main, pad = _layout(False)
+        codes = {k.code for k in main}
+        for code in list(range(0x04, 0x53)) + [0x65] + list(range(0xE0, 0xE8)):
+            if code in (0x32,):  # non-US # key, not on ANSI
+                continue
+            self.assertIn(code, codes, hex(code))
+        self.assertEqual({k.code for k in pad}, set(range(0x53, 0x64)))
+        self.assertEqual(len(codes), len(main))  # no key twice
+
+    def test_click_assigns_key_and_modifiers(self):
+        from kloopy.keycodes import QK_LCTL, QK_LSFT
+        page, got = self._page()
+        self._click(page.view, 0x06)  # C
+        self.assertEqual(got, [0x06])
+        page.mod_buttons[QK_LCTL].setChecked(True)
+        page.mod_buttons[QK_LSFT].setChecked(True)
+        self._click(page.view, 0x06)
+        self.assertEqual(got[-1], QK_LCTL | QK_LSFT | 0x06)
+        self.assertFalse(page.mod_buttons[QK_LCTL].isChecked())  # one combination per click
+
+    def test_numpad_switch(self):
+        page, got = self._page()
+        self.assertFalse(any(k.code == 0x62 for k in page.view.keys()))
+        page.chk_numpad.setChecked(True)
+        page.resize(900, 360)
+        self.app.processEvents()
+        self._click(page.view, 0x62)  # KP 0
+        self.assertEqual(got, [0x62])
+
+    def test_mac_labels(self):
+        from kloopy.keycodes import QK_LGUI
+        page, _ = self._page(mac=True)
+        self.assertEqual(page.mod_buttons[QK_LGUI].text(), "Cmd")
+        self.assertIn("Cmd", [k.label for k in page.view.keys()])
+
+    def test_highlight_follows_selected_button(self):
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(Path(tmp)))
+            win.keymap[0][1] = 0x0106  # Ctrl+C
+            win.selected_col = 1
+            win._refresh_canvas_and_summary()
+            self.assertEqual((win.picker.keyboard.view._current_key, win.picker.keyboard.view._current_mods),
+                             (0x06, 0x0100))
+            self.assertTrue(win.picker.select("keyboard"))
+            self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
+            # clicking a key assigns it to the selected button
+            win.resize(1400, 900)
+            win.show()
+            self.app.processEvents()
+            self._click(win.picker.keyboard.view, 0x19)  # V
+            self.assertEqual(win.keymap[0][1], 0x19)
+            win.close()
+
+
 if __name__ == "__main__":
     unittest.main()

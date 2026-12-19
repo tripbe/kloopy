@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support
+from .keyboard_view import KeyboardPage
 from .devices import DeviceModel
 from .keycodes import (
     mac_shortcut,
@@ -228,8 +229,11 @@ def _layer_actions(layer_names: Sequence[str]) -> List[KeyAction]:
     return out
 
 
+KEYBOARD_CATEGORY = "Keyboard Keys"
+
+
 def _keyboard_actions() -> List[KeyAction]:
-    cat = "Keyboard Keys"
+    cat = KEYBOARD_CATEGORY
 
     def sub_for(code: int) -> Optional[str]:
         if 0x04 <= code <= 0x1D:
@@ -538,6 +542,9 @@ class KeyPickerWidget(QWidget):
         self.layer_form = _LayerForm()
         self.layer_form.keycodeChosen.connect(self._choose)
         self.stack.addWidget(self.layer_form)  # index 1
+        self.keyboard = KeyboardPage(mac=platform_support.IS_MACOS)
+        self.keyboard.keycodeChosen.connect(self._choose)
+        self.stack.addWidget(self.keyboard)  # index 2
         split.addWidget(self.stack)
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
@@ -573,6 +580,10 @@ class KeyPickerWidget(QWidget):
         self.stack.addWidget(widget)
         self._pages.append((title, widget))
         self._rebuild_tree()
+
+    def set_current_code(self, code: Optional[int]) -> None:
+        """The selected button's keycode, highlighted on the keyboard page."""
+        self.keyboard.set_current(code)
 
     def note_recent(self, code: int) -> None:
         code &= 0xFFFF
@@ -629,6 +640,8 @@ class KeyPickerWidget(QWidget):
                 add(None, "Layers", ("layers",))
                 continue
             top = add(None, cat, ("list", cat))
+            if cat == KEYBOARD_CATEGORY:
+                add(top, "⌨ Keyboard", ("keyboard",))
             for sub in subs:
                 add(top, sub, ("list", cat, sub))
         for idx, (title, _w) in enumerate(self._pages):
@@ -662,6 +675,10 @@ class KeyPickerWidget(QWidget):
     def _refresh_list(self) -> None:
         text = self.search.text().strip()
         key = self._current_key
+        if not text and (key[0] == "keyboard" or key == ("list", KEYBOARD_CATEGORY)):
+            self.stack.setCurrentWidget(self.keyboard)
+            self.hint.hide()
+            return
         if not text and key[0] == "layers":
             self.stack.setCurrentIndex(1)
             self.hint.hide()
