@@ -1,0 +1,379 @@
+# Architecture overview
+
+How Kloopy fits together: the firmware on the trackball, the desktop app, and the
+build/packaging pipeline. Design rationale is in [DECISIONS.md](DECISIONS.md); invariants
+that must not break are in [CLAUDE.md](../CLAUDE.md#do-not-break).
+
+## The three parts
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        ONE REPO (tripbe/kloopy)                  │
+│                                                                  │
+│  ┌──────────────┐   ┌──────────────┐   ┌──────────────────┐    │
+│  │  firmware/   │   │   kloopy/    │   │   packaging/     │    │
+│  │  QMK C code  │   │  PyQt6 app   │   │  installers      │    │
+│  │  (on device) │   │  (on host)   │   │  (CI + scripts)  │    │
+│  └──────┬───────┘   └──────┬───────┘   └────────┬─────────┘    │
+│         │                  │                     │              │
+│         │   VIA raw HID    │                     │              │
+│         │   32-byte pkts   │                     │              │
+│         │◄────────────────►│                     │              │
+│         │  channel 0x00    │                     │              │
+│         │  (standard VIA)  │                     │              │
+│         │  channel 0x50    │                     │              │
+│         │  (Kloopy custom) │                     │              │
+│         │                  │                     │              │
+│         ▼                  ▼                     ▼              │
+│   RP2040 trackball   Linux / Windows /     .exe / .app /       │
+│   (A+, Nano 2,       macOS desktop          AppImage            │
+│    Adept, …)                                  │              │
+│                                               ▼              │
+│                                          CI builds & tests    │
+│                                          (.github/workflows)  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+| Part | Runs on | Language | Purpose |
+|---|---|---|---|
+| `firmware/` | RP2040 trackball | C (QMK) | Button map, macros, sensor, wheels, LEDs, gestures, settings storage |
+| `kloopy/` | Linux / Windows / macOS | Python + PyQt6 | Configure the trackball over USB HID; build & flash firmware |
+| `packaging/` | CI + developer machines | PowerShell / Bash / Python | Turn a checkout into installable apps (no Python needed) |
+| `.github/` | GitHub Actions | YAML | Test on 3 OSes, build firmware, build installers, cloud firmware builds |
+
+## Firmware architecture
+
+### Layered structure
+
+```
+┌─────────────────────────────────────────┐
+│  Device keymap (firmware/<device>_kde/)  │  ← keymaps[], config.h, device hooks
+│  • A+ (aplus_kde): magnetic wheels       │
+│  • Nano 2 (nano2_kde): one button        │
+│  • Adept (adept_kde): six buttons        │
+│  • Classic/Thumb/Mouse: experimental     │
+├─────────────────────────────────────────┤
+│  Shared core (firmware/common/)          │  ← device-independent logic
+│  • ploopy_kde.c/.h: settings, VIA ch.   │
+│    DPI/sniper, drag scroll, gestures,    │
+│    LEDs, rotation, acceleration          │
+│  • pk_taphold.c: 8 tap/hold slots        │
+│  • pk_bootguard.c: bootloader confirm    │
+│  • pk_sysinfo.c: memory/uptime report    │
+│  • dragscroll_straighten.c (plodah)      │
+│  • task_switch.c (plodah)                │
+├─────────────────────────────────────────┤
+│  QMK + drashna modules                   │  ← third-party (pinned commits)
+│  • Ploopy QMK fork (branch ploopyco/a+)  │
+│  • pointing_device_accel, gestures       │
+└─────────────────────────────────────────┘
+```
+
+**Device hooks.** Each keymap implements `pk_device_*` functions (weak no-op defaults in
+the core): `pk_device_set_defaults`, `pk_device_apply_runtime`, `pk_device_post_init`,
+`pk_device_process_record`, `pk_device_pointing_task`, `pk_device_led_layer`. Capabilities
+are set per device in `config.h` (`PK_DEVICE_TYPE`, `PK_HAS_WHEELS`, `PK_DPI_MIN/MAX`).
+
+**Product catalogue.** `firmware/targets.json` is the single source of truth for which
+products exist: QMK keyboard path, keymap folder, chip, bootloader, tested/experimental
+status. Read by `build-firmware.sh`, CI, and the app (`firmware_catalog.py`).
+
+### Settings storage (EEPROM)
+
+```
+EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes)
+├── bytes 0–191:   pk_config_t (ploopy_kde.h)     ← magic, wheels, gestures, LEDs,
+│                                             DPI, drag scroll, extras (v2)
+├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic, 8 slots × ~12 bytes
+└── (VIA's area follows; growing the block moves it and VIA resets)
+```
+
+**Invariants:** never reorder/resize/remove `pk_config_t` fields (only append, with a safe
+zero-default); `PK_CONFIG_MAGIC` never changes; the `_Static_assert` on size must hold.
+
+### Custom VIA channel 0x50
+
+Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom channel
+(0x50, magic `"PA+"`) carries everything else:
+
+| Value ID | Name | Direction | Contents |
+|---|---|---|---|
+| 0x01 | `VAL_INFO` | get | Protocol version, capabilities, device type, recipe fingerprint, boot guard state |
+| 0x10 | `VAL_WHEEL_GLOBAL` | get/set | Wheel speed, tick size, deadzone, flags |
+| 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
+| 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
+| 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
+| 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
+| 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
+| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle |
+| 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
+| 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
+
+Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
+`CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).
+
+**Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
+Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
+firmware is handled gracefully.
+
+### Bootloader guard (`pk_bootguard.c`)
+
+```
+App sends SAVE_OP_BOOTLOADER ──► PK_BOOT_ARMED (10 s window opens)
+                                      │
+                                      ▼
+                          User holds any button 2 s (ball still)
+                                      │
+                                      ▼
+                              PK_BOOT_HOLDING ──► reset_keyboard() ──► UF2 bootloader
+                                      │
+                                      ▼ (timeout or motion)
+                              PK_BOOT_TIMED_OUT (back to idle)
+```
+
+- Synthetic key events (from tap/hold slots) are ignored — only physical matrix state counts.
+- An overall deadline prevents the state getting stuck.
+- Ball motion during the hold cancels back to `PK_BOOT_ARMED` (re-press required).
+- VIA writes to the keymap or tap/hold slots while the window is open cancel it.
+- `QK_BOOT`/`QK_REBOOT`/`QK_CLEAR_EEPROM` from the keymap are always ignored.
+- Build option `PK_OPT_BOOTLOADER_JUMP` (on by default) can disable the jump entirely.
+
+## App architecture
+
+### Module map (`kloopy/kloopy/`)
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                        main_window.py                             │
+│  • Top-level window: device selector, tabs, Import/Export, log   │
+│  • Profiles & backups, keyboard shortcuts, tray icon             │
+├──────────────────────────────────────────────────────────────────┤
+│  Tabs                                                            │
+│  ├── canvas.py          Button map picture (click to select)     │
+│  ├── picker.py          Assign pane (searchable action tree)     │
+│  ├── macro_editor.py    Macro slot editor (record, reorder)      │
+│  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
+│  │                      gestures, LEDs, tap/hold, sysinfo)       │
+│  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
+│  ├── github_dialog.py   Import from GitHub (preview + apply)     │
+│  └── log_pane.py        Log + live watch (button presses, modes) │
+├──────────────────────────────────────────────────────────────────┤
+│  Device communication                                            │
+│  ├── hid_device.py      VIA raw HID: hidraw (Linux) / hidapi     │
+│  │                      (Win/macOS); MockPloopyDevice for tests  │
+│  ├── custom_channel.py  Channel 0x50 protocol client + models    │
+│  ├── devices.py         DeviceModel, USB ID → model mapping      │
+│  └── keycodes.py        QMK keycode parse/format/describe        │
+├──────────────────────────────────────────────────────────────────┤
+│  Firmware build & flash                                          │
+│  ├── firmware_catalog.py  Reads firmware/targets.json            │
+│  ├── firmware_manager.py  Recipes, library, build methods        │
+│  ├── firmware_builder.py  Local QMK build, build_opts generation │
+│  └── cloud_build.py       GitHub Actions / container builds      │
+├──────────────────────────────────────────────────────────────────┤
+│  Data & profiles                                                 │
+│  ├── profiles.py        Profile save/load (JSON), backups        │
+│  ├── macros.py          Macro step model, summarize, risky_steps │
+│  ├── macro_presets.py   Built-in + user presets                  │
+│  ├── preset_preview.py  Preview widget for imports               │
+│  ├── github_files.py    Fetch files from GitHub (allowlist, caps)│
+│  └── resources.py       Find bundled files in packaged apps      │
+├──────────────────────────────────────────────────────────────────┤
+│  Platform abstraction (the ONLY place OS checks live)            │
+│  ├── platform_support.py  Settings/cache dirs, desktop detect,   │
+│  │                        RP2 drive finding, process kill, hints │
+│  └── kde_mouse.py         KWin D-Bus per-device mouse settings   │
+│                           (KDE only, hidden elsewhere)           │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### HID transport
+
+```
+┌─────────────┐     ┌──────────────┐     ┌──────────────┐
+│   Linux     │     │   Windows    │     │    macOS     │
+│ /dev/hidraw │     │   hidapi     │     │   hidapi     │
+│ (pure Python)│     │  (pip pkg)   │     │  (pip pkg)   │
+└──────┬──────┘     └──────┬───────┘     └──────┬───────┘
+       │                   │                    │
+       └───────────────────┼────────────────────┘
+                           │
+                   32-byte VIA packets
+                           │
+                  ┌────────▼────────┐
+                  │  RP2040 trackball│
+                  │  channel 0x00:  │
+                  │  standard VIA   │
+                  │  channel 0x50:  │
+                  │  Kloopy custom  │
+                  └─────────────────┘
+```
+
+`KLOOPY_HID_BACKEND=hidapi` forces hidapi on Linux (uses its `hidraw` module, since the
+default libusb backend doesn't report the usage page). `MockPloopyDevice` in
+`hid_device.py` simulates the firmware protocol for tests and the offline preview.
+
+### Data flow: reading the button map
+
+```
+User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
+                       │
+                       ▼
+                  Sends VIA GET_LAYER_COUNT, GET_LAYER_SIZE, etc. (channel 0x00)
+                       │
+                       ▼
+                  Firmware replies with dynamic keymap bytes
+                       │
+                       ▼
+                  keycodes.py parses bytes → QMK keycode expressions
+                       │
+                       ▼
+                  canvas.py renders the button picture
+                       │
+                       ▼
+                  Sends VAL_INFO (channel 0x50) to detect custom firmware
+                       │
+                       ▼
+                  custom_tabs.py shows/hides custom settings tabs
+```
+
+### Data flow: flashing firmware
+
+```
+User clicks Build & Flash ──► build_dialog.py
+                                  │
+                    ┌─────────────┼─────────────┐
+                    ▼             ▼             ▼
+              Local QMK      Container      GitHub Actions
+              (firmware_     (firmware_     (cloud_build.py
+               builder.py)    manager.py)     → build-recipe.yml)
+                    │             │             │
+                    └─────────────┼─────────────┘
+                                  ▼
+                          .uf2 file produced
+                                  │
+                                  ▼
+                    inspect_uf2() validates (magic, family ID)
+                                  │
+                                  ▼
+                    Back up button map + macros (profiles.py)
+                                  │
+                                  ▼
+                    SAVE_OP_BOOTLOADER → bootguard window
+                                  │
+                                  ▼
+                    User holds button 2 s → UF2 bootloader
+                                  │
+                                  ▼
+                    platform_support.find_rp2_mount()
+                                  │
+                                  ▼
+                    Copy .uf2 to RPI-RP2 drive
+                                  │
+                                  ▼
+                    Wait for trackball to re-enumerate
+                                  │
+                                  ▼
+                    Restore button map + macros
+```
+
+## Build & packaging architecture
+
+### CI pipeline (`.github/workflows/`)
+
+```
+Push to main ──┬──► ci.yml ──────► Tests on Linux, Windows, macOS (Intel)
+               │                   Firmware builds (QMK container, pinned digest)
+               │                   Upload kloopy-firmware artifact
+               │
+               ├──► windows-app.yml ─► PyInstaller + Inno Setup → Kloopy-Setup.exe
+               │
+               ├──► macos-app.yml ───► PyInstaller + dmg → Kloopy.app + .dmg
+               │
+               ├──► linux-app.yml ───► PyInstaller + appimagetool → .AppImage
+               │
+               └──► build-recipe.yml ─► On-demand firmware build (firmware manager
+                                        cloud method; driven by gh CLI from the app)
+```
+
+**Supply chain pinning** (post-security-review): GitHub Actions pinned to commit SHAs,
+QMK container image pinned by digest, Python packages pinned with hashes in
+`packaging/requirements/` (`pins.json` → `lock.py`).
+
+### Packaging outputs
+
+| Platform | Script | Output | Notes |
+|---|---|---|---|
+| Windows | `packaging/windows/build.ps1` | `Kloopy-Setup-<ver>.exe` | Per-user install, no admin; unsigned (SmartScreen warns) |
+| macOS | `packaging/macos/build.sh` | `Kloopy.app` + `.dmg` | macOS 11+; Qt pinned <6.8; unsigned (quarantine on first run) |
+| Linux | `packaging/linux/build-appimage.sh` | `Kloopy-<ver>-x86_64.AppImage` | glibc 2.35+ (CI) or build machine's glibc; bundles udev rule |
+
+Packaged apps find their bundled files (prebuilt firmware, udev rule, presets) through
+`kloopy/resources.py`, which checks the PyInstaller bundle dir first, then the source tree.
+
+### Firmware build methods
+
+| Method | Where | Requirements |
+|---|---|---|
+| Local QMK | Developer machine | QMK CLI, ARM GCC, Ploopy QMK fork on `ploopyco/a+` branch, drashna modules |
+| Container | Any OS with Docker/Podman | QMK's official `qmk_cli` image (pinned by digest); QMK checkout in user cache (~1.4 GB) |
+| GitHub Actions | Any OS with `gh` CLI | `build-recipe.yml` on the default branch of the user's fork; `gh auth login` |
+| Ready-made | Any OS (from the app) | Nothing — files in `firmware/prebuilt/`, verified against `SHA256SUMS` |
+
+## Security boundaries
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Host computer                                              │
+│  ┌─────────────────┐    ┌──────────────────┐                │
+│  │  Kloopy app     │    │  Malicious process│                │
+│  │  (trusted)      │    │  (any user process│                │
+│  │                 │    │   can open HID)   │                │
+│  └────────┬────────┘    └────────┬─────────┘                │
+│           │                      │                          │
+│           │  VIA + custom channel │                          │
+│           │◄────────────────────►│                          │
+└───────────┼──────────────────────┼──────────────────────────┘
+            │                      │
+            ▼                      ▼
+┌─────────────────────────────────────────────────────────────┐
+│  RP2040 trackball                                           │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │  Bootloader guard (pk_bootguard.c)                    │   │
+│  │  • Ignores synthetic key events                       │   │
+│  │  • Requires physical 2 s button hold                  │   │
+│  │  • Overall deadline, motion cancel, VIA-write cancel  │   │
+│  │  • QK_BOOT from keymap always ignored                 │   │
+│  └──────────────────────────────────────────────────────┘   │
+│                          │                                   │
+│                          ▼ (only after physical confirm)     │
+│                   UF2 bootloader ──► flash new firmware      │
+└─────────────────────────────────────────────────────────────┘
+```
+
+The guard stops **persistent** firmware replacement. It does not stop a malicious process
+from changing the button map or writing macros (that is the access VIA configuration is
+built on). See [DECISIONS.md](DECISIONS.md) #9 and [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+
+## Key invariants (do not break)
+
+1. **EEPROM layout**: `pk_config_t` (bytes 0–191) and tap/hold slots (bytes 192–287) must
+   not move, shrink, or reorder. Only append with safe zero-defaults.
+2. **Custom channel protocol**: magic `"PA+"`, value IDs, byte offsets shared between
+   firmware and `custom_channel.py`. Change both sides together; keep v1 firmware working.
+3. **VIA reset behaviour**: firmware build date or layer count change resets button map and
+   macros. Anything that flashes must back up first and offer restore.
+4. **Bootloader guard**: never reboot into the bootloader without the on-device hold.
+5. **Flashing safety**: never copy a UF2 to an RPI-RP2 drive that may belong to another
+   board without asking; only report success after the trackball leaves and returns.
+6. **Old user data**: profiles with schema `ploopy-aplus-profile-v1` and the old settings
+   folder `~/.config/ploopy-aplus-config` must still load.
+
+## Further reading
+
+- [DECISIONS.md](DECISIONS.md) — why each architectural choice was made
+- [CLAUDE.md](../CLAUDE.md) — repo layout, commands, conventions for contributors
+- [PLATFORMS.md](PLATFORMS.md) — per-OS support status and differences
+- [SECURITY_REVIEW.md](SECURITY_REVIEW.md) — threat model and remediations
+- [TOUR.md](TOUR.md) — visual walkthrough of the app
+- [TODO.md](TODO.md) — planned features
