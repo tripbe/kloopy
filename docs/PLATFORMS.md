@@ -90,6 +90,11 @@ second A+ that came with stock firmware:
 | 5 | Mac (MacBook 2014, macOS 11.7.11, 4 GB, Python 3.14 from python.org): `packaging/macos/build.sh` over SSH | ✅ tests pass; app + 37 MB disk image built in 2 min; 79 binaries, newest minimum macOS 11.0; the bundled `Kloopy --check` reads an Adept on stock VIA firmware (8 layers, button map) without asking for Input Monitoring. Window not checked yet |
 | 7 | Mac (MacBook 2014, Big Sur) with an Adept: assigning buttons and flashing from the app | ✅ reported working by the user on 2026-12-19 (log not captured) |
 | 6 | Linux AppImage (`packaging/linux/build-appimage.sh`, built on Manjaro, glibc 2.44) | ✅ 73 MB AppImage; `--check` reads the A+ and the Nano 2 (Custom FW v2); bundles the ready-made firmware, SHA256SUMS and the udev rule. The downloadable build comes from CI on Ubuntu 22.04 (glibc 2.35+) |
+| 8 | Windows 11 laptop A+, main after v0.2.0: Build & Flash with the bootloader guard, then the new UI (layer tabs, wheel "Assign to: Turn", All layers table, Watch trackball log) | ✅ flash asked to hold a trackball button for 2 s, the A+ came back with Custom FW v2 and the button map was restored; per-layer wheel turns (L2: Zoom on the right wheel, Volume on the left) and button presses show in the log. Screenshot below |
+
+![Kloopy on Windows 11 with the A+: Custom Firmware tab, wheel turn on layer 2, All layers table and the trackball log](images/windows-11.png)
+
+*Real-hardware screenshot (Windows 11, A+), unlike the offline-preview images in `screenshots/`; checked for personal data before adding.*
 
 ## Still to do
 
