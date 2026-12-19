@@ -185,4 +185,8 @@ the factory row). The Gestures tab's table is not used by this firmware; its thr
 four-way settings are. Gesture start events carry the active layer, so the on-screen guide
 shows that layer's set and name. Off, the firmware is byte-for-byte the usual one, and the
 option counts in a recipe's fingerprint only when on.
+The firmware's layer-count check (`pk_config_t.keymap_layers`) also records the width
+(+0x40), so switching between the two firmwares clears the shifted button map and macros
+and Kloopy restores them. VIA alone does not: it resets only when the build date changes,
+and two builds on the same day share one (seen on the first flash, 2026-12-19).
 

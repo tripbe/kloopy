@@ -54,6 +54,9 @@ class ModelTests(unittest.TestCase):
         cfg = (REPO / "firmware/nano2_kde/config.h").read_text()
         self.assertIn("#    define MATRIX_COLS 9", cfg)
         self.assertIn("#    define PK_GESTURE_CELL_COL 1", cfg)
+        # switching between the plain and the wider button map resets it (pk_check_layer_count)
+        self.assertIn("#    define PK_KEYMAP_SHAPE (DYNAMIC_KEYMAP_LAYER_COUNT | 0x40)",
+                      (REPO / "firmware/common/ploopy_kde.c").read_text())
         hdr = (REPO / "firmware/common/ploopy_kde.h").read_text()
         self.assertIn(f"#define PK_CAP2_LAYER_GESTURES 0x{cc.CAP2_LAYER_GESTURES:02X}", hdr)
 

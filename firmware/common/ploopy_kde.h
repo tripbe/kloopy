@@ -159,10 +159,11 @@ typedef struct __attribute__((packed)) {
     uint16_t          ts_key;            /* task switch tap key */
     uint8_t           ts_hold_x10ms;     /* modifier hold after release, x10 ms */
     int16_t           sensor_angle_full; /* -180..180; supersedes sensor_angle_deg */
-    /* VIA keymap layer count of the firmware that last ran (0 / 0xFF = unknown). The
-     * macro storage starts right after the layers, so a firmware with a different layer
-     * count must clear the old button map and macros (VIA itself only resets when the
-     * build date changes). */
+    /* VIA keymap layer count of the firmware that last ran (0 / 0xFF = unknown), plus
+     * 0x40 for the wider button map of the "gestures per layer" build (PK_KEYMAP_SHAPE).
+     * The macro storage starts right after the layers, so a firmware with a different
+     * layer count or width must clear the old button map and macros (VIA itself only
+     * resets when the build date changes). */
     uint8_t           keymap_layers;
 } pk_config_t;
 

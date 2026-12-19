@@ -17,7 +17,8 @@
  * cells after the real button, one per gesture direction (E, SE, S, SW, W, NW, N, NE),
  * so every layer has its own gestures, edited like buttons. QMK's generated
  * info_config.h (read before this file) sizes the matrix for the one real button;
- * NO_PIN cells are never scanned. Changes the button map's shape: VIA resets it. */
+ * NO_PIN cells are never scanned. Changes the button map's shape: the firmware resets
+ * the button map and macros when it changes (pk_check_layer_count). */
 #ifndef PK_OPT_LAYER_GESTURES
 #    define PK_OPT_LAYER_GESTURES 0
 #endif

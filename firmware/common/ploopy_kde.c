@@ -795,17 +795,27 @@ bool led_update_user(led_t led_state) {
     return true;
 }
 
-/* After a flash that changed the layer count, the stored button map and macros are
- * shifted garbage: reset both to the firmware defaults. Kloopy restores the user's copy. */
+/* The button map's shape as pk_config_t.keymap_layers records it: the layer count, plus
+ * 0x40 when every layer has the 8 gesture cells (the usual firmware stores the plain
+ * count, as before). */
+#if PK_OPT_LAYER_GESTURES
+#    define PK_KEYMAP_SHAPE (DYNAMIC_KEYMAP_LAYER_COUNT | 0x40)
+#else
+#    define PK_KEYMAP_SHAPE DYNAMIC_KEYMAP_LAYER_COUNT
+#endif
+
+/* After a flash that changed the layer count or the button map's width, the stored button
+ * map and macros are shifted garbage: reset both to the firmware defaults. Kloopy restores
+ * the user's copy. */
 static void pk_check_layer_count(void) {
-    if (ext_cfg.keymap_layers == DYNAMIC_KEYMAP_LAYER_COUNT) {
+    if (ext_cfg.keymap_layers == PK_KEYMAP_SHAPE) {
         return;
     }
     if (ext_cfg.keymap_layers != 0 && ext_cfg.keymap_layers != 0xFF) {
         dynamic_keymap_reset();
         dynamic_keymap_macro_reset();
     }
-    ext_cfg.keymap_layers = DYNAMIC_KEYMAP_LAYER_COUNT;
+    ext_cfg.keymap_layers = PK_KEYMAP_SHAPE;
     pk_save_config();
 }
 
