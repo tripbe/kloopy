@@ -118,12 +118,17 @@ class KeycodeTests(unittest.TestCase):
             self.assertEqual(parse_keycode(human), combo)
 
     def test_kde_preset_structure(self) -> None:
+        from unittest import mock
+
+        from kloopy import keycodes
+
         self.assertEqual(len(KDE_LAYER3_PRESET), 8)
         # Button 5 (col 2) must stay transparent on Layer 3
         self.assertEqual(KDE_LAYER3_PRESET[2], 0x0001)
-        self.assertIn("Overview", describe_keycode(KDE_LAYER3_PRESET[0]))
-        self.assertIn("Prev Desktop", describe_keycode(KDE_LAYER3_PRESET[1]))
-        self.assertIn("Next Desktop", describe_keycode(KDE_LAYER3_PRESET[3]))
+        with mock.patch.object(keycodes, "_IS_MACOS", False):  # KDE names, not macOS Cmd ones
+            self.assertIn("Overview", describe_keycode(KDE_LAYER3_PRESET[0]))
+            self.assertIn("Prev Desktop", describe_keycode(KDE_LAYER3_PRESET[1]))
+            self.assertIn("Next Desktop", describe_keycode(KDE_LAYER3_PRESET[3]))
 
 
 class ProfileStoreTests(unittest.TestCase):
@@ -1262,7 +1267,8 @@ class AssignPaneTests(unittest.TestCase):
         from kloopy import platform_support
 
         app = QApplication.instance() or QApplication([])
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(platform_support, "desktop", lambda: "kde"):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(platform_support, "desktop", lambda: "kde"), \
+                mock.patch.object(platform_support, "IS_MACOS", False):  # Ctrl shortcuts, as on KDE
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
