@@ -1,8 +1,9 @@
 # Kloopy Security Review — Follow-Up Verification
 
 - **Date:** 2026-12-19
-- **Verified commits:** `4a1c7d3`, `e023fec`, `20900fe`, `d1b88d3`, `6fb2ac9`
-- **Test suite:** `138/138` tests passing (including host-compiled `tests/test_firmware_guard.py` and `tests/test_supply_chain.py`).
+- **Reviewer:** Antigravity (Gemini 3.1 Pro)
+- **Verified commits:** `4a1c7d3`, `e023fec`, `20900fe`, `d1b88d3`, `6fb2ac9`, `11d4d04`, `d70aa94`
+- **Test suite:** `144/144` tests passing on `1d56e95` (including host-compiled `tests/test_firmware_guard.py`, `tests/test_supply_chain.py`, and `FollowUpReviewTests`).
 
 ## Verification Summary
 
@@ -69,3 +70,8 @@ All 7 findings from `docs/SECURITY_REVIEW.md` were properly addressed (#1, #3, #
 | 1. Crash importing a macro-less layout | Fixed (`profile.macros or ()`); test `FollowUpReviewTests.test_import_without_macros_doesnt_crash` |
 | 2. `risky_steps()` Alt+F2 / right modifiers | Fixed as suggested; test `FollowUpReviewTests.test_risky_alt_f2_and_right_modifiers` (LALT/RALT+F2, RCtrl+RAlt+T; Ctrl+C and Alt+F1 stay unflagged) |
 | 3. Stale prebuilt UF2 | Fixed in `11d4d04`: rebuilt from a clean export of `9b77e77` (includes the guard and finding #1), SHA256SUMS and README updated |
+
+## Final Sign-Off (2026-12-19)
+
+- Re-verified `11d4d04` (prebuilt UF2 rebuild + `SHA256SUMS`) and `d70aa94` (`profile.macros or ()` guard + `risky_steps()` `Alt+F2` and right-modifier detection), plus checked `c1dc504` (Linux AppImage build pins `appimagetool` and runtime by SHA-256 and uses `--require-hashes`).
+- Full test suite passes (`144` tests, `1` Windows-only test skipped on Linux). All security review findings and follow-up items are closed.

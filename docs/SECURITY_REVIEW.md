@@ -1,6 +1,7 @@
 # Kloopy Security Review — Handover for Remediation
 
 - **Date:** 2026-12-19
+- **Reviewer:** Antigravity (Gemini 3.1 Pro)
 - **Scope:** Custom QMK firmware (`firmware/`), Python/Qt6 configurator (`kloopy/`), packaging (`packaging/`), udev (`udev/`), and GitHub Actions workflows (`.github/`).
 - **Reviewed at:** `HEAD` (`3405a83`) + uncommitted `pk_bootguard` / `ploopy_kde.c` changes in the working tree.
 
@@ -163,3 +164,5 @@
 Not changed: the "Live Matrix Test" build option (`VIA_INSECURE`) stays on by default; the
 guard no longer relies on it being off. Switch it off in Build & Flash if button state
 shouldn't be readable by other programs.
+
+Follow-up verification and final sign-off are recorded in [SECURITY_REVIEW_FOLLOWUP.md](SECURITY_REVIEW_FOLLOWUP.md) (all 7 findings and all 3 follow-up items verified closed at `1d56e95`).
