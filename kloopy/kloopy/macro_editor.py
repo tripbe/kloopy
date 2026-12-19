@@ -258,6 +258,12 @@ class MacroEditor(QWidget):
         for preset in macro_presets.TEST_PRESETS:
             self._add_preset_action(tests, preset)
         here = macro_presets.system_for_this_computer()
+        demo = macro_presets.demo_set(here)
+        if demo is not None:
+            act = menu.addAction("Demo set: fill the empty slots")
+            act.setToolTip("Macros that show what macros can do; slot 0 pairs with the Tap / Hold demo set")
+            act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
+            menu.addSeparator()
         systems = [here] + [n for n in macro_presets.SYSTEM_PRESETS if n != here]
         for name in systems:
             sub = menu.addMenu(name + (" (this computer)" if name == here else ""))

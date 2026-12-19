@@ -3,6 +3,16 @@
 Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do).
 
+## Layout-aware text macros (e.g. German QWERTZ)
+
+Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not
+characters). On German QWERTZ, y and z swap and most symbols move, so "Hello from
+Kloopy!" comes out as "Hello from Kloopz" with a wrong last character, and the presets
+"KRunner: system settings" and "Spotlight: Activity Monitor" type a z for the y. Idea:
+pick the computer's layout in the Macros tab and translate text to keycodes for it when
+saving. Until then, new text presets use letters without y/z only (see
+`kloopy/kloopy/data/presets.json`).
+
 ## Nano 2: hold-still-to-drag for "Click / Hold for Gestures" (optional)
 
 The button itself is done (2026-12-18): keycode `PKC_CLICK_GESTURE` (0x7E4E), and the Nano 2

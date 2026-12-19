@@ -1,22 +1,28 @@
-"""Ready-made macros per system (KDE / Linux, Windows, macOS), plus two test macros.
+"""Ready-made macros and tap/hold slots per system (KDE / Linux, Windows, macOS).
 
-Each preset is a list of items: ("key", keycode incl. modifiers), ("text", str) or
-("wait", ms). They become MacroSteps with steps_for_keycode, so shortcuts are sent as
-press modifier → tap key → release modifier, exactly like a recorded macro.
+The presets live in data/presets.json (schema kloopy-presets-v1), with keycodes written
+as QMK expressions (LCTL(KC_C), PKC_SNIPER, …); this module turns them into
+MacroPresets and TapHoldPresets. Macro items are ("key", keycode incl. modifiers),
+("text", str) or ("wait", ms); they become MacroSteps with steps_for_keycode, so
+shortcuts are sent as press modifier → tap key → release modifier, exactly like a
+recorded macro. A demo set per system fills the macro and tap/hold slots together.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Sequence, Tuple, Union
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from . import platform_support
+from .custom_channel import TapHoldSlot
+from .keycodes import parse_keycode
 from .macros import MacroSlot, MacroStep, steps_for_keycode
 
-# modifiers (QMK) and keys used below
-CTL, SFT, ALT, GUI = 0x0100, 0x0200, 0x0400, 0x0800
-A, C, L, R, S, T, V = 0x04, 0x06, 0x0F, 0x15, 0x16, 0x17, 0x19
-N4, ENTER, ESC, SPACE, HOME, END, LEFT, RIGHT, F5 = 0x21, 0x28, 0x29, 0x2C, 0x4A, 0x4D, 0x50, 0x4F, 0x3E
+PRESETS_FILE = Path(__file__).resolve().parent / "data" / "presets.json"
+PRESETS_SCHEMA = "kloopy-presets-v1"
+SYSTEMS: Tuple[str, ...] = ("KDE / Linux", "Windows", "macOS")
 
 Item = Tuple[str, Union[int, str]]
 
@@ -44,58 +50,115 @@ class MacroPreset:
         return MacroSlot(self.name, self.steps())
 
 
-def _p(name: str, description: str, *items: Item) -> MacroPreset:
-    return MacroPreset(name, description, tuple(items))
+@dataclass(frozen=True)
+class TapHoldPreset:
+    name: str
+    description: str
+    tap: int = 0
+    hold: int = 0
+    double_tap: int = 0
+    tap_hold: int = 0
+    term_ms: int = 0
+    use: bool = False  # hold starts at once; the tap is sent only if the hold wasn't used
+
+    def slot(self) -> TapHoldSlot:
+        return TapHoldSlot(tap=self.tap, hold=self.hold, double_tap=self.double_tap,
+                           tap_hold=self.tap_hold, term_ms=self.term_ms, movement=self.use)
 
 
-TEST_PRESETS: Tuple[MacroPreset, ...] = (
-    _p("Test: type hello", "Types a line of text: open any text field first.",
-       ("text", "Hello from Kloopy!\n")),
-    _p("Test: keys and waits", "Types 1, waits half a second, 2, waits, 3: shows that delays work.",
-       ("text", "1"), ("wait", 500), ("text", "2"), ("wait", 500), ("text", "3\n")),
-)
+@dataclass(frozen=True)
+class DemoSet:
+    system: str
+    macros: Tuple[MacroPreset, ...]
+    taphold: Tuple[TapHoldPreset, ...]
 
+
+def _keycode(value: Any, where: str) -> int:
+    if isinstance(value, int):
+        if not 0 <= value <= 0xFFFF:
+            raise ValueError(f"{where}: keycode out of range: {value}")
+        return value
+    try:
+        return parse_keycode(str(value))
+    except ValueError as exc:
+        raise ValueError(f"{where}: {exc}") from None
+
+
+def _systems(entry: Dict[str, Any], where: str) -> Tuple[str, ...]:
+    systems = tuple(entry.get("systems") or SYSTEMS)
+    unknown = [s for s in systems if s not in SYSTEMS]
+    if unknown:
+        raise ValueError(f"{where}: unknown system(s) {unknown}")
+    return systems
+
+
+def _macro(entry: Dict[str, Any]) -> MacroPreset:
+    name = str(entry["name"])
+    items: List[Item] = []
+    for kind, value in entry["items"]:
+        if kind == "key":
+            items.append(("key", _keycode(value, f"macro {name!r}")))
+        elif kind == "text":
+            items.append(("text", str(value)))
+        elif kind == "wait":
+            items.append(("wait", int(value)))
+        else:
+            raise ValueError(f"macro {name!r}: unknown item {kind!r}")
+    return MacroPreset(name, str(entry.get("description", "")), tuple(items))
+
+
+def _taphold(entry: Dict[str, Any]) -> TapHoldPreset:
+    name = str(entry["name"])
+    keys = {k: _keycode(entry[k], f"tap/hold {name!r}") if entry.get(k) else 0
+            for k in ("tap", "hold", "double_tap", "tap_hold")}
+    term = int(entry.get("term_ms", 0))
+    if not 0 <= term <= 2550 or term % 10:
+        raise ValueError(f"tap/hold {name!r}: term_ms must be 0–2550 in steps of 10")
+    return TapHoldPreset(name, str(entry.get("description", "")), term_ms=term,
+                         use=bool(entry.get("use", False)), **keys)
+
+
+def load_presets(path: Path = PRESETS_FILE):
+    """(test macros, macros per system, tap/hold presets per system, demo sets per system)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema") != PRESETS_SCHEMA:
+        raise ValueError(f"{path.name}: expected schema {PRESETS_SCHEMA}")
+    tests: List[MacroPreset] = []
+    macros: Dict[str, List[MacroPreset]] = {s: [] for s in SYSTEMS}
+    for entry in data.get("macros", []):
+        preset = _macro(entry)
+        if entry.get("group") == "test":
+            tests.append(preset)
+            continue
+        for s in _systems(entry, f"macro {preset.name!r}"):
+            macros[s].append(preset)
+    taphold: Dict[str, List[TapHoldPreset]] = {s: [] for s in SYSTEMS}
+    for entry in data.get("taphold", []):
+        preset = _taphold(entry)
+        for s in _systems(entry, f"tap/hold {preset.name!r}"):
+            taphold[s].append(preset)
+    demos: Dict[str, DemoSet] = {}
+    for system, demo in data.get("demo", {}).items():
+        if system not in SYSTEMS:
+            raise ValueError(f"demo: unknown system {system!r}")
+        by_macro = {p.name: p for p in macros[system]}
+        by_th = {p.name: p for p in taphold[system]}
+        missing = [n for n in demo.get("macros", []) if n not in by_macro]
+        missing += [n for n in demo.get("taphold", []) if n not in by_th]
+        if missing:
+            raise ValueError(f"demo {system!r}: no such preset(s) {missing}")
+        demos[system] = DemoSet(system, tuple(by_macro[n] for n in demo.get("macros", [])),
+                                tuple(by_th[n] for n in demo.get("taphold", [])))
+    return (tuple(tests), {s: tuple(v) for s, v in macros.items()},
+            {s: tuple(v) for s, v in taphold.items()}, demos)
+
+
+TEST_PRESETS: Tuple[MacroPreset, ...]
 # Sequences that one shortcut can't do; per system, because the shortcuts differ.
-SYSTEM_PRESETS: Dict[str, Tuple[MacroPreset, ...]] = {
-    "KDE / Linux": (
-        _p("Select all + copy", "Ctrl+A, Ctrl+C", ("key", CTL | A), ("key", CTL | C)),
-        _p("Copy page address", "Browser: focus the address bar, copy, leave it",
-           ("key", CTL | L), ("key", CTL | C), ("key", ESC)),
-        _p("Duplicate line", "Editors: copy the current line and paste it below",
-           ("key", HOME), ("key", SFT | END), ("key", CTL | C), ("key", END), ("key", ENTER), ("key", CTL | V)),
-        _p("Terminal: system monitor", "Konsole/terminal (Ctrl+Alt+T), then runs htop",
-           ("key", CTL | ALT | T), ("wait", 900), ("text", "htop\n")),
-        _p("KRunner: system settings", "Alt+Space, then opens System Settings",
-           ("key", ALT | SPACE), ("wait", 400), ("text", "systemsettings\n")),
-        _p("Hard reload page", "Browser: reload without cache (Ctrl+Shift+R)",
-           ("key", CTL | SFT | R)),
-    ),
-    "Windows": (
-        _p("Select all + copy", "Ctrl+A, Ctrl+C", ("key", CTL | A), ("key", CTL | C)),
-        _p("Copy page address", "Browser: focus the address bar, copy, leave it",
-           ("key", CTL | L), ("key", CTL | C), ("key", ESC)),
-        _p("Duplicate line", "Editors: copy the current line and paste it below",
-           ("key", HOME), ("key", SFT | END), ("key", CTL | C), ("key", END), ("key", ENTER), ("key", CTL | V)),
-        _p("Run: Notepad", "Win+R, then starts Notepad",
-           ("key", GUI | R), ("wait", 500), ("text", "notepad\n")),
-        _p("Run: Task Manager", "Win+R, then starts the Task Manager",
-           ("key", GUI | R), ("wait", 500), ("text", "taskmgr\n")),
-        _p("Screenshot region", "Win+Shift+S (Snipping Tool)", ("key", GUI | SFT | S)),
-    ),
-    "macOS": (
-        _p("Select all + copy", "Cmd+A, Cmd+C", ("key", GUI | A), ("key", GUI | C)),
-        _p("Copy page address", "Browser: focus the address bar, copy, leave it",
-           ("key", GUI | L), ("key", GUI | C), ("key", ESC)),
-        _p("Duplicate line", "Editors: copy the current line and paste it below",
-           ("key", GUI | LEFT), ("key", GUI | SFT | RIGHT), ("key", GUI | C), ("key", GUI | RIGHT),
-           ("key", ENTER), ("key", GUI | V)),
-        _p("Spotlight: Terminal", "Cmd+Space, then opens Terminal",
-           ("key", GUI | SPACE), ("wait", 500), ("text", "Terminal\n")),
-        _p("Spotlight: Activity Monitor", "Cmd+Space, then opens Activity Monitor",
-           ("key", GUI | SPACE), ("wait", 500), ("text", "Activity Monitor\n")),
-        _p("Screenshot region", "Cmd+Shift+4", ("key", GUI | SFT | N4)),
-    ),
-}
+SYSTEM_PRESETS: Dict[str, Tuple[MacroPreset, ...]]
+TAPHOLD_PRESETS: Dict[str, Tuple[TapHoldPreset, ...]]
+DEMO_SETS: Dict[str, DemoSet]
+TEST_PRESETS, SYSTEM_PRESETS, TAPHOLD_PRESETS, DEMO_SETS = load_presets()
 
 
 def system_for_this_computer() -> str:
@@ -108,3 +171,11 @@ def system_for_this_computer() -> str:
 
 def all_presets() -> Sequence[MacroPreset]:
     return TEST_PRESETS + tuple(p for ps in SYSTEM_PRESETS.values() for p in ps)
+
+
+def taphold_presets(system: Optional[str] = None) -> Tuple[TapHoldPreset, ...]:
+    return TAPHOLD_PRESETS[system or system_for_this_computer()]
+
+
+def demo_set(system: Optional[str] = None) -> Optional[DemoSet]:
+    return DEMO_SETS.get(system or system_for_this_computer())
