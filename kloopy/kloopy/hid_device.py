@@ -174,7 +174,35 @@ def _hid_module():
             "The hidapi Python package is needed to talk to the trackball on this system: "
             "pip install hidapi"
         ) from exc
+    if platform_support.IS_MACOS:
+        _share_devices_on_macos(hid)
     return hid
+
+
+_macos_shared = False
+
+
+def _share_devices_on_macos(hid) -> bool:
+    """hidapi opens devices exclusively on macOS (hid_init switches it on). Then a second
+    connection to the same trackball fails with "open failed": after a flash, the main window
+    had reconnected and the flash window could not restore the button map. Switch it off once,
+    after hid_init, in the library the binding has loaded. Returns whether that worked."""
+    global _macos_shared
+    if _macos_shared:
+        return True
+    path = getattr(hid, "__file__", None)
+    if not path:
+        return False
+    try:
+        import ctypes
+
+        lib = ctypes.CDLL(path)  # the binding's own, already loaded hidapi
+        lib.hid_init()  # does nothing if already initialised; must come first
+        lib.hid_darwin_set_open_exclusive(0)
+        _macos_shared = True
+    except (OSError, AttributeError):
+        return False  # another binding or an old hidapi: keep its default
+    return True
 
 
 def _list_hidapi() -> List[DiscoveredDevice]:

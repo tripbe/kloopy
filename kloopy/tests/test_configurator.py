@@ -3206,5 +3206,58 @@ class OverviewJumpTests(unittest.TestCase):
         self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
 
 
+
+class MacSharedOpenTests(unittest.TestCase):
+    """macOS: hidapi must not open the trackball exclusively (second connection failed after
+    a flash, so the button map was not restored)."""
+
+    def test_switches_exclusive_off_after_init(self):
+        from unittest import mock
+        from kloopy import hid_device
+        calls = []
+
+        class FakeLib:
+            def hid_init(self):
+                calls.append("init")
+                return 0
+
+            def hid_darwin_set_open_exclusive(self, v):
+                calls.append(("exclusive", v))
+
+        fake_hid = mock.Mock(__file__="/fake/hid.so")
+        with mock.patch.object(hid_device, "_macos_shared", False), \
+             mock.patch("ctypes.CDLL", return_value=FakeLib()) as cdll:
+            self.assertTrue(hid_device._share_devices_on_macos(fake_hid))
+            cdll.assert_called_once_with("/fake/hid.so")
+        self.assertEqual(calls, ["init", ("exclusive", 0)])
+
+    def test_missing_function_is_harmless(self):
+        from unittest import mock
+        from kloopy import hid_device
+
+        class OldLib:
+            def hid_init(self):
+                return 0
+
+        with mock.patch.object(hid_device, "_macos_shared", False), \
+             mock.patch("ctypes.CDLL", return_value=OldLib()):
+            self.assertFalse(hid_device._share_devices_on_macos(mock.Mock(__file__="/x.so")))
+
+    def test_only_on_macos(self):
+        from unittest import mock
+        from kloopy import hid_device
+        fake = mock.Mock()
+        with mock.patch.dict(sys.modules, {"hid": fake, "hidraw": fake}), \
+             mock.patch.object(hid_device, "_share_devices_on_macos") as share:
+            with mock.patch.object(hid_device.platform_support, "IS_MACOS", False), \
+                 mock.patch.object(hid_device.platform_support, "IS_LINUX", False):
+                hid_device._hid_module()
+            share.assert_not_called()
+            with mock.patch.object(hid_device.platform_support, "IS_MACOS", True), \
+                 mock.patch.object(hid_device.platform_support, "IS_LINUX", False):
+                hid_device._hid_module()
+            share.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
