@@ -96,6 +96,7 @@ CI and the app builds are pinned with hashes in `packaging/requirements/` (edit 
 - Before writing to a real trackball (keymap, macros, settings, flashing), ask the user;
   reading (`--check`, telemetry) is fine.
 - Screenshots come from the offline preview (`docs/make_screenshots.py`), so they never
-  show personal data or real paths.
+  show personal data or real paths. Exception: `docs/images/` holds a few real-hardware
+  screenshots for the test logs in `docs/PLATFORMS.md`, each checked for personal data first.
 - Commits in this repo use the GitHub address `6697512+tripbe@users.noreply.github.com`
   (set in the repo's git config). Public repo: github.com/tripbe/kloopy. Ask before pushing.
