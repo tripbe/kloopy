@@ -10,7 +10,7 @@ Status as of 2026-12-18 (on `main`).
 |---|---|---|---|---|
 | Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) |
 | Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ runs from source (Intel, Big Sur), details pending |
-| Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (CI only) |
+| Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (Adept on Big Sur) |
 | Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
 | Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (untested) |
 | Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware |
@@ -19,7 +19,7 @@ Status as of 2026-12-18 (on `main`).
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected |
-| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | 🟡 `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), not yet tested on a Mac |
+| Installer / app bundle | `install-desktop.sh` | `install-desktop.sh` | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ✅ `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), built and reads an Adept on Big Sur |
 
 ## How it differs per system
 
@@ -84,6 +84,7 @@ second A+ that came with stock firmware:
 | 2b | Flashing and assigning buttons with `8baaa44` | ✅ reported working from the GUI; `--check` afterwards: Custom KDE FW v2, 8 layers (dialog log not captured) |
 | 3 | Windows app: `build.ps1` → PyInstaller folder + Inno Setup installer, per-user silent install, start from the Start menu | ✅ `kloopy-cli.exe --check` reads the A+; the installed app connects (Custom FW), finds the bundled ready-made firmware and offers GitHub Actions as its build method (cloud build itself not run yet) |
 | 4 | Mac (Intel, macOS 11 Big Sur): Kloopy from source (`pip install`, `python kloopy/bin/kloopy`) | ✅ reported working by the user on 2026-12-19 (details not captured) |
+| 5 | Mac (MacBook 2014, macOS 11.7.11, 4 GB, Python 3.14 from python.org): `packaging/macos/build.sh` over SSH | ✅ tests pass; app + 37 MB disk image built in 2 min; 79 binaries, newest minimum macOS 11.0; the bundled `Kloopy --check` reads an Adept on stock VIA firmware (8 layers, button map) without asking for Input Monitoring. Window not checked yet |
 
 ## Still to do
 
