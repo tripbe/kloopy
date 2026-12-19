@@ -88,6 +88,18 @@ class FirmwareEventsTests(unittest.TestCase):
             out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
+            # built without the option (PK_OPT_GESTURE_EVENTS 0): gestures only, no reports
+            shutil.copy(HERE / "firmware" / "test_events_off.c", t / "test_events_off.c")
+            exe_off = t / "test_events_off"
+            build = subprocess.run(
+                [CC, "-std=c11", "-Wall", "-Werror", "-DPK_OPT_GESTURE_EVENTS=0", "-I", str(t),
+                 "-o", str(exe_off), str(t / "test_events_off.c"), str(t / "pk_gestures.c"),
+                 str(t / "pk_events.c"), "-lm"],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            off = subprocess.run([str(exe_off)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
+
         # the shared protocol constants match the firmware
         header = (COMMON / "pk_events.h").read_text()
         self.assertIn("#define PK_EVT_MARKER 0x%02X" % cc.EVT_MARKER, header)

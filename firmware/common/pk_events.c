@@ -10,6 +10,8 @@
 #include "ploopy_kde.h"
 #include "pk_gestures.h"
 
+#if PK_OPT_GESTURE_EVENTS
+
 static uint32_t lease_start = 0;
 static uint32_t lease_ms    = 0; /* 0 = nobody asked */
 static uint8_t  seq         = 0;
@@ -86,3 +88,5 @@ void pk_events_gesture_end(uint8_t direction, bool sent) {
     uint8_t p[2] = {direction, sent ? 1 : 0};
     send_event(PK_EVT_GESTURE_END, p, sizeof(p));
 }
+
+#endif /* PK_OPT_GESTURE_EVENTS */

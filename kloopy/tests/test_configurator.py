@@ -2637,6 +2637,20 @@ class BootGuardTests(unittest.TestCase):
         self.assertEqual(base.recipe_id, on.recipe_id)  # existing recipes keep their fingerprint
         self.assertNotEqual(base.recipe_id, off.recipe_id)
 
+    def test_gesture_events_option_keeps_fingerprints(self):
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+
+        opt = fb.OPTIONS_BY_KEY["gesture_events"]
+        self.assertIs(opt.default, True)
+        self.assertEqual(opt.macro, "PK_OPT_GESTURE_EVENTS")
+        self.assertIn("#define PK_OPT_GESTURE_EVENTS 0", fb.render_header({"gesture_events": False}))
+        base = fm.Recipe("r", "nano2", "kloopy", {})
+        on = fm.Recipe("r", "nano2", "kloopy", {"gesture_events": True})
+        off = fm.Recipe("r", "nano2", "kloopy", {"gesture_events": False})
+        self.assertEqual(base.recipe_id, on.recipe_id)
+        self.assertNotEqual(base.recipe_id, off.recipe_id)
+
     def test_bootloader_key_not_offered(self):
         from kloopy.picker import build_catalog
 

@@ -71,6 +71,13 @@ BUILD_OPTIONS: List[BuildOption] = [
         macro="PK_OPT_BOOTLOADER_JUMP",
     ),
     BuildOption(
+        "gesture_events", "On-screen gesture guide support", True,
+        "Lets the gesture guide (kloopy --hud) show the gesture directions while you hold the "
+        "gesture button: the trackball reports the gesture as it happens, but only while a "
+        "program asks for it. Off = no gesture reports at all; gestures still work.",
+        macro="PK_OPT_GESTURE_EVENTS",
+    ),
+    BuildOption(
         "hires_scroll", "Hi-res scrolling", True,
         "Wheel reports in fractions of a notch (smooth scrolling on KDE). Off = classic "
         "notches everywhere; drag-scroll divisors then act ~120x stronger, retune them.",

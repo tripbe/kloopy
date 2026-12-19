@@ -118,7 +118,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, types gesture
 start, move (total x/y and the direction it would fire) and end (direction, keycode sent).
 Every open handle receives them, so request/response readers (Kloopy) skip reports that
-start with `0xEC`.
+start with `0xEC`. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
 
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).

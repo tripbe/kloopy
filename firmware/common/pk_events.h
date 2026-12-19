@@ -22,11 +22,19 @@
  * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
  * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.
  * Advertised by PK_CAP2_EVENTS in VAL_INFO byte 24.
+ *
+ * Build option PK_OPT_GESTURE_EVENTS (on by default; Build & Flash dialog, recipes): built
+ * with 0, the firmware has none of this: VAL_EVENTS is unhandled, the capability bit is
+ * clear and the hooks below compile to nothing. Gestures work either way.
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#ifndef PK_OPT_GESTURE_EVENTS
+#    define PK_OPT_GESTURE_EVENTS 1
+#endif
 
 #define PK_EVT_VERSION 0x01
 #define PK_EVT_MARKER 0xEC
@@ -41,6 +49,9 @@ enum pk_event_type {
     PK_EVT_GESTURE_END   = 0x03,
 };
 
+#if PK_OPT_GESTURE_EVENTS
+#    define PK_CAP2_EVENTS_IF_BUILT PK_CAP2_EVENTS
+
 /* VAL_EVENTS get handler: data is the 32-byte VIA buffer, replied in place. */
 void pk_events_request(uint8_t *data);
 bool pk_events_active(void);
@@ -48,3 +59,22 @@ bool pk_events_active(void);
 void pk_events_gesture_start(uint16_t threshold);
 void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction);
 void pk_events_gesture_end(uint8_t direction, bool sent);
+#else
+#    define PK_CAP2_EVENTS_IF_BUILT 0
+
+static inline bool pk_events_active(void) {
+    return false;
+}
+static inline void pk_events_gesture_start(uint16_t threshold) {
+    (void)threshold;
+}
+static inline void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction) {
+    (void)x;
+    (void)y;
+    (void)direction;
+}
+static inline void pk_events_gesture_end(uint8_t direction, bool sent) {
+    (void)direction;
+    (void)sent;
+}
+#endif

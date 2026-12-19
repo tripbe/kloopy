@@ -150,7 +150,10 @@ lapses unless renewed (lease of up to 30 s, the HUD renews every few seconds). T
 a VIA *get*: every custom *set* cancels an open bootloader confirmation, and a HUD renewing
 during a flash must not do that. Event reports start with `0xEC`, which no VIA reply starts
 with; Kloopy skips them. Advertised by bit 0x04 of `VAL_INFO` byte 24 (`PK_CAP2_EVENTS`);
-nothing is stored on the trackball, and the guide's own settings live on the computer.
+nothing is stored on the trackball, and the guide's own settings live on the computer. A build
+option (`PK_OPT_GESTURE_EVENTS`, "On-screen gesture guide support", on by default) leaves the
+whole thing out of the firmware, for every build method (local, container, GitHub Actions);
+like the bootloader jump, it counts in a recipe's fingerprint only when turned off.
 Gesture recognition moved from the drashna/pointing_device_gestures module into
 `pk_gestures.c` (same maths, adapted with its copyright header), because the module keeps
 the movement to itself and swallows it before our code sees it; the guide needs the live
