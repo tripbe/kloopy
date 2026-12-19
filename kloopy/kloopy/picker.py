@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
 from . import platform_support
 from .devices import DeviceModel
 from .keycodes import (
+    mac_shortcut,
     BASIC_KEYCODES,
     BUILDER_KEYS,
     PICKER_CATEGORIES,
@@ -259,6 +260,28 @@ def _keyboard_actions() -> List[KeyAction]:
     return out
 
 
+def _for_system(items: List[KeyAction], mac: bool) -> List[KeyAction]:
+    """Editing and browser shortcuts as the system expects them: on macOS Cmd instead of
+    Ctrl, browser history on Cmd+[ / Cmd+], reload on Cmd+R."""
+    if not mac:
+        return items
+    replace = {
+        "Back (Alt+Left)": KeyAction("Back (Cmd+[)", QK_LGUI | 0x002F, ("Browsing", "Page"), "history"),
+        "Forward (Alt+Right)": KeyAction("Forward (Cmd+])", QK_LGUI | 0x0030, ("Browsing", "Page"), "history"),
+        "Reload (F5)": KeyAction("Reload (Cmd+R)", QK_LGUI | 0x0015, ("Browsing", "Page"), "refresh"),
+    }
+    out: List[KeyAction] = []
+    for item in items:
+        if item.label in replace:
+            out.append(replace[item.label])
+            continue
+        mac_form = mac_shortcut(item.code, item.label)
+        if mac_form is None:
+            continue
+        out.append(KeyAction(mac_form[1], mac_form[0], item.path, item.keywords))
+    return out
+
+
 def build_catalog(
     model: DeviceModel,
     has_custom_fw: bool,
@@ -267,6 +290,7 @@ def build_catalog(
     macro_names: Optional[Dict[int, str]] = None,
     include_kde: Optional[bool] = None,
     taphold_names: Optional[Dict[int, str]] = None,
+    mac: Optional[bool] = None,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -275,6 +299,8 @@ def build_catalog(
     macro_names = macro_names or {}
     if include_kde is None:
         include_kde = platform_support.desktop() == "kde"
+    if mac is None:
+        mac = platform_support.IS_MACOS
     macros = [
         KeyAction(
             f"Macro {i}: {macro_names[i]}" if macro_names.get(i) else f"Macro {i}",
@@ -304,8 +330,7 @@ def build_catalog(
     return (
         (_kde_actions() if include_kde else [])
         + _mouse_actions(model, has_custom_fw)
-        + _editing_actions()
-        + _browsing_actions()
+        + _for_system(_editing_actions() + _browsing_actions(), mac)
         + _media_actions()
         + _layer_actions(layer_names)
         + taphold

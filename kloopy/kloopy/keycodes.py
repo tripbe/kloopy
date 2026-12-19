@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Dict, List, Optional, Sequence, Tuple
+import sys as _sys
+
+_IS_MACOS = _sys.platform == "darwin"
 
 
 # ---------------------------------------------------------------------------
@@ -384,10 +387,46 @@ def format_keycode(code: int) -> str:
     return f"0x{code:04X}"
 
 
+def mac_shortcut(code: int, label: str) -> "Tuple[int, str] | None":
+    """The macOS form of a Ctrl-based editing/browser shortcut: Cmd instead of Ctrl
+    (Cmd+C for Ctrl+C). Ctrl+Tab stays (browsers use it on macOS too), Ctrl+Left/Right
+    become Option+Left/Right (word jumps), and Redo Ctrl+Y has no macOS form (None)."""
+    if not (code & QK_LCTL) or code & QK_RMODS:
+        return code, label
+    basic = code & 0xFF
+    if basic == 0x2B:  # Tab: Ctrl+Tab / Ctrl+Shift+Tab switch tabs on macOS as well
+        return code, label
+    if code == QK_LCTL | 0x001C:  # Ctrl+Y redo: Cmd+Y is History in macOS browsers
+        return None
+    if basic in (0x50, 0x4F) and not code & (QK_LSFT | QK_LALT | QK_LGUI):
+        return (code & ~QK_LCTL) | QK_LALT, label.replace("Ctrl+", "Option+")
+    return (code & ~QK_LCTL) | QK_LGUI, label.replace("Ctrl+", "Cmd+")
+
+
+def _mac_combo_names() -> Dict[int, str]:
+    out: Dict[int, str] = {}
+    for code, label in FRIENDLY_COMBO_NAMES.items():
+        if not code & QK_LCTL or code & QK_LALT:
+            continue  # KDE-only Meta/Alt names and Ctrl+Alt combos don't apply on macOS
+        mac = mac_shortcut(code, label)
+        if mac and mac[0] != code:
+            out[mac[0]] = mac[1]
+    out[QK_LCTL | 0x002B] = FRIENDLY_COMBO_NAMES[QK_LCTL | 0x002B]
+    out[QK_LCTL | QK_LSFT | 0x002B] = FRIENDLY_COMBO_NAMES[QK_LCTL | QK_LSFT | 0x002B]
+    return out
+
+
+# On macOS buttons show Cmd shortcuts by name ("Copy (Cmd+C)"), not KDE's Meta ones
+MAC_COMBO_NAMES: Dict[int, str] = _mac_combo_names()
+
+
 def describe_keycode(code: int) -> str:
     """Return a short human-readable label for display on buttons and lists."""
     code &= 0xFFFF
-    if code in FRIENDLY_COMBO_NAMES:
+    if _IS_MACOS:
+        if code in MAC_COMBO_NAMES:
+            return MAC_COMBO_NAMES[code]
+    elif code in FRIENDLY_COMBO_NAMES:
         return FRIENDLY_COMBO_NAMES[code]
     if code in BASIC_KEYCODES:
         return BASIC_KEYCODES[code][1]

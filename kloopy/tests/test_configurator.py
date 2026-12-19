@@ -1205,7 +1205,7 @@ class AssignPaneTests(unittest.TestCase):
         from kloopy.picker import build_catalog, layer_keycode, search_catalog
 
         names = ["Base", "Left", "KDE"]
-        cat = build_catalog(MODEL_APLUS, True, names, macro_count=16, macro_names={2: "Sign-off"},
+        cat = build_catalog(MODEL_APLUS, True, names, macro_count=16, macro_names={2: "Sign-off"}, mac=False,
                             include_kde=True)
         cats = []
         for a in cat:
@@ -2398,6 +2398,39 @@ class MacroPresetTests(unittest.TestCase):
             self.assertIn(f"{in_use} of {count} macros in use", fmt)
             win.close()
             app.processEvents()
+
+
+class MacShortcutTests(unittest.TestCase):
+    """On macOS the Assign pane offers Cmd shortcuts, and buttons name them."""
+
+    def test_catalog_uses_cmd_on_macos(self):
+        from kloopy.picker import build_catalog, search_catalog
+
+        mac = build_catalog(MODEL_APLUS, False, [], mac=True)
+        pc = build_catalog(MODEL_APLUS, False, [], mac=False)
+        by_label = {a.label: a.code for a in mac}
+        self.assertEqual(by_label["Copy (Cmd+C)"], 0x0806)
+        self.assertEqual(by_label["Redo (Cmd+Shift+Z)"], 0x0A1D)
+        self.assertEqual(by_label["Next Tab (Ctrl+Tab)"], 0x012B)       # same on macOS
+        self.assertEqual(by_label["Word Left (Option+Left)"], 0x0450)
+        self.assertEqual(by_label["Back (Cmd+[)"], 0x082F)
+        self.assertNotIn("Redo (Ctrl+Y)", by_label)
+        self.assertFalse(any("Ctrl+C" in a.label for a in mac))
+        self.assertEqual(search_catalog(mac, "copy")[0].code, 0x0806)
+        self.assertIn("Copy (Ctrl+C)", [a.label for a in pc])
+
+    def test_button_labels_on_macos(self):
+        from unittest import mock
+
+        from kloopy import keycodes
+
+        with mock.patch.object(keycodes, "_IS_MACOS", True):
+            self.assertEqual(keycodes.describe_keycode(0x0806), "Copy (Cmd+C)")
+            self.assertEqual(keycodes.describe_keycode(0x0817), "New Tab (Cmd+T)")  # not KDE's Tile Editor
+            self.assertEqual(keycodes.describe_keycode(0x0106), "Ctrl+C")
+        with mock.patch.object(keycodes, "_IS_MACOS", False):
+            self.assertEqual(keycodes.describe_keycode(0x0106), "Copy (Ctrl+C)")
+            self.assertEqual(keycodes.describe_keycode(0x0817), "Tile Editor (Meta+T)")
 
 if __name__ == "__main__":
     unittest.main()
