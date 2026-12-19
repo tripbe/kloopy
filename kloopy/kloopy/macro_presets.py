@@ -179,3 +179,72 @@ def taphold_presets(system: Optional[str] = None) -> Tuple[TapHoldPreset, ...]:
 
 def demo_set(system: Optional[str] = None) -> Optional[DemoSet]:
     return DEMO_SETS.get(system or system_for_this_computer())
+
+
+# ---- presets the user added (e.g. from GitHub), kept apart from the built-in ones ----
+
+@dataclass(frozen=True)
+class UserPresetFile:
+    path: Path
+    title: str
+    tests: Tuple[MacroPreset, ...]
+    macros: Dict[str, Tuple[MacroPreset, ...]]
+    taphold: Dict[str, Tuple[TapHoldPreset, ...]]
+    demos: Dict[str, DemoSet]
+
+
+def user_presets_dir(base: Optional[Path] = None) -> Path:
+    from .profiles import default_config_dir
+
+    return (base or default_config_dir()) / "presets"
+
+
+def _title_of(path: Path) -> str:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data.get("title"), str) and data["title"].strip():
+            return data["title"].strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return path.stem
+
+
+def user_preset_files(base: Optional[Path] = None) -> List[UserPresetFile]:
+    """The preset files in the settings folder that load; broken ones are skipped."""
+    out: List[UserPresetFile] = []
+    folder = user_presets_dir(base)
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            tests, macros, taphold, demos = load_presets(path)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        out.append(UserPresetFile(path, _title_of(path), tests, macros, taphold, demos))
+    return out
+
+
+def add_user_presets(data: bytes, filename: str, base: Optional[Path] = None) -> Path:
+    """Check a kloopy-presets-v1 file and store it in the settings folder (replacing one
+    of the same name). Raises ValueError if it doesn't load."""
+    import re
+    import tempfile
+
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(filename).stem).strip(".-") or "presets"
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "probe.json"
+        probe.write_bytes(data)
+        try:
+            load_presets(probe)
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"not a valid presets file ({exc})") from None
+    folder = user_presets_dir(base)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{stem}.json"
+    target.write_bytes(data)
+    return target
+
+
+def remove_user_presets(path: Path, base: Optional[Path] = None) -> None:
+    folder = user_presets_dir(base).resolve()
+    if path.resolve().parent != folder:
+        raise ValueError("not a user preset file")
+    path.unlink(missing_ok=True)

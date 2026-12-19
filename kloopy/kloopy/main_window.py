@@ -59,6 +59,7 @@ from PyQt6.QtWidgets import (
 from . import platform_support, resources
 from .canvas import TrackballCanvas
 from .custom_channel import (
+    CAP_TAPHOLD,
     CustomChannelClient,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_LABELS,
@@ -66,6 +67,8 @@ from .custom_channel import (
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name
+from .github_dialog import GitHubFilesDialog
+from .preset_preview import PreviewContext, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
     HidDeviceError,
@@ -554,6 +557,7 @@ class MainWindow(QMainWindow):
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
         self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
+        self.macro_editor.githubRequested.connect(self._open_github_dialog)
         self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
 
         # Profiles tab
@@ -582,7 +586,11 @@ class MainWindow(QMainWindow):
         btn_export.clicked.connect(self._save_layout_json)
         btn_factory = QPushButton("Restore Factory Defaults")
         btn_factory.clicked.connect(self._restore_factory_defaults)
+        btn_github = QPushButton("From GitHub…")
+        btn_github.setToolTip("Browse and preview presets and layouts in a GitHub folder (or a local file)")
+        btn_github.clicked.connect(self._open_github_dialog)
         p_btns2.addWidget(btn_import)
+        p_btns2.addWidget(btn_github)
         p_btns2.addWidget(btn_export)
         p_btns2.addWidget(btn_factory)
         pv.addLayout(p_btns2)
@@ -872,6 +880,10 @@ class MainWindow(QMainWindow):
         act_import.setShortcut(QKeySequence.StandardKey.Open)
         act_import.triggered.connect(self._import_layout_json)
         file_menu.addAction(act_import)
+
+        act_github = QAction("Presets && Profiles from &GitHub…", self)
+        act_github.triggered.connect(self._open_github_dialog)
+        file_menu.addAction(act_github)
 
         file_menu.addSeparator()
         act_quit = QAction("&Quit", self)
@@ -1825,6 +1837,33 @@ class MainWindow(QMainWindow):
         if not fn:
             return
         self.import_layout_from_path(Path(fn), confirm=True)
+
+    # ---- presets & profiles from GitHub (preview first; see github_dialog.py) ----
+
+    def _github_preview_context(self) -> PreviewContext:
+        tel = getattr(self.custom_fw_panel, "telemetry", None)
+        return PreviewContext(
+            model=self.model,
+            custom_fw=bool(self._has_custom_fw),
+            taphold=bool(self._has_custom_fw and tel is not None and tel.has(CAP_TAPHOLD)),
+            macro_buffer=int(getattr(self.macro_editor, "_buffer_size", 0) or 0),
+            us_layout=detect_us_layout(),
+        )
+
+    def _open_github_dialog(self) -> None:
+        dlg = GitHubFilesDialog(self._github_preview_context, parent=self)
+        dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
+        dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data))
+        dlg.exec()
+
+    def _import_layout_bytes(self, name: str, data: bytes) -> bool:
+        """Import a downloaded layout through the normal path (it asks before writing)."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / (Path(name).name or "layout.json")
+            path.write_bytes(data)
+            return self.import_layout_from_path(path, confirm=True)
 
     def import_layout_from_path(self, path: Path, confirm: bool = False) -> bool:
         try:

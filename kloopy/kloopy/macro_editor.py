@@ -125,6 +125,7 @@ class MacroEditor(QWidget):
     assignRequested = pyqtSignal(int)  # slot index
     macrosSaved = pyqtSignal()
     statusMessage = pyqtSignal(str)
+    githubRequested = pyqtSignal()  # "Get Presets from GitHub…" in the presets menu
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -272,7 +273,33 @@ class MacroEditor(QWidget):
             sub.addSeparator()
             act = sub.addAction("Fill the empty slots with all of these")
             act.triggered.connect(lambda _c=False, n=name: self.fill_empty_slots(macro_presets.SYSTEM_PRESETS[n]))
+        menu.addSeparator()
+        mine = menu.addMenu("From GitHub")
+        mine.aboutToShow.connect(lambda m=mine: self._fill_user_preset_menu(m))
+        get = menu.addAction("Get Presets from GitHub…")
+        get.triggered.connect(self.githubRequested.emit)
         return menu
+
+    def _fill_user_preset_menu(self, menu: QMenu) -> None:
+        """Presets the user added (settings folder), for this computer's system."""
+        menu.clear()
+        here = macro_presets.system_for_this_computer()
+        files = macro_presets.user_preset_files()
+        for f in files:
+            presets = list(f.tests) + list(f.macros.get(here, ()))
+            if not presets:
+                continue
+            sub = menu.addMenu(f.title)
+            for preset in presets:
+                self._add_preset_action(sub, preset)
+            demo = f.demos.get(here)
+            if demo is not None and demo.macros:
+                sub.addSeparator()
+                act = sub.addAction("Demo set: fill the empty slots")
+                act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
+        if menu.isEmpty():
+            act = menu.addAction("(none yet: use Get Presets from GitHub…)")
+            act.setEnabled(False)
 
     def _add_preset_action(self, menu: QMenu, preset: "macro_presets.MacroPreset") -> None:
         act = menu.addAction(preset.name)
