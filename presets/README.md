@@ -1,0 +1,50 @@
+# Presets
+
+Ready-made macros and tap/hold slots that Kloopy can fetch from here: **File → Presets &
+profiles from GitHub…** (or **From GitHub…** on the Profiles tab). The window lists this
+folder by default (`tripbe/kloopy@main:presets`), shows a preview of each file and adds it
+to the preset menus under "From GitHub". Nothing is written to a trackball until you load
+a preset into a slot and save.
+
+| File | What's in it |
+|---|---|
+| `browser.json` | Reopen closed tab, copy page address; Back/Forward, close-tab and tab-switch slots |
+| `editing.json` | Select all + copy, paste as plain text; copy/paste, undo/redo, click-hold-Shift slots |
+| `desktop.json` | Region screenshot, clipboard history; overview, virtual desktops, KDE window moving |
+| `media-meetings.json` | Mute in Teams, Zoom and Meet; a media remote and a mute slot |
+
+Each preset is marked for the systems it fits (KDE / Linux, Windows, macOS), and the menus
+show only the ones for the computer Kloopy runs on. Together a file needs well under 100
+bytes of the trackball's ~3.6 KB macro storage. Tap/hold slots need Kloopy's custom
+firmware with tap/hold support (the Device page shows whether yours has it).
+
+## Adding a file
+
+Files use the format of the built-in set, `kloopy/kloopy/data/presets.json`; its `about`
+list explains every field. In short:
+
+```json
+{
+  "schema": "kloopy-presets-v1",
+  "title": "Shown in the menus",
+  "macros": [
+    {"name": "Reopen closed tab", "systems": ["KDE / Linux", "Windows"],
+     "items": [["key", "LCTL(LSFT(KC_T))"]]}
+  ],
+  "taphold": [
+    {"name": "Middle click, hold for Ctrl", "tap": "MS_BTN3", "hold": "KC_LCTL", "use": true}
+  ]
+}
+```
+
+- Keycodes are QMK expressions as Kloopy shows them (`KC_A`, `LCTL(KC_C)`, `MS_BTN3`,
+  `PKC_SNIPER`).
+- Prefer key presses over `["text", ...]`: text is typed as on a US keyboard layout, so on
+  other layouts some characters come out wrong (German: y and z swap).
+- Kloopy profiles (`kloopy-profile-v1`) and VIA `.layout.json` files may go here too; the
+  window imports those through the normal profile import.
+- `kloopy/tests/test_presets_folder.py` checks that every file here loads.
+
+Whole button maps live in [`examples/`](../examples/): `kde-layer-aplus.json` (layer 3 =
+KDE Plasma shortcuts) and `windows-layer-aplus.json` (layer 3 = Windows 11 shortcuts). The
+same window previews and imports them.

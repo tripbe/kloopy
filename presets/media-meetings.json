@@ -1,0 +1,107 @@
+{
+  "schema": "kloopy-presets-v1",
+  "title": "Media and meetings",
+  "about": [
+    "Music, video and video calls. Media keys work everywhere; meeting shortcuts are each app's defaults and need the app window in focus."
+  ],
+  "macros": [
+    {
+      "name": "Teams: mute or unmute",
+      "description": "Microsoft Teams, window in focus.",
+      "items": [
+        [
+          "key",
+          "LCTL(LSFT(KC_M))"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Teams: mute or unmute",
+      "description": "Microsoft Teams, window in focus.",
+      "items": [
+        [
+          "key",
+          "LGUI(LSFT(KC_M))"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Zoom: mute or unmute",
+      "description": "Zoom, window in focus.",
+      "items": [
+        [
+          "key",
+          "LALT(KC_A)"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Zoom: mute or unmute",
+      "description": "Zoom, window in focus.",
+      "items": [
+        [
+          "key",
+          "LGUI(LSFT(KC_A))"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Meet: mute or unmute",
+      "description": "Google Meet in the browser.",
+      "items": [
+        [
+          "key",
+          "LCTL(KC_D)"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Meet: mute or unmute",
+      "description": "Google Meet in the browser.",
+      "items": [
+        [
+          "key",
+          "LGUI(KC_D)"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    }
+  ],
+  "taphold": [
+    {
+      "name": "Play/pause, double tap next, hold previous",
+      "description": "A whole media remote on one button.",
+      "tap": "KC_MPLY",
+      "double_tap": "KC_MNXT",
+      "hold": "KC_MPRV",
+      "term_ms": 200
+    },
+    {
+      "name": "Mute, double tap for volume up",
+      "description": "Quick mute; a double tap raises the volume again.",
+      "tap": "KC_MUTE",
+      "double_tap": "KC_VOLU",
+      "term_ms": 200
+    }
+  ]
+}

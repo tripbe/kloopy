@@ -1,0 +1,159 @@
+{
+  "schema": "kloopy-presets-v1",
+  "title": "Browser power pack",
+  "about": [
+    "Tabs and navigation without the keyboard. Shortcuts are the same in Firefox, Chrome and Edge; macOS uses Cmd."
+  ],
+  "macros": [
+    {
+      "name": "Reopen closed tab",
+      "description": "Brings back the tab you closed last.",
+      "items": [
+        [
+          "key",
+          "LCTL(LSFT(KC_T))"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Reopen closed tab",
+      "description": "Brings back the tab you closed last.",
+      "items": [
+        [
+          "key",
+          "LGUI(LSFT(KC_T))"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Copy page address",
+      "description": "Puts the address of the current page in the clipboard.",
+      "items": [
+        [
+          "key",
+          "LCTL(KC_L)"
+        ],
+        [
+          "key",
+          "LCTL(KC_C)"
+        ],
+        [
+          "key",
+          "KC_ESC"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Copy page address",
+      "description": "Puts the address of the current page in the clipboard.",
+      "items": [
+        [
+          "key",
+          "LGUI(KC_L)"
+        ],
+        [
+          "key",
+          "LGUI(KC_C)"
+        ],
+        [
+          "key",
+          "KC_ESC"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Duplicate tab",
+      "description": "Opens the current page again in a new tab.",
+      "items": [
+        [
+          "key",
+          "LCTL(KC_L)"
+        ],
+        [
+          "key",
+          "LALT(KC_ENT)"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    }
+  ],
+  "taphold": [
+    {
+      "name": "Back, double tap for Forward",
+      "description": "Browser history on one button.",
+      "tap": "MS_BTN4",
+      "double_tap": "MS_BTN5",
+      "term_ms": 200
+    },
+    {
+      "name": "Middle click, double tap to close tab",
+      "description": "Open links in new tabs, close the current tab with a double tap.",
+      "tap": "MS_BTN3",
+      "double_tap": "LCTL(KC_W)",
+      "term_ms": 200,
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Middle click, double tap to close tab",
+      "description": "Open links in new tabs, close the current tab with a double tap.",
+      "tap": "MS_BTN3",
+      "double_tap": "LGUI(KC_W)",
+      "term_ms": 200,
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Next tab, hold for previous tab",
+      "description": "Tap for the next tab; hold for the previous one.",
+      "tap": "LCTL(KC_TAB)",
+      "hold": "LCTL(LSFT(KC_TAB))",
+      "term_ms": 250,
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Back, hold for Ctrl",
+      "description": "Hold and click links to open them in background tabs; a quick press goes back.",
+      "tap": "MS_BTN4",
+      "hold": "KC_LCTL",
+      "use": true,
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Back, hold for Cmd",
+      "description": "Hold and click links to open them in background tabs; a quick press goes back.",
+      "tap": "MS_BTN4",
+      "hold": "KC_LGUI",
+      "use": true,
+      "systems": [
+        "macOS"
+      ]
+    }
+  ]
+}

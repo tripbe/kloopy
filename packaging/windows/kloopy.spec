@@ -15,6 +15,7 @@ datas = [
     (str(REPO / "firmware" / "targets.json"), "firmware"),
     (str(REPO / "firmware" / "prebuilt"), "firmware/prebuilt"),
     (str(REPO / "LICENSE"), "."),
+    (str(REPO / "kloopy" / "kloopy" / "data"), "kloopy/data"),  # presets.json (macro_presets.py)
 ]
 
 a = Analysis(

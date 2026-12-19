@@ -63,6 +63,7 @@ from .custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
+from . import macro_presets
 from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode, short_button_label
 
 
@@ -247,17 +248,9 @@ class PressPatternWidget(QWidget):
             prev = y
         p.end()
 
-# One-click starting points for a slot
-TAPHOLD_PRESETS = (
-    ("Middle click, hold for Ctrl", TapHoldSlot(tap=0x00D3, hold=0x00E0, movement=True)),
-    ("Back, hold for Ctrl", TapHoldSlot(tap=0x00D4, hold=0x00E0, movement=True)),
-    ("Forward, hold for Shift", TapHoldSlot(tap=0x00D5, hold=0x00E1, movement=True)),
-    ("Click, hold and flick for gestures", TapHoldSlot(tap=0x00D1, hold=0x7E44, movement=True)),
-    ("Middle click, hold and roll to drag scroll", TapHoldSlot(tap=0x00D3, hold=0x7E45, movement=True)),
-    ("Back, hold for forward", TapHoldSlot(tap=0x00D4, hold=0x00D5)),
-    ("Copy, double tap to paste", TapHoldSlot(tap=0x0106, double_tap=0x0119)),
-    ("Left click, hold for sniper DPI", TapHoldSlot(tap=0x00D1, hold=0x7E48)),
-)
+# One-click starting points for a slot, for this computer's system (data/presets.json)
+TAPHOLD_PRESETS = tuple((p.name, p.slot()) for p in macro_presets.taphold_presets())
+TAPHOLD_PRESET_TIPS = tuple(p.description for p in macro_presets.taphold_presets())
 
 
 def taphold_summary(slot: TapHoldSlot) -> str:
@@ -819,9 +812,8 @@ class CustomFirmwarePanel(QWidget):
         g.addWidget(QLabel("Timing"), len(TAPHOLD_ROWS) + 1, 0, 1, 2)
         g.addWidget(self.th_term, len(TAPHOLD_ROWS) + 1, 2, 1, 2)
         self.th_preset = QComboBox()
-        self.th_preset.addItem("Start from a preset…")
-        for name, _slot in TAPHOLD_PRESETS:
-            self.th_preset.addItem(name)
+        self._th_preset_entries: list = []  # per combo row: None, ("slot", TapHoldSlot) or ("fill", presets)
+        self.refresh_taphold_presets()
         self.th_preset.activated.connect(self._th_apply_preset)
         g.addWidget(self.th_preset, len(TAPHOLD_ROWS) + 2, 0, 1, 3)
         clear_all = QPushButton("Clear Slot")
@@ -900,13 +892,75 @@ class CustomFirmwarePanel(QWidget):
         self._th_refresh_list()
         self.tapHoldEdited.emit()
 
+    def refresh_taphold_presets(self) -> None:
+        """(Re)build the preset list: built-in presets, the demo set, then files the user
+        added from GitHub (settings folder), all for this computer's system."""
+        combo, entries = self.th_preset, []
+        combo.clear()
+
+        def add(text: str, entry, tip: str = "") -> None:
+            combo.addItem(text)
+            entries.append(entry)
+            if tip:
+                combo.setItemData(combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+
+        def separator() -> None:
+            combo.insertSeparator(combo.count())
+            entries.append(None)
+
+        add("Start from a preset…", None)
+        for (name, slot), tip in zip(TAPHOLD_PRESETS, TAPHOLD_PRESET_TIPS):
+            add(name, ("slot", slot), tip)
+        demo = macro_presets.demo_set()
+        if demo is not None:
+            separator()
+            add("Fill the empty slots with the demo set", ("fill", demo.taphold),
+                "Eight slots that show every feature; pairs with the Macros tab's demo set "
+                "(one slot holds macro 0)")
+        here = macro_presets.system_for_this_computer()
+        for f in macro_presets.user_preset_files():
+            presets = f.taphold.get(here, ())
+            if not presets:
+                continue
+            separator()
+            for p in presets:
+                add(f"From GitHub · {f.title}: {p.name}", ("slot", p.slot()), p.description)
+            if len(presets) > 1:
+                add(f"From GitHub · {f.title}: fill the empty slots", ("fill", presets))
+        self._th_preset_entries = entries
+
     def _th_apply_preset(self, index: int) -> None:
-        if index <= 0:
-            return
-        preset = TAPHOLD_PRESETS[index - 1][1]
-        self.cfg.taphold[max(0, self.th_list.currentRow())] = TapHoldSlot(**preset.to_dict())
+        entry = self._th_preset_entries[index] if 0 <= index < len(self._th_preset_entries) else None
         self.th_preset.setCurrentIndex(0)
+        if entry is None:
+            return
+        kind, payload = entry
+        if kind == "fill":
+            self.fill_empty_taphold_slots(payload)
+            return
+        self.cfg.taphold[max(0, self.th_list.currentRow())] = TapHoldSlot(**payload.to_dict())
         self._th_changed()
+
+    def fill_empty_taphold_slots(self, presets=None) -> int:
+        """Put presets (default: this computer's demo set) into the empty slots, in order."""
+        if presets is None:
+            demo = macro_presets.demo_set()
+            presets = demo.taphold if demo else ()
+        queue = list(presets)
+        placed = 0
+        for i, slot in enumerate(self.cfg.taphold):
+            if not queue:
+                break
+            if slot.empty:
+                self.cfg.taphold[i] = queue.pop(0).slot()
+                placed += 1
+        msg = f"Placed {placed} tap/hold presets in empty slots. Apply & Save to use them."
+        if queue:
+            msg += f" {len(queue)} did not fit (no empty slot left)."
+        self.statusMessage.emit(msg)
+        if placed:
+            self._th_changed()
+        return placed
 
     def _th_clear_slot(self) -> None:
         self.cfg.taphold[max(0, self.th_list.currentRow())] = TapHoldSlot()

@@ -29,6 +29,10 @@ Windows and macOS (status: [../docs/PLATFORMS.md](../docs/PLATFORMS.md)).
 - **Profiles & Backups**: JSON profiles (button map, macros, settings) in Kloopy's settings
   folder (`~/.config/kloopy/`, `%APPDATA%\kloopy`, `~/Library/Application Support/kloopy`),
   automatic backups before every change that overwrites the map.
+- **Presets & profiles from GitHub**: File → "Presets & profiles from GitHub…" lists the
+  repo's [`presets/`](../presets/) folder (or any `owner/repo@branch:path`), previews each file
+  (macro steps, tap/hold slots, button maps, storage used, warnings) and adds presets to the
+  menus or imports profiles. "Preview Local File…" does the same for a file on disk.
 
 ## How it talks to the trackball
 Linux opens `/dev/hidraw*` directly (pure Python; needs the udev rule from `../udev/`).

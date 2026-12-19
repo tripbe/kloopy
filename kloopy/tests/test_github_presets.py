@@ -1,0 +1,242 @@
+"""Tests for github_files (fake network), preset_preview, user presets and the dialog."""
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from kloopy import github_files as gh  # noqa: E402
+from kloopy import macro_presets as mp  # noqa: E402
+from kloopy import preset_preview as pp  # noqa: E402
+from kloopy.devices import MODELS_BY_ID  # noqa: E402
+
+PRESETS_FILE = mp.PRESETS_FILE.read_bytes()
+SMALL_PRESETS = json.dumps({
+    "schema": mp.PRESETS_SCHEMA, "title": "Tiny",
+    "macros": [{"name": "Hi", "items": [["text", "hi\n"]]}],
+    "taphold": [{"name": "Mid", "tap": "MS_BTN3", "hold": "KC_LCTL", "use": True}],
+}).encode()
+APLUS_PROFILE = json.dumps({
+    "schema": "kloopy-profile-v1", "device": "aplus", "name": "Demo layout",
+    "layers": [{"name": "Base", "keys": ["MS_BTN1", "MS_BTN4", "MS_BTN5", "PKC_DRAG_SCROLL",
+                                         "MS_BTN2", "MS_BTN3", "PKC_TH_0", "TG(2)"]}],
+    "macros": [{"name": "Sign", "steps": [{"kind": "text", "value": "Cheers, Tony!"}]}],
+}).encode()
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, body: bytes, headers=None):
+        super().__init__(body)
+        self.headers = headers or {}
+
+
+def http_error(code, headers=None):
+    return urllib.error.HTTPError("https://api.github.com/x", code, "err", headers or {}, None)
+
+
+class SourceTests(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(gh.parse_source("tripbe/kloopy@main:presets"), gh.Source("tripbe", "kloopy", "main", "presets"))
+        self.assertEqual(gh.parse_source("a/b"), gh.Source("a", "b"))
+        self.assertEqual(gh.parse_source("a/b:x/y/"), gh.Source("a", "b", "", "x/y"))
+        self.assertEqual(str(gh.parse_source(gh.DEFAULT_SOURCE)), gh.DEFAULT_SOURCE)
+        for bad in ("", "kloopy", "a/b:../etc", "https://github.com/a/b"):
+            with self.assertRaises(gh.GitHubError):
+                gh.parse_source(bad)
+
+
+class ListingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cache = Path(self.tmp.name)
+        self.src = gh.Source("o", "r", "main", "presets")
+        self.listing = [
+            {"type": "file", "name": "b.json", "path": "presets/b.json", "size": 10,
+             "download_url": "https://raw.githubusercontent.com/o/r/main/presets/b.json"},
+            {"type": "file", "name": "a.JSON", "path": "presets/a.JSON", "size": 10,
+             "download_url": "https://raw.githubusercontent.com/o/r/main/presets/a.JSON"},
+            {"type": "file", "name": "README.md", "path": "presets/README.md", "size": 1},
+            {"type": "dir", "name": "more.json", "path": "presets/more.json"},
+        ]
+
+    def test_lists_json_files_and_caches_with_etag(self):
+        seen = []
+
+        def opener(req):
+            seen.append(req)
+            return FakeResponse(json.dumps(self.listing).encode(), {"ETag": '"abc"'})
+
+        files = gh.list_json_files(self.src, opener=opener, cache=self.cache)
+        self.assertEqual([f.name for f in files], ["a.JSON", "b.json"])
+        req = seen[0]
+        self.assertEqual(req.full_url, "https://api.github.com/repos/o/r/contents/presets?ref=main")
+        self.assertEqual(req.get_header("User-agent"), "kloopy")
+
+        def not_modified(req):
+            self.assertEqual(req.get_header("If-none-match"), '"abc"')
+            raise http_error(304)
+
+        self.assertEqual(len(gh.list_json_files(self.src, opener=not_modified, cache=self.cache)), 2)
+
+    def test_rate_limit(self):
+        def limited(req):
+            raise http_error(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1767225600"})
+
+        with self.assertRaises(gh.GitHubError) as cm:
+            gh.list_json_files(self.src, opener=limited, cache=self.cache)
+        self.assertIn("limit", str(cm.exception))
+        # with a cached listing it still answers
+        gh.list_json_files(self.src, opener=lambda r: FakeResponse(json.dumps(self.listing).encode()),
+                           cache=self.cache)
+        self.assertEqual(len(gh.list_json_files(self.src, opener=limited, cache=self.cache)), 2)
+
+    def test_not_found_and_offline(self):
+        with self.assertRaises(gh.GitHubError) as cm:
+            gh.list_json_files(self.src, opener=lambda r: (_ for _ in ()).throw(http_error(404)), cache=self.cache)
+        self.assertIn("Not found", str(cm.exception))
+
+        def offline(req):
+            raise urllib.error.URLError("no network")
+
+        with self.assertRaises(gh.GitHubError):
+            gh.list_json_files(self.src, opener=offline, cache=self.cache)
+
+
+class DownloadTests(unittest.TestCase):
+    def test_only_github_hosts(self):
+        for url in ("http://raw.githubusercontent.com/x.json", "https://evil.example/x.json",
+                    "https://raw.githubusercontent.com.evil.example/x.json", "file:///etc/passwd"):
+            f = gh.RemoteFile("x.json", "x.json", 1, url)
+            with self.assertRaises(gh.GitHubError):
+                gh.download(f, opener=lambda r: FakeResponse(b"{}"))
+
+    def test_size_cap(self):
+        f = gh.RemoteFile("x.json", "x.json", 10, "https://raw.githubusercontent.com/o/r/m/x.json")
+        big = b" " * (gh.MAX_FILE_BYTES + 1)
+        with self.assertRaises(gh.GitHubError):
+            gh.download(f, opener=lambda r: FakeResponse(big))
+        self.assertEqual(gh.download(f, opener=lambda r: FakeResponse(b"{}")), b"{}")
+        with self.assertRaises(gh.GitHubError):
+            gh.download(gh.RemoteFile("x.json", "x.json", gh.MAX_FILE_BYTES + 1, f.download_url))
+
+    def test_redirects_are_not_followed(self):
+        handler = gh._NoRedirect()
+        req = mock.Mock(full_url="https://raw.githubusercontent.com/x")
+        with self.assertRaises(urllib.error.HTTPError):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/")
+
+
+class PreviewTests(unittest.TestCase):
+    def ctx(self, **kw):
+        base = dict(model=MODELS_BY_ID["aplus"], custom_fw=True, taphold=True, macro_buffer=3600,
+                    system="Windows", us_layout=False)
+        base.update(kw)
+        return pp.PreviewContext(**base)
+
+    def test_presets_file(self):
+        pv = pp.preview(PRESETS_FILE, "presets.json", self.ctx())
+        self.assertEqual(pv.kind, pp.KIND_PRESETS)
+        self.assertIn("Search selection on the web", pv.html)
+        self.assertIn("Demo set", pv.html)
+        # US-layout text warning, since "Hello from Kloopy!" has y and !
+        self.assertTrue(any("US keyboard layout" in w for w in pv.warnings))
+        self.assertFalse(any("US keyboard" in w for w in pp.preview(PRESETS_FILE, "p", self.ctx(us_layout=True)).warnings))
+
+    def test_presets_without_taphold_firmware(self):
+        pv = pp.preview(SMALL_PRESETS, "tiny.json", self.ctx(taphold=False))
+        self.assertTrue(any("tap/hold" in w.lower() for w in pv.warnings))
+        self.assertEqual(pv.title, "Tiny")
+
+    def test_profile(self):
+        pv = pp.preview(APLUS_PROFILE, "demo.json", self.ctx())
+        self.assertEqual(pv.kind, pp.KIND_PROFILE)
+        self.assertEqual(pv.profile.name, "Demo layout")
+        self.assertIn("PKC_DRAG_SCROLL", pv.html)
+        self.assertTrue(any("US keyboard layout" in w for w in pv.warnings))  # y and ! move on QWERTZ
+
+    def test_profile_warnings(self):
+        pv = pp.preview(APLUS_PROFILE, "demo.json", self.ctx(model=MODELS_BY_ID["nano2"]))
+        self.assertTrue(any("is selected" in w for w in pv.warnings))
+        pv = pp.preview(APLUS_PROFILE, "demo.json", self.ctx(custom_fw=False, taphold=False))
+        self.assertTrue(any("stock firmware" in w for w in pv.warnings))
+        pv = pp.preview(APLUS_PROFILE, "demo.json", self.ctx(taphold=False))
+        self.assertTrue(any("tap/hold" in w for w in pv.warnings))
+
+    def test_legacy_profile_and_via_layout(self):
+        legacy = json.dumps({"schema": "ploopy-aplus-profile-v1", "name": "Old",
+                             "layers": [{"name": "L0", "keys": ["MS_BTN1"] * 8}]}).encode()
+        self.assertEqual(pp.preview(legacy, "old.json", self.ctx()).kind, pp.KIND_PROFILE)
+        via = json.dumps({"name": "VIA", "vendorProductId": 0, "layers": [["KC_A"] * 8]}).encode()
+        self.assertEqual(pp.preview(via, "x.layout.json", self.ctx()).kind, pp.KIND_PROFILE)
+
+    def test_unusable_files(self):
+        for data in (b"not json", b"[1,2]", b'{"hello": 1}', json.dumps({"schema": mp.PRESETS_SCHEMA,
+                     "macros": [{"name": "x", "items": [["key", "KC_NOPE"]]}]}).encode()):
+            with self.assertRaises(ValueError):
+                pp.preview(data, "x.json", self.ctx())
+
+
+class UserPresetTests(unittest.TestCase):
+    def test_add_list_remove(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            path = mp.add_user_presets(SMALL_PRESETS, "my presets!.json", base=base)
+            self.assertEqual(path.name, "my-presets.json")
+            files = mp.user_preset_files(base)
+            self.assertEqual([f.title for f in files], ["Tiny"])
+            self.assertEqual(files[0].macros["Windows"][0].name, "Hi")
+            (mp.user_presets_dir(base) / "broken.json").write_text("{", encoding="utf-8")
+            self.assertEqual(len(mp.user_preset_files(base)), 1)  # broken file skipped
+            with self.assertRaises(ValueError):
+                mp.add_user_presets(b'{"schema": "nope"}', "x.json", base=base)
+            with self.assertRaises(ValueError):
+                mp.remove_user_presets(base / "elsewhere.json", base=base)
+            mp.remove_user_presets(path, base=base)
+            self.assertEqual(mp.user_preset_files(base), [])
+
+
+@unittest.skipUnless(os.environ.get("QT_QPA_PLATFORM") == "offscreen" or sys.platform != "linux", "needs Qt")
+class DialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PyQt6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_preview_add_and_import_signal(self):
+        from kloopy.github_dialog import GitHubFilesDialog
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("kloopy.profiles.default_config_dir", return_value=Path(tmp)):
+            dlg = GitHubFilesDialog(lambda: pp.PreviewContext(model=MODELS_BY_ID["aplus"], system="Windows"))
+            dlg._show("tiny.json", SMALL_PRESETS)
+            self.assertTrue(dlg.btn_add.isEnabled())
+            self.assertFalse(dlg.btn_import.isEnabled())
+            changed = []
+            dlg.presetsChanged.connect(lambda: changed.append(1))
+            dlg._add_presets()
+            self.assertEqual(changed, [1])
+            self.assertEqual(dlg.lst_mine.count(), 1)
+
+            dlg._show("demo.json", APLUS_PROFILE)
+            self.assertTrue(dlg.btn_import.isEnabled())
+            got = []
+            dlg.importProfile.connect(lambda n, d: got.append((n, d)))
+            dlg._import_profile()
+            self.assertEqual(got, [("demo.json", APLUS_PROFILE)])
+
+            dlg._show("bad.json", b"nope")
+            self.assertFalse(dlg.btn_add.isEnabled() or dlg.btn_import.isEnabled())
+            dlg.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

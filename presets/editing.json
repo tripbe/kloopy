@@ -1,0 +1,122 @@
+{
+  "schema": "kloopy-presets-v1",
+  "title": "Editing pack",
+  "about": [
+    "Copy, paste and undo from the trackball. Combine with the left hand on the keyboard, or use it alone for quick edits."
+  ],
+  "macros": [
+    {
+      "name": "Select all and copy",
+      "description": "Copies the whole text field or document.",
+      "items": [
+        [
+          "key",
+          "LCTL(KC_A)"
+        ],
+        [
+          "key",
+          "LCTL(KC_C)"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Select all and copy",
+      "description": "Copies the whole text field or document.",
+      "items": [
+        [
+          "key",
+          "LGUI(KC_A)"
+        ],
+        [
+          "key",
+          "LGUI(KC_C)"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Paste as plain text",
+      "description": "Pastes without formatting (browsers, LibreOffice, most editors).",
+      "items": [
+        [
+          "key",
+          "LCTL(LSFT(KC_V))"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Paste as plain text",
+      "description": "Pastes without formatting (Paste and Match Style).",
+      "items": [
+        [
+          "key",
+          "LGUI(LALT(LSFT(KC_V)))"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    }
+  ],
+  "taphold": [
+    {
+      "name": "Copy, double tap to paste",
+      "description": "Tap copies the selection, a double tap pastes it.",
+      "tap": "LCTL(KC_C)",
+      "double_tap": "LCTL(KC_V)",
+      "term_ms": 200,
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Copy, double tap to paste",
+      "description": "Tap copies the selection, a double tap pastes it.",
+      "tap": "LGUI(KC_C)",
+      "double_tap": "LGUI(KC_V)",
+      "term_ms": 200,
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Undo, double tap to redo",
+      "description": "Step back and forward through your edits.",
+      "tap": "LCTL(KC_Z)",
+      "double_tap": "LCTL(LSFT(KC_Z))",
+      "term_ms": 200,
+      "systems": [
+        "KDE / Linux",
+        "Windows"
+      ]
+    },
+    {
+      "name": "Undo, double tap to redo",
+      "description": "Step back and forward through your edits.",
+      "tap": "LGUI(KC_Z)",
+      "double_tap": "LGUI(LSFT(KC_Z))",
+      "term_ms": 200,
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Click, hold for Shift",
+      "description": "Hold and click elsewhere to select a range; a quick press is a normal click.",
+      "tap": "MS_BTN1",
+      "hold": "KC_LSFT",
+      "use": true
+    }
+  ]
+}

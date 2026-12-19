@@ -1,0 +1,146 @@
+{
+  "schema": "kloopy-presets-v1",
+  "title": "Desktop and windows",
+  "about": [
+    "Window overview, virtual desktops and screenshots. Each system's own shortcuts; KDE ones assume Plasma 6 defaults."
+  ],
+  "macros": [
+    {
+      "name": "Screenshot of a region",
+      "description": "Spectacle region capture (Plasma 6 default).",
+      "items": [
+        [
+          "key",
+          "LGUI(LSFT(KC_S))"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux"
+      ]
+    },
+    {
+      "name": "Screenshot of a region",
+      "description": "Snipping Tool.",
+      "items": [
+        [
+          "key",
+          "LGUI(LSFT(KC_S))"
+        ]
+      ],
+      "systems": [
+        "Windows"
+      ]
+    },
+    {
+      "name": "Screenshot of a region",
+      "description": "Saves to the desktop; add Ctrl for the clipboard.",
+      "items": [
+        [
+          "key",
+          "LGUI(LSFT(KC_4))"
+        ]
+      ],
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Clipboard history",
+      "description": "Klipper's clipboard history.",
+      "items": [
+        [
+          "key",
+          "LGUI(KC_V)"
+        ]
+      ],
+      "systems": [
+        "KDE / Linux"
+      ]
+    },
+    {
+      "name": "Clipboard history",
+      "description": "Windows clipboard history (switch it on in Settings first).",
+      "items": [
+        [
+          "key",
+          "LGUI(KC_V)"
+        ]
+      ],
+      "systems": [
+        "Windows"
+      ]
+    }
+  ],
+  "taphold": [
+    {
+      "name": "Overview, double tap for desktop",
+      "description": "Tap shows all windows; double tap shows the desktop.",
+      "tap": "LGUI(KC_W)",
+      "double_tap": "LGUI(KC_D)",
+      "term_ms": 250,
+      "systems": [
+        "KDE / Linux"
+      ]
+    },
+    {
+      "name": "Task View, double tap for desktop",
+      "description": "Tap shows all windows; double tap shows the desktop.",
+      "tap": "LGUI(KC_TAB)",
+      "double_tap": "LGUI(KC_D)",
+      "term_ms": 250,
+      "systems": [
+        "Windows"
+      ]
+    },
+    {
+      "name": "Mission Control, double tap for App Exposé",
+      "description": "Tap shows all windows; double tap shows this app's windows.",
+      "tap": "LCTL(KC_UP)",
+      "double_tap": "LCTL(KC_DOWN)",
+      "term_ms": 250,
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Next desktop, hold for previous",
+      "description": "Switch virtual desktops from the trackball.",
+      "tap": "LCTL(LGUI(KC_RGHT))",
+      "hold": "LCTL(LGUI(KC_LEFT))",
+      "term_ms": 250,
+      "systems": [
+        "KDE / Linux"
+      ]
+    },
+    {
+      "name": "Next desktop, hold for previous",
+      "description": "Switch virtual desktops from the trackball.",
+      "tap": "LCTL(LGUI(KC_RGHT))",
+      "hold": "LCTL(LGUI(KC_LEFT))",
+      "term_ms": 250,
+      "systems": [
+        "Windows"
+      ]
+    },
+    {
+      "name": "Next Space, hold for previous",
+      "description": "Switch Spaces from the trackball.",
+      "tap": "LCTL(KC_RGHT)",
+      "hold": "LCTL(KC_LEFT)",
+      "term_ms": 250,
+      "systems": [
+        "macOS"
+      ]
+    },
+    {
+      "name": "Click, hold for Meta (move windows)",
+      "description": "KDE: hold and drag with the left button to move a window, with the right to resize it.",
+      "tap": "MS_BTN1",
+      "hold": "KC_LGUI",
+      "use": true,
+      "systems": [
+        "KDE / Linux"
+      ]
+    }
+  ]
+}
