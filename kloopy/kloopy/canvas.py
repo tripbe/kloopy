@@ -787,7 +787,15 @@ class TrackballCanvas(QWidget):
                     else (QColor("#38bdf8") if is_dark else QColor("#0369a1"))
                 )
                 painter.setPen(turn_color)
-                painter.drawText(turn_rect, Qt.AlignmentFlag.AlignCenter, self._wheel_turn_labels[col])
+                turn_text = self._wheel_turn_labels[col]
+                fm = QFontMetricsF(turn_font)
+                wide = fm.horizontalAdvance(turn_text)
+                if wide > turn_rect.width():  # both directions: smaller text before cutting it
+                    turn_font.setPointSizeF(max(5.0, turn_font.pointSizeF() * turn_rect.width() / wide))
+                    painter.setFont(turn_font)
+                    fm = QFontMetricsF(turn_font)
+                    turn_text = fm.elidedText(turn_text, Qt.TextElideMode.ElideRight, turn_rect.width())
+                painter.drawText(turn_rect, Qt.AlignmentFlag.AlignCenter, turn_text)
 
             # Small QMK keycode footer
             code_font = QFont("monospace")

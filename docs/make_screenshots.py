@@ -45,6 +45,16 @@ shot(w.right_tabs, "assign-layers.png")
 modtap = next(i for i, (title, _w) in enumerate(w.picker._pages) if title.startswith("Mod-Tap"))
 w.picker.select("page", modtap)
 shot(w.right_tabs, "assign-modtap.png")
+w.keymap[0][2] = 0x0106  # Ctrl+C, highlighted on the keyboard
+w._refresh_canvas_and_summary()
+w.picker.select("keyboard")
+shot(w.right_tabs, "assign-keyboard.png")
+w._on_button_selected(7)  # right wheel: Assign to Press / Turn, one-click uses
+w._wheel_preset_buttons["Zoom"].click()
+w.wheel_target_buttons["cw"].click()
+shot(w, "wheel-card.png")
+w.wheel_target_buttons["press"].click()
+w._on_button_selected(2)
 
 w.right_tabs.setCurrentIndex(w.macros_tab_index)
 ed = w.macro_editor

@@ -26,6 +26,25 @@ editing and browser shortcuts use Cmd.
 **Mod-Tap…** makes one button do two things: tap for a key, hold for modifiers (for example
 tap = A, hold = Ctrl). For mouse buttons or Kloopy functions on tap, use a Tap / Hold slot.
 
+![Keyboard page](screenshots/assign-keyboard.png)
+
+**Keyboard Keys → ⌨ Keyboard** shows a US keyboard like usevia.app: click a key to assign it.
+Switch on Ctrl, Shift, Alt or Win (Cmd and Option on macOS) first for a combination. The key
+on the selected button is highlighted; "Numpad" adds the number pad.
+
+Macros show by name on the buttons, and hovering over a button shows everything it does. On
+the A+, a click on the ball opens the colour of the shown layer's LED ring; OK saves it.
+
+### Scroll wheels (A+)
+
+![Wheel selected: assign targets and one-click uses](screenshots/wheel-card.png)
+
+Select a wheel to choose what the Assign pane changes: **Press**, **Turn ↻** or **Turn ↺**.
+One click sets a ready-made use for both directions (scroll, volume, arrows, zoom, tabs,
+undo/redo, virtual desktops on KDE, brightness, off). The picture shows both directions, and
+the change is saved on the trackball at once. Speed sliders are in Custom Firmware → Scroll
+Wheels.
+
 ## Macros
 
 ![Macros tab](screenshots/macros.png)
