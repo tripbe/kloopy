@@ -117,15 +117,19 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 **Events.** While a program holds a `VAL_EVENTS` lease, the firmware sends gesture events
 on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, types gesture
 start, move (total x/y and the direction it would fire) and end (direction, keycode sent).
-Every open handle receives them, so request/response readers (Kloopy) skip reports that
-start with `0xEC`. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
+Every open handle receives every report, events and other programs' replies alike (hidraw,
+and hidapi on Windows and macOS), so `PloopyDevice._xfer` takes only the reply that echoes
+its own request (`reply_verdict`: command byte plus the leading argument bytes the firmware
+leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
+`--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
 Gesture start carries the active layer (byte 7).
 
-**Gestures per layer (experimental).** Build option `PK_OPT_LAYER_GESTURES` (Nano 2): the
-button map gets 8 virtual gesture cells per layer after the real buttons; the firmware taps
-the cell of the direction that fired. Bit 0x08 of byte 24; Kloopy then uses
-`devices.with_gesture_cells(model)` (wider button map, cells drawn around the ball) and the
-guide shows the active layer's cells. See DECISIONS 11.
+**Gestures per layer (experimental).** Build option `PK_OPT_LAYER_GESTURES` (Nano 2, A+,
+Adept): the button map gets 8 virtual gesture cells per layer after the real buttons; the
+firmware taps the cell of the direction that fired. Bit 0x08 of byte 24; Kloopy then uses
+`devices.with_gesture_cells(model)` (wider button map; the canvas draws the cells around the
+Nano 2's ball, or in a 3×3 panel beside or below the A+ and Adept) and the guide shows the
+active layer's cells. See DECISIONS 11.
 
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).

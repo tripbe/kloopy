@@ -5,12 +5,12 @@ Planned features that are agreed in principle but not started. Platform work
 
 ## Gestures per layer: from experimental to tested (started 2026-12-19)
 
-The Nano 2 build option "Gestures per layer (experimental)" (DECISIONS 11) is built and
-covered by tests, not yet tried on a trackball. Still to do: test on the Nano 2 (cells,
-layer switching by gesture, the guide's per-layer labels), then decide whether the A+ and
-Adept get it too (their keymap `config.h` would widen the matrix the same way). Importing a
-layer file with gesture cells into the plain firmware drops the cells without a word; a
-note in the Import window would help.
+The build option "Gestures per layer (experimental)" (DECISIONS 11) exists for the Nano 2,
+A+ and Adept. Nano 2: flashed and in use since 2026-12-19 (layer switching by gesture,
+a macro on a gesture cell). A+ and Adept: built and covered by tests (2026-12-20), not yet
+flashed. Still to do on hardware: backup and restore across the width change, all 8
+directions on two layers, transparent cells falling through, the matrix test, the guide's
+per-layer labels; then flash back with the option off and check the restore.
 
 ## Layout-aware text macros (e.g. German QWERTZ)
 
@@ -71,9 +71,13 @@ usevia.app yet. Test: export a VIA file from Kloopy, load it in usevia.app, expo
 import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN1` →
 `MS_BTN1`). Also open: reading VIA's macros (its own text format), which Kloopy ignores today.
 
-## Gesture / layer overlay (HUD) for KDE (idea, 2026-12-19)
+## Gesture / layer overlay (HUD): what's left (started 2026-12-19)
 
-Agreed in principle; to be started in a new session with its own plan. Goal: while a
+Built on branch `gesture-hud`: firmware gesture events, `kloopy --hud` (KDE Wayland with
+layer-shell and the pointer via KWin, X11; Windows 11 tested end to end on 2026-12-20).
+Still open: the settings dialog in Kloopy (on/off, delay, size, placement, start at login),
+a toast on layer change, GNOME Wayland (no layer-shell: "plain" mode, placement not
+guaranteed), macOS. The original plan follows. Goal: while a
 gesture button is held (e.g. the Nano 2's "Click / Hold for Gestures"), or after a layer
 change, show an on-screen overlay with the available gestures or button actions, the
 current direction, and on release what was triggered. Helps when the config is not

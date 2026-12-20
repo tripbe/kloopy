@@ -144,9 +144,8 @@ The configurator's **Build & Flash Firmware…** button (custom firmware tab) do
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
-guide support, layer count, double-tap window, wiggle sensitivity, NKRO, debug console; on
-the Nano 2 also the button mode and the experimental gestures per layer) are
-written to
+guide support, the experimental gestures per layer, layer count, double-tap window, wiggle
+sensitivity, NKRO, debug console; on the Nano 2 also the button mode) are written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
 Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**
 (the file in `firmware/prebuilt/`) and **Choose File…** for any other `.uf2`.
