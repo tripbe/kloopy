@@ -618,3 +618,25 @@ class SettingsWindowProcessTests(unittest.TestCase):
         self.assertEqual(platform_support.hud_command()[-1], "--hud")
         self.assertEqual(platform_support.hud_settings_command()[-1], "--hud-settings")
         self.assertEqual(platform_support.hud_settings_command()[:-1], platform_support.hud_command()[:-1])
+
+
+class SettingsProcessEnvTests(unittest.TestCase):
+    def test_settings_process_drops_the_layer_shell_setting(self):
+        """The guide's child inherits QT_WAYLAND_SHELL_INTEGRATION=layer-shell; the settings
+        process must clear it before its QApplication, or it is a layer surface again."""
+        from unittest import mock
+        from kloopy import app as kapp
+        seen = {}
+
+        class FakeDialog:
+            def __init__(self, *a, **k):
+                seen["env"] = os.environ.get("QT_WAYLAND_SHELL_INTEGRATION")
+
+            def exec(self):
+                return 0
+
+        with mock.patch.dict(os.environ, {"QT_WAYLAND_SHELL_INTEGRATION": "layer-shell"}), \
+             mock.patch("kloopy.hud_settings_dialog.HudSettingsDialog", FakeDialog), \
+             mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()):
+            self.assertEqual(kapp.run_hud_settings([]), 0)
+        self.assertIsNone(seen["env"])

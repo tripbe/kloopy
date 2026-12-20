@@ -207,6 +207,9 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
 
 def run_hud_settings(qt_args) -> int:
     """Just the gesture guide's settings window, as a normal window (no layer-shell)."""
+    # started by the guide, which set this for its own layer-shell ring: children inherit
+    # the environment, and with it this window would become a layer surface again
+    os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
     from PyQt6.QtWidgets import QApplication
 
     from .hud_settings_dialog import HudSettingsDialog
