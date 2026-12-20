@@ -539,6 +539,7 @@ class ReaderThreadTests(unittest.TestCase):
             ctl.stop(wait=True)
             ring.deleteLater()
 
+    @unittest.skipIf(sys.platform == "win32", "hidraw is Linux only; select() on Windows takes sockets, not pipes")
     def test_hidraw_wait_can_be_woken(self):
         import os as _os
         import select
