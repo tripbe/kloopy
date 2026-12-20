@@ -98,6 +98,40 @@ CMD_DYNAMIC_KEYMAP_GET_BUFFER = 0x12
 VAL_UPTIME = 0x01
 VAL_SWITCH_MATRIX_STATE = 0x03
 
+# Which reply belongs to which request. A VIA reply is the request buffer with the answer
+# written in: byte 0 stays the command id (0xFF = id_unhandled) and these leading
+# argument bytes come back unchanged (QMK's via.c; ploopy_kde.c never writes data[1..2]).
+ID_UNHANDLED = 0xFF
+REPLY_ECHO_BYTES: Dict[int, int] = {
+    CMD_GET_KEYBOARD_VALUE: 1,  # value id
+    CMD_DYNAMIC_KEYMAP_GET_KEYCODE: 3,  # layer, row, col
+    CMD_DYNAMIC_KEYMAP_SET_KEYCODE: 3,
+    CMD_CUSTOM_SET_VALUE: 2,  # channel, value id (or save op)
+    CMD_CUSTOM_GET_VALUE: 2,
+    CMD_CUSTOM_SAVE: 2,
+    CMD_MACRO_GET_BUFFER: 3,  # offset hi, offset lo, size
+    CMD_MACRO_SET_BUFFER: 3,
+}
+REPLY_OK, REPLY_REJECTED, REPLY_FOREIGN = "ok", "rejected", "foreign"
+
+def reply_verdict(cmd: int, args: Tuple[int, ...], resp: bytes) -> str:
+    """Is resp the reply to the request (cmd, *args), its refusal, or someone else's?
+
+    Foreign reports are other programs' replies (every handle on the trackball receives
+    every report) and firmware event reports; the caller skips them and keeps reading.
+    A bare 0xFF counts as a refusal only when the echoed arguments match: for commands
+    without an echo (protocol version, layer and macro counts, which VIA always handles)
+    an 0xFF can't be told apart from another program's and is skipped."""
+    if not resp:
+        return REPLY_FOREIGN
+    n = REPLY_ECHO_BYTES.get(cmd, 0)
+    echo_ok = bytes(resp[1:1 + n]) == bytes((list(args) + [0] * n)[:n])
+    if resp[0] == cmd:
+        return REPLY_OK if echo_ok else REPLY_FOREIGN
+    if resp[0] == ID_UNHANDLED and n and echo_ok:
+        return REPLY_REJECTED
+    return REPLY_FOREIGN
+
 _HID_ID_RE = re.compile(r"HID_ID=[0-9A-F]+:([0-9A-F]+):([0-9A-F]+)", re.IGNORECASE)
 _HID_NAME_RE = re.compile(r"HID_NAME=(.+)")
 
@@ -481,26 +515,33 @@ class PloopyDevice:
         if written != len(payload):
             raise HidDeviceError(f"Short HID write: {written}/{len(payload)}")
 
-        # Every open handle gets the firmware's event reports (while some program, e.g. the
-        # on-screen gesture guide, holds a VAL_EVENTS lease): skip them, they're no reply.
+        # Another program on the same trackball (Kloopy and kloopy --check, or the HUD) gets
+        # our replies and we get its: Windows and macOS give every open handle every report,
+        # hidraw does the same for every open file. Take only the reply to this request and
+        # skip the rest (other programs' replies, firmware event reports) until the deadline.
         deadline = time.monotonic() + self.timeout_s
         while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
             try:
-                resp = self._t.read(max(0.0, deadline - time.monotonic()))
+                resp = self._t.read(left)
             except OSError as exc:
                 self.close()
                 raise HidDeviceError(f"HID read failed: {exc}") from exc
-            if resp is None or not is_event_report(resp):
-                break
-            handler = getattr(self, "on_event", None)
-            if handler is not None:
-                handler(bytes(resp))
-
-        if resp is None:
-            raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
-        if not resp or resp[0] == 0xFF:
-            raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
-        return resp
+            if resp is None:
+                continue
+            if is_event_report(resp):
+                # Firmware push events go to whoever listens (the HUD), even mid-command
+                handler = getattr(self, "on_event", None)
+                if handler is not None:
+                    handler(bytes(resp))
+                continue
+            verdict = reply_verdict(cmd, args, resp)
+            if verdict == REPLY_OK:
+                return resp
+            if verdict == REPLY_REJECTED:
+                raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
 
     def xfer(self, cmd: int, *args: int) -> bytes:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
