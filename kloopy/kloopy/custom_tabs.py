@@ -66,7 +66,14 @@ from .custom_channel import (
     qmk_hs_to_hex,
 )
 from . import macro_presets, platform_support
-from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode, short_button_label
+from .keycodes import (
+    PICKER_CATEGORIES,
+    WINDOWS_ONLY_NAMES,
+    describe_keycode,
+    format_keycode,
+    parse_keycode,
+    short_button_label,
+)
 
 
 class GestureCompassWidget(QWidget):
@@ -547,14 +554,29 @@ class CustomFirmwarePanel(QWidget):
         edit_box = QGroupBox("Selected Flick Direction")
         ef = QFormLayout(edit_box)
         self.lbl_gesture_dir = QLabel("East (Right)")
+        self.lbl_gesture_dir.setWordWrap(True)
+        on_windows = platform_support.desktop() == "windows"
         self.edt_gesture_kc = QLineEdit()
-        self.edt_gesture_kc.setPlaceholderText("e.g. ctrl+meta+right or meta-alt-c")
+        self.edt_gesture_kc.setPlaceholderText(
+            "e.g. ctrl+win+right or win+shift+s" if on_windows else "e.g. ctrl+meta+right or meta-alt-c"
+        )
         self.edt_gesture_kc.editingFinished.connect(self._on_gesture_kc_edited)
         self.cmb_gesture_preset = QComboBox()
-        self.cmb_gesture_preset.addItem("Pick KDE / Media Preset…", None)
-        for cat in ("KDE Plasma 6", "Editing & Browser", "Media & System"):
+        # don't size to the longest entry: that made the tab wider than the window
+        self.cmb_gesture_preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_gesture_preset.setMinimumContentsLength(18)
+        # this desktop's own shortcuts first (Windows ones, or KDE Plasma's), then the shared ones
+        system_presets = (
+            list(WINDOWS_ONLY_NAMES.items())
+            if on_windows
+            else [(code, lbl) for lbl, code in PICKER_CATEGORIES["KDE Plasma 6"]]
+        )
+        self.cmb_gesture_preset.addItem("Pick a preset…", None)
+        for code, lbl in system_presets:
+            self.cmb_gesture_preset.addItem(lbl, code)
+        for cat in ("Editing & Browser", "Media & System"):
             for lbl, code in PICKER_CATEGORIES[cat]:
-                self.cmb_gesture_preset.addItem(f"{lbl}", code)
+                self.cmb_gesture_preset.addItem(describe_keycode(code) if on_windows else lbl, code)
         self.cmb_gesture_preset.currentIndexChanged.connect(self._on_gesture_preset_picked)
 
         ef.addRow("Direction:", self.lbl_gesture_dir)
@@ -566,7 +588,8 @@ class CustomFirmwarePanel(QWidget):
         opt_box = QGroupBox("Gesture Engine Settings")
         of = QFormLayout(opt_box)
         self.chk_gest_enabled = QCheckBox("Enable Mouse Gestures (PKC_GESTURE)")
-        self.chk_gest_4way = QCheckBox("4-Way Cardinal Only (N/E/S/W — prevents diagonal mis-flicks)")
+        self.chk_gest_4way = QCheckBox("4-Way Only (N/E/S/W)")
+        self.chk_gest_4way.setToolTip("Only the four main directions: prevents diagonal mis-flicks")
         self.chk_gest_blink = QCheckBox("Blink LED ring when gesture triggers")
         self.spn_gest_thresh = QSpinBox()
         self.spn_gest_thresh.setRange(10, 240)
@@ -576,9 +599,10 @@ class CustomFirmwarePanel(QWidget):
             chk.toggled.connect(self._on_gesture_opts_changed)
         self.spn_gest_thresh.valueChanged.connect(self._on_gesture_opts_changed)
 
-        of.addRow("", self.chk_gest_enabled)
-        of.addRow("", self.chk_gest_4way)
-        of.addRow("", self.chk_gest_blink)
+        # full-width rows: an empty label column next to them made the tab wider than needed
+        of.addRow(self.chk_gest_enabled)
+        of.addRow(self.chk_gest_4way)
+        of.addRow(self.chk_gest_blink)
         of.addRow("Flick distance:", self.spn_gest_thresh)
         right.addWidget(opt_box)
 
