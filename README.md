@@ -61,6 +61,8 @@ needed). Or run from source, see [Setup](#setup).
 | `examples/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 | `examples/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |
 | `examples/vim-layer-aplus.json` | A layer file: layer 4 for Vim / Neovim (Esc, save, undo/redo, search, wheels j/k and n/N); importing it changes only layer 4 |
+| `examples/gesture-layers-nano2.json` | Layers 0–4 for the Nano 2 with the experimental "gestures per layer" firmware: layer 0 picks Browsing, Desktops, Media or Windows by gesture, each of those has its own gestures and a gesture back to layer 0 |
+| `examples/gesture-layers-windows-aplus.json` | The same idea for the A+ on Windows 11 (layer file: layers 0 and 4–7, so layers 1–3 keep their buttons): layer 0 is a layer picker, one flick to any of the 7 other layers; Browsing, Desktops (Task View, new desktop), Media and Windows (snap, maximize, Snap Layouts, next monitor) have their own gestures |
 | `presets/` | Macro and tap/hold presets Kloopy fetches from GitHub (browser, editing, desktop, media and meetings) |
 
 ## Requirements
@@ -86,7 +88,7 @@ stock or custom firmware, and to flash the ready-made firmware.
 # The default branch (master) does not have them.
 git clone -b ploopyco/a+ --recurse-submodules https://github.com/ploopyco/qmk_firmware qmk_firmware
 
-# drashna's QMK modules (pointer acceleration, gestures); the keymaps use them.
+# drashna's QMK modules (pointer acceleration); the keymaps use them.
 # Tested with commit ac529c8.
 git clone https://github.com/drashna/qmk_modules qmk_firmware/modules/drashna
 
@@ -142,8 +144,9 @@ The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders und
 The configurator's **Build & Flash Firmware…** button (custom firmware tab) does the whole
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
-→ verify. Build-time options (hi-res scrolling, Live Matrix Test support, layer count,
-double-tap window, wiggle sensitivity, NKRO, debug console) are written to
+→ verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
+guide support, the experimental gestures per layer, layer count, double-tap window, wiggle
+sensitivity, NKRO, debug console; on the Nano 2 also the button mode) are written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
 Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**
 (the file in `firmware/prebuilt/`) and **Choose File…** for any other `.uf2`.

@@ -13,6 +13,24 @@
 #undef DYNAMIC_KEYMAP_LAYER_COUNT /* QMK's generated info_config.h may set a default */
 #define DYNAMIC_KEYMAP_LAYER_COUNT PK_OPT_LAYER_COUNT
 
+/* Experimental "gestures per layer" (Build & Flash): the button map gets 8 virtual
+ * cells after the real button, one per gesture direction (E, SE, S, SW, W, NW, N, NE),
+ * so every layer has its own gestures, edited like buttons. QMK's generated
+ * info_config.h (read before this file) sizes the matrix for the one real button;
+ * NO_PIN cells are never scanned. Changes the button map's shape: the firmware resets
+ * the button map and macros when it changes (pk_check_layer_count). */
+#ifndef PK_OPT_LAYER_GESTURES
+#    define PK_OPT_LAYER_GESTURES 0
+#endif
+#if PK_OPT_LAYER_GESTURES
+#    define PK_GESTURE_CELL_COL 1
+#    undef MATRIX_COLS
+#    define MATRIX_COLS 9
+#    undef DIRECT_PINS
+#    define DIRECT_PINS \
+        { { GP17, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN } }
+#endif
+
 /* Wear-leveled RP2040 EEPROM datablock for VIA Custom Channel 0x50:
  * 0..191 pk_config_t, 192..287 tap/hold slots (pk_taphold.h). Never shrink or reorder. */
 #define EECONFIG_USER_DATA_SIZE 288

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, replace
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import firmware_catalog
 from .keycodes import (
@@ -52,6 +52,27 @@ class DeviceModel:
     experimental: bool = False
     # has a scroll wheel the stock board code drives (optical encoder)
     has_encoder_wheel: bool = False
+    # Experimental "gestures per layer" firmware: the first of 8 virtual button-map cells,
+    # one per gesture direction (E, SE, S, SW, W, NW, N, NE); -1 = none. See
+    # with_gesture_cells().
+    gesture_cells_col: int = -1
+
+    @property
+    def real_cols(self) -> int:
+        """Button-map cells that are real buttons (or wheels), without gesture cells."""
+        return self.cols if self.gesture_cells_col < 0 else self.gesture_cells_col
+
+    def is_gesture_cell(self, col: int) -> bool:
+        return 0 <= self.gesture_cells_col <= col < self.gesture_cells_col + 8
+
+    def fit_row(self, row: List[int], layer: int) -> List[int]:
+        """A button-map row for this model: cut to its cells, or filled up from the factory
+        row (a backup or profile from the firmware without gesture cells)."""
+        out = list(row[: self.cols])
+        if len(out) < self.cols:
+            factory = self.factory_keymap_list(layer + 1)[layer]
+            out.extend(factory[len(out):])
+        return out
 
     def matches_usb(self, vid: int, pid: int) -> bool:
         return vid == self.vid and pid in self.pids
@@ -331,6 +352,52 @@ def custom_uf2_name(model: DeviceModel) -> str:
     """File name build-firmware.sh produces for this model's custom firmware."""
     kb = CUSTOM_FW_KEYBOARDS.get(model.model_id, "")
     return f"{kb.replace('/', '_')}_kde_custom.uf2" if kb else ""
+
+
+# Gesture directions in firmware order (pk_gesture_direction: East first, clockwise on screen)
+GESTURE_ARROWS: Tuple[str, ...] = ("\u2192", "\u2198", "\u2193", "\u2199", "\u2190", "\u2196", "\u2191", "\u2197")
+GESTURE_DIRECTION_NAMES: Tuple[str, ...] = (
+    "East", "South-East", "South", "South-West", "West", "North-West", "North", "North-East",
+)
+# The firmware's default gestures (ploopy_kde.c, and layer 0's gesture cells in the
+# "gestures per layer" build): next desktop, paste, copy, cut, previous desktop, undo,
+# play/pause, redo
+DEFAULT_GESTURE_KEYCODES: Tuple[int, ...] = (
+    0x094F, 0x0119, 0x0106, 0x011B, 0x0950, 0x011D, 0x00AE, 0x031D,
+)
+# Models whose firmware has the experimental "gestures per layer" build option
+LAYER_GESTURE_MODELS: Tuple[str, ...] = ("nano2", "aplus", "adept")
+
+
+def layer_gesture_codes(cells_by_layer: Sequence[Sequence[int]], layer: int) -> List[int]:
+    """The 8 gesture actions with `layer` on top, from each layer's 8 gesture cells: a
+    transparent cell gives layer 0's action (layers are switched on top of layer 0). Used by
+    the Gestures tab and the on-screen guide."""
+    if not cells_by_layer:
+        return [0] * 8
+    base = list(cells_by_layer[0]) + [0] * 8
+    row = list(cells_by_layer[layer] if 0 <= layer < len(cells_by_layer) else cells_by_layer[0]) + [0] * 8
+    return [base[d] if row[d] == 0x0001 else row[d] for d in range(8)]
+
+
+def with_gesture_cells(model: DeviceModel) -> DeviceModel:
+    """The model as the experimental "gestures per layer" firmware presents it: 8 virtual
+    button-map cells after the real buttons, one per gesture direction. Layer 0 starts with
+    the default gestures, the other layers transparent (as the firmware's keymap.c)."""
+    if model.gesture_cells_col >= 0:
+        return model
+    first = model.cols
+    cells = tuple(
+        ButtonSpec(first + i, f"Gesture {GESTURE_ARROWS[i]}", f"Gesture {GESTURE_DIRECTION_NAMES[i]}",
+                   DEFAULT_GESTURE_KEYCODES[i])
+        for i in range(8)
+    )
+    factory = tuple(
+        tuple(row) + (DEFAULT_GESTURE_KEYCODES if layer == 0 else (0x0001,) * 8)
+        for layer, row in enumerate(model.factory_keymap)
+    )
+    return replace(model, cols=first + 8, buttons=model.buttons + cells, factory_keymap=factory,
+                   gesture_cells_col=first)
 
 
 def model_for_usb(vid: int, pid: int) -> Optional[DeviceModel]:

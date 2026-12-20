@@ -141,6 +141,35 @@ for 2 seconds without moving the ball. No program on the computer can switch it 
 flashing mode on its own. If the 10 seconds pass, "Ask the Trackball Again" starts over;
 a build option switches the jump off entirely (then: hold a button while plugging in).
 
+## Gestures per layer and the gesture guide
+
+![A+ with the gestures-per-layer firmware: the Gestures panel below the trackball](screenshots/gesture-layers-aplus.png)
+
+With the experimental build option **Gestures per layer** (Nano 2, A+, Adept), every layer
+has its own 8 gestures. They are cells in the button map, set like buttons: on the A+ and
+Adept in a Gestures panel beside or below the trackball, whose middle shows which button
+starts gestures on that layer; on the Nano 2 around the ball. A gesture taps its action, so
+actions that need a held button are greyed out for a gesture cell. A *Switch to Layer*
+gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so on, with a
+gesture on each layer that goes back (`examples/gesture-layers-nano2.json`).
+
+| Nano 2: gestures around the ball | The gesture guide (`kloopy --hud`) |
+|---|---|
+| ![Nano 2 gesture cells](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
+
+The **gesture guide** shows the gestures at the pointer while the gesture button is held a
+moment: the direction the ball is rolling lights up, and the one that fired flashes. It
+names the active layer and your macros. It runs on its own (`kloopy --hud`), next to Kloopy
+or without it, never takes the keyboard focus and lets clicks through. It needs firmware
+with gesture events (on by default; a build option leaves them out); on KDE Wayland it uses layer-shell and a
+one-shot KWin script for the pointer position, on X11, Windows and macOS an always-on-top
+window. Its settings are in Kloopy under **View → On-screen Gesture Guide…** (on/off, start at
+login, delay, size, placement, opacity, and an optional panel of the layer's button actions
+beside the ring). While it runs, a tray icon (menu bar on macOS) pauses it, opens those
+settings or quits it; its tooltip says how many trackballs send gesture events. On Windows 11
+new tray icons start in the hidden area (^), and on GNOME without the AppIndicator extension
+there is no tray: the settings in Kloopy still work there.
+
 ## Log and live watch
 
 ![Nano 2 with the log pane](screenshots/nano2-log.png)
@@ -169,8 +198,9 @@ Kloopy stands on the work of others:
 - **[VIA](https://www.caniusevia.com/)**: the USB protocol Kloopy uses to read and write
   button maps and macros.
 - **[drashna/qmk_modules](https://github.com/drashna/qmk_modules)** by Christopher
-  Courtney (drashna), with burkfers and Wimads: the pointer acceleration
-  (`pointing_device_accel`) and mouse gesture (`pointing_device_gestures`) modules.
+  Courtney (drashna), with burkfers and Wimads: the pointer acceleration module
+  (`pointing_device_accel`), and the mouse gesture module (`pointing_device_gestures`, with
+  tzarc) that Kloopy's gesture code is adapted from.
 - **[plodah](https://github.com/plodah)**:
   [ploopy_viamenus](https://github.com/plodah/ploopy_viamenus) inspired several
   features, including lock-key and layer triggers for drag scroll, drag actions and the

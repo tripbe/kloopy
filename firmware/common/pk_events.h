@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Events the firmware sends on its own over the raw HID interface, for the on-screen
+ * gesture guide (`kloopy --hud`). Nothing is sent until a program asks for events with
+ * VAL_EVENTS (a *get*, so it never cancels a bootloader confirmation, see
+ * via_command_kb), and sending stops by itself when that request isn't renewed within
+ * its lease: the VIA website and other tools never see an event, and a crashed HUD
+ * doesn't leave the trackball sending into the void (each send to an interface nobody
+ * reads can stall the firmware once for up to 100 ms). Nothing here is stored.
+ *
+ * Every open handle on the raw HID interface receives the events, Kloopy included:
+ * byte 0 is PK_EVT_MARKER, which no VIA reply starts with, so readers can skip them.
+ *
+ * Report layout (32 bytes):
+ *   [0] PK_EVT_MARKER  [1] PLOOPY_CUSTOM_CHANNEL  [2] event type  [3] sequence number
+ *   PK_EVT_GESTURE_START: [4..5] threshold (BE)  [6] gesture flags (pk_config_t)
+ *                         [7] active layer (highest; firmware before 2026-12 sends 0)
+ *   PK_EVT_GESTURE_MOVE:  [4..5] x  [6..7] y (int16 BE, total since the press, clamped)
+ *                         [8] direction 0..7 it would fire now, or PK_GESTURE_NONE
+ *   PK_EVT_GESTURE_END:   [4] direction recognised, or PK_GESTURE_NONE
+ *                         [5] 1 if a keycode was sent (0: gestures off, filtered, KC_NO)
+ *
+ * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
+ * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.
+ * Advertised by PK_CAP2_EVENTS in VAL_INFO byte 24.
+ *
+ * Build option PK_OPT_GESTURE_EVENTS (on by default; Build & Flash dialog, recipes): built
+ * with 0, the firmware has none of this: VAL_EVENTS is unhandled, the capability bit is
+ * clear and the hooks below compile to nothing. Gestures work either way.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifndef PK_OPT_GESTURE_EVENTS
+#    define PK_OPT_GESTURE_EVENTS 1
+#endif
+
+#define PK_EVT_VERSION 0x01
+#define PK_EVT_MARKER 0xEC
+#define PK_EVT_MAX_LEASE_S 30
+#define PK_EVT_MOVE_INTERVAL_MS 30 /* at most ~33 move events a second, plus direction changes */
+
+#define PK_CAP2_EVENTS 0x04 /* VAL_INFO byte 24: VAL_EVENTS and the reports above */
+
+enum pk_event_type {
+    PK_EVT_GESTURE_START = 0x01,
+    PK_EVT_GESTURE_MOVE  = 0x02,
+    PK_EVT_GESTURE_END   = 0x03,
+};
+
+#if PK_OPT_GESTURE_EVENTS
+#    define PK_CAP2_EVENTS_IF_BUILT PK_CAP2_EVENTS
+
+/* VAL_EVENTS get handler: data is the 32-byte VIA buffer, replied in place. */
+void pk_events_request(uint8_t *data);
+bool pk_events_active(void);
+
+void pk_events_gesture_start(uint16_t threshold);
+void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction);
+void pk_events_gesture_end(uint8_t direction, bool sent);
+#else
+#    define PK_CAP2_EVENTS_IF_BUILT 0
+
+static inline bool pk_events_active(void) {
+    return false;
+}
+static inline void pk_events_gesture_start(uint16_t threshold) {
+    (void)threshold;
+}
+static inline void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction) {
+    (void)x;
+    (void)y;
+    (void)direction;
+}
+static inline void pk_events_gesture_end(uint8_t direction, bool sent) {
+    (void)direction;
+    (void)sent;
+}
+#endif

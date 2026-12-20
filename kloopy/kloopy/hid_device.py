@@ -14,7 +14,8 @@ import glob
 import os
 import re
 import select
-from typing import Dict, List, Optional, Tuple
+import time
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .custom_channel import (
     BOOT_ARMED,
@@ -23,12 +24,20 @@ from .custom_channel import (
     BOOT_IDLE,
     CAP2_BOOT_CONFIRM,
     CAP2_BOOT_JUMP,
+    CAP2_EVENTS,
+    CAP2_LAYER_GESTURES,
     CAP2_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
     CMD_CUSTOM_SET_VALUE,
     CUSTOM_MAGIC,
+    EVT_GESTURE_END,
+    EVT_GESTURE_MOVE,
+    EVT_GESTURE_START,
+    EVT_MARKER,
+    EVT_MAX_LEASE_S,
+    GESTURE_NONE,
     PLOOPY_CUSTOM_CHANNEL,
     RT_ACTION_ON,
     RT_ACTION_TOGGLE,
@@ -38,6 +47,7 @@ from .custom_channel import (
     SAVE_OP_RESET_DEFAULTS,
     VAL_GESTURES,
     VAL_HARDWARE,
+    VAL_EVENTS,
     VAL_INFO,
     VAL_LEDS_LAYERS,
     VAL_RUNTIME,
@@ -45,8 +55,18 @@ from .custom_channel import (
     VAL_TAPHOLD,
     VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
+    is_event_report,
 )
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, PLOOPY_VID, model_for_usb
+from .devices import (
+    ALL_MODELS,
+    DeviceModel,
+    LAYER_GESTURE_MODELS,
+    MODEL_APLUS,
+    MODELS_BY_ID,
+    PLOOPY_VID,
+    model_for_usb,
+    with_gesture_cells,
+)
 from . import platform_support
 
 RAW_USAGE_PAGE = 0xFF60  # QMK raw HID interface
@@ -72,10 +92,45 @@ CMD_MACRO_GET_BUFFER = 0x0E
 CMD_MACRO_SET_BUFFER = 0x0F
 MACRO_CHUNK = 28
 CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT = 0x11
+CMD_DYNAMIC_KEYMAP_GET_BUFFER = 0x12
 
 # Keyboard value subcommands
 VAL_UPTIME = 0x01
 VAL_SWITCH_MATRIX_STATE = 0x03
+
+# Which reply belongs to which request. A VIA reply is the request buffer with the answer
+# written in: byte 0 stays the command id (0xFF = id_unhandled) and these leading
+# argument bytes come back unchanged (QMK's via.c; ploopy_kde.c never writes data[1..2]).
+ID_UNHANDLED = 0xFF
+REPLY_ECHO_BYTES: Dict[int, int] = {
+    CMD_GET_KEYBOARD_VALUE: 1,  # value id
+    CMD_DYNAMIC_KEYMAP_GET_KEYCODE: 3,  # layer, row, col
+    CMD_DYNAMIC_KEYMAP_SET_KEYCODE: 3,
+    CMD_CUSTOM_SET_VALUE: 2,  # channel, value id (or save op)
+    CMD_CUSTOM_GET_VALUE: 2,
+    CMD_CUSTOM_SAVE: 2,
+    CMD_MACRO_GET_BUFFER: 3,  # offset hi, offset lo, size
+    CMD_MACRO_SET_BUFFER: 3,
+}
+REPLY_OK, REPLY_REJECTED, REPLY_FOREIGN = "ok", "rejected", "foreign"
+
+def reply_verdict(cmd: int, args: Tuple[int, ...], resp: bytes) -> str:
+    """Is resp the reply to the request (cmd, *args), its refusal, or someone else's?
+
+    Foreign reports are other programs' replies (every handle on the trackball receives
+    every report) and firmware event reports; the caller skips them and keeps reading.
+    A bare 0xFF counts as a refusal only when the echoed arguments match: for commands
+    without an echo (protocol version, layer and macro counts, which VIA always handles)
+    an 0xFF can't be told apart from another program's and is skipped."""
+    if not resp:
+        return REPLY_FOREIGN
+    n = REPLY_ECHO_BYTES.get(cmd, 0)
+    echo_ok = bytes(resp[1:1 + n]) == bytes((list(args) + [0] * n)[:n])
+    if resp[0] == cmd:
+        return REPLY_OK if echo_ok else REPLY_FOREIGN
+    if resp[0] == ID_UNHANDLED and n and echo_ok:
+        return REPLY_REJECTED
+    return REPLY_FOREIGN
 
 _HID_ID_RE = re.compile(r"HID_ID=[0-9A-F]+:([0-9A-F]+):([0-9A-F]+)", re.IGNORECASE)
 _HID_NAME_RE = re.compile(r"HID_NAME=(.+)")
@@ -359,6 +414,9 @@ class PloopyDevice:
         self.timeout_s = timeout_s
         self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
+        # Gesture event reports (custom_channel.EVT_*) that arrive while waiting for a reply
+        # go here instead of being taken for the reply; None drops them.
+        self.on_event: Optional[Callable[[bytes], None]] = None
 
     @property
     def connected(self) -> bool:
@@ -394,6 +452,7 @@ class PloopyDevice:
 
             layer_resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT)
             layer_count = layer_resp[1] or self.model.default_layer_count
+            self.model = self._detect_gesture_cells(MODELS_BY_ID.get(self.model.model_id, self.model))
 
             macro_count = 0
             macro_buf = 0
@@ -419,6 +478,20 @@ class PloopyDevice:
             self.close()
             raise
 
+    def _detect_gesture_cells(self, base: DeviceModel) -> DeviceModel:
+        """The model with its 8 gesture cells when the trackball runs the experimental
+        "gestures per layer" firmware (CAP2_LAYER_GESTURES): its button map is wider."""
+        if base.model_id not in LAYER_GESTURE_MODELS:
+            return base
+        try:
+            r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
+        except Exception:
+            return base
+        if (len(r) >= 26 and bytes(r[3:6]) == CUSTOM_MAGIC and r[24] & CAP2_VALID
+                and r[24] & CAP2_LAYER_GESTURES):
+            return with_gesture_cells(base)
+        return base
+
     def close(self) -> None:
         if self._t is not None:
             self._t.close()
@@ -442,21 +515,53 @@ class PloopyDevice:
         if written != len(payload):
             raise HidDeviceError(f"Short HID write: {written}/{len(payload)}")
 
-        try:
-            resp = self._t.read(self.timeout_s)
-        except OSError as exc:
-            self.close()
-            raise HidDeviceError(f"HID read failed: {exc}") from exc
-
-        if resp is None:
-            raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
-        if not resp or resp[0] == 0xFF:
-            raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
-        return resp
+        # Another program on the same trackball (Kloopy and kloopy --check, or the HUD) gets
+        # our replies and we get its: Windows and macOS give every open handle every report,
+        # hidraw does the same for every open file. Take only the reply to this request and
+        # skip the rest (other programs' replies, firmware event reports) until the deadline.
+        deadline = time.monotonic() + self.timeout_s
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise HidDeviceError(f"Timed out waiting for VIA response to cmd 0x{cmd:02X}")
+            try:
+                resp = self._t.read(left)
+            except OSError as exc:
+                self.close()
+                raise HidDeviceError(f"HID read failed: {exc}") from exc
+            if resp is None:
+                continue
+            if is_event_report(resp):
+                # Firmware push events go to whoever listens (the HUD), even mid-command
+                handler = getattr(self, "on_event", None)
+                if handler is not None:
+                    handler(bytes(resp))
+                continue
+            verdict = reply_verdict(cmd, args, resp)
+            if verdict == REPLY_OK:
+                return resp
+            if verdict == REPLY_REJECTED:
+                raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
 
     def xfer(self, cmd: int, *args: int) -> bytes:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
         return self._xfer(cmd, *args)
+
+    def read_event(self) -> Optional[bytes]:
+        """Next gesture event report waiting on the interface, or None (doesn't wait).
+        Anything else read here (a late reply) is dropped."""
+        if self._t is None:
+            raise HidDeviceError(f"Not connected to {self.model.name}")
+        while True:
+            try:
+                r = self._t.read(0.0)
+            except OSError as exc:
+                self.close()
+                raise HidDeviceError(f"HID read failed: {exc}") from exc
+            if not r:
+                return None
+            if is_event_report(r):
+                return bytes(r)
 
     def jump_to_bootloader(self, close: bool = True) -> None:
         """Reboot into the RP2040 UF2 bootloader (requires the custom KDE firmware).
@@ -486,6 +591,20 @@ class PloopyDevice:
             row = [self.get_keycode(layer, col) for col in range(cols)]
             keymap.append(row)
         return keymap
+
+    def read_keymap_buffer(self) -> List[List[int]]:
+        """The whole button map in a few transfers (VIA's buffer read, 28 bytes each);
+        get_keymap() asks for every cell on its own."""
+        n_layers = self.info.layer_count if self.info else self.model.default_layer_count
+        cols = self.model.cols
+        size = n_layers * cols * 2
+        raw = bytearray()
+        while len(raw) < size:
+            off, n = len(raw), min(28, size - len(raw))
+            resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_BUFFER, off >> 8, off & 0xFF, n)
+            raw += bytes(resp[4:4 + n])
+        codes = [(raw[i] << 8) | raw[i + 1] for i in range(0, size, 2)]
+        return [codes[layer * cols:(layer + 1) * cols] for layer in range(n_layers)]
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
         cols = self.model.cols
@@ -552,8 +671,14 @@ class MockPloopyDevice:
         model: DeviceModel = MODEL_APLUS,
         initial_keymap: Optional[List[List[int]]] = None,
         simulate_custom_firmware: bool = True,
+        layer_gestures: bool = False,
     ) -> None:
+        # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
+        self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
+        if self.layer_gestures:
+            model = with_gesture_cells(model)
         self.model = model
+        self.active_layer = 0  # reported in gesture START events
         self.simulate_custom_firmware = simulate_custom_firmware and model.supports_custom_fw
         # live state switched by VAL_RUNTIME (drag scroll, sniper)
         self._rt_drag_scroll = False
@@ -562,6 +687,12 @@ class MockPloopyDevice:
         self.boot_jump = True
         self.boot_state = BOOT_IDLE
         self.boot_auto_confirm = True
+        # gesture events (firmware pk_events.c): lease end (time.monotonic) and the reports
+        # "sent" while it runs, for the on-screen guide to read with read_event()
+        self.events_supported = True
+        self._events_until = 0.0
+        self._events: List[bytes] = []
+        self._evt_seq = 0
         self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
         self._init_mock_custom_channel()
         self._keymap = (
@@ -608,6 +739,8 @@ class MockPloopyDevice:
 
     def get_keymap(self) -> List[List[int]]:
         return [list(r) for r in self._keymap]
+
+    read_keymap_buffer = get_keymap
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
         self._keymap = [list(r[: self.model.cols]) for r in keymap]
@@ -678,13 +811,17 @@ class MockPloopyDevice:
                 rid = getattr(self, "recipe_id", 0)
                 pkt[20:24] = bytes(((rid >> 24) & 0xFF, (rid >> 16) & 0xFF, (rid >> 8) & 0xFF, rid & 0xFF))
                 pkt[24] = CAP2_VALID | ((CAP2_BOOT_JUMP | CAP2_BOOT_CONFIRM) if self.boot_jump else 0)
+                if self.events_supported:
+                    pkt[24] |= CAP2_EVENTS
+                if self.layer_gestures:
+                    pkt[24] |= CAP2_LAYER_GESTURES
                 pkt[25] = self.boot_state
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
                     self.boot_state += 1
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
-                pkt[8] = 0
+                pkt[8] = self.active_layer & 0xFF
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0)
                 pkt[18] = 0x03  # build flags: hi-res + matrix test
                 pkt[19] = 8  # layer count
@@ -698,6 +835,11 @@ class MockPloopyDevice:
                     pkt[11], pkt[12] = (900 >> 8) & 0xFF, 900 & 0xFF
                 return bytes(pkt)
 
+            if val_id == VAL_EVENTS and self.events_supported:
+                lease = min(pkt[3], EVT_MAX_LEASE_S)
+                self._events_until = time.monotonic() + lease if lease else 0.0
+                pkt[3], pkt[4] = lease, 0x01
+                return bytes(pkt)
             sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
             if val_id == VAL_SYSINFO:
                 # plausible RP2040 numbers (pk_sysinfo.c)
@@ -718,6 +860,32 @@ class MockPloopyDevice:
 
         pkt[0] = 0xFF
         raise HidDeviceError(f"Unsupported VIA command 0x{cmd:02X}")
+
+
+    # ---- gesture events (what the firmware sends while a VAL_EVENTS lease runs) ----
+
+    def events_active(self) -> bool:
+        return time.monotonic() < self._events_until
+
+    def _emit(self, kind: int, payload: bytes) -> None:
+        if not self.events_active():
+            return  # like the firmware: nothing without a lease
+        pkt = bytes([EVT_MARKER, PLOOPY_CUSTOM_CHANNEL, kind, self._evt_seq & 0xFF]) + payload
+        self._evt_seq += 1
+        self._events.append(pkt + bytes(32 - len(pkt)))
+
+    def simulate_gesture(self, moves: List[Tuple[int, int, int]], fired: int = GESTURE_NONE,
+                         sent: bool = True, threshold: int = 40, flags: int = 0x03) -> None:
+        """Queue the reports of one gesture: start, each (x, y, direction) move, end."""
+        self._emit(EVT_GESTURE_START,
+                   bytes([(threshold >> 8) & 0xFF, threshold & 0xFF, flags, self.active_layer & 0xFF]))
+        for x, y, d in moves:
+            self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d]))
+        self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0]))
+
+    def read_event(self) -> Optional[bytes]:
+        """Next queued event report, or None."""
+        return self._events.pop(0) if self._events else None
 
 
 # Backwards-compatible aliases

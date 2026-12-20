@@ -6,9 +6,7 @@
  * drag scroll, sensor rotation, pointer acceleration, mouse gestures, LEDs and
  * the deferred bootloader jump.
  *
- * A device keymap includes this header, defines its keymaps[] and the
- * pointing_device_gestures[] table (QMK only provides the gesture macros in keymap
- * context; use PK_GESTURES_TABLE), and implements the
+ * A device keymap includes this header, defines its keymaps[], and implements the
  * pk_device_* hooks it needs (all have weak no-op defaults). Capabilities are set
  * per device in its config.h:
  *   PK_DEVICE_TYPE     one of PK_DEVICE_*                     (required)
@@ -44,6 +42,7 @@ enum aplus_custom_value_id {
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
+    VAL_EVENTS       = 0x72, /* get only: ask for gesture events for a lease (pk_events.h, PK_CAP2_EVENTS) */
 };
 
 /* VAL_RUNTIME: data[3] target, data[4] action */
@@ -160,10 +159,11 @@ typedef struct __attribute__((packed)) {
     uint16_t          ts_key;            /* task switch tap key */
     uint8_t           ts_hold_x10ms;     /* modifier hold after release, x10 ms */
     int16_t           sensor_angle_full; /* -180..180; supersedes sensor_angle_deg */
-    /* VIA keymap layer count of the firmware that last ran (0 / 0xFF = unknown). The
-     * macro storage starts right after the layers, so a firmware with a different layer
-     * count must clear the old button map and macros (VIA itself only resets when the
-     * build date changes). */
+    /* VIA keymap layer count of the firmware that last ran (0 / 0xFF = unknown), plus
+     * 0x40 for the wider button map of the "gestures per layer" build (PK_KEYMAP_SHAPE).
+     * The macro storage starts right after the layers, so a firmware with a different
+     * layer count or width must clear the old button map and macros (VIA itself only
+     * resets when the build date changes). */
     uint8_t           keymap_layers;
 } pk_config_t;
 
@@ -220,18 +220,31 @@ enum my_keycodes {
     PKC_TH_7
 };
 
-/* Required by drashna/pointing_device_gestures; place in the keymap's keymap.c.
- * The keycodes actually sent come from ext_cfg.gesture_keycodes. */
-#define PK_GESTURES_TABLE                                                       \
-    const uint16_t PROGMEM pointing_device_gestures[NUM_GESTURE_DIRECTIONS] = \
-        GESTURES_CARDINAL_AND_ORDINAL_DIRECTIONS(KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO)
-
 /* ---- Core API used by device keymaps ----------------------------------- */
 
 void     pk_save_config(void);
 void     pk_apply_runtime_config(void);
 void     pk_refresh_leds(void);
 void     pk_trigger_blink(uint8_t count);
+uint8_t  pk_gesture_flags(void); /* pk_config_t gesture_flags, for pk_events.c */
+uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
+
+/* Experimental "gestures per layer" build (keymap config.h: Nano 2, A+, Adept): the gesture
+ * actions come from 8 virtual button-map cells, one per direction, starting at matrix
+ * column PK_GESTURE_CELL_COL of row 0, instead of pk_config_t's gesture table. */
+#ifndef PK_OPT_LAYER_GESTURES
+#    define PK_OPT_LAYER_GESTURES 0
+#endif
+#define PK_CAP2_LAYER_GESTURES 0x08 /* VAL_INFO byte 24: this build has the gesture cells */
+#if PK_OPT_LAYER_GESTURES
+#    define PK_CAP2_LAYER_GESTURES_IF_BUILT PK_CAP2_LAYER_GESTURES
+/* The cells' defaults in the keymaps, E SE S SW W NW N NE: layer 0 gets the usual default
+ * gestures (kloopy devices.DEFAULT_GESTURE_KEYCODES), the other layers fall through to it. */
+#    define PK_GESTURE_CELLS_DEFAULT LCG(KC_RGHT), C(KC_V), C(KC_C), C(KC_X), LCG(KC_LEFT), C(KC_Z), KC_MPLY, LCS(KC_Z)
+#    define PK_GESTURE_CELLS_TRNS _______, _______, _______, _______, _______, _______, _______, _______
+#else
+#    define PK_CAP2_LAYER_GESTURES_IF_BUILT 0
+#endif
 uint16_t pk_current_cpi(void);  /* effective CPI, including a software-scaled sniper */
 void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ software scale) */
 

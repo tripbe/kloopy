@@ -8,7 +8,6 @@
 #include QMK_KEYBOARD_H
 
 #include "ploopy_kde.h"
-#include "pointing_device_gestures.h"
 #include "pk_encoder_wheel.h"
 
 /* LAYOUT order (keyboards/ploopyco/trackball, stock default keymap):
@@ -40,4 +39,3 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 #endif
 };
 
-PK_GESTURES_TABLE;

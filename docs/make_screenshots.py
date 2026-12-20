@@ -138,3 +138,36 @@ for _ in range(4):
 g._timer.stop(); g._stage = "idle"
 shot(g, "flash-confirm.png")
 g.close()
+
+# gestures per layer (experimental build option): the A+ gesture panel and the Nano 2 compass
+from kloopy.devices import MODELS_BY_ID  # noqa: E402
+from kloopy.keycodes import parse_keycode  # noqa: E402
+
+ga = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True),
+                store=ProfileStore(base_dir=tmp / "ga"))
+ga.resize(1500, 860); ga.show()
+ga._on_button_selected(ga.model.gesture_cells_col + 6)  # North
+shot(ga, "gesture-layers-aplus.png")
+ga.close()
+
+gn = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True),
+                store=ProfileStore(base_dir=tmp / "gn"))
+gn.resize(1300, 860); gn.show()
+first = gn.model.gesture_cells_col
+gn._write_single_keycode(0, first + 6, parse_keycode("TO(1)"))   # North: Switch to layer 1
+gn._on_button_selected(first + 6)
+shot(gn.canvas, "gesture-layers-nano2.png")
+gn.close()
+
+# the on-screen gesture guide's ring, as kloopy --hud shows it at the pointer
+from PyQt6.QtCore import QPoint  # noqa: E402
+from kloopy import hud  # noqa: E402
+from kloopy.devices import DEFAULT_GESTURE_KEYCODES  # noqa: E402
+
+ring = hud.GestureRing("window", 360)
+ring.set_labels([hud.gesture_label(k) for k in DEFAULT_GESTURE_KEYCODES], False, "Layer 0")
+ring.begin(40)
+ring.move_to(34, -18, 0)  # rolling East: "Next Desktop" lights up
+ring.show_at(QPoint(400, 300))
+shot(ring, "hud-ring.png")
+ring.hide()

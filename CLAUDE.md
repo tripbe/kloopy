@@ -7,14 +7,15 @@ Plasma; also other Linux desktops, Windows and macOS). See README.md for setup a
 ## Layout
 
 - `firmware/common/`: shared firmware core (`ploopy_kde.c/.h`), plus code adapted from
-  plodah (`dragscroll_straighten`, `task_switch`, GPL-2.0: keep their headers).
+  plodah (`dragscroll_straighten`, `task_switch`) and drashna (`pk_gestures`), GPL-2.0: keep
+  their headers.
 - `firmware/{aplus_kde,nano2_kde,adept_kde}/`: per-device keymaps (device hooks
   `pk_device_*`, layers, config). `build-firmware.sh` symlinks each into the QMK tree as
   keymap `kde_custom`; edit them here, never under `qmk_firmware/`.
 - `kloopy/kloopy/`: the app. `hid_device.py` (VIA + mock device), `custom_channel.py`
   (custom firmware protocol), `macros.py`, `picker.py` (Assign pane), `macro_editor.py`,
   `build_dialog.py` + `firmware_builder.py` (Build & Flash), `log_pane.py`,
-  `main_window.py`.
+  `main_window.py`, `hud.py` (on-screen gesture guide, `kloopy --hud`).
 - `qmk_firmware/`, `aplus-trackball/`, `ploopy_viamenus/` are third-party clones,
   git-ignored. QMK must be Ploopy's fork on branch `ploopyco/a+` (master lacks these
   boards), with drashna/qmk_modules cloned into `qmk_firmware/modules/drashna`.
@@ -60,7 +61,8 @@ default branch for the cloud method. Experimental products stay `"status":
 - **Custom VIA channel protocol**: the `"PA+"` magic and protocol version in `VAL_INFO`
   (bytes 20–23 = recipe fingerprint, 0 = none; capability bits 0x40 tap/hold `VAL_TAPHOLD`,
   0x80 memory report `VAL_SYSINFO`; byte 24 second capabilities 0x80 valid / 0x01 bootloader
-  jump / 0x02 needs the 2 s hold, byte 25 its state, see `pk_bootguard.h` and DECISIONS 9),
+  jump / 0x02 needs the 2 s hold / 0x04 gesture events / 0x08 gestures per layer (wider
+  button map), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the
@@ -86,8 +88,10 @@ unstarted features are listed in `docs/TODO.md`.
 Support for GNOME/other desktops, Windows and macOS (merged from the `cross-platform`
 branch on 2026-12-18): keep `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
 The installed apps (`packaging/windows/`, `packaging/macos/`, `packaging/linux/` AppImage, PyInstaller) find their bundled files through `kloopy/resources.py`; the macOS app must keep running on macOS 11, so `packaging/macos/build.sh` pins Qt below 6.8 and checks every binary.
-`firmware/prebuilt/*.uf2` are CI builds with default options; refresh them (and the
-"Built by" line in its README, and `SHA256SUMS`) when the firmware changes. Python packages for
+`firmware/prebuilt/<variant>/*.uf2` are CI builds of the variants in `firmware/variants.json`
+(artifact `kloopy-firmware-variants`, checked by `python -m kloopy.firmware_variants check`);
+refresh them (and the "Built by" line in its README, and the one `SHA256SUMS` above the
+variant folders) when the firmware changes. Python packages for
 CI and the app builds are pinned with hashes in `packaging/requirements/` (edit `pins.json`, run
 `lock.py`); GitHub Actions are pinned to commit SHAs and the QMK image to a digest.
 

@@ -1,0 +1,311 @@
+"""On-screen gesture guide (kloopy/hud.py) with the mock trackball: no hardware, offscreen."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PyQt6.QtCore import QPoint  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from kloopy import hud, platform_support  # noqa: E402
+from kloopy import custom_channel as cc  # noqa: E402
+from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
+from kloopy.devices import MODEL_NANO2  # noqa: E402
+from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+from unittest import mock  # noqa: E402
+
+from kloopy import keycodes  # noqa: E402
+
+
+# The labels asserted below are the KDE names; Windows and macOS show their own (keycodes.py)
+_kde_names = [mock.patch.object(keycodes, "_IS_WINDOWS", False), mock.patch.object(keycodes, "_IS_MACOS", False)]
+
+
+def setUpModule():
+    for p in _kde_names:
+        p.start()
+
+
+def tearDownModule():
+    for p in _kde_names:
+        p.stop()
+
+
+def spin(ms: int) -> None:
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+
+
+class FakeCursor:
+    def __init__(self, pos=QPoint(400, 300)):
+        self.pos = pos
+        self.requests = 0
+
+    def request(self, callback):
+        self.requests += 1
+        callback(self.pos)
+
+
+class HudTests(unittest.TestCase):
+    def setUp(self):
+        self.dev = MockPloopyDevice(model=MODEL_NANO2)
+        self._macro_names = hud.load_macro_names
+        hud.load_macro_names = lambda model_id: {}  # never the user's own names
+        self.ring = hud.GestureRing("window", 300)
+        self.cursor = FakeCursor()
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "mock")
+            if link.start():
+                return [link]
+            known["mock"] = None
+            return []
+
+        self.ctl = hud.HudController(self.ring, self.cursor, hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"mock"})
+        self.ctl.scan()
+
+    def tearDown(self):
+        hud.load_macro_names = self._macro_names
+        self.ctl.stop()
+        self.ring.deleteLater()
+
+    def test_long_gesture_shows_highlights_and_fades(self):
+        self.assertIn("mock", self.ctl.links)
+        self.assertEqual(self.ctl.links["mock"].labels[0], ("Next Desktop", "Ctrl+Meta+Right"))
+        self.dev.simulate_gesture([(10, 0, GESTURE_NONE), (80, 5, 0)], fired=0)
+        # deliver only start + moves first: END is held back to look at the open ring
+        events = self.ctl.links["mock"].poll()
+        for ev in events[:-1]:
+            self.ctl.handle(self.ctl.links["mock"], ev)
+        spin(30)
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ring.hot, 0)
+        self.assertEqual(self.ring.vector, (80, 5))
+        self.assertEqual(self.cursor.requests, 1)
+        self.ring.grab()  # paints without errors
+        self.ctl.handle(self.ctl.links["mock"], events[-1])
+        self.assertEqual(self.ring.fired, 0)
+        spin(hud.FLASH_MS + hud.FADE_MS + 150)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_polls_slowly_while_idle(self):
+        self.assertEqual(self.ctl._poll.interval(), hud.IDLE_POLL_MS)
+        self.dev.simulate_gesture([(60, 0, 0)])
+        ends = [e for e in self.dev._events if e[2] == cc.EVT_GESTURE_END]
+        for e in ends:
+            self.dev._events.remove(e)
+        self.ctl.poll()
+        self.assertEqual(self.ctl._poll.interval(), hud.POLL_MS)  # during the gesture
+        self.dev._events.extend(ends)
+        self.ctl.poll()
+        self.assertEqual(self.ctl._poll.interval(), hud.IDLE_POLL_MS)
+
+    def test_status_only_when_it_changes(self):
+        seen = []
+        self.ctl.status.connect(seen.append)
+        self.ctl.scan()
+        self.ctl.scan()
+        self.assertEqual(seen, [])  # setUp's scan already said "1 trackball(s)"
+        self.ctl.links.clear()
+        self.ctl.links["mock"] = None
+        self.ctl.scan()
+        self.assertEqual(seen, ["0 trackball(s) with gesture events"])
+
+    def test_quick_gesture_never_shows(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=500))
+        self.dev.simulate_gesture([(80, 0, 0)], fired=0)
+        self.ctl.poll()
+        spin(600)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_disabled_shows_nothing(self):
+        self.ctl.apply_settings(hud.HudSettings(enabled=False, delay_ms=0))
+        self.dev.simulate_gesture([(80, 0, 0)])  # no END yet
+        self.dev._events.pop()
+        self.ctl.poll()
+        spin(30)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_short_press_fades_without_flash(self):
+        self.dev.simulate_gesture([(3, 0, GESTURE_NONE)], fired=GESTURE_NONE)
+        self.ctl.poll()
+        spin(30)
+        self.assertEqual(self.ring.fired, GESTURE_NONE)
+
+    def test_four_way_shows_four_directions(self):
+        from kloopy.custom_channel import CustomChannelClient
+
+        client = CustomChannelClient(self.dev.xfer)
+        g = client.read_gestures()
+        g.four_way_only = True
+        client.write_gestures(g)
+        link = self.ctl.links["mock"]
+        link.refresh_labels()
+        self.assertTrue(link.four_way)
+        self.dev.simulate_gesture([(80, 0, 0)])
+        self.dev._events.pop()  # no END: the ring stays open
+        self.ctl.poll()
+        self.assertEqual(self.ring.directions(), [0, 2, 4, 6])
+
+    def test_firmware_without_events_is_skipped(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        dev.events_supported = False
+        self.assertFalse(hud.DeviceLink(dev, "old").start())
+
+    def test_lost_trackball_is_dropped(self):
+        link = self.ctl.links["mock"]
+
+        def broken():
+            raise OSError("gone")
+
+        link.device.read_event = broken
+        self.ctl.poll()
+        self.assertNotIn("mock", self.ctl.links)
+
+
+class HudSettingsTests(unittest.TestCase):
+    def test_roundtrip_and_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            self.assertEqual(hud.load_settings(path), hud.HudSettings())  # missing file
+            hud.save_settings(hud.HudSettings(enabled=False, delay_ms=400, size=500, position="center"), path)
+            s = hud.load_settings(path)
+            self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (False, 400, 500, "center"))
+            path.write_text('{"delay_ms": 99999, "size": 5, "position": "moon", "enabled": "yes"}')
+            s = hud.load_settings(path)
+            self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (True, 2000, 200, "pointer"))
+            path.write_text("not json")
+            self.assertEqual(hud.load_settings(path), hud.HudSettings())
+
+    def test_labels(self):
+        self.assertEqual(hud.gesture_label(0), ("", ""))
+        self.assertEqual(hud.gesture_label(0x00AE), ("Play / Pause", ""))
+        self.assertEqual(hud.gesture_label(0x0106), ("Copy", "Ctrl+C"))
+        names = {0: "Clone + vibe", 1: "  "}
+        self.assertEqual(hud.gesture_label(0x7700, names), ("Clone + vibe", "Macro 0"))
+        self.assertEqual(hud.gesture_label(0x7701, names), ("Macro 1", ""))  # blank name
+        self.assertEqual(hud.gesture_label(0x7700), ("Macro 0", ""))
+
+    def test_window_mode_offscreen(self):
+        self.assertEqual(platform_support.hud_window_mode(), "window")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class HudTrayAndPanelTests(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.patch = mock.patch.multiple(keycodes, _IS_WINDOWS=False, _IS_MACOS=False)
+        self.patch.start()
+        self.dev = MockPloopyDevice(model=MODEL_NANO2)
+        self._macro_names = hud.load_macro_names
+        hud.load_macro_names = lambda model_id: {}
+        self.ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "mock")
+            return [link] if link.start() else []
+
+        self.opened = 0
+        orig = open_devices
+
+        def counting(known):
+            self.opened += 1
+            return orig(known)
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="gestures"),
+                                     open_devices=counting, present_keys=lambda: {"mock"})
+        self.ctl.start()
+
+    def tearDown(self):
+        hud.load_macro_names = self._macro_names
+        self.ctl.stop()
+        self.ring.deleteLater()
+        self.patch.stop()
+
+    def test_settings_roundtrip(self):
+        s = hud.HudSettings.from_dict({"show_icon": False, "buttons": "gestures"})
+        self.assertEqual((s.show_icon, s.buttons), (False, "gestures"))
+        bad = hud.HudSettings.from_dict({"show_icon": "yes", "buttons": "always"})
+        self.assertEqual((bad.show_icon, bad.buttons), (True, "off"))
+
+    def test_button_panel_while_a_gesture_is_held(self):
+        self.dev.simulate_gesture([(60, 0, 0)])
+        self.dev._events = [e for e in self.dev._events if e[2] != cc.EVT_GESTURE_END]
+        self.ctl.poll()
+        self.assertEqual(len(self.ring.buttons), 1)  # the Nano 2's one button
+        button, action, _keys = self.ring.buttons[0]
+        self.assertTrue(button.startswith("#1 "))
+        self.assertTrue(action)
+        self.assertEqual(self.ring.width(), 300 + self.ring.panel_width())
+        self.ring.grab()  # paints the panel
+        # near the right edge of the screen the panel goes left of the ring
+        geo = self.ring.screen().geometry()
+        self.ring.show_at(geo.topRight() + QPoint(-10, 200))
+        self.assertTrue(self.ring.panel_left)
+        self.ring.show_at(geo.center())
+        self.assertFalse(self.ring.panel_left)
+
+    def test_panel_off(self):
+        s = hud.HudSettings(delay_ms=0, buttons="off")
+        self.ctl.apply_settings(s)
+        self.dev.simulate_gesture([(60, 0, 0)])
+        self.ctl.poll()
+        self.assertEqual(self.ring.buttons, [])
+        self.assertEqual(self.ring.width(), self.ring.height())
+
+    def test_pause_releases_the_trackball(self):
+        self.assertTrue(self.ctl.links)
+        self.ctl.apply_settings(hud.HudSettings(enabled=False))
+        self.assertEqual(self.ctl.links, {})          # closed: no lease, no events
+        self.assertFalse(self.ctl._renew.isActive())
+        before = self.opened
+        self.ctl.apply_settings(hud.HudSettings(enabled=True))
+        self.assertGreater(self.opened, before)        # opened again
+        self.assertTrue(self.ctl._renew.isActive())
+
+    def test_tray(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            tray = hud.HudTray(self.ctl, path, QApplication.instance())
+            self.assertTrue(tray.act_show.isChecked())
+            tray.act_show.setChecked(False)                # Pause from the menu
+            self.assertFalse(hud.load_settings(path).enabled)
+            self.assertEqual(self.ctl.links, {})
+            self.assertIn("paused", tray.icon.toolTip())
+            self.assertEqual(tray.icon.icon().cacheKey(), tray._icon_paused.cacheKey())  # greyed
+            tray.act_show.setChecked(True)
+            self.assertTrue(hud.load_settings(path).enabled)
+            self.assertIn("1 trackball with gesture events", tray.icon.toolTip())
+            self.ctl.live_count = 0
+            self.assertIn("no trackball", tray.tooltip(self.ctl.settings))
+            self.ctl.apply_settings(hud.HudSettings(show_icon=False))
+            self.assertFalse(tray.icon.isVisible())
+            tray.open_settings()
+            self.assertTrue(tray._dialog.isVisible())
+            tray._dialog.close()
+            from PyQt6.QtCore import QCoreApplication, QEvent
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # deleted now
+            self.assertIsNone(tray._dialog)
+            tray.open_settings()  # a second time: crashed the guide before (deleted object)
+            self.assertTrue(tray._dialog.isVisible())
+            tray._dialog.close()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

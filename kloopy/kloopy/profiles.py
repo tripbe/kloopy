@@ -47,6 +47,12 @@ def _parse_key_for_model(token: str, model: DeviceModel) -> int:
 
 
 def _infer_model_from_dict(data: Dict, fallback: DeviceModel = MODEL_APLUS) -> DeviceModel:
+    found = _infer_base_model(data, fallback)
+    # the connected trackball's variant of the same product (e.g. with gesture cells)
+    return fallback if found.model_id == fallback.model_id else found
+
+
+def _infer_base_model(data: Dict, fallback: DeviceModel) -> DeviceModel:
     dev_id = data.get("device")
     if isinstance(dev_id, str) and dev_id in MODELS_BY_ID:
         return MODELS_BY_ID[dev_id]
@@ -87,10 +93,22 @@ class Profile:
     layer_indices: Optional[List[int]] = None
     layer_wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # layer → wheel turning
     layer_macros: Dict[int, MacroSlot] = field(default_factory=dict)  # file slot → macro
+    # A layer file: layer → how many cells the file really had, when that differs from the
+    # model (a file from the firmware with or without gesture cells); its rows are fitted.
+    layer_cols: Dict[int, int] = field(default_factory=dict)
 
     @property
     def model(self) -> DeviceModel:
-        return MODELS_BY_ID.get(self.device, MODEL_APLUS)
+        """The device model the rows are for: with the gesture cells when the rows carry them
+        (a profile or layer file from the gestures-per-layer firmware), so exports, previews
+        and column names keep all cells instead of cutting them."""
+        from .devices import LAYER_GESTURE_MODELS, with_gesture_cells
+
+        base = MODELS_BY_ID.get(self.device, MODEL_APLUS)
+        widest = max((len(r) for r in self.keymap), default=0)
+        if widest > base.cols and base.model_id in LAYER_GESTURE_MODELS:
+            return with_gesture_cells(base)
+        return base
 
     def to_dict(self) -> Dict:
         """Serialize to native readable Ploopy layout JSON."""
@@ -173,21 +191,24 @@ class Profile:
             if isinstance(entry, dict):
                 layer_names.append(str(entry.get("name", default_layer_name)))
                 raw_keys = entry.get("keys") or entry.get("hex")
-                if not isinstance(raw_keys, list) or len(raw_keys) < model.cols:
+                if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
                     raise ValueError(
                         f"Layer {idx} has {len(raw_keys) if isinstance(raw_keys, list) else 0} "
                         f"keycodes; expected {model.cols} for {model.short_name}"
                     )
-                parsed_row = [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]]
+                # a profile from the firmware without gesture cells gets the factory ones
+                parsed_row = model.fit_row(
+                    [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx)
             elif isinstance(entry, list):
                 # VIA .layout.json: Classic may have 5 or 6 entries (col 5 unused); A+ has 8
-                if len(entry) < model.cols:
+                if len(entry) < model.real_cols:
                     raise ValueError(
                         f"VIA layer {idx} has {len(entry)} entries; expected at least "
                         f"{model.cols} for {model.short_name}"
                     )
                 layer_names.append(default_layer_name)
-                parsed_row = [_parse_key_for_model(str(k), model) for k in entry[: model.cols]]
+                parsed_row = model.fit_row(
+                    [_parse_key_for_model(str(k), model) for k in entry[: model.cols]], idx)
             else:
                 raise ValueError(f"Unsupported layer {idx} format in JSON")
             keymap.append(parsed_row)
@@ -234,6 +255,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
     keymap: List[List[int]] = []
     names: List[str] = []
     indices: List[int] = []
+    layer_cols: Dict[int, int] = {}
     for pos, entry in enumerate(data["layers"]):
         if not isinstance(entry, dict) or not isinstance(entry.get("layer"), int):
             raise ValueError(f"Layer file entry {pos} needs a \"layer\" number")
@@ -241,11 +263,13 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         if not (0 <= idx < 32) or idx in indices:
             raise ValueError(f"Layer file entry {pos}: layer {idx} is out of range or repeated")
         raw_keys = entry.get("keys") or entry.get("hex")
-        if not isinstance(raw_keys, list) or len(raw_keys) < model.cols:
+        if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
             raise ValueError(f"Layer {idx} has too few keycodes; expected {model.cols} for {model.short_name}")
         indices.append(idx)
+        if len(raw_keys) != model.cols:
+            layer_cols[idx] = len(raw_keys)
         names.append(str(entry.get("name", f"Layer {idx}")))
-        keymap.append([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]])
+        keymap.append(model.fit_row([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx))
     wheels: Dict[int, WheelLayerConfig] = {}
     raw_w = data.get("wheels")
     if isinstance(raw_w, dict):
@@ -261,7 +285,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
     return cls(
         name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
-        layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+        layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
     )
 
 

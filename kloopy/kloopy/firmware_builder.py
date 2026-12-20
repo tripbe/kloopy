@@ -71,6 +71,13 @@ BUILD_OPTIONS: List[BuildOption] = [
         macro="PK_OPT_BOOTLOADER_JUMP",
     ),
     BuildOption(
+        "gesture_events", "On-screen gesture guide support", True,
+        "Lets the gesture guide (kloopy --hud) show the gesture directions while you hold the "
+        "gesture button: the trackball reports the gesture as it happens, but only while a "
+        "program asks for it. Off = no gesture reports at all; gestures still work.",
+        macro="PK_OPT_GESTURE_EVENTS",
+    ),
+    BuildOption(
         "hires_scroll", "Hi-res scrolling", True,
         "Wheel reports in fractions of a notch (smooth scrolling on KDE). Off = classic "
         "notches everywhere; drag-scroll divisors then act ~120x stronger, retune them.",
@@ -117,6 +124,17 @@ BUILD_OPTIONS: List[BuildOption] = [
         models=("nano2",),
     ),
     BuildOption(
+        "layer_gestures", "Gestures per layer (experimental)", False,
+        "Each layer gets its own 8 gestures: the button map grows by 8 gesture cells, set "
+        "like buttons, with layer keys (e.g. Switch to Layer) working as "
+        "gestures. Layer 0 can then pick a layer by gesture, and each layer bring you back. "
+        "Replaces the Gestures tab's table (its threshold and four-way setting still apply). "
+        "Changes the button map's shape: back it up first; after flashing, Kloopy restores it "
+        "with the default gestures in the new cells.",
+        macro="PK_OPT_LAYER_GESTURES",
+        models=("nano2", "aplus", "adept"),
+    ),
+    BuildOption(
         "console", "Debug console", False,
         "QMK debug output (qmk console / hid_listen). Adds code and a USB interface.",
         make_var="CONSOLE_ENABLE",
@@ -147,7 +165,7 @@ def hardware_summary(model: DeviceModel) -> str:
     """One line describing the device's hardware as the firmware uses it."""
     lo, hi = model.sensor_dpi_range
     parts = [f"{model.sensor} sensor ({lo}–{hi} DPI)" if model.sensor else "sensor"]
-    n = model.cols - (2 if model.has_wheels else 0)  # A+ wheel presses are matrix cols 6/7
+    n = model.real_cols - (2 if model.has_wheels else 0)  # A+ wheel presses are matrix cols 6/7
     parts.append(f"{n} button{'s' if n != 1 else ''}")
     if model.has_wheels:
         parts.append("2 magnetic scroll wheels (with press)")
@@ -165,7 +183,7 @@ def firmware_notes(model: DeviceModel) -> List[str]:
     lo, _ = model.sensor_dpi_range
     if lo > 100:
         notes.append(f"Sniper below {lo} DPI is done in software (the sensor can't go lower).")
-    if model.cols == 1:
+    if model.real_cols == 1:
         notes.append(
             "Single button: hold = drag scroll, double-tap = lock (or, with the build option, click + "
             "hold for gestures); wiggle-to-toggle is on by default."
@@ -195,7 +213,7 @@ def option_help(opt: BuildOption, model: Optional[DeviceModel] = None) -> str:
             "Number of VIA keymap layers. The A+ needs at least 3: L0 base, L1 left-handed "
             "mirror, L2 control layer."
         )
-    if opt.key == "tapping_term" and model.cols == 1:
+    if opt.key == "tapping_term" and model.real_cols == 1:
         return (
             "Milliseconds for tap / double-tap detection. On this device the only button uses it: "
             "double-tap locks drag scroll."
@@ -392,45 +410,70 @@ def uf2_matches_model(path: Path, model: DeviceModel) -> bool:
 PREBUILT_DIR_NAME = "prebuilt"
 
 
-def prebuilt_uf2(model: DeviceModel) -> Optional[Path]:
-    """The ready-made firmware shipped in firmware/prebuilt/ for this model, if any."""
+def prebuilt_dir() -> Path:
+    return REPO_DIR / "firmware" / PREBUILT_DIR_NAME
+
+
+def prebuilt_uf2(model: DeviceModel, variant: Optional[str] = None) -> Optional[Path]:
+    """The ready-made firmware for this model: firmware/prebuilt/<variant>/<file>, the default
+    variant (variants.json) unless one is named. Files at the top of prebuilt/ (the layout
+    before variants, possibly left over from an older install) are never used."""
     name = custom_uf2_name(model)
     if not name:
         return None
-    p = REPO_DIR / "firmware" / PREBUILT_DIR_NAME / name
+    if variant is None:
+        from .firmware_variants import default_variant  # late: it imports this module
+
+        v = default_variant(model.model_id)
+        if v is None:
+            return None
+        variant = v.id
+    p = prebuilt_dir() / variant / name
     return p if p.is_file() else None
 
 
 PREBUILT_SUMS = "SHA256SUMS"
 
 
-def verify_prebuilt(uf2: Path) -> None:
-    """Check a file from firmware/prebuilt/ against the folder's SHA256SUMS (written with
-    the files, see its README). Raises ValueError on a missing entry or a mismatch; files
-    outside a prebuilt folder, or a folder without SHA256SUMS, aren't checked."""
+def _prebuilt_root(uf2: Path) -> Optional[Path]:
+    """The prebuilt/ folder a file sits in (directly, or in a variant folder below it)."""
+    for folder in (uf2.parent, uf2.parent.parent):
+        if folder.name == PREBUILT_DIR_NAME:
+            return folder
+    return None
+
+
+def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
+    """Check a file from firmware/prebuilt/ against the SHA256SUMS at the top of prebuilt/
+    (paths relative to it, e.g. "standard/ploopyco_…uf2"; written with the files, see its
+    README). Raises ValueError on a missing entry or a mismatch. Files outside a prebuilt
+    folder, or a folder without SHA256SUMS, aren't checked; `root` names the folder for a
+    set that isn't called prebuilt (CI's build output)."""
     import hashlib
 
     uf2 = Path(uf2)
-    sums = uf2.parent / PREBUILT_SUMS
-    if uf2.parent.name != PREBUILT_DIR_NAME or not sums.is_file():
+    root = Path(root) if root is not None else _prebuilt_root(uf2)
+    if root is None or not (root / PREBUILT_SUMS).is_file():
         return
     expected = {}
-    for line in sums.read_text(encoding="utf-8").splitlines():
+    for line in (root / PREBUILT_SUMS).read_text(encoding="utf-8").splitlines():
         parts = line.split()
         if len(parts) == 2:
             expected[parts[1].lstrip("*")] = parts[0].lower()
-    want = expected.get(uf2.name)
+    rel = uf2.relative_to(root).as_posix() if uf2.is_relative_to(root) else uf2.name
+    want = expected.get(rel)
     if want is None:
-        raise ValueError(f"{uf2.name} is not listed in {PREBUILT_SUMS}; it may not be the file Kloopy shipped.")
+        raise ValueError(f"{rel} is not listed in {PREBUILT_SUMS}; it may not be the file Kloopy shipped.")
     got = hashlib.sha256(uf2.read_bytes()).hexdigest()
     if got != want:
-        raise ValueError(f"{uf2.name} doesn't match its checksum in {PREBUILT_SUMS}: the file was changed.")
+        raise ValueError(f"{rel} doesn't match its checksum in {PREBUILT_SUMS}: the file was changed.")
 
 
 def prebuilt_origin(uf2: Path) -> str:
-    """Where the ready-made firmware came from: the README's "Built by …" sentence."""
+    """Where the ready-made firmware came from: the "Built by …" sentence of prebuilt/README.md."""
+    root = _prebuilt_root(Path(uf2)) or Path(uf2).parent
     try:
-        text = (uf2.parent / "README.md").read_text(encoding="utf-8")
+        text = (root / "README.md").read_text(encoding="utf-8")
     except OSError:
         return ""
     for para in text.split("\n\n"):

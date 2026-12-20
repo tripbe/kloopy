@@ -33,6 +33,8 @@ CAP_SYSINFO = 0x80  # VAL_SYSINFO: memory report
 # VAL_INFO data[24] (second capability byte) and data[25] (bootloader confirmation state)
 CAP2_BOOT_JUMP = 0x01     # the firmware accepts the bootloader request
 CAP2_BOOT_CONFIRM = 0x02  # ... and waits for a 2 s hold of any trackball button
+CAP2_EVENTS = 0x04        # VAL_EVENTS: gesture events on request (firmware pk_events.h)
+CAP2_LAYER_GESTURES = 0x08  # experimental: gestures from 8 button-map cells per layer
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
@@ -60,6 +62,17 @@ VAL_EXTRAS = 0x50
 VAL_RUNTIME = 0x60  # set only; live state, not saved
 VAL_TAPHOLD = 0x70  # data[3] = slot 0..7
 VAL_SYSINFO = 0x71  # get only
+VAL_EVENTS = 0x72  # get only: data[3] = lease in seconds (0 = stop); reply data[3] granted, data[4] version
+
+# Event reports the firmware sends on its own while a VAL_EVENTS lease runs (pk_events.h):
+# [0] EVT_MARKER [1] channel 0x50 [2] type [3] sequence, then the payload. Every open handle
+# receives them, so request/response readers must skip them (is_event_report).
+EVT_MARKER = 0xEC
+EVT_MAX_LEASE_S = 30
+EVT_GESTURE_START = 0x01  # [4..5] threshold, [6] gesture flags
+EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [8] direction or 0xFF
+EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent
+GESTURE_NONE = 0xFF       # moved less than the threshold
 
 TAPHOLD_SLOTS = 8
 TAPHOLD_KEY_BASE = 0x7E4F  # PKC_TH_0; slot n = TAPHOLD_KEY_BASE + n
@@ -98,7 +111,7 @@ WHEEL_MODE_LABELS: Tuple[Tuple[int, str], ...] = (
     (WHEEL_MODE_DISABLED, "Disabled"),
 )
 
-# 8 Gesture directions (matches drashna/pointing_device_gestures 0..7 starting East, clockwise)
+# 8 Gesture directions (firmware pk_gestures.c: 0..7 starting East, clockwise on screen)
 GESTURE_DIRECTIONS: Tuple[Tuple[int, str, str], ...] = (
     (0, "E", "East (Right)"),
     (1, "SE", "South-East"),
@@ -121,6 +134,19 @@ DEFAULT_KDE_GESTURES: Tuple[int, ...] = (
     0x00AE,                       # 6 North:Play/Pause (KC_MPLY)
     QK_LCTL | QK_LSFT | 0x001D,   # 7 NE:   Redo (Ctrl+Shift+Z)
 )
+
+# The same layout for Windows 11: Ctrl+Win+Left/Right switch virtual desktops there too and
+# the clipboard keys are the same; redo is Ctrl+Y in most Windows apps. App-side preset only:
+# the firmware defaults (above, and PK_GESTURE_CELLS_DEFAULT) stay the KDE set.
+DEFAULT_WINDOWS_GESTURES: Tuple[int, ...] = DEFAULT_KDE_GESTURES[:7] + (QK_LCTL | 0x001C,)  # 7 NE: Redo (Ctrl+Y)
+
+
+def recommended_gestures(desktop: str) -> Tuple[str, Tuple[int, ...]]:
+    """(name, keycodes) of the recommended gesture set for a desktop from
+    platform_support.desktop(): Windows 11 on Windows, otherwise the KDE Plasma 6 set."""
+    if desktop == "windows":
+        return "Windows 11", DEFAULT_WINDOWS_GESTURES
+    return "KDE Plasma 6", DEFAULT_KDE_GESTURES
 
 # Default QMK 0..255 (Hue, Saturation) per layer L0..L7
 DEFAULT_LAYER_HS: Tuple[Tuple[int, int], ...] = (
@@ -620,8 +646,61 @@ class LiveTelemetry:
             return "off"
         return "confirm" if self.caps2 & CAP2_BOOT_CONFIRM else "jump"
 
+    @property
+    def has_events(self) -> bool:
+        """The firmware sends gesture events on request (VAL_EVENTS, for the on-screen guide)."""
+        return bool(self.caps2 and self.caps2 & CAP2_EVENTS)
+
+    @property
+    def has_layer_gestures(self) -> bool:
+        """Experimental build: the gestures come from 8 virtual button-map cells, per layer
+        (devices.with_gesture_cells), not from the Gestures tab's table."""
+        return bool(self.caps2 and self.caps2 & CAP2_LAYER_GESTURES)
+
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
+
+
+@dataclass
+class GestureEvent:
+    """One event report from the firmware (EVT_GESTURE_*). `direction` is 0..7 (E first,
+    clockwise on screen) or GESTURE_NONE."""
+
+    kind: int
+    seq: int
+    threshold: int = 0
+    flags: int = 0
+    x: int = 0
+    y: int = 0
+    direction: int = GESTURE_NONE
+    sent: bool = False
+    layer: int = 0  # START: the active layer (older firmware sends 0)
+
+
+def is_event_report(report: bytes) -> bool:
+    """True for a report the firmware sent on its own (never a reply to a command)."""
+    return len(report) >= 4 and report[0] == EVT_MARKER and report[1] == PLOOPY_CUSTOM_CHANNEL
+
+
+def _i16_be(hi: int, lo: int) -> int:
+    v = _u16_be(hi, lo)
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def parse_event(report: bytes) -> Optional[GestureEvent]:
+    """Decode an event report; None for anything else (or an unknown event type)."""
+    if not is_event_report(report) or len(report) < 9:
+        return None
+    kind, seq = report[2], report[3]
+    if kind == EVT_GESTURE_START:
+        return GestureEvent(kind, seq, threshold=_u16_be(report[4], report[5]), flags=report[6],
+                            layer=report[7])
+    if kind == EVT_GESTURE_MOVE:
+        return GestureEvent(kind, seq, x=_i16_be(report[4], report[5]), y=_i16_be(report[6], report[7]),
+                            direction=report[8])
+    if kind == EVT_GESTURE_END:
+        return GestureEvent(kind, seq, direction=report[4], sent=bool(report[5]))
+    return None
 
 
 def describe_wheel_turn(
@@ -749,6 +828,14 @@ class CustomChannelClient:
             current_cpi=_u16_be(resp[11], resp[12]),
             **extra,
         )
+
+    def request_events(self, lease_s: int) -> int:
+        """Ask for gesture events for `lease_s` seconds (0 stops them); returns the lease the
+        firmware granted. A *get* on purpose: a custom set would end an open bootloader
+        confirmation. Renew well before the lease runs out."""
+        lease = max(0, min(EVT_MAX_LEASE_S, int(lease_s)))
+        resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_EVENTS, lease)
+        return resp[3]
 
     def read_all(self) -> CustomFwConfig:
         cfg = CustomFwConfig(

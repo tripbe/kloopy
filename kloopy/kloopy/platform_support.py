@@ -46,6 +46,44 @@ def desktop() -> str:
     return "other"
 
 
+LAYER_SHELL_LIB = "libLayerShellQtInterface.so.6"
+
+
+def wayland_session() -> bool:
+    """A Wayland session that Qt will use as such (not forced to X11 or offscreen)."""
+    if not IS_LINUX:
+        return False
+    qpa = os.environ.get("QT_QPA_PLATFORM", "")
+    if qpa and not qpa.startswith("wayland"):
+        return False
+    return os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def layer_shell_available() -> bool:
+    """layer-shell-qt (KDE's wlr-layer-shell for Qt) is installed: its Qt plugin and the
+    library the gesture guide calls. Without it on Wayland a window can't stay on top
+    without taking the keyboard focus."""
+    if not wayland_session():
+        return False
+    import ctypes
+
+    try:
+        ctypes.CDLL(LAYER_SHELL_LIB)
+    except OSError:
+        return False
+    return True
+
+
+def hud_window_mode() -> str:
+    """How the on-screen gesture guide shows itself: "layer-shell" (KDE and other wlroots-
+    style Wayland compositors: on top, never focused, placed exactly), "window" (X11,
+    Windows, macOS: a frameless always-on-top tool window) or "plain" (Wayland without
+    layer-shell, e.g. GNOME: on top isn't guaranteed)."""
+    if wayland_session():
+        return "layer-shell" if layer_shell_available() else "plain"
+    return "window"
+
+
 def config_base_dir() -> Path:
     """The per-user folder that holds Kloopy's own settings folder."""
     if IS_WINDOWS:
@@ -219,3 +257,160 @@ def kill_process_tree(pid: int) -> None:
             os.kill(p, signal.SIGTERM)
         except OSError:
             pass
+
+
+# ---------------------------------------------------------------------------
+# Starting the on-screen gesture guide (``kloopy --hud``) at login
+# ---------------------------------------------------------------------------
+
+AUTOSTART_NAME = "kloopy-hud"
+_MAC_AGENT_ID = "io.github.tripbe.kloopy.hud"
+_WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def hud_command() -> List[str]:
+    """The command that starts the guide: the installed app, the AppImage, or the source
+    launcher, each with ``--hud``."""
+    appimage = os.environ.get("APPIMAGE")
+    if appimage:  # inside an AppImage sys.executable is a temporary mount
+        return [appimage, "--hud"]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--hud"]
+    launcher = Path(__file__).resolve().parents[1] / "bin" / "kloopy"
+    return [sys.executable, str(launcher), "--hud"]
+
+
+def _quote(arg: str) -> str:
+    return '"' + arg.replace('"', '\\"') + '"' if any(c in arg for c in ' "') else arg
+
+
+def autostart_path() -> Optional[Path]:
+    """The file that starts the guide at login (None on Windows, which uses the registry)."""
+    if IS_WINDOWS:
+        return None
+    if IS_MACOS:
+        return Path.home() / "Library" / "LaunchAgents" / f"{_MAC_AGENT_ID}.plist"
+    return config_base_dir() / "autostart" / f"{AUTOSTART_NAME}.desktop"
+
+
+def autostart_enabled() -> bool:
+    if IS_WINDOWS:
+        try:
+            import winreg  # type: ignore[import-not-found]
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
+                winreg.QueryValueEx(key, AUTOSTART_NAME)
+            return True
+        except OSError:
+            return False
+    path = autostart_path()
+    return bool(path and path.is_file())
+
+
+def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
+    """Start the guide at login (XDG autostart entry, LaunchAgent, or the Windows Run key),
+    or stop doing so."""
+    cmd = command or hud_command()
+    if IS_WINDOWS:
+        import winreg  # type: ignore[import-not-found]
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
+            if on:
+                winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ,
+                                  " ".join(_quote(a) for a in cmd))
+            else:
+                try:
+                    winreg.DeleteValue(key, AUTOSTART_NAME)
+                except OSError:
+                    pass
+        return
+    path = autostart_path()
+    assert path is not None
+    if not on:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if IS_MACOS:
+        from xml.sax.saxutils import escape
+
+        args = "\n".join(f"        <string>{escape(a)}</string>" for a in cmd)
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0">\n<dict>\n'
+            f"    <key>Label</key>\n    <string>{_MAC_AGENT_ID}</string>\n"
+            f"    <key>ProgramArguments</key>\n    <array>\n{args}\n    </array>\n"
+            "    <key>RunAtLoad</key>\n    <true/>\n"
+            "</dict>\n</plist>\n"
+        )
+    else:
+        text = (
+            "[Desktop Entry]\nType=Application\nName=Kloopy gesture guide\n"
+            "Comment=Shows the trackball's gestures on screen while a gesture button is held\n"
+            f"Exec={' '.join(_quote(a) for a in cmd)}\n"
+            "Icon=kloopy\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+        )
+    path.write_text(text, encoding="utf-8")
+
+
+def start_detached(cmd: List[str]) -> None:
+    """Start a program that keeps running after Kloopy exits."""
+    kwargs = {}
+    if IS_WINDOWS:
+        kwargs["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                                   | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True, **kwargs)
+
+
+_MAC_ACTIVITY: List[int] = []
+
+
+def macos_background_app() -> bool:
+    """macOS: make this process an accessory app (no Dock icon, never becomes the active
+    app), for the gesture guide. Call after the QApplication exists. Returns True when set."""
+    if not IS_MACOS:
+        return False
+    import ctypes
+    import ctypes.util
+
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        get = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(send)
+        set_policy = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p,
+                                      ctypes.c_long)(send)
+        sel = objc.sel_registerName
+        app = get(objc.objc_getClass(b"NSApplication"), sel(b"sharedApplication"))
+        if not app:
+            return False
+        # NSApplicationActivationPolicyAccessory = 1
+        ok = bool(set_policy(app, sel(b"setActivationPolicy:"), 1))
+        # No App Nap: a background app without visible windows gets its timers slowed down,
+        # and the guide polls events every few ms and renews its event lease every 4 s.
+        make_str = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                    ctypes.c_char_p)(send)
+        begin = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                 ctypes.c_uint64, ctypes.c_void_p)(send)
+        info = get(objc.objc_getClass(b"NSProcessInfo"), sel(b"processInfo"))
+        reason = make_str(objc.objc_getClass(b"NSString"), sel(b"stringWithUTF8String:"),
+                          b"Kloopy gesture guide follows the trackball")
+        # NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
+        token = begin(info, sel(b"beginActivityWithOptions:reason:"),
+                      0x00EFFFFF | 0xFF00000000, reason)
+        if token:
+            get(token, sel(b"retain"))
+            _MAC_ACTIVITY.append(token)  # keep it for the life of the process
+        return ok
+    except (OSError, AttributeError, TypeError):
+        return False

@@ -131,9 +131,29 @@ $appDir = Join-Path $Build "dist\Kloopy"
 
 Write-Step "Smoke test of the frozen app"
 Invoke-Checked (Join-Path $appDir "kloopy-cli.exe") @("--help") | Out-Null
-foreach ($f in @("_internal\firmware\targets.json", "_internal\firmware\prebuilt\README.md")) {
+foreach ($f in @("_internal\firmware\targets.json", "_internal\firmware\prebuilt\README.md",
+                 "_internal\firmware\prebuilt\SHA256SUMS")) {
     if (-not (Test-Path (Join-Path $appDir $f))) { throw "Missing from the bundle: $f" }
 }
+# Every ready-made firmware (prebuilt\<variant>\*.uf2) must be listed in SHA256SUMS and match it,
+# as the app checks before flashing. (Fingerprints: python -m kloopy.firmware_variants check.)
+$prebuilt = Join-Path $appDir "_internal\firmware\prebuilt"
+$sums = @{}
+foreach ($line in Get-Content (Join-Path $prebuilt "SHA256SUMS")) {
+    if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') { $sums[$Matches[2].Trim().Replace('/', '\')] = $Matches[1].ToLower() }
+}
+$uf2s = @(Get-ChildItem $prebuilt -Recurse -Filter *.uf2)
+if ($uf2s.Count -eq 0) { throw "No ready-made firmware in the bundle: $prebuilt" }
+foreach ($u in $uf2s) {
+    $rel = $u.FullName.Substring($prebuilt.Length + 1)
+    if ($rel -notlike "*\*") { throw "Ready-made firmware outside a variant folder: $rel" }
+    if (-not $sums.ContainsKey($rel)) { throw "Not in SHA256SUMS: $rel" }
+    if ((Get-FileHash $u.FullName -Algorithm SHA256).Hash.ToLower() -ne $sums[$rel]) { throw "SHA256 mismatch: $rel" }
+}
+foreach ($rel in $sums.Keys) {
+    if (-not (Test-Path (Join-Path $prebuilt $rel))) { throw "Listed in SHA256SUMS but missing: $rel" }
+}
+Write-Host "    Ready-made firmware: $($uf2s.Count) files match SHA256SUMS"
 $size = [math]::Round(((Get-ChildItem $appDir -Recurse | Measure-Object Length -Sum).Sum) / 1MB)
 Write-Host "    App folder: $appDir ($size MB)"
 

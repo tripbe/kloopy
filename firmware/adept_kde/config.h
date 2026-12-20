@@ -17,6 +17,22 @@
  * 0..191 pk_config_t, 192..287 tap/hold slots (pk_taphold.h). Never shrink or reorder. */
 #define EECONFIG_USER_DATA_SIZE 288
 
+/* Experimental "gestures per layer" (Build & Flash): 8 virtual cells after the 6 real
+ * buttons, one per gesture direction, as on the Nano 2 (see its config.h). The pins repeat
+ * keyboard.json's matrix_pins.direct (checked by kloopy/tests/test_layer_gestures.py);
+ * NO_PIN cells are never scanned. */
+#ifndef PK_OPT_LAYER_GESTURES
+#    define PK_OPT_LAYER_GESTURES 0
+#endif
+#if PK_OPT_LAYER_GESTURES
+#    define PK_GESTURE_CELL_COL 6
+#    undef MATRIX_COLS
+#    define MATRIX_COLS 14
+#    undef DIRECT_PINS
+#    define DIRECT_PINS \
+        { { GP15, GP17, GP19, GP21, GP23, GP11, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN } }
+#endif
+
 /* Live Matrix Test in the configurator (six mouse buttons, nothing sensitive to expose) */
 #ifndef PK_OPT_MATRIX_TEST
 #    define PK_OPT_MATRIX_TEST 1

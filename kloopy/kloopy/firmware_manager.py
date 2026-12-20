@@ -49,7 +49,7 @@ CLOUD_WORKFLOW = "build-recipe.yml"
 
 
 # key → default of build options added later (see Recipe.recipe_id)
-FINGERPRINT_LATER_OPTIONS = {"bootloader_jump": True}
+FINGERPRINT_LATER_OPTIONS = {"bootloader_jump": True, "gesture_events": True, "layer_gestures": False}
 
 @dataclass
 class Recipe:

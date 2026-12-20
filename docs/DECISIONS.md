@@ -140,3 +140,62 @@ physical access and always works.
 **Not covered:** a program can still change the button map or write a macro that types
 commands; that is the access VIA configuration is built on. The guard stops the persistent
 case (firmware replacement). An optional build without the jump is the strictest setting.
+
+## 10. Gesture events for the on-screen guide; gestures are our own code (2026-12)
+
+**Decision:** the firmware can send events over the raw HID interface on its own (gesture
+started, ball moved, gesture fired/ended; `pk_events.h`), for the on-screen gesture guide
+(`kloopy --hud`). Nothing is sent until a program asks with `VAL_EVENTS`, and the request
+lapses unless renewed (lease of up to 30 s, the HUD renews every few seconds). The request is
+a VIA *get*: every custom *set* cancels an open bootloader confirmation, and a HUD renewing
+during a flash must not do that. Event reports start with `0xEC`, which no VIA reply starts
+with; Kloopy skips them. Advertised by bit 0x04 of `VAL_INFO` byte 24 (`PK_CAP2_EVENTS`);
+nothing is stored on the trackball, and the guide's own settings live on the computer. A build
+option (`PK_OPT_GESTURE_EVENTS`, "On-screen gesture guide support", on by default) leaves the
+whole thing out of the firmware, for every build method (local, container, GitHub Actions);
+like the bootloader jump, it counts in a recipe's fingerprint only when turned off.
+Gesture recognition moved from the drashna/pointing_device_gestures module into
+`pk_gestures.c` (same maths, adapted with its copyright header), because the module keeps
+the movement to itself and swallows it before our code sees it; the guide needs the live
+direction.
+
+**Why:** polling `VAL_INFO` for "gesture held" would need no firmware change but can't show the
+direction, adds latency and keeps the interface busy. Sending only on request keeps the VIA
+website and other tools free of unexpected reports, and a send to an interface nobody reads
+can stall the firmware once for up to 100 ms, so a crashed HUD must not leave the trackball
+sending. The A+ settings storage is full; the guide adds nothing there.
+
+## 11. Gestures per layer as virtual button-map cells (experimental, 2026-12)
+
+**Decision:** a different set of gestures per layer comes from 8 virtual cells in VIA's
+button map, one per direction, after the real buttons (Nano 2: matrix 1×9, cells at columns
+1–8; A+: 1×16, cells at 8–15; Adept: 1×14, cells at 6–13). Layers, transparent cells, Switch-to-Layer keys, macros and Kloopy's own keycodes then
+work as gestures through QMK's normal key handling (the firmware taps the cell with
+`action_exec`), the Assign pane edits them like buttons, and profiles and backups carry them.
+The trackball's own settings block was full (`pk_config_t` 179/192 bytes, tap/hold area
+88/96), and a separate 128-byte table would have had to grow it, which moves VIA's area
+anyway; the cells cost the same 128 bytes of macro space with none of the extra code.
+It is a build option (`PK_OPT_LAYER_GESTURES`, "Gestures per layer (experimental)", off by
+default; Nano 2 since 2026-12-19, A+ and Adept since 2026-12-20), not a second product: the keymap's `config.h` is read after QMK's
+generated `info_config.h`, so it can widen the matrix (`MATRIX_COLS`, `NO_PIN` direct pins)
+without touching the QMK tree. Bit 0x08 of `VAL_INFO` byte 24 (`PK_CAP2_LAYER_GESTURES`)
+tells Kloopy the button map is wider; `devices.with_gesture_cells()` gives the model with
+the cells, and backups or profiles from the other firmware are fitted (cut, or filled from
+the factory row). The Gestures tab's table is not used by this firmware; its threshold and
+four-way settings are. Gesture start events carry the active layer, so the on-screen guide
+shows that layer's set and name. Off, the firmware is byte-for-byte the usual one, and the
+option counts in a recipe's fingerprint only when on.
+The firmware's layer-count check (`pk_config_t.keymap_layers`) also records the width
+(+0x40), so switching between the two firmwares clears the shifted button map and macros
+and Kloopy restores them. VIA alone does not: it resets only when the build date changes,
+and two builds on the same day share one (seen on the first flash, 2026-12-19).
+QMK's `LAYOUT()` on the A+ and Adept takes the buttons in a different order than the matrix
+(the 5th entry is column 0), so their keymaps use a `PK_KEYS()` macro that reorders the same
+way and appends the cells; without the option it is `LAYOUT()` itself, and both builds came
+out byte-identical to before. The repeated pins and order are checked against QMK's
+`keyboard.json` / `info.json` by a test. A gesture taps its cell (press and release at
+once), so actions that need a hold (momentary layers, Layer-Tap, Mod-Tap, Tap-Toggle,
+tap/hold slots, hold-only Ploopy keys) are refused for cells in the Assign pane, on drop
+and noted on import (`keycodes.gesture_tap_problem`). Kloopy draws the A+ and Adept cells in
+a 3×3 panel next to (wide window) or below the device; the Nano 2 keeps them around the ball.
+

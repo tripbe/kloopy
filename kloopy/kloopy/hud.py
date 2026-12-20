@@ -1,0 +1,1038 @@
+"""On-screen gesture guide (``kloopy --hud``).
+
+While the gesture button is held, a ring with the eight (or four) gesture actions appears at
+the pointer; the direction the gesture would fire lights up as the ball rolls, and the one
+that fired flashes before the ring fades. It runs on its own, without Kloopy's window: it
+opens every connected trackball whose firmware sends gesture events (VAL_EVENTS, firmware
+pk_events.h), renews the request every few seconds and reads the gesture actions from the
+trackball, so the labels follow what Kloopy writes.
+
+Where the window can go depends on the desktop (platform_support.hud_window_mode): on KDE
+Wayland it is a layer-shell surface (on top, never takes the keyboard focus; a normal window
+would steal it and the gesture's shortcut would go to the guide) and KWin tells it where the
+pointer is; on X11, Windows and macOS a frameless always-on-top window at QCursor.pos().
+Settings (hud.json in Kloopy's settings folder) are read again when the file changes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import sys
+from typing import Callable, Dict, List, Optional, Tuple
+
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QFileSystemWatcher,
+    QMargins,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QTimer,
+    QVariantAnimation,
+    Qt,
+    pyqtSignal,
+    pyqtSlot,
+)
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPen
+from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+
+from . import platform_support
+from .custom_channel import (
+    EVT_GESTURE_END,
+    EVT_GESTURE_MOVE,
+    EVT_GESTURE_START,
+    GESTURE_NONE,
+    CustomChannelClient,
+    GestureEvent,
+    parse_event,
+)
+from .devices import layer_gesture_codes
+from .keycodes import QK_MACRO, QK_TO, describe_keycode
+
+log = logging.getLogger("kloopy.hud")
+
+LEASE_S = 10        # requested event lease; renewed every RENEW_MS
+RENEW_MS = 4000
+NOTHING_FOUND_MS = 6000  # after start: one notice when no trackball sends gesture events
+POLL_MS = 8         # event polling (non-blocking reads) during a gesture
+IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5 % of a laptop core)
+SCAN_MS = 3000      # look for (re)connected trackballs
+FLASH_MS = 450      # the fired direction stays lit this long
+FADE_MS = 160
+SETTINGS_FILE = "hud.json"
+
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class HudSettings:
+    enabled: bool = True
+    delay_ms: int = 250        # hold this long before the ring appears (quick gestures: none)
+    size: int = 360            # ring diameter in logical pixels
+    position: str = "pointer"  # "pointer" or "center"
+    opacity: float = 1.0       # 0.3–1.0, the ring at full fade-in
+    show_icon: bool = True     # tray / menu-bar icon (Pause, Settings, Quit) where there's a tray
+    buttons: str = "off"       # button panel beside the ring: "off" or "gestures" (while one is held)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "HudSettings":
+        s = cls()
+        if isinstance(d.get("enabled"), bool):
+            s.enabled = d["enabled"]
+        if isinstance(d.get("show_icon"), bool):
+            s.show_icon = d["show_icon"]
+        if d.get("buttons") in ("off", "gestures"):
+            s.buttons = d["buttons"]
+        try:
+            s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
+            s.size = max(200, min(800, int(d.get("size", s.size))))
+            s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
+        except (TypeError, ValueError):
+            pass
+        if d.get("position") in ("pointer", "center"):
+            s.position = d["position"]
+        return s
+
+
+def settings_path() -> Path:
+    from .profiles import default_config_dir
+
+    return default_config_dir() / SETTINGS_FILE
+
+
+def load_settings(path: Optional[Path] = None) -> HudSettings:
+    path = path or settings_path()
+    try:
+        return HudSettings.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, AttributeError):
+        return HudSettings()
+
+
+def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
+    path = path or settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# Labels
+# ---------------------------------------------------------------------------
+
+
+KC_TRNS = 0x0001
+
+
+def load_layer_names(model_id: str) -> Dict[int, str]:
+    """The layer names the user gave in Kloopy (layer_names.json); {} if none."""
+    from .macros import MacroNames  # late import: keeps the guide's start light
+
+    try:
+        return MacroNames(filename="layer_names.json").get(model_id)
+    except Exception:
+        return {}
+
+
+def load_macro_names(model_id: str) -> Dict[int, str]:
+    """The macro names the user gave in Kloopy (macro_names.json); {} if none."""
+    from .macros import MacroNames
+
+    try:
+        return MacroNames().get(model_id)
+    except Exception:
+        return {}
+
+
+def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None) -> Tuple[str, str]:
+    """("Next Desktop", "Ctrl+Meta+Right") for the ring; ("", "") for no action.
+    A named macro shows its name ("Clone + vibe", "Macro 0")."""
+    if not keycode:
+        return ("", "")
+    if macro_names and QK_MACRO <= keycode < QK_MACRO + 32:
+        name = (macro_names.get(keycode - QK_MACRO) or "").strip()
+        if name:
+            return (name, f"Macro {keycode - QK_MACRO}")
+    text = describe_keycode(keycode)
+    if text.endswith(")") and " (" in text:
+        name, keys = text[:-1].split(" (", 1)
+        return (name, keys)
+    return (text, "")
+
+
+# ---------------------------------------------------------------------------
+# Trackball link
+# ---------------------------------------------------------------------------
+
+
+class DeviceLink:
+    """One open trackball: event lease, event reports, gesture labels."""
+
+    def __init__(self, device, key: str) -> None:
+        self.device = device
+        self.key = key
+        self.client = CustomChannelClient(device.xfer)
+        self.labels: List[Tuple[str, str]] = [("", "")] * 8
+        self.four_way = False
+        # experimental "gestures per layer" firmware: the 8 gesture cells of every layer
+        self.per_layer = False
+        self.cells: List[List[int]] = []
+        self.layer_names: Dict[int, str] = {}
+        self.macro_names: Dict[int, str] = {}
+        self.keymap: List[List[int]] = []  # the button map, every layer
+        self.pending: List[GestureEvent] = []
+        device.on_event = self._queue  # events that arrive during our own commands
+
+    def _queue(self, report: bytes) -> None:
+        ev = parse_event(report)
+        if ev is not None:
+            self.pending.append(ev)
+
+    def start(self) -> bool:
+        """Check the firmware, read the labels and ask for events. False = no events."""
+        tel = self.client.probe_telemetry()
+        if tel is None or not tel.has_events:
+            return False
+        self.per_layer = tel.has_layer_gestures and self.device.model.gesture_cells_col >= 0
+        self.refresh_labels()
+        return self.client.request_events(LEASE_S) > 0
+
+    def renew(self) -> None:
+        self.client.request_events(LEASE_S)
+        self.refresh_labels()
+
+    def refresh_labels(self) -> None:
+        g = self.client.read_gestures()
+        self.four_way = g.four_way_only
+        self.macro_names = load_macro_names(self.device.model.model_id)
+        self.layer_names = load_layer_names(self.device.model.model_id)
+        self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
+        if self.per_layer:
+            col = self.device.model.gesture_cells_col
+            self.cells = [row[col:col + 8] for row in self.keymap]
+        else:
+            self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
+
+    def buttons_for(self, layer: int) -> List[Tuple[str, str, str]]:
+        """(button, action, keys) for each real button with `layer` on top, for the panel
+        beside the ring. A transparent button shows layer 0's action, as for the gestures."""
+        model = self.device.model
+        rows = self.keymap or []
+        out = []
+        for c in range(model.real_cols):
+            kc = rows[layer][c] if layer < len(rows) and c < len(rows[layer]) else KC_TRNS
+            if kc == KC_TRNS and rows:
+                kc = rows[0][c] if c < len(rows[0]) else 0
+            if QK_TO <= kc <= QK_TO | 0x1F:
+                action, keys = self.layer_title(kc & 0x1F), "Switch layer"
+            else:
+                action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names)
+            out.append((f"#{c + 1} {model.buttons[c].name}", action, keys))
+        return out
+
+    def layer_title(self, layer: int) -> str:
+        return self.layer_names.get(layer) or f"Layer {layer}"
+
+    def labels_for(self, layer: int) -> List[Tuple[str, str]]:
+        """The ring's labels while `layer` is the active one. Per-layer cells that are
+        transparent show layer 0's (layers switched with Switch to Layer sit on layer 0)."""
+        if not self.per_layer or not self.cells:
+            return self.labels
+        out = []
+        for kc in layer_gesture_codes(self.cells, layer):
+            if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
+                out.append((self.layer_title(kc & 0x1F), "Switch layer"))
+            else:
+                out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names))
+        return out
+
+    def title_for(self, layer: int) -> str:
+        """Shown in the middle of the ring: the active layer, when gestures are per layer."""
+        return self.layer_title(layer) if self.per_layer else ""
+
+    def poll(self, limit: int = 64) -> List[GestureEvent]:
+        events, self.pending = self.pending, []
+        for _ in range(limit):
+            r = self.device.read_event()
+            if r is None:
+                break
+            ev = parse_event(r)
+            if ev is not None:
+                events.append(ev)
+        return events
+
+    def stop(self) -> None:
+        try:
+            self.client.request_events(0)
+        except Exception:
+            pass
+        try:
+            self.device.close()
+        except Exception:
+            pass
+
+
+def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLink]:
+    """Open connected trackballs that aren't linked yet (known: path -> link, or None for
+    one whose firmware has no events)."""
+    from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
+
+    links = []
+    try:
+        found = list_connected_ploopy_devices()
+    except Exception as exc:  # no HID backend etc.
+        log.warning("Can't list trackballs: %s", exc)
+        return links
+    for d in found:
+        if d.path in known or not d.model.supports_custom_fw:
+            continue
+        dev = PloopyDevice(d.path, d.model)
+        try:
+            dev.connect()
+            link = DeviceLink(dev, d.path)
+            if link.start():
+                log.info("Gesture guide: %s (%s)", d.model.name, d.path)
+                links.append(link)
+            else:
+                log.info("%s: firmware without gesture events", d.model.name)
+                known[d.path] = None  # don't ask again until it is replugged
+                dev.close()
+        except (HidDeviceError, OSError) as exc:
+            log.info("%s: %s", d.model.name, exc)
+            dev.close()
+    return links
+
+
+# ---------------------------------------------------------------------------
+# Pointer position
+# ---------------------------------------------------------------------------
+
+
+class QtCursor:
+    """X11, Windows, macOS: Qt knows where the pointer is."""
+
+    def request(self, callback: Callable[[Optional[QPoint]], None]) -> None:
+        callback(QCursor.pos())
+
+
+class _CursorReceiver(QObject):
+    """The D-Bus object the KWin script calls."""
+
+    def __init__(self, owner: "KWinCursor") -> None:
+        super().__init__(owner)
+        self._owner = owner
+
+    @pyqtSlot(int, int)
+    def cursor(self, x: int, y: int) -> None:
+        self._owner.deliver(QPoint(x, y))
+
+
+class KWinCursor(QObject):
+    """KDE Wayland: Qt can't see the pointer outside its own windows. A one-line KWin script
+    sends workspace.cursorPos to this process over D-Bus (about 5-10 ms) and is unloaded;
+    nothing stays installed in KWin."""
+
+    PLUGIN = "kloopy-hud-cursor"
+
+    def __init__(self) -> None:
+        super().__init__()
+        from PyQt6.QtDBus import QDBusConnection, QDBusInterface
+
+        self._callback: Optional[Callable[[Optional[QPoint]], None]] = None
+        self._bus = QDBusConnection.sessionBus()
+        self.service = f"org.kloopy.Hud.p{os.getpid()}"
+        self._receiver = _CursorReceiver(self)
+        self.ok = self._bus.registerService(self.service) and self._bus.registerObject(
+            "/cursor", "org.kloopy.Hud", self._receiver, QDBusConnection.RegisterOption.ExportAllSlots
+        )
+        self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
+        cache = platform_support.cache_base_dir() / "kloopy"
+        cache.mkdir(parents=True, exist_ok=True)
+        self._script = cache / "hud_cursor.js"
+        self._script.write_text(
+            f'callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
+            "workspace.cursorPos.x, workspace.cursorPos.y);\n",
+            encoding="utf-8",
+        )
+        self._timeout = QTimer(self)
+        self._timeout.setSingleShot(True)
+        self._timeout.setInterval(300)
+        self._timeout.timeout.connect(lambda: self.deliver(None))
+
+    def request(self, callback: Callable[[Optional[QPoint]], None]) -> None:
+        if not self.ok:
+            callback(None)
+            return
+        self._callback = callback
+        self._kwin.call("unloadScript", self.PLUGIN)
+        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
+        self._kwin.call("start")
+        self._timeout.start()
+
+    def deliver(self, pos: Optional[QPoint]) -> None:
+        self._timeout.stop()
+        self._kwin.call("unloadScript", self.PLUGIN)
+        cb, self._callback = self._callback, None
+        if cb is not None:
+            cb(pos)
+
+
+# ---------------------------------------------------------------------------
+# Layer shell (KDE Wayland)
+# ---------------------------------------------------------------------------
+
+
+def make_layer_surface(widget: QWidget) -> Optional[QObject]:
+    """Turn the widget's (not yet shown) window into an overlay layer-shell surface that
+    never takes keyboard focus. Needs QT_WAYLAND_SHELL_INTEGRATION=layer-shell set before
+    the QApplication was made. Returns LayerShellQt::Window (as QObject) or None."""
+    import ctypes
+
+    from PyQt6 import sip
+
+    try:
+        lib = ctypes.CDLL(platform_support.LAYER_SHELL_LIB)
+        get = lib._ZN12LayerShellQt6Window3getEP7QWindow  # LayerShellQt::Window::get(QWindow*)
+    except (OSError, AttributeError) as exc:
+        log.warning("layer-shell unavailable: %s", exc)
+        return None
+    get.restype = ctypes.c_void_p
+    get.argtypes = [ctypes.c_void_p]
+    widget.winId()
+    ptr = get(sip.unwrapinstance(widget.windowHandle()))
+    if not ptr:
+        return None
+    lw = sip.wrapinstance(ptr, QObject)
+    lw.setProperty("layer", 3)                  # LayerOverlay: above full-screen windows
+    lw.setProperty("keyboardInteractivity", 0)  # never focused
+    lw.setProperty("scope", "kloopy-hud")
+    lw.setProperty("exclusionZone", -1)
+    lw.setProperty("activateOnShow", False)
+    lw.setProperty("anchors", 1 | 4)            # top + left: margins are the position
+    lw.setProperty("margins", QMargins(0, 0, 0, 0))  # the first QMargins set doesn't take
+    lw.setProperty("margins", QMargins(0, 0, 0, 0))
+    return lw
+
+
+# ---------------------------------------------------------------------------
+# The ring
+# ---------------------------------------------------------------------------
+
+
+class GestureRing(QWidget):
+    """Transparent, click-through ring with the gesture actions."""
+
+    def __init__(self, mode: str, size: int = 360) -> None:
+        flags = (
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        super().__init__(None, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        # macOS hides tool windows while their app is inactive, and the guide never is active
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+        self.setWindowTitle("Kloopy gesture guide")
+        self.mode = mode
+        self.labels: List[Tuple[str, str]] = [("", "")] * 8
+        self.four_way = False
+        self.title = ""  # the active layer, when gestures are per layer
+        self.vector = (0, 0)
+        self.threshold = 40
+        self.hot = GESTURE_NONE      # direction it would fire now
+        self.fired = GESTURE_NONE    # direction that fired (flash)
+        self.opacity = 0.0
+        self.max_opacity = 1.0  # HudSettings.opacity
+        self._fade = QVariantAnimation(self)
+        self._fade.setDuration(FADE_MS)
+        self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade.valueChanged.connect(self._set_opacity)
+        self._fade.finished.connect(self._fade_done)
+        self.layer = make_layer_surface(self) if mode == "layer-shell" else None
+        self.buttons: List[Tuple[str, str, str]] = []  # the button panel beside the ring
+        self.buttons_title = ""
+        self.panel_left = False  # the panel goes left of the ring near the screen's right edge
+        self.ring_size = size
+        self.set_ring_size(size)
+
+    # -- state --
+
+    def set_ring_size(self, size: int) -> None:
+        self.ring_size = size
+        self.resize(size + self.panel_width(), size)
+
+    def panel_width(self) -> int:
+        return int(self.ring_size * 0.62) if self.buttons else 0
+
+    def ring_x(self) -> int:
+        """Where the ring starts in the window (the panel may be on its left)."""
+        return self.panel_width() if self.panel_left else 0
+
+    def set_buttons(self, buttons: List[Tuple[str, str, str]], title: str = "") -> None:
+        self.buttons, self.buttons_title = list(buttons), title
+        self.set_ring_size(self.ring_size)
+        self.update()
+
+    def set_labels(self, labels: List[Tuple[str, str]], four_way: bool, title: str = "") -> None:
+        self.labels, self.four_way, self.title = list(labels), four_way, title
+        self.update()
+
+    def begin(self, threshold: int) -> None:
+        self.vector, self.threshold = (0, 0), max(1, threshold)
+        self.hot = self.fired = GESTURE_NONE
+        self.update()
+
+    def move_to(self, x: int, y: int, direction: int) -> None:
+        self.vector, self.hot = (x, y), direction
+        self.update()
+
+    def flash(self, direction: int) -> None:
+        self.fired, self.hot = direction, direction
+        self.update()
+
+    # -- showing --
+
+    def show_at(self, center: Optional[QPoint]) -> None:
+        screen = QGuiApplication.screenAt(center) if center is not None else None
+        screen = screen or QGuiApplication.primaryScreen()
+        geo = screen.geometry() if screen else QRect(0, 0, 1920, 1080)
+        if center is None or not geo.contains(center):
+            center = geo.center()
+        w, h = self.width(), self.height()
+        size = self.ring_size
+        # the ring is centred on the pointer; the panel goes right of it, or left near the edge
+        self.panel_left = bool(self.buttons) and center.x() + size // 2 + self.panel_width() > geo.right()
+        x = max(geo.left(), min(geo.right() - w, center.x() - size // 2 - self.ring_x()))
+        y = max(geo.top(), min(geo.bottom() - h, center.y() - h // 2))
+        if self.layer is not None:
+            self.layer.setProperty("screen", screen)
+            self.layer.setProperty("margins", QMargins(x - geo.x(), y - geo.y(), 0, 0))
+        elif self.mode == "window":
+            self.move(x, y)
+        self._fade.stop()
+        self.opacity = 1.0
+        self.show()
+        self.update()
+
+    def fade_out(self) -> None:
+        if not self.isVisible():
+            return
+        self._fade.stop()
+        self._fade.setStartValue(self.opacity)
+        self._fade.setEndValue(0.0)
+        self._fade.start()
+
+    def _set_opacity(self, v) -> None:
+        self.opacity = float(v)
+        self.update()
+
+    def _fade_done(self) -> None:
+        if self.opacity <= 0.01:
+            self.hide()
+
+    # -- painting --
+
+    def directions(self) -> List[int]:
+        return [0, 2, 4, 6] if self.four_way else list(range(8))
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if self.opacity <= 0.0:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        accent = self.palette().highlight().color()
+        size = self.ring_size
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        radius = size / 2 - 2
+        if self.buttons:
+            self._paint_buttons(p, size)
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(22, 24, 28, 205))
+        p.drawEllipse(c, radius, radius)
+
+        # threshold circle and the ball's path so far
+        scale = (radius * 0.30) / self.threshold
+        p.setPen(QPen(QColor(255, 255, 255, 50), 1.5, Qt.PenStyle.DashLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
+        if self.title:
+            title_font = QFont(self.font())
+            title_font.setPointSizeF(max(7.0, size / 44))
+            p.setFont(title_font)
+            p.setPen(QColor(200, 200, 210, 170))
+            p.drawText(QRectF(c.x() - radius * 0.4, c.y() + radius * 0.34, radius * 0.8, radius * 0.16),
+                       Qt.AlignmentFlag.AlignCenter, self.title)
+        vx, vy = self.vector
+        length = math.hypot(vx, vy)
+        max_len = radius * 0.42
+        if length * scale > max_len:
+            vx, vy = vx / length * max_len / scale, vy / length * max_len / scale
+        tip = c + QPointF(vx * scale, vy * scale)
+        p.setPen(QPen(accent, 3))
+        p.drawLine(c, tip)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(accent)
+        p.drawEllipse(tip, 5, 5)
+
+        name_font = QFont(self.font())
+        name_font.setPointSizeF(max(8.0, size / 36))
+        name_font.setBold(True)
+        keys_font = QFont(self.font())
+        keys_font.setPointSizeF(max(7.0, size / 48))
+        box_w, box_h = size * 0.30, size * 0.105
+        for d in self.directions():
+            name, keys = self.labels[d] if d < len(self.labels) else ("", "")
+            angle = math.radians(45 * d)  # 0 = east, clockwise on screen
+            pt = c + QPointF(math.cos(angle), math.sin(angle)) * (radius * 0.70)
+            box = QRectF(pt.x() - box_w / 2, pt.y() - box_h / 2, box_w, box_h)
+            if d == self.fired:
+                fill, text = accent.lighter(115), QColor("white")
+            elif d == self.hot:
+                fill, text = accent, QColor("white")
+            else:
+                fill = QColor(255, 255, 255, 28)
+                text = QColor(235, 235, 240) if name else QColor(150, 150, 160)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(fill)
+            p.drawRoundedRect(box, box_h / 3, box_h / 3)
+            p.setPen(text)
+            if keys:
+                p.setFont(name_font)
+                p.drawText(box.adjusted(4, 2, -4, -box_h * 0.42), Qt.AlignmentFlag.AlignCenter, name)
+                p.setFont(keys_font)
+                p.drawText(box.adjusted(4, box_h * 0.52, -4, -2), Qt.AlignmentFlag.AlignCenter, keys)
+            else:
+                p.setFont(name_font)
+                p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
+        p.end()
+
+    def _paint_buttons(self, p: QPainter, size: int) -> None:
+        """The layer's button actions in a panel beside the ring."""
+        pw = self.panel_width()
+        x0 = 0 if self.panel_left else size
+        n = len(self.buttons)
+        row_h = min(size * 0.11, (size * 0.86) / max(1, n + 1))
+        height = row_h * (n + 1) + 12
+        top = (size - height) / 2
+        panel = QRectF(x0 + 6, top, pw - 12, height)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(22, 24, 28, 205))
+        p.drawRoundedRect(panel, 14, 14)
+        head = QFont(self.font())
+        head.setPointSizeF(max(7.0, size / 46))
+        head.setBold(True)
+        small = QFont(self.font())
+        small.setPointSizeF(max(6.5, size / 52))
+        bold = QFont(self.font())
+        bold.setPointSizeF(max(7.0, size / 44))
+        bold.setBold(True)
+        inner = panel.adjusted(12, 6, -12, -6)
+        p.setFont(head)
+        p.setPen(QColor(200, 200, 210, 200))
+        p.drawText(QRectF(inner.left(), inner.top(), inner.width(), row_h), Qt.AlignmentFlag.AlignVCenter,
+                   f"Buttons · {self.buttons_title}" if self.buttons_title else "Buttons")
+        name_w = inner.width() * 0.42
+        for i, (button, action, keys) in enumerate(self.buttons):
+            y = inner.top() + row_h * (i + 1)
+            p.setFont(small)
+            p.setPen(QColor(170, 170, 185))
+            fm = QFontMetricsF(small)
+            p.drawText(QRectF(inner.left(), y, name_w - 6, row_h), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(button, Qt.TextElideMode.ElideRight, name_w - 6))
+            p.setFont(bold)
+            p.setPen(QColor(235, 235, 240) if action else QColor(150, 150, 160))
+            text = action or "—"
+            if keys and keys != "Switch layer":
+                text = f"{text} ({keys})" if action else keys
+            fm = QFontMetricsF(bold)
+            w = inner.width() - name_w
+            p.drawText(QRectF(inner.left() + name_w, y, w, row_h), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(text, Qt.TextElideMode.ElideRight, w))
+
+
+# ---------------------------------------------------------------------------
+# Controller
+# ---------------------------------------------------------------------------
+
+
+class HudTray(QObject):
+    """The guide's tray / menu-bar icon: show or pause the guide, its settings, quit. Hidden
+    with show_icon off, and absent where the desktop has no tray (e.g. GNOME without an
+    extension); the settings dialog in Kloopy still works there."""
+
+    def __init__(self, ctl: "HudController", path: Path, app: QApplication) -> None:
+        super().__init__(app)
+        from .app_icon import make_guide_icon
+
+        self._ctl, self._path, self._dialog = ctl, path, None
+        self._icon_on = make_guide_icon()
+        self._icon_paused = QIcon(self._icon_on.pixmap(64, 64, QIcon.Mode.Disabled))
+        self.icon = QSystemTrayIcon(self._icon_on, self)
+        menu = QMenu()
+        self.act_show = menu.addAction("Show the gesture guide")
+        self.act_show.setCheckable(True)
+        self.act_show.toggled.connect(self._toggle_shown)
+        menu.addAction("Settings…").triggered.connect(self.open_settings)
+        menu.addSeparator()
+        menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
+        self._menu = menu  # keep it alive
+        self.icon.setContextMenu(menu)
+        self.icon.activated.connect(self._activated)
+        ctl.settings_applied.connect(self.sync)
+        ctl.status.connect(lambda _text: self.sync(self._ctl.settings))
+        self.sync(ctl.settings)
+        # "why does nothing happen": say so once if no trackball sends gesture events
+        _timer(self, NOTHING_FOUND_MS, self._nothing_found, single=True).start()
+
+    def sync(self, settings: HudSettings) -> None:
+        self.act_show.blockSignals(True)
+        self.act_show.setChecked(settings.enabled)
+        self.act_show.blockSignals(False)
+        self.icon.setToolTip(self.tooltip(settings))
+        self.icon.setIcon(self._icon_on if settings.enabled else self._icon_paused)
+        self.icon.setVisible(settings.show_icon)
+
+    def tooltip(self, settings: HudSettings) -> str:
+        if not settings.enabled:
+            return "Kloopy gesture guide (paused)"
+        n = getattr(self._ctl, "live_count", None)
+        if n is None:
+            return "Kloopy gesture guide"
+        if n == 0:
+            return ("Kloopy gesture guide: no trackball with gesture events "
+                    "(firmware without the guide option?)")
+        return f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
+
+    def _nothing_found(self) -> None:
+        if (self._ctl.settings.enabled and self.icon.isVisible()
+                and getattr(self._ctl, "live_count", 1) == 0):
+            self.icon.showMessage(
+                "Kloopy gesture guide",
+                "No trackball with gesture events found. The guide needs Kloopy firmware with "
+                "“On-screen gesture guide support” (on by default since 0.3.0).",
+                QSystemTrayIcon.MessageIcon.Information, 8000)
+
+    def _toggle_shown(self, on: bool) -> None:
+        s = load_settings(self._path)
+        s.enabled = on
+        save_settings(s, self._path)  # the file watcher applies it (and Kloopy's dialog sees it)
+        self._ctl.apply_settings(s)
+
+    def _activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.open_settings()
+
+    def _forget_dialog(self, *_args) -> None:
+        self._dialog = None
+
+    def open_settings(self) -> None:
+        """Kloopy's guide settings, in this process: no second program (on Windows a source
+        checkout would open a console for it), and the file watcher applies the result."""
+        from .hud_settings_dialog import HudSettingsDialog
+
+        if self._dialog is not None and self._dialog.isVisible():
+            self._dialog.raise_()
+            self._dialog.activateWindow()
+            return
+        self._dialog = HudSettingsDialog(settings_path=self._path, running=lambda: True,
+                                         start=lambda: None)
+        self._dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        # Qt deletes it on close: forget it then, or the next open touches a deleted object
+        # (an exception in a Qt slot aborts the guide; seen on Windows)
+        self._dialog.destroyed.connect(self._forget_dialog)
+        self._dialog.show()
+        self._dialog.raise_()
+        self._dialog.activateWindow()
+
+
+def _timer(parent: QObject, ms: int, slot, single: bool = False) -> QTimer:
+    t = QTimer(parent)
+    t.setInterval(ms)
+    t.setSingleShot(single)
+    t.timeout.connect(slot)
+    return t
+
+
+class HudController(QObject):
+    """Links trackballs, turns their gesture events into the ring's behaviour."""
+
+    status = pyqtSignal(str)
+    settings_applied = pyqtSignal(object)  # HudSettings, for the tray icon
+
+    def __init__(
+        self,
+        ring: GestureRing,
+        cursor,
+        settings: Optional[HudSettings] = None,
+        open_devices: Callable[[Dict[str, Optional[DeviceLink]]], List[DeviceLink]] = _open_real_devices,
+        present_keys: Optional[Callable[[], set]] = None,
+    ) -> None:
+        super().__init__()
+        self.ring = ring
+        self.cursor = cursor
+        self.settings = settings or HudSettings()
+        self._open_devices = open_devices
+        self._present_keys = present_keys
+        self.links: Dict[str, Optional[DeviceLink]] = {}
+        self._active: Optional[DeviceLink] = None  # the trackball whose gesture is open
+        self._pos: Optional[QPoint] = None
+        self._pos_ready = False
+        self._delay_done = False
+        self._shown = False
+
+        self._poll = _timer(self, IDLE_POLL_MS, self.poll)
+        self._renew = _timer(self, RENEW_MS, self.renew)
+        self._scan = _timer(self, SCAN_MS, self.scan)
+        self._delay = _timer(self, self.settings.delay_ms, self._delay_elapsed, single=True)
+        self._flash = _timer(self, FLASH_MS, self.ring.fade_out, single=True)
+
+    def start(self) -> None:
+        if not self.settings.enabled:  # paused: no trackball opened, no events asked for
+            return
+        self._running = True
+        self.scan()
+        self._poll.start()
+        self._renew.start()
+        self._scan.start()
+
+    def stop(self) -> None:
+        self._running = False
+        for t in (self._poll, self._renew, self._scan, self._delay, self._flash):
+            t.stop()
+        for link in self.links.values():
+            if link is not None:
+                link.stop()
+        self.links.clear()
+        self.ring.hide()
+
+    def apply_settings(self, settings: HudSettings) -> None:
+        self.settings = settings
+        self.ring.set_ring_size(settings.size)
+        self.ring.max_opacity = settings.opacity
+        if not settings.enabled:
+            self._cancel()
+        # paused: release the trackballs, so they stop sending events; resumed: open them again
+        if settings.enabled and not getattr(self, "_running", False):
+            self.start()
+        elif not settings.enabled and getattr(self, "_running", False):
+            self.stop()
+        self.settings_applied.emit(settings)
+
+    # -- devices --
+
+    def scan(self) -> None:
+        for link in self._open_devices(self.links):
+            self.links[link.key] = link
+        live = sum(1 for v in self.links.values() if v is not None)
+        self.live_count = live
+        text = f"{live} trackball(s) with gesture events"
+        if text != getattr(self, "_last_status", None):  # scans repeat every few seconds
+            self._last_status = text
+            self.status.emit(text)
+
+    def _drop(self, key: str, exc: Exception) -> None:
+        log.info("Trackball %s gone: %s", key, exc)
+        link = self.links.pop(key, None)
+        if link is not None:
+            try:
+                link.device.close()
+            except Exception:
+                pass
+            if link is self._active:
+                self._cancel()
+
+    def renew(self) -> None:
+        for key, link in list(self.links.items()):
+            if link is None:
+                continue
+            try:
+                link.renew()
+            except Exception as exc:
+                self._drop(key, exc)
+        # forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried
+        try:
+            present = self._present_keys() if self._present_keys else _present_paths()
+        except Exception:
+            return
+        for key in [k for k, v in self.links.items() if v is None and k not in present]:
+            del self.links[key]
+
+    def poll(self) -> None:
+        for key, link in list(self.links.items()):
+            if link is None:
+                continue
+            try:
+                events = link.poll()
+            except Exception as exc:
+                self._drop(key, exc)
+                continue
+            for ev in events:
+                self.handle(link, ev)
+
+    # -- gestures --
+
+    def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if ev.kind == EVT_GESTURE_START:
+            self._begin(link, ev)
+        elif link is not self._active:
+            return
+        elif ev.kind == EVT_GESTURE_MOVE:
+            self.ring.move_to(ev.x, ev.y, ev.direction)
+        elif ev.kind == EVT_GESTURE_END:
+            self._end(ev)
+
+    def _begin(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if not self.settings.enabled:
+            return
+        self._flash.stop()
+        self._active = link
+        self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
+        self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
+        self.ring.set_buttons(link.buttons_for(ev.layer) if self.settings.buttons == "gestures" else [],
+                              link.layer_title(ev.layer))
+        self.ring.begin(ev.threshold)
+        self._shown = self._pos_ready = self._delay_done = False
+        self._pos = None
+        self._delay.start(self.settings.delay_ms)
+        if self.settings.position == "pointer":
+            self.cursor.request(self._got_pos)
+        else:
+            self._got_pos(None)
+
+    def _got_pos(self, pos: Optional[QPoint]) -> None:
+        if self._active is None:
+            return
+        self._pos, self._pos_ready = pos, True
+        self._maybe_show()
+
+    def _delay_elapsed(self) -> None:
+        self._delay_done = True
+        self._maybe_show()
+
+    def _maybe_show(self) -> None:
+        if self._active is not None and self._pos_ready and self._delay_done and not self._shown:
+            self._shown = True
+            self.ring.show_at(self._pos)
+
+    def _end(self, ev: GestureEvent) -> None:
+        self._delay.stop()
+        self._active = None
+        self._poll.setInterval(IDLE_POLL_MS)
+        if not self._shown:
+            return  # quick gesture: the ring never appeared
+        if ev.direction != GESTURE_NONE and ev.direction < 8:
+            self.ring.flash(ev.direction)
+            self._flash.start()
+        else:
+            self.ring.fade_out()
+
+    def _cancel(self) -> None:
+        self._delay.stop()
+        self._active = None
+        self._poll.setInterval(IDLE_POLL_MS)
+        self.ring.fade_out()
+
+
+def _present_paths() -> set:
+    from .hid_device import list_connected_ploopy_devices
+
+    return {d.path for d in list_connected_ploopy_devices()}
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+def instance_name() -> str:
+    user = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
+    return f"kloopy-hud-{user}"
+
+
+def _single_instance(app: QApplication) -> Optional[QObject]:
+    """One guide per user: returns the server that holds the name, or None if another
+    guide already runs."""
+    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+
+    name = instance_name()
+    probe = QLocalSocket()
+    probe.connectToServer(name)
+    if probe.waitForConnected(200):
+        probe.disconnectFromServer()
+        return None
+    QLocalServer.removeServer(name)  # stale socket after a crash
+    server = QLocalServer(app)
+    server.listen(name)
+    return server
+
+
+def build_hud(qt_args: List[str]) -> Optional[QApplication]:
+    """Set up the guide; returns the application to run, or None when one already runs."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
+    mode = platform_support.hud_window_mode()
+    if mode == "layer-shell":
+        os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"  # before the QApplication
+    app = QApplication([sys.argv[0], *qt_args])
+    app.setApplicationName("kloopy-hud")
+    app.setDesktopFileName("kloopy")
+    app.setQuitOnLastWindowClosed(False)
+    platform_support.macos_background_app()  # no Dock icon, never takes focus
+    server = _single_instance(app)
+    if server is None:
+        print("The Kloopy gesture guide is already running.", file=sys.stderr)
+        return None
+
+    path = settings_path()
+    settings = load_settings(path)
+    cursor = QtCursor()
+    if mode == "layer-shell" and platform_support.desktop() == "kde":
+        kwin = KWinCursor()
+        cursor = kwin if kwin.ok else cursor
+    ring = GestureRing(mode, settings.size)
+    ring.max_opacity = settings.opacity
+    ctl = HudController(ring, cursor, settings)
+    ctl.status.connect(lambda s: log.info("%s", s))
+    log.info("Gesture guide started (%s, settings %s)", mode, path)
+
+    watcher = QFileSystemWatcher(app)
+
+    def watch() -> None:
+        watched = watcher.files() + watcher.directories()
+        for p in (str(path), str(path.parent)):
+            if Path(p).exists() and p not in watched:
+                watcher.addPath(p)
+
+    def reload(_=None) -> None:
+        ctl.apply_settings(load_settings(path))
+        watch()
+
+    watcher.fileChanged.connect(reload)
+    watcher.directoryChanged.connect(reload)
+    watch()
+
+    import signal
+
+    signal.signal(signal.SIGINT, lambda *a: app.quit())
+    signal.signal(signal.SIGTERM, lambda *a: app.quit())
+    _timer(app, 250, lambda: None).start()  # lets Python see the signals
+
+    tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
+    app.aboutToQuit.connect(ctl.stop)
+    app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
+    ctl.start()
+    return app

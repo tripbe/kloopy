@@ -1,0 +1,133 @@
+"""The guide's settings dialog and the start-at-login helpers (no real autostart touched)."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from kloopy import hud, platform_support  # noqa: E402
+
+
+class HudSettingsDialogTests(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "hud.json"
+        patches = [
+            mock.patch.object(platform_support, "autostart_enabled", return_value=False),
+            mock.patch.object(platform_support, "set_autostart"),
+            mock.patch.object(platform_support, "hud_window_mode", return_value="window"),
+        ]
+        self.mocks = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def _dialog(self, running=False):
+        from kloopy.hud_settings_dialog import HudSettingsDialog
+
+        self.started = []
+        return HudSettingsDialog(settings_path=self.path, running=lambda: running,
+                                 start=lambda: self.started.append(True))
+
+    def test_saves_settings_and_starts_guide(self):
+        d = self._dialog(running=False)
+        d.spin_delay.setValue(400)
+        d.sld_size.setValue(500)
+        d.cmb_position.setCurrentIndex(d.cmb_position.findData("center"))
+        d.sld_opacity.setValue(70)
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (True, 400, 500, "center"))
+        self.assertAlmostEqual(s.opacity, 0.7)
+        self.assertEqual(self.started, [True])
+
+    def test_running_guide_is_not_started_twice_and_off_does_not_start(self):
+        d = self._dialog(running=True)
+        d.accept()
+        self.assertEqual(self.started, [])
+        d = self._dialog(running=False)
+        d.chk_enabled.setChecked(False)
+        d.accept()
+        self.assertEqual(self.started, [])
+        self.assertFalse(hud.load_settings(self.path).enabled)
+
+    def test_autostart_follows_checkbox(self):
+        d = self._dialog()
+        d.chk_autostart.setChecked(True)
+        d.accept()
+        platform_support.set_autostart.assert_called_once_with(True)
+
+    def test_pointer_placement_disabled_without_layer_shell(self):
+        hud.save_settings(hud.HudSettings(position="pointer"), self.path)
+        platform_support.hud_window_mode.return_value = "plain"
+        d = self._dialog()
+        self.assertEqual(d.cmb_position.currentData(), "center")
+        self.assertFalse(d.cmb_position.model().item(0).isEnabled())
+
+    def test_opacity_is_clamped_when_loaded(self):
+        self.path.write_text('{"opacity": 5}', encoding="utf-8")
+        self.assertEqual(hud.load_settings(self.path).opacity, 1.0)
+        self.path.write_text('{"opacity": 0.01}', encoding="utf-8")
+        self.assertEqual(hud.load_settings(self.path).opacity, 0.3)
+
+
+class AutostartTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_linux_desktop_entry(self):
+        with mock.patch.object(platform_support, "IS_WINDOWS", False), \
+             mock.patch.object(platform_support, "IS_MACOS", False), \
+             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name}):
+            platform_support.set_autostart(True, ["/opt/My Apps/Kloopy.AppImage", "--hud"])
+            path = platform_support.autostart_path()
+            self.assertEqual(path, Path(self.tmp.name) / "autostart" / "kloopy-hud.desktop")
+            text = path.read_text(encoding="utf-8")
+            self.assertIn('Exec="/opt/My Apps/Kloopy.AppImage" --hud', text)
+            self.assertTrue(platform_support.autostart_enabled())
+            platform_support.set_autostart(False)
+            self.assertFalse(platform_support.autostart_enabled())
+
+    def test_macos_launch_agent(self):
+        with mock.patch.object(platform_support, "IS_WINDOWS", False), \
+             mock.patch.object(platform_support, "IS_MACOS", True), \
+             mock.patch.object(Path, "home", return_value=Path(self.tmp.name)):
+            platform_support.set_autostart(True, ["/Applications/Kloopy.app/Contents/MacOS/Kloopy", "--hud"])
+            path = platform_support.autostart_path()
+            self.assertEqual(path.parent, Path(self.tmp.name) / "Library" / "LaunchAgents")
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("<string>--hud</string>", text)
+            self.assertIn("<key>RunAtLoad</key>", text)
+
+    def test_hud_command_prefers_appimage(self):
+        with mock.patch.dict(os.environ, {"APPIMAGE": "/home/u/Kloopy.AppImage"}):
+            self.assertEqual(platform_support.hud_command(), ["/home/u/Kloopy.AppImage", "--hud"])
+        env = {k: v for k, v in os.environ.items() if k != "APPIMAGE"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            cmd = platform_support.hud_command()
+            self.assertEqual(cmd[-1], "--hud")
+            self.assertTrue(cmd[1].endswith(os.path.join("bin", "kloopy")))
+
+
+
+class MacBackgroundAppTests(unittest.TestCase):
+    def test_noop_outside_macos(self):
+        with mock.patch.object(platform_support, "IS_MACOS", False):
+            self.assertFalse(platform_support.macos_background_app())
+
+    def test_guide_asks_for_background_mode(self):
+        src = (Path(__file__).resolve().parents[1] / "kloopy" / "hud.py").read_text(encoding="utf-8")
+        self.assertIn("platform_support.macos_background_app()", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

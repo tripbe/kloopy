@@ -16,7 +16,7 @@ from kloopy.custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, model_for_usb
+from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2, model_for_usb
 from kloopy.hid_device import MockAplusDevice, MockPloopyDevice
 from kloopy.kde_mouse import (
     KdeMouseSettings,
@@ -125,7 +125,8 @@ class KeycodeTests(unittest.TestCase):
         self.assertEqual(len(KDE_LAYER3_PRESET), 8)
         # Button 5 (col 2) must stay transparent on Layer 3
         self.assertEqual(KDE_LAYER3_PRESET[2], 0x0001)
-        with mock.patch.object(keycodes, "_IS_MACOS", False):  # KDE names, not macOS Cmd ones
+        # KDE names, not macOS Cmd or Windows ones
+        with mock.patch.object(keycodes, "_IS_MACOS", False), mock.patch.object(keycodes, "_IS_WINDOWS", False):
             self.assertIn("Overview", describe_keycode(KDE_LAYER3_PRESET[0]))
             self.assertIn("Prev Desktop", describe_keycode(KDE_LAYER3_PRESET[1]))
             self.assertIn("Next Desktop", describe_keycode(KDE_LAYER3_PRESET[3]))
@@ -590,6 +591,105 @@ class HidProtocolTests(unittest.TestCase):
         self.assertEqual(hid_device.CMD_EEPROM_RESET, 0x0A)
 
 
+class GestureEventTests(unittest.TestCase):
+    """Event reports (firmware pk_events.h) must never be taken for a command's reply."""
+
+    class FakeTransport:
+        def __init__(self, reads):
+            self.reads = list(reads)
+            self.written = []
+
+        def write(self, payload):
+            self.written.append(bytes(payload))
+            return len(payload)
+
+        def read(self, timeout_s):
+            return self.reads.pop(0) if self.reads else None
+
+        def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+    @staticmethod
+    def event(kind, *payload):
+        from kloopy.custom_channel import EVT_MARKER, PLOOPY_CUSTOM_CHANNEL
+
+        pkt = bytes([EVT_MARKER, PLOOPY_CUSTOM_CHANNEL, kind, 7, *payload])
+        return pkt + bytes(32 - len(pkt))
+
+    def device(self, reads):
+        from kloopy.hid_device import PloopyDevice
+
+        dev = PloopyDevice(device_path="fake", model=MODEL_NANO2, timeout_s=0.2)
+        dev._t = self.FakeTransport(reads)
+        return dev
+
+    def test_xfer_skips_events_before_the_reply(self):
+        from kloopy.custom_channel import EVT_GESTURE_MOVE, EVT_GESTURE_START, parse_event
+
+        reply = bytes([0x08, 0x50, 0x01, *b"PA+"]) + bytes(26)
+        start = self.event(EVT_GESTURE_START, 0, 40, 3)
+        move = self.event(EVT_GESTURE_MOVE, 0xFF, 0xF3, 0, 13, 0xFF)
+        dev = self.device([start, move, reply])
+        seen = []
+        dev.on_event = seen.append
+        self.assertEqual(dev.xfer(0x08, 0x50, 0x01), reply)
+        self.assertEqual(seen, [start, move])
+        self.assertEqual(parse_event(move).x, -13)
+        self.assertEqual(parse_event(move).y, 13)
+
+    def test_xfer_times_out_on_events_only(self):
+        from kloopy.custom_channel import EVT_GESTURE_END
+        from kloopy.hid_device import HidDeviceError
+
+        dev = self.device([self.event(EVT_GESTURE_END, 0, 1)])  # on_event None: dropped
+        with self.assertRaises(HidDeviceError):
+            dev.xfer(0x08, 0x50, 0x01)
+
+    def test_request_is_a_get(self):
+        """A custom *set* cancels an open bootloader confirmation; renewing must not."""
+        from kloopy.custom_channel import CMD_CUSTOM_GET_VALUE, VAL_EVENTS
+
+        sent = []
+        client = CustomChannelClient(lambda *a: sent.append(a) or bytes([0x08, 0x50, VAL_EVENTS, 30, 1]) + bytes(27))
+        self.assertEqual(client.request_events(99), 30)
+        self.assertEqual(sent, [(CMD_CUSTOM_GET_VALUE, 0x50, VAL_EVENTS, 30)])
+
+    def test_mock_lease_and_gesture(self):
+        from kloopy.custom_channel import (
+            EVT_GESTURE_END,
+            EVT_GESTURE_MOVE,
+            EVT_GESTURE_START,
+            GESTURE_NONE,
+            parse_event,
+        )
+
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        client = CustomChannelClient(dev.xfer)
+        self.assertTrue(client.probe_telemetry().has_events)
+        dev.simulate_gesture([(50, 0, 0)], fired=0)
+        self.assertIsNone(dev.read_event(), "nothing without a lease")
+        self.assertEqual(client.request_events(10), 10)
+        dev.simulate_gesture([(-5, 3, GESTURE_NONE), (-60, 2, 4)], fired=4)
+        events = []
+        while (r := dev.read_event()) is not None:
+            events.append(parse_event(r))
+        self.assertEqual([e.kind for e in events],
+                         [EVT_GESTURE_START, EVT_GESTURE_MOVE, EVT_GESTURE_MOVE, EVT_GESTURE_END])
+        self.assertEqual((events[2].x, events[2].direction), (-60, 4))
+        self.assertTrue(events[3].sent)
+        self.assertEqual(client.request_events(0), 0)
+        dev.simulate_gesture([], fired=0)
+        self.assertIsNone(dev.read_event())
+
+    def test_old_firmware_has_no_events(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        dev.events_supported = False
+        self.assertFalse(CustomChannelClient(dev.xfer).probe_telemetry().has_events)
+
+
 class ExtrasProtocolTests(unittest.TestCase):
     """Protocol v2 VAL_EXTRAS: byte layout must match firmware/common/ploopy_kde.c."""
 
@@ -858,7 +958,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         """Each generated macro must be consumed by the real firmware sources."""
         fb = self.fb
         src = "".join(
-            p.read_text()
+            p.read_text(encoding="utf-8")
             for p in (fb.REPO_DIR / "firmware").rglob("*")
             if p.suffix in (".h", ".c", ".mk") and "build_opts" not in p.name
         )
@@ -975,7 +1075,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             # the build went into the firmware library and is marked as flashed
             from kloopy import firmware_manager as fm
 
-            self.assertIn("PK_OPT_RECIPE_ID", (self.repo / "firmware" / "nano2_kde" / "build_opts.h").read_text())
+            self.assertIn("PK_OPT_RECIPE_ID", (self.repo / "firmware" / "nano2_kde" / "build_opts.h").read_text(encoding="utf-8"))
             self.assertTrue(any(e.flashed_at for e in fm.list_library("nano2")), log)
             dlg.close()
             app.processEvents()
@@ -1077,8 +1177,9 @@ class FirmwareBuilderTests(unittest.TestCase):
         fb = self.fb
         app = QApplication.instance() or QApplication([])
         pre = self.repo / "firmware" / "prebuilt"
-        pre.mkdir(parents=True)
-        (pre / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
+        (pre / "standard").mkdir(parents=True)
+        (pre / "standard" / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
+        (pre / fb.custom_uf2_name(MODEL_ADEPT)).write_bytes(self._uf2())  # old layout: ignored
         (pre / "README.md").write_text("# x\n\nBuilt by CI run 1 (commit abc).\n\nOther.\n")
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
              mock.patch.object(fb, "build_tools_missing", lambda: "qmk"):
@@ -1091,7 +1192,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             called = []
             dlg.flash_file = lambda path=None: called.append(path)
             dlg.btn_flash_prebuilt.click()
-            self.assertEqual(called, [str(pre / fb.custom_uf2_name(MODEL_APLUS))])
+            self.assertEqual(called, [str(pre / "standard" / fb.custom_uf2_name(MODEL_APLUS))])
             dlg.close()
             nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, keymap_backup="x")
             self.assertTrue(nano.btn_flash_prebuilt.isHidden())  # no file for it: Choose File… is the default
@@ -1456,7 +1557,7 @@ class MacroEditorTests(unittest.TestCase):
 
                 # profiles carry macros; applying one writes them back
                 prof_path = win.save_layout_to_path(Path(tmp) / "p.json")
-                data = json.loads(prof_path.read_text())
+                data = json.loads(prof_path.read_text(encoding="utf-8"))
                 self.assertEqual(data["macros"][2]["name"], "Sig")
                 dev.write_macro_buffer(bytes(16))  # wipe
                 win._load_and_apply_profile(prof_path)
@@ -1678,7 +1779,7 @@ class ReviewFixTests(unittest.TestCase):
             kill_process_tree(proc.pid)
             _t.sleep(0.3)
             for k in kids:
-                self.assertFalse(Path(f"/proc/{k}").exists() and "Z" not in Path(f"/proc/{k}/stat").read_text().split()[2])
+                self.assertFalse(Path(f"/proc/{k}").exists() and "Z" not in Path(f"/proc/{k}/stat").read_text(encoding="utf-8").split()[2])
         finally:
             proc.kill()
             proc.wait()
@@ -1931,7 +2032,7 @@ class FirmwareManagerTests(unittest.TestCase):
             # every button has a default and the base layer matches the button list
             self.assertEqual(len(m.factory_keymap[0]), m.cols)
             self.assertEqual(sorted(b.col for b in m.buttons), list(range(m.cols)))
-            self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text())
+            self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text(encoding="utf-8"))
         self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "ploopyco_nano_2_rev2_003_default.uf2")
 
     def test_recipe_fingerprint_and_files(self):
@@ -2039,7 +2140,7 @@ class FirmwareManagerTests(unittest.TestCase):
         with mock.patch.object(fb, "REPO_DIR", self.base), redirect_stdout(out):
             cloud_build.main(["prepare", "--recipe", json.dumps(r.to_json())])
         self.assertEqual(out.getvalue().split(), ["thumb", "kloopy"])
-        h = (self.base / "firmware" / "thumb_kde" / "build_opts.h").read_text()
+        h = (self.base / "firmware" / "thumb_kde" / "build_opts.h").read_text(encoding="utf-8")
         self.assertIn("#define PK_OPT_LAYER_COUNT 4", h)
         self.assertIn(f"0x{r.recipe_id:08X}UL", h)
 
@@ -2440,7 +2541,7 @@ class MacShortcutTests(unittest.TestCase):
             self.assertEqual(keycodes.describe_keycode(0x0806), "Copy (Cmd+C)")
             self.assertEqual(keycodes.describe_keycode(0x0817), "New Tab (Cmd+T)")  # not KDE's Tile Editor
             self.assertEqual(keycodes.describe_keycode(0x0106), "Ctrl+C")
-        with mock.patch.object(keycodes, "_IS_MACOS", False):
+        with mock.patch.object(keycodes, "_IS_MACOS", False), mock.patch.object(keycodes, "_IS_WINDOWS", False):
             self.assertEqual(keycodes.describe_keycode(0x0106), "Copy (Ctrl+C)")
             self.assertEqual(keycodes.describe_keycode(0x0817), "Tile Editor (Meta+T)")
 
@@ -2536,6 +2637,20 @@ class BootGuardTests(unittest.TestCase):
         on = fm.Recipe("r", "aplus", "kloopy", {"bootloader_jump": True})
         off = fm.Recipe("r", "aplus", "kloopy", {"bootloader_jump": False})
         self.assertEqual(base.recipe_id, on.recipe_id)  # existing recipes keep their fingerprint
+        self.assertNotEqual(base.recipe_id, off.recipe_id)
+
+    def test_gesture_events_option_keeps_fingerprints(self):
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+
+        opt = fb.OPTIONS_BY_KEY["gesture_events"]
+        self.assertIs(opt.default, True)
+        self.assertEqual(opt.macro, "PK_OPT_GESTURE_EVENTS")
+        self.assertIn("#define PK_OPT_GESTURE_EVENTS 0", fb.render_header({"gesture_events": False}))
+        base = fm.Recipe("r", "nano2", "kloopy", {})
+        on = fm.Recipe("r", "nano2", "kloopy", {"gesture_events": True})
+        off = fm.Recipe("r", "nano2", "kloopy", {"gesture_events": False})
+        self.assertEqual(base.recipe_id, on.recipe_id)
         self.assertNotEqual(base.recipe_id, off.recipe_id)
 
     def test_bootloader_key_not_offered(self):
@@ -3440,7 +3555,7 @@ class LayerTransferTests(unittest.TestCase):
             a._wheel_preset_buttons["Volume"].click()
             a._set_layer_name(3, "Vim")
             out = a.save_layout_to_path(Path(t1) / "vim.json", layers=[3])
-            data = json.loads(out.read_text())
+            data = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(data["scope"], "layers")
 
             b = self._window(t2)
@@ -3500,7 +3615,7 @@ class LayerTransferTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[2] / "examples" / "vim-layer-aplus.json"
         r = pp.preview(path.read_bytes(), path.name)
         self.assertIn("Layer file", r.html)
-        self.assertIn("<td>4: L4: Vim</td>", r.html)  # its real layer number
+        self.assertIn("<td nowrap>4: L4: Vim</td>", r.html)  # its real layer number
         from kloopy.glyphs import CCW, CW
         self.assertIn(f"{CW} KC_J {CCW} KC_K", r.html)  # wheel turning shown
         self.assertIn("Vim: save (:w)", r.html)  # the macro it brings is listed

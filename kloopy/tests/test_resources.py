@@ -28,7 +28,7 @@ class CheckoutLayoutTests(unittest.TestCase):
     def test_prebuilt_firmware_found(self):
         uf2 = fb.prebuilt_uf2(MODEL_APLUS)
         self.assertIsNotNone(uf2)
-        self.assertEqual(uf2.parent, resources.FIRMWARE_DIR / "prebuilt")
+        self.assertEqual(uf2.parent, resources.FIRMWARE_DIR / "prebuilt" / "standard")
 
 
 class FrozenAppTests(unittest.TestCase):

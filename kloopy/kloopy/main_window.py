@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import time
 
 from pathlib import Path
@@ -70,7 +71,8 @@ from .custom_channel import (
     describe_wheel_turn,
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name
+from .app_icon import make_app_icon
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes
 from .github_dialog import GitHubFilesDialog
 from .preset_preview import PreviewContext, detect_us_layout
 from .hid_device import (
@@ -90,6 +92,7 @@ from .kde_mouse import (
 )
 from .keycodes import (
     BUILDER_KEYS,
+    gesture_tap_problem,
     QK_LALT,
     QK_LCTL,
     QK_LGUI,
@@ -120,22 +123,6 @@ from .profiles import (
     profile_name_prefix,
     save_layout_json,
 )
-
-
-def make_app_icon() -> QIcon:
-    """Create a crisp vector trackball icon for window & KDE system tray."""
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    p.setPen(QPen(QColor("#3e4451"), 3))
-    p.setBrush(QBrush(QColor("#23262c")))
-    p.drawRoundedRect(6, 6, 52, 52, 14, 14)
-    p.setPen(QPen(QColor("#9b5de5"), 4))
-    p.setBrush(QBrush(QColor("#38bdf8")))
-    p.drawEllipse(18, 18, 28, 28)
-    p.end()
-    return QIcon(pm)
 
 
 class ShortcutRecorderButton(QPushButton):
@@ -637,6 +624,9 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.right_tabs.setCurrentIndex(0))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
+        self.custom_fw_panel.gestureCellsRequested.connect(self._show_gesture_cells)
+        self.custom_fw_panel.gestureCellSelected.connect(
+            lambda d: self._show_gesture_cells(d))
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
         self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
@@ -1046,12 +1036,21 @@ class MainWindow(QMainWindow):
         file_menu.addAction(act_quit)
 
         self.view_menu = submenu(self.menuBar(), "&View")
+        act_hud = QAction("On-screen Gesture Guide…", self)
+        act_hud.triggered.connect(self._open_hud_settings)
+        self.view_menu.addAction(act_hud)
+        self.view_menu.addSeparator()
         help_menu = submenu(self.menuBar(), "&Help")
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu
         act_about.triggered.connect(self._show_about)
         help_menu.addAction(act_about)
         self._help_menu = help_menu
+
+    def _open_hud_settings(self) -> None:
+        from .hud_settings_dialog import HudSettingsDialog
+
+        HudSettingsDialog(self).exec()
 
     def _show_about(self) -> None:
         from .about_dialog import AboutDialog
@@ -1267,7 +1266,7 @@ class MainWindow(QMainWindow):
             f"Quick Setup: KDE L{self.model.kde_layer_index} ({self.model.short_name})…"
         )
         # The wizard turns one button into a layer key; a one-button device has none to spare
-        self.btn_kde_setup.setEnabled(self.model.cols > 1)
+        self.btn_kde_setup.setEnabled(self.model.real_cols > 1)
 
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
@@ -1383,9 +1382,18 @@ class MainWindow(QMainWindow):
             rows.append((f"{CW} #{col + 1} turning", texts, tips))
         return rows
 
+    def _show_gesture_cells(self, direction: int = 0) -> None:
+        """From the Gestures tab: select a gesture cell of the current layer for assigning."""
+        if self.model.gesture_cells_col < 0:
+            return
+        self.right_tabs.setCurrentWidget(self.picker)
+        self._on_button_selected(self.model.gesture_cells_col + direction)
+
     def _refresh_overview(self) -> None:
         self.overview.populate(
-            [f"#{b.col + 1} {b.name}" for b in self.model.buttons],
+            # gesture cells go by their arrow, as on the canvas
+            [b.name if self.model.is_gesture_cell(b.col) else f"#{b.col + 1} {b.name}"
+             for b in self.model.buttons],
             self.layer_names,
             self.keymap,
             self._overview_label,
@@ -1609,6 +1617,15 @@ class MainWindow(QMainWindow):
 
         self.canvas.set_layer_state(self.current_layer, row)
         self.canvas.set_selected_col(self.selected_col)
+        self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
+        if self.model.gesture_cells_col >= 0:
+            self.canvas.set_gesture_trigger(self._gesture_trigger_text(self.current_layer))
+            first = self.model.gesture_cells_col
+            cells = [row[first:first + 8] for row in self.keymap]
+            name = self.layer_names[self.current_layer] if self.current_layer < len(self.layer_names) else ""
+            self.custom_fw_panel.set_layer_gestures(
+                self.current_layer, layer_gesture_codes(cells, self.current_layer),
+                re.sub(r"^L\d+:\s*", "", name))
         target = self.wheel_target()
         if target == "press":
             self.picker.set_current_code(row[self.selected_col])
@@ -1746,6 +1763,22 @@ class MainWindow(QMainWindow):
         self._watch_timer.setInterval(self.WATCH_TICK_MS)
         self._watch_timer.start()
 
+    GESTURE_KEYS = (0x7E44, 0x7E4E)  # PKC_GESTURE, PKC_CLICK_GESTURE
+
+    def _gesture_trigger_text(self, layer: int) -> str:
+        """Which buttons start gestures with `layer` on top, for the gesture panel."""
+        # a transparent button falls through to the base layer (layers are usually switched
+        # on top of layer 0; the layers in between need not be on)
+        def key(c: int) -> int:
+            kc = self.keymap[layer][c] if layer < len(self.keymap) else 0x0001
+            return self.keymap[0][c] if kc == 0x0001 else kc
+
+        cols = [c for c in range(self.model.real_cols) if key(c) in self.GESTURE_KEYS]
+        if not cols:
+            return "No gesture button on this layer: assign Mouse Gestures to a button"
+        names = ", ".join(f"#{c + 1} {self.model.buttons[c].name}" for c in cols)
+        return f"Hold {names} and flick the ball"
+
     def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
         """Keycode a press on `col` triggers with `layer` on top (transparent keys fall through)."""
         layer = min(max(layer, 0), len(self.keymap) - 1)
@@ -1783,6 +1816,11 @@ class MainWindow(QMainWindow):
                 self._log(f"#{col + 1} released after {held * 1000:.0f} ms")
 
     def _write_single_keycode(self, layer: int, col: int, kc: int) -> None:
+        problem = gesture_tap_problem(kc) if self.model.is_gesture_cell(col) else None
+        if problem:
+            self._report(f"{self.model.buttons[col].name}: a gesture only taps its action, so "
+                         f"{describe_keycode(kc)} won't work there ({problem}).", 8000)
+            return
         self._push_undo()
         old = self.keymap[layer][col]
         self.keymap[layer][col] = kc & 0xFFFF
@@ -2460,7 +2498,7 @@ class MainWindow(QMainWindow):
     def _apply_layer_import(self, profile, mapping: Dict[int, int], path: Path) -> bool:
         """Write only the chosen layers, their wheel turning and the macros they use."""
         current = self.macro_editor.saved_slots() if self._macro_count else []
-        plan = plan_import(self.keymap, current, profile, mapping)
+        plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
         backup = self.store.save_backup(self.keymap, label=f"pre_import_{path.stem}", model=self.model)
         if plan.macros:
             slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]
@@ -2692,7 +2730,8 @@ class MainWindow(QMainWindow):
         if keymap is None:
             return "Reconnected. Button map left as the new firmware set it." + restore_macros()
         n = len(self.keymap)  # the new firmware's layer count
-        restored = [list(r[: self.model.cols]) for r in keymap[:n]]
+        # fit_row: a backup from before (or without) the gesture cells gets the factory ones
+        restored = [self.model.fit_row(r, layer) for layer, r in enumerate(keymap[:n])]
         while len(restored) < n:
             restored.append([0x0001] * self.model.cols)
         if restored == self.keymap:

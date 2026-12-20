@@ -54,6 +54,7 @@ from .custom_channel import (
     LiveTelemetry,
     DEFAULT_KDE_GESTURES,
     GESTURE_DIRECTIONS,
+    recommended_gestures,
     GestureSettings,
     HardwareSettings,
     LedSettings,
@@ -64,8 +65,15 @@ from .custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from . import macro_presets
-from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode, short_button_label
+from . import macro_presets, platform_support
+from .keycodes import (
+    PICKER_CATEGORIES,
+    WINDOWS_ONLY_NAMES,
+    describe_keycode,
+    format_keycode,
+    parse_keycode,
+    short_button_label,
+)
 
 
 class GestureCompassWidget(QWidget):
@@ -297,6 +305,8 @@ class CustomFirmwarePanel(QWidget):
     configEdited = pyqtSignal()
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
+    gestureCellsRequested = pyqtSignal()  # "show the gesture cells" (gestures-per-layer firmware)
+    gestureCellSelected = pyqtSignal(int)  # a compass direction clicked, per-layer firmware
     buildFlashRequested = pyqtSignal()
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
     assignTabRequested = pyqtSignal()  # "← Back to Assign" on the Tap / Hold page
@@ -522,6 +532,25 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
+        # experimental "gestures per layer" firmware: the table below is not used
+        self.lbl_layer_gestures = QLabel(
+            "<b>Gestures per layer (experimental firmware):</b> this trackball takes its gestures "
+            "from 8 gesture cells in the button map, one set per layer: around the ball on the "
+            "Nano 2, in the Gestures panel next to the trackball on the A+ and Adept. Select a "
+            "cell and assign an action, or a layer key such as <i>Switch to Layer</i>. The "
+            "threshold and four-way settings below still apply. "
+            "<a href=\"cells\">Show the gesture cells</a>"
+        )
+        self.lbl_layer_gestures.linkActivated.connect(lambda _: self.gestureCellsRequested.emit())
+        self.lbl_layer_gestures.setWordWrap(True)
+        self.lbl_layer_gestures.setVisible(False)
+        v.addWidget(self.lbl_layer_gestures)
+
+        # per-layer firmware: whose gestures the compass shows
+        self.lbl_gest_layer = QLabel()
+        self.lbl_gest_layer.setVisible(False)
+        v.addWidget(self.lbl_gest_layer)
+
         top = QHBoxLayout()
         self.compass = GestureCompassWidget()
         self.compass.directionSelected.connect(self._on_gesture_dir_selected)
@@ -531,25 +560,42 @@ class CustomFirmwarePanel(QWidget):
         edit_box = QGroupBox("Selected Flick Direction")
         ef = QFormLayout(edit_box)
         self.lbl_gesture_dir = QLabel("East (Right)")
+        self.lbl_gesture_dir.setWordWrap(True)
+        on_windows = platform_support.desktop() == "windows"
         self.edt_gesture_kc = QLineEdit()
-        self.edt_gesture_kc.setPlaceholderText("e.g. ctrl+meta+right or meta-alt-c")
+        self.edt_gesture_kc.setPlaceholderText(
+            "e.g. ctrl+win+right or win+shift+s" if on_windows else "e.g. ctrl+meta+right or meta-alt-c"
+        )
         self.edt_gesture_kc.editingFinished.connect(self._on_gesture_kc_edited)
         self.cmb_gesture_preset = QComboBox()
-        self.cmb_gesture_preset.addItem("Pick KDE / Media Preset…", None)
-        for cat in ("KDE Plasma 6", "Editing & Browser", "Media & System"):
+        # don't size to the longest entry: that made the tab wider than the window
+        self.cmb_gesture_preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_gesture_preset.setMinimumContentsLength(18)
+        # this desktop's own shortcuts first (Windows ones, or KDE Plasma's), then the shared ones
+        system_presets = (
+            list(WINDOWS_ONLY_NAMES.items())
+            if on_windows
+            else [(code, lbl) for lbl, code in PICKER_CATEGORIES["KDE Plasma 6"]]
+        )
+        self.cmb_gesture_preset.addItem("Pick a preset…", None)
+        for code, lbl in system_presets:
+            self.cmb_gesture_preset.addItem(lbl, code)
+        for cat in ("Editing & Browser", "Media & System"):
             for lbl, code in PICKER_CATEGORIES[cat]:
-                self.cmb_gesture_preset.addItem(f"{lbl}", code)
+                self.cmb_gesture_preset.addItem(describe_keycode(code) if on_windows else lbl, code)
         self.cmb_gesture_preset.currentIndexChanged.connect(self._on_gesture_preset_picked)
 
         ef.addRow("Direction:", self.lbl_gesture_dir)
         ef.addRow("Shortcut / QMK:", self.edt_gesture_kc)
         ef.addRow("Quick Preset:", self.cmb_gesture_preset)
         right.addWidget(edit_box)
+        self._gesture_edit_box = edit_box
 
         opt_box = QGroupBox("Gesture Engine Settings")
         of = QFormLayout(opt_box)
         self.chk_gest_enabled = QCheckBox("Enable Mouse Gestures (PKC_GESTURE)")
-        self.chk_gest_4way = QCheckBox("4-Way Cardinal Only (N/E/S/W — prevents diagonal mis-flicks)")
+        self.chk_gest_4way = QCheckBox("4-Way Only (N/E/S/W)")
+        self.chk_gest_4way.setToolTip("Only the four main directions: prevents diagonal mis-flicks")
         self.chk_gest_blink = QCheckBox("Blink LED ring when gesture triggers")
         self.spn_gest_thresh = QSpinBox()
         self.spn_gest_thresh.setRange(10, 240)
@@ -559,15 +605,19 @@ class CustomFirmwarePanel(QWidget):
             chk.toggled.connect(self._on_gesture_opts_changed)
         self.spn_gest_thresh.valueChanged.connect(self._on_gesture_opts_changed)
 
-        of.addRow("", self.chk_gest_enabled)
-        of.addRow("", self.chk_gest_4way)
-        of.addRow("", self.chk_gest_blink)
+        # full-width rows: an empty label column next to them made the tab wider than needed
+        of.addRow(self.chk_gest_enabled)
+        of.addRow(self.chk_gest_4way)
+        of.addRow(self.chk_gest_blink)
         of.addRow("Flick distance:", self.spn_gest_thresh)
         right.addWidget(opt_box)
 
-        btn_kde_gest = QPushButton("Load Recommended KDE Plasma 6 Gestures")
+        # the set for this computer's desktop (Windows 11 or KDE Plasma 6); app-side only
+        gest_name, _ = recommended_gestures(platform_support.desktop())
+        btn_kde_gest = QPushButton(f"Load Recommended {gest_name} Gestures")
         btn_kde_gest.clicked.connect(self._load_kde_gestures)
         right.addWidget(btn_kde_gest)
+        self._btn_kde_gest = btn_kde_gest
         right.addStretch(1)
 
         top.addLayout(right, stretch=1)
@@ -1252,6 +1302,15 @@ class CustomFirmwarePanel(QWidget):
             (CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS, CAP_TAPHOLD, CAP_SYSINFO)
         ):
             self.subtabs.setTabVisible(idx, telemetry.has(cap))
+        per_layer = telemetry.has_layer_gestures
+        self._per_layer = per_layer
+        self.lbl_layer_gestures.setVisible(per_layer)
+        self.lbl_gest_layer.setVisible(per_layer)
+        # the compass shows the current layer's cells (set_layer_gestures); clicking a
+        # direction selects that cell for the Assign pane. The global table isn't used.
+        for wdg in (self._gesture_edit_box, self._btn_kde_gest):
+            wdg.setEnabled(not per_layer)
+        self._refresh_compass()
         # v1 firmware stores the angle as int8 and the UI historically offered ±60°
         limit = 180 if telemetry.has(CAP_EXTRAS) else 60
         self.spn_sensor_angle.setRange(-limit, limit)
@@ -1299,7 +1358,7 @@ class CustomFirmwarePanel(QWidget):
             self.chk_gest_4way.setChecked(g.four_way_only)
             self.chk_gest_blink.setChecked(g.blink_on_trigger)
             self.spn_gest_thresh.setValue(g.threshold)
-            self.compass.set_state(g.keycodes, g.four_way_only, self._selected_gesture_dir)
+            self._refresh_compass()
             self._populate_selected_gesture_field()
 
             # LEDs
@@ -1441,8 +1500,28 @@ class CustomFirmwarePanel(QWidget):
 
     # ---- Gesture Helpers ----
 
+    def set_layer_gestures(self, layer: int, codes: List[int], title: str) -> None:
+        """Per-layer firmware: the 8 gesture actions in effect on `layer` (transparent cells
+        already resolved), shown in the compass instead of the unused global table."""
+        self._layer_codes = list(codes[:8])
+        self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b> · {title}" if title
+                                    else f"<b>Gestures on layer {layer}</b>")
+        self._refresh_compass()
+
+    def _compass_codes(self) -> List[int]:
+        if getattr(self, "_per_layer", False) and getattr(self, "_layer_codes", None):
+            return self._layer_codes
+        return self.cfg.gestures.keycodes
+
+    def _refresh_compass(self) -> None:
+        self.compass.set_state(self._compass_codes(), self.chk_gest_4way.isChecked(),
+                               self._selected_gesture_dir)
+
     def _on_gesture_dir_selected(self, idx: int) -> None:
         self._selected_gesture_dir = idx
+        if getattr(self, "_per_layer", False):
+            self.gestureCellSelected.emit(idx)
+            return
         self._populate_selected_gesture_field()
 
     def _populate_selected_gesture_field(self) -> None:
@@ -1462,7 +1541,7 @@ class CustomFirmwarePanel(QWidget):
             return
         self.cfg.gestures.keycodes[self._selected_gesture_dir] = kc
         self._populate_selected_gesture_field()
-        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+        self._refresh_compass()
 
     def _on_gesture_preset_picked(self, combo_idx: int) -> None:
         code = self.cmb_gesture_preset.itemData(combo_idx)
@@ -1471,18 +1550,20 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.gestures.keycodes[self._selected_gesture_dir] = int(code)
         self.cmb_gesture_preset.setCurrentIndex(0)
         self._populate_selected_gesture_field()
-        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+        self._refresh_compass()
 
     def _on_gesture_opts_changed(self) -> None:
         if self._syncing:
             return
-        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
+        self._refresh_compass()
 
     def _load_kde_gestures(self) -> None:
-        self.cfg.gestures.keycodes = list(DEFAULT_KDE_GESTURES)
+        """Load the recommended set for this computer (name kept: tests and callers use it)."""
+        name, keycodes = recommended_gestures(platform_support.desktop())
+        self.cfg.gestures.keycodes = list(keycodes)
         self._populate_selected_gesture_field()
-        self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
-        self.statusMessage.emit("Loaded KDE Plasma 6 gesture defaults (click Apply & Save to write).")
+        self._refresh_compass()
+        self.statusMessage.emit(f"Loaded {name} gesture defaults (click Apply & Save to write).")
 
     # ---- LED Helpers ----
 

@@ -1,0 +1,175 @@
+"""Settings for the on-screen gesture guide (``kloopy --hud``), inside Kloopy.
+
+The guide watches its settings file, so saving here applies at once; nothing is stored on
+the trackball.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QSlider,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import platform_support
+from .hud import HudSettings, instance_name, load_settings, save_settings
+
+
+def guide_running() -> bool:
+    """True when a guide holds its single-instance name."""
+    from PyQt6.QtNetwork import QLocalSocket
+
+    sock = QLocalSocket()
+    sock.connectToServer(instance_name())
+    ok = sock.waitForConnected(200)
+    if ok:
+        sock.disconnectFromServer()
+    return ok
+
+
+class HudSettingsDialog(QDialog):
+    """On/off, start at login, delay, size, placement and opacity of the guide."""
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        settings_path=None,
+        running: Callable[[], bool] = guide_running,
+        start: Callable[[], None] = lambda: platform_support.start_detached(
+            platform_support.hud_command()
+        ),
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("On-screen gesture guide")
+        self._path = settings_path
+        self._running = running
+        self._start = start
+        s = load_settings(settings_path)
+
+        lay = QVBoxLayout(self)
+        intro = QLabel(
+            "While a gesture button is held, the guide shows the gestures of the active layer "
+            "around the pointer, and what was triggered. It needs firmware with gesture "
+            "events (Build & Flash: “On-screen gesture guide support”)."
+        )
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        form = QFormLayout()
+        self.chk_enabled = QCheckBox("Show the guide")
+        self.chk_enabled.setChecked(s.enabled)
+        form.addRow(self.chk_enabled)
+        self.chk_autostart = QCheckBox("Start the guide when I log in")
+        self.chk_autostart.setChecked(platform_support.autostart_enabled())
+        form.addRow(self.chk_autostart)
+        self.chk_icon = QCheckBox("Show an icon in the system tray (pause, settings, quit)")
+        self.chk_icon.setChecked(s.show_icon)
+        self.chk_icon.setToolTip(
+            "Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
+            "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons."
+        )
+        form.addRow(self.chk_icon)
+
+        self.spin_delay = QSpinBox()
+        self.spin_delay.setRange(0, 2000)
+        self.spin_delay.setSingleStep(50)
+        self.spin_delay.setSuffix(" ms")
+        self.spin_delay.setValue(s.delay_ms)
+        self.spin_delay.setToolTip("Quick gestures finish before this and show no guide")
+        form.addRow("Show after holding:", self.spin_delay)
+
+        self.sld_size = QSlider(Qt.Orientation.Horizontal)
+        self.sld_size.setRange(200, 800)
+        self.sld_size.setSingleStep(20)
+        self.sld_size.setValue(s.size)
+        self.lbl_size = QLabel()
+        self.sld_size.valueChanged.connect(lambda v: self.lbl_size.setText(f"{v} px"))
+        self.lbl_size.setText(f"{s.size} px")
+        form.addRow("Size:", self._row(self.sld_size, self.lbl_size))
+
+        self.cmb_position = QComboBox()
+        self.cmb_position.addItem("At the pointer", "pointer")
+        self.cmb_position.addItem("Centre of the screen", "center")
+        if platform_support.hud_window_mode() == "plain":
+            # Wayland without layer-shell (e.g. GNOME): no pointer position, no placement
+            self.cmb_position.model().item(0).setEnabled(False)
+            self.cmb_position.setToolTip("This desktop doesn't let the guide appear at the pointer")
+            if s.position == "pointer":
+                s.position = "center"
+        self.cmb_position.setCurrentIndex(max(0, self.cmb_position.findData(s.position)))
+        form.addRow("Placement:", self.cmb_position)
+
+        self.sld_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.sld_opacity.setRange(30, 100)
+        self.sld_opacity.setValue(round(s.opacity * 100))
+        self.lbl_opacity = QLabel(f"{round(s.opacity * 100)} %")
+        self.sld_opacity.valueChanged.connect(lambda v: self.lbl_opacity.setText(f"{v} %"))
+        form.addRow("Opacity:", self._row(self.sld_opacity, self.lbl_opacity))
+
+        self.cmb_buttons = QComboBox()
+        self.cmb_buttons.addItem("Off", "off")
+        self.cmb_buttons.addItem("Beside the ring while a gesture is held", "gestures")
+        self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(s.buttons)))
+        self.cmb_buttons.setToolTip("The active layer's button actions, next to the gestures")
+        form.addRow("Button actions:", self.cmb_buttons)
+        lay.addLayout(form)
+
+        self.lbl_status = QLabel()
+        self.lbl_status.setWordWrap(True)
+        lay.addWidget(self.lbl_status)
+        self._update_status()
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+    @staticmethod
+    def _row(*widgets: QWidget) -> QWidget:
+        from PyQt6.QtWidgets import QHBoxLayout
+
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        for x in widgets:
+            h.addWidget(x)
+        return w
+
+    def _update_status(self) -> None:
+        self.lbl_status.setText(
+            "The guide is running." if self._running() else "The guide is not running."
+        )
+
+    def chosen(self) -> HudSettings:
+        return HudSettings(
+            enabled=self.chk_enabled.isChecked(),
+            delay_ms=self.spin_delay.value(),
+            size=self.sld_size.value(),
+            position=self.cmb_position.currentData(),
+            opacity=self.sld_opacity.value() / 100,
+            show_icon=self.chk_icon.isChecked(),
+            buttons=self.cmb_buttons.currentData(),
+        )
+
+    def accept(self) -> None:
+        settings = self.chosen()
+        save_settings(settings, self._path)  # a running guide applies it at once
+        if self.chk_autostart.isChecked() != platform_support.autostart_enabled():
+            platform_support.set_autostart(self.chk_autostart.isChecked())
+        if settings.enabled and not self._running():
+            self._start()
+        super().accept()
