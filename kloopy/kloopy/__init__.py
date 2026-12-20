@@ -1,3 +1,3 @@
 """Native KDE/Qt6 configurator for the Ploopy A+ Trackball (stock VIA firmware)."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
