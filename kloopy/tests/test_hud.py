@@ -640,3 +640,43 @@ class SettingsProcessEnvTests(unittest.TestCase):
              mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()):
             self.assertEqual(kapp.run_hud_settings([]), 0)
         self.assertIsNone(seen["env"])
+
+
+class GuideLoggingTests(unittest.TestCase):
+    """Quiet by default; a debug log file only in debug mode."""
+
+    def setUp(self):
+        import logging
+        root = logging.getLogger()
+        self._level, self._handlers = root.level, list(root.handlers)
+
+    def tearDown(self):
+        import logging
+        hud.configure_logging(False)
+        root = logging.getLogger()
+        for h in list(root.handlers):
+            if h not in self._handlers:
+                root.removeHandler(h)
+        root.setLevel(self._level)
+
+    def test_debug_log_file_only_in_debug_mode(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"KLOOPY_DEBUG": ""}):
+            folder = Path(tmp)
+            self.assertIsNone(hud.configure_logging(False, folder))
+            hud.log.info("not written")
+            self.assertFalse((folder / hud.LOG_FILE).exists())
+            path = hud.configure_logging(True, folder)
+            self.assertEqual(path, folder / hud.LOG_FILE)
+            hud.log.info("Gesture of 120 ms, direction 2: ring shown")
+            hud.configure_logging(False, folder)              # switched off: the file is closed
+            hud.log.info("after switching off")
+            text = (folder / hud.LOG_FILE).read_text(encoding="utf-8")
+            self.assertIn("ring shown", text)
+            self.assertNotIn("after switching off", text)
+            with mock.patch.dict(os.environ, {"KLOOPY_DEBUG": "1"}):
+                self.assertIsNotNone(hud.configure_logging(False, folder))  # the variable forces it
+
+    def test_setting_roundtrip(self):
+        self.assertTrue(hud.HudSettings.from_dict({"debug": True}).debug)
+        self.assertFalse(hud.HudSettings.from_dict({"debug": "yes"}).debug)

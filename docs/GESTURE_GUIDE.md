@@ -49,8 +49,10 @@ checked for personal data before adding.*
   **delay** (how long the gesture button must be held before the ring shows; default 250 ms),
   size, placement (at the pointer or in the middle of the screen), opacity, and the button panel.
 - While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it.
-- If the ring didn't show, the log says why, with one line per gesture, for example
-  "Gesture of 180 ms, direction 2: ring not shown (ended before the 250 ms delay)".
+- If the ring didn't show, switch on **Write a debug log** in its settings (or start it with
+  `KLOOPY_DEBUG=1`): `hud.log` in Kloopy's settings folder then has one line per gesture saying
+  why, for example "Gesture of 180 ms, direction 2: ring not shown (ended before the 250 ms
+  delay)". Otherwise the guide logs nothing but warnings.
 
 How the window is placed depends on the system:
 

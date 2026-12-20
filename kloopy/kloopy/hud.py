@@ -86,6 +86,7 @@ class HudSettings:
     opacity: float = 1.0       # 0.3–1.0, the ring at full fade-in
     show_icon: bool = True     # tray / menu-bar icon (Pause, Settings, Quit) where there's a tray
     buttons: str = "off"       # button panel beside the ring: "off" or "gestures" (while one is held)
+    debug: bool = False        # write hud.log in Kloopy's settings folder (otherwise warnings only)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -96,6 +97,8 @@ class HudSettings:
             s.show_icon = d["show_icon"]
         if d.get("buttons") in ("off", "gestures"):
             s.buttons = d["buttons"]
+        if isinstance(d.get("debug"), bool):
+            s.debug = d["debug"]
         try:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
@@ -1213,9 +1216,46 @@ def _wake_python_on_signals(app: QApplication) -> None:
     app._kloopy_signal_wake = (rsock, wsock, notifier)  # keep them alive
 
 
+LOG_FILE = "hud.log"
+_log_file_handler: Optional[logging.Handler] = None
+
+
+def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Path]:
+    """The guide is quiet by default: warnings only, to stderr (an installed, windowed guide
+    has none, so it says nothing). In debug mode (the settings' "debug log", or
+    KLOOPY_DEBUG=1) it logs everything, the per-gesture lines included, to hud.log in
+    Kloopy's settings folder (512 KB, two older copies kept). Returns the log file, or None."""
+    global _log_file_handler
+    import logging.handlers
+
+    debug = debug or os.environ.get("KLOOPY_DEBUG", "").strip() not in ("", "0")
+    root = logging.getLogger()
+    if not getattr(configure_logging, "_stderr", None):
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(name)s: %(message)s"))
+        root.addHandler(h)
+        configure_logging._stderr = h
+    configure_logging._stderr.setLevel(logging.INFO if debug else logging.WARNING)
+    if debug and _log_file_handler is None:
+        if folder is None:
+            from .profiles import default_config_dir
+
+            folder = default_config_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        _log_file_handler = logging.handlers.RotatingFileHandler(
+            folder / LOG_FILE, maxBytes=512 * 1024, backupCount=2, encoding="utf-8")
+        _log_file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root.addHandler(_log_file_handler)
+    elif not debug and _log_file_handler is not None:
+        root.removeHandler(_log_file_handler)
+        _log_file_handler.close()
+        _log_file_handler = None
+    root.setLevel(logging.DEBUG if debug else logging.WARNING)
+    return Path(_log_file_handler.baseFilename) if _log_file_handler is not None else None
+
+
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs."""
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     mode = platform_support.hud_window_mode()
     if mode == "layer-shell":
         os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"  # before the QApplication
@@ -1233,6 +1273,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
 
     path = settings_path()
     settings = load_settings(path)
+    configure_logging(settings.debug, path.parent)
     cursor = QtCursor()
     if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
         kwin = KWinCursor()
@@ -1255,7 +1296,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
                 watcher.addPath(p)
 
     def reload(_=None) -> None:
-        ctl.apply_settings(load_settings(path))
+        new = load_settings(path)
+        configure_logging(new.debug, path.parent)  # switching the debug log on/off takes effect now
+        ctl.apply_settings(new)
         watch()
 
     watcher.fileChanged.connect(reload)
