@@ -19,6 +19,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
+from .glyphs import CW
 from .devices import DeviceModel, MODEL_APLUS
 from .keycodes import format_keycode, short_button_label
 
@@ -63,7 +64,7 @@ class TrackballCanvas(QWidget):
         self._pressed_cols: List[bool] = [False] * model.cols
         self._hit_shapes: Dict[int, QPainterPath] = {}
         self._custom_ring_colors: Dict[int, QColor] = {}
-        self._wheel_turn_labels: Dict[int, str] = {6: "↻ Vert Scrl", 7: "↻ Horiz Scrl"}
+        self._wheel_turn_labels: Dict[int, str] = {6: f"{CW} Vert Scrl", 7: f"{CW} Horiz Scrl"}
         self._ball_geom: Optional[Tuple[QPointF, float]] = None  # centre, ring radius (last paint)
         self._ball_clickable = False
         self._ball_hint = ""

@@ -6,6 +6,7 @@ import colorsys
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from .glyphs import BOTH, CCW, CW
 from .keycodes import (
     QK_LCTL,
     QK_LGUI,
@@ -632,15 +633,15 @@ def describe_wheel_turn(
     if cfg is None:
         # Stock Ploopy A+ firmware behavior
         if layer == 2:
-            return ("↻ Volume", "System Volume Up / Down (stock Control Layer)")
+            return (f"{CW} Volume", "System Volume Up / Down (stock Control Layer)")
         is_vert = is_right_wheel if layer == 1 else (not is_right_wheel)
         if is_vert:
             return (
-                "↻ Vert Scrl",
+                f"{CW} Vert Scrl",
                 "Smooth Vertical Scroll (or Up/Down Arrows if toggled in Control Layer)",
             )
         return (
-            "↻ Horiz Scrl",
+            f"{CW} Horiz Scrl",
             "Smooth Horizontal Scroll (or Left/Right Arrows if toggled in Control Layer)",
         )
 
@@ -666,26 +667,26 @@ def describe_wheel_turn(
     inh_str = " [inherited]" if inherited else ""
 
     if eff_mode == WHEEL_MODE_VERT_SCROLL:
-        return ("↻↺ Scroll ↕", f"Smooth Vertical Scroll (divisor {w.vert_speed_div}{inv_str}){inh_str}")
+        return (f"{BOTH} Scroll ↕", f"Smooth Vertical Scroll (divisor {w.vert_speed_div}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_HORIZ_SCROLL:
-        return ("↻↺ Scroll ↔", f"Smooth Horizontal Scroll (divisor {w.horiz_speed_div}{inv_str}){inh_str}")
+        return (f"{BOTH} Scroll ↔", f"Smooth Horizontal Scroll (divisor {w.horiz_speed_div}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_VERT_ARROWS:
-        return ("↻↺ ↑/↓ keys", f"Up / Down Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
+        return (f"{BOTH} ↑/↓ keys", f"Up / Down Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_HORIZ_ARROWS:
-        return ("↻↺ ←/→ keys", f"Left / Right Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
+        return (f"{BOTH} ←/→ keys", f"Left / Right Arrow Keys (tick {w.keycode_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_VOLUME:
-        return ("↻ Vol+ ↺ Vol−", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
+        return (f"{CW} Vol+ {CCW} Vol−", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_CUSTOM_KEYS:
         def short(kc: int) -> str:
             return short_button_label(kc).replace("\n", " ") if kc else "—"
         return (
-            f"↻ {short(cw)} ↺ {short(ccw)}",
+            f"{CW} {short(cw)} {CCW} {short(ccw)}",
             f"CW: {describe_keycode(cw)} [{format_keycode(cw)}] • "
             f"CCW: {describe_keycode(ccw)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
         )
     if eff_mode == WHEEL_MODE_DISABLED:
-        return ("↻↺ off", f"Wheel turning disabled{inh_str}")
-    return ("↻ Default", f"Default wheel scroll{inh_str}")
+        return (f"{BOTH} off", f"Wheel turning disabled{inh_str}")
+    return (f"{CW} Default", f"Default wheel scroll{inh_str}")
 
 
 def _u16_be(hi: int, lo: int) -> int:
