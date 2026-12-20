@@ -87,7 +87,7 @@ class ListingTests(unittest.TestCase):
             seen.append(req)
             return FakeResponse(json.dumps(self.listing).encode(), {"ETag": '"abc"'})
 
-        files = gh.list_json_files(self.src, opener=opener, cache=self.cache)
+        files = gh.list_json_files(self.src, subfolders=False, opener=opener, cache=self.cache)
         self.assertEqual([f.name for f in files], ["a.JSON", "b.json"])
         req = seen[0]
         self.assertEqual(req.full_url, "https://api.github.com/repos/o/r/contents/presets?ref=main")
@@ -97,30 +97,60 @@ class ListingTests(unittest.TestCase):
             self.assertEqual(req.get_header("If-none-match"), '"abc"')
             raise http_error(304)
 
-        self.assertEqual(len(gh.list_json_files(self.src, opener=not_modified, cache=self.cache)), 2)
+        self.assertEqual(len(gh.list_json_files(self.src, subfolders=False, opener=not_modified, cache=self.cache)), 2)
 
     def test_rate_limit(self):
         def limited(req):
             raise http_error(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1767225600"})
 
         with self.assertRaises(gh.GitHubError) as cm:
-            gh.list_json_files(self.src, opener=limited, cache=self.cache)
+            gh.list_json_files(self.src, subfolders=False, opener=limited, cache=self.cache)
         self.assertIn("limit", str(cm.exception))
         # with a cached listing it still answers
-        gh.list_json_files(self.src, opener=lambda r: FakeResponse(json.dumps(self.listing).encode()),
+        gh.list_json_files(self.src, subfolders=False, opener=lambda r: FakeResponse(json.dumps(self.listing).encode()),
                            cache=self.cache)
-        self.assertEqual(len(gh.list_json_files(self.src, opener=limited, cache=self.cache)), 2)
+        self.assertEqual(len(gh.list_json_files(self.src, subfolders=False, opener=limited, cache=self.cache)), 2)
 
     def test_not_found_and_offline(self):
         with self.assertRaises(gh.GitHubError) as cm:
-            gh.list_json_files(self.src, opener=lambda r: (_ for _ in ()).throw(http_error(404)), cache=self.cache)
+            gh.list_json_files(self.src, subfolders=False, opener=lambda r: (_ for _ in ()).throw(http_error(404)), cache=self.cache)
         self.assertIn("Not found", str(cm.exception))
 
         def offline(req):
             raise urllib.error.URLError("no network")
 
         with self.assertRaises(gh.GitHubError):
-            gh.list_json_files(self.src, opener=offline, cache=self.cache)
+            gh.list_json_files(self.src, subfolders=False, opener=offline, cache=self.cache)
+
+    def test_subfolders_one_level(self):
+        listings = {
+            "presets": [
+                {"type": "file", "name": "a.json", "path": "presets/a.json", "size": 1,
+                 "download_url": "https://raw.githubusercontent.com/o/r/main/presets/a.json"},
+                {"type": "dir", "name": "layers", "path": "presets/layers"},
+                {"type": "dir", "name": "demo", "path": "presets/demo"},
+            ],
+            "presets/layers": [
+                {"type": "file", "name": "vim.json", "path": "presets/layers/vim.json", "size": 1,
+                 "download_url": "https://raw.githubusercontent.com/o/r/main/presets/layers/vim.json"},
+                {"type": "dir", "name": "deeper", "path": "presets/layers/deeper"},
+            ],
+            "presets/demo": [
+                {"type": "file", "name": "kde-aplus.json", "path": "presets/demo/kde-aplus.json", "size": 1,
+                 "download_url": "https://raw.githubusercontent.com/o/r/main/presets/demo/kde-aplus.json"},
+            ],
+        }
+        asked = []
+
+        def opener(req):
+            path = req.full_url.split("/contents/")[1].split("?")[0]
+            asked.append(path)
+            return FakeResponse(json.dumps(listings[path]).encode())
+
+        files = gh.list_json_files(self.src, opener=opener, cache=self.cache)
+        self.assertEqual([(f.folder, f.name) for f in files],
+                         [("", "a.json"), ("demo", "kde-aplus.json"), ("layers", "vim.json")])
+        self.assertEqual(asked, ["presets", "presets/demo", "presets/layers"])  # not "deeper"
 
 
 class DownloadTests(unittest.TestCase):
@@ -493,7 +523,7 @@ class DialogTests(unittest.TestCase):
         from kloopy.devices import with_gesture_cells
 
         root = Path(__file__).resolve().parents[2]
-        data = (root / "examples" / "gesture-layers-windows-aplus.json").read_bytes()
+        data = (root / "presets" / "layers" / "gesture-layers-windows-aplus.json").read_bytes()
         pv = pp.preview(data, "g.json", pp.PreviewContext(model=with_gesture_cells(MODELS_BY_ID["aplus"]),
                                                           system="Windows"))
         self.assertEqual(pv.kind, pp.KIND_PROFILE)
@@ -564,3 +594,38 @@ class CertificateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImportListFolderTests(unittest.TestCase):
+    """The Import window lists subfolders under headings and can hide other trackballs' files."""
+
+    def test_grouped_and_filtered(self):
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+        from kloopy.devices import MODELS_BY_ID
+        from kloopy.github_dialog import GitHubFilesDialog
+        from kloopy.preset_preview import PreviewContext
+        app = QApplication.instance() or QApplication([])
+        dlg = GitHubFilesDialog(lambda: PreviewContext(model=MODELS_BY_ID["nano2"]))
+        try:
+            def rf(name, folder=""):
+                return gh.RemoteFile(name=name, path=f"presets/{folder}/{name}", size=1,
+                                     download_url="https://raw.githubusercontent.com/o/r/main/x", folder=folder)
+            files = [rf("browser.json"), rf("kde-aplus.json", "demo"), rf("kde-nano2.json", "demo"),
+                     rf("kde-nano2-per-layer.json", "demo"), rf("vim-layer-aplus.json", "layers"),
+                     rf("gesture-layers-nano2.json", "layers")]
+            dlg._fetched(files)
+            texts = [dlg.lst_files.item(i).text().strip() for i in range(dlg.lst_files.count())]
+            self.assertEqual(texts, ["browser.json", "Demo", "kde-nano2.json", "kde-nano2-per-layer.json",
+                                     "Layers", "gesture-layers-nano2.json"])
+            self.assertIn("2 for other trackballs hidden", dlg.lbl_status.text())
+            # headings aren't selectable; files map back to their entry
+            self.assertFalse(dlg.lst_files.item(1).flags() & Qt.ItemFlag.ItemIsSelectable)
+            self.assertEqual(files[dlg.lst_files.item(2).data(Qt.ItemDataRole.UserRole)].name, "kde-nano2.json")
+            dlg.chk_this_model.setChecked(False)
+            self.assertEqual(dlg.lst_files.count(), 8)  # all six files and both headings
+        finally:
+            dlg.close()
+            dlg.deleteLater()

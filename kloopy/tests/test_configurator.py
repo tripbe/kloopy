@@ -3602,7 +3602,7 @@ class LayerTransferTests(unittest.TestCase):
     def test_vim_example_file(self):
         from kloopy import layer_transfer as lt
         from kloopy.profiles import load_layout_json
-        path = Path(__file__).resolve().parents[2] / "examples" / "vim-layer-aplus.json"
+        path = Path(__file__).resolve().parents[2] / "presets" / "layers" / "vim-layer-aplus.json"
         prof = load_layout_json(path)
         self.assertEqual(prof.layer_indices, [4])
         self.assertEqual(prof.device, "aplus")
@@ -3612,7 +3612,7 @@ class LayerTransferTests(unittest.TestCase):
 
     def test_preview_of_a_layer_file(self):
         from kloopy import preset_preview as pp
-        path = Path(__file__).resolve().parents[2] / "examples" / "vim-layer-aplus.json"
+        path = Path(__file__).resolve().parents[2] / "presets" / "layers" / "vim-layer-aplus.json"
         r = pp.preview(path.read_bytes(), path.name)
         self.assertIn("Layer file", r.html)
         self.assertIn("<td nowrap>4: L4: Vim</td>", r.html)  # its real layer number

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the demo profiles in this folder: one set per system and product.
 
-    python3 examples/demo/make_demos.py      (from the repository root)
+    python3 presets/demo/make_demos.py      (from the repository root)
 
 For each system (KDE Plasma, Linux / GNOME, Windows 11, macOS) and product (A+, Adept, Nano 2):
 - <system>-<product>.json: a full profile for the Standard firmware (everyday use): layers,
