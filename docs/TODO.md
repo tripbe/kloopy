@@ -7,7 +7,8 @@ Planned features that are agreed in principle but not started. Platform work
 
 The build option "Gestures per layer (experimental)" (DECISIONS 11) exists for the Nano 2,
 A+ and Adept. Nano 2: flashed and in use since 2026-12-19 (layer switching by gesture,
-a macro on a gesture cell). A+ and Adept: built and covered by tests (2026-12-20), not yet
+a macro on a gesture cell). A+: flashed on Windows 2026-12-20 (variant recognised, cells and
+restore across the width change correct). Adept: built and covered by tests, not yet
 flashed. Still to do on hardware: backup and restore across the width change, all 8
 directions on two layers, transparent cells falling through, the matrix test, the guide's
 per-layer labels; then flash back with the option off and check the restore.
