@@ -1,0 +1,95 @@
+# The on-screen gesture guide
+
+## Why it exists
+
+With several layers, eight gestures per layer and a few buttons that change meaning per layer,
+nobody remembers every mapping. Kloopy's author kept forgetting which flick on which layer
+did what, and which shortcut sat behind it. The gesture guide answers that at the moment it
+matters: hold the gesture button a moment and a ring at the pointer shows what each
+direction does on the layer you're on, and optionally what each button does there.
+
+You don't have to look anything up or open Kloopy. Once the mappings are learned, quick
+gestures never show the ring at all (see the delay below).
+
+## What it shows
+
+| Default gestures, rolling East | Layer 0 as a menu | A layer with its buttons |
+|---|---|---|
+| ![Ring with the default gestures](screenshots/hud-ring.png) | ![Ring where each direction switches to a layer](screenshots/hud-ring-menu.png) | ![Ring for a Browsing layer with the button panel](screenshots/hud-ring-buttons.png) |
+
+- **The ring** has eight labels around the pointer. Each shows the action's name (for example
+  "Next Tab") and its keys ("Ctrl+Tab"), or a macro's name. The direction the ball is rolling
+  lights up; the one that fired flashes before the ring disappears.
+- **The middle** names the active layer, with the names you gave the layers in Kloopy.
+- **Layer menus:** with the *Gestures per layer* firmware, layer 0 can be a menu: each
+  direction switches to a layer ("Browsing", "Desktops", …), and that layer's ring then shows
+  its own gestures (`presets/layers/gesture-layers-nano2.json` is an example).
+- **The button panel** is optional (View › On-screen Gesture Guide… › button actions). It lists
+  what each button does on the active layer, next to the ring. A transparent button shows
+  layer 0's action.
+
+It never takes the keyboard focus, lets clicks through, and stays above full-screen windows on
+KDE.
+
+## Using it
+
+- It needs firmware that sends gesture events. They're on by default in Kloopy's firmware;
+  ready-made firmware has them in every variant.
+- Kloopy starts the guide when it connects to such a trackball, unless you've switched it off.
+  You can also run it on its own with `kloopy --hud`, and have it start at login.
+- Settings are in Kloopy under **View › On-screen Gesture Guide…**: on/off, start at login,
+  **delay** (how long the gesture button must be held before the ring shows; default 250 ms),
+  size, placement (at the pointer or in the middle of the screen), opacity, and the button panel.
+- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it.
+- If the ring didn't show, the log says why, with one line per gesture, for example
+  "Gesture of 180 ms, direction 2: ring not shown (ended before the 250 ms delay)".
+
+How the window is placed depends on the system:
+
+| System | How |
+|---|---|
+| KDE Plasma, Wayland | layer-shell overlay; a KWin script (kept loaded) reports the pointer position. In the AppImage, whose Qt lacks layer-shell, the guide runs through XWayland instead. |
+| X11, other Wayland desktops | an always-on-top tool window |
+| Windows | an always-on-top tool window that doesn't activate |
+| macOS | an accessory app (no Dock icon, never takes focus) with a window that stays visible while other apps are active |
+
+## The background process
+
+The guide is a separate, small process. It talks to each trackball over the same USB raw HID
+channel Kloopy uses, and spends almost all of its time asleep.
+
+1. **Event lease.** The trackball sends gesture events only while a program holds a *lease*.
+   The guide asks for a 10-second lease and renews it every 4 seconds. If the guide crashes or
+   is closed, the lease runs out and the trackball stops sending within 10 seconds. Nothing is
+   stored on the trackball.
+2. **One reader thread per trackball.** Each thread owns its trackball and blocks until a
+   report arrives (on Linux it waits on the hidraw device; on Windows and macOS hidapi reads
+   with a 2-second cap). It also renews the lease. The window's thread never talks to the
+   trackball itself, so a slow USB reply can't make the ring stutter.
+3. **Events.** The firmware sends START (with the layer and the direction so far), MOVE while
+   the ball rolls, and END with the direction that fired. The reader passes them on to the
+   window's thread, which shows the ring after the delay, moves the highlight and flashes the
+   result.
+4. **Labels.** The labels come from the trackball's button map, gestures and macro names.
+   They're read when a gesture starts (if older than 2 seconds), after START is passed on so
+   the ring isn't held up, and again after a trackball is reconnected.
+5. **Hot-plugging.** Every 5 seconds the guide looks for trackballs that appeared or
+   disappeared, and starts or stops their readers.
+6. **Quitting.** Signals (Ctrl+C, logout) wake the main thread through a wake-up socket
+   instead of a timer.
+
+### What it costs
+
+Idle, with the trackballs untouched. Before: the earlier version, which checked every 50 ms.
+After: the reader threads.
+
+| System | CPU before → after | Wakeups per second before → after | Memory before → after |
+|---|---|---|---|
+| Linux, KDE (A+ and Nano 2) | 1.5% → 0.03% | 338 → 1.9 | 90 → 76 MB |
+| macOS 11, Intel 2014 (Adept) | 0.6–0.9% → 0.13% | 27 → 0.8 | 75 → 57 MB* |
+| Windows 11 (A+) | 0.34–0.57% → 0.10% | 76 → 4.5–7.9 | 66 → 48 MB |
+
+\* After was measured from source, not the installed app.
+
+The remaining wakeups are the lease renewals, about one per second per trackball. Most of the
+memory is Qt and Python. Measuring method and details: [hud-performance.md](hud-performance.md).
