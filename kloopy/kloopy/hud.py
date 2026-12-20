@@ -520,7 +520,7 @@ class GestureRing(QWidget):
         if self.layer is not None:
             self.layer.setProperty("screen", screen)
             self.layer.setProperty("margins", QMargins(x - geo.x(), y - geo.y(), 0, 0))
-        elif self.mode == "window":
+        elif self.mode in ("window", "xwayland"):
             self.move(x, y)
         self._fade.stop()
         self.opacity = 1.0
@@ -987,6 +987,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     mode = platform_support.hud_window_mode()
     if mode == "layer-shell":
         os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"  # before the QApplication
+    elif mode == "xwayland":
+        os.environ["QT_QPA_PLATFORM"] = "xcb"  # an X11 window: on top, unfocused, placeable
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
@@ -1000,7 +1002,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     path = settings_path()
     settings = load_settings(path)
     cursor = QtCursor()
-    if mode == "layer-shell" and platform_support.desktop() == "kde":
+    if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
         kwin = KWinCursor()
         cursor = kwin if kwin.ok else cursor
     ring = GestureRing(mode, settings.size)

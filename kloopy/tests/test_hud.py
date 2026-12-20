@@ -309,3 +309,64 @@ class HudTrayAndPanelTests(unittest.TestCase):
             self.assertTrue(tray._dialog.isVisible())
             tray._dialog.close()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+class GuideModeAndStartTests(unittest.TestCase):
+    def test_window_mode_choice(self):
+        from unittest import mock
+        ps = platform_support
+        with mock.patch.object(ps, "wayland_session", lambda: True), \
+             mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+            with mock.patch.object(ps, "layer_shell_available", lambda: True):
+                self.assertEqual(ps.hud_window_mode(), "layer-shell")
+            with mock.patch.object(ps, "layer_shell_available", lambda: False):
+                with mock.patch.object(ps, "desktop", lambda: "kde"):
+                    self.assertEqual(ps.hud_window_mode(), "xwayland")  # e.g. the AppImage
+                with mock.patch.object(ps, "desktop", lambda: "gnome"):
+                    self.assertEqual(ps.hud_window_mode(), "plain")
+        with mock.patch.object(ps, "wayland_session", lambda: True), \
+             mock.patch.object(ps, "layer_shell_available", lambda: False), \
+             mock.patch.object(ps, "desktop", lambda: "kde"), \
+             mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(ps.hud_window_mode(), "plain")  # no XWayland
+        with mock.patch.object(ps, "wayland_session", lambda: False):
+            self.assertEqual(ps.hud_window_mode(), "window")
+
+    def test_xwayland_ring_is_placed_like_a_window(self):
+        ring = hud.GestureRing("xwayland", 300)
+        try:
+            ring.show_at(QPoint(500, 400))
+            self.assertIsNone(ring.layer)
+            self.assertEqual(ring.pos(), QPoint(350, 250))
+        finally:
+            ring.deleteLater()
+
+    def test_kloopy_starts_the_guide_once(self):
+        from unittest import mock
+        from kloopy import hud_settings_dialog
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        started = []
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(platform_support, "start_detached", started.append), \
+             mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]):
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
+            try:
+                self.assertEqual(started, [])  # offline preview: never
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
+                    win._maybe_start_guide()
+                    win._maybe_start_guide()  # once per session
+                self.assertEqual(started, [["kloopy", "--hud"]])
+                win._guide_start_tried = False
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings(enabled=False)), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
+                    win._maybe_start_guide()  # switched off
+                win._guide_start_tried = False
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: True):
+                    win._maybe_start_guide()  # already running
+                self.assertEqual(len(started), 1)
+            finally:
+                win.close()
+                win.deleteLater()

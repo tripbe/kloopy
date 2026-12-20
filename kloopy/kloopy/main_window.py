@@ -1047,6 +1047,26 @@ class MainWindow(QMainWindow):
         help_menu.addAction(act_about)
         self._help_menu = help_menu
 
+    def _maybe_start_guide(self) -> None:
+        """A trackball with gesture events is connected: start the on-screen gesture guide
+        (its own process) unless it runs already or is switched off in its settings. Once
+        per Kloopy session; the guide keeps running after Kloopy closes (tray icon: Quit)."""
+        if getattr(self, "_guide_start_tried", False):
+            return
+        self._guide_start_tried = True
+        from . import hud
+        from .hud_settings_dialog import guide_running
+
+        try:
+            if not hud.load_settings().enabled or guide_running():
+                return
+            platform_support.start_detached(platform_support.hud_command())
+        except Exception as exc:  # never let the guide stop Kloopy from starting
+            self._log(f"Could not start the on-screen gesture guide: {exc}", logging.WARNING)
+            return
+        self._log("Started the on-screen gesture guide (View → On-screen Gesture Guide… to "
+                  "change or switch it off).")
+
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog
 
@@ -1289,6 +1309,9 @@ class MainWindow(QMainWindow):
             )
             if not self._has_custom_fw:
                 self.canvas.set_custom_ring_colors({})
+            tel = self.custom_fw_panel.telemetry
+            if not is_mock and self._has_custom_fw and tel is not None and tel.has_events:
+                self._maybe_start_guide()
             fw_tag = " • Custom FW" if (self._has_custom_fw and not is_mock) else ""
             if is_mock:
                 self.status_badge.setText(f"Offline • {len(self.keymap)} layers")
