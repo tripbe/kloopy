@@ -7,7 +7,8 @@ Planned features that are agreed in principle but not started. Platform work
 
 The build option "Gestures per layer (experimental)" (DECISIONS 11) exists for the Nano 2,
 A+ and Adept. Nano 2: flashed and in use since 2026-12-19 (layer switching by gesture,
-a macro on a gesture cell). A+ and Adept: built and covered by tests (2026-12-20), not yet
+a macro on a gesture cell). A+: flashed on Windows 2026-12-20 (variant recognised, cells and
+restore across the width change correct). Adept: built and covered by tests, not yet
 flashed. Still to do on hardware: backup and restore across the width change, all 8
 directions on two layers, transparent cells falling through, the matrix test, the guide's
 per-layer labels; then flash back with the option off and check the restore.
@@ -98,3 +99,30 @@ remembered.
   pointer via a small KWin script that supplies the cursor position. X11 is easy either way.
 - **Rough effort (agentic):** firmware events 1–2 h; program with overlay ~half a day;
   testing on the real KDE desktop by the user.
+
+## Other firmware: a curated list with downloads (after 0.3.0, agreed 2026-12-20)
+
+Offer other projects' Ploopy firmware in Build & Flash ("Other firmware", filtered to the
+connected product), next to Kloopy's own variants. Planned for after 0.3.0, when Build &
+Flash gets the variant choice anyway; about half a day with tests.
+
+- **List:** `firmware/community.json` in the repo (name, author, repo, products, license,
+  type VIA / Vial / custom, one-line description, whether it has release downloads). Bundled
+  with the apps; an "Update list" button fetches the current file from this repo's main
+  branch with `github_files` (certifi, no redirects, size limits), so a new entry needs no
+  app release. Curated only: no free-text repo field.
+- **Downloads on demand** from each project's latest GitHub release (version and date shown);
+  Kloopy never mirrors the files. Entries without releases only get "Open project page".
+- **Safety:** only files from entries listed for the connected product, and a confirmation;
+  the existing guard for a bootloader drive of another board stays; a note "built by
+  <author>, not checked by Kloopy". After flashing, Kloopy's own features (gestures, guide,
+  bootloader jump from the app) are gone, and returning needs the button held while
+  plugging in. The button-map restore is offered only for VIA firmware with the same layout.
+- **Ploopy's stock firmware** (CI already builds it for restoring) as the "back to factory"
+  entry.
+- **Candidates (2026-12-20):** with UF2 releases: plodah/ploopy_viamenus (VIA menus, several
+  products, GPL-2.0); hakonamatata177/ploopy-nano2-firmware (Nano 2, no license: link only,
+  with a note). Source only: thehonker/ploopy-aplus-firmware (A+, no license),
+  deathau/ploopy-vial (Vial, GPL-2.0), bleys43/ploopy-adept-vial-qmk-firmware (Adept, Vial,
+  GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
+  (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).

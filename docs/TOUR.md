@@ -163,7 +163,12 @@ names the active layer and your macros. It runs on its own (`kloopy --hud`), nex
 or without it, never takes the keyboard focus and lets clicks through. It needs firmware
 with gesture events (on by default; a build option leaves them out); on KDE Wayland it uses layer-shell and a
 one-shot KWin script for the pointer position, on X11, Windows and macOS an always-on-top
-window.
+window. Its settings are in Kloopy under **View → On-screen Gesture Guide…** (on/off, start at
+login, delay, size, placement, opacity, and an optional panel of the layer's button actions
+beside the ring). While it runs, a tray icon (menu bar on macOS) pauses it, opens those
+settings or quits it; its tooltip says how many trackballs send gesture events. On Windows 11
+new tray icons start in the hidden area (^), and on GNOME without the AppIndicator extension
+there is no tray: the settings in Kloopy still work there.
 
 ## Log and live watch
 

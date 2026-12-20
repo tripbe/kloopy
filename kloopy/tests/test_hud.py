@@ -206,3 +206,106 @@ class HudSettingsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HudTrayAndPanelTests(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.patch = mock.patch.multiple(keycodes, _IS_WINDOWS=False, _IS_MACOS=False)
+        self.patch.start()
+        self.dev = MockPloopyDevice(model=MODEL_NANO2)
+        self._macro_names = hud.load_macro_names
+        hud.load_macro_names = lambda model_id: {}
+        self.ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "mock")
+            return [link] if link.start() else []
+
+        self.opened = 0
+        orig = open_devices
+
+        def counting(known):
+            self.opened += 1
+            return orig(known)
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="gestures"),
+                                     open_devices=counting, present_keys=lambda: {"mock"})
+        self.ctl.start()
+
+    def tearDown(self):
+        hud.load_macro_names = self._macro_names
+        self.ctl.stop()
+        self.ring.deleteLater()
+        self.patch.stop()
+
+    def test_settings_roundtrip(self):
+        s = hud.HudSettings.from_dict({"show_icon": False, "buttons": "gestures"})
+        self.assertEqual((s.show_icon, s.buttons), (False, "gestures"))
+        bad = hud.HudSettings.from_dict({"show_icon": "yes", "buttons": "always"})
+        self.assertEqual((bad.show_icon, bad.buttons), (True, "off"))
+
+    def test_button_panel_while_a_gesture_is_held(self):
+        self.dev.simulate_gesture([(60, 0, 0)])
+        self.dev._events = [e for e in self.dev._events if e[2] != cc.EVT_GESTURE_END]
+        self.ctl.poll()
+        self.assertEqual(len(self.ring.buttons), 1)  # the Nano 2's one button
+        button, action, _keys = self.ring.buttons[0]
+        self.assertTrue(button.startswith("#1 "))
+        self.assertTrue(action)
+        self.assertEqual(self.ring.width(), 300 + self.ring.panel_width())
+        self.ring.grab()  # paints the panel
+        # near the right edge of the screen the panel goes left of the ring
+        geo = self.ring.screen().geometry()
+        self.ring.show_at(geo.topRight() + QPoint(-10, 200))
+        self.assertTrue(self.ring.panel_left)
+        self.ring.show_at(geo.center())
+        self.assertFalse(self.ring.panel_left)
+
+    def test_panel_off(self):
+        s = hud.HudSettings(delay_ms=0, buttons="off")
+        self.ctl.apply_settings(s)
+        self.dev.simulate_gesture([(60, 0, 0)])
+        self.ctl.poll()
+        self.assertEqual(self.ring.buttons, [])
+        self.assertEqual(self.ring.width(), self.ring.height())
+
+    def test_pause_releases_the_trackball(self):
+        self.assertTrue(self.ctl.links)
+        self.ctl.apply_settings(hud.HudSettings(enabled=False))
+        self.assertEqual(self.ctl.links, {})          # closed: no lease, no events
+        self.assertFalse(self.ctl._renew.isActive())
+        before = self.opened
+        self.ctl.apply_settings(hud.HudSettings(enabled=True))
+        self.assertGreater(self.opened, before)        # opened again
+        self.assertTrue(self.ctl._renew.isActive())
+
+    def test_tray(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            tray = hud.HudTray(self.ctl, path, QApplication.instance())
+            self.assertTrue(tray.act_show.isChecked())
+            tray.act_show.setChecked(False)                # Pause from the menu
+            self.assertFalse(hud.load_settings(path).enabled)
+            self.assertEqual(self.ctl.links, {})
+            self.assertIn("paused", tray.icon.toolTip())
+            self.assertEqual(tray.icon.icon().cacheKey(), tray._icon_paused.cacheKey())  # greyed
+            tray.act_show.setChecked(True)
+            self.assertTrue(hud.load_settings(path).enabled)
+            self.assertIn("1 trackball with gesture events", tray.icon.toolTip())
+            self.ctl.live_count = 0
+            self.assertIn("no trackball", tray.tooltip(self.ctl.settings))
+            self.ctl.apply_settings(hud.HudSettings(show_icon=False))
+            self.assertFalse(tray.icon.isVisible())
+            tray.open_settings()
+            self.assertTrue(tray._dialog.isVisible())
+            tray._dialog.close()
+            from PyQt6.QtCore import QCoreApplication, QEvent
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # deleted now
+            self.assertIsNone(tray._dialog)
+            tray.open_settings()  # a second time: crashed the guide before (deleted object)
+            self.assertTrue(tray._dialog.isVisible())
+            tray._dialog.close()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

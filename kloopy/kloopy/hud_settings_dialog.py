@@ -74,6 +74,13 @@ class HudSettingsDialog(QDialog):
         self.chk_autostart = QCheckBox("Start the guide when I log in")
         self.chk_autostart.setChecked(platform_support.autostart_enabled())
         form.addRow(self.chk_autostart)
+        self.chk_icon = QCheckBox("Show an icon in the system tray (pause, settings, quit)")
+        self.chk_icon.setChecked(s.show_icon)
+        self.chk_icon.setToolTip(
+            "Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
+            "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons."
+        )
+        form.addRow(self.chk_icon)
 
         self.spin_delay = QSpinBox()
         self.spin_delay.setRange(0, 2000)
@@ -110,6 +117,13 @@ class HudSettingsDialog(QDialog):
         self.lbl_opacity = QLabel(f"{round(s.opacity * 100)} %")
         self.sld_opacity.valueChanged.connect(lambda v: self.lbl_opacity.setText(f"{v} %"))
         form.addRow("Opacity:", self._row(self.sld_opacity, self.lbl_opacity))
+
+        self.cmb_buttons = QComboBox()
+        self.cmb_buttons.addItem("Off", "off")
+        self.cmb_buttons.addItem("Beside the ring while a gesture is held", "gestures")
+        self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(s.buttons)))
+        self.cmb_buttons.setToolTip("The active layer's button actions, next to the gestures")
+        form.addRow("Button actions:", self.cmb_buttons)
         lay.addLayout(form)
 
         self.lbl_status = QLabel()
@@ -147,6 +161,8 @@ class HudSettingsDialog(QDialog):
             size=self.sld_size.value(),
             position=self.cmb_position.currentData(),
             opacity=self.sld_opacity.value() / 100,
+            show_icon=self.chk_icon.isChecked(),
+            buttons=self.cmb_buttons.currentData(),
         )
 
     def accept(self) -> None:

@@ -197,7 +197,8 @@ capability byte and still jumps at once.
 │  ├── hud.py             On-screen gesture guide (kloopy --hud):  │
 │  │                      own process, event lease, layer-shell    │
 │  │                      ring on KDE Wayland, KWin pointer query  │
-│  └── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
+│  ├── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
+│  └── about_dialog.py    Help → About: version, credits, licences │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │
 │  ├── hid_device.py      VIA raw HID: hidraw (Linux) / hidapi     │

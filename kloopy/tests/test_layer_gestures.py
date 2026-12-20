@@ -64,20 +64,20 @@ class ModelTests(unittest.TestCase):
 
     def test_defaults_match_firmware(self):
         self.assertEqual(DEFAULT_GESTURE_KEYCODES, cc.DEFAULT_KDE_GESTURES)
-        hdr = (REPO / "firmware/common/ploopy_kde.h").read_text()
+        hdr = (REPO / "firmware/common/ploopy_kde.h").read_text(encoding="utf-8")
         row = re.search(r"#\s*define PK_GESTURE_CELLS_DEFAULT (.*)", hdr)
         self.assertIsNotNone(row)
         fw = tuple(parse_keycode(t.strip()) for t in row.group(1).split(", "))
         self.assertEqual(fw, DEFAULT_GESTURE_KEYCODES)
-        src = (REPO / "firmware/nano2_kde/keymap.c").read_text()
+        src = (REPO / "firmware/nano2_kde/keymap.c").read_text(encoding="utf-8")
         self.assertIn("{ { PK_NANO_BUTTON, PK_GESTURE_CELLS_DEFAULT } }", src)
-        cfg = (REPO / "firmware/nano2_kde/config.h").read_text()
+        cfg = (REPO / "firmware/nano2_kde/config.h").read_text(encoding="utf-8")
         self.assertIn("#    define MATRIX_COLS 9", cfg)
         self.assertIn("#    define PK_GESTURE_CELL_COL 1", cfg)
         # switching between the plain and the wider button map resets it (pk_check_layer_count)
         self.assertIn("#    define PK_KEYMAP_SHAPE (DYNAMIC_KEYMAP_LAYER_COUNT | 0x40)",
-                      (REPO / "firmware/common/ploopy_kde.c").read_text())
-        hdr = (REPO / "firmware/common/ploopy_kde.h").read_text()
+                      (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8"))
+        hdr = (REPO / "firmware/common/ploopy_kde.h").read_text(encoding="utf-8")
         self.assertIn(f"#define PK_CAP2_LAYER_GESTURES 0x{cc.CAP2_LAYER_GESTURES:02X}", hdr)
 
     def test_fit_row(self):
@@ -342,7 +342,7 @@ class FirmwareShapeTests(unittest.TestCase):
     def test_cells_follow_the_real_buttons(self):
         for model_id, folder in KEYMAP_DIRS.items():
             model = MODELS_BY_ID[model_id]
-            cfg = (REPO / "firmware" / folder / "config.h").read_text()
+            cfg = (REPO / "firmware" / folder / "config.h").read_text(encoding="utf-8")
             self.assertIn(f"#    define PK_GESTURE_CELL_COL {model.cols}", cfg, model_id)
             self.assertIn(f"#    define MATRIX_COLS {model.cols + 8}", cfg, model_id)
             self.assertEqual(with_gesture_cells(model).gesture_cells_col, model.cols)
@@ -350,22 +350,22 @@ class FirmwareShapeTests(unittest.TestCase):
     @unittest.skipUnless(QMK.is_dir(), "needs the QMK tree (qmk_firmware/)")
     def test_pins_and_layout_order_match_qmk(self):
         import json
-        targets = json.loads((REPO / "firmware/targets.json").read_text())["targets"]
+        targets = json.loads((REPO / "firmware/targets.json").read_text(encoding="utf-8"))["targets"]
         for model_id, folder in KEYMAP_DIRS.items():
             board = REPO / "qmk_firmware/keyboards" / targets[model_id]["keyboard"]
-            pins = json.loads((board / "keyboard.json").read_text())["matrix_pins"]["direct"][0]
-            cfg = (REPO / "firmware" / folder / "config.h").read_text()
+            pins = json.loads((board / "keyboard.json").read_text(encoding="utf-8"))["matrix_pins"]["direct"][0]
+            cfg = (REPO / "firmware" / folder / "config.h").read_text(encoding="utf-8")
             ours = re.search(r"define DIRECT_PINS \\\s*\{ \{ ([^}]*) \} \}", cfg).group(1)
             ours = [p.strip() for p in ours.split(",")]
             self.assertEqual(ours[: len(pins)], pins, model_id)
             self.assertEqual(ours[len(pins):], ["NO_PIN"] * 8, model_id)
             # PK_KEYS reorders like QMK's LAYOUT: the info.json matrix column of each entry
             info = board.parent / "info.json"
-            order = [int(c) for c in re.findall(r'"matrix":\s*\[\s*0\s*,\s*(\d+)\s*\]', info.read_text())]
+            order = [int(c) for c in re.findall(r'"matrix":\s*\[\s*0\s*,\s*(\d+)\s*\]', info.read_text(encoding="utf-8"))]
             if model_id == "nano2":  # one button: no reordering, its keymap writes the row out
                 self.assertIn(order, ([], [0]))
                 continue
-            src = (REPO / "firmware" / folder / "keymap.c").read_text()
+            src = (REPO / "firmware" / folder / "keymap.c").read_text(encoding="utf-8")
             m = re.search(r"#\s*define PK_KEYS\(([^)]*)\)\s*\\?\s*\{ \{ ([^}]*) \} \}", src)
             self.assertIsNotNone(m, model_id)
             params = [p.strip() for p in m.group(1).split(",") if p.strip() != "..."]
@@ -480,3 +480,22 @@ class GesturesTabPerLayerTests(unittest.TestCase):
             finally:
                 win.close()
                 win.deleteLater()
+
+
+class ProfileWidthTests(unittest.TestCase):
+    def test_export_keeps_the_gesture_cells(self):
+        from kloopy.profiles import Profile
+        wide = with_gesture_cells(MODEL_APLUS)
+        rows = [list(r) for r in wide.factory_keymap]
+        prof = Profile(name="x", keymap=rows, layer_names=[f"L{i}" for i in range(len(rows))], device="aplus")
+        self.assertEqual(prof.model.cols, 16)
+        data = prof.to_dict()
+        self.assertEqual(len(data["columns"]), 16)
+        self.assertEqual(data["columns"][8], "Gesture →")
+        self.assertEqual(len(data["layers"][0]["keys"]), 16)
+        # and back: loads against the wide model with all cells
+        again = Profile.from_dict(data, expected_model=wide)
+        self.assertEqual(again.keymap[0], rows[0])
+        # plain rows keep the plain model
+        plain = Profile(name="p", keymap=[[1] * 8], layer_names=["L0"], device="aplus")
+        self.assertEqual(plain.model.cols, 8)

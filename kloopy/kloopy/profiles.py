@@ -99,7 +99,16 @@ class Profile:
 
     @property
     def model(self) -> DeviceModel:
-        return MODELS_BY_ID.get(self.device, MODEL_APLUS)
+        """The device model the rows are for: with the gesture cells when the rows carry them
+        (a profile or layer file from the gestures-per-layer firmware), so exports, previews
+        and column names keep all cells instead of cutting them."""
+        from .devices import LAYER_GESTURE_MODELS, with_gesture_cells
+
+        base = MODELS_BY_ID.get(self.device, MODEL_APLUS)
+        widest = max((len(r) for r in self.keymap), default=0)
+        if widest > base.cols and base.model_id in LAYER_GESTURE_MODELS:
+            return with_gesture_cells(base)
+        return base
 
     def to_dict(self) -> Dict:
         """Serialize to native readable Ploopy layout JSON."""

@@ -101,11 +101,11 @@ class FirmwareEventsTests(unittest.TestCase):
             self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
 
         # the shared protocol constants match the firmware
-        header = (COMMON / "pk_events.h").read_text()
+        header = (COMMON / "pk_events.h").read_text(encoding="utf-8")
         self.assertIn("#define PK_EVT_MARKER 0x%02X" % cc.EVT_MARKER, header)
         self.assertIn("#define PK_CAP2_EVENTS 0x%02X" % cc.CAP2_EVENTS, header)
         self.assertIn("#define PK_EVT_MAX_LEASE_S %d" % cc.EVT_MAX_LEASE_S, header)
-        self.assertIn("VAL_EVENTS       = 0x%02X" % cc.VAL_EVENTS, (COMMON / "ploopy_kde.h").read_text())
+        self.assertIn("VAL_EVENTS       = 0x%02X" % cc.VAL_EVENTS, (COMMON / "ploopy_kde.h").read_text(encoding="utf-8"))
 
         # decode the east gesture with the app's parser
         lines = out.stdout.splitlines()

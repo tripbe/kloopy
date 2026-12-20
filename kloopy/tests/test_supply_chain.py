@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class PinnedSupplyChainTests(unittest.TestCase):
     def test_actions_pinned_to_commits_and_image_to_digest(self):
         for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
-            text = wf.read_text()
+            text = wf.read_text(encoding="utf-8")
             for uses in re.findall(r"uses:\s*(\S+)", text):
                 self.assertRegex(uses, r"@[0-9a-f]{40}$", f"{wf.name}: {uses}")
             for image in re.findall(r"container:\s*(\S+)", text):
@@ -28,9 +28,9 @@ class PinnedSupplyChainTests(unittest.TestCase):
 
     def test_lock_files_match_pins(self):
         req = ROOT / "packaging" / "requirements"
-        pins = json.loads((req / "pins.json").read_text())
+        pins = json.loads((req / "pins.json").read_text(encoding="utf-8"))
         for system in ("linux", "windows", "macos"):
-            lock = (req / f"{system}.txt").read_text()
+            lock = (req / f"{system}.txt").read_text(encoding="utf-8")
             for name, version in {**pins["common"], **pins[system]}.items():
                 m = re.search(rf"^{re.escape(name)}=={re.escape(version)} \\\n((?:\s+--hash=sha256:[0-9a-f]{{64}}.*\n)+)",
                               lock, re.M | re.I)
@@ -40,12 +40,12 @@ class PinnedSupplyChainTests(unittest.TestCase):
     def test_builds_use_hash_checked_installs(self):
         for path in ("packaging/macos/build.sh", "packaging/windows/build.ps1", ".github/workflows/ci.yml",
                      "packaging/linux/build-appimage.sh"):
-            text = (ROOT / path).read_text()
+            text = (ROOT / path).read_text(encoding="utf-8")
             self.assertIn("--require-hashes", text, path)
             self.assertNotIn("--upgrade\", \"pip", text, path)
             self.assertNotIn("pip install --quiet --upgrade pip", text, path)
-        self.assertIn("innosetup --version", (ROOT / ".github/workflows/windows-app.yml").read_text())
-        appimage = (ROOT / "packaging/linux/build-appimage.sh").read_text()
+        self.assertIn("innosetup --version", (ROOT / ".github/workflows/windows-app.yml").read_text(encoding="utf-8"))
+        appimage = (ROOT / "packaging/linux/build-appimage.sh").read_text(encoding="utf-8")
         self.assertRegex(appimage, r'APPIMAGETOOL_SHA256="[0-9a-f]{64}"')
         self.assertRegex(appimage, r'RUNTIME_SHA256="[0-9a-f]{64}"')
         self.assertIn("--runtime-file", appimage)  # no "continuous" runtime download
@@ -54,7 +54,7 @@ class PinnedSupplyChainTests(unittest.TestCase):
 
 class ScriptHardeningTests(unittest.TestCase):
     def test_desktop_entry_quotes_exec(self):
-        self.assertIn('Exec="$SCRIPT_DIR/bin/kloopy"', (ROOT / "kloopy" / "install-desktop.sh").read_text())
+        self.assertIn('Exec="$SCRIPT_DIR/bin/kloopy"', (ROOT / "kloopy" / "install-desktop.sh").read_text(encoding="utf-8"))
 
     @unittest.skipIf(sys.platform == "win32" or shutil.which("bash") is None, "needs a POSIX shell")
     def test_flash_script_rejects_non_uf2(self):
@@ -80,7 +80,7 @@ class PrebuiltChecksumTests(unittest.TestCase):
 
     def test_shipped_files_match_sha256sums(self):
         folder = ROOT / "firmware" / "prebuilt"
-        sums = (folder / "SHA256SUMS").read_text().split("\n")
+        sums = (folder / "SHA256SUMS").read_text(encoding="utf-8").split("\n")
         listed = {line.split()[1]: line.split()[0] for line in sums if line.strip()}
         files = {p.relative_to(folder).as_posix() for p in folder.glob("*/*.uf2")}
         self.assertEqual(set(listed), files)

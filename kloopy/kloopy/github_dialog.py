@@ -248,9 +248,18 @@ class GitHubFilesDialog(QDialog):
         warnings = pv.warnings if pv else []
         self.lbl_warn.setText("\n".join("⚠ " + w for w in warnings))
         self.lbl_warn.setVisible(bool(warnings))
-        self.btn_add.setEnabled(pv is not None and pv.kind == KIND_PRESETS)
-        self.btn_apply.setEnabled(pv is not None and pv.kind == KIND_PRESETS)
-        self.btn_import.setEnabled(pv is not None and pv.kind == KIND_PROFILE)
+        # only the actions that fit this file: preset files are applied or kept, layouts imported
+        # (three buttons with two always disabled made people click the wrong one)
+        presets = pv is not None and pv.kind == KIND_PRESETS
+        layout = pv is not None and pv.kind == KIND_PROFILE
+        for btn, fits in ((self.btn_apply, presets), (self.btn_add, presets), (self.btn_import, layout)):
+            btn.setEnabled(fits)
+            btn.setVisible(fits)
+            btn.setDefault(False)
+        if presets:
+            self.btn_apply.setDefault(True)
+        elif layout:
+            self.btn_import.setDefault(True)
 
     def _add_presets(self) -> None:
         if self._current is None or self._current.kind != KIND_PRESETS:

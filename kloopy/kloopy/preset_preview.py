@@ -234,15 +234,24 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
         warnings.append(f"This layout is for the {model.name}, but the {ctx.model.name} is selected; "
                         "it can only be applied to the matching trackball.")
     used = set()
+
+    def col_head(c: int) -> str:
+        # gesture cells (gestures-per-layer firmware) by their direction arrow, buttons by number
+        if model.is_gesture_cell(c) and c < len(model.buttons):
+            return model.buttons[c].name.replace("Gesture", "").strip() or f"#{c + 1}"
+        return f"#{c + 1}"
+
     out.append("<table cellspacing=4><tr><th align=left>Layer</th>" +
-               "".join(f"<th>#{c + 1}</th>" for c in range(model.cols)) + "</tr>")
+               "".join(f"<th>{_e(col_head(c))}</th>" for c in range(model.cols)) + "</tr>")
     for pos, (i, row) in enumerate(zip(indices, profile.keymap)):
         if all(k == 0x0001 for k in row) and not is_layer_file:
             continue
         used.update(row)
         lname = profile.layer_names[pos] if pos < len(profile.layer_names) else f"Layer {i}"
-        cells = "".join(f"<td title='{_e(describe_keycode(k))}'>{_e(format_keycode(k))}</td>" for k in row)
-        out.append(f"<tr><td>{i}: {_e(lname)}</td>{cells}</tr>")
+        # nowrap: a key name like PKC_DRAG_SCROLL broke mid-word; the view scrolls sideways instead
+        cells = "".join(f"<td nowrap title='{_e(describe_keycode(k))}'>{_e(format_keycode(k))}</td>"
+                        for k in row)
+        out.append(f"<tr><td nowrap>{i}: {_e(lname)}</td>{cells}</tr>")
     out.append("</table>")
     if profile.layer_wheels:
         out.append("<h4>Wheel turning</h4><ul>")
