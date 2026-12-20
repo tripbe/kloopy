@@ -298,3 +298,10 @@ class HudTrayAndPanelTests(unittest.TestCase):
             tray.open_settings()
             self.assertTrue(tray._dialog.isVisible())
             tray._dialog.close()
+            from PyQt6.QtCore import QCoreApplication, QEvent
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # deleted now
+            self.assertIsNone(tray._dialog)
+            tray.open_settings()  # a second time: crashed the guide before (deleted object)
+            self.assertTrue(tray._dialog.isVisible())
+            tray._dialog.close()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

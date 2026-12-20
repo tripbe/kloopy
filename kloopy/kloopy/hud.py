@@ -710,6 +710,9 @@ class HudTray(QObject):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.open_settings()
 
+    def _forget_dialog(self, *_args) -> None:
+        self._dialog = None
+
     def open_settings(self) -> None:
         """Kloopy's guide settings, in this process: no second program (on Windows a source
         checkout would open a console for it), and the file watcher applies the result."""
@@ -722,6 +725,9 @@ class HudTray(QObject):
         self._dialog = HudSettingsDialog(settings_path=self._path, running=lambda: True,
                                          start=lambda: None)
         self._dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        # Qt deletes it on close: forget it then, or the next open touches a deleted object
+        # (an exception in a Qt slot aborts the guide; seen on Windows)
+        self._dialog.destroyed.connect(self._forget_dialog)
         self._dialog.show()
         self._dialog.raise_()
         self._dialog.activateWindow()
