@@ -10,6 +10,7 @@ REPO = HERE.parents[1]
 # Read-only data the app looks up through kloopy.resources (same layout as the repo)
 datas = [
     (str(REPO / "firmware" / "targets.json"), "firmware"),
+    (str(REPO / "firmware" / "variants.json"), "firmware"),  # ready-made variants: names, fingerprints
     (str(REPO / "firmware" / "prebuilt"), "firmware/prebuilt"),
     (str(REPO / "udev" / "70-ploopy.rules"), "udev"),
     (str(REPO / "LICENSE"), "."),

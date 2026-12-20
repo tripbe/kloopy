@@ -211,6 +211,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    # Output piped or redirected on Windows uses the ANSI code page (cp1252), which has no
+    # "→" or "—": write such characters as "?" instead of crashing (kloopy --check | more)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     from . import resources
 
     resources.add_tool_paths()

@@ -110,3 +110,18 @@ class AppEntryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PackagedDataTests(unittest.TestCase):
+    """Every installed app (PyInstaller spec) carries the firmware data files the app reads
+    from resources.FIRMWARE_DIR; without variants.json the ready-made firmware is hidden."""
+
+    def test_every_spec_bundles_the_firmware_data_files(self):
+        repo = Path(__file__).resolve().parents[2]
+        specs = sorted((repo / "packaging").glob("*/kloopy.spec"))
+        self.assertGreaterEqual(len(specs), 3)
+        for spec in specs:
+            text = spec.read_text(encoding="utf-8")
+            for name in ("targets.json", "variants.json"):
+                with self.subTest(spec=spec.parent.name, file=name):
+                    self.assertIn(f'(str(REPO / "firmware" / "{name}"), "firmware")', text)
