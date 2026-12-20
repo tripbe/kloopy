@@ -74,6 +74,21 @@ import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN
 
 ## Gesture / layer overlay (HUD): what's left (started 2026-12-19)
 
+Ideas from Kando (github.com/kando-menu/kando, MIT; reviewed 2026-12-20; code taken from it
+needs its MIT notice in the file and in THIRD_PARTY_NOTICES.md):
+
+- KWin: return the monitor's work area with the pointer and place the ring by it (mixed
+  scaling on KDE; about 2 h).
+- The ring: the hovered action's full name in the centre, a circle for the flick distance,
+  a "reduce motion" switch (no fade); about 3-4 h.
+- GNOME Wayland: an optional GNOME Shell extension of our own (D-Bus pointer position, as
+  Kando's `GetWMInfo` with its scaling fix) and a window covering the monitor; 1-2 days,
+  extension APIs change between GNOME versions.
+- Sway / Hyprland / niri: pointer from a briefly mapped all-edges layer-shell surface (first
+  enter event), or `hyprctl -j cursorpos` on Hyprland.
+- macOS: test with Stage Manager on (Kando moves its window a second time right after
+  showing it, or macOS pushes it aside); the test Mac (macOS 11) has no Stage Manager.
+
 Built on branch `gesture-hud`: firmware gesture events, `kloopy --hud` (KDE Wayland with
 layer-shell and the pointer via KWin, X11; Windows 11 tested end to end on 2026-12-20).
 Settings in Kloopy (View → On-screen Gesture Guide…: on/off, start at login, delay, size,

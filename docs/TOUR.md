@@ -120,7 +120,7 @@ Both can work with single layers. Export asks which layers to save: all of them 
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
 use. Importing a profile or layer file asks which layers to take; with one layer ticked,
 "Put it into" chooses its layer number. Only those layers change, the macros go into free
-macro slots, and Undo brings the old map back. `examples/vim-layer-aplus.json` is such a file
+macro slots, and Undo brings the old map back. `presets/layers/vim-layer-aplus.json` is such a file
 (layer 4 for Vim / Neovim).
 
 ![Import window previewing a presets file](screenshots/import.png)
@@ -157,7 +157,7 @@ Adept in a Gestures panel beside or below the trackball, whose middle shows whic
 starts gestures on that layer; on the Nano 2 around the ball. A gesture taps its action, so
 actions that need a held button are greyed out for a gesture cell. A *Switch to Layer*
 gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so on, with a
-gesture on each layer that goes back (`examples/gesture-layers-nano2.json`).
+gesture on each layer that goes back (`presets/layers/gesture-layers-nano2.json`).
 
 | Nano 2: gestures around the ball | The gesture guide (`kloopy --hud`) |
 |---|---|

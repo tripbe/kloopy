@@ -338,11 +338,15 @@ class _CursorReceiver(QObject):
 
 
 class KWinCursor(QObject):
-    """KDE Wayland: Qt can't see the pointer outside its own windows. A one-line KWin script
-    sends workspace.cursorPos to this process over D-Bus (about 5-10 ms) and is unloaded;
-    nothing stays installed in KWin."""
+    """KDE Wayland: Qt can't see the pointer outside its own windows. A small KWin script,
+    loaded once when the guide starts and kept until it quits, registers a global shortcut
+    (no key) whose action sends workspace.cursorPos to this process over D-Bus. Each gesture
+    triggers that shortcut through kglobalaccel: no script is loaded or unloaded per gesture
+    (Kando saw rare desktop crashes from that pattern). If an answer doesn't come (KWin
+    restarted), the script is loaded again for the next request."""
 
     PLUGIN = "kloopy-hud-cursor"
+    SHORTCUT = "Kloopy gesture guide: pointer position"
 
     def __init__(self) -> None:
         super().__init__()
@@ -356,35 +360,73 @@ class KWinCursor(QObject):
             "/cursor", "org.kloopy.Hud", self._receiver, QDBusConnection.RegisterOption.ExportAllSlots
         )
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
+        self._accel = QDBusInterface("org.kde.kglobalaccel", "/component/kwin",
+                                     "org.kde.kglobalaccel.Component", self._bus)
         cache = platform_support.cache_base_dir() / "kloopy"
         cache.mkdir(parents=True, exist_ok=True)
         self._script = cache / "hud_cursor.js"
         self._script.write_text(
-            f'callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
-            "workspace.cursorPos.x, workspace.cursorPos.y);\n",
+            f'registerShortcut("{self.SHORTCUT}", "{self.SHORTCUT}", "", function () {{\n'
+            f'    callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
+            "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n",
             encoding="utf-8",
         )
+        self._loaded = False
+        self.map_point: Optional[Callable[[QPoint], QPoint]] = None  # xwayland: into Qt's coordinates
         self._timeout = QTimer(self)
         self._timeout.setSingleShot(True)
         self._timeout.setInterval(300)
-        self._timeout.timeout.connect(lambda: self.deliver(None))
+        self._timeout.timeout.connect(self._no_answer)
+        if self.ok:
+            self._load()
+
+    def _load(self) -> None:
+        self._kwin.call("unloadScript", self.PLUGIN)  # one left behind by a guide that crashed
+        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
+        self._kwin.call("start")
+        self._loaded = True
 
     def request(self, callback: Callable[[Optional[QPoint]], None]) -> None:
         if not self.ok:
             callback(None)
             return
+        if not self._loaded:
+            self._load()
         self._callback = callback
-        self._kwin.call("unloadScript", self.PLUGIN)
-        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
-        self._kwin.call("start")
+        self._accel.call("invokeShortcut", self.SHORTCUT)
         self._timeout.start()
+
+    def _no_answer(self) -> None:
+        self._loaded = False  # KWin restarted, or the script is gone: load it again next time
+        self.deliver(None)
 
     def deliver(self, pos: Optional[QPoint]) -> None:
         self._timeout.stop()
-        self._kwin.call("unloadScript", self.PLUGIN)
+        if pos is not None and getattr(self, "map_point", None) is not None:
+            pos = self.map_point(pos)
         cb, self._callback = self._callback, None
         if cb is not None:
             cb(pos)
+
+    def stop(self) -> None:
+        """The guide quits: take the script out of KWin."""
+        if self.ok and self._loaded:
+            self._kwin.call("unloadScript", self.PLUGIN)
+            self._loaded = False
+
+
+def kwin_to_xwayland(pos: QPoint, scale: float, screens=None) -> QPoint:
+    """A KWin (logical) position as Qt sees it under XWayland. X11 coordinates are KWin's
+    times `scale` (the XWayland scale); Qt's xcb screens keep their X11 position but show a
+    size divided by their device pixel ratio, so the point is mapped onto the screen whose
+    X11 area holds it. Without this the ring lands on the wrong screen (seen with a 1.6x
+    laptop next to a 1x monitor)."""
+    nx, ny = pos.x() * scale, pos.y() * scale
+    for s in (screens if screens is not None else QGuiApplication.screens()):
+        g, dpr = s.geometry(), s.devicePixelRatio()
+        if g.x() <= nx < g.x() + g.width() * dpr and g.y() <= ny < g.y() + g.height() * dpr:
+            return QPoint(round(g.x() + (nx - g.x()) / dpr), round(g.y() + (ny - g.y()) / dpr))
+    return QPoint(round(nx), round(ny))
 
 
 # ---------------------------------------------------------------------------
@@ -520,7 +562,7 @@ class GestureRing(QWidget):
         if self.layer is not None:
             self.layer.setProperty("screen", screen)
             self.layer.setProperty("margins", QMargins(x - geo.x(), y - geo.y(), 0, 0))
-        elif self.mode == "window":
+        elif self.mode in ("window", "xwayland"):
             self.move(x, y)
         self._fade.stop()
         self.opacity = 1.0
@@ -987,6 +1029,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     mode = platform_support.hud_window_mode()
     if mode == "layer-shell":
         os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"  # before the QApplication
+    elif mode == "xwayland":
+        os.environ["QT_QPA_PLATFORM"] = "xcb"  # an X11 window: on top, unfocused, placeable
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
@@ -1000,8 +1044,11 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     path = settings_path()
     settings = load_settings(path)
     cursor = QtCursor()
-    if mode == "layer-shell" and platform_support.desktop() == "kde":
+    if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
         kwin = KWinCursor()
+        if mode == "xwayland":  # KWin's logical position → Qt's xcb coordinates
+            scale = platform_support.xwayland_scale()
+            kwin.map_point = lambda p: kwin_to_xwayland(p, scale)
         cursor = kwin if kwin.ok else cursor
     ring = GestureRing(mode, settings.size)
     ring.max_opacity = settings.opacity
@@ -1033,6 +1080,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
 
     tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
     app.aboutToQuit.connect(ctl.stop)
+    if isinstance(cursor, KWinCursor):
+        app.aboutToQuit.connect(cursor.stop)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
     return app

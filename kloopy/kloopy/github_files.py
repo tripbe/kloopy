@@ -69,6 +69,7 @@ class RemoteFile:
     size: int
     download_url: str
     sha: str = ""
+    folder: str = ""  # subfolder of the source folder it was found in ("" = the folder itself)
 
 
 def parse_source(text: str) -> Source:
@@ -147,8 +148,38 @@ def list_json_files(
     source: Source,
     opener: Opener = _default_open,
     cache: Optional[Path] = None,
+    subfolders: bool = True,
 ) -> List[RemoteFile]:
-    """The *.json files in the source folder (not recursive), sorted by name."""
+    """The *.json files in the source folder, and with `subfolders` those in its folders one
+    level down (presets/layers, presets/demo …; one more request each, cached like the
+    first). The folder's own files first, then each subfolder's, sorted by name."""
+    listing = _listing(source, opener, cache)
+    out = _json_files(listing, "")
+    if subfolders:
+        dirs = sorted((str(i.get("name", "")), str(i.get("path", ""))) for i in listing
+                      if isinstance(i, dict) and i.get("type") == "dir" and i.get("name"))
+        for name, path in dirs:
+            sub = Source(source.owner, source.repo, source.ref, path or f"{source.path}/{name}".strip("/"))
+            out += _json_files(_listing(sub, opener, cache), name)
+    return out
+
+
+def _json_files(listing: list, folder: str) -> List[RemoteFile]:
+    out = []
+    for item in listing:
+        if not isinstance(item, dict) or item.get("type") != "file":
+            continue
+        name = str(item.get("name", ""))
+        if not name.lower().endswith(".json"):
+            continue
+        out.append(RemoteFile(name=name, path=str(item.get("path", name)), size=int(item.get("size") or 0),
+                              download_url=str(item.get("download_url") or ""), sha=str(item.get("sha", "")),
+                              folder=folder))
+    return sorted(out, key=lambda f: f.name.lower())
+
+
+def _listing(source: Source, opener: Opener, cache: Optional[Path]) -> list:
+    """GitHub's listing of a folder (cached with its ETag; a 304 doesn't count)."""
     url = f"{API}/repos/{source.owner}/{source.repo}/contents/{urllib.parse.quote(source.path)}"
     if source.ref:
         url += "?ref=" + urllib.parse.quote(source.ref)
@@ -200,16 +231,7 @@ def list_json_files(
         listing = [listing]
     if not isinstance(listing, list):
         raise GitHubError("Unexpected answer from GitHub.")
-    out = []
-    for item in listing:
-        if not isinstance(item, dict) or item.get("type") != "file":
-            continue
-        name = str(item.get("name", ""))
-        if not name.lower().endswith(".json"):
-            continue
-        out.append(RemoteFile(name=name, path=str(item.get("path", name)), size=int(item.get("size") or 0),
-                              download_url=str(item.get("download_url") or ""), sha=str(item.get("sha", ""))))
-    return sorted(out, key=lambda f: f.name.lower())
+    return listing
 
 
 def check_download_url(url: str) -> None:

@@ -1,4 +1,4 @@
-"""The demo profiles in examples/demo: up to date with their generator, loadable, and the
+"""The demo profiles in presets/demo: up to date with their generator, loadable, and the
 shortcuts fit each system."""
 
 import importlib.util
@@ -14,7 +14,7 @@ from kloopy.devices import MODELS_BY_ID, with_gesture_cells  # noqa: E402
 from kloopy.keycodes import gesture_tap_problem, parse_keycode  # noqa: E402
 from kloopy.profiles import load_layout_json  # noqa: E402
 
-DEMO = ROOT / "examples" / "demo"
+DEMO = ROOT / "presets" / "demo"
 
 
 def _generator():
@@ -33,7 +33,7 @@ class DemoProfileTests(unittest.TestCase):
 
     def test_files_match_generator(self):
         names = {p.name for p in DEMO.glob("*.json")}
-        self.assertEqual(names, set(self.built), "run examples/demo/make_demos.py")
+        self.assertEqual(names, set(self.built), "run presets/demo/make_demos.py")
         for name, payload in self.built.items():
             on_disk = json.loads((DEMO / name).read_text(encoding="utf-8"))
             self.assertEqual(on_disk, json.loads(self.gen.render(payload)), name)

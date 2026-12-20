@@ -71,16 +71,48 @@ def layer_shell_available() -> bool:
         ctypes.CDLL(LAYER_SHELL_LIB)
     except OSError:
         return False
-    return True
+    return layer_shell_plugin_present()
+
+
+def layer_shell_plugin_present() -> bool:
+    """The Qt that runs here has the layer-shell plugin. A bundled Qt (the AppImage) has
+    only Qt's own Wayland shells, and the system's plugin, built for the system's Qt
+    version, can't load into it."""
+    try:
+        from PyQt6.QtCore import QLibraryInfo
+    except ImportError:
+        return False
+    plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
+    return (plugins / "wayland-shell-integration" / "liblayer-shell.so").is_file()
+
+
+def xwayland_scale() -> float:
+    """KDE's scale for X11 apps (System Settings › Display › Legacy applications): with
+    "apply scaling themselves" X11 coordinates are KWin's logical ones times this (kwinrc
+    [Xwayland] Scale); with "scaled by the system" it is 1."""
+    import configparser
+
+    cfg = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cfg.read(Path.home() / ".config" / "kwinrc", encoding="utf-8")
+        return max(0.5, min(4.0, float(cfg.get("Xwayland", "Scale", fallback="1"))))
+    except (configparser.Error, ValueError, OSError):
+        return 1.0
 
 
 def hud_window_mode() -> str:
     """How the on-screen gesture guide shows itself: "layer-shell" (KDE and other wlroots-
     style Wayland compositors: on top, never focused, placed exactly), "window" (X11,
-    Windows, macOS: a frameless always-on-top tool window) or "plain" (Wayland without
-    layer-shell, e.g. GNOME: on top isn't guaranteed)."""
+    Windows, macOS: a frameless always-on-top tool window), "xwayland" (KDE Wayland without
+    a usable layer-shell, e.g. the AppImage's bundled Qt: the same window through XWayland,
+    placed with the pointer position KWin reports) or "plain" (Wayland without either,
+    e.g. GNOME: on top and placement aren't guaranteed)."""
     if wayland_session():
-        return "layer-shell" if layer_shell_available() else "plain"
+        if layer_shell_available():
+            return "layer-shell"
+        if desktop() == "kde" and os.environ.get("DISPLAY"):
+            return "xwayland"
+        return "plain"
     return "window"
 
 

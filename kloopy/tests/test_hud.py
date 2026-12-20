@@ -309,3 +309,138 @@ class HudTrayAndPanelTests(unittest.TestCase):
             self.assertTrue(tray._dialog.isVisible())
             tray._dialog.close()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+class GuideModeAndStartTests(unittest.TestCase):
+    def test_window_mode_choice(self):
+        from unittest import mock
+        ps = platform_support
+        with mock.patch.object(ps, "wayland_session", lambda: True), \
+             mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+            with mock.patch.object(ps, "layer_shell_available", lambda: True):
+                self.assertEqual(ps.hud_window_mode(), "layer-shell")
+            with mock.patch.object(ps, "layer_shell_available", lambda: False):
+                with mock.patch.object(ps, "desktop", lambda: "kde"):
+                    self.assertEqual(ps.hud_window_mode(), "xwayland")  # e.g. the AppImage
+                with mock.patch.object(ps, "desktop", lambda: "gnome"):
+                    self.assertEqual(ps.hud_window_mode(), "plain")
+        with mock.patch.object(ps, "wayland_session", lambda: True), \
+             mock.patch.object(ps, "layer_shell_available", lambda: False), \
+             mock.patch.object(ps, "desktop", lambda: "kde"), \
+             mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(ps.hud_window_mode(), "plain")  # no XWayland
+        with mock.patch.object(ps, "wayland_session", lambda: False):
+            self.assertEqual(ps.hud_window_mode(), "window")
+
+    def test_xwayland_ring_is_placed_like_a_window(self):
+        ring = hud.GestureRing("xwayland", 300)
+        try:
+            ring.show_at(QPoint(500, 400))
+            self.assertIsNone(ring.layer)
+            self.assertEqual(ring.pos(), QPoint(350, 250))
+        finally:
+            ring.deleteLater()
+
+    def test_kloopy_starts_the_guide_once(self):
+        from unittest import mock
+        from kloopy import hud_settings_dialog
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        started = []
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(platform_support, "start_detached", started.append), \
+             mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
+             mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"):
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
+            try:
+                self.assertEqual(started, [])  # offline preview: never
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
+                    win._maybe_start_guide()
+                    win._maybe_start_guide()  # once per session
+                self.assertEqual(started, [["kloopy", "--hud"]])
+                self.assertTrue((Path(tmp) / "hud.json").exists())  # the choice is on record
+                win._guide_start_tried = False
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings(enabled=False)), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
+                    win._maybe_start_guide()  # switched off
+                win._guide_start_tried = False
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: True):
+                    win._maybe_start_guide()  # already running
+                self.assertEqual(len(started), 1)
+            finally:
+                win.close()
+                win.deleteLater()
+
+
+class KWinCursorTests(unittest.TestCase):
+    """The KWin script is loaded once and kept; each gesture only triggers its shortcut."""
+
+    class FakeIface:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, *args):
+            self.calls.append(args)
+
+    def _cursor(self):
+        from PyQt6.QtCore import QObject, QTimer
+        c = hud.KWinCursor.__new__(hud.KWinCursor)
+        QObject.__init__(c)
+        c.ok, c._loaded, c._callback = True, False, None
+        c._kwin, c._accel = self.FakeIface(), self.FakeIface()
+        c._script = Path("/tmp/x.js")
+        c._timeout = QTimer(c)
+        c._timeout.setSingleShot(True)
+        c._timeout.timeout.connect(c._no_answer)
+        return c
+
+    def test_no_load_per_gesture(self):
+        c = self._cursor()
+        got = []
+        for _ in range(3):
+            c.request(got.append)
+            c.deliver(QPoint(1, 2))
+        loads = [a for a in c._kwin.calls if a[0] == "loadScript"]
+        self.assertEqual(len(loads), 1)                       # once, not per gesture
+        self.assertFalse(any(a[0] == "unloadScript" for a in c._kwin.calls[1:]))
+        self.assertEqual([a[0] for a in c._accel.calls], ["invokeShortcut"] * 3)
+        self.assertEqual(got, [QPoint(1, 2)] * 3)
+
+    def test_reload_after_no_answer_and_unload_on_stop(self):
+        c = self._cursor()
+        got = []
+        c.request(got.append)
+        c._no_answer()                                         # e.g. KWin restarted
+        self.assertEqual(got, [None])
+        c.request(got.append)
+        self.assertEqual(len([a for a in c._kwin.calls if a[0] == "loadScript"]), 2)
+        c.deliver(QPoint(3, 4))
+        c.stop()
+        self.assertEqual(c._kwin.calls[-1], ("unloadScript", hud.KWinCursor.PLUGIN))
+        self.assertFalse(c._loaded)
+
+
+class XWaylandMappingTests(unittest.TestCase):
+    def test_kwin_position_onto_xcb_screens(self):
+        from PyQt6.QtCore import QRect
+
+        class S:
+            def __init__(self, rect, dpr):
+                self.r, self.d = rect, dpr
+
+            def geometry(self):
+                return self.r
+
+            def devicePixelRatio(self):
+                return self.d
+
+        # measured on KDE: XWayland scale 1.6; a 3440x1440 monitor at 0,0, the 1.6x laptop right of it
+        screens = [S(QRect(0, 0, 3453, 1446), 1.59375), S(QRect(5504, 0, 1807, 1129), 1.59375)]
+        on_monitor = hud.kwin_to_xwayland(QPoint(1720, 720), 1.6, screens)
+        self.assertTrue(screens[0].geometry().contains(on_monitor))
+        on_laptop = hud.kwin_to_xwayland(QPoint(4340, 562), 1.6, screens)
+        self.assertTrue(screens[1].geometry().contains(on_laptop))
+        # "scaled by the system": scale 1 and dpr 1 change nothing
+        self.assertEqual(hud.kwin_to_xwayland(QPoint(10, 20), 1.0, [S(QRect(0, 0, 100, 100), 1.0)]), QPoint(10, 20))

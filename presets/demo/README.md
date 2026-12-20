@@ -48,7 +48,7 @@ layout Z and Y are swapped, so Undo and Redo trade places; AZERTY moves more let
 
 ## Changing them
 
-The files are generated: edit `make_demos.py` and run `python3 examples/demo/make_demos.py`
+The files are generated: edit `make_demos.py` and run `python3 presets/demo/make_demos.py`
 from the repository root. A test (`kloopy/tests/test_demo_profiles.py`) checks that the
 files match the generator, load in Kloopy, fit each system (Cmd on macOS, Ctrl+Y for redo
 on Windows) and put no lock screen or close-window action on a gesture.

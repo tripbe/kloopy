@@ -15,6 +15,7 @@ from typing import Callable, List, Optional
 from PyQt6.QtCore import QObject, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -87,12 +88,22 @@ class GitHubFilesDialog(QDialog):
         bv.addLayout(row)
 
         split = QSplitter(Qt.Orientation.Horizontal)
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        self.chk_this_model = QCheckBox("Only files for this trackball")
+        self.chk_this_model.setChecked(True)
+        self.chk_this_model.setToolTip("Hides files named for another trackball (e.g. the demo "
+                                       "profiles for the A+ when a Nano 2 is selected)")
+        self.chk_this_model.toggled.connect(lambda _on: self._show_files())
+        lv.addWidget(self.chk_this_model)
         self.lst_files = QListWidget()
         # selection, not just the current row: also reacts to keyboard and accessibility selection
         self.lst_files.itemSelectionChanged.connect(
-            lambda: self._file_selected(self.lst_files.row(self.lst_files.selectedItems()[0]))
+            lambda: self._file_selected(self.lst_files.selectedItems()[0].data(Qt.ItemDataRole.UserRole))
             if self.lst_files.selectedItems() else None)
-        split.addWidget(self.lst_files)
+        lv.addWidget(self.lst_files)
+        split.addWidget(left)
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
@@ -188,17 +199,49 @@ class GitHubFilesDialog(QDialog):
             self.lbl_status.setText(str(res))
             return
         self._files = list(res)
-        for f in self._files:
-            it = QListWidgetItem(f.name)
+        self._show_files()
+
+    def _for_other_model(self, f: gh.RemoteFile) -> bool:
+        """The file's name says it's for another trackball (demo/kde-aplus.json …)."""
+        from .devices import MODELS_BY_ID
+
+        model = getattr(self._context_fn(), "model", None)
+        if model is None:
+            return False
+        words = set(f.name.lower().rsplit(".", 1)[0].replace("_", "-").split("-"))
+        named = words & set(MODELS_BY_ID)
+        return bool(named) and model.model_id not in named
+
+    def _show_files(self) -> None:
+        self.lst_files.clear()
+        only = self.chk_this_model.isChecked()
+        hidden = 0
+        folder = None
+        for i, f in enumerate(self._files):
+            if only and self._for_other_model(f):
+                hidden += 1
+                continue
+            if f.folder != folder:  # a heading per subfolder (presets/layers → "Layers")
+                folder = f.folder
+                if folder:
+                    head = QListWidgetItem(folder.replace("-", " ").replace("_", " ").capitalize())
+                    font = head.font()
+                    font.setBold(True)
+                    head.setFont(font)
+                    head.setFlags(Qt.ItemFlag.NoItemFlags)
+                    self.lst_files.addItem(head)
+            it = QListWidgetItem(("    " if f.folder else "") + f.name)
+            it.setData(Qt.ItemDataRole.UserRole, i)
             it.setToolTip(f"{f.path} · {max(1, f.size // 1024)} KB")
             self.lst_files.addItem(it)
-        n = len(self._files)
-        self.lbl_status.setText(f"{n} JSON file{'s' if n != 1 else ''}. Pick one to preview it." if n
-                                else "No JSON files in that folder.")
+        n = len(self._files) - hidden
+        more = f" ({hidden} for other trackballs hidden)" if hidden else ""
+        self.lbl_status.setText(f"{n} JSON file{'s' if n != 1 else ''}{more}. Pick one to preview it." if n
+                                else "No JSON files in that folder." + more)
 
-    def _file_selected(self, row: int) -> None:
-        if not 0 <= row < len(self._files):
-            return
+    def _file_selected(self, row) -> None:
+        if row is None or not 0 <= row < len(self._files):
+            return  # a folder heading
         f = self._files[row]
         self.lbl_status.setText(f"Downloading {f.name} …")
         self._set_preview(None)

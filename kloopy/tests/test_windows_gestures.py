@@ -126,10 +126,10 @@ if __name__ == "__main__":
 
 
 class WindowsGestureLayersExampleTests(unittest.TestCase):
-    """examples/gesture-layers-windows-aplus.json: a layer file for the A+ with the
+    """presets/layers/gesture-layers-windows-aplus.json: a layer file for the A+ with the
     "gestures per layer" firmware, Windows 11 shortcuts."""
 
-    PATH = Path(__file__).resolve().parents[2] / "examples" / "gesture-layers-windows-aplus.json"
+    PATH = Path(__file__).resolve().parents[2] / "presets" / "layers" / "gesture-layers-windows-aplus.json"
 
     def _load(self, model):
         from kloopy.profiles import load_layout_json
