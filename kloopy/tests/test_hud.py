@@ -372,3 +372,51 @@ class GuideModeAndStartTests(unittest.TestCase):
             finally:
                 win.close()
                 win.deleteLater()
+
+
+class KWinCursorTests(unittest.TestCase):
+    """The KWin script is loaded once and kept; each gesture only triggers its shortcut."""
+
+    class FakeIface:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, *args):
+            self.calls.append(args)
+
+    def _cursor(self):
+        from PyQt6.QtCore import QObject, QTimer
+        c = hud.KWinCursor.__new__(hud.KWinCursor)
+        QObject.__init__(c)
+        c.ok, c._loaded, c._callback = True, False, None
+        c._kwin, c._accel = self.FakeIface(), self.FakeIface()
+        c._script = Path("/tmp/x.js")
+        c._timeout = QTimer(c)
+        c._timeout.setSingleShot(True)
+        c._timeout.timeout.connect(c._no_answer)
+        return c
+
+    def test_no_load_per_gesture(self):
+        c = self._cursor()
+        got = []
+        for _ in range(3):
+            c.request(got.append)
+            c.deliver(QPoint(1, 2))
+        loads = [a for a in c._kwin.calls if a[0] == "loadScript"]
+        self.assertEqual(len(loads), 1)                       # once, not per gesture
+        self.assertFalse(any(a[0] == "unloadScript" for a in c._kwin.calls[1:]))
+        self.assertEqual([a[0] for a in c._accel.calls], ["invokeShortcut"] * 3)
+        self.assertEqual(got, [QPoint(1, 2)] * 3)
+
+    def test_reload_after_no_answer_and_unload_on_stop(self):
+        c = self._cursor()
+        got = []
+        c.request(got.append)
+        c._no_answer()                                         # e.g. KWin restarted
+        self.assertEqual(got, [None])
+        c.request(got.append)
+        self.assertEqual(len([a for a in c._kwin.calls if a[0] == "loadScript"]), 2)
+        c.deliver(QPoint(3, 4))
+        c.stop()
+        self.assertEqual(c._kwin.calls[-1], ("unloadScript", hud.KWinCursor.PLUGIN))
+        self.assertFalse(c._loaded)

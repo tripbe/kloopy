@@ -338,11 +338,15 @@ class _CursorReceiver(QObject):
 
 
 class KWinCursor(QObject):
-    """KDE Wayland: Qt can't see the pointer outside its own windows. A one-line KWin script
-    sends workspace.cursorPos to this process over D-Bus (about 5-10 ms) and is unloaded;
-    nothing stays installed in KWin."""
+    """KDE Wayland: Qt can't see the pointer outside its own windows. A small KWin script,
+    loaded once when the guide starts and kept until it quits, registers a global shortcut
+    (no key) whose action sends workspace.cursorPos to this process over D-Bus. Each gesture
+    triggers that shortcut through kglobalaccel: no script is loaded or unloaded per gesture
+    (Kando saw rare desktop crashes from that pattern). If an answer doesn't come (KWin
+    restarted), the script is loaded again for the next request."""
 
     PLUGIN = "kloopy-hud-cursor"
+    SHORTCUT = "Kloopy gesture guide: pointer position"
 
     def __init__(self) -> None:
         super().__init__()
@@ -356,35 +360,56 @@ class KWinCursor(QObject):
             "/cursor", "org.kloopy.Hud", self._receiver, QDBusConnection.RegisterOption.ExportAllSlots
         )
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
+        self._accel = QDBusInterface("org.kde.kglobalaccel", "/component/kwin",
+                                     "org.kde.kglobalaccel.Component", self._bus)
         cache = platform_support.cache_base_dir() / "kloopy"
         cache.mkdir(parents=True, exist_ok=True)
         self._script = cache / "hud_cursor.js"
         self._script.write_text(
-            f'callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
-            "workspace.cursorPos.x, workspace.cursorPos.y);\n",
+            f'registerShortcut("{self.SHORTCUT}", "{self.SHORTCUT}", "", function () {{\n'
+            f'    callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
+            "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n",
             encoding="utf-8",
         )
+        self._loaded = False
         self._timeout = QTimer(self)
         self._timeout.setSingleShot(True)
         self._timeout.setInterval(300)
-        self._timeout.timeout.connect(lambda: self.deliver(None))
+        self._timeout.timeout.connect(self._no_answer)
+        if self.ok:
+            self._load()
+
+    def _load(self) -> None:
+        self._kwin.call("unloadScript", self.PLUGIN)  # one left behind by a guide that crashed
+        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
+        self._kwin.call("start")
+        self._loaded = True
 
     def request(self, callback: Callable[[Optional[QPoint]], None]) -> None:
         if not self.ok:
             callback(None)
             return
+        if not self._loaded:
+            self._load()
         self._callback = callback
-        self._kwin.call("unloadScript", self.PLUGIN)
-        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
-        self._kwin.call("start")
+        self._accel.call("invokeShortcut", self.SHORTCUT)
         self._timeout.start()
+
+    def _no_answer(self) -> None:
+        self._loaded = False  # KWin restarted, or the script is gone: load it again next time
+        self.deliver(None)
 
     def deliver(self, pos: Optional[QPoint]) -> None:
         self._timeout.stop()
-        self._kwin.call("unloadScript", self.PLUGIN)
         cb, self._callback = self._callback, None
         if cb is not None:
             cb(pos)
+
+    def stop(self) -> None:
+        """The guide quits: take the script out of KWin."""
+        if self.ok and self._loaded:
+            self._kwin.call("unloadScript", self.PLUGIN)
+            self._loaded = False
 
 
 # ---------------------------------------------------------------------------
@@ -1035,6 +1060,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
 
     tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
     app.aboutToQuit.connect(ctl.stop)
+    if isinstance(cursor, KWinCursor):
+        app.aboutToQuit.connect(cursor.stop)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
     return app
