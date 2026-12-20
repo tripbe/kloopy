@@ -2721,6 +2721,82 @@ class FirmwareFileChecksTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+class CloudQueueTests(unittest.TestCase):
+    """A build that waits for a runner shows GitHub's generic title until it starts."""
+
+    def test_queued_run_is_waited_for(self):
+        from datetime import datetime, timezone
+        from unittest import mock
+
+        from kloopy import cloud_build as cb
+
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        calls = {"n": 0}
+
+        def fake_gh(*args):
+            if args[:2] == ("run", "list"):
+                calls["n"] += 1
+                queued = calls["n"] < 60  # three minutes in the queue, longer than FIND_S
+                title = "Build firmware recipe" if queued else "Kloopy recipe abcdef123456"
+                return json.dumps([
+                    {"databaseId": 1, "displayTitle": "Kloopy recipe 000000000000", "event": "workflow_dispatch",
+                     "headBranch": "main", "createdAt": now, "status": "in_progress"},
+                    {"databaseId": 9, "displayTitle": title, "event": "workflow_dispatch",
+                     "headBranch": "main", "createdAt": now, "status": "queued" if queued else "in_progress"},
+                ])
+            if args[:2] == ("run", "download"):
+                raise SystemExit("stop after finding the run")
+            return ""
+
+        out = []
+        with mock.patch.object(cb, "_gh", fake_gh), \
+                mock.patch.object(cb.time, "sleep", lambda s: None), \
+                mock.patch.object(cb.uuid, "uuid4", lambda: mock.Mock(hex="abcdef1234567890")), \
+                mock.patch.object(cb.subprocess, "run", lambda *a, **k: mock.Mock(returncode=0)), \
+                mock.patch("builtins.print", lambda *a, **k: out.append(" ".join(map(str, a)))):
+            with self.assertRaises(SystemExit) as cm:
+                cb.build("a/b", json.dumps({"schema": "kloopy-recipe-v1", "name": "r", "model_id": "aplus",
+                                            "kind": "kloopy", "options": {}}), Path("x.uf2"), "main")
+        self.assertIn("stop after finding the run", str(cm.exception))
+        self.assertTrue(any("Waiting for a GitHub runner" in line for line in out))
+        self.assertTrue(any("actions/runs/9" in line for line in out))
+
+    def test_no_run_gives_up_after_find_timeout(self):
+        from unittest import mock
+
+        from kloopy import cloud_build as cb
+
+        calls = {"n": 0}
+
+        def fake_gh(*args):
+            if args[:2] == ("run", "list"):
+                calls["n"] += 1
+                return "[]"
+            return ""
+
+        with mock.patch.object(cb, "_gh", fake_gh), mock.patch.object(cb.time, "sleep", lambda s: None):
+            with self.assertRaises(SystemExit) as cm:
+                cb.build("a/b", json.dumps({"schema": "kloopy-recipe-v1", "name": "r", "model_id": "aplus",
+                                            "kind": "kloopy", "options": {}}), Path("x.uf2"), "main")
+        self.assertIn("did not start", str(cm.exception))
+        self.assertEqual(calls["n"], cb.FIND_S // 3)
+
+    def test_runs_of_other_branches_or_older_are_not_ours(self):
+        from datetime import datetime, timedelta, timezone
+
+        from kloopy import cloud_build as cb
+
+        since = datetime.now(timezone.utc)
+        old = (since - timedelta(minutes=5)).isoformat()
+        new = (since + timedelta(seconds=5)).isoformat()
+        base = {"databaseId": 3, "displayTitle": "Build firmware recipe", "event": "workflow_dispatch",
+                "headBranch": "main", "createdAt": new, "status": "queued"}
+        self.assertEqual(cb.find_run([base], "abcdef123456", "main", since), ("", True))
+        self.assertEqual(cb.find_run([dict(base, headBranch="dev")], "abcdef123456", "main", since), ("", False))
+        self.assertEqual(cb.find_run([dict(base, createdAt=old)], "abcdef123456", "main", since), ("", False))
+        self.assertEqual(cb.find_run([dict(base, event="push")], "abcdef123456", "main", since), ("", False))
+
+
 class CanvasClickAndNamesTests(unittest.TestCase):
     """UI step A: click the ball for the layer's LED colour, macro names on the buttons,
     tooltips on the picture."""
@@ -3585,6 +3661,38 @@ class GlyphAndLayerTabTests(unittest.TestCase):
         for i in range(bar.count()):
             self.assertGreaterEqual(bar.tabRect(i).width(), fm.horizontalAdvance(bar.tabText(i)))
         bar.close()
+
+
+
+class AboutDialogTests(unittest.TestCase):
+    def setUp(self):
+        from PyQt6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+
+    def test_about_shows_version_links_and_credits(self):
+        from kloopy import __version__
+        from kloopy.about_dialog import AboutDialog, about_html
+        html = about_html()
+        self.assertIn(__version__, html)
+        self.assertIn("https://github.com/tripbe/kloopy", html)
+        for name in ("Ploopy", "QMK", "drashna", "plodah", "ChibiOS", "PyQt6", "GPL-3.0"):
+            self.assertIn(name, html)
+        self.assertIn("THIRD_PARTY_NOTICES.md", html)
+        self.assertIn("not affiliated", html)
+        AboutDialog().close()
+
+    def test_help_menu_has_about(self):
+        import tempfile
+        from pathlib import Path
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            w = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(Path(tmp)))
+            titles = [a.text() for a in w._help_menu.actions()]
+            self.assertIn("&About Kloopy", titles)
+            w.close()
 
 
 if __name__ == "__main__":

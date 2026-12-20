@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import shutil
 import subprocess
@@ -73,6 +74,37 @@ def valid_ref(ref: str) -> bool:
     return not ref or (bool(_REF_RE.match(ref)) and not ref.startswith(("-", "/")) and ".." not in ref)
 
 
+FIND_S = 120        # no run at all after this long: the dispatch didn't take
+QUEUE_S = 15 * 60   # a run of ours still queued (no runner yet): wait this long overall
+_REQUEST_RE = re.compile(r"\b[0-9a-f]{12}\b")
+
+
+def _when(text: str) -> datetime:
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def find_run(runs, request: str, ref: str, since: datetime):
+    """Our run among `gh run list` entries: (run id or "", True while a run that may be ours
+    is still queued). The run's title carries the request id only once it starts; while it
+    waits for a runner GitHub shows the workflow's generic name, so a fresh queued
+    workflow_dispatch run on our branch counts as "maybe ours, keep waiting"."""
+    for r in runs:
+        if request in (r.get("displayTitle") or ""):
+            return str(r["databaseId"]), False
+    pending = False
+    for r in runs:
+        title = r.get("displayTitle") or ""
+        if (r.get("event") == "workflow_dispatch" and r.get("headBranch") == ref
+                and _when(r.get("createdAt", "")) >= since
+                and not _REQUEST_RE.search(title)  # another request's run once started
+                and r.get("status") in ("queued", "waiting", "pending", "requested", "in_progress")):
+            pending = True
+    return "", pending
+
+
 def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
     from . import firmware_builder as fb
     from . import firmware_manager as fm
@@ -88,20 +120,31 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
     if not valid_ref(ref):
         ref = "main"
     print(f"Starting the cloud build in {repo} (branch {ref}, request {request}) …", flush=True)
+    since = datetime.now(timezone.utc) - timedelta(seconds=60)  # allow some clock skew
     _gh(
         "workflow", "run", WORKFLOW, "-R", repo, "--ref", ref,
         "-f", f"recipe={json.dumps(recipe.to_json(), separators=(',', ':'))}",
         "-f", f"request={request}",
     )
     run_id = ""
-    for _ in range(40):  # the run shows up after a few seconds
+    waited = 0.0
+    told = False
+    while True:
         time.sleep(3)
-        runs = json.loads(
-            _gh("run", "list", "-R", repo, "-w", WORKFLOW, "-L", "20", "--json", "databaseId,displayTitle")
-        )
-        match = [r for r in runs if request in r.get("displayTitle", "")]
-        if match:
-            run_id = str(match[0]["databaseId"])
+        waited += 3
+        runs = json.loads(_gh(
+            "run", "list", "-R", repo, "-w", WORKFLOW, "-L", "20",
+            "--json", "databaseId,displayTitle,createdAt,event,headBranch,status",
+        ))
+        run_id, pending = find_run(runs, request, ref, since)
+        if run_id:
+            break
+        if pending and waited < QUEUE_S:
+            if not told:
+                print("Waiting for a GitHub runner (the build is queued) …", flush=True)
+                told = True
+            continue
+        if waited >= (QUEUE_S if pending else FIND_S):
             break
     if not run_id:
         raise SystemExit("The cloud build did not start (no run found). Check the repo's Actions tab.")

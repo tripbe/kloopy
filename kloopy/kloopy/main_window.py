@@ -1040,11 +1040,22 @@ class MainWindow(QMainWindow):
         act_hud.triggered.connect(self._open_hud_settings)
         self.view_menu.addAction(act_hud)
         self.view_menu.addSeparator()
+        help_menu = submenu(self.menuBar(), "&Help")
+        act_about = QAction("&About Kloopy", self)
+        act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu
+        act_about.triggered.connect(self._show_about)
+        help_menu.addAction(act_about)
+        self._help_menu = help_menu
 
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog
 
         HudSettingsDialog(self).exec()
+
+    def _show_about(self) -> None:
+        from .about_dialog import AboutDialog
+
+        AboutDialog(self).exec()
 
     def _build_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None
