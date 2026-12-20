@@ -71,6 +71,7 @@ from .custom_channel import (
     describe_wheel_turn,
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
+from .app_icon import make_app_icon
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes
 from .github_dialog import GitHubFilesDialog
 from .preset_preview import PreviewContext, detect_us_layout
@@ -122,22 +123,6 @@ from .profiles import (
     profile_name_prefix,
     save_layout_json,
 )
-
-
-def make_app_icon() -> QIcon:
-    """Create a crisp vector trackball icon for window & KDE system tray."""
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    p.setPen(QPen(QColor("#3e4451"), 3))
-    p.setBrush(QBrush(QColor("#23262c")))
-    p.drawRoundedRect(6, 6, 52, 52, 14, 14)
-    p.setPen(QPen(QColor("#9b5de5"), 4))
-    p.setBrush(QBrush(QColor("#38bdf8")))
-    p.drawEllipse(18, 18, 28, 28)
-    p.end()
-    return QIcon(pm)
 
 
 class ShortcutRecorderButton(QPushButton):

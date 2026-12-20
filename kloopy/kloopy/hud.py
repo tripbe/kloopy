@@ -40,8 +40,8 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPen
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
+from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
 from .custom_channel import (
@@ -80,12 +80,18 @@ class HudSettings:
     size: int = 360            # ring diameter in logical pixels
     position: str = "pointer"  # "pointer" or "center"
     opacity: float = 1.0       # 0.3–1.0, the ring at full fade-in
+    show_icon: bool = True     # tray / menu-bar icon (Pause, Settings, Quit) where there's a tray
+    buttons: str = "off"       # button panel beside the ring: "off" or "gestures" (while one is held)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
         s = cls()
         if isinstance(d.get("enabled"), bool):
             s.enabled = d["enabled"]
+        if isinstance(d.get("show_icon"), bool):
+            s.show_icon = d["show_icon"]
+        if d.get("buttons") in ("off", "gestures"):
+            s.buttons = d["buttons"]
         try:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
@@ -182,6 +188,7 @@ class DeviceLink:
         self.cells: List[List[int]] = []
         self.layer_names: Dict[int, str] = {}
         self.macro_names: Dict[int, str] = {}
+        self.keymap: List[List[int]] = []  # the button map, every layer
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -207,12 +214,30 @@ class DeviceLink:
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
         self.macro_names = load_macro_names(self.device.model.model_id)
+        self.layer_names = load_layer_names(self.device.model.model_id)
+        self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col
-            self.cells = [list(row[col:col + 8]) for row in self.device.read_keymap_buffer()]
-            self.layer_names = load_layer_names(self.device.model.model_id)
+            self.cells = [row[col:col + 8] for row in self.keymap]
         else:
             self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
+
+    def buttons_for(self, layer: int) -> List[Tuple[str, str, str]]:
+        """(button, action, keys) for each real button with `layer` on top, for the panel
+        beside the ring. A transparent button shows layer 0's action, as for the gestures."""
+        model = self.device.model
+        rows = self.keymap or []
+        out = []
+        for c in range(model.real_cols):
+            kc = rows[layer][c] if layer < len(rows) and c < len(rows[layer]) else KC_TRNS
+            if kc == KC_TRNS and rows:
+                kc = rows[0][c] if c < len(rows[0]) else 0
+            if QK_TO <= kc <= QK_TO | 0x1F:
+                action, keys = self.layer_title(kc & 0x1F), "Switch layer"
+            else:
+                action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names)
+            out.append((f"#{c + 1} {model.buttons[c].name}", action, keys))
+        return out
 
     def layer_title(self, layer: int) -> str:
         return self.layer_names.get(layer) or f"Layer {layer}"
@@ -436,12 +461,29 @@ class GestureRing(QWidget):
         self._fade.valueChanged.connect(self._set_opacity)
         self._fade.finished.connect(self._fade_done)
         self.layer = make_layer_surface(self) if mode == "layer-shell" else None
+        self.buttons: List[Tuple[str, str, str]] = []  # the button panel beside the ring
+        self.buttons_title = ""
+        self.panel_left = False  # the panel goes left of the ring near the screen's right edge
+        self.ring_size = size
         self.set_ring_size(size)
 
     # -- state --
 
     def set_ring_size(self, size: int) -> None:
-        self.resize(size, size)
+        self.ring_size = size
+        self.resize(size + self.panel_width(), size)
+
+    def panel_width(self) -> int:
+        return int(self.ring_size * 0.62) if self.buttons else 0
+
+    def ring_x(self) -> int:
+        """Where the ring starts in the window (the panel may be on its left)."""
+        return self.panel_width() if self.panel_left else 0
+
+    def set_buttons(self, buttons: List[Tuple[str, str, str]], title: str = "") -> None:
+        self.buttons, self.buttons_title = list(buttons), title
+        self.set_ring_size(self.ring_size)
+        self.update()
 
     def set_labels(self, labels: List[Tuple[str, str]], four_way: bool, title: str = "") -> None:
         self.labels, self.four_way, self.title = list(labels), four_way, title
@@ -469,7 +511,10 @@ class GestureRing(QWidget):
         if center is None or not geo.contains(center):
             center = geo.center()
         w, h = self.width(), self.height()
-        x = max(geo.left(), min(geo.right() - w, center.x() - w // 2))
+        size = self.ring_size
+        # the ring is centred on the pointer; the panel goes right of it, or left near the edge
+        self.panel_left = bool(self.buttons) and center.x() + size // 2 + self.panel_width() > geo.right()
+        x = max(geo.left(), min(geo.right() - w, center.x() - size // 2 - self.ring_x()))
         y = max(geo.top(), min(geo.bottom() - h, center.y() - h // 2))
         if self.layer is not None:
             self.layer.setProperty("screen", screen)
@@ -509,9 +554,11 @@ class GestureRing(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity * self.max_opacity)
         accent = self.palette().highlight().color()
-        size = min(self.width(), self.height())
-        c = QPointF(self.width() / 2, self.height() / 2)
+        size = self.ring_size
+        c = QPointF(self.ring_x() + size / 2, size / 2)
         radius = size / 2 - 2
+        if self.buttons:
+            self._paint_buttons(p, size)
 
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(22, 24, 28, 205))
@@ -573,10 +620,111 @@ class GestureRing(QWidget):
                 p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
         p.end()
 
+    def _paint_buttons(self, p: QPainter, size: int) -> None:
+        """The layer's button actions in a panel beside the ring."""
+        pw = self.panel_width()
+        x0 = 0 if self.panel_left else size
+        n = len(self.buttons)
+        row_h = min(size * 0.11, (size * 0.86) / max(1, n + 1))
+        height = row_h * (n + 1) + 12
+        top = (size - height) / 2
+        panel = QRectF(x0 + 6, top, pw - 12, height)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(22, 24, 28, 205))
+        p.drawRoundedRect(panel, 14, 14)
+        head = QFont(self.font())
+        head.setPointSizeF(max(7.0, size / 46))
+        head.setBold(True)
+        small = QFont(self.font())
+        small.setPointSizeF(max(6.5, size / 52))
+        bold = QFont(self.font())
+        bold.setPointSizeF(max(7.0, size / 44))
+        bold.setBold(True)
+        inner = panel.adjusted(12, 6, -12, -6)
+        p.setFont(head)
+        p.setPen(QColor(200, 200, 210, 200))
+        p.drawText(QRectF(inner.left(), inner.top(), inner.width(), row_h), Qt.AlignmentFlag.AlignVCenter,
+                   f"Buttons · {self.buttons_title}" if self.buttons_title else "Buttons")
+        name_w = inner.width() * 0.42
+        for i, (button, action, keys) in enumerate(self.buttons):
+            y = inner.top() + row_h * (i + 1)
+            p.setFont(small)
+            p.setPen(QColor(170, 170, 185))
+            fm = QFontMetricsF(small)
+            p.drawText(QRectF(inner.left(), y, name_w - 6, row_h), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(button, Qt.TextElideMode.ElideRight, name_w - 6))
+            p.setFont(bold)
+            p.setPen(QColor(235, 235, 240) if action else QColor(150, 150, 160))
+            text = action or "—"
+            if keys and keys != "Switch layer":
+                text = f"{text} ({keys})" if action else keys
+            fm = QFontMetricsF(bold)
+            w = inner.width() - name_w
+            p.drawText(QRectF(inner.left() + name_w, y, w, row_h), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(text, Qt.TextElideMode.ElideRight, w))
+
 
 # ---------------------------------------------------------------------------
 # Controller
 # ---------------------------------------------------------------------------
+
+
+class HudTray(QObject):
+    """The guide's tray / menu-bar icon: show or pause the guide, its settings, quit. Hidden
+    with show_icon off, and absent where the desktop has no tray (e.g. GNOME without an
+    extension); the settings dialog in Kloopy still works there."""
+
+    def __init__(self, ctl: "HudController", path: Path, app: QApplication) -> None:
+        super().__init__(app)
+        from .app_icon import make_guide_icon
+
+        self._ctl, self._path, self._dialog = ctl, path, None
+        self.icon = QSystemTrayIcon(make_guide_icon(), self)
+        menu = QMenu()
+        self.act_show = menu.addAction("Show the gesture guide")
+        self.act_show.setCheckable(True)
+        self.act_show.toggled.connect(self._toggle_shown)
+        menu.addAction("Settings…").triggered.connect(self.open_settings)
+        menu.addSeparator()
+        menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
+        self._menu = menu  # keep it alive
+        self.icon.setContextMenu(menu)
+        self.icon.activated.connect(self._activated)
+        ctl.settings_applied.connect(self.sync)
+        self.sync(ctl.settings)
+
+    def sync(self, settings: HudSettings) -> None:
+        self.act_show.blockSignals(True)
+        self.act_show.setChecked(settings.enabled)
+        self.act_show.blockSignals(False)
+        self.icon.setToolTip("Kloopy gesture guide" + ("" if settings.enabled else " (paused)"))
+        self.icon.setVisible(settings.show_icon)
+
+    def _toggle_shown(self, on: bool) -> None:
+        s = load_settings(self._path)
+        s.enabled = on
+        save_settings(s, self._path)  # the file watcher applies it (and Kloopy's dialog sees it)
+        self._ctl.apply_settings(s)
+
+    def _activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.open_settings()
+
+    def open_settings(self) -> None:
+        """Kloopy's guide settings, in this process: no second program (on Windows a source
+        checkout would open a console for it), and the file watcher applies the result."""
+        from .hud_settings_dialog import HudSettingsDialog
+
+        if self._dialog is not None and self._dialog.isVisible():
+            self._dialog.raise_()
+            self._dialog.activateWindow()
+            return
+        self._dialog = HudSettingsDialog(settings_path=self._path, running=lambda: True,
+                                         start=lambda: None)
+        self._dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._dialog.show()
+        self._dialog.raise_()
+        self._dialog.activateWindow()
 
 
 def _timer(parent: QObject, ms: int, slot, single: bool = False) -> QTimer:
@@ -591,6 +739,7 @@ class HudController(QObject):
     """Links trackballs, turns their gesture events into the ring's behaviour."""
 
     status = pyqtSignal(str)
+    settings_applied = pyqtSignal(object)  # HudSettings, for the tray icon
 
     def __init__(
         self,
@@ -620,12 +769,16 @@ class HudController(QObject):
         self._flash = _timer(self, FLASH_MS, self.ring.fade_out, single=True)
 
     def start(self) -> None:
+        if not self.settings.enabled:  # paused: no trackball opened, no events asked for
+            return
+        self._running = True
         self.scan()
         self._poll.start()
         self._renew.start()
         self._scan.start()
 
     def stop(self) -> None:
+        self._running = False
         for t in (self._poll, self._renew, self._scan, self._delay, self._flash):
             t.stop()
         for link in self.links.values():
@@ -640,6 +793,12 @@ class HudController(QObject):
         self.ring.max_opacity = settings.opacity
         if not settings.enabled:
             self._cancel()
+        # paused: release the trackballs, so they stop sending events; resumed: open them again
+        if settings.enabled and not getattr(self, "_running", False):
+            self.start()
+        elif not settings.enabled and getattr(self, "_running", False):
+            self.stop()
+        self.settings_applied.emit(settings)
 
     # -- devices --
 
@@ -710,6 +869,8 @@ class HudController(QObject):
         self._active = link
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
+        self.ring.set_buttons(link.buttons_for(ev.layer) if self.settings.buttons == "gestures" else [],
+                              link.layer_title(ev.layer))
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
@@ -836,7 +997,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     signal.signal(signal.SIGTERM, lambda *a: app.quit())
     _timer(app, 250, lambda: None).start()  # lets Python see the signals
 
+    tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
     app.aboutToQuit.connect(ctl.stop)
-    app._kloopy_hud = (ctl, ring, cursor, watcher, server)  # keep them alive
+    app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
     return app
