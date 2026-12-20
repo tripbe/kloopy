@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import os
+import time
 from pathlib import Path
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
@@ -34,6 +35,7 @@ from PyQt6.QtCore import (
     QPointF,
     QRect,
     QRectF,
+    QThread,
     QTimer,
     QVariantAnimation,
     Qt,
@@ -60,10 +62,11 @@ log = logging.getLogger("kloopy.hud")
 
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
+LABELS_MAX_AGE_S = 2.0  # reader threads re-read the labels at a gesture's start when older
 NOTHING_FOUND_MS = 6000  # after start: one notice when no trackball sends gesture events
 POLL_MS = 8         # event polling (non-blocking reads) during a gesture
 IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5 % of a laptop core)
-SCAN_MS = 3000      # look for (re)connected trackballs
+SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
 SETTINGS_FILE = "hud.json"
@@ -190,6 +193,7 @@ class DeviceLink:
         self.layer_names: Dict[int, str] = {}
         self.macro_names: Dict[int, str] = {}
         self.keymap: List[List[int]] = []  # the button map, every layer
+        self.labels_at = 0.0  # time.monotonic() of the last label refresh
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -208,10 +212,16 @@ class DeviceLink:
         return self.client.request_events(LEASE_S) > 0
 
     def renew(self) -> None:
-        self.client.request_events(LEASE_S)
+        """Polled links: the lease and the labels (a reader thread renews the lease alone and
+        refreshes the labels when a gesture starts)."""
+        self.renew_lease()
         self.refresh_labels()
 
+    def renew_lease(self) -> None:
+        self.client.request_events(LEASE_S)
+
     def refresh_labels(self) -> None:
+        self.labels_at = time.monotonic()
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
         self.macro_names = load_macro_names(self.device.model.model_id)
@@ -280,6 +290,76 @@ class DeviceLink:
             self.device.close()
         except Exception:
             pass
+
+
+class LinkReader(QThread):
+    """Owns one trackball's device from the moment it starts: waits for its event reports
+    (blocking, no polling), renews the event lease every RENEW_MS and refreshes the labels,
+    all in this thread; the GUI thread never touches the device again. Events and a lost
+    device go to the controller as queued signals. Idle it wakes only to renew (hidraw), or
+    every HIDAPI_WAIT_MAX_S with hidapi, which can't be interrupted."""
+
+    event = pyqtSignal(str, object)  # link key, GestureEvent
+    lost = pyqtSignal(str, str)      # link key, reason
+    labels = pyqtSignal(str)         # link key: its labels were just read again
+
+    def __init__(self, link: "DeviceLink") -> None:
+        super().__init__()
+        self.link = link
+        self._stop = False
+        self._wake_r = self._wake_w = None
+        if getattr(link.device, "can_wake", False):
+            self._wake_r, self._wake_w = os.pipe()
+
+    def request_stop(self) -> None:
+        self._stop = True
+        if self._wake_w is not None:
+            try:
+                os.write(self._wake_w, b"x")
+            except OSError:
+                pass
+
+    def _emit_pending(self) -> None:
+        events, self.link.pending = self.link.pending, []
+        for ev in events:
+            self.event.emit(self.link.key, ev)
+
+    def run(self) -> None:
+        link, dev = self.link, self.link.device
+        next_renew = time.monotonic() + RENEW_MS / 1000
+        try:
+            while not self._stop:
+                r = dev.wait_event(max(0.0, next_renew - time.monotonic()), self._wake_r)
+                if self._stop:
+                    break
+                ev = parse_event(r) if r else None
+                if ev is not None:
+                    self.event.emit(link.key, ev)
+                    if ev.kind == EVT_GESTURE_START and time.monotonic() - link.labels_at > LABELS_MAX_AGE_S:
+                        # labels (button map, gestures, names) only matter while a gesture is
+                        # shown: read them now instead of every renewal (a whole button map
+                        # every 4 s woke the thread ~14 times). After START has gone out, so
+                        # the gesture isn't held up; the ring shows after its delay and takes
+                        # the fresh labels then (labels signal). Moves arriving meanwhile wait
+                        # in link.pending and follow right after.
+                        link.refresh_labels()
+                        self.labels.emit(link.key)
+                if time.monotonic() >= next_renew:
+                    link.renew_lease()  # events arriving during the request land in link.pending
+                    next_renew = time.monotonic() + RENEW_MS / 1000
+                self._emit_pending()
+        except Exception as exc:
+            if not self._stop:
+                self.lost.emit(link.key, str(exc) or type(exc).__name__)
+                return
+        finally:
+            for fd in (self._wake_r, self._wake_w):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+        link.stop()  # asked to stop: release the lease and close, from the owning thread
 
 
 def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLink]:
@@ -837,6 +917,7 @@ class HudController(QObject):
         self._delay_done = False
         self._shown = False
 
+        self.readers: Dict[str, LinkReader] = {}  # links whose device a reader thread owns
         self._poll = _timer(self, IDLE_POLL_MS, self.poll)
         self._renew = _timer(self, RENEW_MS, self.renew)
         self._scan = _timer(self, SCAN_MS, self.scan)
@@ -848,18 +929,29 @@ class HudController(QObject):
             return
         self._running = True
         self.scan()
-        self._poll.start()
-        self._renew.start()
         self._scan.start()
 
-    def stop(self) -> None:
+    def stop(self, wait: bool = False) -> None:
+        """Release every trackball. Reader threads close their device themselves (within
+        HIDAPI_WAIT_MAX_S on hidapi); with `wait` (quitting) this waits for them."""
         self._running = False
         for t in (self._poll, self._renew, self._scan, self._delay, self._flash):
             t.stop()
-        for link in self.links.values():
-            if link is not None:
+        readers, self.readers = self.readers, {}
+        for reader in readers.values():
+            reader.request_stop()
+        for key, link in self.links.items():
+            if link is not None and key not in readers:
                 link.stop()
         self.links.clear()
+        if wait:  # quitting: every thread must be done before Python tears down
+            for reader in list(readers.values()) + getattr(self, "_stopping", []):
+                reader.wait(3000)
+            self._stopping = []
+        else:
+            # keep them alive until they finish (they close their device themselves)
+            self._stopping = [r for r in getattr(self, "_stopping", []) if not r.isFinished()]
+            self._stopping += list(readers.values())
         self.ring.hide()
 
     def apply_settings(self, settings: HudSettings) -> None:
@@ -880,12 +972,59 @@ class HudController(QObject):
     def scan(self) -> None:
         for link in self._open_devices(self.links):
             self.links[link.key] = link
+            if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
+                reader = LinkReader(link)
+                reader.event.connect(self._on_reader_event)
+                reader.lost.connect(self._on_reader_lost)
+                reader.labels.connect(self._on_reader_labels)
+                self.readers[link.key] = reader
+                reader.start()
+        polled = any(v is not None and k not in self.readers for k, v in self.links.items())
+        for t in (self._poll, self._renew):  # only links without a reader thread are polled
+            if polled and not t.isActive():
+                t.start()
+            elif not polled:
+                t.stop()
+        self._forget_unplugged()
         live = sum(1 for v in self.links.values() if v is not None)
         self.live_count = live
         text = f"{live} trackball(s) with gesture events"
         if text != getattr(self, "_last_status", None):  # scans repeat every few seconds
             self._last_status = text
             self.status.emit(text)
+
+    def _on_reader_event(self, key: str, ev) -> None:
+        link = self.links.get(key)
+        if link is not None:
+            self.handle(link, ev)
+
+    def _on_reader_labels(self, key: str) -> None:
+        """Fresh labels for the trackball whose gesture is open: show them."""
+        link = self.links.get(key)
+        if link is None or link is not self._active:
+            return
+        layer = getattr(self, "_active_layer", 0)
+        self.ring.set_labels(link.labels_for(layer), link.four_way, link.title_for(layer))
+        self.ring.set_buttons(link.buttons_for(layer) if self.settings.buttons == "gestures" else [],
+                              link.layer_title(layer))
+
+    def _on_reader_lost(self, key: str, reason: str) -> None:
+        reader = self.readers.pop(key, None)
+        if reader is not None:
+            # it emitted "lost" on its way out: let it finish before the last reference
+            # goes, or Qt aborts the process ("QThread: Destroyed while thread is still
+            # running"; showed up as a rare crash in the tests, would hit on unplugging)
+            reader.wait(3000)
+        self._drop(key, Exception(reason))
+
+    def _forget_unplugged(self) -> None:
+        """Forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried."""
+        try:
+            present = self._present_keys() if self._present_keys else _present_paths()
+        except Exception:
+            return
+        for key in [k for k, v in self.links.items() if v is None and k not in present]:
+            del self.links[key]
 
     def _drop(self, key: str, exc: Exception) -> None:
         log.info("Trackball %s gone: %s", key, exc)
@@ -900,23 +1039,16 @@ class HudController(QObject):
 
     def renew(self) -> None:
         for key, link in list(self.links.items()):
-            if link is None:
+            if link is None or key in self.readers:
                 continue
             try:
                 link.renew()
             except Exception as exc:
                 self._drop(key, exc)
-        # forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried
-        try:
-            present = self._present_keys() if self._present_keys else _present_paths()
-        except Exception:
-            return
-        for key in [k for k, v in self.links.items() if v is None and k not in present]:
-            del self.links[key]
 
     def poll(self) -> None:
         for key, link in list(self.links.items()):
-            if link is None:
+            if link is None or key in self.readers:
                 continue
             try:
                 events = link.poll()
@@ -943,6 +1075,8 @@ class HudController(QObject):
             return
         self._flash.stop()
         self._active = link
+        self._active_layer = ev.layer
+        self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
         self.ring.set_buttons(link.buttons_for(ev.layer) if self.settings.buttons == "gestures" else [],
@@ -973,8 +1107,11 @@ class HudController(QObject):
 
     def _end(self, ev: GestureEvent) -> None:
         self._delay.stop()
+        was_active = self._active is not None
         self._active = None
         self._poll.setInterval(IDLE_POLL_MS)
+        if was_active:
+            self._log_gesture(ev)
         if not self._shown:
             return  # quick gesture: the ring never appeared
         if ev.direction != GESTURE_NONE and ev.direction < 8:
@@ -982,6 +1119,21 @@ class HudController(QObject):
             self._flash.start()
         else:
             self.ring.fade_out()
+
+    def _log_gesture(self, ev: GestureEvent) -> None:
+        """One line per gesture in the guide's log, so a ring that didn't appear can be
+        explained afterwards (it ended before the delay, no pointer position yet, …)."""
+        ms = round((time.monotonic() - getattr(self, "_began_at", time.monotonic())) * 1000)
+        fired = f"direction {ev.direction}" if ev.direction != GESTURE_NONE and ev.direction < 8 else "no direction"
+        if self._shown:
+            why = "ring shown"
+        elif not self._delay_done:
+            why = f"ring not shown (ended before the {self.settings.delay_ms} ms delay)"
+        elif not self._pos_ready:
+            why = "ring not shown (no pointer position yet)"
+        else:
+            why = "ring not shown"
+        log.info("Gesture of %d ms, %s: %s", ms, fired, why)
 
     def _cancel(self) -> None:
         self._delay.stop()
@@ -1021,6 +1173,36 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
     server = QLocalServer(app)
     server.listen(name)
     return server
+
+
+def _wake_python_on_signals(app: QApplication) -> None:
+    """Python runs signal handlers only when it gets control; while Qt's event loop waits,
+    a signal arriving (Ctrl+C, SIGTERM at logout) would wait too. A no-op timer every 250 ms
+    fixed that but woke the guide four times a second. Instead the signal writes a byte to a
+    socket that Qt watches, which gives Python control exactly then."""
+    import signal
+    import socket
+
+    from PyQt6.QtCore import QSocketNotifier
+
+    try:
+        rsock, wsock = socket.socketpair()
+        for s in (rsock, wsock):
+            s.setblocking(False)
+        signal.set_wakeup_fd(wsock.fileno())
+    except (OSError, ValueError, AttributeError):
+        _timer(app, 250, lambda: None).start()  # the old way, where the above isn't possible
+        return
+
+    def drain(_fd=None) -> None:
+        try:
+            rsock.recv(64)
+        except OSError:
+            pass
+
+    notifier = QSocketNotifier(rsock.fileno(), QSocketNotifier.Type.Read, app)
+    notifier.activated.connect(drain)
+    app._kloopy_signal_wake = (rsock, wsock, notifier)  # keep them alive
 
 
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
@@ -1076,10 +1258,10 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
 
     signal.signal(signal.SIGINT, lambda *a: app.quit())
     signal.signal(signal.SIGTERM, lambda *a: app.quit())
-    _timer(app, 250, lambda: None).start()  # lets Python see the signals
+    _wake_python_on_signals(app)
 
     tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
-    app.aboutToQuit.connect(ctl.stop)
+    app.aboutToQuit.connect(lambda: ctl.stop(wait=True))
     if isinstance(cursor, KWinCursor):
         app.aboutToQuit.connect(cursor.stop)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive

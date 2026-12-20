@@ -444,3 +444,145 @@ class XWaylandMappingTests(unittest.TestCase):
         self.assertTrue(screens[1].geometry().contains(on_laptop))
         # "scaled by the system": scale 1 and dpr 1 change nothing
         self.assertEqual(hud.kwin_to_xwayland(QPoint(10, 20), 1.0, [S(QRect(0, 0, 100, 100), 1.0)]), QPoint(10, 20))
+
+
+class ReaderThreadTests(unittest.TestCase):
+    """Real trackballs: a reader thread owns the device and waits for events (no polling)."""
+
+    class WaitingMock(MockPloopyDevice):
+        can_wake = False
+
+        def wait_event(self, timeout_s, wake_fd=None):
+            end = time.monotonic() + min(timeout_s, 0.05)
+            while time.monotonic() < end:
+                r = self.read_event()
+                if r is not None:
+                    return r
+                time.sleep(0.005)
+            return None
+
+    def _wait_for(self, cond, ms=3000):
+        from PyQt6.QtTest import QTest
+        end = time.monotonic() + ms / 1000
+        while not cond() and time.monotonic() < end:
+            QTest.qWait(20)
+        return cond()
+
+    def test_events_arrive_through_the_thread_and_stop_releases(self):
+        from unittest import mock
+        dev = self.WaitingMock(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+        hud_load = hud.load_macro_names
+        hud.load_macro_names = lambda model_id: {}
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                open_devices=open_devices, present_keys=lambda: {"mock"})
+        try:
+            with mock.patch.object(hud, "RENEW_MS", 200):
+                ctl.start()
+                self.assertIn("mock", ctl.readers)
+                self.assertFalse(ctl._poll.isActive())    # nothing polls
+                self.assertFalse(ctl._renew.isActive())
+                got = []
+                orig = ctl.handle
+                ctl.handle = lambda link, ev: (got.append(ev.kind), orig(link, ev))
+                dev.simulate_gesture([(60, 0, 0)])
+                self.assertTrue(self._wait_for(lambda: len(got) == 3), "the events reached the controller")
+                self.assertEqual(got, [cc.EVT_GESTURE_START, cc.EVT_GESTURE_MOVE, cc.EVT_GESTURE_END])
+                lease_before = dev._events_until
+                self.assertTrue(self._wait_for(lambda: dev._events_until > lease_before))  # renewed in the thread
+                # renewing doesn't re-read the button map; a gesture start does (when stale)
+                reads = []
+                orig_read = dev.read_keymap_buffer
+                dev.read_keymap_buffer = lambda: (reads.append(1), orig_read())[1]
+                renewed = dev._events_until
+                self.assertTrue(self._wait_for(lambda: dev._events_until > renewed))
+                self.assertEqual(reads, [])
+                ctl.readers["mock"].link.labels_at = 0.0  # stale
+                dev.simulate_gesture([(60, 0, 0)])
+                self.assertTrue(self._wait_for(lambda: reads == [1]))
+            reader = ctl.readers["mock"]
+            ctl.stop(wait=True)
+            self.assertTrue(reader.isFinished())
+            self.assertEqual(dev._events_until, 0.0)          # lease released from the owning thread
+        finally:
+            hud.load_macro_names = hud_load
+            ring.deleteLater()
+
+    def test_lost_device_is_dropped(self):
+        dev = self.WaitingMock(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                open_devices=open_devices, present_keys=lambda: {"mock"})
+        try:
+            ctl.start()
+
+            def boom(*a, **k):
+                raise OSError("unplugged")
+            dev.wait_event = boom
+            self.assertTrue(self._wait_for(lambda: "mock" not in ctl.links))
+            self.assertNotIn("mock", ctl.readers)
+        finally:
+            ctl.stop(wait=True)
+            ring.deleteLater()
+
+    @unittest.skipIf(sys.platform == "win32", "hidraw is Linux only; select() on Windows takes sockets, not pipes")
+    def test_hidraw_wait_can_be_woken(self):
+        import os as _os
+        import select
+        r, w = _os.pipe()
+        a, b = _os.pipe()  # stands in for the hidraw fd
+        try:
+            t = hid_transport_like(a)
+            start = time.monotonic()
+            _os.write(w, b"x")
+            self.assertIsNone(t.read(5.0, r))              # woken at once, no report
+            self.assertLess(time.monotonic() - start, 1.0)
+        finally:
+            for fd in (r, w, a, b):
+                _os.close(fd)
+
+
+def hid_transport_like(fd):
+    from kloopy.hid_device import _HidrawTransport
+    t = _HidrawTransport.__new__(_HidrawTransport)
+    t._fd = fd
+    return t
+
+
+class GestureLogTests(unittest.TestCase):
+    def test_one_line_per_gesture_with_the_reason(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=250),
+                                open_devices=open_devices, present_keys=lambda: {"mock"})
+        ctl.start()
+        try:
+            with self.assertLogs("kloopy.hud", level="INFO") as logs:
+                dev.simulate_gesture([(60, 0, 0)])
+                ctl.poll()  # START, MOVE and END together: quicker than the delay
+            line = [m for m in logs.output if "Gesture of" in m][-1]
+            self.assertIn("ring not shown (ended before the 250 ms delay)", line)
+        finally:
+            ctl.stop()
+            ring.deleteLater()

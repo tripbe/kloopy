@@ -303,9 +303,12 @@ class _HidrawTransport:
     def write(self, payload: bytes) -> int:
         return os.write(self._fd, payload)
 
-    def read(self, timeout_s: float) -> Optional[bytes]:
-        ready, _, _ = select.select([self._fd], [], [], timeout_s)
-        if not ready:
+    can_wake = True  # read() can be woken early through a pipe
+
+    def read(self, timeout_s: float, wake_fd: Optional[int] = None) -> Optional[bytes]:
+        fds = [self._fd] if wake_fd is None else [self._fd, wake_fd]
+        ready, _, _ = select.select(fds, [], [], timeout_s)
+        if self._fd not in ready:
             return None
         return os.read(self._fd, 64)
 
@@ -368,7 +371,9 @@ class _HidapiTransport:
             raise OSError(str(exc)) from exc
         return bytes(data or b"")
 
-    def read(self, timeout_s: float) -> Optional[bytes]:
+    can_wake = False  # hidapi has no way to interrupt a read: keep its timeouts short
+
+    def read(self, timeout_s: float, wake_fd: Optional[int] = None) -> Optional[bytes]:
         return self._read(max(1, int(timeout_s * 1000))) or None
 
     def drain(self) -> None:
@@ -562,6 +567,28 @@ class PloopyDevice:
                 return None
             if is_event_report(r):
                 return bytes(r)
+
+    HIDAPI_WAIT_MAX_S = 2.0  # hidapi reads can't be woken: the longest a stop request waits
+
+    @property
+    def can_wake(self) -> bool:
+        return bool(getattr(self._t, "can_wake", False))
+
+    def wait_event(self, timeout_s: float, wake_fd: Optional[int] = None) -> Optional[bytes]:
+        """Wait up to timeout_s for the next gesture event report (the on-screen guide's
+        reader thread). Returns early when wake_fd becomes readable (hidraw only); with
+        hidapi the wait is capped at HIDAPI_WAIT_MAX_S. Other programs' replies are dropped.
+        Call it only from the thread that owns the device."""
+        if self._t is None:
+            raise HidDeviceError(f"Not connected to {self.model.name}")
+        if not self.can_wake:
+            timeout_s = min(timeout_s, self.HIDAPI_WAIT_MAX_S)
+        try:
+            r = self._t.read(timeout_s, wake_fd)
+        except OSError as exc:
+            self.close()
+            raise HidDeviceError(f"HID read failed: {exc}") from exc
+        return bytes(r) if r and is_event_report(r) else None
 
     def jump_to_bootloader(self, close: bool = True) -> None:
         """Reboot into the RP2040 UF2 bootloader (requires the custom KDE firmware).

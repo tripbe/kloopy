@@ -171,3 +171,30 @@ ring.move_to(34, -18, 0)  # rolling East: "Next Desktop" lights up
 ring.show_at(QPoint(400, 300))
 shot(ring, "hud-ring.png")
 ring.hide()
+
+# layer 0 as a menu: each direction switches to a layer, flicking up opens "Browsing"
+menu = hud.GestureRing("window", 360)
+menu.set_labels([("Desktops", "Switch layer"), ("", ""), ("Media", "Switch layer"), ("", ""),
+                 ("Windows", "Switch layer"), ("", ""), ("Browsing", "Switch layer"), ("", "")],
+                False, "Layer 0 · menu")
+menu.begin(40)
+menu.move_to(-4, -38, 6)  # rolling North (direction 6)
+menu.show_at(QPoint(400, 300))
+shot(menu, "hud-ring-menu.png")
+menu.hide()
+
+# the "Browsing" layer, with the panel of the layer's button actions beside the ring
+br = hud.GestureRing("window", 360)
+br.set_labels([hud.gesture_label(parse_keycode(k)) for k in (
+    "LCTL(KC_TAB)", "LCTL(KC_W)", "KC_PGDN", "LCTL(LSFT(KC_T))",
+    "LCTL(LSFT(KC_TAB))", "KC_F5", "KC_PGUP", "LCTL(KC_T)")], False, "Browsing")
+br.set_buttons([
+    ("#1 Left", "Left Click", ""), ("#2 Right", "Right Click", ""),
+    ("#3 Middle", "Back", "Alt+Left"), ("#4 Back", "Forward", "Alt+Right"),
+    ("#5 Forward", "Layer 0 · menu", "Switch layer"), ("#6 DPI", "Find", "Ctrl+F"),
+], "Browsing")
+br.begin(40)
+br.move_to(36, 4, 0)  # rolling East: "Next Tab" lights up
+br.show_at(QPoint(400, 300))
+shot(br, "hud-ring-buttons.png")
+br.hide()
