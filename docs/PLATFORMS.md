@@ -19,7 +19,7 @@ Status as of 2026-12-18 (on `main`).
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected |
-| On-screen gesture guide (`kloopy --hud`) | ✅ layer-shell, pointer via KWin | ⬜ GNOME Wayland: no layer-shell, placement not guaranteed | ✅ always-on-top window, tested with an A+ | ⬜ not tested |
+| On-screen gesture guide (`kloopy --hud`) | ✅ layer-shell, pointer via KWin | ⬜ GNOME Wayland: no layer-shell, placement not guaranteed | ✅ always-on-top window, tested with an A+ | ✅ accessory app (no Dock icon), tested with an Adept |
 | Installer / app bundle | `install-desktop.sh`, or the AppImage ([packaging/linux](../packaging/linux/README.md)) | same | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ✅ `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), built and reads an Adept on Big Sur; the downloaded release app runs after right-click → Open |
 
 ## How it differs per system
@@ -94,6 +94,7 @@ second A+ that came with stock firmware:
 | 9 | Mac (MacBook 2014, Big Sur, app 0.2.0) with an Adept: flashing from the app, Live Matrix Test; checked over SSH from `kloopy.log` and a read-only probe | ✅ three flashes; at 10:34 the app asked for the 2 s hold on the trackball, flashed the ready-made firmware to `/Volumes/RPI-RP2`, and the Adept came back with Custom FW v2 (matrix test on, 8 layers). The matrix reads correctly (6 buttons, also through a second connection). ✖ After every flash "Reconnecting after the flash failed", so the button map and macros weren't restored: hidapi opens devices exclusively on macOS, and the main window had already reconnected. Fixed in `6d0e4ec` (exclusive mode off); tested on the Mac with two connections at once. Not in a release yet |
 | 8 | Windows 11 laptop A+, main after v0.2.0: Build & Flash with the bootloader guard, then the new UI (layer tabs, wheel "Assign to: Turn", All layers table, Watch trackball log) | ✅ flash asked to hold a trackball button for 2 s, the A+ came back with Custom FW v2 and the button map was restored; per-layer wheel turns (L2: Zoom on the right wheel, Volume on the left) and button presses show in the log. Screenshot below |
 | 10 | Windows 11 laptop A+, branch `gesture-hud` (2026-12-20): A+ firmware built with GitHub Actions from the branch (gesture events on), flashed from Kloopy; `kloopy --hud`; a second program polling the trackball next to `--check` | ✅ button map kept on all 8 layers; the gesture guide ring appears at the pointer on both monitors (125 % laptop, 100 % external), focus stays in the app, clicks go through (exstyle and focus checked, now a Windows-only test); with the reply matching (`363dacf`) `--check` reads Custom FW 5/5 next to the poller, before it "Stock VIA Firmware" 5/5 |
+| 11 | Mac (MacBook 2014, macOS 11.7 Intel, Qt 6.7.1, app from `packaging/macos/build.sh`) with an Adept, branch `gesture-hud` (2026-12-20): firmware with gesture events flashed through the bootloader guard (2 s hold), button map restored; `Kloopy --hud` | ✅ a logger saw 16/16 gestures complete, lease renewed every 4 s; the guide is an accessory app (`lsappinfo`: UIElement, no Dock icon) and Terminal keeps the keyboard focus. Fixed on the way: macOS hid the ring while the guide was inactive (`WA_MacAlwaysShowToolWindow`), and App Nap slowed its timers (an NSProcessInfo activity). Not tested yet: Retina or a second screen, start at login (LaunchAgent) |
 
 ![Kloopy on Windows 11 with the A+: Custom Firmware tab, wheel turn on layer 2, All layers table and the trackball log](images/windows-11.png)
 
@@ -104,7 +105,8 @@ second A+ that came with stock firmware:
 - Mac: tested with an Adept (buttons, flashing with the 2 s hold, matrix). Still open: a flash
   with `6d0e4ec` or later that restores the button map, and an A+ or Nano 2 on macOS.
 - Shortcut presets for GNOME and macOS: the KDE Plasma category (desktops, windows,
-  overview) is hidden there, and they have no category of their own yet. Windows has
+  overview) is hidden there, and they have no category of their own yet. macOS also needs
+  its own recommended gesture set (Spaces, Mission Control): the KDE set shows there today. Windows has
   Windows 11 names for its shortcuts and a Windows 11 gesture set (branch `gesture-hud`). Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
 - Building firmware with custom options on Windows/macOS: the firmware manager can now

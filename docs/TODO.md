@@ -77,7 +77,8 @@ Built on branch `gesture-hud`: firmware gesture events, `kloopy --hud` (KDE Wayl
 layer-shell and the pointer via KWin, X11; Windows 11 tested end to end on 2026-12-20).
 Settings in Kloopy (View → On-screen Gesture Guide…: on/off, start at login, delay, size,
 placement, opacity) done 2026-12-20. Still open: a toast on layer change, GNOME Wayland (no layer-shell: "plain" mode, placement not
-guaranteed), macOS. The original plan follows. Goal: while a
+guaranteed), a recommended gesture set for macOS (the guide itself works there since
+2026-12-20). The original plan follows. Goal: while a
 gesture button is held (e.g. the Nano 2's "Click / Hold for Gestures"), or after a layer
 change, show an on-screen overlay with the available gestures or button actions, the
 current direction, and on release what was triggered. Helps when the config is not
