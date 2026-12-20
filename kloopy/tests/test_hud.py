@@ -676,6 +676,7 @@ class GuideLoggingTests(unittest.TestCase):
             self.assertNotIn("after switching off", text)
             with mock.patch.dict(os.environ, {"KLOOPY_DEBUG": "1"}):
                 self.assertIsNotNone(hud.configure_logging(False, folder))  # the variable forces it
+            hud.configure_logging(False, folder)  # close hud.log: Windows can't delete an open file
 
     def test_setting_roundtrip(self):
         self.assertTrue(hud.HudSettings.from_dict({"debug": True}).debug)
