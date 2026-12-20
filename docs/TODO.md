@@ -75,8 +75,8 @@ import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN
 
 Built on branch `gesture-hud`: firmware gesture events, `kloopy --hud` (KDE Wayland with
 layer-shell and the pointer via KWin, X11; Windows 11 tested end to end on 2026-12-20).
-Still open: the settings dialog in Kloopy (on/off, delay, size, placement, start at login),
-a toast on layer change, GNOME Wayland (no layer-shell: "plain" mode, placement not
+Settings in Kloopy (View → On-screen Gesture Guide…: on/off, start at login, delay, size,
+placement, opacity) done 2026-12-20. Still open: a toast on layer change, GNOME Wayland (no layer-shell: "plain" mode, placement not
 guaranteed), macOS. The original plan follows. Goal: while a
 gesture button is held (e.g. the Nano 2's "Click / Hold for Gestures"), or after a layer
 change, show an on-screen overlay with the available gestures or button actions, the
