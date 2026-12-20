@@ -1069,8 +1069,7 @@ class MainWindow(QMainWindow):
             return
         msg = ("Started the on-screen gesture guide (View → On-screen Gesture Guide… to change "
                "or switch it off).")
-        self._log(msg)
-        self._report(msg, 10000)
+        self._report(msg, 10000)  # status bar and log
 
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog

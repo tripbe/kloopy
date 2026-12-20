@@ -116,4 +116,7 @@ chmod +x "$OUT"
 
 step "Smoke test"
 QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 "$OUT" --help >/dev/null
+for f in targets.json variants.json prebuilt/SHA256SUMS; do
+  [[ -f "$BUILD/dist/Kloopy/_internal/firmware/$f" ]] || { echo "Error: firmware/$f is missing from the AppImage" >&2; exit 1; }
+done
 echo "AppImage: $OUT ($(du -h "$OUT" | cut -f1))"
