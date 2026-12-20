@@ -1286,6 +1286,7 @@ class MainWindow(QMainWindow):
                 is_supported=self.model.supports_custom_fw,
                 is_offline=is_mock,
                 uf2_name=custom_uf2_name(self.model),
+                model_id=self.model.model_id,
             )
             if not self._has_custom_fw:
                 self.canvas.set_custom_ring_colors({})

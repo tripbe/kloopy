@@ -1190,7 +1190,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             self.assertTrue(dlg.btn_flash_prebuilt.isDefault())
             self.assertFalse(dlg.btn_start.isEnabled())
             called = []
-            dlg.flash_file = lambda path=None: called.append(path)
+            dlg.flash_file = lambda path=None, **kw: called.append(path)
             dlg.btn_flash_prebuilt.click()
             self.assertEqual(called, [str(pre / "standard" / fb.custom_uf2_name(MODEL_APLUS))])
             dlg.close()
@@ -3693,6 +3693,82 @@ class AboutDialogTests(unittest.TestCase):
             titles = [a.text() for a in w._help_menu.actions()]
             self.assertIn("&About Kloopy", titles)
             w.close()
+
+
+
+class FirmwareVariantChoiceTests(unittest.TestCase):
+    """Flash Ready-Made offers every variant with a file; the tab names the running one."""
+
+    def setUp(self):
+        import tempfile
+        from kloopy import firmware_builder as fb
+        self.fb = fb
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        pre = self.repo / "firmware" / "prebuilt"
+        for vid in ("standard", "layer-gestures"):
+            (pre / vid).mkdir(parents=True)
+            (pre / vid / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(b"x")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _dialog(self, telemetry=None):
+        from unittest import mock
+        from PyQt6.QtWidgets import QApplication
+        from kloopy import build_dialog
+        QApplication.instance() or QApplication([])
+        self._p = [mock.patch.object(self.fb, "REPO_DIR", self.repo),
+                   mock.patch.object(self.fb, "build_tools_missing", lambda: "qmk")]
+        for p in self._p:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in self._p])
+        return build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False,
+                                             keymap_backup="x", telemetry=telemetry)
+
+    def test_lists_variants_with_files_default_first(self):
+        dlg = self._dialog()
+        ids = [dlg.cmb_variant.itemData(i) for i in range(dlg.cmb_variant.count())]
+        self.assertEqual(ids, ["standard", "layer-gestures"])  # no Nano-only variant, no missing file
+        self.assertEqual(dlg._prebuilt.parent.name, "standard")
+        dlg.cmb_variant.setCurrentIndex(1)
+        self.assertEqual(dlg._prebuilt.parent.name, "layer-gestures")
+        self.assertIn("Experimental", dlg.lbl_variant.text())
+        called = []
+        dlg.flash_file = lambda path=None, note="", **kw: called.append((path, note))
+        dlg.btn_flash_prebuilt.click()
+        path, note = called[0]
+        self.assertTrue(path.endswith("layer-gestures/" + self.fb.custom_uf2_name(MODEL_APLUS)))
+        self.assertIn("experimental", note)
+        self.assertIn("button map", note)  # the layout changes from standard
+        dlg.close()
+
+    def test_running_variant_is_preselected(self):
+        import dataclasses
+        from kloopy import firmware_variants as fv
+        from kloopy.custom_channel import CustomChannelClient
+        from kloopy.hid_device import MockPloopyDevice
+        rid = next(v for v in fv.load_variants() if v.id == "layer-gestures").recipe("aplus").recipe_id
+        dev = MockPloopyDevice(MODEL_APLUS)
+        dev.connect()
+        tel = dataclasses.replace(CustomChannelClient(dev.xfer).probe_telemetry(), recipe_id=rid)
+        dlg = self._dialog(tel)
+        self.assertEqual(dlg.cmb_variant.currentData(), "layer-gestures")
+        self.assertIn("running now", dlg.cmb_variant.currentText())
+        dlg.cmb_variant.setCurrentIndex(0)  # back to standard: layout changes again
+        self.assertIn("button map", dlg.variant_flash_note())
+        self.assertNotIn("experimental", dlg.variant_flash_note())
+        dlg.close()
+
+    def test_running_line_texts(self):
+        from kloopy import firmware_variants as fv
+        from kloopy.custom_tabs import running_firmware_text
+        std = next(v for v in fv.load_variants() if v.id == "standard")
+        self.assertIn("Standard", running_firmware_text("aplus", std.recipe("aplus").recipe_id))
+        self.assertIn("custom build", running_firmware_text("aplus", 0x12345678))
+        self.assertIn("unknown", running_firmware_text("aplus", 0))
+        exp = next(v for v in fv.load_variants() if v.id == "layer-gestures")
+        self.assertIn("experimental", running_firmware_text("nano2", exp.recipe("nano2").recipe_id))
 
 
 if __name__ == "__main__":

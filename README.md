@@ -48,7 +48,7 @@ needed). Or run from source, see [Setup](#setup).
 | `firmware/adept_kde/` | Adept keymap: six buttons, stock base layer with the shared drag scroll key |
 | `firmware/{classic,thumb,mouse}_kde/` | Experimental keymaps for the RP2040 Classic, Thumb and Mouse (stock base layer, optical wheel at full notches) |
 | `firmware/targets.json` | Product catalogue: QMK keyboard, keymap folder, chip, bootloader, tested or experimental (read by the build scripts, CI and the app) |
-| `firmware/prebuilt/` | Ready-made firmware for all three trackballs (default build options), for computers without QMK tools |
+| `firmware/prebuilt/` | Ready-made firmware variants (`firmware/variants.json`) for all three trackballs, for computers without QMK tools |
 | `kloopy/` | Desktop configurator (see its README); OS differences in `platform_support.py` and `hid_device.py` |
 | `packaging/windows/`, `packaging/macos/`, `packaging/linux/` | Windows installer (`build.ps1`), macOS app + disk image (`build.sh`, macOS 11+) and Linux AppImage (`build-appimage.sh`); `packaging/requirements/` pins their Python packages with hashes |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
