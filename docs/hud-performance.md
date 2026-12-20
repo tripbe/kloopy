@@ -41,11 +41,12 @@ Idle: no gesture, trackballs untouched for the whole sample.
 
 ### macOS (MacBook Pro 2014, Intel, Big Sur 11; Adept connected; frozen 0.3.0 app)
 
-| | Polling (0.3.0) | Waiting |
+| | Polling (0.3.0 app) | Waiting (`hud-reader` 40be0d8, from source) |
 |---|---|---|
-| CPU (one core) | 0.6–0.9% | to measure |
-| Idle wakeups per second (`top` idlew) | 27 | to measure |
-| Memory (RSS) | 75 MB | to measure |
+| CPU (one core) | 0.6–0.9% | 0.13% |
+| Idle wakeups per second (`top` idlew) | 27 | 0.8 |
+| Threads | | 7 |
+| Memory (RSS) | 75 MB | 57 MB (from source with Python 3.14, not the frozen app: not comparable) |
 
 Still to test: whether the App Nap activity token is needed at all, or the lighter flags
 (0x00EFFFFF, which allows idle system sleep), with the Mac on battery.
