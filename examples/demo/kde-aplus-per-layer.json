@@ -1,0 +1,260 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "aplus",
+  "name": "Demo: KDE Plasma 6 gestures per layer (Ploopy A+)",
+  "notes": "KDE Plasma 6, tech demo for the Ploopy A+ with the experimental build option \"Gestures per layer\". KDE Plasma 6 default shortcuts (Meta = the Windows key). A layer file: importing it writes only layers 0 and 4-7. Layer 0 is a layer picker: hold Left Wheel Press and flick: ↑ Browsing (4), → Desktops (5), ← Media (6), ↘ Editing (7), ↗ layer 1, ↖ layer 2. On layers 4-7 each direction has its own action, and ↓ goes back to layer 0. The buttons keep their layer 0 functions there (transparent). The on-screen gesture guide (kloopy --hud) shows each layer's set and name. Letters follow the US key positions: on a German or Austrian (QWERTZ) layout Z and Y are swapped, so Undo and Redo trade places; AZERTY moves more.",
+  "created_at": "2026-12-20T12:00:00",
+  "columns": [
+    "Lower Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Lower Right",
+    "Left Wheel Press",
+    "Right Wheel Press",
+    "Gesture →",
+    "Gesture ↘",
+    "Gesture ↓",
+    "Gesture ↙",
+    "Gesture ←",
+    "Gesture ↖",
+    "Gesture ↑",
+    "Gesture ↗"
+  ],
+  "layers": [
+    {
+      "layer": 0,
+      "name": "L0: Pick a layer",
+      "keys": [
+        "MS_BTN1",
+        "MS_BTN4",
+        "MS_BTN5",
+        "PKC_DRAG_SCROLL",
+        "MS_BTN2",
+        "MS_BTN3",
+        "PKC_GESTURE",
+        "TG(1)",
+        "TO(5)",
+        "TO(7)",
+        "TO(0)",
+        "KC_NO",
+        "TO(6)",
+        "TO(2)",
+        "TO(4)",
+        "TO(1)"
+      ],
+      "hex": [
+        "0x00D1",
+        "0x00D4",
+        "0x00D5",
+        "0x7E45",
+        "0x00D2",
+        "0x00D3",
+        "0x7E44",
+        "0x5261",
+        "0x5205",
+        "0x5207",
+        "0x5200",
+        "0x0000",
+        "0x5206",
+        "0x5202",
+        "0x5204",
+        "0x5201"
+      ]
+    },
+    {
+      "layer": 4,
+      "name": "L4: Browsing",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "LALT(KC_RGHT)",
+        "KC_F5",
+        "TO(0)",
+        "LCTL(KC_W)",
+        "LALT(KC_LEFT)",
+        "LCS(KC_TAB)",
+        "LCTL(KC_T)",
+        "LCTL(KC_TAB)"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x044F",
+        "0x003E",
+        "0x5200",
+        "0x011A",
+        "0x0450",
+        "0x032B",
+        "0x0117",
+        "0x012B"
+      ]
+    },
+    {
+      "layer": 5,
+      "name": "L5: Desktops",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "LCG(KC_RGHT)",
+        "LGUI(KC_PGDN)",
+        "TO(0)",
+        "LGUI(KC_D)",
+        "LCG(KC_LEFT)",
+        "LALT(KC_SPC)",
+        "LGUI(KC_W)",
+        "LGUI(KC_PGUP)"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x094F",
+        "0x084E",
+        "0x5200",
+        "0x0807",
+        "0x0950",
+        "0x042C",
+        "0x081A",
+        "0x084B"
+      ]
+    },
+    {
+      "layer": 6,
+      "name": "L6: Media",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_MNXT",
+        "KC_VOLD",
+        "TO(0)",
+        "KC_MUTE",
+        "KC_MPRV",
+        "LSG(KC_S)",
+        "KC_MPLY",
+        "KC_VOLU"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x00AB",
+        "0x00AA",
+        "0x5200",
+        "0x00A8",
+        "0x00AC",
+        "0x0A16",
+        "0x00AE",
+        "0x00A9"
+      ]
+    },
+    {
+      "layer": 7,
+      "name": "L7: Editing",
+      "keys": [
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "LCS(KC_Z)",
+        "LCTL(KC_V)",
+        "TO(0)",
+        "LCTL(KC_X)",
+        "LCTL(KC_Z)",
+        "LCTL(KC_A)",
+        "LCTL(KC_C)",
+        "QK_MACRO_0"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x031D",
+        "0x0119",
+        "0x5200",
+        "0x011B",
+        "0x011D",
+        "0x0104",
+        "0x0106",
+        "0x7700"
+      ]
+    }
+  ],
+  "scope": "layers",
+  "layer_macros": [
+    {
+      "name": "Select all + copy",
+      "steps": [
+        {
+          "kind": "down",
+          "value": 224
+        },
+        {
+          "kind": "tap",
+          "value": 4
+        },
+        {
+          "kind": "up",
+          "value": 224
+        },
+        {
+          "kind": "down",
+          "value": 224
+        },
+        {
+          "kind": "tap",
+          "value": 6
+        },
+        {
+          "kind": "up",
+          "value": 224
+        }
+      ],
+      "slot": 0
+    }
+  ]
+}
