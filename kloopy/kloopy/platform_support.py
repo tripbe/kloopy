@@ -369,6 +369,9 @@ def start_detached(cmd: List[str]) -> None:
                      stderr=subprocess.DEVNULL, close_fds=True, **kwargs)
 
 
+_MAC_ACTIVITY: List[int] = []
+
+
 def macos_background_app() -> bool:
     """macOS: make this process an accessory app (no Dock icon, never becomes the active
     app), for the gesture guide. Call after the QApplication exists. Returns True when set."""
@@ -387,10 +390,27 @@ def macos_background_app() -> bool:
         get = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(send)
         set_policy = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p,
                                       ctypes.c_long)(send)
-        app = get(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        sel = objc.sel_registerName
+        app = get(objc.objc_getClass(b"NSApplication"), sel(b"sharedApplication"))
         if not app:
             return False
         # NSApplicationActivationPolicyAccessory = 1
-        return bool(set_policy(app, objc.sel_registerName(b"setActivationPolicy:"), 1))
+        ok = bool(set_policy(app, sel(b"setActivationPolicy:"), 1))
+        # No App Nap: a background app without visible windows gets its timers slowed down,
+        # and the guide polls events every few ms and renews its event lease every 4 s.
+        make_str = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                    ctypes.c_char_p)(send)
+        begin = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                 ctypes.c_uint64, ctypes.c_void_p)(send)
+        info = get(objc.objc_getClass(b"NSProcessInfo"), sel(b"processInfo"))
+        reason = make_str(objc.objc_getClass(b"NSString"), sel(b"stringWithUTF8String:"),
+                          b"Kloopy gesture guide follows the trackball")
+        # NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
+        token = begin(info, sel(b"beginActivityWithOptions:reason:"),
+                      0x00EFFFFF | 0xFF00000000, reason)
+        if token:
+            get(token, sel(b"retain"))
+            _MAC_ACTIVITY.append(token)  # keep it for the life of the process
+        return ok
     except (OSError, AttributeError, TypeError):
         return False

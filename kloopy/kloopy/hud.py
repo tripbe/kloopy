@@ -419,6 +419,8 @@ class GestureRing(QWidget):
         super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        # macOS hides tool windows while their app is inactive, and the guide never is active
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setWindowTitle("Kloopy gesture guide")
         self.mode = mode
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
