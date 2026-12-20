@@ -131,7 +131,8 @@ $appDir = Join-Path $Build "dist\Kloopy"
 
 Write-Step "Smoke test of the frozen app"
 Invoke-Checked (Join-Path $appDir "kloopy-cli.exe") @("--help") | Out-Null
-foreach ($f in @("_internal\firmware\targets.json", "_internal\firmware\prebuilt\README.md",
+foreach ($f in @("_internal\firmware\targets.json", "_internal\firmware\variants.json",
+                 "_internal\firmware\prebuilt\README.md",
                  "_internal\firmware\prebuilt\SHA256SUMS")) {
     if (-not (Test-Path (Join-Path $appDir $f))) { throw "Missing from the bundle: $f" }
 }

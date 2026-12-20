@@ -78,6 +78,11 @@ step "Checking the minimum macOS of every binary (must be <= $KLOOPY_MIN_MACOS)"
 step "Smoke test"
 QT_QPA_PLATFORM=offscreen "$APP/Contents/MacOS/Kloopy" --help >/dev/null
 echo "Kloopy.app starts."
+for f in firmware/targets.json firmware/variants.json firmware/prebuilt/SHA256SUMS; do
+  # PyInstaller puts the data under Contents/Resources (links in Frameworks): find it anywhere
+  [[ -n "$(find "$APP/Contents" -path "*/$f" -print -quit)" ]] || { echo "Error: $f is missing from Kloopy.app" >&2; exit 1; }
+done
+echo "Kloopy.app carries the firmware data (targets, variants, SHA256SUMS)."
 
 if [[ $MAKE_DMG -eq 1 ]]; then
   step "Making the disk image"
