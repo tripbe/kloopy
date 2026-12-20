@@ -93,6 +93,9 @@ class Profile:
     layer_indices: Optional[List[int]] = None
     layer_wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # layer → wheel turning
     layer_macros: Dict[int, MacroSlot] = field(default_factory=dict)  # file slot → macro
+    # A layer file: layer → how many cells the file really had, when that differs from the
+    # model (a file from the firmware with or without gesture cells); its rows are fitted.
+    layer_cols: Dict[int, int] = field(default_factory=dict)
 
     @property
     def model(self) -> DeviceModel:
@@ -243,6 +246,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
     keymap: List[List[int]] = []
     names: List[str] = []
     indices: List[int] = []
+    layer_cols: Dict[int, int] = {}
     for pos, entry in enumerate(data["layers"]):
         if not isinstance(entry, dict) or not isinstance(entry.get("layer"), int):
             raise ValueError(f"Layer file entry {pos} needs a \"layer\" number")
@@ -253,6 +257,8 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
             raise ValueError(f"Layer {idx} has too few keycodes; expected {model.cols} for {model.short_name}")
         indices.append(idx)
+        if len(raw_keys) != model.cols:
+            layer_cols[idx] = len(raw_keys)
         names.append(str(entry.get("name", f"Layer {idx}")))
         keymap.append(model.fit_row([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx))
     wheels: Dict[int, WheelLayerConfig] = {}
@@ -270,7 +276,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
     return cls(
         name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
-        layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+        layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
     )
 
 

@@ -215,3 +215,36 @@ class WindowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LayerImportWidthTests(unittest.TestCase):
+    """Layer files between the firmware with and without gesture cells."""
+
+    def _file(self, keys_per_layer):
+        return {"schema": "kloopy-profile-v1", "device": "nano2", "scope": "layers", "name": "t",
+                "layers": [{"layer": i, "name": f"L{i}: X", "keys": k} for i, k in keys_per_layer.items()]}
+
+    def test_file_without_cells_keeps_the_gestures(self):
+        from kloopy import layer_transfer as lt
+        from kloopy.profiles import Profile
+        wide = with_gesture_cells(MODEL_NANO2)
+        prof = Profile.from_dict(self._file({1: ["KC_BTN3"]}), expected_model=wide)
+        current = [[0x0001] + [0x0004 + d for d in range(8)] for _ in range(2)]
+        plan = lt.plan_import(current, [], prof, {1: 1})
+        self.assertEqual(plan.keymap[1], [0x00D3] + current[1][1:])  # button only; cells kept
+        self.assertTrue(any("no gesture cells" in n for n in plan.notes))
+
+    def test_file_with_cells_into_plain_firmware(self):
+        from kloopy import layer_transfer as lt
+        from kloopy.profiles import Profile
+        keys = ["KC_BTN3"] + ["KC_A"] * 8
+        prof = Profile.from_dict(self._file({1: keys}), expected_model=MODEL_NANO2)
+        plan = lt.plan_import([[0x0001], [0x0001]], [], prof, {1: 1})
+        self.assertEqual(plan.keymap[1], [0x00D3])
+        self.assertTrue(any("left out" in n for n in plan.notes))
+        # same width: no note
+        wide = with_gesture_cells(MODEL_NANO2)
+        prof2 = Profile.from_dict(self._file({1: keys}), expected_model=wide)
+        plan2 = lt.plan_import([[1] * 9, [1] * 9], [], prof2, {1: 1})
+        self.assertEqual(plan2.keymap[1], [0x00D3] + [0x0004] * 8)
+        self.assertEqual(plan2.notes, [])

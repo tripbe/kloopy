@@ -29,6 +29,7 @@ class FileLayer:
     name: str
     keys: List[int]
     wheel: Optional[WheelLayerConfig] = None
+    cols: Optional[int] = None  # cells the file really had, when not the model's count
 
 
 def _macro_slot(kc: int) -> Optional[int]:
@@ -44,7 +45,8 @@ def file_layers(profile) -> List[FileLayer]:
         if wheel is None and profile.custom_config is not None and idx < len(profile.custom_config.wheels.layers):
             wheel = profile.custom_config.wheels.layers[idx]
         name = profile.layer_names[pos] if pos < len(profile.layer_names) else f"Layer {idx}"
-        out.append(FileLayer(idx, name, list(profile.keymap[pos]), copy.deepcopy(wheel)))
+        out.append(FileLayer(idx, name, list(profile.keymap[pos]), copy.deepcopy(wheel),
+                             getattr(profile, "layer_cols", {}).get(idx)))
     return out
 
 
@@ -126,8 +128,15 @@ def plan_import(
         layer = layers.get(src)
         if layer is None or not (0 <= dst < len(keymap)):
             continue
+        width = len(keymap[dst])
+        if layer.cols is not None and layer.cols < width:
+            # a file from the firmware without gesture cells: keep this layer's own cells
+            width = layer.cols
+            plan.notes.append("The file has no gesture cells; your gestures on the layers it fills stay as they are.")
+        elif layer.cols is not None and layer.cols > width:
+            plan.notes.append("The file's gesture cells are left out: this firmware has none.")
         row = []
-        for kc in layer.keys[: len(keymap[dst])]:
+        for kc in layer.keys[:width]:
             s = _macro_slot(kc)
             if s is not None and s in plan.macro_moves:
                 kc = QK_MACRO + plan.macro_moves[s]
