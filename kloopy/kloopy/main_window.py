@@ -1058,14 +1058,19 @@ class MainWindow(QMainWindow):
         from .hud_settings_dialog import guide_running
 
         try:
-            if not hud.load_settings().enabled or guide_running():
+            settings = hud.load_settings()
+            if not settings.enabled or guide_running():
                 return
             platform_support.start_detached(platform_support.hud_command())
+            if not hud.settings_path().exists():
+                hud.save_settings(settings)  # the choice is on record (and in the dialog) from now on
         except Exception as exc:  # never let the guide stop Kloopy from starting
             self._log(f"Could not start the on-screen gesture guide: {exc}", logging.WARNING)
             return
-        self._log("Started the on-screen gesture guide (View → On-screen Gesture Guide… to "
-                  "change or switch it off).")
+        msg = ("Started the on-screen gesture guide (View → On-screen Gesture Guide… to change "
+               "or switch it off).")
+        self._log(msg)
+        self._report(msg, 10000)
 
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog

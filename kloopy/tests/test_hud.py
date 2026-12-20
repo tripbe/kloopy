@@ -349,7 +349,8 @@ class GuideModeAndStartTests(unittest.TestCase):
         started = []
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(platform_support, "start_detached", started.append), \
-             mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]):
+             mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
+             mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
             try:
                 self.assertEqual(started, [])  # offline preview: never
@@ -358,6 +359,7 @@ class GuideModeAndStartTests(unittest.TestCase):
                     win._maybe_start_guide()
                     win._maybe_start_guide()  # once per session
                 self.assertEqual(started, [["kloopy", "--hud"]])
+                self.assertTrue((Path(tmp) / "hud.json").exists())  # the choice is on record
                 win._guide_start_tried = False
                 with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings(enabled=False)), \
                      mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
