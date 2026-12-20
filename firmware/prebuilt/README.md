@@ -18,10 +18,11 @@ replace the variant folders and `SHA256SUMS` with it, and update the "Built by" 
 `python -m kloopy.firmware_variants check firmware/prebuilt` (from `kloopy/`) checks the
 checksums and that every file carries its variant's fingerprint.
 
-Built from a clean export of commit 9b77e77 in the pinned QMK container
-(`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as pinned in
-`.github/scripts/fetch-qmk.sh`), on 2026-12-19. Includes tap/hold slots, the memory report
-and the bootloader guard (flashing from Kloopy asks you to hold a trackball button for 2 s).
+Built by CI run 50639710545 for commit 678db27 on main (2026-12-20), in the pinned QMK
+container (`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as pinned in
+`.github/scripts/fetch-qmk.sh`); the same files came out of the pull request's run. Includes
+tap/hold slots, the memory report, the bootloader guard (flashing from Kloopy asks you to hold
+a trackball button for 2 s), gesture events for the on-screen guide, and the recipe marker.
 
 Flash with Kloopy: Custom Firmware tab → **Build & Flash Firmware…** → **Flash a
 Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and

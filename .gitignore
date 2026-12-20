@@ -14,7 +14,7 @@ __pycache__/
 /firmware/*/build_opts.*
 
 # Ready-made firmware for computers without QMK tools (see firmware/prebuilt/README.md)
-!/firmware/prebuilt/*.uf2
+!/firmware/prebuilt/*/*.uf2
 
 # Local virtual environment and Windows app build output (packaging/windows/build.ps1)
 /.venv/
