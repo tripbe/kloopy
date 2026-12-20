@@ -439,6 +439,12 @@ void pointing_device_config_read(pointing_device_accel_config_t *config) {
  * VIA Custom Channel 0x50 Handler
  * ========================================================================= */
 
+/* The recipe fingerprint once more as a constant next to a marker ("KLRI", then the id,
+ * little-endian), so tools can read it from a firmware file without flashing it
+ * (kloopy firmware_variants.uf2_recipe_id). VAL_INFO reads it from here; volatile, so the
+ * compiler can't fold the constant into the code and the linker keeps the array. */
+const volatile uint32_t pk_recipe_marker[2] __attribute__((used)) = {0x49524C4BUL, (uint32_t)(PK_OPT_RECIPE_ID)};
+
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     (void)length;
     uint8_t cmd_id     = data[0];
@@ -505,10 +511,10 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     ;
                 data[19] = DYNAMIC_KEYMAP_LAYER_COUNT;
                 /* recipe fingerprint (firmware manager); 0 = built without a recipe */
-                data[20] = (uint8_t)(PK_OPT_RECIPE_ID >> 24);
-                data[21] = (uint8_t)(PK_OPT_RECIPE_ID >> 16);
-                data[22] = (uint8_t)(PK_OPT_RECIPE_ID >> 8);
-                data[23] = (uint8_t)(PK_OPT_RECIPE_ID);
+                data[20] = (uint8_t)(pk_recipe_marker[1] >> 24);
+                data[21] = (uint8_t)(pk_recipe_marker[1] >> 16);
+                data[22] = (uint8_t)(pk_recipe_marker[1] >> 8);
+                data[23] = (uint8_t)(pk_recipe_marker[1]);
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
                 data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT;
                 data[25] = pk_bootguard_state();

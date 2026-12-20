@@ -88,8 +88,10 @@ unstarted features are listed in `docs/TODO.md`.
 Support for GNOME/other desktops, Windows and macOS (merged from the `cross-platform`
 branch on 2026-12-18): keep `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.
 The installed apps (`packaging/windows/`, `packaging/macos/`, `packaging/linux/` AppImage, PyInstaller) find their bundled files through `kloopy/resources.py`; the macOS app must keep running on macOS 11, so `packaging/macos/build.sh` pins Qt below 6.8 and checks every binary.
-`firmware/prebuilt/*.uf2` are CI builds with default options; refresh them (and the
-"Built by" line in its README, and `SHA256SUMS`) when the firmware changes. Python packages for
+`firmware/prebuilt/<variant>/*.uf2` are CI builds of the variants in `firmware/variants.json`
+(artifact `kloopy-firmware-variants`, checked by `python -m kloopy.firmware_variants check`);
+refresh them (and the "Built by" line in its README, and the one `SHA256SUMS` above the
+variant folders) when the firmware changes. Python packages for
 CI and the app builds are pinned with hashes in `packaging/requirements/` (edit `pins.json`, run
 `lock.py`); GitHub Actions are pinned to commit SHAs and the QMK image to a digest.
 

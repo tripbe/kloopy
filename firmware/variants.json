@@ -1,0 +1,36 @@
+{
+  "schema": "kloopy-variants-v1",
+  "about": "Ready-made firmware variants: CI builds each for its products into firmware/prebuilt/<id>/ (kloopy/kloopy/firmware_variants.py), and Kloopy offers them under Flash Ready-Made Firmware. Options are firmware_builder build option keys; each variant is a recipe, so the firmware carries its fingerprint.",
+  "variants": [
+    {
+      "id": "standard",
+      "name": "Standard",
+      "description": "The default build options: everything Kloopy sets live, plus gesture events for the on-screen gesture guide.",
+      "products": ["aplus", "nano2", "adept"],
+      "options": {},
+      "default": true,
+      "experimental": false,
+      "changes_layout": false
+    },
+    {
+      "id": "layer-gestures",
+      "name": "Gestures per layer (experimental)",
+      "description": "Each layer gets its own 8 gestures, set like buttons. The button map gets wider: Kloopy backs it up before flashing and restores it after.",
+      "products": ["aplus", "nano2", "adept"],
+      "options": {"layer_gestures": true},
+      "default": false,
+      "experimental": true,
+      "changes_layout": true
+    },
+    {
+      "id": "nano-click-gestures",
+      "name": "Click / hold for gestures",
+      "description": "The button clicks when released without moving the ball, and holding it while flicking the ball makes a mouse gesture (instead of drag scroll).",
+      "products": ["nano2"],
+      "options": {"nano_click_gesture": true},
+      "default": false,
+      "experimental": false,
+      "changes_layout": false
+    }
+  ]
+}

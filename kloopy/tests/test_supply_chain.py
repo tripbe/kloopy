@@ -82,8 +82,9 @@ class PrebuiltChecksumTests(unittest.TestCase):
         folder = ROOT / "firmware" / "prebuilt"
         sums = (folder / "SHA256SUMS").read_text().split("\n")
         listed = {line.split()[1]: line.split()[0] for line in sums if line.strip()}
-        files = {p.name for p in folder.glob("*.uf2")}
+        files = {p.relative_to(folder).as_posix() for p in folder.glob("*/*.uf2")}
         self.assertEqual(set(listed), files)
+        self.assertEqual(list(folder.glob("*.uf2")), [])  # only variant folders hold firmware
         for name, digest in listed.items():
             self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), digest, name)
             self.fb.verify_prebuilt(folder / name)
@@ -91,18 +92,24 @@ class PrebuiltChecksumTests(unittest.TestCase):
     def test_changed_or_unlisted_prebuilt_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "prebuilt"
-            folder.mkdir()
-            good = folder / "a.uf2"
+            (folder / "standard").mkdir(parents=True)
+            good = folder / "standard" / "a.uf2"
             good.write_bytes(b"x" * 512)
-            (folder / "SHA256SUMS").write_text(f"{hashlib.sha256(good.read_bytes()).hexdigest()}  a.uf2\n")
+            (folder / "SHA256SUMS").write_text(f"{hashlib.sha256(good.read_bytes()).hexdigest()}  standard/a.uf2\n")
             self.fb.verify_prebuilt(good)
             good.write_bytes(b"y" * 512)
             with self.assertRaisesRegex(ValueError, "checksum"):
                 self.fb.verify_prebuilt(good)
-            other = folder / "b.uf2"
+            other = folder / "standard" / "b.uf2"
             other.write_bytes(b"x" * 512)
             with self.assertRaisesRegex(ValueError, "not listed"):
                 self.fb.verify_prebuilt(other)
+            # the same file in another variant folder is a different entry
+            (folder / "layer-gestures").mkdir()
+            moved = folder / "layer-gestures" / "a.uf2"
+            moved.write_bytes(b"x" * 512)
+            with self.assertRaisesRegex(ValueError, "not listed"):
+                self.fb.verify_prebuilt(moved)
             outside = Path(tmp) / "c.uf2"
             outside.write_bytes(b"z")
             self.fb.verify_prebuilt(outside)  # not from a prebuilt folder: not checked here

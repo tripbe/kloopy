@@ -69,3 +69,10 @@ jobs:
           name: kloopy-firmware
           path: kloopy/firmware/*.uf2
           if-no-files-found: error
+      - name: Ready-made variants (firmware/variants.json), checked for checksums and fingerprints
+        run: cd kloopy && python3 -m kloopy.firmware_variants build --out ../variants
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kloopy-firmware-variants
+          path: variants/
+          if-no-files-found: error

@@ -1,0 +1,234 @@
+"""Ready-made firmware variants (firmware/variants.json).
+
+A variant is a named set of build options, offered for some products: "Standard" (the
+defaults), "Gestures per layer (experimental)", and so on. Each one is a firmware recipe, so
+the firmware it builds carries the recipe's fingerprint (VAL_INFO bytes 20-23), and Kloopy can
+tell which variant a trackball runs. CI builds every variant for its products into
+firmware/prebuilt/<variant id>/ with one SHA256SUMS above them:
+
+    python -m kloopy.firmware_variants build --out DIR   # needs the QMK tools (CI's container)
+    python -m kloopy.firmware_variants check DIR         # checksums and fingerprints
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+from typing import Dict, List, Optional
+
+from . import firmware_builder as fb
+from . import resources
+
+VARIANTS_SCHEMA = "kloopy-variants-v1"
+VARIANTS_FILE = resources.FIRMWARE_DIR / "variants.json"
+SUMS = "SHA256SUMS"
+
+
+@dataclass(frozen=True)
+class Variant:
+    id: str
+    name: str
+    description: str = ""
+    products: tuple = ()
+    options: Dict[str, fb.OptionValue] = field(default_factory=dict)
+    default: bool = False
+    experimental: bool = False
+    changes_layout: bool = False
+
+    def for_product(self, model_id: str) -> bool:
+        return model_id in self.products
+
+    def recipe(self, model_id: str):
+        """The recipe this variant builds for a product (its fingerprint is the firmware's)."""
+        from .devices import MODELS_BY_ID
+        from .firmware_manager import KIND_KLOOPY, Recipe
+
+        model = MODELS_BY_ID[model_id]
+        opts = dict(fb.default_options(model))
+        opts.update(self.options)
+        return Recipe(self.name, model_id, KIND_KLOOPY, opts).normalized(model)
+
+
+def load_variants(path: Optional[Path] = None) -> List[Variant]:
+    """The variants in variants.json; [] when the file is missing or not ours."""
+    try:
+        raw = json.loads(Path(path or VARIANTS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(raw, dict) or raw.get("schema") != VARIANTS_SCHEMA:
+        return []
+    out = []
+    for v in raw.get("variants", []):
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"]:
+            continue
+        out.append(Variant(
+            id=v["id"],
+            name=str(v.get("name") or v["id"]),
+            description=str(v.get("description", "")),
+            products=tuple(p for p in v.get("products", []) if isinstance(p, str)),
+            options=dict(v.get("options") or {}),
+            default=bool(v.get("default")),
+            experimental=bool(v.get("experimental")),
+            changes_layout=bool(v.get("changes_layout")),
+        ))
+    return out
+
+
+def variants_for(model_id: str, variants: Optional[List[Variant]] = None) -> List[Variant]:
+    """The variants offered for a product, the default one first."""
+    vs = [v for v in (variants if variants is not None else load_variants()) if v.for_product(model_id)]
+    return sorted(vs, key=lambda v: not v.default)
+
+
+def default_variant(model_id: str, variants: Optional[List[Variant]] = None) -> Optional[Variant]:
+    vs = variants_for(model_id, variants)
+    return vs[0] if vs else None
+
+
+def variant_for_recipe_id(model_id: str, recipe_id: int,
+                          variants: Optional[List[Variant]] = None) -> Optional[Variant]:
+    """Which variant a trackball runs, from the fingerprint it reports (0: none recorded)."""
+    if not recipe_id:
+        return None
+    for v in variants_for(model_id, variants):
+        if v.recipe(model_id).recipe_id == recipe_id:
+            return v
+    return None
+
+
+# ---------------------------------------------------------------------------
+# UF2 contents
+# ---------------------------------------------------------------------------
+
+UF2_MAGIC0, UF2_MAGIC1 = 0x0A324655, 0x9E5D5157
+
+
+def uf2_payload(data: bytes) -> bytes:
+    """The flash image inside a UF2 file, blocks joined in address order."""
+    blocks = []
+    for off in range(0, len(data) - 511, 512):
+        m0, m1, _flags, addr, size = struct.unpack_from("<IIIII", data, off)
+        if m0 == UF2_MAGIC0 and m1 == UF2_MAGIC1 and size <= 476:
+            blocks.append((addr, data[off + 32: off + 32 + size]))
+    blocks.sort()
+    return b"".join(b for _a, b in blocks)
+
+
+RECIPE_MARKER = b"KLRI"  # firmware pk_recipe_marker: the marker, then the id (uint32 LE)
+
+
+def uf2_recipe_id(data: bytes) -> Optional[int]:
+    """The recipe fingerprint a firmware file was built with (0: built without a recipe),
+    or None for firmware without the marker (stock, or Kloopy firmware before 2026-12-20)."""
+    payload = uf2_payload(data)
+    i = payload.find(RECIPE_MARKER)
+    if i < 0 or i % 4 or len(payload) < i + 8:
+        return None
+    return struct.unpack_from("<I", payload, i + 4)[0]
+
+
+# ---------------------------------------------------------------------------
+# Building and checking the set (CI)
+# ---------------------------------------------------------------------------
+
+
+def write_sums(folder: Path) -> Path:
+    """SHA256SUMS over every <variant>/<file>.uf2 below folder, with relative paths."""
+    lines = []
+    for p in sorted(folder.glob("*/*.uf2")):
+        rel = p.relative_to(folder).as_posix()
+        lines.append(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {rel}")
+    sums = folder / SUMS
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return sums
+
+
+def check(folder: Path, variants: Optional[List[Variant]] = None) -> List[str]:
+    """Problems with a built set: every variant x product present, listed, matching its
+    checksum and carrying its recipe's fingerprint. [] = all good."""
+    from .devices import MODELS_BY_ID, custom_uf2_name
+
+    problems = []
+    variants = variants if variants is not None else load_variants()
+    for v in variants:
+        for pid in v.products:
+            uf2 = folder / v.id / custom_uf2_name(MODELS_BY_ID[pid])
+            if not uf2.is_file():
+                problems.append(f"missing: {uf2.relative_to(folder)}")
+                continue
+            try:
+                fb.verify_prebuilt(uf2, root=folder)
+            except ValueError as exc:
+                problems.append(str(exc))
+            rid = v.recipe(pid).recipe_id
+            got = uf2_recipe_id(uf2.read_bytes())
+            if got != rid:
+                problems.append(f"{uf2.relative_to(folder)} carries fingerprint "
+                                f"{'none' if got is None else f'0x{got:08X}'}, not 0x{rid:08X}")
+    return problems
+
+
+def build(out: Path, variants: Optional[List[Variant]] = None) -> None:
+    """Build every variant for its products into out/<id>/ (QMK tools needed). The keymaps'
+    own build_opts files are put back afterwards."""
+    from .devices import MODELS_BY_ID, custom_uf2_name
+
+    variants = variants if variants is not None else load_variants()
+    out.mkdir(parents=True, exist_ok=True)
+    saved: Dict[Path, Optional[bytes]] = {}
+    try:
+        for v in variants:
+            for pid in v.products:
+                model = MODELS_BY_ID[pid]
+                kdir = fb.keymap_dir(model)
+                for name in ("build_opts.h", "build_opts.mk", "build_opts.json"):
+                    p = kdir / name
+                    if p not in saved:
+                        saved[p] = p.read_bytes() if p.is_file() else None
+                recipe = v.recipe(pid)
+                fb.write_options(model, dict(recipe.options), recipe_id=recipe.recipe_id)
+                print(f"== {v.id} / {pid} (recipe 0x{recipe.recipe_id:08X})", flush=True)
+                subprocess.run(["bash", str(fb.APP_DIR / "build-firmware.sh"), pid], check=True)
+                dest = out / v.id
+                dest.mkdir(exist_ok=True)
+                shutil.copy2(fb.UF2_DIR / custom_uf2_name(model), dest / custom_uf2_name(model))
+    finally:
+        for p, data in saved.items():
+            if data is None:
+                p.unlink(missing_ok=True)
+            else:
+                p.write_bytes(data)
+    write_sums(out)
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="python -m kloopy.firmware_variants")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build", help="build every variant (needs the QMK tools)")
+    b.add_argument("--out", required=True, type=Path)
+    c = sub.add_parser("check", help="check a built set: checksums and fingerprints")
+    c.add_argument("folder", type=Path)
+    sub.add_parser("list", help="the variants and their fingerprints")
+    args = p.parse_args(argv)
+    if args.cmd == "list":
+        for v in load_variants():
+            for pid in v.products:
+                print(f"{v.id:22} {pid:6} 0x{v.recipe(pid).recipe_id:08X}  {v.name}")
+        return 0
+    if args.cmd == "build":
+        build(args.out)
+    problems = check(args.out if args.cmd == "build" else args.folder)
+    for line in problems:
+        print("PROBLEM:", line, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

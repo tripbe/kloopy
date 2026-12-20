@@ -59,7 +59,8 @@ log = logging.getLogger("kloopy.hud")
 
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
-POLL_MS = 8         # event polling (non-blocking reads)
+POLL_MS = 8         # event polling (non-blocking reads) during a gesture
+IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5 % of a laptop core)
 SCAN_MS = 3000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
@@ -615,7 +616,7 @@ class HudController(QObject):
         self._delay_done = False
         self._shown = False
 
-        self._poll = _timer(self, POLL_MS, self.poll)
+        self._poll = _timer(self, IDLE_POLL_MS, self.poll)
         self._renew = _timer(self, RENEW_MS, self.renew)
         self._scan = _timer(self, SCAN_MS, self.scan)
         self._delay = _timer(self, self.settings.delay_ms, self._delay_elapsed, single=True)
@@ -710,6 +711,7 @@ class HudController(QObject):
             return
         self._flash.stop()
         self._active = link
+        self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
@@ -738,6 +740,7 @@ class HudController(QObject):
     def _end(self, ev: GestureEvent) -> None:
         self._delay.stop()
         self._active = None
+        self._poll.setInterval(IDLE_POLL_MS)
         if not self._shown:
             return  # quick gesture: the ring never appeared
         if ev.direction != GESTURE_NONE and ev.direction < 8:
@@ -749,6 +752,7 @@ class HudController(QObject):
     def _cancel(self) -> None:
         self._delay.stop()
         self._active = None
+        self._poll.setInterval(IDLE_POLL_MS)
         self.ring.fade_out()
 
 

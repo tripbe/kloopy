@@ -15,6 +15,7 @@ from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from kloopy import hud, platform_support  # noqa: E402
+from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -100,6 +101,18 @@ class HudTests(unittest.TestCase):
         self.assertEqual(self.ring.fired, 0)
         spin(hud.FLASH_MS + hud.FADE_MS + 150)
         self.assertFalse(self.ring.isVisible())
+
+    def test_polls_slowly_while_idle(self):
+        self.assertEqual(self.ctl._poll.interval(), hud.IDLE_POLL_MS)
+        self.dev.simulate_gesture([(60, 0, 0)])
+        ends = [e for e in self.dev._events if e[2] == cc.EVT_GESTURE_END]
+        for e in ends:
+            self.dev._events.remove(e)
+        self.ctl.poll()
+        self.assertEqual(self.ctl._poll.interval(), hud.POLL_MS)  # during the gesture
+        self.dev._events.extend(ends)
+        self.ctl.poll()
+        self.assertEqual(self.ctl._poll.interval(), hud.IDLE_POLL_MS)
 
     def test_status_only_when_it_changes(self):
         seen = []

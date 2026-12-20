@@ -1177,8 +1177,9 @@ class FirmwareBuilderTests(unittest.TestCase):
         fb = self.fb
         app = QApplication.instance() or QApplication([])
         pre = self.repo / "firmware" / "prebuilt"
-        pre.mkdir(parents=True)
-        (pre / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
+        (pre / "standard").mkdir(parents=True)
+        (pre / "standard" / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
+        (pre / fb.custom_uf2_name(MODEL_ADEPT)).write_bytes(self._uf2())  # old layout: ignored
         (pre / "README.md").write_text("# x\n\nBuilt by CI run 1 (commit abc).\n\nOther.\n")
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
              mock.patch.object(fb, "build_tools_missing", lambda: "qmk"):
@@ -1191,7 +1192,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             called = []
             dlg.flash_file = lambda path=None: called.append(path)
             dlg.btn_flash_prebuilt.click()
-            self.assertEqual(called, [str(pre / fb.custom_uf2_name(MODEL_APLUS))])
+            self.assertEqual(called, [str(pre / "standard" / fb.custom_uf2_name(MODEL_APLUS))])
             dlg.close()
             nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, keymap_backup="x")
             self.assertTrue(nano.btn_flash_prebuilt.isHidden())  # no file for it: Choose File… is the default
