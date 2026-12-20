@@ -297,6 +297,7 @@ class CustomFirmwarePanel(QWidget):
     configEdited = pyqtSignal()
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
+    gestureCellsRequested = pyqtSignal()  # "show the gesture cells" (gestures-per-layer firmware)
     buildFlashRequested = pyqtSignal()
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
     assignTabRequested = pyqtSignal()  # "← Back to Assign" on the Tap / Hold page
@@ -525,10 +526,13 @@ class CustomFirmwarePanel(QWidget):
         # experimental "gestures per layer" firmware: the table below is not used
         self.lbl_layer_gestures = QLabel(
             "<b>Gestures per layer (experimental firmware):</b> this trackball takes its gestures "
-            "from the 8 gesture cells around the ball in the button map, one set per layer. "
-            "Select a cell there and assign an action, or a layer key such as "
-            "<i>Switch to Layer</i>. The threshold and four-way settings below still apply."
+            "from 8 gesture cells in the button map, one set per layer: around the ball on the "
+            "Nano 2, in the Gestures panel next to the trackball on the A+ and Adept. Select a "
+            "cell and assign an action, or a layer key such as <i>Switch to Layer</i>. The "
+            "threshold and four-way settings below still apply. "
+            "<a href=\"cells\">Show the gesture cells</a>"
         )
+        self.lbl_layer_gestures.linkActivated.connect(lambda _: self.gestureCellsRequested.emit())
         self.lbl_layer_gestures.setWordWrap(True)
         self.lbl_layer_gestures.setVisible(False)
         v.addWidget(self.lbl_layer_gestures)

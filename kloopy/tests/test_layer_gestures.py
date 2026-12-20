@@ -405,3 +405,24 @@ class GesturePanelTests(unittest.TestCase):
             finally:
                 win.close()
                 win.deleteLater()
+
+
+class GestureOverviewTests(unittest.TestCase):
+    def test_overview_rows_and_jump(self):
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True),
+                             store=ProfileStore(Path(tmp)))
+            try:
+                win._refresh_overview()
+                labels = [win.overview.verticalHeaderItem(r).text() for r in range(win.overview.rowCount())]
+                self.assertEqual(labels[0], "#1 Lower Left")
+                self.assertEqual(labels[8], "Gesture →")
+                self.assertIn("Gesture ↗", labels)
+                win.custom_fw_panel.gestureCellsRequested.emit()
+                self.assertEqual(win.selected_col, win.model.gesture_cells_col)
+                self.assertTrue(win.picker._tap_only)
+            finally:
+                win.close()
+                win.deleteLater()

@@ -637,6 +637,7 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.right_tabs.setCurrentIndex(0))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
+        self.custom_fw_panel.gestureCellsRequested.connect(self._show_gesture_cells)
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
         self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
@@ -1370,9 +1371,18 @@ class MainWindow(QMainWindow):
             rows.append((f"↻ #{col + 1} turning", texts, tips))
         return rows
 
+    def _show_gesture_cells(self) -> None:
+        """From the Gestures tab: select the current layer's first gesture cell for assigning."""
+        if self.model.gesture_cells_col < 0:
+            return
+        self.right_tabs.setCurrentWidget(self.picker)
+        self._on_button_selected(self.model.gesture_cells_col)
+
     def _refresh_overview(self) -> None:
         self.overview.populate(
-            [f"#{b.col + 1} {b.name}" for b in self.model.buttons],
+            # gesture cells go by their arrow, as on the canvas
+            [b.name if self.model.is_gesture_cell(b.col) else f"#{b.col + 1} {b.name}"
+             for b in self.model.buttons],
             self.layer_names,
             self.keymap,
             self._overview_label,
