@@ -84,6 +84,17 @@ class HudTests(unittest.TestCase):
         spin(hud.FLASH_MS + hud.FADE_MS + 150)
         self.assertFalse(self.ring.isVisible())
 
+    def test_status_only_when_it_changes(self):
+        seen = []
+        self.ctl.status.connect(seen.append)
+        self.ctl.scan()
+        self.ctl.scan()
+        self.assertEqual(seen, [])  # setUp's scan already said "1 trackball(s)"
+        self.ctl.links.clear()
+        self.ctl.links["mock"] = None
+        self.ctl.scan()
+        self.assertEqual(seen, ["0 trackball(s) with gesture events"])
+
     def test_quick_gesture_never_shows(self):
         self.ctl.apply_settings(hud.HudSettings(delay_ms=500))
         self.dev.simulate_gesture([(80, 0, 0)], fired=0)

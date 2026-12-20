@@ -643,7 +643,10 @@ class HudController(QObject):
         for link in self._open_devices(self.links):
             self.links[link.key] = link
         live = sum(1 for v in self.links.values() if v is not None)
-        self.status.emit(f"{live} trackball(s) with gesture events")
+        text = f"{live} trackball(s) with gesture events"
+        if text != getattr(self, "_last_status", None):  # scans repeat every few seconds
+            self._last_status = text
+            self.status.emit(text)
 
     def _drop(self, key: str, exc: Exception) -> None:
         log.info("Trackball %s gone: %s", key, exc)
