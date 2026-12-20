@@ -134,6 +134,12 @@ its bootloader, copies the firmware and waits for the trackball to come back. It
 your button map and macros back. Firmware is checked before it is copied; the ready-made
 files also against their checksums.
 
+Without build tools, **Flash Ready-Made Firmware** flashes a variant that ships with Kloopy:
+Standard, Gestures per layer (experimental), and on the Nano 2 Click / hold for gestures.
+The one the trackball runs now is preselected. The Custom Firmware tab shows it as
+"Running: …" (or "custom build" for your own), with a **Change…** button that opens this
+dialog.
+
 ![Confirming the bootloader jump on the trackball](screenshots/flash-confirm.png)
 
 Before the trackball restarts into flashing mode, it waits for you: hold any of its buttons

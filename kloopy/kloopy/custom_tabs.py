@@ -76,6 +76,21 @@ from .keycodes import (
 )
 
 
+
+def running_firmware_text(model_id: str, recipe_id: Optional[int]) -> str:
+    """What the trackball runs, from the recipe fingerprint it reports: a ready-made
+    variant by name, a custom build, or unknown (firmware too old to record one)."""
+    from .firmware_variants import variant_for_recipe_id
+
+    if not recipe_id:
+        return "<b>Running:</b> unknown build (this firmware does not record its build options)"
+    v = variant_for_recipe_id(model_id, recipe_id) if model_id else None
+    if v is None:
+        return f"<b>Running:</b> custom build (recipe {recipe_id:08x})"
+    tag = " — experimental" if v.experimental else ""
+    return f"<b>Running:</b> {v.name} (ready-made variant{tag})"
+
+
 class GestureCompassWidget(QWidget):
     """Interactive 8-sector compass diagram for editing mouse gestures."""
 
@@ -352,6 +367,19 @@ class CustomFirmwarePanel(QWidget):
         self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
         banner_row.addWidget(self.btn_bootloader)
         outer.addLayout(banner_row)
+
+        run_row = QHBoxLayout()
+        self.lbl_running = QLabel("")
+        self.lbl_running.setWordWrap(True)
+        run_row.addWidget(self.lbl_running, stretch=1)
+        self.btn_change_variant = QPushButton("Change…")
+        self.btn_change_variant.setToolTip(
+            "Flash another ready-made variant or build your own (opens Build & Flash)"
+        )
+        self.btn_change_variant.clicked.connect(self.buildFlashRequested.emit)
+        run_row.addWidget(self.btn_change_variant)
+        outer.addLayout(run_row)
+        self._set_running_text(None)
 
         self.subtabs = QTabWidget()
         self.subtabs.addTab(self._wrap_scroll(self._build_wheels_tab()), "1. Scroll Wheels")
@@ -1222,6 +1250,7 @@ class CustomFirmwarePanel(QWidget):
         is_supported: bool,
         is_offline: bool,
         uf2_name: str = "ploopyco_aplus_rev2_001_kde_custom.uf2",
+        model_id: str = "",
     ) -> bool:
         """Probe custom firmware channel 0x50 and populate UI. Returns True if supported.
 
@@ -1230,6 +1259,7 @@ class CustomFirmwarePanel(QWidget):
         self.client = None
         self.telemetry = None
         self._has_leds = False
+        self._set_running_text(None)
         self.btn_build_flash.setEnabled(is_supported)
         if not is_supported:
             self.fw_banner.setText("No KDE custom firmware exists for this model; these settings are unavailable.")
@@ -1254,11 +1284,19 @@ class CustomFirmwarePanel(QWidget):
         self.cfg = client.read_all()
         mode_tag = "Offline Simulation" if is_offline else f"Custom FW v{telemetry.protocol_version} • {telemetry.current_cpi} DPI"
         self.fw_banner.setText(f"Custom QMK Firmware Active ({mode_tag})")
+        if not is_offline:
+            self._set_running_text(running_firmware_text(model_id, telemetry.recipe_id))
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
         self.mark_saved()
         self.refresh_sysinfo()
         return True
+
+    def _set_running_text(self, text: Optional[str]) -> None:
+        """The "Running: …" line under the banner; hidden when there is nothing to say."""
+        self.lbl_running.setText(text or "")
+        self.lbl_running.setVisible(bool(text))
+        self.btn_change_variant.setVisible(bool(text))
 
     # ---- unsaved changes ----
     def _ui_snapshot(self) -> Dict:

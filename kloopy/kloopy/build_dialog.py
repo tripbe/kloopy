@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
 
 from . import firmware_builder as fb
 from . import firmware_manager as fm
+from . import firmware_variants as fv
 from . import platform_support, resources
 from .custom_channel import BOOT_CONFIRMED, BOOT_HOLDING, BOOT_TIMED_OUT, CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
@@ -188,7 +189,21 @@ class BuildFlashDialog(QDialog):
             self._tools_missing = (
                 f"QMK tools ({fb.build_tools_missing()}), Docker or Podman, or the GitHub CLI"
             )
-        self._prebuilt = fb.prebuilt_uf2(model)
+        # ready-made variants that have a file here, the running one (or the default) first
+        self._variants = [
+            v for v in fv.variants_for(model.model_id) if fb.prebuilt_uf2(model, v.id) is not None
+        ]
+        self._running_variant = (
+            fv.variant_for_recipe_id(model.model_id, telemetry.recipe_id)
+            if telemetry is not None else None
+        )
+        self._variant: Optional[fv.Variant] = None
+        if self._variants:
+            self._variant = next(
+                (v for v in self._variants if self._running_variant and v.id == self._running_variant.id),
+                self._variants[0],
+            )
+        self._prebuilt = fb.prebuilt_uf2(model, self._variant.id) if self._variant else None
         self._library_entry: Optional[fm.LibraryEntry] = None  # what is being flashed, if from the library
         self._build_recipe: Optional[fm.Recipe] = None
         self._build_method = ""
@@ -328,14 +343,25 @@ class BuildFlashDialog(QDialog):
             note.setWordWrap(True)
             v.addWidget(note)
         if self._prebuilt:
-            origin = fb.prebuilt_origin(self._prebuilt)
-            pre = QLabel(
-                f"<b>Ready-made firmware:</b> {self._prebuilt.name} (default build options). "
-                + (origin if origin else "")
-            )
-            pre.setWordWrap(True)
-            pre.setToolTip(str(self._prebuilt))
-            v.addWidget(pre)
+            vrow = QHBoxLayout()
+            vrow.addWidget(QLabel("<b>Ready-made firmware:</b>"))
+            self.cmb_variant = QComboBox()
+            for var in self._variants:
+                label = var.name
+                if self._running_variant and var.id == self._running_variant.id:
+                    label += "  (running now)"
+                self.cmb_variant.addItem(label, var.id)
+                self.cmb_variant.setItemData(
+                    self.cmb_variant.count() - 1, var.description, Qt.ItemDataRole.ToolTipRole
+                )
+            self.cmb_variant.setCurrentIndex(self._variants.index(self._variant))
+            self.cmb_variant.currentIndexChanged.connect(self._on_variant_changed)
+            vrow.addWidget(self.cmb_variant, stretch=1)
+            v.addLayout(vrow)
+            self.lbl_variant = QLabel()
+            self.lbl_variant.setWordWrap(True)
+            v.addWidget(self.lbl_variant)
+            self._show_variant()
 
         self.chk_restore = QCheckBox("Restore my current button map and macros after flashing")
         self._can_restore = bool(keymap_backup)
@@ -363,9 +389,7 @@ class BuildFlashDialog(QDialog):
         self.btn_flash_prebuilt.setToolTip(
             "Flash the firmware shipped with Kloopy (default build options), no build needed"
         )
-        self.btn_flash_prebuilt.clicked.connect(
-            lambda: self.flash_file(str(self._prebuilt)) if self._prebuilt else None
-        )
+        self.btn_flash_prebuilt.clicked.connect(self.flash_prebuilt)
         self.btn_flash_prebuilt.setVisible(self._prebuilt is not None)
         self.btn_flash_file = QPushButton("Choose File…")
         self.btn_flash_file.setToolTip(
@@ -628,7 +652,52 @@ class BuildFlashDialog(QDialog):
             return
         self._begin_flash()
 
-    def flash_file(self, path: Optional[str] = None, entry: Optional[fm.LibraryEntry] = None) -> None:
+    def _on_variant_changed(self, index: int) -> None:
+        if 0 <= index < len(self._variants):
+            self._variant = self._variants[index]
+            self._prebuilt = fb.prebuilt_uf2(self.model, self._variant.id)
+            self._show_variant()
+
+    def _show_variant(self) -> None:
+        """The chosen variant's description, file and origin under the choice."""
+        if self._variant is None or self._prebuilt is None:
+            return
+        origin = fb.prebuilt_origin(self._prebuilt)
+        text = self._variant.description
+        if self._variant.experimental:
+            text = "<b>Experimental.</b> " + text
+        self.lbl_variant.setText(
+            f"{text}<br><small>{self._prebuilt.name}. {origin}</small>"
+        )
+        self.lbl_variant.setToolTip(str(self._prebuilt))
+        self.cmb_variant.setToolTip(self._variant.description)
+
+    def variant_flash_note(self) -> str:
+        """Extra words for the confirmation when flashing the chosen variant."""
+        var = self._variant
+        if var is None:
+            return ""
+        notes = []
+        if var.experimental:
+            notes.append(f"\"{var.name}\" is experimental: it may change or have bugs.")
+        was = self._running_variant
+        layout_change = var.changes_layout != (was.changes_layout if was else False)
+        if layout_change:
+            notes.append(
+                "This changes the size of the button map, so the firmware starts with an empty one. "
+                "Kloopy backs up your button map and macros first and restores them afterwards "
+                "(keep \"Restore my current button map and macros\" ticked)."
+            )
+        return ("\n\n" + "\n\n".join(notes)) if notes else ""
+
+    def flash_prebuilt(self) -> None:
+        """Flash the ready-made file of the chosen variant."""
+        if self._prebuilt is None:
+            return
+        self.flash_file(str(self._prebuilt), note=self.variant_flash_note())
+
+    def flash_file(self, path: Optional[str] = None, entry: Optional[fm.LibraryEntry] = None,
+                   note: str = "") -> None:
         """Flash a ready-made UF2 (no build): pick it, check it, confirm, then flash."""
         if path is None:
             path, _ = QFileDialog.getOpenFileName(
@@ -653,7 +722,7 @@ class BuildFlashDialog(QDialog):
             self,
             "Flash Firmware File",
             f"Flash {uf2.name} to the {self.model.short_name}?\n\n{desc}\n\n"
-            "This replaces the trackball's firmware." + warn,
+            "This replaces the trackball's firmware." + note + warn,
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
