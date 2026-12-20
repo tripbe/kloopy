@@ -3018,8 +3018,9 @@ class WheelUiTests(unittest.TestCase):
         self.assertEqual(wl.right_mode, WHEEL_MODE_CUSTOM_KEYS)
         self.assertNotEqual(wl.right_cw, 0)
         self.assertNotEqual(wl.right_ccw, 0)
-        self.assertIn("↻", win.canvas._wheel_turn_labels[7])
-        self.assertIn("↺", win.canvas._wheel_turn_labels[7])
+        from kloopy.glyphs import CCW, CW
+        self.assertIn(CW, win.canvas._wheel_turn_labels[7])
+        self.assertIn(CCW, win.canvas._wheel_turn_labels[7])
 
     def test_assign_to_turn_direction(self):
         from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS
@@ -3538,8 +3539,51 @@ class LayerTransferTests(unittest.TestCase):
         r = pp.preview(path.read_bytes(), path.name)
         self.assertIn("Layer file", r.html)
         self.assertIn("<td>4: L4: Vim</td>", r.html)  # its real layer number
-        self.assertIn("↻ KC_J ↺ KC_K", r.html)  # wheel turning shown
+        from kloopy.glyphs import CCW, CW
+        self.assertIn(f"{CW} KC_J {CCW} KC_K", r.html)  # wheel turning shown
         self.assertIn("Vim: save (:w)", r.html)  # the macro it brings is listed
+
+
+
+class GlyphAndLayerTabTests(unittest.TestCase):
+    def setUp(self):
+        from PyQt6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+
+    def test_windows_gets_plain_rotation_labels(self):
+        from unittest import mock
+        import importlib
+        from kloopy import glyphs, platform_support
+        try:
+            with mock.patch.object(platform_support, "IS_WINDOWS", True):
+                importlib.reload(glyphs)
+                self.assertEqual((glyphs.CW, glyphs.CCW), ("CW", "CCW"))
+            with mock.patch.object(platform_support, "IS_WINDOWS", False):
+                importlib.reload(glyphs)
+                self.assertEqual((glyphs.CW, glyphs.CCW), ("↻", "↺"))
+        finally:
+            importlib.reload(glyphs)
+
+    def test_rotation_icons_are_drawn(self):
+        from kloopy.glyphs import rotation_icon
+        a = rotation_icon(True, 16).pixmap(16, 16).toImage()
+        b = rotation_icon(False, 16).pixmap(16, 16).toImage()
+        self.assertFalse(a.isNull())
+        self.assertNotEqual(a, b)  # mirrored arrows
+
+    def test_layer_tabs_keep_full_names_when_narrow(self):
+        from PyQt6.QtGui import QColor
+        from kloopy.layer_views import LayerBar
+        bar = LayerBar()
+        names = [f"L{i}: A rather long layer name {i}" for i in range(8)]
+        bar.set_layers(names, {i: QColor("red") for i in range(8)}, 0)
+        bar.resize(220, 30)
+        bar.show()
+        self.app.processEvents()
+        fm = bar.fontMetrics()
+        for i in range(bar.count()):
+            self.assertGreaterEqual(bar.tabRect(i).width(), fm.horizontalAdvance(bar.tabText(i)))
+        bar.close()
 
 
 if __name__ == "__main__":

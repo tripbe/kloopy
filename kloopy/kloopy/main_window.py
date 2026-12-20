@@ -58,6 +58,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .glyphs import CW, rotation_icon
 from . import platform_support, resources
 from .qt_util import submenu
 from .canvas import TrackballCanvas
@@ -707,10 +708,12 @@ class MainWindow(QMainWindow):
         self.wheel_target_buttons = {}
         for key, title, tip in (
             ("press", "Press", "Actions from the Assign pane go to pressing the wheel"),
-            ("cw", "Turn ↻", "Actions from the Assign pane go to turning clockwise (↻)"),
-            ("ccw", "Turn ↺", "Actions from the Assign pane go to turning counter-clockwise (↺)"),
+            ("cw", "Turn", "Actions from the Assign pane go to turning clockwise"),
+            ("ccw", "Turn", "Actions from the Assign pane go to turning counter-clockwise"),
         ):
             b = QPushButton(title)
+            if key != "press":
+                b.setIcon(rotation_icon(key == "cw"))
             b.setCheckable(True)
             b.setToolTip(tip)
             self.wheel_target_group.addButton(b)
@@ -1377,7 +1380,7 @@ class MainWindow(QMainWindow):
                 texts.append(short)
                 tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
                             f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
-            rows.append((f"↻ #{col + 1} turning", texts, tips))
+            rows.append((f"{CW} #{col + 1} turning", texts, tips))
         return rows
 
     def _show_gesture_cells(self) -> None:

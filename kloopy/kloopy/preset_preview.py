@@ -16,6 +16,7 @@ import sys
 import tempfile
 from typing import List, Optional
 
+from .glyphs import CCW, CW
 from . import macro_presets as mp
 from .devices import DeviceModel
 from .keycodes import describe_keycode, format_keycode
@@ -250,7 +251,7 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
 
         def turn(mode: int, cw: int, ccw: int) -> str:
             if mode == WHEEL_MODE_CUSTOM_KEYS:
-                return f"↻ {_e(format_keycode(cw))} ↺ {_e(format_keycode(ccw))}"
+                return f"{CW} {_e(format_keycode(cw))} {CCW} {_e(format_keycode(ccw))}"
             return _e(mode_names.get(mode, f"mode {mode}"))
 
         for i, w in sorted(profile.layer_wheels.items()):

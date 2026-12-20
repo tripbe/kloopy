@@ -274,10 +274,14 @@ cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
 
 ## License
 
-GPL-2.0-or-later (see `LICENSE`), the same as QMK. The drag-scroll straightening and
-task-switch code in `firmware/common/` is adapted from
-[plodah/qmk_modules](https://github.com/plodah/qmk_modules) and stays under its GPL-2.0 license.
-Full credits are in [docs/TOUR.md](docs/TOUR.md#credits).
+Kloopy's own code is GPL-2.0-or-later (see `LICENSE`), the same as most of QMK. The
+distributed firmware files and apps contain GPL-3.0 parts (ChibiOS/RT in the firmware, PyQt6
+in the apps), so each of them as a whole is distributed under GPL-3.0; the source is this
+repository. The drag-scroll straightening and task-switch code in `firmware/common/` is
+adapted from [plodah/qmk_modules](https://github.com/plodah/qmk_modules) and keeps plodah's
+GPL-2.0 terms. All components and their licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); full credits are in
+[docs/TOUR.md](docs/TOUR.md#credits).
 
 Kloopy is an independent project and is not affiliated with or endorsed by Ploopy
 Corporation. "Ploopy" is used only to name the hardware it supports.
