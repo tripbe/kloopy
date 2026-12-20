@@ -3738,7 +3738,8 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         dlg.flash_file = lambda path=None, note="", **kw: called.append((path, note))
         dlg.btn_flash_prebuilt.click()
         path, note = called[0]
-        self.assertTrue(path.endswith("layer-gestures/" + self.fb.custom_uf2_name(MODEL_APLUS)))
+        self.assertEqual(Path(path).parent.name, "layer-gestures")
+        self.assertEqual(Path(path).name, self.fb.custom_uf2_name(MODEL_APLUS))
         self.assertIn("experimental", note)
         self.assertIn("button map", note)  # the layout changes from standard
         dlg.close()
