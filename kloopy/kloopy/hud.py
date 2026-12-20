@@ -53,6 +53,7 @@ from .custom_channel import (
     GestureEvent,
     parse_event,
 )
+from .devices import layer_gesture_codes
 from .keycodes import QK_MACRO, QK_TO, describe_keycode
 
 log = logging.getLogger("kloopy.hud")
@@ -221,12 +222,8 @@ class DeviceLink:
         transparent show layer 0's (layers switched with Switch to Layer sit on layer 0)."""
         if not self.per_layer or not self.cells:
             return self.labels
-        row = self.cells[layer] if layer < len(self.cells) else self.cells[0]
         out = []
-        for d in range(8):
-            kc = row[d] if d < len(row) else 0
-            if kc == KC_TRNS and self.cells[0]:
-                kc = self.cells[0][d]
+        for kc in layer_gesture_codes(self.cells, layer):
             if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
                 out.append((self.layer_title(kc & 0x1F), "Switch layer"))
             else:

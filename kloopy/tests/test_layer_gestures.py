@@ -227,7 +227,7 @@ class WindowTests(unittest.TestCase):
                 self.assertFalse(win.btn_kde_setup.isEnabled())
                 panel = win.custom_fw_panel
                 self.assertFalse(panel.lbl_layer_gestures.isHidden())
-                self.assertFalse(panel.compass.isEnabled())
+                self.assertTrue(panel.compass.isEnabled())  # it shows the layer's cells and selects them
                 self.assertTrue(panel.spn_gest_thresh.isEnabled())
                 win.canvas.resize(420, 460)
                 self.assertFalse(win.canvas.grab().isNull())
@@ -440,6 +440,43 @@ class GestureOverviewTests(unittest.TestCase):
                 win.custom_fw_panel.gestureCellsRequested.emit()
                 self.assertEqual(win.selected_col, win.model.gesture_cells_col)
                 self.assertTrue(win.picker._tap_only)
+            finally:
+                win.close()
+                win.deleteLater()
+
+
+class GesturesTabPerLayerTests(unittest.TestCase):
+    """Per-layer firmware: the Gestures tab's compass shows the current layer's cells."""
+
+    def test_shared_fall_through_rule(self):
+        from kloopy.devices import layer_gesture_codes
+        cells = [[10 + d for d in range(8)], [TRNS] * 3 + [99] + [TRNS] * 4]
+        self.assertEqual(layer_gesture_codes(cells, 1), [10, 11, 12, 99, 14, 15, 16, 17])
+        self.assertEqual(layer_gesture_codes(cells, 5), cells[0])  # no such layer: layer 0
+        self.assertEqual(layer_gesture_codes([], 0), [0] * 8)
+
+    def test_compass_follows_the_layer(self):
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+            win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
+            try:
+                panel = win.custom_fw_panel
+                self.assertTrue(panel._per_layer)
+                self.assertEqual(panel.compass._keycodes, list(DEFAULT_GESTURE_KEYCODES))
+                win._write_single_keycode(1, 1 + 6, parse_keycode("C(KC_T)"))  # N on layer 1
+                win._on_layer_changed(1)
+                expected = list(DEFAULT_GESTURE_KEYCODES)
+                expected[6] = parse_keycode("C(KC_T)")
+                self.assertEqual(panel.compass._keycodes, expected)  # others fall through
+                self.assertIn("layer 1", panel.lbl_gest_layer.text())
+                self.assertTrue(panel.compass.isEnabled())
+                self.assertFalse(panel._btn_kde_gest.isEnabled())
+                panel.compass.directionSelected.emit(6)  # clicking North selects that cell
+                self.assertEqual(win.selected_col, 1 + 6)
+                win._on_layer_changed(0)
+                self.assertEqual(panel.compass._keycodes, list(DEFAULT_GESTURE_KEYCODES))
             finally:
                 win.close()
                 win.deleteLater()

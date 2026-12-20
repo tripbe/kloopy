@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import firmware_catalog
 from .keycodes import (
@@ -367,6 +367,17 @@ DEFAULT_GESTURE_KEYCODES: Tuple[int, ...] = (
 )
 # Models whose firmware has the experimental "gestures per layer" build option
 LAYER_GESTURE_MODELS: Tuple[str, ...] = ("nano2", "aplus", "adept")
+
+
+def layer_gesture_codes(cells_by_layer: Sequence[Sequence[int]], layer: int) -> List[int]:
+    """The 8 gesture actions with `layer` on top, from each layer's 8 gesture cells: a
+    transparent cell gives layer 0's action (layers are switched on top of layer 0). Used by
+    the Gestures tab and the on-screen guide."""
+    if not cells_by_layer:
+        return [0] * 8
+    base = list(cells_by_layer[0]) + [0] * 8
+    row = list(cells_by_layer[layer] if 0 <= layer < len(cells_by_layer) else cells_by_layer[0]) + [0] * 8
+    return [base[d] if row[d] == 0x0001 else row[d] for d in range(8)]
 
 
 def with_gesture_cells(model: DeviceModel) -> DeviceModel:

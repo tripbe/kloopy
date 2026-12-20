@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import time
 
 from pathlib import Path
@@ -70,7 +71,7 @@ from .custom_channel import (
     describe_wheel_turn,
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes
 from .github_dialog import GitHubFilesDialog
 from .preset_preview import PreviewContext, detect_us_layout
 from .hid_device import (
@@ -639,6 +640,8 @@ class MainWindow(QMainWindow):
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.gestureCellsRequested.connect(self._show_gesture_cells)
+        self.custom_fw_panel.gestureCellSelected.connect(
+            lambda d: self._show_gesture_cells(d))
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
         self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
@@ -1383,12 +1386,12 @@ class MainWindow(QMainWindow):
             rows.append((f"{CW} #{col + 1} turning", texts, tips))
         return rows
 
-    def _show_gesture_cells(self) -> None:
-        """From the Gestures tab: select the current layer's first gesture cell for assigning."""
+    def _show_gesture_cells(self, direction: int = 0) -> None:
+        """From the Gestures tab: select a gesture cell of the current layer for assigning."""
         if self.model.gesture_cells_col < 0:
             return
         self.right_tabs.setCurrentWidget(self.picker)
-        self._on_button_selected(self.model.gesture_cells_col)
+        self._on_button_selected(self.model.gesture_cells_col + direction)
 
     def _refresh_overview(self) -> None:
         self.overview.populate(
@@ -1621,6 +1624,12 @@ class MainWindow(QMainWindow):
         self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
         if self.model.gesture_cells_col >= 0:
             self.canvas.set_gesture_trigger(self._gesture_trigger_text(self.current_layer))
+            first = self.model.gesture_cells_col
+            cells = [row[first:first + 8] for row in self.keymap]
+            name = self.layer_names[self.current_layer] if self.current_layer < len(self.layer_names) else ""
+            self.custom_fw_panel.set_layer_gestures(
+                self.current_layer, layer_gesture_codes(cells, self.current_layer),
+                re.sub(r"^L\d+:\s*", "", name))
         target = self.wheel_target()
         if target == "press":
             self.picker.set_current_code(row[self.selected_col])
