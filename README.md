@@ -62,6 +62,7 @@ needed). Or run from source, see [Setup](#setup).
 | `examples/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |
 | `examples/vim-layer-aplus.json` | A layer file: layer 4 for Vim / Neovim (Esc, save, undo/redo, search, wheels j/k and n/N); importing it changes only layer 4 |
 | `examples/gesture-layers-nano2.json` | Layers 0–4 for the Nano 2 with the experimental "gestures per layer" firmware: layer 0 picks Browsing, Desktops, Media or Windows by gesture, each of those has its own gestures and a gesture back to layer 0 |
+| `examples/gesture-layers-windows-aplus.json` | The same idea for the A+ on Windows 11 (layer file: layers 0 and 4–7, so layers 1–3 keep their buttons): layer 0 is a layer picker, one flick to any of the 7 other layers; Browsing, Desktops (Task View, new desktop), Media and Windows (snap, maximize, Snap Layouts, next monitor) have their own gestures |
 | `presets/` | Macro and tap/hold presets Kloopy fetches from GitHub (browser, editing, desktop, media and meetings) |
 
 ## Requirements

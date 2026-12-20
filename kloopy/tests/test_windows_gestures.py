@@ -123,3 +123,43 @@ class GesturesTabTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowsGestureLayersExampleTests(unittest.TestCase):
+    """examples/gesture-layers-windows-aplus.json: a layer file for the A+ with the
+    "gestures per layer" firmware, Windows 11 shortcuts."""
+
+    PATH = Path(__file__).resolve().parents[2] / "examples" / "gesture-layers-windows-aplus.json"
+
+    def _load(self, model):
+        from kloopy.profiles import load_layout_json
+
+        return load_layout_json(self.PATH, expected_model=model)
+
+    def test_loads_with_and_without_the_gesture_cells(self):
+        from kloopy.devices import MODEL_APLUS, with_gesture_cells
+
+        wide = self._load(with_gesture_cells(MODEL_APLUS))
+        self.assertEqual(wide.layer_indices, [0, 4, 5, 6, 7])  # layers 1-3 stay untouched
+        self.assertEqual({len(r) for r in wide.keymap}, {16})
+        narrow = self._load(MODEL_APLUS)  # usual firmware: the cells are cut off
+        self.assertEqual({len(r) for r in narrow.keymap}, {8})
+
+    def test_every_gesture_is_a_valid_windows_shortcut(self):
+        from kloopy.devices import MODEL_APLUS, with_gesture_cells
+        from kloopy.keycodes import gesture_tap_problem
+
+        p = self._load(with_gesture_cells(MODEL_APLUS))
+        with as_windows():
+            for layer, row in zip(p.layer_indices, p.keymap):
+                for code in row[8:]:
+                    self.assertIsNone(gesture_tap_problem(code), (layer, hex(code)))
+                    name = describe_keycode(code)
+                    self.assertNotIn("Meta", name, layer)
+                    self.assertNotIn("KDE", name, layer)
+            # layer 0 is a layer picker: one flick to every other layer (and South back to 0)
+            self.assertEqual(sorted(p.keymap[0][8:]), sorted(parse_keycode(f"TO({i})") for i in range(8)))
+            # every gesture layer has a way back to layer 0
+            back = parse_keycode("TO(0)")
+            for layer, row in zip(p.layer_indices[1:], p.keymap[1:]):
+                self.assertIn(back, row[8:], layer)

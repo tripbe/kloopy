@@ -477,6 +477,8 @@ WINDOWS_ONLY_NAMES: Dict[int, str] = {
     QK_LGUI | 0x0052: "Maximize (Win+Up)",
     QK_LGUI | 0x0051: "Restore / Minimize (Win+Down)",
     QK_LGUI | 0x001D: "Snap Layouts (Win+Z)",
+    QK_LGUI | QK_LSFT | 0x004F: "Move to Next Monitor (Win+Shift+Right)",
+    QK_LGUI | QK_LSFT | 0x0050: "Move to Prev Monitor (Win+Shift+Left)",
     QK_LGUI | 0x000F: "Lock (Win+L)",
     QK_LGUI | 0x0008: "File Explorer (Win+E)",
     QK_LGUI | 0x0016: "Search (Win+S)",
