@@ -48,4 +48,6 @@ list explains every field. In short:
 
 Whole button maps live in [`examples/`](../examples/): `kde-layer-aplus.json` (layer 3 =
 KDE Plasma shortcuts) and `windows-layer-aplus.json` (layer 3 = Windows 11 shortcuts). The
-same window previews and imports them.
+same window previews and imports them, and asks which layers to take. `vim-layer-aplus.json`
+is a layer file (`"scope": "layers"`, made with Export → some layers): importing it changes only
+layer 4 and brings its wheel turning and macro along.

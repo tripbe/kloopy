@@ -107,7 +107,8 @@ from .keycodes import (
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
 from .macros import MacroNames, MacroSlot, macro_title, read_slots, risky_steps, summarize, write_slots
-from .layer_views import LayerBar, LayersOverview, layer_short_name
+from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_profile, plan_import
+from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from .profiles import (
@@ -2336,7 +2337,10 @@ class MainWindow(QMainWindow):
             path.write_bytes(data)
             return self.import_layout_from_path(path, confirm=True)
 
-    def import_layout_from_path(self, path: Path, confirm: bool = False) -> bool:
+    def import_layout_from_path(self, path: Path, confirm: bool = False, mapping=None) -> bool:
+        """Import a profile, VIA layout or layer file. With confirm, a window asks which layers
+        to take (all layers of a full profile = the whole profile, as before). mapping: file
+        layer → target layer, or "all"; None without confirm = the whole file."""
         try:
             profile = load_layout_json(path, expected_model=self.model)
         except Exception as exc:
@@ -2353,7 +2357,15 @@ class MainWindow(QMainWindow):
             )
             return False
 
-        if confirm:
+        if confirm and mapping is None:
+            mapping = self._ask_layer_import(profile, path)
+            if mapping is None:
+                return False
+        if mapping is None and profile.layer_indices is not None:
+            mapping = {i: i for i in profile.layer_indices}
+        if isinstance(mapping, dict):
+            return self._apply_layer_import(profile, mapping, path)
+        if confirm:  # the whole profile: list everything it changes (security review, finding 3)
             active_layers = [
                 f"Layer {i} ({profile.layer_names[i]}): "
                 + ", ".join(format_keycode(k) for k in row)
@@ -2400,6 +2412,76 @@ class MainWindow(QMainWindow):
             self.custom_fw_panel.push_to_device_and_save()
         return True
 
+    def _ask_layer_import(self, profile, path: Path):
+        """The import window's layer choice. Returns "all" (whole profile), a mapping, or None."""
+        layers = file_layers(profile)
+        label = self._overview_label
+        macros = file_macros(profile)
+        extra = []
+        if macros:
+            risky = [m.name or f"macro {i}" for i, m in macros.items() if risky_steps(m.steps)]
+            extra.append(f"The file has {len(macros)} macro(s); the chosen layers' macros go into free slots."
+                         + (f" ⚠ Typing text or system shortcuts: {', '.join(risky)}." if risky else ""))
+        if any(l.wheel is not None for l in layers) and self.model.model_id == "aplus":
+            extra.append("Wheel turning of the chosen layers comes along.")
+        is_full = profile.layer_indices is None
+        intro = (f"Import from {path.name} ({profile.name}) into your {self.model.short_name}. "
+                 + ("All layers = the whole profile, with its settings, as before. Some layers = only those layers. "
+                    if is_full else "This is a layer file: only these layers change. ")
+                 + "Your button map is backed up first; Undo brings it back.")
+        if extra:
+            intro += "\n\n" + " ".join(extra)
+        dlg = LayerPickDialog(
+            self, "Import layers", intro,
+            [(l.index, l.name, layer_summary(l, label)) for l in layers],
+            checked=[l.index for l in layers], targets=self.layer_names, ok_text="Import",
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        mapping = dlg.mapping()
+        if is_full and mapping == {i: i for i in range(len(profile.keymap))}:
+            return "all"
+        return mapping
+
+    def _apply_layer_import(self, profile, mapping: Dict[int, int], path: Path) -> bool:
+        """Write only the chosen layers, their wheel turning and the macros they use."""
+        current = self.macro_editor.saved_slots() if self._macro_count else []
+        plan = plan_import(self.keymap, current, profile, mapping)
+        backup = self.store.save_backup(self.keymap, label=f"pre_import_{path.stem}", model=self.model)
+        if plan.macros:
+            slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]
+            for i, m in plan.macros.items():
+                slots[i] = m
+            self._write_macros(slots)
+        targets = sorted(set(mapping.values()))
+        self._write_full_keymap(
+            plan.keymap, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
+                                    f"(backup: {backup.name})",
+        )
+        for dst, name in plan.names.items():
+            self._set_layer_name(dst, name)
+        notes = list(plan.notes)
+        if plan.wheels:
+            if self._has_custom_fw and self.model.model_id == "aplus":
+                cfg = self.custom_fw_panel.collect_config_from_ui()
+                for dst, wheel in plan.wheels.items():
+                    cfg.wheels.layers[dst] = wheel
+                self.custom_fw_panel.load_config_into_ui(cfg)
+                client = self.custom_fw_panel.client
+                try:
+                    for dst in plan.wheels:
+                        client.write_wheel_layer(dst, cfg.wheels.layers[dst])
+                    client.commit_eeprom()
+                    self.custom_fw_panel.mark_saved("wheels")
+                except Exception as exc:
+                    notes.append(f"The wheel turning wasn't saved: {exc}")
+            elif self.model.model_id == "aplus":
+                notes.append("The wheel turning in the file needs the Kloopy custom firmware; it wasn't applied.")
+        self._refresh_canvas_and_summary()
+        if notes:
+            QMessageBox.information(self, "Layers imported", "\n".join(notes))
+        return True
+
     def _save_layout_json(self, force_via: bool = False) -> None:
         slug = f"ploopy-{self.model.model_id}"
         if force_via:
@@ -2418,9 +2500,43 @@ class MainWindow(QMainWindow):
         if not fn:
             return
         use_via = force_via or ("VIA Layout" in selected_filter) or fn.endswith(".layout.json")
-        self.save_layout_to_path(Path(fn), via_format=use_via)
+        layers = None
+        if not use_via and len(self.keymap) > 1:
+            dlg = LayerPickDialog(
+                self, "Export layers",
+                "Choose the layers to save. All layers = a full profile with every setting and macro. "
+                "Some layers = a layer file with those layers, their wheel turning and the macros they use; "
+                "importing it changes only those layers. (VIA files always hold every layer.)",
+                [(fl.index, fl.name, layer_summary(fl, self._overview_label))
+                 for fl in file_layers(self._full_profile(Path(fn).stem))],
+                checked=list(range(len(self.keymap))), ok_text="Save",
+            )
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            chosen = dlg.chosen()
+            if chosen != list(range(len(self.keymap))):
+                layers = chosen
+        self.save_layout_to_path(Path(fn), via_format=use_via, layers=layers)
 
-    def save_layout_to_path(self, path: Path, via_format: bool = False) -> Path:
+    def _full_profile(self, name: str) -> Profile:
+        return Profile(
+            name=name,
+            keymap=self.keymap,
+            layer_names=self.layer_names,
+            kde_mouse=self.kde_mouse_settings if self.kde_mouse.available else None,
+            device=self.model.model_id,
+            custom_config=(
+                self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
+            ),
+            macros=self._current_macros(),
+        )
+
+    def save_layout_to_path(self, path: Path, via_format: bool = False, layers=None) -> Path:
+        """Save a full profile, or with `layers` a layer file holding only those layers."""
+        if layers is not None and not via_format:
+            out = save_layout_json(path, make_layer_profile(self._full_profile(path.stem), layers))
+            self._report(f"Saved layer(s) {', '.join(map(str, sorted(layers)))} to {out}", 5000)
+            return out
         profile = Profile(
             name=path.stem.replace(".layout", ""),
             keymap=self.keymap,

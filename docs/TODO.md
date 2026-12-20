@@ -55,6 +55,13 @@ Not decided; kept for later. Two ways:
 Check first whether current Chrome still runs on macOS 11. If done in another session,
 use its own branch and avoid editing `firmware/common/ploopy_kde.c` in parallel.
 
+## VIA file round trip (later, agreed 2026-12-19)
+
+Kloopy reads and writes VIA `.layout.json` button maps, but no file has been through
+usevia.app yet. Test: export a VIA file from Kloopy, load it in usevia.app, export it there,
+import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN1` →
+`MS_BTN1`). Also open: reading VIA's macros (its own text format), which Kloopy ignores today.
+
 ## Gesture / layer overlay (HUD) for KDE (idea, 2026-12-19)
 
 Agreed in principle; to be started in a new session with its own plan. Goal: while a

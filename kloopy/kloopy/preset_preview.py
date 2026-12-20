@@ -216,9 +216,17 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
         profile = load_layout_json(path, expected_model=ctx.model)
     model = profile.model
     warnings: List[str] = []
+    is_layer_file = profile.layer_indices is not None
+    indices = profile.layer_indices if is_layer_file else list(range(len(profile.keymap)))
+    # a layer file carries only the macros its layers use, with their slot numbers
+    macros = (dict(profile.layer_macros) if is_layer_file
+              else {i: m for i, m in enumerate(profile.macros or [])})
+    n_macros = len([m for m in macros.values() if m.steps])
     out = [f"<h3>{_e(profile.name)}</h3>",
-           f"<p>Layout for <b>{_e(model.name)}</b> · {len(profile.keymap)} layers"
-           + (f" · {len(profile.macros)} macros" if profile.macros else "") + "</p>"]
+           (f"<p>Layer file for <b>{_e(model.name)}</b> · layer(s) {', '.join(map(str, indices))}: "
+            "importing changes only these layers"
+            if is_layer_file else f"<p>Layout for <b>{_e(model.name)}</b> · {len(profile.keymap)} layers")
+           + (f" · {n_macros} macros" if n_macros else "") + "</p>"]
     if profile.notes:
         out.append(f"<p><i>{_e(profile.notes)}</i></p>")
     if ctx.model is not None and model.model_id != ctx.model.model_id:
@@ -227,19 +235,33 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
     used = set()
     out.append("<table cellspacing=4><tr><th align=left>Layer</th>" +
                "".join(f"<th>#{c + 1}</th>" for c in range(model.cols)) + "</tr>")
-    for i, row in enumerate(profile.keymap):
-        if all(k == 0x0001 for k in row):
+    for pos, (i, row) in enumerate(zip(indices, profile.keymap)):
+        if all(k == 0x0001 for k in row) and not is_layer_file:
             continue
         used.update(row)
-        lname = profile.layer_names[i] if i < len(profile.layer_names) else f"Layer {i}"
+        lname = profile.layer_names[pos] if pos < len(profile.layer_names) else f"Layer {i}"
         cells = "".join(f"<td title='{_e(describe_keycode(k))}'>{_e(format_keycode(k))}</td>" for k in row)
         out.append(f"<tr><td>{i}: {_e(lname)}</td>{cells}</tr>")
     out.append("</table>")
-    if profile.macros:
+    if profile.layer_wheels:
+        out.append("<h4>Wheel turning</h4><ul>")
+        from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_LABELS
+        mode_names = dict(WHEEL_MODE_LABELS)
+
+        def turn(mode: int, cw: int, ccw: int) -> str:
+            if mode == WHEEL_MODE_CUSTOM_KEYS:
+                return f"↻ {_e(format_keycode(cw))} ↺ {_e(format_keycode(ccw))}"
+            return _e(mode_names.get(mode, f"mode {mode}"))
+
+        for i, w in sorted(profile.layer_wheels.items()):
+            out.append(f"<li>Layer {i}: left wheel {turn(w.left_mode, w.left_cw, w.left_ccw)} · "
+                       f"right wheel {turn(w.right_mode, w.right_cw, w.right_ccw)}</li>")
+        out.append("</ul>")
+    if n_macros:
         out.append("<h4>Macros</h4><ul>")
         sensitive = []
         risky = []
-        for i, m in enumerate(profile.macros):
+        for i, m in sorted(macros.items()):
             if not m.steps:
                 continue
             if _layout_sensitive(m.steps):
@@ -250,7 +272,7 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
         out.append("</ul>")
         if risky:
             warnings.insert(0, RISKY_WARNING.format(names=", ".join(risky)))
-        size = _macro_bytes([m.steps for m in profile.macros])
+        size = _macro_bytes([m.steps for m in macros.values()])
         out.append(f"<p>Macros: {size} bytes" + (f" of {ctx.macro_buffer}" if ctx.macro_buffer else "") + "</p>")
         if ctx.macro_buffer and size > ctx.macro_buffer:
             warnings.append(f"The macros need {size} bytes; the trackball has room for {ctx.macro_buffer}.")

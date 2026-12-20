@@ -116,6 +116,13 @@ step and warnings for macros that type text or press system shortcuts. Presets c
 to the empty slots right away or kept under "My Presets"; layouts go through the normal
 import. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
 
+Both can work with single layers. Export asks which layers to save: all of them make a full
+profile, some of them a *layer file* with those layers, their wheel turning and the macros they
+use. Importing a profile or layer file asks which layers to take; with one layer ticked,
+"Put it into" chooses its layer number. Only those layers change, the macros go into free
+macro slots, and Undo brings the old map back. `examples/vim-layer-aplus.json` is such a file
+(layer 4 for Vim / Neovim).
+
 ![Import window previewing a presets file](screenshots/import.png)
 
 ## Build & Flash

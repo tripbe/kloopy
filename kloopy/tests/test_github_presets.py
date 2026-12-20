@@ -265,7 +265,8 @@ class ImportConfirmationTests(unittest.TestCase):
                              store=ProfileStore(base_dir=Path(tmp) / "cfg"))
             asked = []
             with mock.patch.object(QMessageBox, "question",
-                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No):
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No), \
+                 mock.patch.object(win, "_ask_layer_import", return_value="all"):  # all layers chosen
                 win.import_layout_from_path(path, confirm=True)
             win.close()
         text = asked[0]
@@ -382,7 +383,8 @@ class FollowUpReviewTests(unittest.TestCase):
                              store=ProfileStore(base_dir=Path(tmp) / "cfg"))
             asked = []
             with mock.patch.object(QMessageBox, "question",
-                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No):
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No), \
+                 mock.patch.object(win, "_ask_layer_import", return_value="all"):  # all layers chosen
                 self.assertFalse(win.import_layout_from_path(path, confirm=True))
             win.close()
         self.assertTrue(asked and "Also included" not in asked[0])
