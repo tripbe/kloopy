@@ -480,3 +480,22 @@ class GesturesTabPerLayerTests(unittest.TestCase):
             finally:
                 win.close()
                 win.deleteLater()
+
+
+class ProfileWidthTests(unittest.TestCase):
+    def test_export_keeps_the_gesture_cells(self):
+        from kloopy.profiles import Profile
+        wide = with_gesture_cells(MODEL_APLUS)
+        rows = [list(r) for r in wide.factory_keymap]
+        prof = Profile(name="x", keymap=rows, layer_names=[f"L{i}" for i in range(len(rows))], device="aplus")
+        self.assertEqual(prof.model.cols, 16)
+        data = prof.to_dict()
+        self.assertEqual(len(data["columns"]), 16)
+        self.assertEqual(data["columns"][8], "Gesture →")
+        self.assertEqual(len(data["layers"][0]["keys"]), 16)
+        # and back: loads against the wide model with all cells
+        again = Profile.from_dict(data, expected_model=wide)
+        self.assertEqual(again.keymap[0], rows[0])
+        # plain rows keep the plain model
+        plain = Profile(name="p", keymap=[[1] * 8], layer_names=["L0"], device="aplus")
+        self.assertEqual(plain.model.cols, 8)
