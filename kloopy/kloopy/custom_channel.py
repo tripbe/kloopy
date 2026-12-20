@@ -134,6 +134,19 @@ DEFAULT_KDE_GESTURES: Tuple[int, ...] = (
     QK_LCTL | QK_LSFT | 0x001D,   # 7 NE:   Redo (Ctrl+Shift+Z)
 )
 
+# The same layout for Windows 11: Ctrl+Win+Left/Right switch virtual desktops there too and
+# the clipboard keys are the same; redo is Ctrl+Y in most Windows apps. App-side preset only:
+# the firmware defaults (above, and PK_GESTURE_CELLS_DEFAULT) stay the KDE set.
+DEFAULT_WINDOWS_GESTURES: Tuple[int, ...] = DEFAULT_KDE_GESTURES[:7] + (QK_LCTL | 0x001C,)  # 7 NE: Redo (Ctrl+Y)
+
+
+def recommended_gestures(desktop: str) -> Tuple[str, Tuple[int, ...]]:
+    """(name, keycodes) of the recommended gesture set for a desktop from
+    platform_support.desktop(): Windows 11 on Windows, otherwise the KDE Plasma 6 set."""
+    if desktop == "windows":
+        return "Windows 11", DEFAULT_WINDOWS_GESTURES
+    return "KDE Plasma 6", DEFAULT_KDE_GESTURES
+
 # Default QMK 0..255 (Hue, Saturation) per layer L0..L7
 DEFAULT_LAYER_HS: Tuple[Tuple[int, int], ...] = (
     (150, 230),  # L0: Nav Blue

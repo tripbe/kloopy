@@ -125,7 +125,8 @@ class KeycodeTests(unittest.TestCase):
         self.assertEqual(len(KDE_LAYER3_PRESET), 8)
         # Button 5 (col 2) must stay transparent on Layer 3
         self.assertEqual(KDE_LAYER3_PRESET[2], 0x0001)
-        with mock.patch.object(keycodes, "_IS_MACOS", False):  # KDE names, not macOS Cmd ones
+        # KDE names, not macOS Cmd or Windows ones
+        with mock.patch.object(keycodes, "_IS_MACOS", False), mock.patch.object(keycodes, "_IS_WINDOWS", False):
             self.assertIn("Overview", describe_keycode(KDE_LAYER3_PRESET[0]))
             self.assertIn("Prev Desktop", describe_keycode(KDE_LAYER3_PRESET[1]))
             self.assertIn("Next Desktop", describe_keycode(KDE_LAYER3_PRESET[3]))
@@ -2539,7 +2540,7 @@ class MacShortcutTests(unittest.TestCase):
             self.assertEqual(keycodes.describe_keycode(0x0806), "Copy (Cmd+C)")
             self.assertEqual(keycodes.describe_keycode(0x0817), "New Tab (Cmd+T)")  # not KDE's Tile Editor
             self.assertEqual(keycodes.describe_keycode(0x0106), "Ctrl+C")
-        with mock.patch.object(keycodes, "_IS_MACOS", False):
+        with mock.patch.object(keycodes, "_IS_MACOS", False), mock.patch.object(keycodes, "_IS_WINDOWS", False):
             self.assertEqual(keycodes.describe_keycode(0x0106), "Copy (Ctrl+C)")
             self.assertEqual(keycodes.describe_keycode(0x0817), "Tile Editor (Meta+T)")
 
