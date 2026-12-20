@@ -5,7 +5,9 @@
  * Changes: globals declared extern here and defined in the .c (avoids duplicate
  * definitions with -fno-common); used as plain source, not as a community module.
  *
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * License: plodah's terms, GPL-2.0 as shipped there (no "or later" notice; confirmation
+ * of GPL-2.0-or-later pending, see THIRD_PARTY_NOTICES.md). Kloopy's own changes:
+ * GPL-2.0-or-later.
  */
 #pragma once
 

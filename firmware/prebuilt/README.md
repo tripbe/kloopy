@@ -27,3 +27,6 @@ README), or download the `kloopy-firmware` artifact of a newer CI run.
 
 `SHA256SUMS` lists the checksum of each file. Kloopy refuses to flash a ready-made file that
 doesn't match it; refresh it together with the files (`sha256sum *.uf2 > SHA256SUMS`).
+
+License: each firmware file as a whole is distributed under GPL-3.0 (it contains ChibiOS/RT);
+see `THIRD_PARTY_NOTICES.md` in the repository root.

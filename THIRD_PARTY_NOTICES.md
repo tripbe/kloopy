@@ -1,0 +1,47 @@
+# Third-party notices
+
+Kloopy's own code is licensed under GPL-2.0-or-later (see `LICENSE`). The files Kloopy
+distributes also contain other people's work, listed here with their licenses. The full texts
+are in `LICENSE` (GPL-2.0) and the `LICENSES/` folder.
+
+## What this means for the distributed files
+
+- **Firmware files** (`firmware/prebuilt/*.uf2` and those Kloopy builds): they combine QMK,
+  drashna's modules and Kloopy's firmware (GPL-2.0-or-later) with ChibiOS/RT, which is
+  GPL-3.0 only. Each firmware file as a whole is therefore distributed under **GPL-3.0**.
+- **Apps** (Windows installer, macOS app, Linux AppImage): they bundle PyQt6, which is
+  GPL-3.0, so each app as a whole is distributed under **GPL-3.0**.
+- Kloopy's GPL-2.0-or-later code allows both. The complete source is this repository; the
+  QMK and drashna commits the firmware is built from are pinned in
+  `.github/scripts/fetch-qmk.sh`.
+
+## Firmware
+
+| Component | License | Source |
+|---|---|---|
+| QMK Firmware (Ploopy's fork, branch `ploopyco/a+`) | GPL-2.0-or-later (some files GPL-3.0-or-later) | https://github.com/ploopyco/qmk_firmware |
+| ChibiOS/RT (inside QMK) | GPL-3.0 | https://www.chibios.org |
+| ChibiOS/HAL, Raspberry Pi Pico SDK parts (inside QMK) | Apache-2.0 / BSD-3-Clause | via QMK |
+| drashna/qmk_modules (pointer acceleration; gesture maths adapted in `pk_gestures.c`) | GPL-2.0-or-later | https://github.com/drashna/qmk_modules |
+| plodah/qmk_modules (drag-scroll straightening, task switch; adapted in `firmware/common/`) | GPL-2.0 (see below) | https://github.com/plodah/qmk_modules |
+
+**plodah/qmk_modules:** the repository ships the GPL-2.0 text without an "or later" notice.
+Our adapted copies carry plodah's terms unchanged; Kloopy's own changes to them are
+GPL-2.0-or-later. Upstream confirmation of GPL-2.0-or-later, which the combination with
+ChibiOS/RT (GPL-3.0) in the firmware files relies on, is pending.
+
+## Apps
+
+| Component | License | Source |
+|---|---|---|
+| Python (bundled interpreter) | PSF License | https://www.python.org |
+| PyQt6 | GPL-3.0 | https://www.riverbankcomputing.com/software/pyqt/ |
+| Qt 6 (PyQt6-Qt6, bundled as shared libraries) | LGPL-3.0 | https://www.qt.io |
+| PyQt6-sip | BSD-2-Clause | https://pypi.org/project/PyQt6-sip/ |
+| hidapi (cython-hidapi and the HIDAPI C library) | used under its BSD-style option (it offers GPL-3.0, BSD or the original HIDAPI license) | https://github.com/trezor/cython-hidapi |
+| certifi (Mozilla CA certificates) | MPL-2.0 | https://github.com/certifi/python-certifi |
+| PyInstaller bootloader | GPL-2.0-or-later with an exception for bundled apps | https://pyinstaller.org |
+
+Qt is used as replaceable shared libraries, as the LGPL-3.0 allows: the Linux AppImage and
+the macOS app contain them as separate files, and the Windows app installs them next to
+`Kloopy.exe`.

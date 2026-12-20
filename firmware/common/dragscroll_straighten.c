@@ -3,7 +3,9 @@
  * Copied from plodah/qmk_modules (dragscroll_straighten), GPL-2.0,
  * https://github.com/plodah/qmk_modules — see dragscroll_straighten.h for changes.
  *
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * License: plodah's terms, GPL-2.0 as shipped there (no "or later" notice; confirmation
+ * of GPL-2.0-or-later pending, see THIRD_PARTY_NOTICES.md). Kloopy's own changes:
+ * GPL-2.0-or-later.
  */
 #include "dragscroll_straighten.h"
 

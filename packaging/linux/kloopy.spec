@@ -13,6 +13,8 @@ datas = [
     (str(REPO / "firmware" / "prebuilt"), "firmware/prebuilt"),
     (str(REPO / "udev" / "70-ploopy.rules"), "udev"),
     (str(REPO / "LICENSE"), "."),
+    (str(REPO / "THIRD_PARTY_NOTICES.md"), "."),
+    (str(REPO / "LICENSES"), "LICENSES"),
     (str(REPO / "kloopy" / "kloopy" / "data"), "kloopy/data"),  # presets.json (macro_presets.py)
 ]
 
