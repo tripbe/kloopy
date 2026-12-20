@@ -205,6 +205,22 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
     return 1
 
 
+def run_hud_settings(qt_args) -> int:
+    """Just the gesture guide's settings window, as a normal window (no layer-shell)."""
+    # started by the guide, which set this for its own layer-shell ring: children inherit
+    # the environment, and with it this window would become a layer surface again
+    os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
+    from PyQt6.QtWidgets import QApplication
+
+    from .hud_settings_dialog import HudSettingsDialog
+
+    app = QApplication([sys.argv[0], *qt_args])
+    app.setApplicationName("kloopy")
+    app.setDesktopFileName("kloopy")
+    HudSettingsDialog().exec()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # A windowed (frozen) executable has no console: printing must not crash it
     if sys.stdout is None:
@@ -286,6 +302,12 @@ def main(argv: list[str] | None = None) -> int:
         "button is held; needs firmware with gesture events)",
     )
     parser.add_argument(
+        "--hud-settings",
+        action="store_true",
+        help="Open only the on-screen gesture guide's settings window (the guide's tray icon "
+        "uses this where its own windows can't be normal windows)",
+    )
+    parser.add_argument(
         "--tray",
         action="store_true",
         help="Start minimized in the KDE system tray",
@@ -313,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
 
         hud_app = build_hud(qt_args)
         return 0 if hud_app is None else hud_app.exec()
+    if args.hud_settings:
+        return run_hud_settings(qt_args)
 
     from PyQt6.QtWidgets import QApplication
     from .main_window import MainWindow

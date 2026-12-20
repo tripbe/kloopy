@@ -124,6 +124,12 @@ class HudSettingsDialog(QDialog):
         self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(s.buttons)))
         self.cmb_buttons.setToolTip("The active layer's button actions, next to the gestures")
         form.addRow("Button actions:", self.cmb_buttons)
+
+        self.chk_debug = QCheckBox("Write a debug log (hud.log in Kloopy's settings folder)")
+        self.chk_debug.setChecked(s.debug)
+        self.chk_debug.setToolTip("Every gesture and what the guide did with it, for finding out "
+                                  "why the ring didn't appear. Off: the guide logs nothing.")
+        form.addRow(self.chk_debug)
         lay.addLayout(form)
 
         self.lbl_status = QLabel()
@@ -163,6 +169,7 @@ class HudSettingsDialog(QDialog):
             opacity=self.sld_opacity.value() / 100,
             show_icon=self.chk_icon.isChecked(),
             buttons=self.cmb_buttons.currentData(),
+            debug=self.chk_debug.isChecked(),
         )
 
     def accept(self) -> None:

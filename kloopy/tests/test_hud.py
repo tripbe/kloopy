@@ -586,3 +586,98 @@ class GestureLogTests(unittest.TestCase):
         finally:
             ctl.stop()
             ring.deleteLater()
+
+
+class SettingsWindowProcessTests(unittest.TestCase):
+    """In layer-shell mode the tray opens the settings as a process of their own, or the
+    dialog would become an unplaced layer-shell surface too (full screen on KDE)."""
+
+    def test_layer_shell_opens_a_separate_process(self):
+        from unittest import mock
+        ring = hud.GestureRing("window", 300)
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(), open_devices=lambda k: [],
+                                present_keys=lambda: set())
+        started = []
+        try:
+            with tempfile.TemporaryDirectory() as tmp, \
+                 mock.patch.object(platform_support, "start_detached", started.append), \
+                 mock.patch.object(platform_support, "hud_settings_command", lambda: ["kloopy", "--hud-settings"]):
+                tray = hud.HudTray(ctl, Path(tmp) / "hud.json", QApplication.instance(), "layer-shell")
+                tray.open_settings()
+                self.assertEqual(started, [["kloopy", "--hud-settings"]])
+                self.assertIsNone(tray._dialog)                  # nothing opened in this process
+                other = hud.HudTray(ctl, Path(tmp) / "hud.json", QApplication.instance(), "window")
+                other.open_settings()
+                self.assertEqual(len(started), 1)                # elsewhere: in this process
+                self.assertTrue(other._dialog.isVisible())
+                other._dialog.close()
+        finally:
+            ring.deleteLater()
+
+    def test_commands(self):
+        self.assertEqual(platform_support.hud_command()[-1], "--hud")
+        self.assertEqual(platform_support.hud_settings_command()[-1], "--hud-settings")
+        self.assertEqual(platform_support.hud_settings_command()[:-1], platform_support.hud_command()[:-1])
+
+
+class SettingsProcessEnvTests(unittest.TestCase):
+    def test_settings_process_drops_the_layer_shell_setting(self):
+        """The guide's child inherits QT_WAYLAND_SHELL_INTEGRATION=layer-shell; the settings
+        process must clear it before its QApplication, or it is a layer surface again."""
+        from unittest import mock
+        from kloopy import app as kapp
+        seen = {}
+
+        class FakeDialog:
+            def __init__(self, *a, **k):
+                seen["env"] = os.environ.get("QT_WAYLAND_SHELL_INTEGRATION")
+
+            def exec(self):
+                return 0
+
+        with mock.patch.dict(os.environ, {"QT_WAYLAND_SHELL_INTEGRATION": "layer-shell"}), \
+             mock.patch("kloopy.hud_settings_dialog.HudSettingsDialog", FakeDialog), \
+             mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()):
+            self.assertEqual(kapp.run_hud_settings([]), 0)
+        self.assertIsNone(seen["env"])
+
+
+class GuideLoggingTests(unittest.TestCase):
+    """Quiet by default; a debug log file only in debug mode."""
+
+    def setUp(self):
+        import logging
+        root = logging.getLogger()
+        self._level, self._handlers = root.level, list(root.handlers)
+
+    def tearDown(self):
+        import logging
+        hud.configure_logging(False)
+        root = logging.getLogger()
+        for h in list(root.handlers):
+            if h not in self._handlers:
+                root.removeHandler(h)
+        root.setLevel(self._level)
+
+    def test_debug_log_file_only_in_debug_mode(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"KLOOPY_DEBUG": ""}):
+            folder = Path(tmp)
+            self.assertIsNone(hud.configure_logging(False, folder))
+            hud.log.info("not written")
+            self.assertFalse((folder / hud.LOG_FILE).exists())
+            path = hud.configure_logging(True, folder)
+            self.assertEqual(path, folder / hud.LOG_FILE)
+            hud.log.info("Gesture of 120 ms, direction 2: ring shown")
+            hud.configure_logging(False, folder)              # switched off: the file is closed
+            hud.log.info("after switching off")
+            text = (folder / hud.LOG_FILE).read_text(encoding="utf-8")
+            self.assertIn("ring shown", text)
+            self.assertNotIn("after switching off", text)
+            with mock.patch.dict(os.environ, {"KLOOPY_DEBUG": "1"}):
+                self.assertIsNotNone(hud.configure_logging(False, folder))  # the variable forces it
+            hud.configure_logging(False, folder)  # close hud.log: Windows can't delete an open file
+
+    def test_setting_roundtrip(self):
+        self.assertTrue(hud.HudSettings.from_dict({"debug": True}).debug)
+        self.assertFalse(hud.HudSettings.from_dict({"debug": "yes"}).debug)
