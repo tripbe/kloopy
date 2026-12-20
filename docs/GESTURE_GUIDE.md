@@ -31,6 +31,14 @@ gestures never show the ring at all (see the delay below).
 It never takes the keyboard focus, lets clicks through, and stays above full-screen windows on
 KDE.
 
+On Windows 11 with the A+ (*Gestures per layer* firmware, layer 6 "Media"): the ring while a
+gesture is held, with the button panel on its right, above Kloopy and the guide's settings window:
+
+![The gesture guide on Windows 11: ring for the Media layer with the button panel, over Kloopy and the On-screen Gesture Guide settings](images/windows-11-gesture-guide.png)
+
+*Real-hardware screenshot (Windows 11, A+), unlike the offline-preview images in `screenshots/`;
+checked for personal data before adding.*
+
 ## Using it
 
 - It needs firmware that sends gesture events. They're on by default in Kloopy's firmware;
