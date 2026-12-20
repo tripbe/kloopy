@@ -291,8 +291,12 @@ class HudTrayAndPanelTests(unittest.TestCase):
             self.assertFalse(hud.load_settings(path).enabled)
             self.assertEqual(self.ctl.links, {})
             self.assertIn("paused", tray.icon.toolTip())
+            self.assertEqual(tray.icon.icon().cacheKey(), tray._icon_paused.cacheKey())  # greyed
             tray.act_show.setChecked(True)
             self.assertTrue(hud.load_settings(path).enabled)
+            self.assertIn("1 trackball with gesture events", tray.icon.toolTip())
+            self.ctl.live_count = 0
+            self.assertIn("no trackball", tray.tooltip(self.ctl.settings))
             self.ctl.apply_settings(hud.HudSettings(show_icon=False))
             self.assertFalse(tray.icon.isVisible())
             tray.open_settings()

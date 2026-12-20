@@ -40,7 +40,7 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
@@ -60,6 +60,7 @@ log = logging.getLogger("kloopy.hud")
 
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
+NOTHING_FOUND_MS = 6000  # after start: one notice when no trackball sends gesture events
 POLL_MS = 8         # event polling (non-blocking reads) during a gesture
 IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5 % of a laptop core)
 SCAN_MS = 3000      # look for (re)connected trackballs
@@ -679,7 +680,9 @@ class HudTray(QObject):
         from .app_icon import make_guide_icon
 
         self._ctl, self._path, self._dialog = ctl, path, None
-        self.icon = QSystemTrayIcon(make_guide_icon(), self)
+        self._icon_on = make_guide_icon()
+        self._icon_paused = QIcon(self._icon_on.pixmap(64, 64, QIcon.Mode.Disabled))
+        self.icon = QSystemTrayIcon(self._icon_on, self)
         menu = QMenu()
         self.act_show = menu.addAction("Show the gesture guide")
         self.act_show.setCheckable(True)
@@ -691,14 +694,38 @@ class HudTray(QObject):
         self.icon.setContextMenu(menu)
         self.icon.activated.connect(self._activated)
         ctl.settings_applied.connect(self.sync)
+        ctl.status.connect(lambda _text: self.sync(self._ctl.settings))
         self.sync(ctl.settings)
+        # "why does nothing happen": say so once if no trackball sends gesture events
+        _timer(self, NOTHING_FOUND_MS, self._nothing_found, single=True).start()
 
     def sync(self, settings: HudSettings) -> None:
         self.act_show.blockSignals(True)
         self.act_show.setChecked(settings.enabled)
         self.act_show.blockSignals(False)
-        self.icon.setToolTip("Kloopy gesture guide" + ("" if settings.enabled else " (paused)"))
+        self.icon.setToolTip(self.tooltip(settings))
+        self.icon.setIcon(self._icon_on if settings.enabled else self._icon_paused)
         self.icon.setVisible(settings.show_icon)
+
+    def tooltip(self, settings: HudSettings) -> str:
+        if not settings.enabled:
+            return "Kloopy gesture guide (paused)"
+        n = getattr(self._ctl, "live_count", None)
+        if n is None:
+            return "Kloopy gesture guide"
+        if n == 0:
+            return ("Kloopy gesture guide: no trackball with gesture events "
+                    "(firmware without the guide option?)")
+        return f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
+
+    def _nothing_found(self) -> None:
+        if (self._ctl.settings.enabled and self.icon.isVisible()
+                and getattr(self._ctl, "live_count", 1) == 0):
+            self.icon.showMessage(
+                "Kloopy gesture guide",
+                "No trackball with gesture events found. The guide needs Kloopy firmware with "
+                "“On-screen gesture guide support” (on by default since 0.3.0).",
+                QSystemTrayIcon.MessageIcon.Information, 8000)
 
     def _toggle_shown(self, on: bool) -> None:
         s = load_settings(self._path)
@@ -812,6 +839,7 @@ class HudController(QObject):
         for link in self._open_devices(self.links):
             self.links[link.key] = link
         live = sum(1 for v in self.links.values() if v is not None)
+        self.live_count = live
         text = f"{live} trackball(s) with gesture events"
         if text != getattr(self, "_last_status", None):  # scans repeat every few seconds
             self._last_status = text
