@@ -3472,5 +3472,37 @@ class GlyphAndLayerTabTests(unittest.TestCase):
         bar.close()
 
 
+
+class AboutDialogTests(unittest.TestCase):
+    def setUp(self):
+        from PyQt6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+
+    def test_about_shows_version_links_and_credits(self):
+        from kloopy import __version__
+        from kloopy.about_dialog import AboutDialog, about_html
+        html = about_html()
+        self.assertIn(__version__, html)
+        self.assertIn("https://github.com/tripbe/kloopy", html)
+        for name in ("Ploopy", "QMK", "drashna", "plodah", "ChibiOS", "PyQt6", "GPL-3.0"):
+            self.assertIn(name, html)
+        self.assertIn("THIRD_PARTY_NOTICES.md", html)
+        self.assertIn("not affiliated", html)
+        AboutDialog().close()
+
+    def test_help_menu_has_about(self):
+        import tempfile
+        from pathlib import Path
+        from kloopy.devices import MODEL_APLUS
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            w = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(Path(tmp)))
+            titles = [a.text() for a in w._help_menu.actions()]
+            self.assertIn("&About Kloopy", titles)
+            w.close()
+
+
 if __name__ == "__main__":
     unittest.main()

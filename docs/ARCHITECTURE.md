@@ -172,7 +172,8 @@ capability byte and still jumps at once.
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
 │  ├── github_dialog.py   Import window: file or GitHub, preview,  │
 │  │                      apply presets / import layout            │
-│  └── log_pane.py        Log + live watch (button presses, modes) │
+│  ├── log_pane.py        Log + live watch (button presses, modes) │
+│  └── about_dialog.py    Help → About: version, credits, licences │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │
 │  ├── hid_device.py      VIA raw HID: hidraw (Linux) / hidapi     │
