@@ -274,7 +274,10 @@ def per_layer(system: System, product: str, base_model) -> Profile:
     notes = (
         f"{system.title}, tech demo for the {base_model.short_name} with the experimental build "
         f"option \"Gestures per layer\". {system.note} A layer file: importing it writes only "
-        f"layers 0 and 4-7. Layer 0 is a layer picker: hold {gesture_btn} and flick: ↑ "
+        f"layers 0 and 4-7, and layer 0 includes its buttons: they are set to the usual "
+        f"defaults (clicks, back, forward, drag scroll, gesture button), so untick layer 0 "
+        f"in the import window to keep your own "
+        f"(the picker then needs the gesture cells set by hand). Layer 0 is a layer picker: hold {gesture_btn} and flick: ↑ "
         f"Browsing (4), → Desktops (5), ← Media (6), ↘ Editing (7), ↗ layer 1, ↖ layer 2. On "
         f"layers 4-7 each direction has its own action, and ↓ goes back to layer 0. The "
         f"buttons keep their layer 0 functions there (transparent). The on-screen gesture "

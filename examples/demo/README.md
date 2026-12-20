@@ -34,7 +34,9 @@ LED and DPI settings.
 ## Tech demo: gestures per layer
 
 For the firmware with the experimental build option "Gestures per layer". A layer file: it
-writes only layers 0 and 4–7. Layer 0 is a layer picker: hold the gesture button and flick
+writes only layers 0 and 4–7. Layer 0 includes its buttons, set to the usual defaults; to
+keep your own, untick layer 0 in the import window (then set its gesture cells by hand).
+Layer 0 is a layer picker: hold the gesture button and flick
 ↑ Browsing, → Desktops, ← Media, ↘ Editing (↗ / ↖ go to layers 1 / 2). On layers 4–7 every
 direction has its own action, and ↓ goes back to layer 0. The on-screen gesture guide
 (`kloopy --hud`) shows each layer's set and name.
