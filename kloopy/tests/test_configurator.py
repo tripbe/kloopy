@@ -3615,7 +3615,7 @@ class LayerTransferTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[2] / "examples" / "vim-layer-aplus.json"
         r = pp.preview(path.read_bytes(), path.name)
         self.assertIn("Layer file", r.html)
-        self.assertIn("<td>4: L4: Vim</td>", r.html)  # its real layer number
+        self.assertIn("<td nowrap>4: L4: Vim</td>", r.html)  # its real layer number
         from kloopy.glyphs import CCW, CW
         self.assertIn(f"{CW} KC_J {CCW} KC_K", r.html)  # wheel turning shown
         self.assertIn("Vim: save (:w)", r.html)  # the macro it brings is listed

@@ -464,6 +464,10 @@ class DialogTests(unittest.TestCase):
             dlg._show("tiny.json", SMALL_PRESETS)
             self.assertTrue(dlg.btn_add.isEnabled())
             self.assertFalse(dlg.btn_import.isEnabled())
+            # only the buttons that fit the file are shown, the fitting one is the default
+            self.assertFalse(dlg.btn_apply.isHidden() or dlg.btn_add.isHidden())
+            self.assertTrue(dlg.btn_import.isHidden())
+            self.assertTrue(dlg.btn_apply.isDefault())
             changed = []
             dlg.presetsChanged.connect(lambda: changed.append(1))
             dlg._add_presets()
@@ -472,6 +476,9 @@ class DialogTests(unittest.TestCase):
 
             dlg._show("demo.json", APLUS_PROFILE)
             self.assertTrue(dlg.btn_import.isEnabled())
+            self.assertFalse(dlg.btn_import.isHidden())
+            self.assertTrue(dlg.btn_apply.isHidden() and dlg.btn_add.isHidden())
+            self.assertTrue(dlg.btn_import.isDefault() and not dlg.btn_apply.isDefault())
             got = []
             dlg.importProfile.connect(lambda n, d: got.append((n, d)))
             dlg._import_profile()
@@ -479,7 +486,22 @@ class DialogTests(unittest.TestCase):
 
             dlg._show("bad.json", b"nope")
             self.assertFalse(dlg.btn_add.isEnabled() or dlg.btn_import.isEnabled())
+            self.assertTrue(dlg.btn_apply.isHidden() and dlg.btn_add.isHidden() and dlg.btn_import.isHidden())
             dlg.close()
+
+    def test_layout_preview_names_gesture_columns_and_keeps_names_whole(self):
+        from kloopy.devices import with_gesture_cells
+
+        root = Path(__file__).resolve().parents[2]
+        data = (root / "examples" / "gesture-layers-windows-aplus.json").read_bytes()
+        pv = pp.preview(data, "g.json", pp.PreviewContext(model=with_gesture_cells(MODELS_BY_ID["aplus"]),
+                                                          system="Windows"))
+        self.assertEqual(pv.kind, pp.KIND_PROFILE)
+        for arrow in ("→", "↘", "↓", "↙", "←", "↖", "↑", "↗"):
+            self.assertIn(f"<th>{arrow}</th>", pv.html)
+        self.assertIn("<th>#8</th>", pv.html)
+        self.assertNotIn("<th>#9</th>", pv.html)
+        self.assertIn("<td nowrap", pv.html)
 
 
 
