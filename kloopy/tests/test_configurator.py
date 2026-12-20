@@ -3717,7 +3717,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         from unittest import mock
         from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
-        QApplication.instance() or QApplication([])
+        self.app = QApplication.instance() or QApplication([])  # keep it alive
         self._p = [mock.patch.object(self.fb, "REPO_DIR", self.repo),
                    mock.patch.object(self.fb, "build_tools_missing", lambda: "qmk")]
         for p in self._p:
