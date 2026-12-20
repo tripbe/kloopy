@@ -19,6 +19,7 @@ from kloopy import custom_channel as cc  # noqa: E402
 from kloopy import hud  # noqa: E402
 from kloopy.devices import (  # noqa: E402
     DEFAULT_GESTURE_KEYCODES,
+    MODELS_BY_ID,
     MODEL_APLUS,
     MODEL_NANO2,
     with_gesture_cells,
@@ -46,11 +47,13 @@ class ModelTests(unittest.TestCase):
 
     def test_defaults_match_firmware(self):
         self.assertEqual(DEFAULT_GESTURE_KEYCODES, cc.DEFAULT_KDE_GESTURES)
-        src = (REPO / "firmware/nano2_kde/keymap.c").read_text()
-        row = re.search(r"#\s*define PK_LAYER_0 \\\s*\{ \{ PK_NANO_BUTTON, ([^}]*) \} \}", src)
+        hdr = (REPO / "firmware/common/ploopy_kde.h").read_text()
+        row = re.search(r"#\s*define PK_GESTURE_CELLS_DEFAULT (.*)", hdr)
         self.assertIsNotNone(row)
         fw = tuple(parse_keycode(t.strip()) for t in row.group(1).split(", "))
         self.assertEqual(fw, DEFAULT_GESTURE_KEYCODES)
+        src = (REPO / "firmware/nano2_kde/keymap.c").read_text()
+        self.assertIn("{ { PK_NANO_BUTTON, PK_GESTURE_CELLS_DEFAULT } }", src)
         cfg = (REPO / "firmware/nano2_kde/config.h").read_text()
         self.assertIn("#    define MATRIX_COLS 9", cfg)
         self.assertIn("#    define PK_GESTURE_CELL_COL 1", cfg)
@@ -77,7 +80,9 @@ class DeviceTests(unittest.TestCase):
         self.assertFalse(cc.CustomChannelClient(MockPloopyDevice(model=MODEL_NANO2).xfer)
                          .probe_telemetry().has_layer_gestures)
         # only products whose firmware has the option
-        self.assertEqual(MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True).model.cols, 8)
+        self.assertEqual(MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True).model.cols, 16)
+        classic = MODELS_BY_ID["classic"]
+        self.assertEqual(MockPloopyDevice(model=classic, layer_gestures=True).model.cols, classic.cols)
 
     def test_real_device_detects_cells(self):
         dev = PloopyDevice(device_path="test", model=MODEL_NANO2)
@@ -113,8 +118,9 @@ class BuildOptionTests(unittest.TestCase):
 
         opt = fb.OPTIONS_BY_KEY["layer_gestures"]
         self.assertIs(opt.default, False)
-        self.assertTrue(opt.applies_to(MODEL_NANO2))
-        self.assertFalse(opt.applies_to(MODEL_APLUS))
+        for m in (MODEL_NANO2, MODEL_APLUS, MODELS_BY_ID["adept"]):
+            self.assertTrue(opt.applies_to(m))
+        self.assertFalse(opt.applies_to(MODELS_BY_ID["classic"]))
         self.assertIn("#define PK_OPT_LAYER_GESTURES 1", fb.render_header({"layer_gestures": True}))
         base = fm.Recipe("r", "nano2", "kloopy", {})
         off = fm.Recipe("r", "nano2", "kloopy", {"layer_gestures": False})
@@ -307,3 +313,44 @@ class GestureTapOnlyTests(unittest.TestCase):
         prof = Profile.from_dict(data, expected_model=wide)
         plan = lt.plan_import([[1] * 9, [1] * 9], [], prof, {1: 1}, gesture_col=1)
         self.assertTrue(any("gesture 1" in n and "only taps" in n for n in plan.notes))
+
+
+QMK = REPO / "qmk_firmware/keyboards/ploopyco"
+KEYMAP_DIRS = {"nano2": "nano2_kde", "aplus": "aplus_kde", "adept": "adept_kde"}
+
+
+class FirmwareShapeTests(unittest.TestCase):
+    """The gesture builds repeat QMK's pins and LAYOUT order in the keymaps: keep them in step."""
+
+    def test_cells_follow_the_real_buttons(self):
+        for model_id, folder in KEYMAP_DIRS.items():
+            model = MODELS_BY_ID[model_id]
+            cfg = (REPO / "firmware" / folder / "config.h").read_text()
+            self.assertIn(f"#    define PK_GESTURE_CELL_COL {model.cols}", cfg, model_id)
+            self.assertIn(f"#    define MATRIX_COLS {model.cols + 8}", cfg, model_id)
+            self.assertEqual(with_gesture_cells(model).gesture_cells_col, model.cols)
+
+    @unittest.skipUnless(QMK.is_dir(), "needs the QMK tree (qmk_firmware/)")
+    def test_pins_and_layout_order_match_qmk(self):
+        import json
+        targets = json.loads((REPO / "firmware/targets.json").read_text())["targets"]
+        for model_id, folder in KEYMAP_DIRS.items():
+            board = REPO / "qmk_firmware/keyboards" / targets[model_id]["keyboard"]
+            pins = json.loads((board / "keyboard.json").read_text())["matrix_pins"]["direct"][0]
+            cfg = (REPO / "firmware" / folder / "config.h").read_text()
+            ours = re.search(r"define DIRECT_PINS \\\s*\{ \{ ([^}]*) \} \}", cfg).group(1)
+            ours = [p.strip() for p in ours.split(",")]
+            self.assertEqual(ours[: len(pins)], pins, model_id)
+            self.assertEqual(ours[len(pins):], ["NO_PIN"] * 8, model_id)
+            # PK_KEYS reorders like QMK's LAYOUT: the info.json matrix column of each entry
+            info = board.parent / "info.json"
+            order = [int(c) for c in re.findall(r'"matrix":\s*\[\s*0\s*,\s*(\d+)\s*\]', info.read_text())]
+            if model_id == "nano2":  # one button: no reordering, its keymap writes the row out
+                self.assertIn(order, ([], [0]))
+                continue
+            src = (REPO / "firmware" / folder / "keymap.c").read_text()
+            m = re.search(r"#\s*define PK_KEYS\(([^)]*)\)\s*\\?\s*\{ \{ ([^}]*) \} \}", src)
+            self.assertIsNotNone(m, model_id)
+            params = [p.strip() for p in m.group(1).split(",") if p.strip() != "..."]
+            body = [p.strip() for p in m.group(2).split(",") if p.strip() != "__VA_ARGS__"]
+            self.assertEqual([body.index(p) for p in params], order, model_id)

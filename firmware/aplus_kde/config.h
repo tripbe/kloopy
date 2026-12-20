@@ -17,6 +17,22 @@
  * 0..191 pk_config_t, 192..287 tap/hold slots (pk_taphold.h). Never shrink or reorder. */
 #define EECONFIG_USER_DATA_SIZE 288
 
+/* Experimental "gestures per layer" (Build & Flash): 8 virtual cells after the 8 real
+ * buttons, one per gesture direction, as on the Nano 2 (see its config.h). The pins repeat
+ * keyboard.json's matrix_pins.direct (checked by kloopy/tests/test_layer_gestures.py);
+ * NO_PIN cells are never scanned. */
+#ifndef PK_OPT_LAYER_GESTURES
+#    define PK_OPT_LAYER_GESTURES 0
+#endif
+#if PK_OPT_LAYER_GESTURES
+#    define PK_GESTURE_CELL_COL 8
+#    undef MATRIX_COLS
+#    define MATRIX_COLS 16
+#    undef DIRECT_PINS
+#    define DIRECT_PINS \
+        { { GP7, GP29, GP27, GP23, GP21, GP15, GP8, GP11, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN, NO_PIN } }
+#endif
+
 /* Let VIA report the live switch matrix (used by the configurator's Live Matrix Test).
  * Trade-off: any host app can read which buttons are held. This device has only
  * 8 mouse buttons, so there is nothing keylogger-sensitive to expose. */

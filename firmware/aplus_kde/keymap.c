@@ -27,37 +27,52 @@ enum {
     LAYER_CONTROL          = 2
 };
 
+/* Gestures per layer (config.h): PK_KEYS takes the buttons in LAYOUT order, then the 8
+ * gesture cells, and puts them in matrix order like QMK's LAYOUT (info.json: the 5th entry
+ * is matrix column 0). Without the option it is LAYOUT itself and the cells are dropped.
+ * Layer 0 holds the default gestures; the left-handed layer 1 sits on top of it, so its
+ * transparent cells give the same gestures. */
+#if PK_OPT_LAYER_GESTURES
+#    define PK_KEYS(k0B, k0C, k0D, k0E, k0A, k0F, k0G, k0H, ...) \
+        { { k0A, k0B, k0C, k0D, k0E, k0F, k0G, k0H, __VA_ARGS__ } }
+#else
+#    define PK_KEYS(k0B, k0C, k0D, k0E, k0A, k0F, k0G, k0H, ...) LAYOUT(k0B, k0C, k0D, k0E, k0A, k0F, k0G, k0H)
+#endif
+
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-    [LAYER_NAV_RIGHT_HANDED] = LAYOUT(
+    [LAYER_NAV_RIGHT_HANDED] = PK_KEYS(
         MS_BTN4, MS_BTN5, PKC_DRAG_SCROLL, MS_BTN2,
         MS_BTN1, MS_BTN3,
-        PKC_GESTURE, TG(LAYER_CONTROL)
+        PKC_GESTURE, TG(LAYER_CONTROL),
+        PK_GESTURE_CELLS_DEFAULT
     ),
-    [LAYER_NAV_LEFT_HANDED] = LAYOUT(
+    [LAYER_NAV_LEFT_HANDED] = PK_KEYS(
         MS_BTN2, PKC_DRAG_SCROLL, MS_BTN4, MS_BTN5,
         MS_BTN3, MS_BTN1,
-        TG(LAYER_CONTROL), PKC_GESTURE
+        TG(LAYER_CONTROL), PKC_GESTURE,
+        PK_GESTURE_CELLS_TRNS
     ),
-    [LAYER_CONTROL] = LAYOUT(
+    [LAYER_CONTROL] = PK_KEYS(
         PKC_BLINKY_DPI_CONFIG, PKC_ADJUST_LED_BRIGHTNESS, PKC_TGL_VERT_SCRL, PKC_TGL_HORIZ_SCRL,
         PKC_TGL_MIRROR, PKC_TGL_DRAG_SCRL,
-        TG(LAYER_CONTROL), TG(LAYER_CONTROL)
+        TG(LAYER_CONTROL), TG(LAYER_CONTROL),
+        PK_GESTURE_CELLS_TRNS
     ),
     /* layers 3.. exist only up to the build-time layer count (Build & Flash dialog) */
 #if PK_OPT_LAYER_COUNT > 3
-    [3] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+    [3] = PK_KEYS(_______, _______, _______, _______, _______, _______, _______, _______, PK_GESTURE_CELLS_TRNS),
 #endif
 #if PK_OPT_LAYER_COUNT > 4
-    [4] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+    [4] = PK_KEYS(_______, _______, _______, _______, _______, _______, _______, _______, PK_GESTURE_CELLS_TRNS),
 #endif
 #if PK_OPT_LAYER_COUNT > 5
-    [5] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+    [5] = PK_KEYS(_______, _______, _______, _______, _______, _______, _______, _______, PK_GESTURE_CELLS_TRNS),
 #endif
 #if PK_OPT_LAYER_COUNT > 6
-    [6] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+    [6] = PK_KEYS(_______, _______, _______, _______, _______, _______, _______, _______, PK_GESTURE_CELLS_TRNS),
 #endif
 #if PK_OPT_LAYER_COUNT > 7
-    [7] = LAYOUT(_______, _______, _______, _______, _______, _______, _______, _______),
+    [7] = PK_KEYS(_______, _______, _______, _______, _______, _______, _______, _______, PK_GESTURE_CELLS_TRNS),
 #endif
 };
 

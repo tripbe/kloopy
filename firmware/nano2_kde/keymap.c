@@ -28,10 +28,8 @@
 /* Experimental gestures per layer (config.h): the real button, then one cell per gesture
  * direction, E SE S SW W NW N NE. Layer 0 starts with the usual default gestures; the other
  * layers are transparent, so they fall through to layer 0 until set. */
-#    define PK_LAYER_0 \
-        { { PK_NANO_BUTTON, LCG(KC_RGHT), C(KC_V), C(KC_C), C(KC_X), LCG(KC_LEFT), C(KC_Z), KC_MPLY, LCS(KC_Z) } }
-#    define PK_LAYER_N \
-        { { _______, _______, _______, _______, _______, _______, _______, _______, _______ } }
+#    define PK_LAYER_0 { { PK_NANO_BUTTON, PK_GESTURE_CELLS_DEFAULT } }
+#    define PK_LAYER_N { { _______, PK_GESTURE_CELLS_TRNS } }
 #else
 #    define PK_LAYER_0 LAYOUT(PK_NANO_BUTTON)
 #    define PK_LAYER_N LAYOUT(_______)

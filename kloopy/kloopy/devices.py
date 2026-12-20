@@ -366,7 +366,7 @@ DEFAULT_GESTURE_KEYCODES: Tuple[int, ...] = (
     0x094F, 0x0119, 0x0106, 0x011B, 0x0950, 0x011D, 0x00AE, 0x031D,
 )
 # Models whose firmware has the experimental "gestures per layer" build option
-LAYER_GESTURE_MODELS: Tuple[str, ...] = ("nano2",)
+LAYER_GESTURE_MODELS: Tuple[str, ...] = ("nano2", "aplus", "adept")
 
 
 def with_gesture_cells(model: DeviceModel) -> DeviceModel:

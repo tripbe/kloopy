@@ -125,14 +125,14 @@ BUILD_OPTIONS: List[BuildOption] = [
     ),
     BuildOption(
         "layer_gestures", "Gestures per layer (experimental)", False,
-        "Each layer gets its own 8 gestures: the button map grows by 8 gesture cells around "
-        "the ball, set like buttons, with layer keys (e.g. Switch to Layer) working as "
+        "Each layer gets its own 8 gestures: the button map grows by 8 gesture cells, set "
+        "like buttons, with layer keys (e.g. Switch to Layer) working as "
         "gestures. Layer 0 can then pick a layer by gesture, and each layer bring you back. "
         "Replaces the Gestures tab's table (its threshold and four-way setting still apply). "
         "Changes the button map's shape: back it up first; after flashing, Kloopy restores it "
         "with the default gestures in the new cells.",
         macro="PK_OPT_LAYER_GESTURES",
-        models=("nano2",),
+        models=("nano2", "aplus", "adept"),
     ),
     BuildOption(
         "console", "Debug console", False,

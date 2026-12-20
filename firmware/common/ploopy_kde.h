@@ -229,7 +229,7 @@ void     pk_trigger_blink(uint8_t count);
 uint8_t  pk_gesture_flags(void); /* pk_config_t gesture_flags, for pk_events.c */
 uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 
-/* Experimental "gestures per layer" build (keymap config.h, Nano 2 for now): the gesture
+/* Experimental "gestures per layer" build (keymap config.h: Nano 2, A+, Adept): the gesture
  * actions come from 8 virtual button-map cells, one per direction, starting at matrix
  * column PK_GESTURE_CELL_COL of row 0, instead of pk_config_t's gesture table. */
 #ifndef PK_OPT_LAYER_GESTURES
@@ -238,6 +238,10 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP2_LAYER_GESTURES 0x08 /* VAL_INFO byte 24: this build has the gesture cells */
 #if PK_OPT_LAYER_GESTURES
 #    define PK_CAP2_LAYER_GESTURES_IF_BUILT PK_CAP2_LAYER_GESTURES
+/* The cells' defaults in the keymaps, E SE S SW W NW N NE: layer 0 gets the usual default
+ * gestures (kloopy devices.DEFAULT_GESTURE_KEYCODES), the other layers fall through to it. */
+#    define PK_GESTURE_CELLS_DEFAULT LCG(KC_RGHT), C(KC_V), C(KC_C), C(KC_X), LCG(KC_LEFT), C(KC_Z), KC_MPLY, LCS(KC_Z)
+#    define PK_GESTURE_CELLS_TRNS _______, _______, _______, _______, _______, _______, _______, _______
 #else
 #    define PK_CAP2_LAYER_GESTURES_IF_BUILT 0
 #endif
