@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import os
+import time
 from pathlib import Path
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
@@ -34,6 +35,7 @@ from PyQt6.QtCore import (
     QPointF,
     QRect,
     QRectF,
+    QThread,
     QTimer,
     QVariantAnimation,
     Qt,
@@ -63,7 +65,7 @@ RENEW_MS = 4000
 NOTHING_FOUND_MS = 6000  # after start: one notice when no trackball sends gesture events
 POLL_MS = 8         # event polling (non-blocking reads) during a gesture
 IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5 % of a laptop core)
-SCAN_MS = 3000      # look for (re)connected trackballs
+SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
 SETTINGS_FILE = "hud.json"
@@ -280,6 +282,66 @@ class DeviceLink:
             self.device.close()
         except Exception:
             pass
+
+
+class LinkReader(QThread):
+    """Owns one trackball's device from the moment it starts: waits for its event reports
+    (blocking, no polling), renews the event lease every RENEW_MS and refreshes the labels,
+    all in this thread; the GUI thread never touches the device again. Events and a lost
+    device go to the controller as queued signals. Idle it wakes only to renew (hidraw), or
+    every HIDAPI_WAIT_MAX_S with hidapi, which can't be interrupted."""
+
+    event = pyqtSignal(str, object)  # link key, GestureEvent
+    lost = pyqtSignal(str, str)      # link key, reason
+
+    def __init__(self, link: "DeviceLink") -> None:
+        super().__init__()
+        self.link = link
+        self._stop = False
+        self._wake_r = self._wake_w = None
+        if getattr(link.device, "can_wake", False):
+            self._wake_r, self._wake_w = os.pipe()
+
+    def request_stop(self) -> None:
+        self._stop = True
+        if self._wake_w is not None:
+            try:
+                os.write(self._wake_w, b"x")
+            except OSError:
+                pass
+
+    def _emit_pending(self) -> None:
+        events, self.link.pending = self.link.pending, []
+        for ev in events:
+            self.event.emit(self.link.key, ev)
+
+    def run(self) -> None:
+        link, dev = self.link, self.link.device
+        next_renew = time.monotonic() + RENEW_MS / 1000
+        try:
+            while not self._stop:
+                r = dev.wait_event(max(0.0, next_renew - time.monotonic()), self._wake_r)
+                if self._stop:
+                    break
+                ev = parse_event(r) if r else None
+                if ev is not None:
+                    self.event.emit(link.key, ev)
+                if time.monotonic() >= next_renew:
+                    link.renew()  # events arriving during the request land in link.pending
+                    next_renew = time.monotonic() + RENEW_MS / 1000
+                self._emit_pending()
+        except Exception as exc:
+            if not self._stop:
+                self.lost.emit(link.key, str(exc) or type(exc).__name__)
+                return
+        finally:
+            for fd in (self._wake_r, self._wake_w):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+        link.stop()  # asked to stop: release the lease and close, from the owning thread
 
 
 def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLink]:
@@ -837,6 +899,7 @@ class HudController(QObject):
         self._delay_done = False
         self._shown = False
 
+        self.readers: Dict[str, LinkReader] = {}  # links whose device a reader thread owns
         self._poll = _timer(self, IDLE_POLL_MS, self.poll)
         self._renew = _timer(self, RENEW_MS, self.renew)
         self._scan = _timer(self, SCAN_MS, self.scan)
@@ -848,18 +911,26 @@ class HudController(QObject):
             return
         self._running = True
         self.scan()
-        self._poll.start()
-        self._renew.start()
         self._scan.start()
 
-    def stop(self) -> None:
+    def stop(self, wait: bool = False) -> None:
+        """Release every trackball. Reader threads close their device themselves (within
+        HIDAPI_WAIT_MAX_S on hidapi); with `wait` (quitting) this waits for them."""
         self._running = False
         for t in (self._poll, self._renew, self._scan, self._delay, self._flash):
             t.stop()
-        for link in self.links.values():
-            if link is not None:
+        readers, self.readers = self.readers, {}
+        for reader in readers.values():
+            reader.request_stop()
+        for key, link in self.links.items():
+            if link is not None and key not in readers:
                 link.stop()
         self.links.clear()
+        if wait:
+            for reader in readers.values():
+                reader.wait(3000)
+        else:
+            self._stopping = list(readers.values())  # keep them alive until they finish
         self.ring.hide()
 
     def apply_settings(self, settings: HudSettings) -> None:
@@ -880,12 +951,43 @@ class HudController(QObject):
     def scan(self) -> None:
         for link in self._open_devices(self.links):
             self.links[link.key] = link
+            if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
+                reader = LinkReader(link)
+                reader.event.connect(self._on_reader_event)
+                reader.lost.connect(self._on_reader_lost)
+                self.readers[link.key] = reader
+                reader.start()
+        polled = any(v is not None and k not in self.readers for k, v in self.links.items())
+        for t in (self._poll, self._renew):  # only links without a reader thread are polled
+            if polled and not t.isActive():
+                t.start()
+            elif not polled:
+                t.stop()
+        self._forget_unplugged()
         live = sum(1 for v in self.links.values() if v is not None)
         self.live_count = live
         text = f"{live} trackball(s) with gesture events"
         if text != getattr(self, "_last_status", None):  # scans repeat every few seconds
             self._last_status = text
             self.status.emit(text)
+
+    def _on_reader_event(self, key: str, ev) -> None:
+        link = self.links.get(key)
+        if link is not None:
+            self.handle(link, ev)
+
+    def _on_reader_lost(self, key: str, reason: str) -> None:
+        self.readers.pop(key, None)
+        self._drop(key, Exception(reason))
+
+    def _forget_unplugged(self) -> None:
+        """Forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried."""
+        try:
+            present = self._present_keys() if self._present_keys else _present_paths()
+        except Exception:
+            return
+        for key in [k for k, v in self.links.items() if v is None and k not in present]:
+            del self.links[key]
 
     def _drop(self, key: str, exc: Exception) -> None:
         log.info("Trackball %s gone: %s", key, exc)
@@ -900,23 +1002,16 @@ class HudController(QObject):
 
     def renew(self) -> None:
         for key, link in list(self.links.items()):
-            if link is None:
+            if link is None or key in self.readers:
                 continue
             try:
                 link.renew()
             except Exception as exc:
                 self._drop(key, exc)
-        # forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried
-        try:
-            present = self._present_keys() if self._present_keys else _present_paths()
-        except Exception:
-            return
-        for key in [k for k, v in self.links.items() if v is None and k not in present]:
-            del self.links[key]
 
     def poll(self) -> None:
         for key, link in list(self.links.items()):
-            if link is None:
+            if link is None or key in self.readers:
                 continue
             try:
                 events = link.poll()
@@ -1079,7 +1174,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     _timer(app, 250, lambda: None).start()  # lets Python see the signals
 
     tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
-    app.aboutToQuit.connect(ctl.stop)
+    app.aboutToQuit.connect(lambda: ctl.stop(wait=True))
     if isinstance(cursor, KWinCursor):
         app.aboutToQuit.connect(cursor.stop)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
