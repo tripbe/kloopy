@@ -89,6 +89,7 @@ from .kde_mouse import (
 )
 from .keycodes import (
     BUILDER_KEYS,
+    gesture_tap_problem,
     QK_LALT,
     QK_LCTL,
     QK_LGUI,
@@ -1595,6 +1596,7 @@ class MainWindow(QMainWindow):
 
         self.canvas.set_layer_state(self.current_layer, row)
         self.canvas.set_selected_col(self.selected_col)
+        self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
         target = self.wheel_target()
         if target == "press":
             self.picker.set_current_code(row[self.selected_col])
@@ -1769,6 +1771,11 @@ class MainWindow(QMainWindow):
                 self._log(f"#{col + 1} released after {held * 1000:.0f} ms")
 
     def _write_single_keycode(self, layer: int, col: int, kc: int) -> None:
+        problem = gesture_tap_problem(kc) if self.model.is_gesture_cell(col) else None
+        if problem:
+            self._report(f"{self.model.buttons[col].name}: a gesture only taps its action, so "
+                         f"{describe_keycode(kc)} won't work there ({problem}).", 8000)
+            return
         self._push_undo()
         old = self.keymap[layer][col]
         self.keymap[layer][col] = kc & 0xFFFF
@@ -2446,7 +2453,7 @@ class MainWindow(QMainWindow):
     def _apply_layer_import(self, profile, mapping: Dict[int, int], path: Path) -> bool:
         """Write only the chosen layers, their wheel turning and the macros they use."""
         current = self.macro_editor.saved_slots() if self._macro_count else []
-        plan = plan_import(self.keymap, current, profile, mapping)
+        plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
         backup = self.store.save_backup(self.keymap, label=f"pre_import_{path.stem}", model=self.model)
         if plan.macros:
             slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]

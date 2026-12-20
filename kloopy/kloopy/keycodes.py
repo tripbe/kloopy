@@ -286,6 +286,40 @@ QK_TG = 0x5260
 QK_OSL = 0x5280
 QK_TT = 0x52C0
 
+QK_LAYER_MOD_MIN = 0x5000  # LM(layer, mods): momentary layer with modifiers
+QK_LAYER_MOD_MAX = 0x51FF
+
+# Ploopy keycodes that act only while the button is held (or count taps / holds)
+_HOLD_ONLY_PLOOPY = {
+    0x7E01: "drag scroll works while held",
+    0x7E44: "gestures need the button held",
+    0x7E45: "drag scroll works while held (unless set to toggle)",
+    0x7E48: "sniper works while held",
+    0x7E4A: "it tells hold from double tap",
+    0x7E4B: "drag action works while held",
+    0x7E4E: "gestures need the button held",
+}
+
+
+def gesture_tap_problem(code: int) -> Optional[str]:
+    """Why `code` can't be a gesture's action, or None. A gesture taps its cell (press and
+    release at once), so anything that needs the button held, or tells a tap from a hold,
+    would do nothing useful."""
+    code &= 0xFFFF
+    if QK_MOD_TAP_MIN <= code <= QK_MOD_TAP_MAX:
+        return "Mod-Tap tells a tap from a hold"
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        return "Layer-Tap tells a tap from a hold"
+    if QK_LAYER_MOD_MIN <= code <= QK_LAYER_MOD_MAX or QK_MO <= code < QK_MO + 0x20:
+        return "a momentary layer is only on while held; use Switch to or Toggle"
+    if QK_TT <= code < QK_TT + 0x20:
+        return "Tap-Toggle tells a tap from a hold; use Toggle"
+    if 0x7E4F <= code < 0x7E4F + 8:
+        return "a tap/hold slot tells a tap from a hold"
+    reason = _HOLD_ONLY_PLOOPY.get(code)
+    return reason
+
+
 LAYER_BASES: Dict[str, int] = {
     "TO": QK_TO,
     "MO": QK_MO,

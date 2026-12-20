@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import WheelLayerConfig
-from .keycodes import QK_MACRO, QK_MACRO_MAX
+from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem
 from .macros import MacroSlot
 
 LAYER_SCOPE = "layers"
@@ -96,6 +96,7 @@ def plan_import(
     current_macros: Sequence[MacroSlot],
     profile,
     mapping: Dict[int, int],
+    gesture_col: int = -1,
 ) -> ImportPlan:
     """What importing `mapping` (file layer → target layer) changes. Nothing is written here."""
     layers = {l.index: l for l in file_layers(profile)}
@@ -136,7 +137,11 @@ def plan_import(
         elif layer.cols is not None and layer.cols > width:
             plan.notes.append("The file's gesture cells are left out: this firmware has none.")
         row = []
-        for kc in layer.keys[:width]:
+        for col, kc in enumerate(layer.keys[:width]):
+            problem = gesture_tap_problem(kc) if 0 <= gesture_col <= col < gesture_col + 8 else None
+            if problem:
+                plan.notes.append(f"Layer {dst}, gesture {col - gesture_col + 1}: {describe_keycode(kc)} does nothing "
+                                  f"there, a gesture only taps ({problem}).")
             s = _macro_slot(kc)
             if s is not None and s in plan.macro_moves:
                 kc = QK_MACRO + plan.macro_moves[s]

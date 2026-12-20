@@ -248,3 +248,62 @@ class LayerImportWidthTests(unittest.TestCase):
         plan2 = lt.plan_import([[1] * 9, [1] * 9], [], prof2, {1: 1})
         self.assertEqual(plan2.keymap[1], [0x00D3] + [0x0004] * 8)
         self.assertEqual(plan2.notes, [])
+
+
+class MatrixStateWidthTests(unittest.TestCase):
+    def test_nine_columns_read_two_bytes(self):
+        # VIA sends (cols + 7) // 8 bytes per row, most significant first: the Nano 2's button
+        # (col 0) is the low bit of the second byte once the gesture cells make it 9 wide
+        dev = PloopyDevice(None, with_gesture_cells(MODEL_NANO2))
+        dev._xfer = lambda *a: [0x02, 0x03, 0x00, 0x00, 0x01] + [0] * 27
+        self.assertEqual(dev.get_matrix_state(), [True] + [False] * 8)
+        dev.model = MODEL_NANO2
+        dev._xfer = lambda *a: [0x02, 0x03, 0x00, 0x01] + [0] * 28
+        self.assertEqual(dev.get_matrix_state(), [True])
+
+
+class GestureTapOnlyTests(unittest.TestCase):
+    """A gesture taps its cell: actions that need a hold are refused there."""
+
+    def test_problem_codes(self):
+        from kloopy.keycodes import gesture_tap_problem
+        for text in ("MO(1)", "LT(1, KC_A)", "TT(2)", "0x5121", "0x2104",
+                     "PKC_GESTURE", "PKC_CLICK_GESTURE", "PKC_SNIPER", "PKC_TH_0"):
+            self.assertIsNotNone(gesture_tap_problem(parse_keycode(text)), text)
+        for text in ("TO(1)", "TG(2)", "OSL(1)", "DF(0)", "C(KC_C)", "KC_MPLY", "QK_MACRO_0",
+                     "KC_BTN1", "KC_TRNS", "KC_NO", "PKC_TASK_NEXT", "PKC_SNIPER_TOGGLE"):
+            self.assertIsNone(gesture_tap_problem(parse_keycode(text)), text)
+
+    def test_picker_and_window_refuse(self):
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True),
+                             store=ProfileStore(Path(tmp)))
+            try:
+                win._on_button_selected(3)  # a gesture cell
+                self.assertTrue(win.picker._tap_only)
+                chosen = []
+                win.picker.keycodeChosen.connect(chosen.append)
+                win.picker._choose(parse_keycode("MO(1)"))
+                self.assertEqual(chosen, [])
+                before = win.keymap[0][3]
+                win._write_single_keycode(0, 3, parse_keycode("MO(1)"))  # e.g. a drop
+                self.assertEqual(win.keymap[0][3], before)
+                win._write_single_keycode(0, 3, parse_keycode("TG(1)"))
+                self.assertEqual(win.keymap[0][3], parse_keycode("TG(1)"))
+                win._on_button_selected(0)  # the real button: anything goes
+                self.assertFalse(win.picker._tap_only)
+            finally:
+                win.close()
+                win.deleteLater()
+
+    def test_import_warns(self):
+        from kloopy import layer_transfer as lt
+        from kloopy.profiles import Profile
+        wide = with_gesture_cells(MODEL_NANO2)
+        data = {"schema": "kloopy-profile-v1", "device": "nano2", "scope": "layers", "name": "t",
+                "layers": [{"layer": 1, "name": "x", "keys": ["KC_BTN1", "MO(2)"] + ["KC_A"] * 7}]}
+        prof = Profile.from_dict(data, expected_model=wide)
+        plan = lt.plan_import([[1] * 9, [1] * 9], [], prof, {1: 1}, gesture_col=1)
+        self.assertTrue(any("gesture 1" in n and "only taps" in n for n in plan.notes))

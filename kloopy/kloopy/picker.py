@@ -36,6 +36,7 @@ from . import platform_support
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
+    gesture_tap_problem,
     mac_shortcut,
     BASIC_KEYCODES,
     BUILDER_KEYS,
@@ -537,6 +538,7 @@ class KeyPickerWidget(QWidget):
         self._catalog: List[KeyAction] = []
         self._pages: List[Tuple[str, QWidget]] = []
         self._current_key: Tuple = ("recent",)
+        self._tap_only = False  # a gesture cell is selected
 
         v = QVBoxLayout(self)
         v.setContentsMargins(4, 4, 4, 4)
@@ -574,7 +576,9 @@ class KeyPickerWidget(QWidget):
         split.setSizes([170, 380])
         v.addWidget(split, stretch=1)
 
-        self.hint = QLabel("Click an action to assign it to the selected button, or drag it onto a button.")
+        self._hint_text = "Click an action to assign it to the selected button, or drag it onto a button."
+        self.hint = QLabel(self._hint_text)
+        self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
 
@@ -711,6 +715,8 @@ class KeyPickerWidget(QWidget):
             self.hint.hide()
             return
         self.stack.setCurrentIndex(0)
+        self.hint.setText(self._hint_text + (" Greyed-out actions need a hold, and a gesture only taps."
+                                              if self._tap_only else ""))
         self.hint.show()
         self.list.clear()
 
@@ -752,6 +758,10 @@ class KeyPickerWidget(QWidget):
         tip = f"{describe_keycode(code)}\nQMK: {format_keycode(code)}  (0x{code:04X})"
         if human:
             tip += f"\nShortcut: {human}"
+        problem = gesture_tap_problem(code) if self._tap_only else None
+        if problem:
+            it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled & ~Qt.ItemFlag.ItemIsDragEnabled)
+            tip += f"\nNot for gestures: {problem}."
         it.setToolTip(tip)
         self.list.addItem(it)
 
@@ -767,12 +777,25 @@ class KeyPickerWidget(QWidget):
 
     def _apply_first_match(self) -> None:
         for i in range(self.list.count()):
-            code = self.list.item(i).data(Qt.ItemDataRole.UserRole)
-            if code is not None:
+            item = self.list.item(i)
+            code = item.data(Qt.ItemDataRole.UserRole)
+            if code is not None and item.flags() & Qt.ItemFlag.ItemIsEnabled:
                 self._choose(int(code))
                 return
 
+    def set_tap_only(self, on: bool) -> None:
+        """A gesture cell is selected: actions that need a hold are greyed out and refused."""
+        if on == self._tap_only:
+            return
+        self._tap_only = on
+        self._refresh_list()
+
     def _choose(self, code: int) -> None:
+        problem = gesture_tap_problem(code) if self._tap_only else None
+        if problem:
+            self.hint.setText(f"A gesture only taps its action: {describe_keycode(code)} won't work there ({problem}).")
+            self.hint.show()
+            return
         self.keycodeChosen.emit(code)
 
     # ---- recent persistence ----------------------------------------------
