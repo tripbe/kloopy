@@ -367,3 +367,30 @@ def start_detached(cmd: List[str]) -> None:
         kwargs["start_new_session"] = True
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True, **kwargs)
+
+
+def macos_background_app() -> bool:
+    """macOS: make this process an accessory app (no Dock icon, never becomes the active
+    app), for the gesture guide. Call after the QApplication exists. Returns True when set."""
+    if not IS_MACOS:
+        return False
+    import ctypes
+    import ctypes.util
+
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        get = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(send)
+        set_policy = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p,
+                                      ctypes.c_long)(send)
+        app = get(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        if not app:
+            return False
+        # NSApplicationActivationPolicyAccessory = 1
+        return bool(set_policy(app, objc.sel_registerName(b"setActivationPolicy:"), 1))
+    except (OSError, AttributeError, TypeError):
+        return False

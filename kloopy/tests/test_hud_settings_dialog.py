@@ -118,5 +118,16 @@ class AutostartTests(unittest.TestCase):
             self.assertTrue(cmd[1].endswith(os.path.join("bin", "kloopy")))
 
 
+
+class MacBackgroundAppTests(unittest.TestCase):
+    def test_noop_outside_macos(self):
+        with mock.patch.object(platform_support, "IS_MACOS", False):
+            self.assertFalse(platform_support.macos_background_app())
+
+    def test_guide_asks_for_background_mode(self):
+        src = (Path(__file__).resolve().parents[1] / "kloopy" / "hud.py").read_text()
+        self.assertIn("platform_support.macos_background_app()", src)
+
+
 if __name__ == "__main__":
     unittest.main()

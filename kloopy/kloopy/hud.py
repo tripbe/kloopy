@@ -793,6 +793,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
     app.setQuitOnLastWindowClosed(False)
+    platform_support.macos_background_app()  # no Dock icon, never takes focus
     server = _single_instance(app)
     if server is None:
         print("The Kloopy gesture guide is already running.", file=sys.stderr)
