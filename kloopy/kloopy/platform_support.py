@@ -300,16 +300,26 @@ _MAC_AGENT_ID = "io.github.tripbe.kloopy.hud"
 _WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
-def hud_command() -> List[str]:
-    """The command that starts the guide: the installed app, the AppImage, or the source
-    launcher, each with ``--hud``."""
+def kloopy_command(*args: str) -> List[str]:
+    """The command that starts Kloopy with `args`: the installed app, the AppImage, or the
+    source launcher."""
     appimage = os.environ.get("APPIMAGE")
     if appimage:  # inside an AppImage sys.executable is a temporary mount
-        return [appimage, "--hud"]
+        return [appimage, *args]
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--hud"]
+        return [sys.executable, *args]
     launcher = Path(__file__).resolve().parents[1] / "bin" / "kloopy"
-    return [sys.executable, str(launcher), "--hud"]
+    return [sys.executable, str(launcher), *args]
+
+
+def hud_command() -> List[str]:
+    """The command that starts the on-screen gesture guide."""
+    return kloopy_command("--hud")
+
+
+def hud_settings_command() -> List[str]:
+    """The command that opens only the guide's settings window (see HudTray.open_settings)."""
+    return kloopy_command("--hud-settings")
 
 
 def _quote(arg: str) -> str:

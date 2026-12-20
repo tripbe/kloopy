@@ -586,3 +586,35 @@ class GestureLogTests(unittest.TestCase):
         finally:
             ctl.stop()
             ring.deleteLater()
+
+
+class SettingsWindowProcessTests(unittest.TestCase):
+    """In layer-shell mode the tray opens the settings as a process of their own, or the
+    dialog would become an unplaced layer-shell surface too (full screen on KDE)."""
+
+    def test_layer_shell_opens_a_separate_process(self):
+        from unittest import mock
+        ring = hud.GestureRing("window", 300)
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(), open_devices=lambda k: [],
+                                present_keys=lambda: set())
+        started = []
+        try:
+            with tempfile.TemporaryDirectory() as tmp, \
+                 mock.patch.object(platform_support, "start_detached", started.append), \
+                 mock.patch.object(platform_support, "hud_settings_command", lambda: ["kloopy", "--hud-settings"]):
+                tray = hud.HudTray(ctl, Path(tmp) / "hud.json", QApplication.instance(), "layer-shell")
+                tray.open_settings()
+                self.assertEqual(started, [["kloopy", "--hud-settings"]])
+                self.assertIsNone(tray._dialog)                  # nothing opened in this process
+                other = hud.HudTray(ctl, Path(tmp) / "hud.json", QApplication.instance(), "window")
+                other.open_settings()
+                self.assertEqual(len(started), 1)                # elsewhere: in this process
+                self.assertTrue(other._dialog.isVisible())
+                other._dialog.close()
+        finally:
+            ring.deleteLater()
+
+    def test_commands(self):
+        self.assertEqual(platform_support.hud_command()[-1], "--hud")
+        self.assertEqual(platform_support.hud_settings_command()[-1], "--hud-settings")
+        self.assertEqual(platform_support.hud_settings_command()[:-1], platform_support.hud_command()[:-1])

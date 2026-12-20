@@ -797,8 +797,9 @@ class HudTray(QObject):
     with show_icon off, and absent where the desktop has no tray (e.g. GNOME without an
     extension); the settings dialog in Kloopy still works there."""
 
-    def __init__(self, ctl: "HudController", path: Path, app: QApplication) -> None:
+    def __init__(self, ctl: "HudController", path: Path, app: QApplication, mode: str = "window") -> None:
         super().__init__(app)
+        self._mode = mode
         from .app_icon import make_guide_icon
 
         self._ctl, self._path, self._dialog = ctl, path, None
@@ -863,8 +864,15 @@ class HudTray(QObject):
         self._dialog = None
 
     def open_settings(self) -> None:
-        """Kloopy's guide settings, in this process: no second program (on Windows a source
-        checkout would open a console for it), and the file watcher applies the result."""
+        """Kloopy's guide settings. Usually in this process: no second program (on Windows a
+        source checkout would open a console for it), and the file watcher applies the
+        result. In layer-shell mode every window of this process becomes a layer-shell
+        surface (QT_WAYLAND_SHELL_INTEGRATION is set for the whole process), so the dialog
+        would come up unplaced, full screen on some monitor (reported on KDE): there it
+        opens as `kloopy --hud-settings`, a normal window in a process of its own."""
+        if self._mode == "layer-shell":
+            platform_support.start_detached(platform_support.hud_settings_command())
+            return
         from .hud_settings_dialog import HudSettingsDialog
 
         if self._dialog is not None and self._dialog.isVisible():
@@ -1260,7 +1268,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     signal.signal(signal.SIGTERM, lambda *a: app.quit())
     _wake_python_on_signals(app)
 
-    tray = HudTray(ctl, path, app) if QSystemTrayIcon.isSystemTrayAvailable() else None
+    tray = HudTray(ctl, path, app, mode) if QSystemTrayIcon.isSystemTrayAvailable() else None
     app.aboutToQuit.connect(lambda: ctl.stop(wait=True))
     if isinstance(cursor, KWinCursor):
         app.aboutToQuit.connect(cursor.stop)
