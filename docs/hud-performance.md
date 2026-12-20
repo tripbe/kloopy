@@ -53,12 +53,15 @@ Still to test: whether the App Nap activity token is needed at all, or the light
 
 ### Windows 11 (A+ on gestures-per-layer firmware; Python 3.12.10, Qt 6.12.0)
 
-| | Polling (source, same hud.py as `main`) | Waiting |
+| | Polling (source, same hud.py as `main`) | Waiting (`hud-reader` 40be0d8) |
 |---|---|---|
-| CPU (one core) | 0.34–0.57% | to measure |
-| Context switches per second | 76 | to measure |
-| Threads | 3 | to measure |
-| Memory (working set) | 66 MB | to measure |
+| CPU (one core) | 0.34–0.57% | 0.10% |
+| Context switches per second | 76 | 4.5–7.9 |
+| Threads | 3 | 6–9 (varies: hidapi and Windows worker threads) |
+| Memory (working set) | 66 MB | 48 MB (23 MB private) |
+
+Two 30 s windows, ball untouched. In a traced run of 9 gestures, the labels were read at each
+gesture's start in 15–31 ms, before the 250 ms delay ran out.
 
 ## How it was measured
 

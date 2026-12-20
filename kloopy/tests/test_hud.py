@@ -560,3 +560,28 @@ def hid_transport_like(fd):
     t = _HidrawTransport.__new__(_HidrawTransport)
     t._fd = fd
     return t
+
+
+class GestureLogTests(unittest.TestCase):
+    def test_one_line_per_gesture_with_the_reason(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=250),
+                                open_devices=open_devices, present_keys=lambda: {"mock"})
+        ctl.start()
+        try:
+            with self.assertLogs("kloopy.hud", level="INFO") as logs:
+                dev.simulate_gesture([(60, 0, 0)])
+                ctl.poll()  # START, MOVE and END together: quicker than the delay
+            line = [m for m in logs.output if "Gesture of" in m][-1]
+            self.assertIn("ring not shown (ended before the 250 ms delay)", line)
+        finally:
+            ctl.stop()
+            ring.deleteLater()

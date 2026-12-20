@@ -1068,6 +1068,7 @@ class HudController(QObject):
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
+        self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
         self.ring.set_buttons(link.buttons_for(ev.layer) if self.settings.buttons == "gestures" else [],
@@ -1098,8 +1099,11 @@ class HudController(QObject):
 
     def _end(self, ev: GestureEvent) -> None:
         self._delay.stop()
+        was_active = self._active is not None
         self._active = None
         self._poll.setInterval(IDLE_POLL_MS)
+        if was_active:
+            self._log_gesture(ev)
         if not self._shown:
             return  # quick gesture: the ring never appeared
         if ev.direction != GESTURE_NONE and ev.direction < 8:
@@ -1107,6 +1111,21 @@ class HudController(QObject):
             self._flash.start()
         else:
             self.ring.fade_out()
+
+    def _log_gesture(self, ev: GestureEvent) -> None:
+        """One line per gesture in the guide's log, so a ring that didn't appear can be
+        explained afterwards (it ended before the delay, no pointer position yet, …)."""
+        ms = round((time.monotonic() - getattr(self, "_began_at", time.monotonic())) * 1000)
+        fired = f"direction {ev.direction}" if ev.direction != GESTURE_NONE and ev.direction < 8 else "no direction"
+        if self._shown:
+            why = "ring shown"
+        elif not self._delay_done:
+            why = f"ring not shown (ended before the {self.settings.delay_ms} ms delay)"
+        elif not self._pos_ready:
+            why = "ring not shown (no pointer position yet)"
+        else:
+            why = "ring not shown"
+        log.info("Gesture of %d ms, %s: %s", ms, fired, why)
 
     def _cancel(self) -> None:
         self._delay.stop()
