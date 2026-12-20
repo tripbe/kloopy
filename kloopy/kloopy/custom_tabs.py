@@ -54,6 +54,7 @@ from .custom_channel import (
     LiveTelemetry,
     DEFAULT_KDE_GESTURES,
     GESTURE_DIRECTIONS,
+    recommended_gestures,
     GestureSettings,
     HardwareSettings,
     LedSettings,
@@ -64,7 +65,7 @@ from .custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from . import macro_presets
+from . import macro_presets, platform_support
 from .keycodes import PICKER_CATEGORIES, describe_keycode, format_keycode, parse_keycode, short_button_label
 
 
@@ -581,7 +582,9 @@ class CustomFirmwarePanel(QWidget):
         of.addRow("Flick distance:", self.spn_gest_thresh)
         right.addWidget(opt_box)
 
-        btn_kde_gest = QPushButton("Load Recommended KDE Plasma 6 Gestures")
+        # the set for this computer's desktop (Windows 11 or KDE Plasma 6); app-side only
+        gest_name, _ = recommended_gestures(platform_support.desktop())
+        btn_kde_gest = QPushButton(f"Load Recommended {gest_name} Gestures")
         btn_kde_gest.clicked.connect(self._load_kde_gestures)
         right.addWidget(btn_kde_gest)
         self._btn_kde_gest = btn_kde_gest
@@ -1500,10 +1503,12 @@ class CustomFirmwarePanel(QWidget):
         self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
 
     def _load_kde_gestures(self) -> None:
-        self.cfg.gestures.keycodes = list(DEFAULT_KDE_GESTURES)
+        """Load the recommended set for this computer (name kept: tests and callers use it)."""
+        name, keycodes = recommended_gestures(platform_support.desktop())
+        self.cfg.gestures.keycodes = list(keycodes)
         self._populate_selected_gesture_field()
         self.compass.set_state(self.cfg.gestures.keycodes, self.chk_gest_4way.isChecked())
-        self.statusMessage.emit("Loaded KDE Plasma 6 gesture defaults (click Apply & Save to write).")
+        self.statusMessage.emit(f"Loaded {name} gesture defaults (click Apply & Save to write).")
 
     # ---- LED Helpers ----
 

@@ -1,0 +1,106 @@
+"""Windows: recommended Windows 11 gestures and Windows shortcut names (any host system)."""
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from kloopy import custom_channel as cc, keycodes  # noqa: E402
+from kloopy.devices import DEFAULT_GESTURE_KEYCODES  # noqa: E402
+from kloopy.keycodes import QK_LCTL, QK_LGUI, describe_keycode, parse_keycode  # noqa: E402
+
+
+def as_windows():
+    return mock.patch.multiple(keycodes, _IS_WINDOWS=True, _IS_MACOS=False)
+
+
+def as_kde():
+    return mock.patch.multiple(keycodes, _IS_WINDOWS=False, _IS_MACOS=False)
+
+
+class WindowsGestureSetTests(unittest.TestCase):
+    def test_windows_set_is_the_kde_layout_with_ctrl_y_redo(self):
+        win, kde = cc.DEFAULT_WINDOWS_GESTURES, cc.DEFAULT_KDE_GESTURES
+        self.assertEqual(len(win), 8)
+        self.assertEqual(win[:7], kde[:7])
+        self.assertEqual(win[7], parse_keycode("LCTL(KC_Y)"))
+
+    def test_firmware_defaults_stay_kde(self):
+        """The firmware doesn't know the OS: its default cells stay the KDE set."""
+        self.assertEqual(DEFAULT_GESTURE_KEYCODES, cc.DEFAULT_KDE_GESTURES)
+        self.assertEqual(cc.GestureSettings().keycodes, list(cc.DEFAULT_KDE_GESTURES))
+
+    def test_recommended_per_desktop(self):
+        self.assertEqual(cc.recommended_gestures("windows"), ("Windows 11", cc.DEFAULT_WINDOWS_GESTURES))
+        for desktop in ("kde", "gnome", "other", "macos"):
+            self.assertEqual(cc.recommended_gestures(desktop), ("KDE Plasma 6", cc.DEFAULT_KDE_GESTURES))
+
+    def test_every_windows_gesture_has_a_windows_name(self):
+        with as_windows():
+            labels = [describe_keycode(k) for k in cc.DEFAULT_WINDOWS_GESTURES]
+        self.assertEqual(labels[0], "Next Desktop (Ctrl+Win+Right)")
+        self.assertEqual(labels[4], "Prev Desktop (Ctrl+Win+Left)")
+        self.assertEqual(labels[7], "Redo (Ctrl+Y)")
+        self.assertFalse([lb for lb in labels if "Meta" in lb])
+
+
+class WindowsNameTests(unittest.TestCase):
+    def test_windows_names(self):
+        with as_windows():
+            self.assertEqual(describe_keycode(QK_LGUI | 0x002B), "Task View (Win+Tab)")
+            self.assertEqual(describe_keycode(QK_LGUI | 0x0007), "Show Desktop (Win+D)")
+            self.assertEqual(describe_keycode(parse_keycode("LSG(KC_S)")), "Screenshot Region (Win+Shift+S)")
+            self.assertEqual(describe_keycode(QK_LCTL | 0x0006), "Copy (Ctrl+C)")  # shared names stay
+            self.assertEqual(describe_keycode(parse_keycode("LALT(KC_F4)")), "Close Window (Alt+F4)")
+
+    def test_no_kde_only_names_on_windows(self):
+        with as_windows():
+            self.assertEqual(describe_keycode(QK_LGUI | 0x001A), "Win+W")  # not "KDE Overview"
+            self.assertEqual(describe_keycode(QK_LCTL | 0x0042), "Ctrl+F9")  # not "Present Windows"
+            self.assertEqual(describe_keycode(parse_keycode("LALT(KC_SPC)")), "Window Menu (Alt+Space)")
+            for code in keycodes.WINDOWS_COMBO_NAMES:
+                self.assertNotIn("Meta", describe_keycode(code))
+                self.assertNotIn("KDE", describe_keycode(code))
+
+    def test_kde_names_unchanged_elsewhere(self):
+        with as_kde():
+            self.assertEqual(describe_keycode(QK_LGUI | 0x001A), "KDE Overview (Meta+W)")
+            self.assertEqual(describe_keycode(QK_LCTL | QK_LGUI | 0x004F), "Next Desktop (Ctrl+Meta+Right)")
+            self.assertEqual(describe_keycode(QK_LGUI | 0x0018), "Meta+U")
+
+
+class GesturesTabTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PyQt6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _panel(self, desktop):
+        from kloopy import platform_support
+        from kloopy.custom_tabs import CustomFirmwarePanel
+
+        with mock.patch.object(platform_support, "desktop", return_value=desktop):
+            panel = CustomFirmwarePanel()
+            panel.cfg.gestures.keycodes = [0] * 8
+            panel._load_kde_gestures()
+        return panel
+
+    def test_button_and_loader_on_windows(self):
+        panel = self._panel("windows")
+        self.assertEqual(panel._btn_kde_gest.text(), "Load Recommended Windows 11 Gestures")
+        self.assertEqual(panel.cfg.gestures.keycodes, list(cc.DEFAULT_WINDOWS_GESTURES))
+
+    def test_button_and_loader_on_kde(self):
+        panel = self._panel("kde")
+        self.assertEqual(panel._btn_kde_gest.text(), "Load Recommended KDE Plasma 6 Gestures")
+        self.assertEqual(panel.cfg.gestures.keycodes, list(cc.DEFAULT_KDE_GESTURES))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import sys as _sys
 
 _IS_MACOS = _sys.platform == "darwin"
+_IS_WINDOWS = _sys.platform == "win32"
 
 
 # ---------------------------------------------------------------------------
@@ -454,12 +455,63 @@ def _mac_combo_names() -> Dict[int, str]:
 MAC_COMBO_NAMES: Dict[int, str] = _mac_combo_names()
 
 
+# On Windows: the system's own names for Win shortcuts, and no KDE-only names (KRunner,
+# Present Windows, Meta+W overview, …); those keys show as plain combos ("Ctrl+F9").
+_KDE_ONLY_NAMES = {
+    QK_LALT | 0x002C,  # KRunner
+    QK_LALT | 0x0035,  # App Windows (Alt+`)
+    QK_LCTL | 0x0042,  # Present Windows
+    QK_LCTL | 0x0043,  # All Desktops Windows
+    QK_LCTL | QK_LALT | 0x000F,  # Lock Screen (KDE); Windows locks with Win+L
+}
+WINDOWS_ONLY_NAMES: Dict[int, str] = {
+    QK_LGUI | 0x002B: "Task View (Win+Tab)",
+    QK_LCTL | QK_LGUI | 0x0050: "Prev Desktop (Ctrl+Win+Left)",
+    QK_LCTL | QK_LGUI | 0x004F: "Next Desktop (Ctrl+Win+Right)",
+    QK_LCTL | QK_LGUI | 0x0007: "New Desktop (Ctrl+Win+D)",
+    QK_LCTL | QK_LGUI | 0x003D: "Close Desktop (Ctrl+Win+F4)",
+    QK_LGUI | 0x0007: "Show Desktop (Win+D)",
+    QK_LGUI | 0x0036: "Peek Desktop (Win+,)",
+    QK_LGUI | 0x0050: "Snap Left (Win+Left)",
+    QK_LGUI | 0x004F: "Snap Right (Win+Right)",
+    QK_LGUI | 0x0052: "Maximize (Win+Up)",
+    QK_LGUI | 0x0051: "Restore / Minimize (Win+Down)",
+    QK_LGUI | 0x001D: "Snap Layouts (Win+Z)",
+    QK_LGUI | 0x000F: "Lock (Win+L)",
+    QK_LGUI | 0x0008: "File Explorer (Win+E)",
+    QK_LGUI | 0x0016: "Search (Win+S)",
+    QK_LGUI | 0x0004: "Quick Settings (Win+A)",
+    QK_LGUI | 0x0011: "Notifications (Win+N)",
+    QK_LGUI | 0x000C: "Settings (Win+I)",
+    QK_LGUI | 0x0019: "Clipboard History (Win+V)",
+    QK_LGUI | QK_LSFT | 0x0016: "Screenshot Region (Win+Shift+S)",
+    QK_LGUI | 0x0037: "Emoji (Win+.)",
+    QK_LALT | 0x002C: "Window Menu (Alt+Space)",
+}
+
+
+def _windows_combo_names() -> Dict[int, str]:
+    out = {
+        code: label
+        for code, label in FRIENDLY_COMBO_NAMES.items()
+        if not code & QK_LGUI and code not in _KDE_ONLY_NAMES
+    }
+    out.update(WINDOWS_ONLY_NAMES)
+    return out
+
+
+WINDOWS_COMBO_NAMES: Dict[int, str] = _windows_combo_names()
+
+
 def describe_keycode(code: int) -> str:
     """Return a short human-readable label for display on buttons and lists."""
     code &= 0xFFFF
     if _IS_MACOS:
         if code in MAC_COMBO_NAMES:
             return MAC_COMBO_NAMES[code]
+    elif _IS_WINDOWS:
+        if code in WINDOWS_COMBO_NAMES:
+            return WINDOWS_COMBO_NAMES[code]
     elif code in FRIENDLY_COMBO_NAMES:
         return FRIENDLY_COMBO_NAMES[code]
     if code in BASIC_KEYCODES:
@@ -503,7 +555,7 @@ def describe_keycode(code: int) -> str:
         if mods & QK_LALT:
             parts.append(f"{r}Alt")
         if mods & QK_LGUI:
-            parts.append(f"{r}Meta")
+            parts.append(f"{r}{'Win' if _IS_WINDOWS else 'Meta'}")
         b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
         parts.append(b_label)
         return "+".join(parts)

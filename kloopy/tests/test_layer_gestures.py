@@ -26,6 +26,23 @@ from kloopy.devices import (  # noqa: E402
 )
 from kloopy.hid_device import MockPloopyDevice, PloopyDevice  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from kloopy import keycodes  # noqa: E402
+
+
+# The labels asserted below are the KDE names; Windows and macOS show their own (keycodes.py)
+_kde_names = [mock.patch.object(keycodes, "_IS_WINDOWS", False), mock.patch.object(keycodes, "_IS_MACOS", False)]
+
+
+def setUpModule():
+    for p in _kde_names:
+        p.start()
+
+
+def tearDownModule():
+    for p in _kde_names:
+        p.stop()
 
 REPO = Path(__file__).resolve().parents[2]
 app = QApplication.instance() or QApplication([])
