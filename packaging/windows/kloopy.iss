@@ -55,7 +55,14 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{group}\Kloopy"; Filename: "{app}\Kloopy.exe"
 Name: "{autodesktop}\Kloopy"; Filename: "{app}\Kloopy.exe"; Tasks: desktopicon
 Name: "{userstartup}\Kloopy"; Filename: "{app}\Kloopy.exe"; Parameters: "--tray"; Tasks: autostart
-Name: "{userstartup}\Kloopy gesture guide"; Filename: "{app}\Kloopy.exe"; Parameters: "--hud"; Tasks: hudstart
+
+; The guide's autostart is the same Run value its settings dialog writes
+; (platform_support.set_autostart), so the dialog's "Start the guide when I log in"
+; shows and can undo what the installer did. Removed on uninstall either way: the
+; program it starts is gone.
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "kloopy-hud"; ValueData: """{app}\Kloopy.exe"" --hud"; Tasks: hudstart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "kloopy-hud"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\Kloopy.exe"; Description: "{cm:LaunchProgram,Kloopy}"; Flags: nowait postinstall skipifsilent
