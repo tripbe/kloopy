@@ -91,7 +91,7 @@ class AutostartTests(unittest.TestCase):
             platform_support.set_autostart(True, ["/opt/My Apps/Kloopy.AppImage", "--hud"])
             path = platform_support.autostart_path()
             self.assertEqual(path, Path(self.tmp.name) / "autostart" / "kloopy-hud.desktop")
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             self.assertIn('Exec="/opt/My Apps/Kloopy.AppImage" --hud', text)
             self.assertTrue(platform_support.autostart_enabled())
             platform_support.set_autostart(False)
@@ -104,7 +104,7 @@ class AutostartTests(unittest.TestCase):
             platform_support.set_autostart(True, ["/Applications/Kloopy.app/Contents/MacOS/Kloopy", "--hud"])
             path = platform_support.autostart_path()
             self.assertEqual(path.parent, Path(self.tmp.name) / "Library" / "LaunchAgents")
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             self.assertIn("<string>--hud</string>", text)
             self.assertIn("<key>RunAtLoad</key>", text)
 
@@ -125,7 +125,7 @@ class MacBackgroundAppTests(unittest.TestCase):
             self.assertFalse(platform_support.macos_background_app())
 
     def test_guide_asks_for_background_mode(self):
-        src = (Path(__file__).resolve().parents[1] / "kloopy" / "hud.py").read_text()
+        src = (Path(__file__).resolve().parents[1] / "kloopy" / "hud.py").read_text(encoding="utf-8")
         self.assertIn("platform_support.macos_background_app()", src)
 
 

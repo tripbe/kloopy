@@ -537,7 +537,7 @@ class CertificateTests(unittest.TestCase):
         from pathlib import Path
         req = Path(__file__).resolve().parents[2] / "packaging" / "requirements"
         for system in ("linux", "windows", "macos"):
-            self.assertIn("certifi==", (req / f"{system}.txt").read_text(), system)
+            self.assertIn("certifi==", (req / f"{system}.txt").read_text(encoding="utf-8"), system)
 
 
 if __name__ == "__main__":

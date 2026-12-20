@@ -78,7 +78,7 @@ class VariantFileTests(unittest.TestCase):
             self.assertEqual(fv.load_variants(p), [])
 
     def test_firmware_marker_matches(self):
-        src = (REPO / "firmware/common/ploopy_kde.c").read_text()
+        src = (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8")
         self.assertIn("pk_recipe_marker[2] __attribute__((used)) = {0x49524C4BUL", src)
         self.assertEqual(struct.pack("<I", 0x49524C4B), fv.RECIPE_MARKER)
 
@@ -107,7 +107,7 @@ class SetTests(unittest.TestCase):
             out = Path(tmp) / "out"
             self._set(out, variants)
             self.assertEqual(fv.check(out, variants), [])
-            line = (out / "SHA256SUMS").read_text().splitlines()[0]
+            line = (out / "SHA256SUMS").read_text(encoding="utf-8").splitlines()[0]
             self.assertRegex(line, r"^[0-9a-f]{64}  [a-z-]+/ploopyco_.*\.uf2$")
             # a changed file, a wrong fingerprint, a missing product
             f = next((out / "standard").glob("*.uf2"))
@@ -137,7 +137,7 @@ class SetTests(unittest.TestCase):
                 self.assertIsNone(fb.prebuilt_uf2(MODELS_BY_ID["aplus"], "nano-click-gestures"))
                 h = hashlib.sha256(lg.read_bytes()).hexdigest()
                 self.assertIn(f"{h}  layer-gestures/{lg.name}",
-                              (repo / "firmware/prebuilt/SHA256SUMS").read_text())
+                              (repo / "firmware/prebuilt/SHA256SUMS").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

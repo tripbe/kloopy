@@ -958,7 +958,7 @@ class FirmwareBuilderTests(unittest.TestCase):
         """Each generated macro must be consumed by the real firmware sources."""
         fb = self.fb
         src = "".join(
-            p.read_text()
+            p.read_text(encoding="utf-8")
             for p in (fb.REPO_DIR / "firmware").rglob("*")
             if p.suffix in (".h", ".c", ".mk") and "build_opts" not in p.name
         )
@@ -1075,7 +1075,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             # the build went into the firmware library and is marked as flashed
             from kloopy import firmware_manager as fm
 
-            self.assertIn("PK_OPT_RECIPE_ID", (self.repo / "firmware" / "nano2_kde" / "build_opts.h").read_text())
+            self.assertIn("PK_OPT_RECIPE_ID", (self.repo / "firmware" / "nano2_kde" / "build_opts.h").read_text(encoding="utf-8"))
             self.assertTrue(any(e.flashed_at for e in fm.list_library("nano2")), log)
             dlg.close()
             app.processEvents()
@@ -1557,7 +1557,7 @@ class MacroEditorTests(unittest.TestCase):
 
                 # profiles carry macros; applying one writes them back
                 prof_path = win.save_layout_to_path(Path(tmp) / "p.json")
-                data = json.loads(prof_path.read_text())
+                data = json.loads(prof_path.read_text(encoding="utf-8"))
                 self.assertEqual(data["macros"][2]["name"], "Sig")
                 dev.write_macro_buffer(bytes(16))  # wipe
                 win._load_and_apply_profile(prof_path)
@@ -1779,7 +1779,7 @@ class ReviewFixTests(unittest.TestCase):
             kill_process_tree(proc.pid)
             _t.sleep(0.3)
             for k in kids:
-                self.assertFalse(Path(f"/proc/{k}").exists() and "Z" not in Path(f"/proc/{k}/stat").read_text().split()[2])
+                self.assertFalse(Path(f"/proc/{k}").exists() and "Z" not in Path(f"/proc/{k}/stat").read_text(encoding="utf-8").split()[2])
         finally:
             proc.kill()
             proc.wait()
@@ -2032,7 +2032,7 @@ class FirmwareManagerTests(unittest.TestCase):
             # every button has a default and the base layer matches the button list
             self.assertEqual(len(m.factory_keymap[0]), m.cols)
             self.assertEqual(sorted(b.col for b in m.buttons), list(range(m.cols)))
-            self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text())
+            self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text(encoding="utf-8"))
         self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "ploopyco_nano_2_rev2_003_default.uf2")
 
     def test_recipe_fingerprint_and_files(self):
@@ -2140,7 +2140,7 @@ class FirmwareManagerTests(unittest.TestCase):
         with mock.patch.object(fb, "REPO_DIR", self.base), redirect_stdout(out):
             cloud_build.main(["prepare", "--recipe", json.dumps(r.to_json())])
         self.assertEqual(out.getvalue().split(), ["thumb", "kloopy"])
-        h = (self.base / "firmware" / "thumb_kde" / "build_opts.h").read_text()
+        h = (self.base / "firmware" / "thumb_kde" / "build_opts.h").read_text(encoding="utf-8")
         self.assertIn("#define PK_OPT_LAYER_COUNT 4", h)
         self.assertIn(f"0x{r.recipe_id:08X}UL", h)
 
@@ -3555,7 +3555,7 @@ class LayerTransferTests(unittest.TestCase):
             a._wheel_preset_buttons["Volume"].click()
             a._set_layer_name(3, "Vim")
             out = a.save_layout_to_path(Path(t1) / "vim.json", layers=[3])
-            data = json.loads(out.read_text())
+            data = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(data["scope"], "layers")
 
             b = self._window(t2)
