@@ -497,6 +497,16 @@ class ReaderThreadTests(unittest.TestCase):
                 self.assertEqual(got, [cc.EVT_GESTURE_START, cc.EVT_GESTURE_MOVE, cc.EVT_GESTURE_END])
                 lease_before = dev._events_until
                 self.assertTrue(self._wait_for(lambda: dev._events_until > lease_before))  # renewed in the thread
+                # renewing doesn't re-read the button map; a gesture start does (when stale)
+                reads = []
+                orig_read = dev.read_keymap_buffer
+                dev.read_keymap_buffer = lambda: (reads.append(1), orig_read())[1]
+                renewed = dev._events_until
+                self.assertTrue(self._wait_for(lambda: dev._events_until > renewed))
+                self.assertEqual(reads, [])
+                ctl.readers["mock"].link.labels_at = 0.0  # stale
+                dev.simulate_gesture([(60, 0, 0)])
+                self.assertTrue(self._wait_for(lambda: reads == [1]))
             reader = ctl.readers["mock"]
             ctl.stop(wait=True)
             self.assertTrue(reader.isFinished())
