@@ -354,3 +354,54 @@ class FirmwareShapeTests(unittest.TestCase):
             params = [p.strip() for p in m.group(1).split(",") if p.strip() != "..."]
             body = [p.strip() for p in m.group(2).split(",") if p.strip() != "__VA_ARGS__"]
             self.assertEqual([body.index(p) for p in params], order, model_id)
+
+
+class GesturePanelTests(unittest.TestCase):
+    """A+ / Adept: the gesture cells sit in a 3x3 panel beside or below the device."""
+
+    def _canvas(self, model_id, w, h):
+        from kloopy.canvas import TrackballCanvas
+        m = with_gesture_cells(MODELS_BY_ID[model_id])
+        c = TrackballCanvas(model=m)
+        c.set_model(m)
+        c.set_layer_state(0, list(m.factory_keymap[0]))
+        c.resize(w, h)
+        c.grab()  # paints: builds the shapes
+        return c, m
+
+    def test_panel_layout_and_hits(self):
+        for model_id in ("aplus", "adept"):
+            for size, mode in (((1000, 480), "right"), ((420, 900), "below")):
+                c, m = self._canvas(model_id, *size)
+                self.assertEqual(c._panel_mode(), mode)
+                for i in range(8):
+                    col = m.gesture_cells_col + i
+                    centre = c._hit_shapes[col].boundingRect().center()
+                    self.assertEqual(c._hit_test(centre), col, (model_id, mode, i))
+                # every real button is still drawn and hit where it was
+                self.assertTrue(all(col in c._hit_shapes for col in range(m.real_cols)))
+                c.deleteLater()
+
+    def test_no_panel_without_cells_or_on_the_nano(self):
+        from kloopy.canvas import TrackballCanvas
+        for m in (MODEL_APLUS, with_gesture_cells(MODEL_NANO2)):
+            c = TrackballCanvas(model=m)
+            c.set_model(m)
+            self.assertIsNone(c._panel_mode())
+            c.deleteLater()
+
+    def test_trigger_text(self):
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        with tempfile.TemporaryDirectory() as tmp:
+            win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True),
+                             store=ProfileStore(Path(tmp)))
+            try:
+                self.assertIn("#7", win._gesture_trigger_text(0))   # left wheel press
+                self.assertIn("#7", win._gesture_trigger_text(3))   # transparent: falls through
+                self.assertIn("#8", win._gesture_trigger_text(1))   # left-handed layer
+                self.assertTrue(win._gesture_trigger_text(2).startswith("No gesture button"))
+                self.assertEqual(win.canvas._gesture_trigger, win._gesture_trigger_text(win.current_layer))
+            finally:
+                win.close()
+                win.deleteLater()

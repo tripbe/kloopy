@@ -1597,6 +1597,8 @@ class MainWindow(QMainWindow):
         self.canvas.set_layer_state(self.current_layer, row)
         self.canvas.set_selected_col(self.selected_col)
         self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
+        if self.model.gesture_cells_col >= 0:
+            self.canvas.set_gesture_trigger(self._gesture_trigger_text(self.current_layer))
         target = self.wheel_target()
         if target == "press":
             self.picker.set_current_code(row[self.selected_col])
@@ -1733,6 +1735,22 @@ class MainWindow(QMainWindow):
         self._log("Watching the trackball: button presses, drag scroll, sniper, layer and DPI.")
         self._watch_timer.setInterval(self.WATCH_TICK_MS)
         self._watch_timer.start()
+
+    GESTURE_KEYS = (0x7E44, 0x7E4E)  # PKC_GESTURE, PKC_CLICK_GESTURE
+
+    def _gesture_trigger_text(self, layer: int) -> str:
+        """Which buttons start gestures with `layer` on top, for the gesture panel."""
+        # a transparent button falls through to the base layer (layers are usually switched
+        # on top of layer 0; the layers in between need not be on)
+        def key(c: int) -> int:
+            kc = self.keymap[layer][c] if layer < len(self.keymap) else 0x0001
+            return self.keymap[0][c] if kc == 0x0001 else kc
+
+        cols = [c for c in range(self.model.real_cols) if key(c) in self.GESTURE_KEYS]
+        if not cols:
+            return "No gesture button on this layer: assign Mouse Gestures to a button"
+        names = ", ".join(f"#{c + 1} {self.model.buttons[c].name}" for c in cols)
+        return f"Hold {names} and flick the ball"
 
     def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
         """Keycode a press on `col` triggers with `layer` on top (transparent keys fall through)."""

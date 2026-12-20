@@ -68,6 +68,30 @@ class TrackballCanvas(QWidget):
         self._ball_clickable = False
         self._ball_hint = ""
         self._tooltip_provider: Optional[Callable[[int], str]] = None
+        self._gesture_trigger = ""  # centre of the gesture panel: which button starts gestures
+
+    def set_gesture_trigger(self, text: str) -> None:
+        """Shown in the middle of the A+ / Adept gesture panel, e.g. "Hold #7 Mouse Gestures"."""
+        if text != self._gesture_trigger:
+            self._gesture_trigger = text
+            self.update()
+
+    # The gesture panel (A+ / Adept with the gestures-per-layer firmware): a 3x3 grid next
+    # to the device when the widget is wide, below it otherwise. Logical units, like the
+    # device drawing (420 x 460).
+    PANEL = 300.0
+    PANEL_CHIP = (92.0, 76.0)
+    PANEL_GAP = 8.0
+    # grid cell (column, row) of each direction, E SE S SW W NW N NE
+    PANEL_GRID = ((2, 1), (2, 2), (1, 2), (0, 2), (0, 1), (0, 0), (1, 0), (2, 0))
+
+    def _panel_mode(self) -> Optional[str]:
+        if self._model.gesture_cells_col < 0 or self._model.model_id == "nano2":
+            return None
+        return "right" if self.width() >= 1.25 * self.height() else "below"
+
+    def _panel_origin(self, mode: str) -> Tuple[float, float]:
+        return (428.0, 80.0) if mode == "right" else (60.0, 466.0)
 
     def set_ball_action(self, clickable: bool, hint: str) -> None:
         """Whether clicking the ball does something (the LED colour) and its tooltip."""
@@ -96,6 +120,9 @@ class TrackballCanvas(QWidget):
 
     def set_model(self, model: DeviceModel) -> None:
         self._model = model
+        # room for the gesture panel below the device when the window is narrow
+        panel = model.gesture_cells_col >= 0 and model.model_id != "nano2"
+        self.setMinimumSize(400, 600 if panel else 440)
         self._keycodes = [0x0001] * model.cols
         self._pressed_cols = [False] * model.cols
         self._selected_col = min(self._selected_col, model.cols - 1)
@@ -122,6 +149,11 @@ class TrackballCanvas(QWidget):
         w = self.width()
         h = self.height()
         logical_w, logical_h = 420.0, 460.0
+        mode = self._panel_mode()
+        if mode == "right":
+            logical_w += self.PANEL + 18.0
+        elif mode == "below":
+            logical_h += self.PANEL + 16.0
         scale = min((w - 24) / logical_w, (h - 24) / logical_h)
         ox = (w - logical_w * scale) / 2.0
         oy = (h - logical_h * scale) / 2.0
@@ -370,6 +402,31 @@ class TrackballCanvas(QWidget):
                 badge_centers[first + i] = pt(cx - w / 2 + 2, cy - h / 2 + 2)
         return shapes, label_boxes, badge_centers
 
+    def _build_gesture_panel(
+        self, scale: float, rect, pt, mode: str
+    ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF], QRectF, QRectF]:
+        """The 8 gesture chips in a 3x3 grid; also the panel's outline and centre tile."""
+        x0, y0 = self._panel_origin(mode)
+        cw, ch = self.PANEL_CHIP
+        gap = self.PANEL_GAP
+        top = 30.0  # room for the panel's title
+        first = self._model.gesture_cells_col
+        shapes: Dict[int, QPainterPath] = {}
+        label_boxes: Dict[int, QRectF] = {}
+        badges: Dict[int, QPointF] = {}
+        gx = x0 + (self.PANEL - (3 * cw + 2 * gap)) / 2.0
+        for i, (c, r) in enumerate(self.PANEL_GRID):
+            x = gx + c * (cw + gap)
+            y = y0 + top + r * (ch + gap)
+            chip = QPainterPath()
+            chip.addRoundedRect(rect(x, y, cw, ch), 14.0 * scale, 14.0 * scale)
+            shapes[first + i] = chip
+            label_boxes[first + i] = rect(x + 4, y + 18, cw - 8, ch - 20)
+            badges[first + i] = pt(x + 14, y + 14)
+        outline = rect(x0, y0, self.PANEL, top + 3 * ch + 2 * gap + 12)
+        centre = rect(gx + cw + gap, y0 + top + ch + gap, cw, ch)
+        return shapes, label_boxes, badges, outline, centre
+
     def _build_generic_shapes(
         self, scale: float, rect, pt
     ) -> Tuple[Dict[int, QPainterPath], Dict[int, QRectF], Dict[int, QPointF]]:
@@ -560,6 +617,17 @@ class TrackballCanvas(QWidget):
                 scale, rect, pt
             )
 
+        panel_mode = self._panel_mode()
+        panel_geom = None
+        if panel_mode:
+            p_shapes, p_labels, p_badges, p_outline, p_centre = self._build_gesture_panel(
+                scale, rect, pt, panel_mode
+            )
+            self._hit_shapes = {**self._hit_shapes, **p_shapes}
+            custom_label_boxes = {**custom_label_boxes, **p_labels}
+            custom_badge_centers = {**custom_badge_centers, **p_badges}
+            panel_geom = (p_outline, p_centre)
+
         # Chassis silhouette
         body_fill = QColor("#23262c") if is_dark else QColor("#e3e7ee")
         body_border = QColor("#3e4451") if is_dark else QColor("#bcc5d3")
@@ -651,6 +719,9 @@ class TrackballCanvas(QWidget):
             Qt.AlignmentFlag.AlignCenter,
             f"{self._model.short_name}\nLayer {self._layer}",
         )
+
+        if panel_geom is not None:
+            self._paint_panel_frame(painter, scale, is_dark, *panel_geom)
 
         # Draw buttons & wheels
         for col, shape in self._hit_shapes.items():
@@ -843,6 +914,35 @@ class TrackballCanvas(QWidget):
             painter.drawText(code_rect, Qt.AlignmentFlag.AlignCenter, code_txt)
 
         painter.end()
+
+    def _paint_panel_frame(self, painter: QPainter, scale: float, is_dark: bool,
+                           outline: QRectF, centre: QRectF) -> None:
+        """The gesture panel's background, title and centre tile (the chips are buttons)."""
+        painter.setPen(QPen(QColor("#3e4451") if is_dark else QColor("#bcc5d3"), max(1.0, 1.5 * scale)))
+        painter.setBrush(QBrush(QColor("#23262c") if is_dark else QColor("#e3e7ee")))
+        painter.drawRoundedRect(outline, 24.0 * scale, 24.0 * scale)
+        title_font = QFont(self.font())
+        title_font.setBold(True)
+        title_font.setPointSizeF(max(7.5, 9.5 * scale))
+        painter.setFont(title_font)
+        text = QColor("#e2e8f0") if is_dark else QColor("#1e293b")
+        painter.setPen(text)
+        painter.drawText(QRectF(outline.left(), outline.top() + 6 * scale, outline.width(), 20 * scale),
+                         Qt.AlignmentFlag.AlignCenter, f"Gestures · Layer {self._layer}")
+        # centre: which button starts gestures here
+        painter.setPen(QPen(QColor("#4b5363") if is_dark else QColor("#aeb8c7"),
+                            max(1.0, 1.0 * scale), Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(centre, 14.0 * scale, 14.0 * scale)
+        small = QFont(self.font())
+        small.setPointSizeF(max(6.0, 7.2 * scale))
+        painter.setFont(small)
+        sub = QColor(text)
+        sub.setAlpha(190)
+        painter.setPen(sub)
+        painter.drawText(centre.adjusted(4 * scale, 4 * scale, -4 * scale, -4 * scale),
+                         Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                         self._gesture_trigger or "Hold the gesture button and flick the ball")
 
     def _hit_test(self, pos: QPointF) -> Optional[int]:
         for col, path in self._hit_shapes.items():
