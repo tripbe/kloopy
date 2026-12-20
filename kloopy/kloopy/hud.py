@@ -372,6 +372,7 @@ class KWinCursor(QObject):
             encoding="utf-8",
         )
         self._loaded = False
+        self.map_point: Optional[Callable[[QPoint], QPoint]] = None  # xwayland: into Qt's coordinates
         self._timeout = QTimer(self)
         self._timeout.setSingleShot(True)
         self._timeout.setInterval(300)
@@ -401,6 +402,8 @@ class KWinCursor(QObject):
 
     def deliver(self, pos: Optional[QPoint]) -> None:
         self._timeout.stop()
+        if pos is not None and getattr(self, "map_point", None) is not None:
+            pos = self.map_point(pos)
         cb, self._callback = self._callback, None
         if cb is not None:
             cb(pos)
@@ -410,6 +413,20 @@ class KWinCursor(QObject):
         if self.ok and self._loaded:
             self._kwin.call("unloadScript", self.PLUGIN)
             self._loaded = False
+
+
+def kwin_to_xwayland(pos: QPoint, scale: float, screens=None) -> QPoint:
+    """A KWin (logical) position as Qt sees it under XWayland. X11 coordinates are KWin's
+    times `scale` (the XWayland scale); Qt's xcb screens keep their X11 position but show a
+    size divided by their device pixel ratio, so the point is mapped onto the screen whose
+    X11 area holds it. Without this the ring lands on the wrong screen (seen with a 1.6x
+    laptop next to a 1x monitor)."""
+    nx, ny = pos.x() * scale, pos.y() * scale
+    for s in (screens if screens is not None else QGuiApplication.screens()):
+        g, dpr = s.geometry(), s.devicePixelRatio()
+        if g.x() <= nx < g.x() + g.width() * dpr and g.y() <= ny < g.y() + g.height() * dpr:
+            return QPoint(round(g.x() + (nx - g.x()) / dpr), round(g.y() + (ny - g.y()) / dpr))
+    return QPoint(round(nx), round(ny))
 
 
 # ---------------------------------------------------------------------------
@@ -1029,6 +1046,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     cursor = QtCursor()
     if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
         kwin = KWinCursor()
+        if mode == "xwayland":  # KWin's logical position → Qt's xcb coordinates
+            scale = platform_support.xwayland_scale()
+            kwin.map_point = lambda p: kwin_to_xwayland(p, scale)
         cursor = kwin if kwin.ok else cursor
     ring = GestureRing(mode, settings.size)
     ring.max_opacity = settings.opacity

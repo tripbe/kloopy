@@ -420,3 +420,27 @@ class KWinCursorTests(unittest.TestCase):
         c.stop()
         self.assertEqual(c._kwin.calls[-1], ("unloadScript", hud.KWinCursor.PLUGIN))
         self.assertFalse(c._loaded)
+
+
+class XWaylandMappingTests(unittest.TestCase):
+    def test_kwin_position_onto_xcb_screens(self):
+        from PyQt6.QtCore import QRect
+
+        class S:
+            def __init__(self, rect, dpr):
+                self.r, self.d = rect, dpr
+
+            def geometry(self):
+                return self.r
+
+            def devicePixelRatio(self):
+                return self.d
+
+        # measured on KDE: XWayland scale 1.6; a 3440x1440 monitor at 0,0, the 1.6x laptop right of it
+        screens = [S(QRect(0, 0, 3453, 1446), 1.59375), S(QRect(5504, 0, 1807, 1129), 1.59375)]
+        on_monitor = hud.kwin_to_xwayland(QPoint(1720, 720), 1.6, screens)
+        self.assertTrue(screens[0].geometry().contains(on_monitor))
+        on_laptop = hud.kwin_to_xwayland(QPoint(4340, 562), 1.6, screens)
+        self.assertTrue(screens[1].geometry().contains(on_laptop))
+        # "scaled by the system": scale 1 and dpr 1 change nothing
+        self.assertEqual(hud.kwin_to_xwayland(QPoint(10, 20), 1.0, [S(QRect(0, 0, 100, 100), 1.0)]), QPoint(10, 20))

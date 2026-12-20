@@ -86,6 +86,20 @@ def layer_shell_plugin_present() -> bool:
     return (plugins / "wayland-shell-integration" / "liblayer-shell.so").is_file()
 
 
+def xwayland_scale() -> float:
+    """KDE's scale for X11 apps (System Settings › Display › Legacy applications): with
+    "apply scaling themselves" X11 coordinates are KWin's logical ones times this (kwinrc
+    [Xwayland] Scale); with "scaled by the system" it is 1."""
+    import configparser
+
+    cfg = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cfg.read(Path.home() / ".config" / "kwinrc", encoding="utf-8")
+        return max(0.5, min(4.0, float(cfg.get("Xwayland", "Scale", fallback="1"))))
+    except (configparser.Error, ValueError, OSError):
+        return 1.0
+
+
 def hud_window_mode() -> str:
     """How the on-screen gesture guide shows itself: "layer-shell" (KDE and other wlroots-
     style Wayland compositors: on top, never focused, placed exactly), "window" (X11,
