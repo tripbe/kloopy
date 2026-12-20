@@ -257,3 +257,113 @@ def kill_process_tree(pid: int) -> None:
             os.kill(p, signal.SIGTERM)
         except OSError:
             pass
+
+
+# ---------------------------------------------------------------------------
+# Starting the on-screen gesture guide (``kloopy --hud``) at login
+# ---------------------------------------------------------------------------
+
+AUTOSTART_NAME = "kloopy-hud"
+_MAC_AGENT_ID = "io.github.tripbe.kloopy.hud"
+_WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def hud_command() -> List[str]:
+    """The command that starts the guide: the installed app, the AppImage, or the source
+    launcher, each with ``--hud``."""
+    appimage = os.environ.get("APPIMAGE")
+    if appimage:  # inside an AppImage sys.executable is a temporary mount
+        return [appimage, "--hud"]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--hud"]
+    launcher = Path(__file__).resolve().parents[1] / "bin" / "kloopy"
+    return [sys.executable, str(launcher), "--hud"]
+
+
+def _quote(arg: str) -> str:
+    return '"' + arg.replace('"', '\\"') + '"' if any(c in arg for c in ' "') else arg
+
+
+def autostart_path() -> Optional[Path]:
+    """The file that starts the guide at login (None on Windows, which uses the registry)."""
+    if IS_WINDOWS:
+        return None
+    if IS_MACOS:
+        return Path.home() / "Library" / "LaunchAgents" / f"{_MAC_AGENT_ID}.plist"
+    return config_base_dir() / "autostart" / f"{AUTOSTART_NAME}.desktop"
+
+
+def autostart_enabled() -> bool:
+    if IS_WINDOWS:
+        try:
+            import winreg  # type: ignore[import-not-found]
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
+                winreg.QueryValueEx(key, AUTOSTART_NAME)
+            return True
+        except OSError:
+            return False
+    path = autostart_path()
+    return bool(path and path.is_file())
+
+
+def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
+    """Start the guide at login (XDG autostart entry, LaunchAgent, or the Windows Run key),
+    or stop doing so."""
+    cmd = command or hud_command()
+    if IS_WINDOWS:
+        import winreg  # type: ignore[import-not-found]
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
+            if on:
+                winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ,
+                                  " ".join(_quote(a) for a in cmd))
+            else:
+                try:
+                    winreg.DeleteValue(key, AUTOSTART_NAME)
+                except OSError:
+                    pass
+        return
+    path = autostart_path()
+    assert path is not None
+    if not on:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if IS_MACOS:
+        from xml.sax.saxutils import escape
+
+        args = "\n".join(f"        <string>{escape(a)}</string>" for a in cmd)
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0">\n<dict>\n'
+            f"    <key>Label</key>\n    <string>{_MAC_AGENT_ID}</string>\n"
+            f"    <key>ProgramArguments</key>\n    <array>\n{args}\n    </array>\n"
+            "    <key>RunAtLoad</key>\n    <true/>\n"
+            "</dict>\n</plist>\n"
+        )
+    else:
+        text = (
+            "[Desktop Entry]\nType=Application\nName=Kloopy gesture guide\n"
+            "Comment=Shows the trackball's gestures on screen while a gesture button is held\n"
+            f"Exec={' '.join(_quote(a) for a in cmd)}\n"
+            "Icon=kloopy\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+        )
+    path.write_text(text, encoding="utf-8")
+
+
+def start_detached(cmd: List[str]) -> None:
+    """Start a program that keeps running after Kloopy exits."""
+    kwargs = {}
+    if IS_WINDOWS:
+        kwargs["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                                   | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True, **kwargs)

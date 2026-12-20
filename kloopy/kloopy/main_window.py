@@ -1045,6 +1045,15 @@ class MainWindow(QMainWindow):
         file_menu.addAction(act_quit)
 
         self.view_menu = submenu(self.menuBar(), "&View")
+        act_hud = QAction("On-screen Gesture Guide…", self)
+        act_hud.triggered.connect(self._open_hud_settings)
+        self.view_menu.addAction(act_hud)
+        self.view_menu.addSeparator()
+
+    def _open_hud_settings(self) -> None:
+        from .hud_settings_dialog import HudSettingsDialog
+
+        HudSettingsDialog(self).exec()
 
     def _build_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None

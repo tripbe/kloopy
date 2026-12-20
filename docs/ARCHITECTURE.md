@@ -193,9 +193,10 @@ capability byte and still jumps at once.
 │  ├── github_dialog.py   Import window: file or GitHub, preview,  │
 │  │                      apply presets / import layout            │
 │  ├── log_pane.py        Log + live watch (button presses, modes) │
-│  └── hud.py             On-screen gesture guide (kloopy --hud):  │
-│                         own process, event lease, layer-shell    │
-│                         ring on KDE Wayland, KWin pointer query  │
+│  ├── hud.py             On-screen gesture guide (kloopy --hud):  │
+│  │                      own process, event lease, layer-shell    │
+│  │                      ring on KDE Wayland, KWin pointer query  │
+│  └── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │
 │  ├── hid_device.py      VIA raw HID: hidraw (Linux) / hidapi     │

@@ -77,6 +77,7 @@ class HudSettings:
     delay_ms: int = 250        # hold this long before the ring appears (quick gestures: none)
     size: int = 360            # ring diameter in logical pixels
     position: str = "pointer"  # "pointer" or "center"
+    opacity: float = 1.0       # 0.3–1.0, the ring at full fade-in
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -86,6 +87,7 @@ class HudSettings:
         try:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
+            s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
         except (TypeError, ValueError):
             pass
         if d.get("position") in ("pointer", "center"):
@@ -427,6 +429,7 @@ class GestureRing(QWidget):
         self.hot = GESTURE_NONE      # direction it would fire now
         self.fired = GESTURE_NONE    # direction that fired (flash)
         self.opacity = 0.0
+        self.max_opacity = 1.0  # HudSettings.opacity
         self._fade = QVariantAnimation(self)
         self._fade.setDuration(FADE_MS)
         self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -504,7 +507,7 @@ class GestureRing(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setOpacity(self.opacity)
+        p.setOpacity(self.opacity * self.max_opacity)
         accent = self.palette().highlight().color()
         size = min(self.width(), self.height())
         c = QPointF(self.width() / 2, self.height() / 2)
@@ -634,6 +637,7 @@ class HudController(QObject):
     def apply_settings(self, settings: HudSettings) -> None:
         self.settings = settings
         self.ring.set_ring_size(settings.size)
+        self.ring.max_opacity = settings.opacity
         if not settings.enabled:
             self._cancel()
 
@@ -801,6 +805,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
         kwin = KWinCursor()
         cursor = kwin if kwin.ok else cursor
     ring = GestureRing(mode, settings.size)
+    ring.max_opacity = settings.opacity
     ctl = HudController(ring, cursor, settings)
     ctl.status.connect(lambda s: log.info("%s", s))
     log.info("Gesture guide started (%s, settings %s)", mode, path)
