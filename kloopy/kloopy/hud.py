@@ -944,11 +944,14 @@ class HudController(QObject):
             if link is not None and key not in readers:
                 link.stop()
         self.links.clear()
-        if wait:
-            for reader in readers.values():
+        if wait:  # quitting: every thread must be done before Python tears down
+            for reader in list(readers.values()) + getattr(self, "_stopping", []):
                 reader.wait(3000)
+            self._stopping = []
         else:
-            self._stopping = list(readers.values())  # keep them alive until they finish
+            # keep them alive until they finish (they close their device themselves)
+            self._stopping = [r for r in getattr(self, "_stopping", []) if not r.isFinished()]
+            self._stopping += list(readers.values())
         self.ring.hide()
 
     def apply_settings(self, settings: HudSettings) -> None:
@@ -1006,7 +1009,12 @@ class HudController(QObject):
                               link.layer_title(layer))
 
     def _on_reader_lost(self, key: str, reason: str) -> None:
-        self.readers.pop(key, None)
+        reader = self.readers.pop(key, None)
+        if reader is not None:
+            # it emitted "lost" on its way out: let it finish before the last reference
+            # goes, or Qt aborts the process ("QThread: Destroyed while thread is still
+            # running"; showed up as a rare crash in the tests, would hit on unplugging)
+            reader.wait(3000)
         self._drop(key, Exception(reason))
 
     def _forget_unplugged(self) -> None:
