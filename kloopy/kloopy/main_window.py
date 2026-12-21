@@ -1292,11 +1292,25 @@ class MainWindow(QMainWindow):
         # The wizard turns one button into a layer key; a one-button device has none to spare
         self.btn_kde_setup.setEnabled(self.model.real_cols > 1)
 
+    def _note_moved_device_path(self) -> None:
+        """connect() may have followed the trackball to a new path (macOS, after a flash):
+        keep the Device dropdown and the remembered device pointing at it."""
+        new_path = getattr(self.device, "device_path", None)
+        index = self.device_combo.currentIndex()
+        data = self.device_combo.itemData(index) if index >= 0 else None
+        if not new_path or not data or data[0] != "hid" or data[2] == new_path:
+            return
+        self.device_combo.setItemData(index, ("hid", data[1], new_path))
+        self.device_combo.setItemData(index, new_path, Qt.ItemDataRole.ToolTipRole)
+        self.store.update_ui_state(last_device={"kind": "hid", "model_id": data[1], "path": new_path})
+        self._log(f"The trackball reconnected under a new address: {new_path}")
+
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
         try:
             info = self.device.connect()
+            self._note_moved_device_path()
             self.model = info.model
             self._macro_count = info.macro_count
             self.canvas.set_model(self.model)
