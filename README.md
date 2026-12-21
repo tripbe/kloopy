@@ -166,7 +166,10 @@ The Build & Flash dialog is also the firmware manager:
   the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
   (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy
   downloads the result; needs the GitHub CLI `gh`, logged in, and the workflow on the
-  default branch).
+  default branch). It builds in the repo your checkout's `origin` points to, so you need
+  write access there: fork this repo (`gh repo fork tripbe/kloopy --clone`), enable
+  workflows in your fork's Actions tab (GitHub turns them off in new forks), and start
+  Kloopy from your fork.
 - **Firmware Library…:** every build is kept (the newest 10 per product, plus the one
   flashed last) with its recipe, date, build method and git commit. Flash any of them
   again to go back.

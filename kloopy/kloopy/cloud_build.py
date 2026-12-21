@@ -41,6 +41,27 @@ def _gh(*args: str, capture: bool = True) -> str:
     return res.stdout if capture else ""
 
 
+def no_access_hint(repo: str, message: str) -> str:
+    """A plain explanation when GitHub refuses to start the build, or "".
+
+    Starting a workflow needs write access to the repo. Someone who cloned the
+    project instead of forking it gets HTTP 403 ("Must have admin rights") or
+    404 for a repo they can only read."""
+    text = message.lower()
+    if not ("http 403" in text or "admin rights" in text or "http 404" in text
+            or "resource not accessible" in text):
+        return ""
+    return (
+        f"You can't start builds in {repo}: your GitHub account has no write access there.\n"
+        "To build in the cloud anyway:\n"
+        f"  1. Fork it: gh repo fork {repo} --clone\n"
+        "  2. In your fork on GitHub, open the Actions tab and enable workflows\n"
+        "     (GitHub turns them off in new forks).\n"
+        "  3. Start Kloopy from your fork's folder and build again; it then builds in your fork.\n"
+        "Or use Flash Ready-Made, or build locally."
+    )
+
+
 def _current_branch() -> str:
     try:
         return subprocess.run(
@@ -121,11 +142,17 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
         ref = "main"
     print(f"Starting the cloud build in {repo} (branch {ref}, request {request}) …", flush=True)
     since = datetime.now(timezone.utc) - timedelta(seconds=60)  # allow some clock skew
-    _gh(
-        "workflow", "run", WORKFLOW, "-R", repo, "--ref", ref,
-        "-f", f"recipe={json.dumps(recipe.to_json(), separators=(',', ':'))}",
-        "-f", f"request={request}",
-    )
+    try:
+        _gh(
+            "workflow", "run", WORKFLOW, "-R", repo, "--ref", ref,
+            "-f", f"recipe={json.dumps(recipe.to_json(), separators=(',', ':'))}",
+            "-f", f"request={request}",
+        )
+    except SystemExit as exc:
+        hint = no_access_hint(repo, str(exc))
+        if hint:
+            raise SystemExit(f"{exc}\n\n{hint}") from None
+        raise
     run_id = ""
     waited = 0.0
     told = False
