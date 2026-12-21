@@ -128,7 +128,7 @@ typedef struct __attribute__((packed)) {
     uint16_t          gesture_keycodes[8];
     /* LEDs */
     uint8_t           led_brightness;
-    uint8_t           led_flags; /* bit0:enabled, bit1:blink_on_change, bit2:show_drag_scroll_color */
+    uint8_t           led_flags; /* bit0:enabled, bit1:blink_on_change, bit2:show_drag_scroll_color, bit3:fade (0 on old firmware = instant) */
     uint8_t           led_idle_timeout_div10;
     uint8_t           layer_hs[8][2];
     uint8_t           gesture_hs[2];
@@ -165,6 +165,10 @@ typedef struct __attribute__((packed)) {
      * layer count or width must clear the old button map and macros (VIA itself only
      * resets when the build date changes). */
     uint8_t           keymap_layers;
+    /* LED pulse (A+): bits 0-1 style (0 off, 1 breathing, 2 laser flash), then where it
+     * runs: bit2 drag scroll, bit3 gesture, bit4 layers other than the base, bit5 sniper.
+     * 0 on settings from older firmware (0xFF is read as 0 too) = no pulse. */
+    uint8_t           led_pulse;
 } pk_config_t;
 
 #define PK_EXT2_VERSION 1
@@ -174,6 +178,15 @@ typedef struct __attribute__((packed)) {
 #define DS_LAYER_OFF             0xFF
 
 _Static_assert(sizeof(pk_config_t) <= EECONFIG_USER_DATA_SIZE, "pk_config_t exceeds EECONFIG_USER_DATA_SIZE");
+_Static_assert(sizeof(pk_config_t) <= 192, "pk_config_t must stay below the tap/hold slots at 192");
+
+#define LED_PULSE_STYLE_MASK  0x03
+#define LED_PULSE_BREATHE     1
+#define LED_PULSE_LASER       2
+#define LED_PULSE_DRAG_SCROLL 0x04
+#define LED_PULSE_GESTURE     0x08
+#define LED_PULSE_LAYERS      0x10
+#define LED_PULSE_SNIPER      0x20
 
 #define HW_FLAG_LEFT_HANDED 0x01
 #define HW_FLAG_DRAG_TOGGLE 0x02
@@ -235,6 +248,18 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #ifndef PK_OPT_LAYER_GESTURES
 #    define PK_OPT_LAYER_GESTURES 0
 #endif
+#define LED_FLAG_FADE 0x08 /* led_flags: colour changes fade, blinks become pulses */
+/* VAL_INFO byte 24: the firmware fades the LED ring when LED_FLAG_FADE is set */
+#define PK_CAP2_LED_FADE 0x10
+/* VAL_INFO byte 24: VAL_LEDS_LAYERS byte 28 is the LED pulse (pk_config_t.led_pulse) */
+#define PK_CAP2_LED_PULSE 0x20
+#ifdef RGBLIGHT_ENABLE
+#    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)
+#else
+#    define PK_CAP2_LED_FADE_IF_BUILT 0
+#endif
+void pk_led_fade_task(void);
+
 #define PK_CAP2_LAYER_GESTURES 0x08 /* VAL_INFO byte 24: this build has the gesture cells */
 #if PK_OPT_LAYER_GESTURES
 #    define PK_CAP2_LAYER_GESTURES_IF_BUILT PK_CAP2_LAYER_GESTURES

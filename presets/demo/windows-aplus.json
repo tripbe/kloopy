@@ -307,6 +307,14 @@
       "brightness": 252,
       "blink_on_change": true,
       "show_drag_scroll_color": true,
+      "fade": true,
+      "pulse": {
+        "style": "off",
+        "drag_scroll": true,
+        "gesture": false,
+        "layers": false,
+        "sniper": true
+      },
       "idle_timeout_sec": 0,
       "layer_colors": [
         "#177beb",

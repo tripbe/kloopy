@@ -24,6 +24,21 @@
 #    include "rgblight.h"
 #endif
 
+#ifndef PK_LED_FADE_MS
+#    define PK_LED_FADE_MS 180 /* one colour change; a blink phase is OPTION_CHANGE_BLINK_TIMEOUT */
+#endif
+#ifndef PK_LED_FADE_STEP_MS
+#    define PK_LED_FADE_STEP_MS 12
+#endif
+#ifndef PK_LED_BREATHE_MS
+#    define PK_LED_BREATHE_MS 2400
+#endif
+#ifndef PK_LED_LASER_PERIOD_MS
+#    define PK_LED_LASER_PERIOD_MS 1600
+#endif
+#ifndef PK_LED_LASER_DECAY_MS
+#    define PK_LED_LASER_DECAY_MS 900
+#endif
 #ifndef OPTION_CHANGE_BLINK_TIMEOUT
 #    define OPTION_CHANGE_BLINK_TIMEOUT 200
 #endif
@@ -73,6 +88,21 @@ static float rot_acc_y           = 0.0f;
 static uint8_t  blink_toggles_remaining = 0;
 static bool     blink_phase_on          = false;
 static uint32_t blink_step_timer        = 0;
+
+#ifdef RGBLIGHT_ENABLE
+/* LED fade: what the ring shows now (cur_*), where it fades from and to. */
+static uint8_t  led_cur_h = 0, led_cur_s = 0, led_cur_v = 0;
+static uint8_t  led_from_h, led_from_s, led_from_v;
+static uint8_t  led_to_h, led_to_s, led_to_v;
+static bool     led_fading      = false;
+static uint32_t led_fade_start  = 0;
+static uint32_t led_fade_step   = 0;
+static uint8_t  led_req_h = 0, led_req_s = 0, led_req_v = 0; /* last colour asked for */
+static bool     led_pulse_on    = false;
+static bool     led_cur_known   = false; /* first write always reaches the LEDs */
+static bool     led_req_known   = false;
+static uint32_t led_pulse_start = 0;
+#endif
 
 /* Drag scroll sources: a button (momentary / toggle / tap-dance) or automatic
  * (lock LED / layer). custom_drag_scroll_active is their OR. */
@@ -205,6 +235,7 @@ static float sw_cpi_acc_x = 0.0f;
 static float sw_cpi_acc_y = 0.0f;
 
 void pk_apply_cpi(void) {
+    leds_dirty = true; /* the sniper pulse follows sniper_active */
     uint16_t cpi = pk_current_cpi();
     if (cpi < PK_DPI_MIN) {
         sw_cpi_scale = (float)cpi / (float)PK_DPI_MIN;
@@ -223,37 +254,148 @@ static uint16_t clamp_sniper(uint16_t d) {
     return d;
 }
 
+#ifdef RGBLIGHT_ENABLE
+static void led_put(uint8_t h, uint8_t s, uint8_t v) {
+    if (led_cur_known && h == led_cur_h && s == led_cur_s && v == led_cur_v) return;
+    led_cur_known = true;
+    led_cur_h = h;
+    led_cur_s = s;
+    led_cur_v = v;
+    rgblight_sethsv_noeeprom(h, s, v);
+}
+
+/* Show a colour: at once, or (LED_FLAG_FADE) fading there from what the ring shows
+ * now. Fading from or to dark changes only the brightness, so the hue doesn't sweep
+ * through other colours. A running pulse is applied on top in pk_led_fade_task. */
+static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
+    if (led_req_known && h == led_req_h && s == led_req_s && v == led_req_v) return;
+    led_req_known = true;
+    led_req_h = h;
+    led_req_s = s;
+    led_req_v = v;
+    if (!(ext_cfg.led_flags & LED_FLAG_FADE)) {
+        led_fading = false;
+        led_to_h   = h;
+        led_to_s   = s;
+        led_to_v   = v;
+        if (!led_pulse_on) led_put(h, s, v);
+        return;
+    }
+    led_from_h     = led_cur_v ? led_cur_h : h;
+    led_from_s     = led_cur_v ? led_cur_s : s;
+    led_from_v     = led_cur_v;
+    led_to_h       = v ? h : led_from_h;
+    led_to_s       = v ? s : led_from_s;
+    led_to_v       = v;
+    led_fading     = true;
+    led_fade_start = timer_read32();
+    led_fade_step  = 0;
+}
+
+/* Turn the pulse on or off for what pk_refresh_leds is about to show. */
+static void led_pulse_set(bool want) {
+    if (!(ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) ||
+        (ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) > LED_PULSE_LASER) {
+        want = false;
+    }
+    if (want && !led_pulse_on) led_pulse_start = timer_read32();  /* laser: flash at once */
+    led_pulse_on = want;
+}
+
+static uint8_t lerp8(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
+    return (uint8_t)(a + (((int16_t)b - (int16_t)a) * (int32_t)t) / 256);
+}
+#endif
+
+/* Called from housekeeping: advance a running fade and pulse. */
+void pk_led_fade_task(void) {
+#ifdef RGBLIGHT_ENABLE
+    if (!led_fading && !led_pulse_on) {
+        if (led_cur_h != led_to_h || led_cur_s != led_to_s || led_cur_v != led_to_v) {
+            led_put(led_to_h, led_to_s, led_to_v);  /* a pulse just ended */
+        }
+        return;
+    }
+    if (timer_elapsed32(led_fade_step) < PK_LED_FADE_STEP_MS) return;
+    led_fade_step = timer_read32();
+
+    uint8_t h = led_to_h, s = led_to_s, v = led_to_v;
+    if (led_fading) {
+        uint32_t elapsed  = timer_elapsed32(led_fade_start);
+        uint16_t duration = blink_toggles_remaining > 0 ? (OPTION_CHANGE_BLINK_TIMEOUT * 3 / 4) : PK_LED_FADE_MS;
+        if (elapsed >= duration) {
+            led_fading = false;
+        } else {
+            uint16_t t = (uint16_t)((elapsed * 256) / duration);
+            /* hue the short way round the wheel (QMK hue is 0..255, wrapping) */
+            int16_t dh = (int16_t)led_to_h - (int16_t)led_from_h;
+            if (dh > 127) dh -= 256;
+            if (dh < -128) dh += 256;
+            h = (uint8_t)(led_from_h + (dh * (int32_t)t) / 256);
+            s = lerp8(led_from_s, led_to_s, t);
+            v = lerp8(led_from_v, led_to_v, t);
+        }
+    }
+
+    if (led_pulse_on && v) {
+        uint32_t ms = timer_elapsed32(led_pulse_start);
+        if ((ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) == LED_PULSE_BREATHE) {
+            /* smooth in and out between a quarter and full brightness */
+            uint16_t ph  = (uint16_t)((ms % PK_LED_BREATHE_MS) * 512 / PK_LED_BREATHE_MS); /* 0..511 */
+            uint16_t tri = ph < 256 ? 255 - ph : ph - 256;                                   /* 255..0..255 */
+            uint32_t sm  = (uint32_t)tri * tri * (765 - 2 * tri) / 65025;                    /* smoothstep, 0..255 */
+            v            = (uint8_t)((uint32_t)v * (64 + sm * 192 / 255) / 256);
+        } else {
+            /* laser: flash to full, white-hot core, then a slow fall back, repeated */
+            uint32_t t = ms % PK_LED_LASER_PERIOD_MS;
+            if (t < PK_LED_LASER_DECAY_MS) {
+                uint32_t k = 256 - t * 256 / PK_LED_LASER_DECAY_MS; /* 256..0 */
+                k          = k * k / 256;                            /* ease out: fast drop, long tail */
+                v          = (uint8_t)(v + ((255 - v) * k) / 256);
+                s          = (uint8_t)(s - ((uint32_t)(s - s / 4) * k) / 256);
+            }
+        }
+    }
+    led_put(h, s, v);
+#endif
+}
+
 void pk_refresh_leds(void) {
 #ifdef RGBLIGHT_ENABLE
     if (!(ext_cfg.led_flags & 0x01) || ext_cfg.led_brightness == 0) {
-        rgblight_sethsv_noeeprom(0, 0, 0);
+        led_pulse_set(false);
+        pk_led_show(0, 0, 0);
         return;
     }
 
     if (ext_cfg.led_idle_timeout_div10 > 0) {
         uint32_t timeout_ms = (uint32_t)ext_cfg.led_idle_timeout_div10 * 10000UL;
         if (timer_elapsed32(last_activity_timer) >= timeout_ms) {
-            rgblight_sethsv_noeeprom(0, 0, 0);
+            led_pulse_set(false);
+            pk_led_show(0, 0, 0);
             return;
         }
     }
 
     if (blink_toggles_remaining > 0) {
+        led_pulse_set(false);
         if (blink_phase_on) {
-            rgblight_sethsv_noeeprom(ext_cfg.blink_hs[0], ext_cfg.blink_hs[1], ext_cfg.led_brightness);
+            pk_led_show(ext_cfg.blink_hs[0], ext_cfg.blink_hs[1], ext_cfg.led_brightness);
         } else {
-            rgblight_sethsv_noeeprom(0, 0, 0);
+            pk_led_show(0, 0, 0);
         }
         return;
     }
 
     if (gesture_led_active) {
-        rgblight_sethsv_noeeprom(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], ext_cfg.led_brightness);
+        led_pulse_set(ext_cfg.led_pulse & LED_PULSE_GESTURE);
+        pk_led_show(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], ext_cfg.led_brightness);
         return;
     }
 
     if (custom_drag_scroll_active && (ext_cfg.led_flags & 0x04)) {
-        rgblight_sethsv_noeeprom(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], ext_cfg.led_brightness);
+        led_pulse_set(ext_cfg.led_pulse & LED_PULSE_DRAG_SCROLL);
+        pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], ext_cfg.led_brightness);
         return;
     }
 
@@ -261,7 +403,9 @@ void pk_refresh_leds(void) {
     if (top_layer > 7) {
         top_layer = 0;
     }
-    rgblight_sethsv_noeeprom(ext_cfg.layer_hs[top_layer][0], ext_cfg.layer_hs[top_layer][1], ext_cfg.led_brightness);
+    led_pulse_set(((ext_cfg.led_pulse & LED_PULSE_LAYERS) && top_layer != get_highest_layer(default_layer_state)) ||
+                  ((ext_cfg.led_pulse & LED_PULSE_SNIPER) && sniper_active));
+    pk_led_show(ext_cfg.layer_hs[top_layer][0], ext_cfg.layer_hs[top_layer][1], ext_cfg.led_brightness);
 #endif
 }
 
@@ -365,7 +509,7 @@ static void pk_set_factory_defaults(void) {
 
     /* LEDs */
     ext_cfg.led_brightness         = 252;
-    ext_cfg.led_flags              = 0x07; /* enabled + blink + drag_scroll color */
+    ext_cfg.led_flags              = 0x0F; /* enabled + blink + drag_scroll color + fade */
     ext_cfg.led_idle_timeout_div10 = 0;
     const uint8_t default_hs[8][2] = {
         {150, 230}, /* L0 Blue */
@@ -416,6 +560,7 @@ void pk_save_config(void) {
 
 static void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
+    if (ext_cfg.led_pulse == 0xFF) ext_cfg.led_pulse = 0; /* never written by older firmware */
     if (ext_cfg.magic != PK_CONFIG_MAGIC) {
         pk_set_factory_defaults();
         pk_save_config();
@@ -516,7 +661,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[22] = (uint8_t)(pk_recipe_marker[1] >> 8);
                 data[23] = (uint8_t)(pk_recipe_marker[1]);
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
-                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT;
+                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT | PK_CAP2_LED_FADE_IF_BUILT;
                 data[25] = pk_bootguard_state();
                 break;
             }
@@ -562,6 +707,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[25] = ext_cfg.drag_scroll_hs[1];
                 data[26] = ext_cfg.blink_hs[0];
                 data[27] = ext_cfg.blink_hs[1];
+                data[28] = ext_cfg.led_pulse;
                 break;
             }
             case VAL_HARDWARE: {
@@ -665,6 +811,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 ext_cfg.drag_scroll_hs[1] = data[25];
                 ext_cfg.blink_hs[0]       = data[26];
                 ext_cfg.blink_hs[1]       = data[27];
+                ext_cfg.led_pulse         = data[28];
                 pk_refresh_leds();
                 break;
             }
@@ -852,6 +999,7 @@ void housekeeping_task_user(void) {
         leds_dirty = false;
         pk_refresh_leds();
     }
+    pk_led_fade_task();
 
     pk_bootguard_housekeeping();
 

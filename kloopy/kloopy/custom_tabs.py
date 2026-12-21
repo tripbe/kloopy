@@ -676,6 +676,11 @@ class CustomFirmwarePanel(QWidget):
 
         self.chk_led_drag = QCheckBox("Change LED ring color while Drag Scroll is active")
         self.chk_led_blink = QCheckBox("Blink LED ring on DPI / mode / gesture triggers")
+        self.chk_led_fade = QCheckBox("Fade colour changes (blinks become soft pulses)")
+        self.chk_led_fade.setToolTip(
+            "The ring fades between layer, gesture and drag-scroll colours instead of\n"
+            "jumping, and fades in and out when it blinks. Needs firmware from Kloopy 0.3.3 on."
+        )
         self.spn_led_idle = QSpinBox()
         self.spn_led_idle.setRange(0, 2550)
         self.spn_led_idle.setSingleStep(30)
@@ -685,6 +690,32 @@ class CustomFirmwarePanel(QWidget):
         gf.addRow("Brightness:", b_row)
         gf.addRow("", self.chk_led_drag)
         gf.addRow("", self.chk_led_blink)
+        gf.addRow("", self.chk_led_fade)
+        self.cmb_led_pulse = QComboBox()
+        for label, style in (("Off", "off"), ("Breathing (slow fade in and out)", "breathe"),
+                             ("Laser flash (bright flash, slow fade)", "laser")):
+            self.cmb_led_pulse.addItem(label, style)
+        self.chk_pulse_drag = QCheckBox("Drag scroll")
+        self.chk_pulse_gesture = QCheckBox("Gestures")
+        self.chk_pulse_layers = QCheckBox("Layers other than the base")
+        self.chk_pulse_sniper = QCheckBox("Sniper")
+        self._pulse_checks = (self.chk_pulse_drag, self.chk_pulse_gesture,
+                              self.chk_pulse_layers, self.chk_pulse_sniper)
+        self.pulse_box = QWidget()
+        pv = QVBoxLayout(self.pulse_box)
+        pv.setContentsMargins(0, 0, 0, 0)
+        pv.addWidget(self.cmb_led_pulse)
+        prow = QHBoxLayout()
+        prow.addWidget(QLabel("While:"))
+        for chk in self._pulse_checks:
+            prow.addWidget(chk)
+        prow.addStretch(1)
+        pv.addLayout(prow)
+        self.pulse_box.setToolTip("The ring pulses in its current colour while one of the ticked states is on.")
+        self.cmb_led_pulse.currentIndexChanged.connect(self._on_pulse_style_changed)
+        self.lbl_led_pulse = QLabel("Pulse:")
+        gf.addRow(self.lbl_led_pulse, self.pulse_box)
+        self._on_pulse_style_changed()
         gf.addRow("Idle LED timeout:", self.spn_led_idle)
         v.addWidget(gen)
 
@@ -1334,12 +1365,20 @@ class CustomFirmwarePanel(QWidget):
             self.unsavedChanged.emit(dirty)
         return dirty
 
+    def _on_pulse_style_changed(self, *_args) -> None:
+        on = (self.cmb_led_pulse.currentData() or "off") != "off"
+        for chk in self._pulse_checks:
+            chk.setEnabled(on)
+
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
         """Show only the tabs the firmware reports (protocol v2 feature flags)."""
         for idx, cap in enumerate(
             (CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS, CAP_TAPHOLD, CAP_SYSINFO)
         ):
             self.subtabs.setTabVisible(idx, telemetry.has(cap))
+        self.chk_led_fade.setVisible(telemetry.has_led_fade)
+        self.pulse_box.setVisible(telemetry.has_led_pulse)
+        self.lbl_led_pulse.setVisible(telemetry.has_led_pulse)
         per_layer = telemetry.has_layer_gestures
         self._per_layer = per_layer
         self.lbl_layer_gestures.setVisible(per_layer)
@@ -1405,6 +1444,13 @@ class CustomFirmwarePanel(QWidget):
             self.spn_led_bright.setValue(l.brightness)
             self.chk_led_drag.setChecked(l.show_drag_scroll_color)
             self.chk_led_blink.setChecked(l.blink_on_change)
+            self.chk_led_fade.setChecked(l.fade)
+            idx = self.cmb_led_pulse.findData(l.pulse_style)
+            self.cmb_led_pulse.setCurrentIndex(max(0, idx))
+            self.chk_pulse_drag.setChecked(l.pulse_drag_scroll)
+            self.chk_pulse_gesture.setChecked(l.pulse_gesture)
+            self.chk_pulse_layers.setChecked(l.pulse_layers)
+            self.chk_pulse_sniper.setChecked(l.pulse_sniper)
             self.spn_led_idle.setValue(l.idle_timeout_sec)
             self._refresh_color_swatches()
 
@@ -1456,6 +1502,14 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.leds.brightness = self.spn_led_bright.value()
         self.cfg.leds.show_drag_scroll_color = self.chk_led_drag.isChecked()
         self.cfg.leds.blink_on_change = self.chk_led_blink.isChecked()
+        if not self.chk_led_fade.isHidden():  # hidden: the firmware can't fade, keep its bit
+            self.cfg.leds.fade = self.chk_led_fade.isChecked()
+        if not self.pulse_box.isHidden():  # hidden: the firmware has no pulse, keep its value
+            self.cfg.leds.pulse_style = self.cmb_led_pulse.currentData() or "off"
+            self.cfg.leds.pulse_drag_scroll = self.chk_pulse_drag.isChecked()
+            self.cfg.leds.pulse_gesture = self.chk_pulse_gesture.isChecked()
+            self.cfg.leds.pulse_layers = self.chk_pulse_layers.isChecked()
+            self.cfg.leds.pulse_sniper = self.chk_pulse_sniper.isChecked()
         self.cfg.leds.idle_timeout_sec = self.spn_led_idle.value()
 
         hw = self.cfg.hardware
