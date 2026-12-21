@@ -3772,5 +3772,47 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         self.assertIn("experimental", running_firmware_text("nano2", exp.recipe("nano2").recipe_id))
 
 
+
+class CloudBuildNoAccessTests(unittest.TestCase):
+    """A clone of someone else's repo gets a clear "fork it" message, not a bare 403."""
+
+    MSG_403 = ("gh workflow run failed: could not create workflow dispatch event: "
+               "HTTP 403: Must have admin rights to Repository. (https://api.github.com/...)")
+
+    def test_hint_for_403(self):
+        from kloopy import cloud_build as cb
+        hint = cb.no_access_hint("tripbe/kloopy", self.MSG_403)
+        self.assertIn("no write access", hint)
+        self.assertIn("gh repo fork tripbe/kloopy --clone", hint)
+        self.assertIn("Actions tab", hint)
+
+    def test_no_hint_for_other_errors(self):
+        from kloopy import cloud_build as cb
+        self.assertEqual(cb.no_access_hint("a/b", "gh workflow run failed: HTTP 422: bad ref"), "")
+        self.assertEqual(cb.no_access_hint("a/b", "gh: command not found"), "")
+
+    def test_build_adds_hint_when_dispatch_refused(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from kloopy import cloud_build as cb
+        from kloopy import firmware_manager as fm
+        from kloopy import firmware_builder as fb
+        recipe = fm.Recipe("A", "aplus", options=fb.default_options())
+
+        def fake_gh(*args, capture=True):
+            if args[:2] == ("workflow", "run"):
+                raise SystemExit(self.MSG_403)
+            raise AssertionError("should stop after the refused dispatch")
+
+        with mock.patch.object(cb, "_gh", side_effect=fake_gh), \
+                tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SystemExit) as ctx:
+                cb.build("tripbe/kloopy", json.dumps(recipe.to_json()), Path(tmp), "main")
+        text = str(ctx.exception)
+        self.assertIn("HTTP 403", text)
+        self.assertIn("gh repo fork tripbe/kloopy --clone", text)
+
+
 if __name__ == "__main__":
     unittest.main()
