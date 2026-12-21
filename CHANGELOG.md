@@ -1,0 +1,69 @@
+# Changelog
+
+All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
+"Firmware" means the trackball needs a flash to get the change; everything else is the app.
+
+## 0.3.3 (2026-12-22)
+
+- **LED ring fade** (A+, firmware): colour changes fade over about 0.2 s instead of jumping, and the
+  confirmation blinks become soft pulses. On by default; switch it off on the LED Ring tab.
+- **LED ring pulse** (A+, firmware): the ring can pulse while you're in a chosen state: drag scroll,
+  a gesture, a layer other than the base, or sniper mode. Two styles: *Breathing* (a slow fade in
+  and out) or *Laser flash* (a sharp flash that falls back slowly). Off by default. Older settings
+  stay as they were.
+- **Sniper mode** now updates the LED ring straight away.
+- **macOS:** after a flash, Kloopy reconnects to the trackball and restores the button map. It used
+  to stop with "the app could not reconnect to the trackball", because macOS gives the trackball a
+  new address every time it reconnects ([#20](https://github.com/tripbe/kloopy/issues/20)).
+- **Cloud build:** if GitHub refuses to start the build (you cloned the repo instead of forking
+  it), Kloopy says how to fork it and turn on Actions, instead of a bare "HTTP 403".
+- New: this changelog.
+
+## 0.3.2 (2026-12-20)
+
+- The installed apps include the list of firmware variants again, so **Flash Ready-Made
+  Firmware** and its variant choice are back (missing since 0.3.0; running from source wasn't
+  affected).
+- Gesture guide on KDE Wayland: **Settings…** opens as a normal window instead of full screen.
+- The gesture guide is quiet by default; **Write a debug log** (or `KLOOPY_DEBUG=1`) gives `hud.log`.
+- Windows: `kloopy-cli --check` works when its output is piped or redirected.
+
+## 0.3.1 (2026-12-20)
+
+- The gesture guide starts with Kloopy when the firmware sends gesture events. It works in the
+  AppImage on KDE Wayland, and it's much lighter in the background: it waits for the trackball
+  instead of checking it every 50 ms ([docs/hud-performance.md](docs/hud-performance.md)).
+- **Flash Ready-Made Firmware** offers each variant; the Custom Firmware tab shows which one the
+  trackball runs.
+- Example and demo profiles moved to `presets/`.
+
+## 0.3.0 (2026-12-20)
+
+- **On-screen gesture guide** (`kloopy --hud`): a ring around the pointer shows what each gesture
+  does while the gesture button is held. It has a tray icon and can start at login.
+- **Gestures per layer** (experimental firmware variant): 8 gesture cells per layer in the button map.
+- **Ready-made firmware variants**: Standard, Gestures per layer, Click / hold for gestures (Nano 2).
+- **Demo profiles** for KDE Plasma, GNOME, Windows 11 and macOS; **layer import and export**.
+- Help › About Kloopy; Windows 11 gesture presets; two programs on one trackball work on Windows
+  and macOS.
+
+## 0.2.1 (2026-12-19)
+
+- Fixed a rare crash while a window or menu opens.
+
+## 0.2.0 (2026-12-19)
+
+- Reworked interface: LED colour picked from the ball (A+), a keyboard page in the Assign pane,
+  scroll-wheel settings for both directions, layer tabs with colours and names, an **All layers**
+  table, macro names on the buttons, drag and drop, and a marker for unsaved settings.
+
+## 0.1.1 (2026-12-19)
+
+- macOS app: importing from GitHub works again (it failed with a certificate error).
+
+## 0.1.0 (2026-12-19)
+
+- First public pre-release: the Kloopy app for Windows, macOS and Linux, plus custom QMK firmware
+  for the A+, Nano 2 and Adept. Button map, layers, macros, tap/hold, mouse gestures, drag scroll,
+  DPI / sniper, rotation, scroll wheels and LEDs over USB; Import with preview; Build & Flash
+  (local, container or GitHub Actions); a 2 s button hold before the trackball enters flashing mode.

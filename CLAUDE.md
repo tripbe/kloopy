@@ -105,3 +105,10 @@ CI and the app builds are pinned with hashes in `packaging/requirements/` (edit 
   screenshots for the test logs in `docs/PLATFORMS.md`, each checked for personal data first.
 - Commits in this repo use the GitHub address `6697512+tripbe@users.noreply.github.com`
   (set in the repo's git config). Public repo: github.com/tripbe/kloopy. Ask before pushing.
+
+## Releases
+
+Every release gets a `CHANGELOG.md` entry (newest first: version, date, what changed in plain
+words, "(firmware)" where the trackball needs a flash) in the version PR, before the release is
+published; the GitHub release notes go into more detail. When the firmware changed, refresh
+`firmware/prebuilt/` from the main run's `kloopy-firmware-variants` artifact first.

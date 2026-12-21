@@ -9,17 +9,17 @@ macOS; KDE-only parts are hidden elsewhere.
 
 ## Download
 
-**[Kloopy 0.3.2 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.3.2)** Self-contained
+**[Kloopy 0.3.3 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.3.3)** Self-contained
 apps (no Python needed) with the ready-made firmware inside:
 
 | System | Download | First start |
 |---|---|---|
-| Windows 10/11 | [Kloopy-Setup-0.3.2.exe](https://github.com/tripbe/kloopy/releases/download/v0.3.2/Kloopy-Setup-0.3.2.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
-| macOS 11+ (Intel; Apple silicon via Rosetta) | [Kloopy-0.3.2-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.3.2/Kloopy-0.3.2-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
-| Linux x86_64 (glibc 2.35+) | [Kloopy-0.3.2-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.3.2/Kloopy-0.3.2-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
-| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.3.2/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.3.2/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.3.2/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
+| Windows 10/11 | [Kloopy-Setup-0.3.3.exe](https://github.com/tripbe/kloopy/releases/download/v0.3.3/Kloopy-Setup-0.3.3.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
+| macOS 11+ (Intel; Apple silicon via Rosetta) | [Kloopy-0.3.3-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.3.3/Kloopy-0.3.3-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
+| Linux x86_64 (glibc 2.35+) | [Kloopy-0.3.3-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.3.3/Kloopy-0.3.3-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
+| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.3.3/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.3.3/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.3.3/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
 
-Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.3.2/SHA256SUMS). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
+Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.3.3/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
 and **Linux app** runs under [Actions](https://github.com/tripbe/kloopy/actions) (GitHub login
 needed). Or run from source, see [Setup](#setup).
 
@@ -52,6 +52,7 @@ needed). Or run from source, see [Setup](#setup).
 | `kloopy/` | Desktop configurator (see its README); OS differences in `platform_support.py` and `hid_device.py` |
 | `packaging/windows/`, `packaging/macos/`, `packaging/linux/` | Windows installer (`build.ps1`), macOS app + disk image (`build.sh`, macOS 11+) and Linux AppImage (`build-appimage.sh`); `packaging/requirements/` pins their Python packages with hashes |
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
+| `CHANGELOG.md` | What changed in each release |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
