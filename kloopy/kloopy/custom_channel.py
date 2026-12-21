@@ -35,6 +35,8 @@ CAP2_BOOT_JUMP = 0x01     # the firmware accepts the bootloader request
 CAP2_BOOT_CONFIRM = 0x02  # ... and waits for a 2 s hold of any trackball button
 CAP2_EVENTS = 0x04        # VAL_EVENTS: gesture events on request (firmware pk_events.h)
 CAP2_LAYER_GESTURES = 0x08  # experimental: gestures from 8 button-map cells per layer
+CAP2_LED_FADE = 0x10      # the LED ring fades colour changes when LED_FLAG_FADE is set
+LED_FLAG_FADE = 0x08      # led_flags bit 3 (0 on older firmware: instant changes)
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
@@ -304,6 +306,7 @@ class LedSettings:
     brightness: int = 252
     blink_on_change: bool = True
     show_drag_scroll_color: bool = True
+    fade: bool = True  # colour changes fade, blinks become pulses (CAP2_LED_FADE)
     idle_timeout_sec: int = 0  # 0 = disabled, stored on wire in 10s units
     layer_hs: List[Tuple[int, int]] = field(default_factory=lambda: list(DEFAULT_LAYER_HS))
     gesture_hs: Tuple[int, int] = (28, 250)      # Yellow
@@ -316,6 +319,7 @@ class LedSettings:
             "brightness": self.brightness,
             "blink_on_change": self.blink_on_change,
             "show_drag_scroll_color": self.show_drag_scroll_color,
+            "fade": self.fade,
             "idle_timeout_sec": self.idle_timeout_sec,
             "layer_colors": [qmk_hs_to_hex(h, s) for h, s in self.layer_hs[:8]],
             "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
@@ -335,6 +339,7 @@ class LedSettings:
             brightness=max(0, min(255, int(d.get("brightness", 252)))),
             blink_on_change=bool(d.get("blink_on_change", True)),
             show_drag_scroll_color=bool(d.get("show_drag_scroll_color", True)),
+            fade=bool(d.get("fade", True)),
             idle_timeout_sec=max(0, min(2550, int(d.get("idle_timeout_sec", 0)))),
             layer_hs=lhs,
             gesture_hs=(
@@ -656,6 +661,11 @@ class LiveTelemetry:
         """Experimental build: the gestures come from 8 virtual button-map cells, per layer
         (devices.with_gesture_cells), not from the Gestures tab's table."""
         return bool(self.caps2 and self.caps2 & CAP2_LAYER_GESTURES)
+
+    @property
+    def has_led_fade(self) -> bool:
+        """The firmware can fade the LED ring (the "Fade colour changes" option)."""
+        return bool(self.caps2 and self.caps2 & CAP2_LED_FADE)
 
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
@@ -1037,6 +1047,7 @@ class CustomChannelClient:
             enabled=bool(flags & 0x01),
             blink_on_change=bool(flags & 0x02),
             show_drag_scroll_color=bool(flags & 0x04),
+            fade=bool(flags & LED_FLAG_FADE),
             idle_timeout_sec=r[5] * 10,
             layer_hs=lhs,
             gesture_hs=(r[22], r[23]),
@@ -1049,6 +1060,7 @@ class CustomChannelClient:
             (0x01 if l.enabled else 0)
             | (0x02 if l.blink_on_change else 0)
             | (0x04 if l.show_drag_scroll_color else 0)
+            | (LED_FLAG_FADE if l.fade else 0)
         )
         hs_bytes: List[int] = []
         for h, s in l.layer_hs[:8]:

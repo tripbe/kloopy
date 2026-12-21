@@ -26,6 +26,7 @@ from .custom_channel import (
     CAP2_BOOT_JUMP,
     CAP2_EVENTS,
     CAP2_LAYER_GESTURES,
+    CAP2_LED_FADE,
     CAP2_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
@@ -842,6 +843,8 @@ class MockPloopyDevice:
                     pkt[24] |= CAP2_EVENTS
                 if self.layer_gestures:
                     pkt[24] |= CAP2_LAYER_GESTURES
+                if is_aplus and getattr(self, "led_fade_supported", True):
+                    pkt[24] |= CAP2_LED_FADE
                 pkt[25] = self.boot_state
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:

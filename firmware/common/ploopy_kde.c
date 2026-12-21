@@ -24,6 +24,12 @@
 #    include "rgblight.h"
 #endif
 
+#ifndef PK_LED_FADE_MS
+#    define PK_LED_FADE_MS 180 /* one colour change; a blink phase is OPTION_CHANGE_BLINK_TIMEOUT */
+#endif
+#ifndef PK_LED_FADE_STEP_MS
+#    define PK_LED_FADE_STEP_MS 12
+#endif
 #ifndef OPTION_CHANGE_BLINK_TIMEOUT
 #    define OPTION_CHANGE_BLINK_TIMEOUT 200
 #endif
@@ -73,6 +79,16 @@ static float rot_acc_y           = 0.0f;
 static uint8_t  blink_toggles_remaining = 0;
 static bool     blink_phase_on          = false;
 static uint32_t blink_step_timer        = 0;
+
+#ifdef RGBLIGHT_ENABLE
+/* LED fade: what the ring shows now (cur_*), where it fades from and to. */
+static uint8_t  led_cur_h = 0, led_cur_s = 0, led_cur_v = 0;
+static uint8_t  led_from_h, led_from_s, led_from_v;
+static uint8_t  led_to_h, led_to_s, led_to_v;
+static bool     led_fading      = false;
+static uint32_t led_fade_start  = 0;
+static uint32_t led_fade_step   = 0;
+#endif
 
 /* Drag scroll sources: a button (momentary / toggle / tap-dance) or automatic
  * (lock LED / layer). custom_drag_scroll_active is their OR. */
@@ -223,37 +239,95 @@ static uint16_t clamp_sniper(uint16_t d) {
     return d;
 }
 
+#ifdef RGBLIGHT_ENABLE
+static void led_put(uint8_t h, uint8_t s, uint8_t v) {
+    if (h == led_cur_h && s == led_cur_s && v == led_cur_v) return;
+    led_cur_h = h;
+    led_cur_s = s;
+    led_cur_v = v;
+    rgblight_sethsv_noeeprom(h, s, v);
+}
+
+/* Show a colour: at once, or (LED_FLAG_FADE) fading there from what the ring shows
+ * now. Fading from or to dark changes only the brightness, so the hue doesn't sweep
+ * through other colours. */
+static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
+    if (!(ext_cfg.led_flags & LED_FLAG_FADE)) {
+        led_fading = false;
+        led_put(h, s, v);
+        return;
+    }
+    if (led_fading && h == led_to_h && s == led_to_s && v == led_to_v) return;
+    if (!led_fading && h == led_cur_h && s == led_cur_s && v == led_cur_v) return;
+    led_from_h = led_cur_v ? led_cur_h : h;
+    led_from_s = led_cur_v ? led_cur_s : s;
+    led_from_v = led_cur_v;
+    led_to_h   = v ? h : led_from_h;
+    led_to_s   = v ? s : led_from_s;
+    led_to_v   = v;
+    led_fading     = true;
+    led_fade_start = timer_read32();
+    led_fade_step  = 0;
+}
+
+static uint8_t lerp8(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
+    return (uint8_t)(a + (((int16_t)b - (int16_t)a) * (int32_t)t) / 256);
+}
+#endif
+
+/* Called from housekeeping: advance a running fade. */
+void pk_led_fade_task(void) {
+#ifdef RGBLIGHT_ENABLE
+    if (!led_fading || timer_elapsed32(led_fade_step) < PK_LED_FADE_STEP_MS) return;
+    led_fade_step     = timer_read32();
+    uint32_t elapsed  = timer_elapsed32(led_fade_start);
+    uint16_t duration = blink_toggles_remaining > 0 ? (OPTION_CHANGE_BLINK_TIMEOUT * 3 / 4) : PK_LED_FADE_MS;
+    if (elapsed >= duration) {
+        led_fading = false;
+        led_put(led_to_h, led_to_s, led_to_v);
+        return;
+    }
+    uint16_t t = (uint16_t)((elapsed * 256) / duration);
+    /* hue the short way round the wheel (QMK hue is 0..255, wrapping) */
+    int16_t dh = (int16_t)led_to_h - (int16_t)led_from_h;
+    if (dh > 127) dh -= 256;
+    if (dh < -128) dh += 256;
+    uint8_t h = (uint8_t)(led_from_h + (dh * (int32_t)t) / 256);
+    led_put(h, lerp8(led_from_s, led_to_s, t), lerp8(led_from_v, led_to_v, t));
+#endif
+}
+
 void pk_refresh_leds(void) {
 #ifdef RGBLIGHT_ENABLE
     if (!(ext_cfg.led_flags & 0x01) || ext_cfg.led_brightness == 0) {
-        rgblight_sethsv_noeeprom(0, 0, 0);
+        pk_led_show(0, 0, 0);
         return;
     }
 
     if (ext_cfg.led_idle_timeout_div10 > 0) {
         uint32_t timeout_ms = (uint32_t)ext_cfg.led_idle_timeout_div10 * 10000UL;
         if (timer_elapsed32(last_activity_timer) >= timeout_ms) {
-            rgblight_sethsv_noeeprom(0, 0, 0);
+            pk_led_show(0, 0, 0);
             return;
         }
     }
 
     if (blink_toggles_remaining > 0) {
         if (blink_phase_on) {
-            rgblight_sethsv_noeeprom(ext_cfg.blink_hs[0], ext_cfg.blink_hs[1], ext_cfg.led_brightness);
+            pk_led_show(ext_cfg.blink_hs[0], ext_cfg.blink_hs[1], ext_cfg.led_brightness);
         } else {
-            rgblight_sethsv_noeeprom(0, 0, 0);
+            pk_led_show(0, 0, 0);
         }
         return;
     }
 
     if (gesture_led_active) {
-        rgblight_sethsv_noeeprom(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], ext_cfg.led_brightness);
+        pk_led_show(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], ext_cfg.led_brightness);
         return;
     }
 
     if (custom_drag_scroll_active && (ext_cfg.led_flags & 0x04)) {
-        rgblight_sethsv_noeeprom(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], ext_cfg.led_brightness);
+        pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], ext_cfg.led_brightness);
         return;
     }
 
@@ -261,7 +335,7 @@ void pk_refresh_leds(void) {
     if (top_layer > 7) {
         top_layer = 0;
     }
-    rgblight_sethsv_noeeprom(ext_cfg.layer_hs[top_layer][0], ext_cfg.layer_hs[top_layer][1], ext_cfg.led_brightness);
+    pk_led_show(ext_cfg.layer_hs[top_layer][0], ext_cfg.layer_hs[top_layer][1], ext_cfg.led_brightness);
 #endif
 }
 
@@ -365,7 +439,7 @@ static void pk_set_factory_defaults(void) {
 
     /* LEDs */
     ext_cfg.led_brightness         = 252;
-    ext_cfg.led_flags              = 0x07; /* enabled + blink + drag_scroll color */
+    ext_cfg.led_flags              = 0x0F; /* enabled + blink + drag_scroll color + fade */
     ext_cfg.led_idle_timeout_div10 = 0;
     const uint8_t default_hs[8][2] = {
         {150, 230}, /* L0 Blue */
@@ -516,7 +590,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[22] = (uint8_t)(pk_recipe_marker[1] >> 8);
                 data[23] = (uint8_t)(pk_recipe_marker[1]);
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
-                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT;
+                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT | PK_CAP2_LED_FADE_IF_BUILT;
                 data[25] = pk_bootguard_state();
                 break;
             }
@@ -852,6 +926,7 @@ void housekeeping_task_user(void) {
         leds_dirty = false;
         pk_refresh_leds();
     }
+    pk_led_fade_task();
 
     pk_bootguard_housekeeping();
 

@@ -128,7 +128,7 @@ typedef struct __attribute__((packed)) {
     uint16_t          gesture_keycodes[8];
     /* LEDs */
     uint8_t           led_brightness;
-    uint8_t           led_flags; /* bit0:enabled, bit1:blink_on_change, bit2:show_drag_scroll_color */
+    uint8_t           led_flags; /* bit0:enabled, bit1:blink_on_change, bit2:show_drag_scroll_color, bit3:fade (0 on old firmware = instant) */
     uint8_t           led_idle_timeout_div10;
     uint8_t           layer_hs[8][2];
     uint8_t           gesture_hs[2];
@@ -235,6 +235,16 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #ifndef PK_OPT_LAYER_GESTURES
 #    define PK_OPT_LAYER_GESTURES 0
 #endif
+#define LED_FLAG_FADE 0x08 /* led_flags: colour changes fade, blinks become pulses */
+/* VAL_INFO byte 24: the firmware fades the LED ring when LED_FLAG_FADE is set */
+#define PK_CAP2_LED_FADE 0x10
+#ifdef RGBLIGHT_ENABLE
+#    define PK_CAP2_LED_FADE_IF_BUILT PK_CAP2_LED_FADE
+#else
+#    define PK_CAP2_LED_FADE_IF_BUILT 0
+#endif
+void pk_led_fade_task(void);
+
 #define PK_CAP2_LAYER_GESTURES 0x08 /* VAL_INFO byte 24: this build has the gesture cells */
 #if PK_OPT_LAYER_GESTURES
 #    define PK_CAP2_LAYER_GESTURES_IF_BUILT PK_CAP2_LAYER_GESTURES

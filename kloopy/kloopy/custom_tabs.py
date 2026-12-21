@@ -676,6 +676,11 @@ class CustomFirmwarePanel(QWidget):
 
         self.chk_led_drag = QCheckBox("Change LED ring color while Drag Scroll is active")
         self.chk_led_blink = QCheckBox("Blink LED ring on DPI / mode / gesture triggers")
+        self.chk_led_fade = QCheckBox("Fade colour changes (blinks become soft pulses)")
+        self.chk_led_fade.setToolTip(
+            "The ring fades between layer, gesture and drag-scroll colours instead of\n"
+            "jumping, and fades in and out when it blinks. Needs firmware from Kloopy 0.3.3 on."
+        )
         self.spn_led_idle = QSpinBox()
         self.spn_led_idle.setRange(0, 2550)
         self.spn_led_idle.setSingleStep(30)
@@ -685,6 +690,7 @@ class CustomFirmwarePanel(QWidget):
         gf.addRow("Brightness:", b_row)
         gf.addRow("", self.chk_led_drag)
         gf.addRow("", self.chk_led_blink)
+        gf.addRow("", self.chk_led_fade)
         gf.addRow("Idle LED timeout:", self.spn_led_idle)
         v.addWidget(gen)
 
@@ -1340,6 +1346,7 @@ class CustomFirmwarePanel(QWidget):
             (CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS, CAP_TAPHOLD, CAP_SYSINFO)
         ):
             self.subtabs.setTabVisible(idx, telemetry.has(cap))
+        self.chk_led_fade.setVisible(telemetry.has_led_fade)
         per_layer = telemetry.has_layer_gestures
         self._per_layer = per_layer
         self.lbl_layer_gestures.setVisible(per_layer)
@@ -1405,6 +1412,7 @@ class CustomFirmwarePanel(QWidget):
             self.spn_led_bright.setValue(l.brightness)
             self.chk_led_drag.setChecked(l.show_drag_scroll_color)
             self.chk_led_blink.setChecked(l.blink_on_change)
+            self.chk_led_fade.setChecked(l.fade)
             self.spn_led_idle.setValue(l.idle_timeout_sec)
             self._refresh_color_swatches()
 
@@ -1456,6 +1464,8 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.leds.brightness = self.spn_led_bright.value()
         self.cfg.leds.show_drag_scroll_color = self.chk_led_drag.isChecked()
         self.cfg.leds.blink_on_change = self.chk_led_blink.isChecked()
+        if not self.chk_led_fade.isHidden():  # hidden: the firmware can't fade, keep its bit
+            self.cfg.leds.fade = self.chk_led_fade.isChecked()
         self.cfg.leds.idle_timeout_sec = self.spn_led_idle.value()
 
         hw = self.cfg.hardware

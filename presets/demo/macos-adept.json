@@ -273,6 +273,7 @@
       "brightness": 252,
       "blink_on_change": true,
       "show_drag_scroll_color": true,
+      "fade": true,
       "idle_timeout_sec": 0,
       "layer_colors": [
         "#177beb",
