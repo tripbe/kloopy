@@ -62,6 +62,42 @@ def no_access_hint(repo: str, message: str) -> str:
     )
 
 
+def _remote_branch_sha(repo: str, ref: str) -> str:
+    """The commit `ref` points to on GitHub; "" if the branch isn't there.
+
+    SystemExit if GitHub can't be asked at all (no network, gh not logged in, no
+    access to the repo): then a missing branch can't be told apart, so say nothing."""
+    res = subprocess.run(
+        ["gh", "api", f"repos/{repo}/branches/{ref}", "--jq", ".commit.sha"],
+        capture_output=True, text=True,
+    )
+    if res.returncode == 0:
+        return res.stdout.strip()
+    msg = (res.stderr or res.stdout or "").lower()
+    if "branch not found" in msg:
+        return ""
+    raise SystemExit(f"gh api failed: {(res.stderr or res.stdout or '').strip()}")
+
+
+def missing_branch_message(repo: str, ref: str) -> str:
+    return (
+        f"The branch {ref!r} isn't in {repo} on GitHub, so the cloud can't build it.\n"
+        "The cloud builds what is on GitHub, from the branch you're on here. Either:\n"
+        f"  - push it: git push -u origin {ref}\n"
+        "  - or switch to a branch that is there: git switch main\n"
+        "then build again."
+    )
+
+
+def _local_head() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def _current_branch() -> str:
     try:
         return subprocess.run(
@@ -137,9 +173,24 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
 
     recipe = fm.Recipe.from_json(json.loads(recipe_json))
     request = uuid.uuid4().hex[:12]
+    from_checkout = not ref
     ref = ref or _current_branch() or "main"
     if not valid_ref(ref):
         ref = "main"
+    try:
+        remote_sha = _remote_branch_sha(repo, ref)
+    except SystemExit:
+        remote_sha = None  # can't check: let the dispatch below report what's wrong
+    if remote_sha == "":
+        raise SystemExit(missing_branch_message(repo, ref))
+    if from_checkout and remote_sha:
+        head = _local_head()
+        if head and head != remote_sha:
+            print(
+                f"Note: your checkout ({head[:7]}) differs from {ref} on GitHub ({remote_sha[:7]}). "
+                "The cloud builds what is on GitHub; push first to build your local changes.",
+                flush=True,
+            )
     print(f"Starting the cloud build in {repo} (branch {ref}, request {request}) …", flush=True)
     since = datetime.now(timezone.utc) - timedelta(seconds=60)  # allow some clock skew
     try:

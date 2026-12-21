@@ -3,6 +3,13 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## Unreleased
+
+- **Cloud build:** before starting, Kloopy checks that the branch you're on exists in your GitHub
+  repo. If it doesn't (for example a local branch in a fork), it says to push it or switch to
+  `main`, instead of a build GitHub refuses. If your checkout has commits that aren't pushed yet,
+  it notes that the cloud builds what's on GitHub.
+
 ## 0.3.3 (2026-12-22)
 
 - **LED ring fade** (A+, firmware): colour changes fade over about 0.2 s instead of jumping, and the
