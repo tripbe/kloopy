@@ -405,6 +405,22 @@ def find_aplus_via_hidraw() -> Optional[str]:
     return None
 
 
+def _moved_device(path: str, model: DeviceModel) -> Optional[DiscoveredDevice]:
+    """The trackball's new entry if its saved path is gone, else None.
+
+    macOS gives a device a new path ("DevSrvsID:<n>") every time it re-enumerates, so
+    after a flash the saved path points nowhere (GitHub issue #20). If exactly one
+    trackball of the same model is plugged in, that is the one; with several, don't guess."""
+    try:
+        discovered = list_connected_ploopy_devices()
+    except Exception:  # enumeration trouble: keep the saved path, connect reports it
+        return None
+    if any(d.path == path for d in discovered):
+        return None
+    same = [d for d in discovered if d.model.model_id == model.model_id]
+    return same[0] if len(same) == 1 else None
+
+
 class PloopyDevice:
     """Direct VIA Raw HID interface to any supported Ploopy trackball (A+ or Adept)."""
 
@@ -431,6 +447,11 @@ class PloopyDevice:
         self.close()
         path = self.device_path
         hid_name = self.model.name
+
+        if path:
+            moved = _moved_device(path, self.model)
+            if moved is not None:
+                path, hid_name = moved.path, moved.hid_name
 
         if not path:
             discovered = list_connected_ploopy_devices()
