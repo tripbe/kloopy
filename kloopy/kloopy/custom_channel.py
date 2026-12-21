@@ -37,6 +37,9 @@ CAP2_EVENTS = 0x04        # VAL_EVENTS: gesture events on request (firmware pk_e
 CAP2_LAYER_GESTURES = 0x08  # experimental: gestures from 8 button-map cells per layer
 CAP2_LED_FADE = 0x10      # the LED ring fades colour changes when LED_FLAG_FADE is set
 LED_FLAG_FADE = 0x08      # led_flags bit 3 (0 on older firmware: instant changes)
+CAP2_LED_PULSE = 0x20     # VAL_LEDS_LAYERS byte 28: the LED pulse (firmware led_pulse)
+PULSE_STYLES = ("off", "breathe", "laser")  # led_pulse bits 0-1
+PULSE_DRAG_SCROLL, PULSE_GESTURE, PULSE_LAYERS, PULSE_SNIPER = 0x04, 0x08, 0x10, 0x20
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
@@ -307,6 +310,12 @@ class LedSettings:
     blink_on_change: bool = True
     show_drag_scroll_color: bool = True
     fade: bool = True  # colour changes fade, blinks become pulses (CAP2_LED_FADE)
+    # LED pulse (CAP2_LED_PULSE): style and the states it runs in
+    pulse_style: str = "off"  # one of PULSE_STYLES
+    pulse_drag_scroll: bool = True
+    pulse_gesture: bool = False
+    pulse_layers: bool = False  # layers other than the base layer
+    pulse_sniper: bool = True
     idle_timeout_sec: int = 0  # 0 = disabled, stored on wire in 10s units
     layer_hs: List[Tuple[int, int]] = field(default_factory=lambda: list(DEFAULT_LAYER_HS))
     gesture_hs: Tuple[int, int] = (28, 250)      # Yellow
@@ -320,6 +329,13 @@ class LedSettings:
             "blink_on_change": self.blink_on_change,
             "show_drag_scroll_color": self.show_drag_scroll_color,
             "fade": self.fade,
+            "pulse": {
+                "style": self.pulse_style,
+                "drag_scroll": self.pulse_drag_scroll,
+                "gesture": self.pulse_gesture,
+                "layers": self.pulse_layers,
+                "sniper": self.pulse_sniper,
+            },
             "idle_timeout_sec": self.idle_timeout_sec,
             "layer_colors": [qmk_hs_to_hex(h, s) for h, s in self.layer_hs[:8]],
             "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
@@ -334,12 +350,19 @@ class LedSettings:
             lhs = [hex_to_qmk_hs(str(c)) for c in raw_lc]
         else:
             lhs = list(DEFAULT_LAYER_HS)
+        pulse = d.get("pulse") if isinstance(d.get("pulse"), dict) else {}
+        style = str(pulse.get("style", "off"))
         return cls(
             enabled=bool(d.get("enabled", True)),
             brightness=max(0, min(255, int(d.get("brightness", 252)))),
             blink_on_change=bool(d.get("blink_on_change", True)),
             show_drag_scroll_color=bool(d.get("show_drag_scroll_color", True)),
             fade=bool(d.get("fade", True)),
+            pulse_style=style if style in PULSE_STYLES else "off",
+            pulse_drag_scroll=bool(pulse.get("drag_scroll", True)),
+            pulse_gesture=bool(pulse.get("gesture", False)),
+            pulse_layers=bool(pulse.get("layers", False)),
+            pulse_sniper=bool(pulse.get("sniper", True)),
             idle_timeout_sec=max(0, min(2550, int(d.get("idle_timeout_sec", 0)))),
             layer_hs=lhs,
             gesture_hs=(
@@ -358,6 +381,18 @@ class LedSettings:
                 else (230, 250)
             ),
         )
+
+
+def pulse_byte(l: "LedSettings") -> int:
+    """LedSettings' pulse as the firmware's led_pulse byte (VAL_LEDS_LAYERS byte 28)."""
+    style = PULSE_STYLES.index(l.pulse_style) if l.pulse_style in PULSE_STYLES else 0
+    return (
+        style
+        | (PULSE_DRAG_SCROLL if l.pulse_drag_scroll else 0)
+        | (PULSE_GESTURE if l.pulse_gesture else 0)
+        | (PULSE_LAYERS if l.pulse_layers else 0)
+        | (PULSE_SNIPER if l.pulse_sniper else 0)
+    )
 
 
 @dataclass
@@ -661,6 +696,11 @@ class LiveTelemetry:
         """Experimental build: the gestures come from 8 virtual button-map cells, per layer
         (devices.with_gesture_cells), not from the Gestures tab's table."""
         return bool(self.caps2 and self.caps2 & CAP2_LAYER_GESTURES)
+
+    @property
+    def has_led_pulse(self) -> bool:
+        """The firmware can pulse the LED ring (breathing / laser flash, per state)."""
+        return bool(self.caps2 and self.caps2 & CAP2_LED_PULSE)
 
     @property
     def has_led_fade(self) -> bool:
@@ -1048,6 +1088,11 @@ class CustomChannelClient:
             blink_on_change=bool(flags & 0x02),
             show_drag_scroll_color=bool(flags & 0x04),
             fade=bool(flags & LED_FLAG_FADE),
+            pulse_style=PULSE_STYLES[r[28] & 0x03] if (r[28] & 0x03) < 3 else "off",
+            pulse_drag_scroll=bool(r[28] & PULSE_DRAG_SCROLL),
+            pulse_gesture=bool(r[28] & PULSE_GESTURE),
+            pulse_layers=bool(r[28] & PULSE_LAYERS),
+            pulse_sniper=bool(r[28] & PULSE_SNIPER),
             idle_timeout_sec=r[5] * 10,
             layer_hs=lhs,
             gesture_hs=(r[22], r[23]),
@@ -1079,6 +1124,7 @@ class CustomChannelClient:
             l.drag_scroll_hs[1] & 0xFF,
             l.blink_hs[0] & 0xFF,
             l.blink_hs[1] & 0xFF,
+            pulse_byte(l),
         )
 
     # ---- Hardware & Sensor ----

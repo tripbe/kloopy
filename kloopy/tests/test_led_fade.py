@@ -1,4 +1,4 @@
-"""LED fade option: capability bit, flag round trip, profile key, Custom Firmware tab."""
+"""LED fade and pulse: capability bits, round trips, profile keys, Custom Firmware tab."""
 import os
 import sys
 import unittest
@@ -71,6 +71,63 @@ class LedFadeTabTests(unittest.TestCase):
         panel.chk_led_fade.setChecked(not before)
         panel.collect_config_from_ui()
         self.assertEqual(panel.cfg.leds.fade, before)
+
+
+
+class LedPulseTests(unittest.TestCase):
+    def setUp(self):
+        from PyQt6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+
+    def test_capability(self):
+        self.assertTrue(cc.CustomChannelClient(MockPloopyDevice(model=MODEL_APLUS).xfer)
+                        .probe_telemetry().has_led_pulse)
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        dev.led_fade_supported = False
+        self.assertFalse(cc.CustomChannelClient(dev.xfer).probe_telemetry().has_led_pulse)
+
+    def test_byte_matches_firmware_bits(self):
+        l = cc.LedSettings(pulse_style="laser", pulse_drag_scroll=True, pulse_gesture=True,
+                           pulse_layers=False, pulse_sniper=False)
+        self.assertEqual(cc.pulse_byte(l), 0x02 | 0x04 | 0x08)
+        self.assertEqual(cc.pulse_byte(cc.LedSettings(pulse_style="breathe", pulse_drag_scroll=False,
+                                                      pulse_sniper=False, pulse_layers=True)), 0x11)
+        self.assertEqual(cc.pulse_byte(cc.LedSettings(pulse_style="bogus")) & 0x03, 0)
+
+    def test_round_trip(self):
+        client = cc.CustomChannelClient(MockPloopyDevice(model=MODEL_APLUS).xfer)
+        client.probe_telemetry()
+        leds = client.read_leds()
+        leds.pulse_style, leds.pulse_layers, leds.pulse_sniper = "breathe", True, False
+        client.write_leds(leds)
+        back = client.read_leds()
+        self.assertEqual((back.pulse_style, back.pulse_layers, back.pulse_sniper),
+                         ("breathe", True, False))
+        self.assertEqual(back.layer_hs, leds.layer_hs)  # the colours are untouched
+
+    def test_profile(self):
+        self.assertEqual(cc.LedSettings.from_dict({}).pulse_style, "off")
+        d = cc.LedSettings(pulse_style="laser", pulse_gesture=True).to_dict()
+        back = cc.LedSettings.from_dict(d)
+        self.assertEqual((back.pulse_style, back.pulse_gesture), ("laser", True))
+        self.assertEqual(cc.LedSettings.from_dict({"pulse": {"style": "strobe"}}).pulse_style, "off")
+
+    def test_tab(self):
+        from kloopy.custom_tabs import CustomFirmwarePanel
+        for supported in (True, False):
+            dev = MockPloopyDevice(model=MODEL_APLUS)
+            dev.led_fade_supported = supported
+            dev.connect()
+            panel = CustomFirmwarePanel()
+            panel.attach_client(cc.CustomChannelClient(dev.xfer), True, False, model_id="aplus")
+            self.assertEqual(panel.pulse_box.isHidden(), not supported)
+            before = panel.cfg.leds.pulse_style
+            panel.cmb_led_pulse.setCurrentIndex(panel.cmb_led_pulse.findData("laser"))
+            self.assertTrue(panel.chk_pulse_drag.isEnabled())
+            panel.collect_config_from_ui()
+            self.assertEqual(panel.cfg.leds.pulse_style, "laser" if supported else before)
+            panel.cmb_led_pulse.setCurrentIndex(0)
+            self.assertFalse(panel.chk_pulse_drag.isEnabled())
 
 
 if __name__ == "__main__":
