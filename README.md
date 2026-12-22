@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/tripbe/kloopy/actions/workflows/ci.yml/badge.svg)](https://github.com/tripbe/kloopy/actions/workflows/ci.yml)
 
+# This project is WIP - POC for building a Ploopy Configurator, Firmware Flasher & exploring possible configs for Ploopy Trackballs. Pre-Beta Stage and relying on agentic coding.
+
 Custom QMK firmware and **Kloopy**, a PyQt6 configurator for Ploopy trackballs: the A+,
 the Nano 2 and the Adept (custom firmware + app; the app also works with stock VIA firmware).
 Kloopy was first only made for KDE Plasma and also runs on GNOME and other Linux desktops, Windows and
