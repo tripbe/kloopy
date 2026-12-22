@@ -141,3 +141,17 @@ Flash gets the variant choice anyway; about half a day with tests.
   deathau/ploopy-vial (Vial, GPL-2.0), bleys43/ploopy-adept-vial-qmk-firmware (Adept, Vial,
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
+
+## macOS: two trackballs of the same model after a flash (agreed 2026-12-22)
+
+macOS gives a trackball a new hidapi path (`DevSrvsID:<RegistryEntryID>`) every time it
+reconnects; the ID is assigned when the device's registry entry is attached (xnu
+`IORegistryEntry.h`), so this holds for every macOS version. Since 0.3.3
+`PloopyDevice.connect()` follows a vanished path to the one trackball of the same model
+(`hid_device._moved_device`, issue #20). With two of the same model it doesn't guess, so the
+reconnect after a flash still fails there.
+
+- Record the USB serial number in `DiscoveredDevice` (hidapi's enumerate has it; an RP2040
+  reports its unique flash ID, e.g. `E66130F0C720372B…`) and remember it on connect.
+- `_moved_device`: match the serial first, then fall back to "the only one of that model".
+- Test with fake enumerations: two A+s, the path of one changes.
