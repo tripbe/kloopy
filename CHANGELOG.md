@@ -3,6 +3,12 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## Unreleased
+
+- **Gestures follow your latest movement** (firmware): the movement since you pressed the gesture
+  button is capped at twice the flick distance. Rolling in circles no longer makes the gesture (and
+  the on-screen guide's line) slower and slower to turn; a plain flick fires as before.
+
 ## 0.3.3 (2026-12-22)
 
 - **LED ring fade** (A+, firmware): colour changes fade over about 0.2 s instead of jumping, and the

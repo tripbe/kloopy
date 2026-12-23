@@ -1,6 +1,7 @@
 /* Host tests for pk_gestures.c and pk_events.c (gesture recognition and the events for the
  * on-screen guide). Prints every event report as hex, one per line ("EVT <hex>"), so
  * test_firmware_guard.py can check that the app's parser reads them. */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -122,6 +123,35 @@ int main(void) {
     lease(10);
     lease(0);
     CHECK(!pk_events_active(), "lease 0 stops");
+
+    /* the total is capped: after rolling far east, a short way north turns the gesture
+     * north (uncapped, (1000, -200) would still fire east); a plain flick is unchanged */
+    fired = -1;
+    pk_gesture_start();
+    for (int i = 0; i < 50; i++) motion(20, 0);
+    for (int i = 0; i < 10; i++) motion(0, -20);
+    pk_gesture_end();
+    motion(0, 0);
+    CHECK(fired == 6, "capped total: the latest movement decides (N)");
+    gesture(10, 0, 10);
+    CHECK(fired == 0, "a straight flick still fires E");
+    /* the guide sees the capped total too (MOVE carries it), so its line matches */
+    lease(10);
+    pk_gesture_start();
+    for (int i = 0; i < 100; i++) {
+        fake_now += 40; /* past the MOVE throttle */
+        motion(13, 7);
+    }
+    CHECK(last_report[2] == PK_EVT_GESTURE_MOVE, "a move event was sent");
+    {
+        int16_t mx = (int16_t)((last_report[4] << 8) | last_report[5]);
+        int16_t my = (int16_t)((last_report[6] << 8) | last_report[7]);
+        float   len = sqrtf((float)mx * mx + (float)my * my);
+        CHECK(len <= 2.0f * pk_gesture_get_threshold() + 1.0f, "the total stays within the cap");
+        CHECK(len >= 2.0f * pk_gesture_get_threshold() - 2.0f, "and keeps its size at the cap");
+    }
+    pk_gesture_cancel();
+    lease(0);
 
     if (failures) {
         printf("%d failure(s)\n", failures);
