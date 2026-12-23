@@ -56,7 +56,7 @@ needed). Or run from source, see [Setup](#setup).
 | `udev/70-ploopy.rules` | Lets the desktop user open the trackball's HID interface |
 | `CHANGELOG.md` | What changed in each release |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
-| `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works |
+| `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works (with a short video) |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
 | `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
 | `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |

@@ -1,5 +1,9 @@
 # The on-screen gesture guide
 
+![The gesture guide: the ring at the pointer, the minimal style, and labels with the trackball's buttons beside them](images/hud-demo.gif)
+
+*Rendered from the guide's own drawing code with a simulated A+ (`docs/make_hud_video.py`).*
+
 ## Why it exists
 
 With several layers, eight gestures per layer and a few buttons that change meaning per layer,
