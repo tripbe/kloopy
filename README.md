@@ -11,17 +11,17 @@ macOS; KDE-only parts are hidden elsewhere.
 
 ## Download
 
-**[Kloopy 0.3.3 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.3.3)** Self-contained
+**[Kloopy 0.4.0 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.4.0)** Self-contained
 apps (no Python needed) with the ready-made firmware inside:
 
 | System | Download | First start |
 |---|---|---|
-| Windows 10/11 | [Kloopy-Setup-0.3.3.exe](https://github.com/tripbe/kloopy/releases/download/v0.3.3/Kloopy-Setup-0.3.3.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
-| macOS 11+ (Intel; Apple silicon via Rosetta) | [Kloopy-0.3.3-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.3.3/Kloopy-0.3.3-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
-| Linux x86_64 (glibc 2.35+) | [Kloopy-0.3.3-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.3.3/Kloopy-0.3.3-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
-| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.3.3/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.3.3/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.3.3/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
+| Windows 10/11 | [Kloopy-Setup-0.4.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-Setup-0.4.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
+| macOS 11+ (Intel; Apple silicon via Rosetta) | [Kloopy-0.4.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
+| Linux x86_64 (glibc 2.35+) | [Kloopy-0.4.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
+| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
 
-Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.3.3/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
+Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.4.0/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
 and **Linux app** runs under [Actions](https://github.com/tripbe/kloopy/actions) (GitHub login
 needed). Or run from source, see [Setup](#setup).
 
