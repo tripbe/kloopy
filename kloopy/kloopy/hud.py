@@ -42,7 +42,7 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPen
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
@@ -298,7 +298,11 @@ class DeviceLink:
         from .canvas import LAYER_RING_COLORS, TrackballCanvas
         from .custom_channel import describe_wheel_turn
 
-        model = self.device.model
+        from .devices import MODELS_BY_ID
+
+        # the real buttons only: the gesture cells of the gestures-per-layer firmware are on
+        # the ring already, so the picture leaves them out (the plain model draws no cells)
+        model = MODELS_BY_ID.get(self.device.model.model_id, self.device.model)
         c = getattr(self, "_canvas", None)
         if c is None or c._model is not model:
             c = TrackballCanvas(model=model)
@@ -310,7 +314,7 @@ class DeviceLink:
             c.setAutoFillBackground(False)
             self._canvas = c
         c.setMinimumSize(0, 0)
-        rows = self.keymap or [[KC_TRNS] * model.cols]
+        rows = [r[:model.cols] for r in self.keymap] or [[KC_TRNS] * model.cols]
         own = rows[layer] if layer < len(rows) else rows[0]
         keys = [rows[0][i] if i < len(own) and own[i] == KC_TRNS and i < len(rows[0]) else
                 (own[i] if i < len(own) else KC_TRNS) for i in range(model.cols)]
@@ -688,6 +692,8 @@ class GestureRing(QWidget):
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
         self.title = ""  # the active layer, when gestures are per layer
+        self.shown_layer: Optional[int] = None  # shown in the middle ("L1" in its colour)
+        self.layer_name = ""              # the name given in Kloopy, under it
         self.vector = (0, 0)
         self.threshold = 40
         self.hot = GESTURE_NONE      # direction it would fire now
@@ -747,6 +753,11 @@ class GestureRing(QWidget):
         self.text_scale = settings.text_size / 100
         self.offset = settings.offset
         self.set_ring_size(settings.size)
+        self.update()
+
+    def set_layer(self, layer: Optional[int], name: str = "") -> None:
+        """The active layer for the middle of the ring: "L1", and the name under it."""
+        self.shown_layer, self.layer_name = layer, name
         self.update()
 
     def set_layer_color(self, color: Optional[str]) -> None:
@@ -855,7 +866,7 @@ class GestureRing(QWidget):
             p.setPen(QPen(QColor(255, 255, 255, 50), 1.5, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
-        if self.title:
+        if self.shown_layer is None and self.title:
             title_font = QFont(self.font())
             title_font.setPointSizeF(max(7.0, size / 44))
             p.setFont(title_font)
@@ -873,6 +884,8 @@ class GestureRing(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(accent)
         p.drawEllipse(tip, 5, 5)
+        if self.shown_layer is not None:  # the active layer in the middle, over the line
+            self._paint_layer_badge(p, c, size, radius)
 
         name_font = QFont(self.font())
         name_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
@@ -916,6 +929,41 @@ class GestureRing(QWidget):
                 p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
         p.end()
 
+    def _layer_text_color(self) -> QColor:
+        return QColor(self.border_color) if self.border_color is not None else QColor(225, 225, 232)
+
+    def _paint_layer_badge(self, p: QPainter, c: QPointF, size: int, radius: float) -> None:
+        font = QFont(self.font())
+        font.setPointSizeF(max(9.0, size / 15) * self.text_scale)
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        h = fm.height()
+        text = f"L{self.shown_layer}"
+        # a dark outline keeps it readable where the direction line crosses it
+        path = QPainterPath()
+        path.addText(c.x() - fm.horizontalAdvance(text) / 2, c.y() + fm.ascent() / 2 - fm.descent() / 2, font, text)
+        p.setPen(QPen(QColor(16, 17, 20, 230), max(3.0, size / 90), Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self._layer_text_color())
+        p.drawPath(path)
+        if self.layer_name:
+            small = QFont(self.font())
+            small.setPointSizeF(max(7.0, size / 44) * self.text_scale)
+            sfm = QFontMetricsF(small)
+            name = sfm.elidedText(self.layer_name, Qt.TextElideMode.ElideRight, radius * 0.64)
+            npath = QPainterPath()
+            npath.addText(c.x() - sfm.horizontalAdvance(name) / 2, c.y() + h / 2 + sfm.ascent(), small, name)
+            p.setPen(QPen(QColor(16, 17, 20, 220), max(2.5, size / 130), Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(npath)  # outlined: readable without a disc behind it
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(225, 225, 232))
+            p.drawPath(npath)
+
     def _paint_minimal(self, p: QPainter, c: QPointF, size: int, accent: QColor) -> None:
         """"Minimal": only what the gesture would do now, big, where the ring would be; nothing
         before the ball has moved past the flick distance."""
@@ -939,6 +987,16 @@ class GestureRing(QWidget):
         p.setPen(edge)
         p.setBrush(fill)
         p.drawRoundedRect(box, h / 3, h / 3)
+        if self.shown_layer is not None:  # a small tag with the layer above the label
+            tag_font = QFont(self.font())
+            tag_font.setPointSizeF(max(7.0, size / 40) * self.text_scale)
+            tag_font.setBold(True)
+            p.setFont(tag_font)
+            p.setPen(self._layer_text_color())
+            tag = f"L{self.shown_layer}" + (f" · {self.layer_name}" if self.layer_name else "")
+            tfm = QFontMetricsF(tag_font)
+            p.drawText(QRectF(box.left(), box.top() - tfm.height() - 4, box.width(), tfm.height()),
+                       Qt.AlignmentFlag.AlignCenter, tfm.elidedText(tag, Qt.TextElideMode.ElideRight, box.width()))
         p.setPen(QColor("white"))
         p.setFont(font)
         top = box.adjusted(10, 8, -10, -(kfm.height() + 8) if show_keys else -8)
@@ -1287,6 +1345,7 @@ class HudController(QObject):
         layer = getattr(self, "_active_layer", 0)
         self.ring.set_labels(link.labels_for(layer), link.four_way, link.title_for(layer))
         self.ring.set_layer_color(link.layer_color(layer) if self.settings.layer_border else None)
+        self.ring.set_layer(layer, link.layer_names.get(layer, ""))
         self._set_panel(link, layer)
 
     def _on_reader_lost(self, key: str, reason: str) -> None:
@@ -1365,6 +1424,7 @@ class HudController(QObject):
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
         self.ring.set_layer_color(link.layer_color(ev.layer) if self.settings.layer_border else None)
+        self.ring.set_layer(ev.layer, link.layer_names.get(ev.layer, ""))
         self._set_panel(link, ev.layer)
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False

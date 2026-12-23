@@ -838,3 +838,30 @@ class GuidePictureAndMinimalTests(unittest.TestCase):
             ring.grab()
         finally:
             ring.deleteLater()
+
+
+class GuideLayerBadgeTests(unittest.TestCase):
+    def test_layer_in_the_middle_and_picture_without_gesture_cells(self):
+        from unittest import mock
+        with mock.patch.object(hud, "load_macro_names", lambda m: {}), \
+             mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"}):
+            dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+            link = hud.DeviceLink(dev, "n")
+            self.assertTrue(link.start())
+            self.assertGreaterEqual(dev.model.gesture_cells_col, 0)
+            link.picture(1, 300, 320)
+            self.assertLess(link._canvas._model.gesture_cells_col, 0)  # real buttons only
+            ring = hud.GestureRing("window", 300)
+            try:
+                for style in ("disc", "labels", "minimal"):
+                    ring.apply_look(hud.HudSettings(style=style))
+                    ring.set_labels(link.labels_for(1), False)
+                    ring.set_layer(1, "Browsing")
+                    ring.begin(40)
+                    ring.move_to(60, 0, 0)
+                    ring.show_at(QPoint(400, 300))
+                    ring.grab()
+                self.assertEqual((ring.shown_layer, ring.layer_name), (1, "Browsing"))
+                self.assertIsNone(ring.layer)  # the layer-shell surface slot stays untouched
+            finally:
+                ring.deleteLater()
