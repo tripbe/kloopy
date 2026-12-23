@@ -439,8 +439,9 @@ class LinkReader(QThread):
 
     def _emit_pending(self) -> None:
         events, self.link.pending = self.link.pending, []
+        now = time.monotonic()
         for ev in events:
-            self.event.emit(self.link.key, ev)
+            self.event.emit(self.link.key, (ev, now))
 
     def run(self) -> None:
         link, dev = self.link, self.link.device
@@ -452,7 +453,7 @@ class LinkReader(QThread):
                     break
                 ev = parse_event(r) if r else None
                 if ev is not None:
-                    self.event.emit(link.key, ev)
+                    self.event.emit(link.key, (ev, time.monotonic()))
                     if ev.kind == EVT_GESTURE_START and time.monotonic() - link.labels_at > LABELS_MAX_AGE_S:
                         # labels (button map, gestures, names) only matter while a gesture is
                         # shown: read them now instead of every renewal (a whole button map
@@ -834,6 +835,15 @@ class GestureRing(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt)
         if self.opacity <= 0.0:
             return
+        started = time.perf_counter()
+        try:
+            self._paint()
+        finally:
+            took = time.perf_counter() - started
+            self.paints = getattr(self, "paints", 0) + 1
+            self.paint_max = max(getattr(self, "paint_max", 0.0), took)
+
+    def _paint(self) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity * self.max_opacity)
@@ -1317,10 +1327,15 @@ class HudController(QObject):
             self._last_status = text
             self.status.emit(text)
 
-    def _on_reader_event(self, key: str, ev) -> None:
+    def _on_reader_event(self, key: str, payload) -> None:
+        ev, read_at = payload if isinstance(payload, tuple) else (payload, None)
         link = self.links.get(key)
-        if link is not None:
-            self.handle(link, ev)
+        if link is None:
+            return
+        if read_at is not None and link is self._active:
+            # how long the event waited between the reader and here (a backlog shows here)
+            self._stats["delay"] = max(self._stats.get("delay", 0.0), time.monotonic() - read_at)
+        self.handle(link, ev)
 
     def _set_panel(self, link: DeviceLink, layer: int) -> None:
         """The panel beside the ring, as the settings want it: off, a list, or a picture."""
@@ -1407,6 +1422,7 @@ class HudController(QObject):
         elif link is not self._active:
             return
         elif ev.kind == EVT_GESTURE_MOVE:
+            self._stats["moves"] = self._stats.get("moves", 0) + 1
             self.ring.move_to(ev.x, ev.y, ev.direction)
         elif ev.kind == EVT_GESTURE_END:
             self._end(ev)
@@ -1417,6 +1433,9 @@ class HudController(QObject):
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
+        self._stats = {}
+        self.ring.paint_max = 0.0
+        self.ring.paints = 0
         if ev.layer != link.active_layer:  # a gesture tells the layer too: no need to wait
             link.active_layer = ev.layer
             self.layer_changed.emit(link)
@@ -1478,7 +1497,10 @@ class HudController(QObject):
             why = "ring not shown (no pointer position yet)"
         else:
             why = "ring not shown"
-        log.info("Gesture of %d ms, %s: %s", ms, fired, why)
+        st = getattr(self, "_stats", {})
+        log.info("Gesture of %d ms, %s: %s; %d moves, longest wait %.0f ms, %d redraws, longest %.1f ms",
+                 ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
+                 getattr(self.ring, "paints", 0), getattr(self.ring, "paint_max", 0.0) * 1000)
 
     def _cancel(self) -> None:
         self._delay.stop()

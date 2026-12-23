@@ -392,6 +392,32 @@ def output_uf2(model: DeviceModel, recipe: Recipe) -> Path:
     return fb.UF2_DIR / t.uf2_name(stock=recipe.stock)
 
 
+def _worktree_git_mounts(repo: Path) -> List[str]:
+    """In a git worktree, .git is a file pointing into the main checkout's .git folder
+    ("gitdir: /path/.git/worktrees/<name>"). Inside the container that path doesn't exist,
+    and every git command there fails ("not a git repository"). Mount the shared .git
+    folder read-only at the same path, so the pointer resolves. [] for a normal checkout."""
+    dotgit = Path(repo) / ".git"
+    if not dotgit.is_file():
+        return []
+    try:
+        line = dotgit.read_text(encoding="utf-8").strip()
+    except OSError:
+        return []
+    if not line.startswith("gitdir:"):
+        return []
+    gitdir = Path(line.split(":", 1)[1].strip())
+    if not gitdir.is_absolute():
+        gitdir = (Path(repo) / gitdir).resolve()
+    common = gitdir
+    try:  # worktrees/<name>/commondir holds the path to the shared .git folder
+        rel = (gitdir / "commondir").read_text(encoding="utf-8").strip()
+        common = (gitdir / rel).resolve()
+    except OSError:
+        pass
+    return ["-v", f"{common}:{common}:ro"]
+
+
 def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
     """Command that builds the recipe into output_uf2(). For Kloopy firmware the
     caller writes the build options first (prepare_build)."""
@@ -410,6 +436,7 @@ def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
         # firmware output folder
         cmd = [rt, "run", "--rm", "-v", f"{fb.REPO_DIR}:/kloopy:ro",
                "-v", f"{out_dir}:/kloopy/kloopy/firmware", "-v", f"{cache}:/qmk"]
+        cmd += _worktree_git_mounts(fb.REPO_DIR)
         if rt == "docker" and hasattr(os, "getuid"):
             # files written into the checkout stay owned by the user, not root
             cmd += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
