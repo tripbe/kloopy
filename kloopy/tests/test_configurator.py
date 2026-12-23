@@ -2761,6 +2761,19 @@ class CloudQueueTests(unittest.TestCase):
         self.assertTrue(any("Waiting for a GitHub runner" in line for line in out))
         self.assertTrue(any("actions/runs/9" in line for line in out))
 
+    def test_branch_check_without_gh_installed(self):
+        from unittest import mock
+
+        from kloopy import cloud_build as cb
+
+        def no_gh(*a, **k):
+            raise FileNotFoundError(2, "No such file or directory", "gh")
+
+        with mock.patch.object(cb.subprocess, "run", no_gh):
+            with self.assertRaises(SystemExit) as cm:
+                cb._remote_branch_sha("a/b", "main")
+        self.assertIn("gh api failed", str(cm.exception))
+
     def test_no_run_gives_up_after_find_timeout(self):
         from unittest import mock
 

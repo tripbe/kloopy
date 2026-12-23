@@ -16,6 +16,12 @@ cd kloopy
 packaging/macos/build.sh            # options: --python <path>, --skip-tests, --no-dmg
 ```
 
+No admin rights for python.org's installer? [uv](https://docs.astral.sh/uv/) puts a Python
+into your home folder: `curl -LsSf https://astral.sh/uv/install.sh | sh`, then
+`~/.local/bin/uv python install 3.12` and
+`packaging/macos/build.sh --python "$(~/.local/bin/uv python find 3.12)"` (tested on an M1
+with macOS 26: the binary check passes for macOS 11). Apple's own `python3` (3.9) is too old.
+
 It takes a few minutes the first time, since it creates its own environment in
 `packaging/macos/build/venv`. Output:
 

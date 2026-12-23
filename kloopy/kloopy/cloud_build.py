@@ -67,10 +67,13 @@ def _remote_branch_sha(repo: str, ref: str) -> str:
 
     SystemExit if GitHub can't be asked at all (no network, gh not logged in, no
     access to the repo): then a missing branch can't be told apart, so say nothing."""
-    res = subprocess.run(
-        ["gh", "api", f"repos/{repo}/branches/{ref}", "--jq", ".commit.sha"],
-        capture_output=True, text=True,
-    )
+    try:
+        res = subprocess.run(
+            ["gh", "api", f"repos/{repo}/branches/{ref}", "--jq", ".commit.sha"],
+            capture_output=True, text=True,
+        )
+    except OSError as exc:  # gh isn't installed: can't check
+        raise SystemExit(f"gh api failed: {exc}") from None
     if res.returncode == 0:
         return res.stdout.strip()
     msg = (res.stderr or res.stdout or "").lower()
