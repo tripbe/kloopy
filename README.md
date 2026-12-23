@@ -17,7 +17,8 @@ apps (no Python needed) with the ready-made firmware inside:
 | System | Download | First start |
 |---|---|---|
 | Windows 10/11 | [Kloopy-Setup-0.4.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-Setup-0.4.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
-| macOS 11+ (Intel; Apple silicon via Rosetta) | [Kloopy-0.4.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
+| macOS 11+, Apple silicon (M1 and newer) | [Kloopy-0.4.0-macos-arm64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-macos-arm64.dmg) | unsigned: right-click → Open the first time |
+| macOS 11+, Intel | [Kloopy-0.4.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
 | Linux x86_64 (glibc 2.35+) | [Kloopy-0.4.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
 | Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
 
