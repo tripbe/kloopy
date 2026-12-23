@@ -764,3 +764,77 @@ class GuideLookTests(unittest.TestCase):
         finally:
             ctl.stop()
             ring.deleteLater()
+
+
+class GuidePictureAndMinimalTests(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m: {})]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_picture_of_the_trackball_beside_the_ring(self):
+        from kloopy.devices import MODELS_BY_ID
+        for model_id in ("aplus", "nano2", "adept"):
+            dev = MockPloopyDevice(model=MODELS_BY_ID[model_id], simulate_custom_firmware=True)
+            link = hud.DeviceLink(dev, model_id)
+            self.assertTrue(link.start())
+            pm = link.picture(0, 300, 320)
+            self.assertFalse(pm.isNull())
+            self.assertEqual((round(pm.width() / pm.devicePixelRatio()), round(pm.height() / pm.devicePixelRatio())),
+                             (300, 320))
+            ring = hud.GestureRing("window", 360)
+            try:
+                ring.set_buttons([], "L0", picture=lambda w, h: link.picture(0, w, h))
+                self.assertEqual(ring.width(), 360 + ring.panel_width())
+                self.assertGreater(ring.panel_width(), int(360 * 0.62))  # wider than the list
+                ring.grab()
+                ring.set_buttons([], "")  # back to no panel
+                self.assertIsNone(ring.picture)
+                self.assertEqual(ring.width(), 360)
+            finally:
+                ring.deleteLater()
+
+    def test_controller_panel_modes(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="picture"),
+                                open_devices=open_devices, present_keys=lambda: {"mock"})
+        ctl.start()
+        try:
+            dev.simulate_gesture([(60, 0, 0)])
+            dev._events = [e for e in dev._events if e[2] != cc.EVT_GESTURE_END]
+            ctl.poll()
+            self.assertIsNotNone(ring.picture)
+        finally:
+            ctl.stop()
+            ring.deleteLater()
+
+    def test_minimal_shows_only_the_hot_direction(self):
+        self.assertEqual(hud.HudSettings.from_dict({"style": "minimal"}).style, "minimal")
+        ring = hud.GestureRing("window", 300)
+        try:
+            ring.apply_look(hud.HudSettings(style="minimal"))
+            ring.set_labels([("Next", "Ctrl+Right")] + [("", "")] * 7, False)
+            ring.begin(40)
+            ring.show_at(QPoint(400, 300))
+            empty = ring.grab().toImage()
+            ring.move_to(60, 0, 0)
+            shown = ring.grab().toImage()
+            self.assertNotEqual(empty, shown)       # something appears once a direction is hot
+            ring.flash(0)
+            ring.grab()
+        finally:
+            ring.deleteLater()

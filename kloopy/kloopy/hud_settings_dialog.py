@@ -126,6 +126,7 @@ class HudSettingsDialog(QDialog):
         self.cmb_style = QComboBox()
         self.cmb_style.addItem("Dark disc behind the labels", "disc")
         self.cmb_style.addItem("Labels only (more of the desktop shows)", "labels")
+        self.cmb_style.addItem("Minimal: only the action you're flicking towards", "minimal")
         self.cmb_style.setCurrentIndex(max(0, self.cmb_style.findData(s.style)))
         form.addRow("Style:", self.cmb_style)
 
@@ -158,7 +159,8 @@ class HudSettingsDialog(QDialog):
 
         self.cmb_buttons = QComboBox()
         self.cmb_buttons.addItem("Off", "off")
-        self.cmb_buttons.addItem("Beside the ring while a gesture is held", "gestures")
+        self.cmb_buttons.addItem("List beside the ring while a gesture is held", "gestures")
+        self.cmb_buttons.addItem("Picture of the trackball beside the ring", "picture")
         self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(s.buttons)))
         self.cmb_buttons.setToolTip("The active layer's button actions, next to the gestures")
         form.addRow("Button actions:", self.cmb_buttons)

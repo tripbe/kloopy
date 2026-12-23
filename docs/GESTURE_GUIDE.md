@@ -48,10 +48,12 @@ checked for personal data before adding.*
 - Settings are in Kloopy under **View › On-screen Gesture Guide…**: on/off, start at login,
   **delay** (how long the gesture button must be held before the ring shows; default 250 ms),
   size, placement (at the pointer or in the middle of the screen, and above, below or beside the
-  pointer), opacity, the style (a dark disc behind the labels, or labels only, without circles),
+  pointer), opacity, the style (a dark disc behind the labels, labels only without circles, or
+minimal: only the action you're flicking towards, big, once the ball has moved far enough),
   text size, the shortcut keys under each action on or off, the ring's edge in the layer's colour
   (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the
-  button panel (on the A+ with the two wheels' turning too).
+  button panel: a list of the layer's buttons (on the A+ with the two wheels' turning too), or a
+  picture of the trackball as Kloopy draws it, with that layer's actions and colour.
 - While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it. It
   shows the active layer ("L1" in the layer's colour, the name in its tooltip), read with each
   lease renewal, so up to 4 seconds after a layer switch, and at once when a gesture starts.
