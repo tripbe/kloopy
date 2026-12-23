@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## Unreleased
+## 0.4.0 (2026-12-23)
 
 - **On-screen gesture guide: new looks.** The tray icon shows the active layer ("L1" in the layer's
   colour, its name in the tooltip), and so does the middle of the ring. New styles: *labels only*
