@@ -9,17 +9,17 @@ Status as of 2026-12-23 (on `main`, Kloopy 0.4.0).
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS, Intel | macOS, Apple silicon |
 |---|---|---|---|---|---|
 | Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) | ✅ (`macos-15`, in the macOS app build) |
-| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ Adept (Intel, Big Sur): buttons, flashing, matrix | ✅ A+ (MacBook Air M1, macOS 26.7): reading, flashing; see round 14 |
+| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ Adept (Intel, Big Sur): buttons, flashing, matrix | ✅ A+ (MacBook Air M1, macOS 26.7): reading, flashing, gesture guide; see round 14 |
 | Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (Adept on Big Sur) | ✅ hidapi (A+) |
-| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ button map (Adept) | ✅ reads the button map (A+); changes not tested yet |
+| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ button map (Adept) | ✅ button map, profile import (A+) |
 | Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (Adept) | ⬜ not tested yet |
 | Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware | ⬜ not tested: use ready-made firmware |
-| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ✅ ready-made file with the 2 s hold; button-map restore fixed after 0.2.1, see round 9 | ✅ ready-made file (A+, through a USB hub) |
+| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ✅ ready-made file with the 2 s hold; button-map restore fixed after 0.2.1, see round 9 | ✅ ready-made file with the 2 s hold, button map restored (A+, through a USB hub) |
 | KDE Mouse tab (KWin per-device settings) | ✅ | hidden | hidden | hidden | hidden |
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected | none needed for reading and flashing |
-| On-screen gesture guide (`kloopy --hud`) | ✅ layer-shell, pointer via KWin | ⬜ GNOME Wayland: no layer-shell, placement not guaranteed | ✅ always-on-top window, tested with an A+ | ✅ accessory app (no Dock icon), tested with an Adept | ⬜ not tested yet |
+| On-screen gesture guide (`kloopy --hud`) | ✅ layer-shell, pointer via KWin | ⬜ GNOME Wayland: no layer-shell, placement not guaranteed | ✅ always-on-top window, tested with an A+ | ✅ accessory app (no Dock icon), tested with an Adept | ✅ tested with an A+ |
 | Installer / app bundle | `install-desktop.sh`, or the AppImage ([packaging/linux](../packaging/linux/README.md)) | same | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ✅ `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), built and reads an Adept on Big Sur; the downloaded release app runs after right-click → Open | ✅ native `Kloopy.app` + `Kloopy-<version>-macos-arm64.dmg`, no Rosetta needed; since 0.4.0 |
 
 ## How it differs per system
@@ -97,7 +97,7 @@ second A+ that came with stock firmware:
 | 11 | Mac (MacBook 2014, macOS 11.7 Intel, Qt 6.7.1, app from `packaging/macos/build.sh`) with an Adept, branch `gesture-hud` (2026-12-20): firmware with gesture events flashed through the bootloader guard (2 s hold), button map restored; `Kloopy --hud` | ✅ a logger saw 16/16 gestures complete, lease renewed every 4 s; the guide is an accessory app (`lsappinfo`: UIElement, no Dock icon) and Terminal keeps the keyboard focus. Fixed on the way: macOS hid the ring while the guide was inactive (`WA_MacAlwaysShowToolWindow`), and App Nap slowed its timers (an NSProcessInfo activity). Not tested yet: Retina or a second screen, start at login (LaunchAgent) |
 | 12 | Windows 11 laptop A+, variant "Gestures per layer (experimental)" (cloud build from `gesture-hud` `6039d39`, fingerprint `0x386007F9`), flashed from Kloopy with the 2 s hold (2026-12-20) | ✅ the A+ reports the variant, gesture events and gesture cells; button map 8 layers × 16 columns, layer 0's cells the defaults, the rest transparent; Kloopy's restore across the width change brought back every layer's buttons exactly; the gesture guide sees it. Not tried yet: a layer picker on the device |
 | 13 | Mac (MacBook 2014, macOS 11.7 Intel) with an A+, v0.3.2 from source and the 0.3.2 DMG, issue #20 (2026-12-21/22): standard → Gestures per layer → Gestures per layer, Flash Ready-Made with the 2 s hold | ✅ every flash: the A+ back within 0.5 s and queried (custom firmware v2); the reported "could not be queried: HID write failed" did not occur. ❌ then fixed (#21): the main window reconnected to the old `DevSrvsID` path (macOS gives a new one each time), so the button-map restore never ran; with the fix the flash ends with "✔ Done" |
-| 14 | Mac (MacBook Air M1, macOS 26.7 Apple silicon) with an A+ (Gestures per layer firmware), native arm64 build from the `macos-arm64` branch built on the Mac with uv's Python 3.12 (2026-12-23) | ✅ 347 tests pass; 81 binaries checked, newest minimum macOS 11.0; `Kloopy.app --check` reads the A+ natively (VIA v13, 8 layers, custom firmware v2, all 16 columns incl. the gesture cells). No "HID write failed" (issue #20) on macOS 26 either. The arm64 DMG from GitHub (the one in the 0.4.0 release) reads the A+ too. Flash Ready-Made Firmware worked on the A+, connected through a USB hub ([#20](https://github.com/tripbe/kloopy/issues/20)) |
+| 14 | Mac (MacBook Air M1, macOS 26.7 Apple silicon) with an A+ (Gestures per layer firmware), native arm64 build from the `macos-arm64` branch built on the Mac with uv's Python 3.12 (2026-12-23) | ✅ 347 tests pass; 81 binaries checked, newest minimum macOS 11.0; `Kloopy.app --check` reads the A+ natively (VIA v13, 8 layers, custom firmware v2, all 16 columns incl. the gesture cells). No "HID write failed" (issue #20) on macOS 26 either. The arm64 DMG from GitHub (the one in the 0.4.0 release) reads the A+ too. Flash Ready-Made Firmware with "Gestures per layer (experimental)" worked on the A+, connected through a USB hub: 2 s hold, back within about a second, button map restored, "✔ Done". Importing five layers from `macos-aplus-per-layer.json` and the on-screen gesture guide work ([#20](https://github.com/tripbe/kloopy/issues/20)) |
 
 ![Kloopy on Windows 11 with the A+: Custom Firmware tab, wheel turn on layer 2, All layers table and the trackball log](images/windows-11.png)
 
@@ -107,8 +107,8 @@ second A+ that came with stock firmware:
 
 - Intel Mac: tested with an Adept (buttons, flashing with the 2 s hold, matrix) and an A+
   (flashing with the button-map restore, round 13). Still open: a Nano 2.
-- Apple silicon Mac: tested with an A+ (reading, flashing). Still open: button-map and macro
-  changes, the Live Matrix Test, the gesture guide, and an Adept or Nano 2.
+- Apple silicon Mac: tested with an A+ (reading, flashing with the button-map restore, profile
+  import, gesture guide). Still open: macros, the Live Matrix Test, and an Adept or Nano 2.
 - Shortcut presets for GNOME and macOS: the KDE Plasma category (desktops, windows,
   overview) is hidden there, and they have no category of their own yet. macOS also needs
   its own recommended gesture set (Spaces, Mission Control): the KDE set shows there today. Windows has
