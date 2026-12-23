@@ -681,3 +681,187 @@ class GuideLoggingTests(unittest.TestCase):
     def test_setting_roundtrip(self):
         self.assertTrue(hud.HudSettings.from_dict({"debug": True}).debug)
         self.assertFalse(hud.HudSettings.from_dict({"debug": "yes"}).debug)
+
+
+class GuideLookTests(unittest.TestCase):
+    """Ring styles, the layer colour, wheel rows and the layer on the tray icon."""
+
+    def setUp(self):
+        from unittest import mock
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"})]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_settings(self):
+        s = hud.HudSettings.from_dict({"style": "labels", "offset": "above", "text_size": 300,
+                                       "show_keys": False, "layer_border": False, "tray_layer": False})
+        self.assertEqual((s.style, s.offset, s.text_size, s.show_keys, s.layer_border, s.tray_layer),
+                         ("labels", "above", 150, False, False, False))
+        bad = hud.HudSettings.from_dict({"style": "fancy", "offset": "up", "text_size": "big"})
+        self.assertEqual((bad.style, bad.offset, bad.text_size), ("disc", "center", 100))
+
+    def test_offset_moves_the_ring_off_the_pointer(self):
+        ring = hud.GestureRing("window", 300)
+        try:
+            ring.apply_look(hud.HudSettings(size=300, offset="center"))
+            ring.show_at(QPoint(700, 500))
+            centred = ring.pos()
+            ring.apply_look(hud.HudSettings(size=300, offset="above"))
+            ring.show_at(QPoint(700, 500))
+            self.assertEqual(ring.pos().x(), centred.x())
+            self.assertLess(ring.pos().y(), centred.y())
+            self.assertLessEqual(ring.pos().y() + 300, 500)  # the ring clears the pointer
+        finally:
+            ring.deleteLater()
+
+    def test_layer_colour_and_wheel_rows_on_the_aplus(self):
+        from kloopy.devices import MODELS_BY_ID
+        dev = MockPloopyDevice(model=MODELS_BY_ID["aplus"], simulate_custom_firmware=True)
+        link = hud.DeviceLink(dev, "a")
+        self.assertTrue(link.start())
+        self.assertTrue(link.layer_color(0).startswith("#"))   # from its LED settings
+        rows = link.buttons_for(0)
+        self.assertEqual([r[0] for r in rows[-2:]], ["Left wheel (turn)", "Right wheel (turn)"])
+        nano = hud.DeviceLink(MockPloopyDevice(model=MODEL_NANO2), "n")
+        self.assertTrue(nano.start())
+        self.assertEqual(nano.wheel_rows(0), [])                 # no wheels
+        from kloopy.canvas import LAYER_RING_COLORS
+        self.assertEqual(nano.layer_color(1), LAYER_RING_COLORS[1].name())  # no LEDs: Kloopy's
+
+    def test_renewal_notices_a_layer_switch_and_the_tray_shows_it(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(), open_devices=open_devices,
+                                present_keys=lambda: {"mock"})
+        seen = []
+        ctl.layer_changed.connect(lambda link: seen.append(link.active_layer))
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tray = hud.HudTray(ctl, Path(tmp) / "hud.json", QApplication.instance())
+                ctl.start()
+                self.assertEqual(seen, [0])                     # announced on start
+                self.assertIn("L0", tray.icon.toolTip())
+                dev.active_layer = 1
+                ctl.renew()
+                self.assertEqual(seen, [0, 1])
+                self.assertIn("L1 · Browsing", tray.icon.toolTip())
+                ctl.renew()
+                self.assertEqual(seen, [0, 1])                  # no change, no signal
+                ctl.apply_settings(hud.HudSettings(tray_layer=False))
+                self.assertEqual(tray.icon.icon().cacheKey(), tray._icon_on.cacheKey())
+        finally:
+            ctl.stop()
+            ring.deleteLater()
+
+
+class GuidePictureAndMinimalTests(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m: {})]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_picture_of_the_trackball_beside_the_ring(self):
+        from kloopy.devices import MODELS_BY_ID
+        for model_id in ("aplus", "nano2", "adept"):
+            dev = MockPloopyDevice(model=MODELS_BY_ID[model_id], simulate_custom_firmware=True)
+            link = hud.DeviceLink(dev, model_id)
+            self.assertTrue(link.start())
+            pm = link.picture(0, 300, 320)
+            self.assertFalse(pm.isNull())
+            self.assertEqual((round(pm.width() / pm.devicePixelRatio()), round(pm.height() / pm.devicePixelRatio())),
+                             (300, 320))
+            ring = hud.GestureRing("window", 360)
+            try:
+                ring.set_buttons([], "L0", picture=lambda w, h: link.picture(0, w, h))
+                self.assertEqual(ring.width(), 360 + ring.panel_width())
+                self.assertGreater(ring.panel_width(), int(360 * 0.62))  # wider than the list
+                ring.grab()
+                ring.set_buttons([], "")  # back to no panel
+                self.assertIsNone(ring.picture)
+                self.assertEqual(ring.width(), 360)
+            finally:
+                ring.deleteLater()
+
+    def test_controller_panel_modes(self):
+        dev = MockPloopyDevice(model=MODEL_NANO2)
+        ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(dev, "mock")
+            return [link] if link.start() else []
+
+        ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="picture"),
+                                open_devices=open_devices, present_keys=lambda: {"mock"})
+        ctl.start()
+        try:
+            dev.simulate_gesture([(60, 0, 0)])
+            dev._events = [e for e in dev._events if e[2] != cc.EVT_GESTURE_END]
+            ctl.poll()
+            self.assertIsNotNone(ring.picture)
+        finally:
+            ctl.stop()
+            ring.deleteLater()
+
+    def test_minimal_shows_only_the_hot_direction(self):
+        self.assertEqual(hud.HudSettings.from_dict({"style": "minimal"}).style, "minimal")
+        ring = hud.GestureRing("window", 300)
+        try:
+            ring.apply_look(hud.HudSettings(style="minimal"))
+            ring.set_labels([("Next", "Ctrl+Right")] + [("", "")] * 7, False)
+            ring.begin(40)
+            ring.show_at(QPoint(400, 300))
+            empty = ring.grab().toImage()
+            ring.move_to(60, 0, 0)
+            shown = ring.grab().toImage()
+            self.assertNotEqual(empty, shown)       # something appears once a direction is hot
+            ring.flash(0)
+            ring.grab()
+        finally:
+            ring.deleteLater()
+
+
+class GuideLayerBadgeTests(unittest.TestCase):
+    def test_layer_in_the_middle_and_picture_without_gesture_cells(self):
+        from unittest import mock
+        with mock.patch.object(hud, "load_macro_names", lambda m: {}), \
+             mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"}):
+            dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+            link = hud.DeviceLink(dev, "n")
+            self.assertTrue(link.start())
+            self.assertGreaterEqual(dev.model.gesture_cells_col, 0)
+            link.picture(1, 300, 320)
+            self.assertLess(link._canvas._model.gesture_cells_col, 0)  # real buttons only
+            ring = hud.GestureRing("window", 300)
+            try:
+                for style in ("disc", "labels", "minimal"):
+                    ring.apply_look(hud.HudSettings(style=style))
+                    ring.set_labels(link.labels_for(1), False)
+                    ring.set_layer(1, "Browsing")
+                    ring.begin(40)
+                    ring.move_to(60, 0, 0)
+                    ring.show_at(QPoint(400, 300))
+                    ring.grab()
+                self.assertEqual((ring.shown_layer, ring.layer_name), (1, "Browsing"))
+                self.assertIsNone(ring.layer)  # the layer-shell surface slot stays untouched
+            finally:
+                ring.deleteLater()

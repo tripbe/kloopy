@@ -42,11 +42,13 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPen
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
 from .custom_channel import (
+    CAP_LEDS,
+    CAP_WHEELS,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
@@ -55,7 +57,7 @@ from .custom_channel import (
     GestureEvent,
     parse_event,
 )
-from .devices import layer_gesture_codes
+from .devices import GESTURE_ARROWS, layer_gesture_codes
 from .keycodes import QK_MACRO, QK_TO, describe_keycode
 
 log = logging.getLogger("kloopy.hud")
@@ -77,6 +79,9 @@ SETTINGS_FILE = "hud.json"
 # ---------------------------------------------------------------------------
 
 
+RING_OFFSETS = ("center", "above", "below", "left", "right")
+
+
 @dataclass
 class HudSettings:
     enabled: bool = True
@@ -85,8 +90,14 @@ class HudSettings:
     position: str = "pointer"  # "pointer" or "center"
     opacity: float = 1.0       # 0.3–1.0, the ring at full fade-in
     show_icon: bool = True     # tray / menu-bar icon (Pause, Settings, Quit) where there's a tray
-    buttons: str = "off"       # button panel beside the ring: "off" or "gestures" (while one is held)
+    buttons: str = "off"       # panel beside the ring: "off", "gestures" (a list) or "picture"
     debug: bool = False        # write hud.log in Kloopy's settings folder (otherwise warnings only)
+    style: str = "disc"        # "disc" (dark disc behind the labels) or "labels" (labels only)
+    layer_border: bool = True  # the ring's edge in the layer's colour (A+ LED colour, else Kloopy's)
+    show_keys: bool = True     # the shortcut keys under each action's name
+    text_size: int = 100       # labels' text size in percent (80-150)
+    offset: str = "center"     # the ring relative to the pointer: center/above/below/left/right
+    tray_layer: bool = True    # the tray icon shows the active layer ("L1" in its colour)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -95,10 +106,21 @@ class HudSettings:
             s.enabled = d["enabled"]
         if isinstance(d.get("show_icon"), bool):
             s.show_icon = d["show_icon"]
-        if d.get("buttons") in ("off", "gestures"):
+        if d.get("buttons") in ("off", "gestures", "picture"):
             s.buttons = d["buttons"]
         if isinstance(d.get("debug"), bool):
             s.debug = d["debug"]
+        for key in ("layer_border", "show_keys", "tray_layer"):
+            if isinstance(d.get(key), bool):
+                setattr(s, key, d[key])
+        if d.get("style") in ("disc", "labels", "minimal"):
+            s.style = d["style"]
+        if d.get("offset") in RING_OFFSETS:
+            s.offset = d["offset"]
+        try:
+            s.text_size = max(80, min(150, int(d.get("text_size", s.text_size))))
+        except (TypeError, ValueError):
+            pass
         try:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
@@ -197,6 +219,10 @@ class DeviceLink:
         self.macro_names: Dict[int, str] = {}
         self.keymap: List[List[int]] = []  # the button map, every layer
         self.labels_at = 0.0  # time.monotonic() of the last label refresh
+        self.telemetry = None  # LiveTelemetry from start()
+        self.active_layer = 0  # the trackball's highest active layer (VAL_INFO), for the tray
+        self.layer_colors: Dict[int, str] = {}  # "#rrggbb" per layer: the A+ LED colours, else Kloopy's
+        self.wheel_cfg = None  # CustomFwConfig with wheels + hardware (A+), for the wheel rows
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -210,18 +236,34 @@ class DeviceLink:
         tel = self.client.probe_telemetry()
         if tel is None or not tel.has_events:
             return False
+        self.telemetry = tel
+        self.active_layer = tel.active_layer
         self.per_layer = tel.has_layer_gestures and self.device.model.gesture_cells_col >= 0
         self.refresh_labels()
         return self.client.request_events(LEASE_S) > 0
 
-    def renew(self) -> None:
+    def renew(self) -> bool:
         """Polled links: the lease and the labels (a reader thread renews the lease alone and
-        refreshes the labels when a gesture starts)."""
-        self.renew_lease()
+        refreshes the labels when a gesture starts). True when the active layer changed."""
+        changed = self.renew_lease()
         self.refresh_labels()
+        return changed
 
-    def renew_lease(self) -> None:
+    def renew_lease(self) -> bool:
+        """Renew the event lease and read the active layer (one more exchange). True when the
+        layer changed since the last look (for the tray)."""
         self.client.request_events(LEASE_S)
+        tel = self.client.probe_telemetry()
+        if tel is None or tel.active_layer == self.active_layer:
+            return False
+        self.active_layer = tel.active_layer
+        return True
+
+    def layer_color(self, layer: int) -> str:
+        """The layer's colour: the A+ LED colour set for it, else the colour Kloopy shows."""
+        from .canvas import LAYER_RING_COLORS
+
+        return self.layer_colors.get(layer) or LAYER_RING_COLORS.get(layer % 8).name()
 
     def refresh_labels(self) -> None:
         self.labels_at = time.monotonic()
@@ -235,6 +277,78 @@ class DeviceLink:
             self.cells = [row[col:col + 8] for row in self.keymap]
         else:
             self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
+        tel = self.telemetry
+        if tel is not None and tel.has(CAP_LEDS):
+            from .custom_channel import qmk_hs_to_hex
+
+            leds = self.client.read_leds()
+            self.layer_colors = {i: qmk_hs_to_hex(h, s) for i, (h, s) in enumerate(leds.layer_hs[:8])}
+        if tel is not None and tel.has(CAP_WHEELS) and self.device.model.has_wheels:
+            from .custom_channel import CustomFwConfig
+
+            self.wheel_cfg = CustomFwConfig(wheels=self.client.read_wheels(),
+                                            hardware=self.client.read_hardware())
+
+    def picture(self, layer: int, width: int, height: int):
+        """The trackball as Kloopy draws it (canvas.TrackballCanvas), with `layer`'s actions
+        (transparent buttons from layer 0), its wheel turning and colour, on a dark palette,
+        for the panel beside the ring. A QPixmap of width x height."""
+        from PyQt6.QtGui import QPalette
+
+        from .canvas import LAYER_RING_COLORS, TrackballCanvas
+        from .custom_channel import describe_wheel_turn
+
+        from .devices import MODELS_BY_ID
+
+        # the real buttons only: the gesture cells of the gestures-per-layer firmware are on
+        # the ring already, so the picture leaves them out (the plain model draws no cells)
+        model = MODELS_BY_ID.get(self.device.model.model_id, self.device.model)
+        c = getattr(self, "_canvas", None)
+        if c is None or c._model is not model:
+            c = TrackballCanvas(model=model)
+            c.set_model(model)
+            pal = c.palette()
+            pal.setColor(QPalette.ColorRole.Window, QColor("#1b1d22"))
+            pal.setColor(QPalette.ColorRole.Highlight, QColor("#38bdf8"))
+            c.setPalette(pal)
+            c.setAutoFillBackground(False)
+            self._canvas = c
+        c.setMinimumSize(0, 0)
+        rows = [r[:model.cols] for r in self.keymap] or [[KC_TRNS] * model.cols]
+        own = rows[layer] if layer < len(rows) else rows[0]
+        keys = [rows[0][i] if i < len(own) and own[i] == KC_TRNS and i < len(rows[0]) else
+                (own[i] if i < len(own) else KC_TRNS) for i in range(model.cols)]
+        c.set_layer_state(layer, keys)
+        c._selected_col = -1  # nothing selected in the guide's picture
+        c.set_label_overrides({QK_MACRO + i: f"M{i}\n{n}" for i, n in self.macro_names.items() if n})
+        c.set_custom_ring_colors({i: QColor(self.layer_color(i)) for i in range(8)})
+        if self.wheel_cfg is not None:
+            c.set_wheel_turn_labels(describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=False)[0],
+                                    describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=True)[0])
+        c.resize(max(1, width), max(1, height))
+        # drawn onto a transparent pixmap without the widget's background (grab() would paint
+        # the window colour as a square behind the trackball)
+        from PyQt6.QtCore import QPoint as _QPoint
+        from PyQt6.QtGui import QPixmap, QRegion
+
+        dpr = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
+        pm = QPixmap(int(c.width() * dpr), int(c.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        c.render(pm, _QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+        return pm
+
+    def wheel_rows(self, layer: int) -> List[Tuple[str, str, str]]:
+        """The A+ wheels' turning on `layer`, as panel rows (as in Kloopy's picture)."""
+        if self.wheel_cfg is None:
+            return []
+        from .custom_channel import describe_wheel_turn
+
+        rows = []
+        for right, name in ((False, "Left wheel (turn)"), (True, "Right wheel (turn)")):
+            short, _detail = describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=right)
+            rows.append((name, short, ""))
+        return rows
 
     def buttons_for(self, layer: int) -> List[Tuple[str, str, str]]:
         """(button, action, keys) for each real button with `layer` on top, for the panel
@@ -251,7 +365,7 @@ class DeviceLink:
             else:
                 action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names)
             out.append((f"#{c + 1} {model.buttons[c].name}", action, keys))
-        return out
+        return out + self.wheel_rows(layer)
 
     def layer_title(self, layer: int) -> str:
         return self.layer_names.get(layer) or f"Layer {layer}"
@@ -305,6 +419,7 @@ class LinkReader(QThread):
     event = pyqtSignal(str, object)  # link key, GestureEvent
     lost = pyqtSignal(str, str)      # link key, reason
     labels = pyqtSignal(str)         # link key: its labels were just read again
+    layer = pyqtSignal(str)          # link key: its active layer changed (seen at a renewal)
 
     def __init__(self, link: "DeviceLink") -> None:
         super().__init__()
@@ -324,8 +439,9 @@ class LinkReader(QThread):
 
     def _emit_pending(self) -> None:
         events, self.link.pending = self.link.pending, []
+        now = time.monotonic()
         for ev in events:
-            self.event.emit(self.link.key, ev)
+            self.event.emit(self.link.key, (ev, now))
 
     def run(self) -> None:
         link, dev = self.link, self.link.device
@@ -337,7 +453,7 @@ class LinkReader(QThread):
                     break
                 ev = parse_event(r) if r else None
                 if ev is not None:
-                    self.event.emit(link.key, ev)
+                    self.event.emit(link.key, (ev, time.monotonic()))
                     if ev.kind == EVT_GESTURE_START and time.monotonic() - link.labels_at > LABELS_MAX_AGE_S:
                         # labels (button map, gestures, names) only matter while a gesture is
                         # shown: read them now instead of every renewal (a whole button map
@@ -348,7 +464,9 @@ class LinkReader(QThread):
                         link.refresh_labels()
                         self.labels.emit(link.key)
                 if time.monotonic() >= next_renew:
-                    link.renew_lease()  # events arriving during the request land in link.pending
+                    # events arriving during the requests land in link.pending
+                    if link.renew_lease():
+                        self.layer.emit(link.key)
                     next_renew = time.monotonic() + RENEW_MS / 1000
                 self._emit_pending()
         except Exception as exc:
@@ -575,6 +693,8 @@ class GestureRing(QWidget):
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
         self.title = ""  # the active layer, when gestures are per layer
+        self.shown_layer: Optional[int] = None  # shown in the middle ("L1" in its colour)
+        self.layer_name = ""              # the name given in Kloopy, under it
         self.vector = (0, 0)
         self.threshold = 40
         self.hot = GESTURE_NONE      # direction it would fire now
@@ -588,9 +708,16 @@ class GestureRing(QWidget):
         self._fade.finished.connect(self._fade_done)
         self.layer = make_layer_surface(self) if mode == "layer-shell" else None
         self.buttons: List[Tuple[str, str, str]] = []  # the button panel beside the ring
+        self.picture = None  # or a QPixmap of the trackball (panel as a picture)
         self.buttons_title = ""
         self.panel_left = False  # the panel goes left of the ring near the screen's right edge
         self.ring_size = size
+        # the look (HudSettings, through apply_look)
+        self.style = "disc"
+        self.border_color: Optional[QColor] = None  # the layer's colour, when shown as the edge
+        self.show_keys = True
+        self.text_scale = 1.0
+        self.offset = "center"
         self.set_ring_size(size)
 
     # -- state --
@@ -600,15 +727,43 @@ class GestureRing(QWidget):
         self.resize(size + self.panel_width(), size)
 
     def panel_width(self) -> int:
+        if self.picture is not None:
+            return int(self.ring_size * 0.9)
         return int(self.ring_size * 0.62) if self.buttons else 0
 
     def ring_x(self) -> int:
         """Where the ring starts in the window (the panel may be on its left)."""
         return self.panel_width() if self.panel_left else 0
 
-    def set_buttons(self, buttons: List[Tuple[str, str, str]], title: str = "") -> None:
+    def set_buttons(self, buttons: List[Tuple[str, str, str]], title: str = "", picture=None) -> None:
+        """The panel beside the ring: a list of (button, action, keys), or, with `picture`
+        (a function (width, height) -> QPixmap), a picture of the trackball."""
         self.buttons, self.buttons_title = list(buttons), title
+        self.picture = None
+        if picture is not None:
+            self.picture = True  # panel_width() now gives the picture's width
+            w = self.panel_width() - 24
+            self.picture = picture(w, int(self.ring_size * 0.86))
         self.set_ring_size(self.ring_size)
+        self.update()
+
+    def apply_look(self, settings: "HudSettings") -> None:
+        self.max_opacity = settings.opacity
+        self.style = settings.style
+        self.show_keys = settings.show_keys
+        self.text_scale = settings.text_size / 100
+        self.offset = settings.offset
+        self.set_ring_size(settings.size)
+        self.update()
+
+    def set_layer(self, layer: Optional[int], name: str = "") -> None:
+        """The active layer for the middle of the ring: "L1", and the name under it."""
+        self.shown_layer, self.layer_name = layer, name
+        self.update()
+
+    def set_layer_color(self, color: Optional[str]) -> None:
+        """The layer's colour for the ring's edge, or None for no coloured edge."""
+        self.border_color = QColor(color) if color else None
         self.update()
 
     def set_labels(self, labels: List[Tuple[str, str]], four_way: bool, title: str = "") -> None:
@@ -638,7 +793,11 @@ class GestureRing(QWidget):
             center = geo.center()
         w, h = self.width(), self.height()
         size = self.ring_size
-        # the ring is centred on the pointer; the panel goes right of it, or left near the edge
+        gap = size // 2 + 24  # "above" etc.: the ring's edge clears the pointer
+        dx, dy = {"above": (0, -gap), "below": (0, gap), "left": (-gap, 0), "right": (gap, 0)}.get(
+            self.offset, (0, 0))
+        center = QPoint(center.x() + dx, center.y() + dy)
+        # the ring is centred on that point; the panel goes right of it, or left near the edge
         self.panel_left = bool(self.buttons) and center.x() + size // 2 + self.panel_width() > geo.right()
         x = max(geo.left(), min(geo.right() - w, center.x() - size // 2 - self.ring_x()))
         y = max(geo.top(), min(geo.bottom() - h, center.y() - h // 2))
@@ -676,6 +835,15 @@ class GestureRing(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt)
         if self.opacity <= 0.0:
             return
+        started = time.perf_counter()
+        try:
+            self._paint()
+        finally:
+            took = time.perf_counter() - started
+            self.paints = getattr(self, "paints", 0) + 1
+            self.paint_max = max(getattr(self, "paint_max", 0.0), took)
+
+    def _paint(self) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity * self.max_opacity)
@@ -683,19 +851,32 @@ class GestureRing(QWidget):
         size = self.ring_size
         c = QPointF(self.ring_x() + size / 2, size / 2)
         radius = size / 2 - 2
-        if self.buttons:
+        if self.picture is not None:
+            self._paint_picture(p, size)
+        elif self.buttons:
             self._paint_buttons(p, size)
 
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(22, 24, 28, 205))
-        p.drawEllipse(c, radius, radius)
+        if self.style == "minimal":
+            self._paint_minimal(p, c, size, accent)
+            p.end()
+            return
+        if self.style == "disc":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(22, 24, 28, 205))
+            p.drawEllipse(c, radius, radius)
+        if self.border_color is not None and self.style == "disc":  # the layer's colour as the edge
+            width = max(3.0, size / 80)
+            p.setPen(QPen(self.border_color, width))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, radius - width / 2, radius - width / 2)
 
         # threshold circle and the ball's path so far
         scale = (radius * 0.30) / self.threshold
-        p.setPen(QPen(QColor(255, 255, 255, 50), 1.5, Qt.PenStyle.DashLine))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
-        if self.title:
+        if self.style == "disc":  # "labels only": no circles at all
+            p.setPen(QPen(QColor(255, 255, 255, 50), 1.5, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
+        if self.shown_layer is None and self.title:
             title_font = QFont(self.font())
             title_font.setPointSizeF(max(7.0, size / 44))
             p.setFont(title_font)
@@ -713,13 +894,18 @@ class GestureRing(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(accent)
         p.drawEllipse(tip, 5, 5)
+        if self.shown_layer is not None:  # the active layer in the middle, over the line
+            self._paint_layer_badge(p, c, size, radius)
 
         name_font = QFont(self.font())
-        name_font.setPointSizeF(max(8.0, size / 36))
+        name_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
         name_font.setBold(True)
         keys_font = QFont(self.font())
-        keys_font.setPointSizeF(max(7.0, size / 48))
+        keys_font.setPointSizeF(max(7.0, size / 48) * self.text_scale)
+        # the boxes keep their place and size (bigger ones would overlap): larger text is
+        # shortened with "…" where it doesn't fit; for more room, make the ring bigger
         box_w, box_h = size * 0.30, size * 0.105
+        name_fm, keys_fm = QFontMetricsF(name_font), QFontMetricsF(keys_font)
         for d in self.directions():
             name, keys = self.labels[d] if d < len(self.labels) else ("", "")
             angle = math.radians(45 * d)  # 0 = east, clockwise on screen
@@ -729,14 +915,21 @@ class GestureRing(QWidget):
                 fill, text = accent.lighter(115), QColor("white")
             elif d == self.hot:
                 fill, text = accent, QColor("white")
+            elif self.style == "labels":  # no disc behind: each label carries its own dark box
+                fill = QColor(22, 24, 28, 215)
+                text = QColor(235, 235, 240) if name else QColor(150, 150, 160)
             else:
                 fill = QColor(255, 255, 255, 28)
                 text = QColor(235, 235, 240) if name else QColor(150, 150, 160)
-            p.setPen(Qt.PenStyle.NoPen)
+            edge = (QPen(self.border_color, max(1.5, size / 180))
+                    if self.style == "labels" and self.border_color is not None else Qt.PenStyle.NoPen)
+            p.setPen(edge)  # "labels only": the layer colour goes on the boxes' edges
             p.setBrush(fill)
             p.drawRoundedRect(box, box_h / 3, box_h / 3)
+            name = name_fm.elidedText(name, Qt.TextElideMode.ElideRight, box_w - 8) if name else name
+            keys = keys_fm.elidedText(keys, Qt.TextElideMode.ElideRight, box_w - 8) if keys else keys
             p.setPen(text)
-            if keys:
+            if keys and self.show_keys:
                 p.setFont(name_font)
                 p.drawText(box.adjusted(4, 2, -4, -box_h * 0.42), Qt.AlignmentFlag.AlignCenter, name)
                 p.setFont(keys_font)
@@ -745,6 +938,105 @@ class GestureRing(QWidget):
                 p.setFont(name_font)
                 p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
         p.end()
+
+    def _layer_text_color(self) -> QColor:
+        return QColor(self.border_color) if self.border_color is not None else QColor(225, 225, 232)
+
+    def _paint_layer_badge(self, p: QPainter, c: QPointF, size: int, radius: float) -> None:
+        font = QFont(self.font())
+        font.setPointSizeF(max(9.0, size / 15) * self.text_scale)
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        h = fm.height()
+        text = f"L{self.shown_layer}"
+        # a dark outline keeps it readable where the direction line crosses it
+        path = QPainterPath()
+        path.addText(c.x() - fm.horizontalAdvance(text) / 2, c.y() + fm.ascent() / 2 - fm.descent() / 2, font, text)
+        p.setPen(QPen(QColor(16, 17, 20, 230), max(3.0, size / 90), Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self._layer_text_color())
+        p.drawPath(path)
+        if self.layer_name:
+            small = QFont(self.font())
+            small.setPointSizeF(max(7.0, size / 44) * self.text_scale)
+            sfm = QFontMetricsF(small)
+            name = sfm.elidedText(self.layer_name, Qt.TextElideMode.ElideRight, radius * 0.64)
+            npath = QPainterPath()
+            npath.addText(c.x() - sfm.horizontalAdvance(name) / 2, c.y() + h / 2 + sfm.ascent(), small, name)
+            p.setPen(QPen(QColor(16, 17, 20, 220), max(2.5, size / 130), Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(npath)  # outlined: readable without a disc behind it
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(225, 225, 232))
+            p.drawPath(npath)
+
+    def _paint_minimal(self, p: QPainter, c: QPointF, size: int, accent: QColor) -> None:
+        """"Minimal": only what the gesture would do now, big, where the ring would be; nothing
+        before the ball has moved past the flick distance."""
+        d = self.fired if self.fired != GESTURE_NONE else self.hot
+        if d == GESTURE_NONE or d >= len(self.labels) or d not in self.directions():
+            return
+        name, keys = self.labels[d]
+        text = f"{GESTURE_ARROWS[d]}  {name or '—'}"
+        font = QFont(self.font())
+        font.setPointSizeF(max(10.0, size / 22) * self.text_scale)
+        font.setBold(True)
+        keys_font = QFont(self.font())
+        keys_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
+        fm, kfm = QFontMetricsF(font), QFontMetricsF(keys_font)
+        show_keys = bool(keys) and self.show_keys
+        w = min(size - 8.0, max(fm.horizontalAdvance(text), kfm.horizontalAdvance(keys) if show_keys else 0) + 36)
+        h = fm.height() + (kfm.height() if show_keys else 0) + 20
+        box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+        fill = accent.lighter(115) if d == self.fired else QColor(22, 24, 28, 225)
+        edge = QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None else Qt.PenStyle.NoPen
+        p.setPen(edge)
+        p.setBrush(fill)
+        p.drawRoundedRect(box, h / 3, h / 3)
+        if self.shown_layer is not None:  # a small tag with the layer above the label
+            tag_font = QFont(self.font())
+            tag_font.setPointSizeF(max(7.0, size / 40) * self.text_scale)
+            tag_font.setBold(True)
+            p.setFont(tag_font)
+            p.setPen(self._layer_text_color())
+            tag = f"L{self.shown_layer}" + (f" · {self.layer_name}" if self.layer_name else "")
+            tfm = QFontMetricsF(tag_font)
+            p.drawText(QRectF(box.left(), box.top() - tfm.height() - 4, box.width(), tfm.height()),
+                       Qt.AlignmentFlag.AlignCenter, tfm.elidedText(tag, Qt.TextElideMode.ElideRight, box.width()))
+        p.setPen(QColor("white"))
+        p.setFont(font)
+        top = box.adjusted(10, 8, -10, -(kfm.height() + 8) if show_keys else -8)
+        p.drawText(top, Qt.AlignmentFlag.AlignCenter, fm.elidedText(text, Qt.TextElideMode.ElideRight, w - 20))
+        if show_keys:
+            p.setFont(keys_font)
+            p.setPen(QColor(220, 220, 228))
+            p.drawText(QRectF(box.left() + 10, box.bottom() - kfm.height() - 8, w - 20, kfm.height()),
+                       Qt.AlignmentFlag.AlignCenter, kfm.elidedText(keys, Qt.TextElideMode.ElideRight, w - 20))
+
+    def _paint_picture(self, p: QPainter, size: int) -> None:
+        """The trackball's picture beside the ring, on the same dark panel as the list."""
+        pw = self.panel_width()
+        x0 = 0 if self.panel_left else size
+        panel = QRectF(x0 + 6, 4, pw - 12, size - 8)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(22, 24, 28, 215))
+        p.drawRoundedRect(panel, 14, 14)
+        if self.buttons_title:
+            head = QFont(self.font())
+            head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
+            head.setBold(True)
+            p.setFont(head)
+            p.setPen(QColor(200, 200, 210, 200))
+            p.drawText(QRectF(panel.left() + 12, panel.top() + 2, panel.width() - 24, size * 0.07),
+                       Qt.AlignmentFlag.AlignVCenter, self.buttons_title)
+        pm = self.picture
+        top = panel.top() + size * 0.07
+        p.drawPixmap(int(panel.left() + (panel.width() - pm.width() / pm.devicePixelRatio()) / 2),
+                     int(top), pm)
 
     def _paint_buttons(self, p: QPainter, size: int) -> None:
         """The layer's button actions in a panel beside the ring."""
@@ -759,12 +1051,12 @@ class GestureRing(QWidget):
         p.setBrush(QColor(22, 24, 28, 205))
         p.drawRoundedRect(panel, 14, 14)
         head = QFont(self.font())
-        head.setPointSizeF(max(7.0, size / 46))
+        head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
         head.setBold(True)
         small = QFont(self.font())
-        small.setPointSizeF(max(6.5, size / 52))
+        small.setPointSizeF(max(6.5, size / 52) * self.text_scale)
         bold = QFont(self.font())
-        bold.setPointSizeF(max(7.0, size / 44))
+        bold.setPointSizeF(max(7.0, size / 44) * self.text_scale)
         bold.setBold(True)
         inner = panel.adjusted(12, 6, -12, -6)
         p.setFont(head)
@@ -782,7 +1074,7 @@ class GestureRing(QWidget):
             p.setFont(bold)
             p.setPen(QColor(235, 235, 240) if action else QColor(150, 150, 160))
             text = action or "—"
-            if keys and keys != "Switch layer":
+            if keys and keys != "Switch layer" and self.show_keys:
                 text = f"{text} ({keys})" if action else keys
             fm = QFontMetricsF(bold)
             w = inner.width() - name_w
@@ -819,8 +1111,10 @@ class HudTray(QObject):
         self._menu = menu  # keep it alive
         self.icon.setContextMenu(menu)
         self.icon.activated.connect(self._activated)
+        self._layer_link: Optional[DeviceLink] = None  # the trackball whose layer the icon shows
         ctl.settings_applied.connect(self.sync)
         ctl.status.connect(lambda _text: self.sync(self._ctl.settings))
+        ctl.layer_changed.connect(self._layer_changed)
         self.sync(ctl.settings)
         # "why does nothing happen": say so once if no trackball sends gesture events
         _timer(self, NOTHING_FOUND_MS, self._nothing_found, single=True).start()
@@ -830,8 +1124,30 @@ class HudTray(QObject):
         self.act_show.setChecked(settings.enabled)
         self.act_show.blockSignals(False)
         self.icon.setToolTip(self.tooltip(settings))
-        self.icon.setIcon(self._icon_on if settings.enabled else self._icon_paused)
+        self.icon.setIcon(self._current_icon(settings))
         self.icon.setVisible(settings.show_icon)
+
+    def _layer_changed(self, link: "DeviceLink") -> None:
+        self._layer_link = link
+        self.sync(self._ctl.settings)
+
+    def _followed_link(self) -> Optional["DeviceLink"]:
+        link = self._layer_link
+        return link if link is not None and self._ctl.links.get(link.key) is link else None
+
+    def _current_icon(self, settings: HudSettings) -> QIcon:
+        if not settings.enabled:
+            return self._icon_paused
+        link = self._followed_link()
+        if settings.tray_layer and link is not None:
+            from .app_icon import make_layer_icon
+
+            layer = link.active_layer
+            key = (layer, link.layer_color(layer))
+            if getattr(self, "_layer_icon_key", None) != key:
+                self._layer_icon_key, self._layer_icon = key, make_layer_icon(*key)
+            return self._layer_icon
+        return self._icon_on
 
     def tooltip(self, settings: HudSettings) -> str:
         if not settings.enabled:
@@ -842,7 +1158,12 @@ class HudTray(QObject):
         if n == 0:
             return ("Kloopy gesture guide: no trackball with gesture events "
                     "(firmware without the guide option?)")
-        return f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
+        text = f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
+        link = self._followed_link()
+        if link is not None:
+            layer = link.active_layer
+            text += f"\n{link.device.model.short_name}: L{layer} · {link.layer_title(layer)}"
+        return text
 
     def _nothing_found(self) -> None:
         if (self._ctl.settings.enabled and self.icon.isVisible()
@@ -906,6 +1227,7 @@ class HudController(QObject):
 
     status = pyqtSignal(str)
     settings_applied = pyqtSignal(object)  # HudSettings, for the tray icon
+    layer_changed = pyqtSignal(object)     # DeviceLink whose active layer changed (tray)
 
     def __init__(
         self,
@@ -967,8 +1289,7 @@ class HudController(QObject):
 
     def apply_settings(self, settings: HudSettings) -> None:
         self.settings = settings
-        self.ring.set_ring_size(settings.size)
-        self.ring.max_opacity = settings.opacity
+        self.ring.apply_look(settings)
         if not settings.enabled:
             self._cancel()
         # paused: release the trackballs, so they stop sending events; resumed: open them again
@@ -983,11 +1304,13 @@ class HudController(QObject):
     def scan(self) -> None:
         for link in self._open_devices(self.links):
             self.links[link.key] = link
+            self.layer_changed.emit(link)  # the tray shows its layer from the start
             if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
                 reader = LinkReader(link)
                 reader.event.connect(self._on_reader_event)
                 reader.lost.connect(self._on_reader_lost)
                 reader.labels.connect(self._on_reader_labels)
+                reader.layer.connect(self._on_reader_layer)
                 self.readers[link.key] = reader
                 reader.start()
         polled = any(v is not None and k not in self.readers for k, v in self.links.items())
@@ -1004,10 +1327,30 @@ class HudController(QObject):
             self._last_status = text
             self.status.emit(text)
 
-    def _on_reader_event(self, key: str, ev) -> None:
+    def _on_reader_event(self, key: str, payload) -> None:
+        ev, read_at = payload if isinstance(payload, tuple) else (payload, None)
+        link = self.links.get(key)
+        if link is None:
+            return
+        if read_at is not None and link is self._active:
+            # how long the event waited between the reader and here (a backlog shows here)
+            self._stats["delay"] = max(self._stats.get("delay", 0.0), time.monotonic() - read_at)
+        self.handle(link, ev)
+
+    def _set_panel(self, link: DeviceLink, layer: int) -> None:
+        """The panel beside the ring, as the settings want it: off, a list, or a picture."""
+        mode = self.settings.buttons
+        if mode == "picture":
+            self.ring.set_buttons([], link.layer_title(layer),
+                                  picture=lambda w, h: link.picture(layer, w, h))
+        else:
+            self.ring.set_buttons(link.buttons_for(layer) if mode == "gestures" else [],
+                                  link.layer_title(layer))
+
+    def _on_reader_layer(self, key: str) -> None:
         link = self.links.get(key)
         if link is not None:
-            self.handle(link, ev)
+            self.layer_changed.emit(link)
 
     def _on_reader_labels(self, key: str) -> None:
         """Fresh labels for the trackball whose gesture is open: show them."""
@@ -1016,8 +1359,9 @@ class HudController(QObject):
             return
         layer = getattr(self, "_active_layer", 0)
         self.ring.set_labels(link.labels_for(layer), link.four_way, link.title_for(layer))
-        self.ring.set_buttons(link.buttons_for(layer) if self.settings.buttons == "gestures" else [],
-                              link.layer_title(layer))
+        self.ring.set_layer_color(link.layer_color(layer) if self.settings.layer_border else None)
+        self.ring.set_layer(layer, link.layer_names.get(layer, ""))
+        self._set_panel(link, layer)
 
     def _on_reader_lost(self, key: str, reason: str) -> None:
         reader = self.readers.pop(key, None)
@@ -1053,7 +1397,8 @@ class HudController(QObject):
             if link is None or key in self.readers:
                 continue
             try:
-                link.renew()
+                if link.renew():
+                    self.layer_changed.emit(link)
             except Exception as exc:
                 self._drop(key, exc)
 
@@ -1077,6 +1422,7 @@ class HudController(QObject):
         elif link is not self._active:
             return
         elif ev.kind == EVT_GESTURE_MOVE:
+            self._stats["moves"] = self._stats.get("moves", 0) + 1
             self.ring.move_to(ev.x, ev.y, ev.direction)
         elif ev.kind == EVT_GESTURE_END:
             self._end(ev)
@@ -1087,11 +1433,18 @@ class HudController(QObject):
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
+        self._stats = {}
+        self.ring.paint_max = 0.0
+        self.ring.paints = 0
+        if ev.layer != link.active_layer:  # a gesture tells the layer too: no need to wait
+            link.active_layer = ev.layer
+            self.layer_changed.emit(link)
         self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
-        self.ring.set_buttons(link.buttons_for(ev.layer) if self.settings.buttons == "gestures" else [],
-                              link.layer_title(ev.layer))
+        self.ring.set_layer_color(link.layer_color(ev.layer) if self.settings.layer_border else None)
+        self.ring.set_layer(ev.layer, link.layer_names.get(ev.layer, ""))
+        self._set_panel(link, ev.layer)
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
@@ -1144,7 +1497,10 @@ class HudController(QObject):
             why = "ring not shown (no pointer position yet)"
         else:
             why = "ring not shown"
-        log.info("Gesture of %d ms, %s: %s", ms, fired, why)
+        st = getattr(self, "_stats", {})
+        log.info("Gesture of %d ms, %s: %s; %d moves, longest wait %.0f ms, %d redraws, longest %.1f ms",
+                 ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
+                 getattr(self.ring, "paints", 0), getattr(self.ring, "paint_max", 0.0) * 1000)
 
     def _cancel(self) -> None:
         self._delay.stop()
@@ -1282,7 +1638,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
             kwin.map_point = lambda p: kwin_to_xwayland(p, scale)
         cursor = kwin if kwin.ok else cursor
     ring = GestureRing(mode, settings.size)
-    ring.max_opacity = settings.opacity
+    ring.apply_look(settings)
     ctl = HudController(ring, cursor, settings)
     ctl.status.connect(lambda s: log.info("%s", s))
     log.info("Gesture guide started (%s, settings %s)", mode, path)

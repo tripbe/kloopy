@@ -499,3 +499,22 @@ class ProfileWidthTests(unittest.TestCase):
         # plain rows keep the plain model
         plain = Profile(name="p", keymap=[[1] * 8], layer_names=["L0"], device="aplus")
         self.assertEqual(plain.model.cols, 8)
+
+
+class WorktreeContainerTests(unittest.TestCase):
+    """The container build from a git worktree mounts the shared .git folder too."""
+
+    def test_worktree_mounts_the_common_git_dir(self):
+        from kloopy import firmware_manager as fm
+        with tempfile.TemporaryDirectory() as tmp:
+            main = Path(tmp) / "main"
+            (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+            (main / ".git" / "worktrees" / "wt" / "commondir").write_text("../..\n")
+            wt = Path(tmp) / "wt"
+            wt.mkdir()
+            (wt / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
+            common = (main / ".git").resolve()
+            self.assertEqual(fm._worktree_git_mounts(wt), ["-v", f"{common}:{common}:ro"])
+            plain = Path(tmp) / "plain"
+            (plain / ".git").mkdir(parents=True)
+            self.assertEqual(fm._worktree_git_mounts(plain), [])

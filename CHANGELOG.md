@@ -5,6 +5,15 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## Unreleased
 
+- **On-screen gesture guide: new looks.** The tray icon shows the active layer ("L1" in the layer's
+  colour, its name in the tooltip), and so does the middle of the ring. New styles: *labels only*
+  (no circles) and *minimal* (only the action you're flicking towards). The ring's edge can take
+  the layer's colour (on the A+ its LED colour). The panel beside the ring can be a picture of the
+  trackball as Kloopy draws it; on the A+ it also shows what the wheels do on that layer. Text size,
+  the shortcut keys on or off, and the ring above, below or beside the pointer.
+- **Gesture guide debug log** also records per gesture how many moves came and how long the ring
+  took to show them.
+- **Build & Flash from a git worktree** (developers): the QMK container build works there now.
 - **Gestures follow your latest movement** (firmware): the movement since you pressed the gesture
   button is capped at twice the flick distance. Rolling in circles no longer makes the gesture (and
   the on-screen guide's line) slower and slower to turn; a plain flick fires as before.
