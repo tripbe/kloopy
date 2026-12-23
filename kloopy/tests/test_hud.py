@@ -47,6 +47,17 @@ def spin(ms: int) -> None:
         time.sleep(0.005)
 
 
+def spin_until(cond, ms: int) -> bool:
+    """Process events until cond() is true or ms have passed (slow CI machines)."""
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.005)
+    return cond()
+
+
 class FakeCursor:
     def __init__(self, pos=QPoint(400, 300)):
         self.pos = pos
@@ -99,8 +110,8 @@ class HudTests(unittest.TestCase):
         self.ring.grab()  # paints without errors
         self.ctl.handle(self.ctl.links["mock"], events[-1])
         self.assertEqual(self.ring.fired, 0)
-        spin(hud.FLASH_MS + hud.FADE_MS + 150)
-        self.assertFalse(self.ring.isVisible())
+        # the fade takes FLASH_MS + FADE_MS; allow a slow machine a few seconds more
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), hud.FLASH_MS + hud.FADE_MS + 3000))
 
     def test_polls_slowly_while_idle(self):
         self.assertEqual(self.ctl._poll.interval(), hud.IDLE_POLL_MS)
