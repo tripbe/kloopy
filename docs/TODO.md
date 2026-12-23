@@ -141,3 +141,56 @@ Flash gets the variant choice anyway; about half a day with tests.
   deathau/ploopy-vial (Vial, GPL-2.0), bleys43/ploopy-adept-vial-qmk-firmware (Adept, Vial,
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
+
+## macOS: two trackballs of the same model after a flash (agreed 2026-12-22)
+
+macOS gives a trackball a new hidapi path (`DevSrvsID:<RegistryEntryID>`) every time it
+reconnects; the ID is assigned when the device's registry entry is attached (xnu
+`IORegistryEntry.h`), so this holds for every macOS version. Since 0.3.3
+`PloopyDevice.connect()` follows a vanished path to the one trackball of the same model
+(`hid_device._moved_device`, issue #20). With two of the same model it doesn't guess, so the
+reconnect after a flash still fails there.
+
+- Record the USB serial number in `DiscoveredDevice` (hidapi's enumerate has it; an RP2040
+  reports its unique flash ID, e.g. `E66130F0C720372B…`) and remember it on connect.
+- `_moved_device`: match the serial first, then fall back to "the only one of that model".
+- Test with fake enumerations: two A+s, the path of one changes.
+
+## More room for settings: grow the user block 288 → 512 bytes (planned 2026-12-23, not started)
+
+On hold: do it when the 21 free bytes at the end of `pk_config_t` run out. Measured on
+the A+ build: the settings memory is 4 KB (8 KB flash backing, mirrored in RAM). Our block
+is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
+
+**Plan (option A: grow inside the 4 KB):**
+
+1. **Firmware, all three keymaps together:** `EECONFIG_USER_DATA_SIZE` 288 → 512 in
+   `firmware/{aplus_kde,nano2_kde,adept_kde}/config.h`.
+2. **Keep bytes 0–287 where they are:** `pk_config_t` stays at 0–191 and the tap/hold
+   slots stay at 192–287, so the settings and slots survive the update.
+3. **New block at 288–511** (`pk_ext.h` or similar):
+   - Its own magic and version, like `pk_taphold.h`.
+   - After the update these bytes hold leftovers of the old VIA area, not zeros. A wrong
+     magic means the firmware writes defaults; it never trusts the bytes.
+   - A `_Static_assert` that it fits in 512.
+4. **Tell the app:** a capability bit (byte 24 has room, see `pk_bootguard.h`). New
+   settings go into new value ids in `custom_channel.py`. Firmware without the bit keeps
+   working as before.
+5. **The one-time reset:** VIA's area moves, so VIA resets the button map and macros
+   once at the flash. Build & Flash already backs them up and offers the restore. Its
+   message should say why this time ("settings storage grew").
+6. **Macros shrink by 224 bytes.** Before the restore, warn if the backed-up macros no
+   longer fit (`macro_buffer_size` from the device).
+7. **Docs:** in CLAUDE.md "Do not break", ARCHITECTURE.md (user datablock 288) and
+   DECISIONS.md: a new entry with the layout and why it's 512.
+8. **Tests:** a mock device with the new size; restore when the macros are too big; the
+   app against old firmware (288, no bit).
+9. **Hardware check:** flash A+, Nano 2 and Adept from 0.3.x. Settings and tap/hold slots
+   are kept, the button map and macros come back from the restore, and the new block
+   starts from defaults.
+
+**Later, only if macros get tight (option B):** make the whole storage 8 KB
+(`WEAR_LEVELING_BACKING_SIZE` 16384). Costs 4 KB RAM and 8 KB flash. The storage moves in
+flash, so everything resets, our settings included. Kloopy must first back up and restore
+the custom settings when flashing. If both are needed, do A and B in one release (one
+reset, not two).
