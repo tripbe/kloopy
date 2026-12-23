@@ -8,6 +8,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gestures follow your latest movement** (firmware): the movement since you pressed the gesture
   button is capped at twice the flick distance. Rolling in circles no longer makes the gesture (and
   the on-screen guide's line) slower and slower to turn; a plain flick fires as before.
+- **Cloud build:** before starting, Kloopy checks that the branch you're on exists in your GitHub
+  repo. If it doesn't (for example a local branch in a fork), it says to push it or switch to
+  `main`, instead of a build GitHub refuses. If your checkout has commits that aren't pushed yet,
+  it notes that the cloud builds what's on GitHub.
 
 ## 0.3.3 (2026-12-22)
 
