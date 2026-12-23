@@ -76,11 +76,16 @@ class HudSettingsDialog(QDialog):
         form.addRow(self.chk_autostart)
         self.chk_icon = QCheckBox("Show an icon in the system tray (pause, settings, quit)")
         self.chk_icon.setChecked(s.show_icon)
+        self.chk_tray_layer = QCheckBox("Show the active layer on the tray icon (\u201cL1\u201d in its colour)")
+        self.chk_tray_layer.setChecked(s.tray_layer)
+        self.chk_tray_layer.setToolTip("Read with each lease renewal, so up to 4 s after a layer "
+                                       "switch; at once when a gesture starts")
         self.chk_icon.setToolTip(
             "Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
             "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons."
         )
         form.addRow(self.chk_icon)
+        form.addRow(self.chk_tray_layer)
 
         self.spin_delay = QSpinBox()
         self.spin_delay.setRange(0, 2000)
@@ -117,6 +122,39 @@ class HudSettingsDialog(QDialog):
         self.lbl_opacity = QLabel(f"{round(s.opacity * 100)} %")
         self.sld_opacity.valueChanged.connect(lambda v: self.lbl_opacity.setText(f"{v} %"))
         form.addRow("Opacity:", self._row(self.sld_opacity, self.lbl_opacity))
+
+        self.cmb_style = QComboBox()
+        self.cmb_style.addItem("Dark disc behind the labels", "disc")
+        self.cmb_style.addItem("Labels only (more of the desktop shows)", "labels")
+        self.cmb_style.setCurrentIndex(max(0, self.cmb_style.findData(s.style)))
+        form.addRow("Style:", self.cmb_style)
+
+        self.cmb_offset = QComboBox()
+        for label, key in (("Centred on the pointer", "center"), ("Above the pointer", "above"),
+                           ("Below the pointer", "below"), ("Left of the pointer", "left"),
+                           ("Right of the pointer", "right")):
+            self.cmb_offset.addItem(label, key)
+        self.cmb_offset.setCurrentIndex(max(0, self.cmb_offset.findData(s.offset)))
+        form.addRow("Relative to the pointer:", self.cmb_offset)
+        # only matters at the pointer, not in the middle of the screen
+        self.cmb_position.currentIndexChanged.connect(
+            lambda _i: self.cmb_offset.setEnabled(self.cmb_position.currentData() == "pointer"))
+        self.cmb_offset.setEnabled(self.cmb_position.currentData() == "pointer")
+
+        self.sld_text = QSlider(Qt.Orientation.Horizontal)
+        self.sld_text.setRange(80, 150)
+        self.sld_text.setSingleStep(10)
+        self.sld_text.setValue(s.text_size)
+        self.lbl_text = QLabel(f"{s.text_size} %")
+        self.sld_text.valueChanged.connect(lambda v: self.lbl_text.setText(f"{v} %"))
+        form.addRow("Text size:", self._row(self.sld_text, self.lbl_text))
+
+        self.chk_keys = QCheckBox("Show the shortcut keys under each action")
+        self.chk_keys.setChecked(s.show_keys)
+        form.addRow(self.chk_keys)
+        self.chk_border = QCheckBox("Edge in the layer's colour (A+: its LED colour)")
+        self.chk_border.setChecked(s.layer_border)
+        form.addRow(self.chk_border)
 
         self.cmb_buttons = QComboBox()
         self.cmb_buttons.addItem("Off", "off")
@@ -170,6 +208,12 @@ class HudSettingsDialog(QDialog):
             show_icon=self.chk_icon.isChecked(),
             buttons=self.cmb_buttons.currentData(),
             debug=self.chk_debug.isChecked(),
+            style=self.cmb_style.currentData(),
+            layer_border=self.chk_border.isChecked(),
+            show_keys=self.chk_keys.isChecked(),
+            text_size=self.sld_text.value(),
+            offset=self.cmb_offset.currentData(),
+            tray_layer=self.chk_tray_layer.isChecked(),
         )
 
     def accept(self) -> None:

@@ -47,8 +47,14 @@ checked for personal data before adding.*
   You can also run it on its own with `kloopy --hud`, and have it start at login.
 - Settings are in Kloopy under **View › On-screen Gesture Guide…**: on/off, start at login,
   **delay** (how long the gesture button must be held before the ring shows; default 250 ms),
-  size, placement (at the pointer or in the middle of the screen), opacity, and the button panel.
-- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it.
+  size, placement (at the pointer or in the middle of the screen, and above, below or beside the
+  pointer), opacity, the style (a dark disc behind the labels, or labels only, without circles),
+  text size, the shortcut keys under each action on or off, the ring's edge in the layer's colour
+  (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the
+  button panel (on the A+ with the two wheels' turning too).
+- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it. It
+  shows the active layer ("L1" in the layer's colour, the name in its tooltip), read with each
+  lease renewal, so up to 4 seconds after a layer switch, and at once when a gesture starts.
 - If the ring didn't show, switch on **Write a debug log** in its settings (or start it with
   `KLOOPY_DEBUG=1`): `hud.log` in Kloopy's settings folder then has one line per gesture saying
   why, for example "Gesture of 180 ms, direction 2: ring not shown (ended before the 250 ms
