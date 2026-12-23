@@ -3806,12 +3806,88 @@ class CloudBuildNoAccessTests(unittest.TestCase):
             raise AssertionError("should stop after the refused dispatch")
 
         with mock.patch.object(cb, "_gh", side_effect=fake_gh), \
+                mock.patch.object(cb, "_remote_branch_sha", return_value="abc"), \
                 tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(SystemExit) as ctx:
                 cb.build("tripbe/kloopy", json.dumps(recipe.to_json()), Path(tmp), "main")
         text = str(ctx.exception)
         self.assertIn("HTTP 403", text)
         self.assertIn("gh repo fork tripbe/kloopy --clone", text)
+
+
+
+class CloudBuildBranchCheckTests(unittest.TestCase):
+    """The cloud builds the branch on GitHub: say so when it's missing or behind."""
+
+    def _build(self, remote, head="1111111aaaa", current="feature-x", ref=""):
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from unittest import mock
+        from kloopy import cloud_build as cb
+        from kloopy import firmware_builder as fb
+        from kloopy import firmware_manager as fm
+        recipe = fm.Recipe("A", "aplus", options=fb.default_options())
+        calls = []
+
+        def fake_gh(*args, capture=True):
+            calls.append(args[:2])
+            raise SystemExit("stop after dispatch")
+
+        out = io.StringIO()
+        patches = [mock.patch.object(cb, "_gh", side_effect=fake_gh),
+                   mock.patch.object(cb, "_local_head", return_value=head),
+                   mock.patch.object(cb, "_current_branch", return_value=current)]
+        if isinstance(remote, BaseException):
+            patches.append(mock.patch.object(cb, "_remote_branch_sha", side_effect=remote))
+        else:
+            patches.append(mock.patch.object(cb, "_remote_branch_sha", return_value=remote))
+        with patches[0], patches[1], patches[2], patches[3], \
+                tempfile.TemporaryDirectory() as tmp, redirect_stdout(out):
+            with self.assertRaises(SystemExit) as ctx:
+                cb.build("someone/kloopy", json.dumps(recipe.to_json()), Path(tmp), ref)
+        return str(ctx.exception), out.getvalue(), calls
+
+    def test_missing_branch_stops_before_dispatch(self):
+        err, _out, calls = self._build(remote="")
+        self.assertIn("'feature-x' isn't in someone/kloopy", err)
+        self.assertIn("git push -u origin feature-x", err)
+        self.assertIn("git switch main", err)
+        self.assertEqual(calls, [])  # no workflow started
+
+    def test_local_commits_not_pushed_get_a_note(self):
+        err, out, calls = self._build(remote="2222222bbbb")
+        self.assertEqual(err, "stop after dispatch")
+        self.assertIn("differs from feature-x on GitHub (2222222)", out)
+        self.assertEqual(calls, [("workflow", "run")])
+
+    def test_same_commit_no_note(self):
+        _err, out, _calls = self._build(remote="1111111aaaa")
+        self.assertNotIn("differs", out)
+
+    def test_explicit_ref_no_checkout_note(self):
+        _err, out, _calls = self._build(remote="2222222bbbb", ref="main")
+        self.assertNotIn("differs", out)
+
+    def test_cannot_check_still_dispatches(self):
+        err, _out, calls = self._build(remote=SystemExit("gh api failed: offline"))
+        self.assertEqual(err, "stop after dispatch")
+        self.assertEqual(calls, [("workflow", "run")])
+
+    def test_remote_branch_sha_parses_gh(self):
+        from unittest import mock
+        from kloopy import cloud_build as cb
+        ok = mock.Mock(returncode=0, stdout="abc123\n", stderr="")
+        missing = mock.Mock(returncode=1, stdout="", stderr="gh: Branch not found (HTTP 404)")
+        other = mock.Mock(returncode=1, stdout="", stderr="gh: Not Found (HTTP 404)")
+        with mock.patch.object(cb.subprocess, "run", return_value=ok):
+            self.assertEqual(cb._remote_branch_sha("a/b", "main"), "abc123")
+        with mock.patch.object(cb.subprocess, "run", return_value=missing):
+            self.assertEqual(cb._remote_branch_sha("a/b", "x"), "")
+        with mock.patch.object(cb.subprocess, "run", return_value=other):
+            with self.assertRaises(SystemExit):
+                cb._remote_branch_sha("a/b", "x")
 
 
 if __name__ == "__main__":
