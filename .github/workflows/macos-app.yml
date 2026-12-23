@@ -1,7 +1,8 @@
 name: macOS app
 
-# Builds Kloopy.app and its disk image (Kloopy-<version>-macos-x86_64.dmg) for Intel Macs
-# with packaging/macos/build.sh, the same script used on a local Mac. The app must run on
+# Builds Kloopy.app and its disk image twice, with packaging/macos/build.sh (the same script
+# used on a local Mac): Kloopy-<version>-macos-x86_64.dmg for Intel Macs and
+# Kloopy-<version>-macos-arm64.dmg for Apple silicon (no Rosetta needed). Both must run on
 # macOS 11 Big Sur: build.sh pins Qt below 6.8 and fails if any binary needs a newer macOS.
 on:
   push:
@@ -18,7 +19,16 @@ permissions:
 
 jobs:
   app:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            artifact: kloopy-macos-dmg
+          - runner: macos-15
+            artifact: kloopy-macos-arm64-dmg
+    name: app (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -28,6 +38,6 @@ jobs:
         run: packaging/macos/build.sh --python "$(command -v python)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: kloopy-macos-dmg
+          name: ${{ matrix.artifact }}
           path: packaging/macos/build/*.dmg
           if-no-files-found: error

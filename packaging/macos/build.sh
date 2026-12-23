@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the macOS app: Kloopy.app (PyInstaller) and Kloopy-<version>-macos-x86_64.dmg.
+# Builds the macOS app: Kloopy.app (PyInstaller) and Kloopy-<version>-macos-<arch>.dmg
+# (x86_64 on an Intel Mac, arm64 on Apple silicon: the build is for the Mac it runs on).
 #
 # Run in a Kloopy checkout on a Mac (Intel or Apple silicon builds for that processor):
 #     packaging/macos/build.sh [--python /path/to/python3] [--skip-tests] [--no-dmg]

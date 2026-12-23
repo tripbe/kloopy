@@ -3,6 +3,11 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## Unreleased
+
+- **macOS: a native Apple silicon app** (`Kloopy-<version>-macos-arm64.dmg`), next to the Intel
+  one. It doesn't need Rosetta, which Apple is phasing out after macOS 27. Both run on macOS 11+.
+
 ## 0.4.0 (2026-12-23)
 
 - **On-screen gesture guide: new looks.** The tray icon shows the active layer ("L1" in the layer's
