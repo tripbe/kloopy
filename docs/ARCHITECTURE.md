@@ -200,8 +200,8 @@ capability byte and still jumps at once.
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
-│  ├── github_dialog.py   Import window: file or GitHub, preview,  │
-│  │                      apply presets / import layout            │
+│  ├── github_dialog.py   Import window: collection, my profiles,  │
+│  │                      backups, GitHub folder                   │
 │  ├── log_pane.py        Log + live watch (button presses, modes) │
 │  ├── hud.py             On-screen gesture guide (kloopy --hud):  │
 │  │                      own process, event lease, layer-shell    │
@@ -293,6 +293,24 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                        ▼
                   custom_tabs.py shows/hides custom settings tabs
 ```
+
+### Preview mode (`preview_mode.py`)
+
+A profile or layer file is shown in the normal main window before it is on the trackball.
+
+- **The window runs on a copy.** `self.device` becomes a `MockPloopyDevice` filled from a
+  `TrackballSnapshot` of the real one plus the file; the profile store and name stores point to a
+  temporary folder. The real device, stores and undo history wait in `_Live` and are put back on
+  leaving. So nothing done in a preview reaches the trackball or the stored names, and editing
+  works as usual.
+- **Layer files** are laid over the copy, on the layers the user picks; **whole profiles** replace it.
+- **"Put on Trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
+  meanwhile), asks once, makes a full backup and writes only what differs. Undo is one step. If the
+  trackball is gone, the preview stays open or is saved to the backups folder.
+- **Off during a preview** (`_blocked_in_preview`): Rescan, switching the trackball, moving a layer,
+  Live Matrix Test, the bootloader and Build & Flash.
+- The mock must keep matching the firmware: whether it has custom firmware and gesture cells is
+  copied from the real trackball.
 
 ### Data flow: flashing firmware
 

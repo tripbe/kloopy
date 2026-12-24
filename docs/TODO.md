@@ -24,47 +24,12 @@ pick the computer's layout in the Macros tab and translate text to keycodes for 
 saving. Until then, new text presets use letters without y/z only (see
 `kloopy/kloopy/data/presets.json`).
 
-## Nano 2: hold-still-to-drag for "Click / Hold for Gestures" (optional)
-
-The button itself is done (2026-12-18): keycode `PKC_CLICK_GESTURE` (0x7E4E), and the Nano 2
-recipe option "Button: click, hold for gestures" makes it the default. Not done: holding the
-button still for ~0.5 s could turn into a held left button, so drag and drop works again.
-Tested on a Nano 2 on 2026-12-18: click and gestures work.
-
-## Ploopy Trackpad (Pavonis) (later, 2026-12-18)
-
-Not decided yet. Its firmware is on Ploopy's QMK branch `multitouch_experiment` (maXTouch
-"digitizer" driver, RP2040, UF2), 1,400+ commits behind `ploopyco/a+`; the stock build
-has no VIA and a placeholder USB ID. The firmware manager could build and flash it as a
-product with its own QMK source (`qmk_sources` in `firmware/targets.json`); Kloopy's
-ball features don't apply (Precision Touchpad mode leaves pointer and gestures to the
-OS). For macOS see grumpyoldman-io/PloopyMcTrack (third party, in testing).
-
 ## Hardware tests for the experimental products
 
 Classic (rev1_007), Thumb (rev1_002) and Mouse (rev1_003): firmware builds, app support
 is in place (generic button picture). Needs someone with the device to flash it and check
 button order, the scroll wheel direction and notch size, and the bootmagic key. Then set
 `"status": "tested"` in `firmware/targets.json`.
-
-## Settings in usevia.app (idea, 2026-12-18)
-
-Not decided; kept for later. Two ways:
-
-- **A (preferred): VIA definition files, no fork.** One JSON per trackball (v3
-  `menus`) loaded via usevia.app's Design tab; works in Chrome/Edge on any system.
-  VIA menu controls send one 1–2 byte value per id, while Kloopy's protocol packs whole
-  groups (e.g. all gesture keycodes in `VAL_GESTURES`), so the firmware needs an added
-  per-setting value id range on the same custom channel (append only; protocol v1/v2
-  unchanged). Only simple controls (sliders, dropdowns, toggles, keycodes, colours);
-  no compass, log, build or flash. ~2–3 h. Reference: plodah's `ploopy_viamenus`
-  (`via_json/`).
-- **B: fork github.com/the-via/app** (TypeScript/React, GPL-3.0) as a separate
-  "Kloopy Web" with its own name and look. Days of work, a second UI to maintain,
-  upstream merges; still no flashing from the browser.
-
-Check first whether current Chrome still runs on macOS 11. If done in another session,
-use its own branch and avoid editing `firmware/common/ploopy_kde.c` in parallel.
 
 ## VIA file round trip (later, agreed 2026-12-19)
 
@@ -73,48 +38,21 @@ usevia.app yet. Test: export a VIA file from Kloopy, load it in usevia.app, expo
 import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN1` →
 `MS_BTN1`). Also open: reading VIA's macros (its own text format), which Kloopy ignores today.
 
-## Gesture / layer overlay (HUD): what's left (started 2026-12-19)
+## Gesture guide: what's left (started 2026-12-19)
 
-Ideas from Kando (github.com/kando-menu/kando, MIT; reviewed 2026-12-20; code taken from it
-needs its MIT notice in the file and in THIRD_PARTY_NOTICES.md):
+The guide is built (`kloopy --hud`, see `docs/TOUR.md` and DECISIONS 10). Still open:
 
-- KWin: return the monitor's work area with the pointer and place the ring by it (mixed
-  scaling on KDE; about 2 h).
-- The ring: the hovered action's full name in the centre, a circle for the flick distance,
-  a "reduce motion" switch (no fade); about 3-4 h.
-- GNOME Wayland: an optional GNOME Shell extension of our own (D-Bus pointer position, as
-  Kando's `GetWMInfo` with its scaling fix) and a window covering the monitor; 1-2 days,
-  extension APIs change between GNOME versions.
-- Sway / Hyprland / niri: pointer from a briefly mapped all-edges layer-shell surface (first
-  enter event), or `hyprctl -j cursorpos` on Hyprland.
-- macOS: test with Stage Manager on (Kando moves its window a second time right after
-  showing it, or macOS pushes it aside); the test Mac (macOS 11) has no Stage Manager.
+- A short message on a layer change.
+- KDE Wayland with mixed scaling: return the monitor's work area with the pointer (KWin) and
+  place the ring by it; about 2 h.
+- The hovered action's full name in the centre of the ring.
+- A recommended gesture set for macOS.
+- macOS: test with Stage Manager on (Kando moves its window a second time right after showing
+  it, or macOS pushes it aside); the Intel test Mac (macOS 11) has no Stage Manager.
 
-Built on branch `gesture-hud`: firmware gesture events, `kloopy --hud` (KDE Wayland with
-layer-shell and the pointer via KWin, X11; Windows 11 tested end to end on 2026-12-20).
-Settings in Kloopy (View → On-screen Gesture Guide…: on/off, start at login, delay, size,
-placement, opacity) done 2026-12-20. Still open: a toast on layer change, GNOME Wayland (no layer-shell: "plain" mode, placement not
-guaranteed), a recommended gesture set for macOS (the guide itself works there since
-2026-12-20). The original plan follows. Goal: while a
-gesture button is held (e.g. the Nano 2's "Click / Hold for Gestures"), or after a layer
-change, show an on-screen overlay with the available gestures or button actions, the
-current direction, and on release what was triggered. Helps when the config is not
-remembered.
-
-- **Firmware:** push small events on the custom VIA channel (QMK `raw_hid_send`) instead of
-  the app polling: gesture start (layer), direction change, release (action), layer change.
-  A new message type only: no change to the stored settings (`pk_config_t`) or existing value
-  ids; old apps must ignore it. Advertise it with a capability bit. All three builds (A+,
-  Nano 2, Adept) and a protocol test in `custom_channel.py` / `MockPloopyDevice`.
-- **Program:** in this repo (shares `custom_channel.py`, `devices.py`, keycode labels, macro
-  and layer names, gesture settings; see DECISIONS "one repo"), e.g. `kloopy-hud` or
-  `kloopy --hud` without a window, started at login. Read-only: never writes to the trackball.
-  On Linux it can share the hidraw device with an open Kloopy.
-- **Overlay on KDE Wayland:** normal windows can't stay on top or appear at the pointer.
-  First step: layer-shell (KDE's LayerShellQt) overlay, centred or in a corner. Later: at the
-  pointer via a small KWin script that supplies the cursor position. X11 is easy either way.
-- **Rough effort (agentic):** firmware events 1–2 h; program with overlay ~half a day;
-  testing on the real KDE desktop by the user.
+Some of these come from Kando (github.com/kando-menu/kando, MIT; reviewed 2026-12-20). Code taken
+from it needs its MIT notice in the file and in THIRD_PARTY_NOTICES.md. Ideas for other Linux
+desktops are in [EXPERIMENTS.md](EXPERIMENTS.md#gesture-guide-at-the-pointer-on-other-linux-desktops).
 
 ## Other firmware: a curated list with downloads (after 0.3.0, agreed 2026-12-20)
 
@@ -190,69 +128,18 @@ is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
    are kept, the button map and macros come back from the restore, and the new block
    starts from defaults.
 
-**Later, only if macros get tight (option B):** make the whole storage 8 KB
-(`WEAR_LEVELING_BACKING_SIZE` 16384). Costs 4 KB RAM and 8 KB flash. The storage moves in
-flash, so everything resets, our settings included. Kloopy must first back up and restore
-the custom settings when flashing. If both are needed, do A and B in one release (one
-reset, not two).
-
-## Your own names for actions: later ideas
-
-Kloopy and the gesture guide have them (2026-12-24, see `docs/TOUR.md`). A name can
-count everywhere or on one layer. If it is missed: names for wheels that scroll.
+Making the whole storage bigger is a separate idea: [EXPERIMENTS.md](EXPERIMENTS.md#8-kb-of-settings-storage).
 
 ## Profiles and import: one clear flow (started 2026-12-24)
 
-Today: a Profiles tab with file names only; an Import window (Browse / My Presets) with a raw list
-of GitHub files; after "Import Layout…" a second window for the layers. Export is a third place.
+Done on 2026-12-24: whole profiles are written, backed up and undone in one go; the import window
+with the Kloopy collection; preview mode (ARCHITECTURE.md, "Preview mode"). Still to do:
 
-**Step 1, done (2026-12-24):** whole profiles go through one function (`_apply_whole_profile`): macros
-and layer names are written too, the Profiles tab asks first, and the backup and Undo cover the
-button map, macros, settings and names (`tests/test_profile_apply.py`).
-
-**Step 2: Profiles tab.** A list with name, trackball, date and contents ("8 layers · 2 macros ·
-settings"), newest first, only this trackball's by default. Preview of the selected one (the
-Import window's preview). Buttons: Save current… / Apply… / More (rename, duplicate, export, notes,
+**Profiles tab.** A list with name, trackball, date and contents ("8 layers · 2 macros ·
+settings"), newest first, only this trackball's by default. Preview opens the
+selected one in preview mode. Buttons: Save current… / Apply… / More (rename, duplicate, export, notes,
 delete to trash). Second view **Backups**: when and why each was made ("before importing VLC"),
 Restore…, and tidying up (keep the newest 30 per trackball; ask before the first clean-up).
 
-**Step 3: choose a file, then see it in Kloopy itself (preview mode).** The import window only
-chooses; the preview is the normal main window, showing the trackball as it would be.
-
-*Choosing* (one small window): the Kloopy collection loads by itself (last list kept for offline),
-titles instead of file names, grouped (apps, whole profiles, macros & tap/hold), search, filter
-by system and trackball, one entry per app that picks the version for the firmware (buttons or
-gestures per layer). Needs a generated and tested `presets/index.json`. Also: Open file…, My
-profiles, Backups, My Presets, another GitHub folder. Button: **Preview**.
-
-*Preview mode* in the main window, with a coloured bar across the top that can't be missed:
-
-```
- PREVIEW: VLC → layer [ 5 · Custom 5 v ]   Get there with [ Toggle on button 8 v ]
- Nothing is on the trackball yet.  ( ) Now  (•) Preview    [Discard] [Save as profile…] [Put on trackball]
-```
-
-- Everything works as usual: layer tabs, All layers, tooltips, Macros and Custom Firmware tabs,
-  and editing, so a preset can be adapted before it is written. "Save as profile…" needs no trackball.
-- A layer file is shown on top of a copy of the current trackball, a whole profile by itself.
-  What differs from the trackball is marked: buttons, wheels, layer tabs, macros, settings.
-- "Now / Preview" switches the picture for comparing.
-- "Put on trackball" lists the changes in short (macros that type text or press system
-  shortcuts by name), asks once, makes the full backup and writes; Undo works as for an import.
-
-*How:* the window already runs on `MockPloopyDevice` (`--offline`). Preview mode swaps `self.device`
-for a mock filled from the snapshot plus the file, and `self.store` and the name stores for a
-temporary folder, so nothing typed in a preview reaches the real settings; leaving swaps them back.
-The real device stays open but unused. Writing goes through `_apply_whole_profile`.
-Off during a preview: Live Matrix Test, Build & Flash, device switching, Rescan, KDE Mouse, the
-bootloader jump. Before writing: the same trackball must still be there, unchanged
-since the preview began (else ask). Closing the window or the tray's profile switch asks first.
-The gesture guide keeps showing the real trackball. Mock and firmware must match: gesture cells,
-macro slots and custom firmware or not are copied from the real one.
-
-The layer dialog, the text confirmation and the picture inside the import window aren't needed then.
-
-**Step 4: Export** from the Profiles tab and File menu with the same layer list; the VIA format
+**Export** from the Profiles tab and File menu with the same layer list; the VIA format
 moves to an "other formats" choice.
-
-Step 3 is done (2026-12-24: `preview_mode.py`, `collection.py`; the index is `kloopy/kloopy/data/collection.json`, not `presets/index.json`, so it ships with the app). Next: 2 and 4.

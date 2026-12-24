@@ -10,6 +10,13 @@ reason, so it isn't worked out twice.
 |---|---|---|
 | [Short and long flicks](#short-and-long-flicks) | 2026-12-24 | to review |
 | [12 gesture directions](#12-gesture-directions) | 2026-12-24 | to review; short and long flicks look better |
+| [Settings in usevia.app](#settings-in-useviaapp) | 2026-12-18 | to review |
+| [Ploopy Trackpad (Pavonis)](#ploopy-trackpad-pavonis) | 2026-12-18 | to review |
+| [Nano 2: hold still to drag](#nano-2-hold-still-to-drag) | 2026-12-18 | to review |
+| [Gesture guide at the pointer on other Linux desktops](#gesture-guide-at-the-pointer-on-other-linux-desktops) | 2026-12-20 | to review |
+| [Gesture guide: reduce motion](#gesture-guide-reduce-motion) | 2026-12-20 | to review |
+| [8 KB of settings storage](#8-kb-of-settings-storage) | 2026-12-23 | to review |
+| [Names for scrolling wheels](#names-for-scrolling-wheels) | 2026-12-24 | to review |
 
 For a new entry, copy this:
 
@@ -37,7 +44,8 @@ actions per layer.
 - The firmware caps the measured distance at twice the threshold (`PK_GESTURE_TRAVEL_CAP`), so that
   turning back stays easy. "Long" needs a limit below that, a higher cap, or its own measurement.
 - The gesture guide gets the movement while the ball rolls, so it could show when a flick becomes
-  long. A direction without a long action should do its short one.
+  long (Kando draws a circle for the flick distance). A direction without a long action should do
+  its short one.
 - The button map gets wider: flash, backup and restore, and files with 8 gestures must still load.
 - Also touched: the picture, the guide's ring, profiles, layer files, presets and their collection.
 
@@ -69,3 +77,133 @@ and long flicks can be told apart; the cap limits what can be seen to twice the 
 count how many would land in the wrong 30° slice.
 
 **Review when:** short and long flicks are reviewed; take one of the two, not both.
+
+## Settings in usevia.app
+
+**Idea:** change Kloopy's settings in the browser, in VIA's own app.
+
+**Why:** no installation.
+
+**Known so far:** two ways (efforts are estimates).
+
+- **A (preferred): VIA definition files, no fork.** One JSON per trackball (v3
+  `menus`) loaded via usevia.app's Design tab; works in Chrome/Edge on any system.
+  VIA menu controls send one 1–2 byte value per id, while Kloopy's protocol packs whole
+  groups (e.g. all gesture keycodes in `VAL_GESTURES`), so the firmware needs an added
+  per-setting value id range on the same custom channel (append only; protocol v1/v2
+  unchanged). Only simple controls (sliders, dropdowns, toggles, keycodes, colours);
+  no compass, log, build or flash. ~2–3 h. Reference: plodah's `ploopy_viamenus`
+  (`via_json/`).
+- **B: fork github.com/the-via/app** (TypeScript/React, GPL-3.0) as a separate
+  "Kloopy Web" with its own name and look. Days of work, a second UI to maintain,
+  upstream merges; still no flashing from the browser.
+
+**Against it:** a second place to keep in step with every new setting, and no flashing there.
+
+**Cheapest test:** check whether current Chrome still runs on macOS 11, then one definition file
+with a single slider. In another session: its own branch, and no parallel edits of
+`firmware/common/ploopy_kde.c`.
+
+**Review when:** people ask for a way without installing Kloopy.
+
+## Ploopy Trackpad (Pavonis)
+
+**Idea:** build and flash the trackpad's firmware from Build & Flash.
+
+**Why:** one tool for all Ploopy products.
+
+**Known so far** (2026-12-18):
+
+- Its firmware is on Ploopy's QMK branch `multitouch_experiment` (maXTouch "digitizer" driver,
+  RP2040, UF2), 1,400+ commits behind `ploopyco/a+`; the stock build has no VIA and a placeholder
+  USB ID.
+- It could be a product with its own QMK source (`qmk_sources` in `firmware/targets.json`).
+- For macOS see grumpyoldman-io/PloopyMcTrack (third party, in testing).
+
+**Against it:** Kloopy's ball features don't apply: in Precision Touchpad mode the pointer and the
+gestures are left to the system. A second QMK source has to be kept working.
+
+**Cheapest test:** build the stock firmware from that branch.
+
+**Review when:** its firmware reaches Ploopy's main branch, or someone with a trackpad can test.
+
+## Nano 2: hold still to drag
+
+**Idea:** with "Click / Hold for Gestures" (`PKC_CLICK_GESTURE`), holding the button still for about
+0.5 s turns into a held left button.
+
+**Why:** drag and drop works again on a trackball with one button.
+
+**Known so far:** the button itself is done; click and gestures were tested on a Nano 2 on 2026-12-18.
+
+**Against it:** thinking for a moment before a gesture would start a drag instead.
+
+**Cheapest test:** build it behind an option and use it for a week.
+
+**Review when:** drag and drop is missed on the Nano 2.
+
+## Gesture guide at the pointer on other Linux desktops
+
+**Idea:** show the ring at the pointer on GNOME Wayland and on Sway, Hyprland and niri too.
+
+**Why:** GNOME Wayland has no layer-shell, so the window's place there isn't guaranteed.
+
+**Known so far** (from Kando's code, MIT, reviewed 2026-12-20; efforts are estimates):
+
+- GNOME: an optional GNOME Shell extension of our own (pointer position over D-Bus, as Kando's
+  `GetWMInfo` with its scaling fix) and a window covering the monitor; 1-2 days.
+- Sway / Hyprland / niri: the pointer from a briefly mapped all-edges layer-shell surface (first
+  enter event), or `hyprctl -j cursorpos` on Hyprland.
+
+**Against it:** extension APIs change between GNOME versions, so it needs upkeep.
+
+**Cheapest test:** `hyprctl -j cursorpos` on Hyprland; for GNOME a throwaway extension.
+
+**Review when:** someone uses the guide on one of these desktops and can test.
+
+## Gesture guide: reduce motion
+
+**Idea:** a switch that turns the ring's fading off.
+
+**Why:** some people are bothered by motion on the screen.
+
+**Known so far:** the idea is from Kando; small.
+
+**Against it:** one more setting; following the system's own setting may be better.
+
+**Cheapest test:** build it; it's small enough.
+
+**Review when:** someone asks for it, or the guide gets more animation.
+
+## 8 KB of settings storage
+
+**Idea:** make the whole settings storage 8 KB instead of 4 KB (`WEAR_LEVELING_BACKING_SIZE` 16384).
+
+**Why:** more room for macros. More room for our own settings is a separate, agreed plan in
+[TODO.md](TODO.md) that stays inside the 4 KB.
+
+**Known so far:** costs 4 KB RAM and 8 KB flash. Macros have about 3.6 KB today (3.5 KB with
+gestures per layer).
+
+**Against it:** the storage moves in flash, so everything resets, our settings included. Kloopy
+must first learn to back up and restore the custom settings when flashing.
+
+**Cheapest test:** none needed; look at how full the macros of real users are.
+
+**Review when:** macros get tight, or the settings block in TODO.md is enlarged: do both in one
+release then, so there is one reset instead of two.
+
+## Names for scrolling wheels
+
+**Idea:** your own names also for A+ wheels that scroll, not only for wheels that use an action.
+
+**Why:** a wheel could say "Timeline" instead of "Scroll ↔".
+
+**Known so far:** names belong to keycodes, and a scrolling wheel has none, so they would need their
+own place in the stored names, profiles and layer files.
+
+**Against it:** little gain for a change to the file format.
+
+**Cheapest test:** none.
+
+**Review when:** it is missed in an app preset.
