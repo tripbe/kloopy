@@ -200,26 +200,14 @@ reset, not two).
 Kloopy and the gesture guide have them (2026-12-24, see `docs/TOUR.md`). A name can
 count everywhere or on one layer. If it is missed: names for wheels that scroll.
 
-## Profiles and import: one clear flow (planned 2026-12-24, not started)
+## Profiles and import: one clear flow (started 2026-12-24)
 
 Today: a Profiles tab with file names only; an Import window (Browse / My Presets) with a raw list
 of GitHub files; after "Import Layout…" a second window for the layers. Export is a third place.
 
-**Bugs, to fix first (reproduced with the simulated A+ and `demo/kde-aplus.json`)**
-
-- Importing all layers of a profile leaves its macros out, although the window counts them. Buttons,
-  gestures or slots that use them then do nothing, or run another macro.
-- The layer names of an imported or applied whole profile aren't kept: import shows them until the
-  next start, "Apply to Trackball" doesn't use them, and the gesture guide never sees them.
-- "Apply to Trackball" in the Profiles tab overwrites everything without asking or a preview.
-- The backup made before an import or apply lacks the custom firmware settings (and on import the
-  macros), and Undo restores only the button map. So gestures, wheels, slots, LEDs and
-  macros that were overwritten are gone. Save a full profile as the backup, and let "Undo" after an
-  import or apply bring all of it back.
-
-**Step 1: one function to write a profile.** `import_layout_from_path`, `_load_and_apply_profile`
-and the layer import share one path: full backup → confirm → write button map, macros, settings,
-layer names, action names → report what was written and what wasn't.
+**Step 1, done (2026-12-24):** whole profiles go through one function (`_apply_whole_profile`): macros
+and layer names are written too, the Profiles tab asks first, and the backup and Undo cover the
+button map, macros, settings and names (`tests/test_profile_apply.py`).
 
 **Step 2: Profiles tab.** A list with name, trackball, date and contents ("8 layers · 2 macros ·
 settings"), newest first, only this trackball's by default. Preview of the selected one (the
@@ -257,4 +245,4 @@ Restore…, and tidying up (keep the newest 30 per trackball; ask before the fir
 **Step 4: Export** from the Profiles tab and File menu with the same layer list; the VIA format
 moves to an "other formats" choice.
 
-Order: step 1 alone (bug fixes), then 3 (the app layers need it most), then 2 and 4.
+Order: 3 (the app layers need it most), then 2 and 4.

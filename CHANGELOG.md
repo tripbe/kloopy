@@ -13,6 +13,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gesture guide: every layer has a name.** Layers you didn't name in Kloopy show the same
   default name as Kloopy's layer list (e.g. A+ "Base (Left)", "Control"), in the ring and on
   the layer-switch gestures, instead of "Layer 2".
+- **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its
+  macros, and layer names were lost at the next start. "Apply to Trackball" in the Profiles tab
+  overwrote everything without asking. The automatic backup before it, and Undo after it, now
+  cover the macros, custom firmware settings and names too, not only the button map.
 - **macOS: a native Apple silicon app** (`Kloopy-<version>-macos-arm64.dmg`), next to the Intel
   one. It doesn't need Rosetta, which Apple is phasing out after macOS 27. Both run on macOS 11+.
 

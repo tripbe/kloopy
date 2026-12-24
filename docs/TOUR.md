@@ -136,7 +136,7 @@ Both can work with single layers. Export asks which layers to save: all of them 
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
 use. Importing a profile or layer file asks which layers to take; with one layer ticked,
 "Put it into" chooses its layer number. Only those layers change, the macros go into free
-macro slots, and Undo brings the old map back. `presets/layers/vim-layer-aplus.json` is such a file
+macro slots, and Undo brings everything back. `presets/layers/vim-layer-aplus.json` is such a file
 (layer 4 for Vim / Neovim).
 
 ![Import window previewing a presets file](screenshots/import.png)

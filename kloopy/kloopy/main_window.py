@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import html
 import logging
 import re
 import time
+from dataclasses import dataclass
 
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
@@ -298,6 +300,16 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
+@dataclass
+class TrackballSnapshot:
+    """The state before an import, for Undo: a full profile and the stored names."""
+
+    profile: Profile
+    layer_names: Dict[int, str]
+    action_names: Dict[int, str]
+    layer_action_names: Dict[int, Dict[int, str]]
+
+
 class MainWindow(QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -336,7 +348,7 @@ class MainWindow(QMainWindow):
         self.layer_names: List[str] = list(self.model.layer_names)
         self.current_layer: int = 0
         self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
-        self._undo_stack: List[List[List[int]]] = []
+        self._undo_stack: List[Union[List[List[int]], TrackballSnapshot]] = []
         self._close_to_tray: bool = False
         self._has_custom_fw: bool = False
         self._macro_count: int = 0
@@ -1826,8 +1838,9 @@ class MainWindow(QMainWindow):
             )
             self.lbl_wheel_ctx_info.setText(f"Stock Turn: <b>{turn_detail}</b><br>{kde_info}")
 
-    def _push_undo(self) -> None:
-        self._undo_stack.append([list(r) for r in self.keymap])
+    def _push_undo(self, snapshot: "Optional[TrackballSnapshot]" = None) -> None:
+        """The button map, or after an import a snapshot of everything it can change."""
+        self._undo_stack.append(snapshot or [list(r) for r in self.keymap])
         if len(self._undo_stack) > 30:
             self._undo_stack.pop(0)
         self.btn_undo.setEnabled(True)
@@ -1837,6 +1850,9 @@ class MainWindow(QMainWindow):
             return
         prev = self._undo_stack.pop()
         self.btn_undo.setEnabled(bool(self._undo_stack))
+        if isinstance(prev, TrackballSnapshot):
+            self._restore_snapshot(prev)
+            return
         self._write_full_keymap(prev, record_undo=False, status_msg="Reverted last change.")
 
     # ------------------------------------------------------------------
@@ -1964,7 +1980,8 @@ class MainWindow(QMainWindow):
 
     def _write_full_keymap(
         self, new_keymap: List[List[int]], record_undo: bool = True, status_msg: str = "Keymap applied."
-    ) -> None:
+    ) -> bool:
+        """Returns False when the trackball didn't take it (the user has seen a warning)."""
         if record_undo:
             self._push_undo()
         cols = self.model.cols
@@ -1982,9 +1999,10 @@ class MainWindow(QMainWindow):
             except HidDeviceError as exc:
                 self._warn("HID Write Error", str(exc))
                 self.status_badge.setText("Disconnected")
-                return
+                return False
         self._refresh_canvas_and_summary()
         self._report(status_msg, 5000)
+        return True
 
     # ------------------------------------------------------------------
     # Slots & Actions
@@ -2357,9 +2375,10 @@ class MainWindow(QMainWindow):
         if not item:
             return
         path = Path(item.data(Qt.ItemDataRole.UserRole))
-        self._load_and_apply_profile(path)
+        self._load_and_apply_profile(path, confirm=True)
 
-    def _load_and_apply_profile(self, path: Path) -> None:
+    def _load_and_apply_profile(self, path: Path, confirm: bool = False) -> None:
+        """confirm: ask first (Profiles tab); the tray menu's quick switch doesn't."""
         try:
             profile = self.store.load_profile(path, expected_model=self.model)
         except Exception as exc:
@@ -2374,29 +2393,142 @@ class MainWindow(QMainWindow):
                 "Switch the Device dropdown first and try again.",
             )
             return
-        self.store.save_backup(
-            self.keymap, label=f"pre_profile_{path.stem}", model=self.model, macros=self._current_macros()
+        if profile.layer_indices is not None:  # a layer file in the profiles folder
+            if not confirm or self._confirm_layers(profile):
+                self._apply_layer_import(profile, {i: i for i in profile.layer_indices}, path)
+            return
+        if confirm and not self._confirm_whole_profile(profile, path):
+            return
+        self._apply_whole_profile(profile, f"pre_profile_{path.stem}", f"Applied profile '{profile.name}'")
+
+    def _confirm_layers(self, profile) -> bool:
+        layers = ", ".join(profile.layer_names)
+        return QMessageBox.question(
+            self, "Apply Layers",
+            f"Apply '{profile.name}' to your {self.model.name}?\nIt replaces: {layers}\n\n"
+            "Everything is backed up first; Undo brings it back.",
+        ) == QMessageBox.StandardButton.Yes
+
+    def _confirm_whole_profile(self, profile, path: Path) -> bool:
+        """List everything a whole profile changes (security review, finding 3), then ask."""
+        summary = "\n".join(
+            f"Layer {i} ({profile.layer_names[i]}): " + ", ".join(format_keycode(k) for k in row)
+            for i, row in enumerate(profile.keymap)
+            if any(k != 0x0001 for k in row)
+        ) or "(all transparent)"
+        extra = []
+        macros = [m for m in profile.macros or () if m.steps]  # None: VIA layout, no macros
+        if macros:
+            risky = [m.name or f"macro {i}" for i, m in enumerate(profile.macros or ())
+                     if m.steps and risky_steps(m.steps)]
+            extra.append(f"{len(macros)} macro(s), replacing all of yours"
+                         + (f", typing text or system shortcuts: {', '.join(risky)}" if risky else ""))
+        if profile.custom_config is not None:
+            extra.append("custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots)")
+        more = ("\n\nAlso included: " + "; ".join(extra) + ".") if extra else ""
+        return QMessageBox.question(
+            self,
+            "Apply Profile",
+            f"Apply '{profile.name}' from {path.name} to your {self.model.name}?\n"
+            "(Your button map, macros and settings are backed up first; Undo brings them back.)\n\n"
+            f"{summary}{more}",
+        ) == QMessageBox.StandardButton.Yes
+
+    # ---- writing a whole profile, and taking it back ----------------------
+    def _snapshot(self) -> "TrackballSnapshot":
+        """Everything an import can change, as it is now on the trackball and in Kloopy."""
+        profile = self._full_profile("snapshot")
+        profile.keymap = [list(r) for r in self.keymap]
+        profile.layer_names = list(self.layer_names)
+        profile.macros = copy.deepcopy(self.macro_editor.saved_slots()) if self._macro_count else None
+        if self._has_custom_fw:
+            try:  # what is on the trackball, not unsaved edits in the window
+                profile.custom_config = self.custom_fw_panel.client.read_all()
+            except Exception:
+                profile.custom_config = copy.deepcopy(self.custom_fw_panel.cfg)
+        return TrackballSnapshot(
+            profile=profile,
+            layer_names=self.layer_names_store.get(self.model.model_id),
+            action_names=load_action_names(self.store.base_dir),
+            layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir),
         )
-        self._write_full_keymap(
-            profile.keymap,
-            record_undo=True,
-            status_msg=f"Applied profile '{profile.name}' to {self.model.short_name}.",
-        )
-        if profile.macros is not None and self._macro_count:
-            try:
-                self._write_macros(profile.macros)
-            except (HidDeviceError, ValueError) as exc:
-                self._warn("Macros Not Applied", str(exc))
-        self._import_action_names(profile.action_names)
-        if profile.layer_action_names:  # a file without any leaves yours alone
-            self._save_layer_action_names(
-                {i: profile.layer_action_names.get(i, {}) for i in range(len(profile.keymap))})
+
+    def _backup_and_push_undo(self, label: str) -> Path:
+        snap = self._snapshot()
+        backup = self.store.save_full_backup(snap.profile, label)
+        self._push_undo(snap)
+        return backup
+
+    def _write_profile_parts(self, profile) -> List[str]:
+        """The macros and settings of a whole profile. Returns what couldn't be written."""
+        left_out = []
+        if profile.macros is not None:
+            if self._macro_count:
+                try:
+                    self._write_macros(copy.deepcopy(profile.macros))
+                except (HidDeviceError, ValueError) as exc:
+                    left_out.append("macros")
+                    self._warn("Macros Not Applied", str(exc))
+            elif any(m.steps for m in profile.macros):
+                left_out.append("macros")
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
-        if profile.custom_config is not None and self._has_custom_fw:
-            self.custom_fw_panel.load_config_into_ui(profile.custom_config)
-            self.custom_fw_panel.push_to_device_and_save()
+        if profile.custom_config is not None:
+            if self._has_custom_fw:
+                self.custom_fw_panel.load_config_into_ui(copy.deepcopy(profile.custom_config))
+                if not self.custom_fw_panel.push_to_device_and_save():
+                    left_out.append("settings")
+            else:
+                left_out.append("settings (they need the Kloopy custom firmware)")
+        return left_out
+
+    def _apply_whole_profile(self, profile, backup_label: str, done: str) -> bool:
+        """Back up everything, then write the button map, macros, settings and names."""
+        backup = self._backup_and_push_undo(backup_label)
+        if not self._write_full_keymap(profile.keymap, record_undo=False, status_msg=done):
+            return False
+        left_out = self._write_profile_parts(profile)
+        self._take_layer_names(profile)
+        self._import_action_names(profile.action_names)
+        if profile.layer_action_names:  # a file without any leaves yours alone
+            self._save_layer_action_names(
+                {i: profile.layer_action_names.get(i, {}) for i in range(len(self.keymap))})
+        self._refresh_canvas_and_summary()
+        self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+        return True
+
+    def _take_layer_names(self, profile) -> None:
+        """Keep the profile's layer names, as if they were typed in. A file with only default
+        names (VIA layouts, older backups) says nothing about names, so yours stay."""
+        names = {}
+        for i, name in enumerate(profile.layer_names[: len(self.keymap)]):
+            default = self.model.layer_names[i] if i < len(self.model.layer_names) else f"Layer {i}"
+            short = layer_short_name(i, name).strip()
+            if short and short not in (layer_short_name(i, default), f"Layer {i}"):
+                names[i] = short
+        if names:
+            self.layer_names_store.set(self.model.model_id, names)
+            self._sync_layer_combo(len(self.keymap))
+            self._update_picker_context()
+
+    def _restore_snapshot(self, snap: "TrackballSnapshot") -> None:
+        """Undo a whole import: button map, macros, settings and names."""
+        # settings changed since the import would be lost otherwise
+        backup = self.store.save_full_backup(self._snapshot().profile, "pre_undo")
+        if not self._write_full_keymap(snap.profile.keymap, record_undo=False, status_msg="Reverted the import."):
+            return
+        left_out = self._write_profile_parts(snap.profile)
+        model_id, base = self.model.model_id, self.store.base_dir
+        self.layer_names_store.set(model_id, snap.layer_names)
+        for layer in set(self.layer_action_names) | set(snap.layer_action_names):
+            save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base)
+        self._sync_layer_combo(len(self.keymap))
+        self._save_action_names(snap.action_names)
+        self._report("Reverted the import: button map, macros, settings and names"
+                     + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
 
     def _delete_selected_profile(self) -> None:
         item = self.profile_list.currentItem()
@@ -2542,74 +2674,30 @@ class MainWindow(QMainWindow):
             mapping = {i: i for i in profile.layer_indices}
         if isinstance(mapping, dict):
             return self._apply_layer_import(profile, mapping, path)
-        if confirm:  # the whole profile: list everything it changes (security review, finding 3)
-            active_layers = [
-                f"Layer {i} ({profile.layer_names[i]}): "
-                + ", ".join(format_keycode(k) for k in row)
-                for i, row in enumerate(profile.keymap)
-                if any(k != 0x0001 for k in row)
-            ]
-            summary = "\n".join(active_layers) or "(all transparent)"
-            extra = []
-            macros = [m for m in profile.macros or () if m.steps]  # None: VIA layout, no macros
-            if macros:
-                risky = [m.name or f"macro {i}" for i, m in enumerate(profile.macros or ())
-                         if m.steps and risky_steps(m.steps)]
-                extra.append(f"{len(macros)} macro(s)" + (f", typing text or system shortcuts: {', '.join(risky)}" if risky else ""))
-            if profile.custom_config is not None:
-                extra.append("custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots)")
-            more = ("\n\nAlso included: " + "; ".join(extra) + ".") if extra else ""
-            ans = QMessageBox.question(
-                self,
-                "Import & Apply Layout",
-                f"Apply layout '{profile.name}' from {path.name} to your {self.model.name}?\n"
-                f"(Your current keymap will be backed up automatically.)\n\n{summary}{more}",
-            )
-            if ans != QMessageBox.StandardButton.Yes:
-                return False
-
-        backup = self.store.save_backup(
-            self.keymap, label=f"pre_import_{path.stem}", model=self.model
-        )
-        n = min(len(profile.layer_names), self.layer_combo.count())
-        self.layer_names = list(profile.layer_names[:n])
-        for i, name in enumerate(self.layer_names):
-            self.layer_combo.setItemText(i, name)
-        self._refresh_layer_bar()
-        self._write_full_keymap(
-            profile.keymap,
-            record_undo=True,
-            status_msg=f"Imported '{profile.name}' from {path.name} (backup: {backup.name})",
-        )
-        self._import_action_names(profile.action_names)
-        if profile.layer_action_names:  # a file without any leaves yours alone
-            self._save_layer_action_names(
-                {i: profile.layer_action_names.get(i, {}) for i in range(len(profile.keymap))})
-        if profile.kde_mouse is not None and self.kde_mouse.available:
-            self._populate_kde_mouse_ui(profile.kde_mouse)
-            self._apply_kde_mouse_settings(profile.kde_mouse)
-        if profile.custom_config is not None and self._has_custom_fw:
-            self.custom_fw_panel.load_config_into_ui(profile.custom_config)
-            self.custom_fw_panel.push_to_device_and_save()
-        return True
+        if confirm and not self._confirm_whole_profile(profile, path):
+            return False
+        return self._apply_whole_profile(
+            profile, f"pre_import_{path.stem}", f"Imported '{profile.name}' from {path.name}")
 
     def _ask_layer_import(self, profile, path: Path):
         """The import window's layer choice. Returns "all" (whole profile), a mapping, or None."""
         layers = file_layers(profile)
         label = self._overview_label
         macros = file_macros(profile)
+        is_full = profile.layer_indices is None
         extra = []
         if macros:
             risky = [m.name or f"macro {i}" for i, m in macros.items() if risky_steps(m.steps)]
-            extra.append(f"The file has {len(macros)} macro(s); the chosen layers' macros go into free slots."
+            extra.append(f"The file has {len(macros)} macro(s). "
+                         + ("All layers: they replace yours. Some layers: only the macros those layers use, in free slots."
+                            if is_full else "The chosen layers' macros go into free slots.")
                          + (f" ⚠ Typing text or system shortcuts: {', '.join(risky)}." if risky else ""))
         if any(l.wheel is not None for l in layers) and self.model.model_id == "aplus":
             extra.append("Wheel turning of the chosen layers comes along.")
-        is_full = profile.layer_indices is None
         intro = (f"Import from {path.name} ({profile.name}) into your {self.model.short_name}. "
                  + ("All layers = the whole profile, with its settings, as before. Some layers = only those layers. "
                     if is_full else "This is a layer file: only these layers change. ")
-                 + "Your button map is backed up first; Undo brings it back.")
+                 + "Everything is backed up first; Undo brings it back.")
         if extra:
             intro += "\n\n" + " ".join(extra)
         dlg = LayerPickDialog(
@@ -2628,7 +2716,7 @@ class MainWindow(QMainWindow):
         """Write only the chosen layers, their wheel turning and the macros they use."""
         current = self.macro_editor.saved_slots() if self._macro_count else []
         plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
-        backup = self.store.save_backup(self.keymap, label=f"pre_import_{path.stem}", model=self.model)
+        backup = self._backup_and_push_undo(f"pre_import_{path.stem}")
         if plan.macros:
             slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]
             for i, m in plan.macros.items():
@@ -2636,7 +2724,7 @@ class MainWindow(QMainWindow):
             self._write_macros(slots)
         targets = sorted(set(mapping.values()))
         self._write_full_keymap(
-            plan.keymap, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
+            plan.keymap, record_undo=False, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
                                     f"(backup: {backup.name})",
         )
         for dst, name in plan.names.items():

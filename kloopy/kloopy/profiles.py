@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
 from pathlib import Path
@@ -446,6 +446,14 @@ class ProfileStore:
     def delete_profile(self, path: Path) -> None:
         if path.exists():
             path.unlink()
+
+    def save_full_backup(self, profile: Profile, label: str) -> Path:
+        """A backup of everything `profile` holds: settings, macros and names too."""
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        full = replace(profile, name=f"Backup ({profile.model.short_name} {label}) {ts}",
+                       notes=f"Automatic backup before {label}")
+        path = self.backups_dir / f"backup_{profile.device}_{ts}_{_slugify(label)}.json"
+        return save_layout_json(path, full)
 
     def save_backup(
         self,

@@ -301,7 +301,7 @@ class ImportConfirmationTests(unittest.TestCase):
             win.close()
         text = asked[0]
         self.assertIn("Layer 7", text)  # every layer, not just the first five
-        self.assertIn("1 macro(s), typing text or system shortcuts: Run", text)
+        self.assertIn("1 macro(s), replacing all of yours, typing text or system shortcuts: Run", text)
         self.assertIn("custom firmware settings", text)
 
 
