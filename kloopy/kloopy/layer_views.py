@@ -142,6 +142,7 @@ class LayersOverview(QTableWidget):
 
     cellChosen = pyqtSignal(int, int)  # layer, col
     extraChosen = pyqtSignal(int, int)  # layer, index into extra_rows
+    menuRequested = pyqtSignal(int, int, QPoint)  # layer, col, global position
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -153,12 +154,20 @@ class LayersOverview(QTableWidget):
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._button_rows = 0
         self.cellClicked.connect(self._clicked)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
 
     def _clicked(self, row: int, col: int) -> None:
         if row < self._button_rows:
             self.cellChosen.emit(col, row)
         else:
             self.extraChosen.emit(col, row - self._button_rows)
+
+    def _menu(self, pos: QPoint) -> None:
+        index = self.indexAt(pos)
+        if index.isValid() and index.row() < self._button_rows:
+            self.setCurrentIndex(index)
+            self.menuRequested.emit(index.column(), index.row(), self.viewport().mapToGlobal(pos))
 
     def populate(
         self,
@@ -211,9 +220,9 @@ class LayerPickDialog(QDialog):
 
     def __init__(self, parent, title: str, intro: str, layers: Sequence[Tuple[int, str, str]],
                  checked: Sequence[int], targets: Optional[Sequence[str]] = None, ok_text: str = "OK",
-                 mapping: Optional[Dict[int, int]] = None) -> None:
+                 mapping: Optional[Dict[int, int]] = None, what: str = "Buttons") -> None:
         """layers: (index, name, summary); targets: target layer names (import only);
-        mapping: the targets to start with."""
+        mapping: the targets to start with; what: heading of the summaries."""
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(760, 440)
@@ -223,7 +232,7 @@ class LayerPickDialog(QDialog):
         v.addWidget(lbl)
         self.tree = QTreeWidget()
         self.tree.setRootIsDecorated(False)
-        self.tree.setHeaderLabels(["Layer"] + (["Put it into"] if targets is not None else []) + ["Buttons"])
+        self.tree.setHeaderLabels(["Layer"] + (["Put it into"] if targets is not None else []) + [what])
         self.targets: Dict[int, QComboBox] = {}
         self._items: Dict[int, QTreeWidgetItem] = {}
         for idx, name, summary in layers:

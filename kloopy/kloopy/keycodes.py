@@ -527,6 +527,14 @@ def remap_layer_key(code: int, moves: Dict[int, int]) -> int:
     return code
 
 
+def layer_of_key(code: int) -> Optional[int]:
+    """The layer a layer key switches to; None for any other keycode."""
+    for layer in range(16):
+        if remap_layer_key(code, {layer: layer ^ 1}) != code:
+            return layer
+    return None
+
+
 def can_name(code: int) -> bool:
     """Whether the user can name this keycode. Macros, layer keys and tap/hold slots show
     their own name or contents, which differ per trackball."""

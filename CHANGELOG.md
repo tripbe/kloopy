@@ -23,6 +23,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   and Kloopy takes the version for your system, trackball and firmware. With a search field, and a
   list for your own profiles and one for the automatic backups ("2026-12-24 13:49 · before importing
   …"), so a backup can be looked at and restored. Any GitHub folder still works.
+- **Right-click a button or gesture**, in the picture or in "All layers". "Same on the layers above"
+  makes it transparent there, for a button that always does the same; "Copy to other layers"; copy
+  and paste an action; swap two buttons; and jump to the layer a button leads to. Buttons that may
+  be your way back from a layer start unticked.
 - **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
   along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
   if the other layer is in use, the two change places. "Save layer to My Profiles", "Export layer to

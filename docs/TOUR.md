@@ -144,6 +144,19 @@ Both can work with single layers. Export asks which layers to save: all of them 
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
 use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
 
+### Right-click a button
+
+In the picture or in the "All layers" table, on a button or a gesture:
+
+- **Same on the layers above (transparent)**: the button does the same everywhere. You tick the
+  layers; one where the button changes layers starts unticked, as it may be your way back.
+- **Copy to other layers**: puts the action itself on the layers you tick.
+- **Copy action**, **Paste action**, **Swap with** another button on this layer.
+- **Transparent** and **No action**; **Show layer n** for a button that leads to a layer.
+
+Transparent means: what the next layer below *that is switched on* does, usually layer 0. A
+transparent gesture always takes layer 0's action.
+
 ### One layer at a time
 
 Right-click a layer tab:

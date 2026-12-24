@@ -94,6 +94,7 @@ from .kde_mouse import (
 from .keycodes import (
     BUILDER_KEYS,
     gesture_tap_problem,
+    layer_of_key,
     QK_LALT,
     QK_LCTL,
     QK_LGUI,
@@ -341,6 +342,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.layer_names: List[str] = list(self.model.layer_names)
         self.current_layer: int = 0
         self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
+        self._copied_action: Optional[int] = None  # button menu: Copy action / Paste
         self._import_into: Optional[int] = None  # "Load a layer into this one…"
         self._undo_stack: List[Union[List[List[int]], TrackballSnapshot]] = []
         self._close_to_tray: bool = False
@@ -465,6 +467,7 @@ class MainWindow(PreviewMixin, QMainWindow):
 
         self.canvas = TrackballCanvas(model=self.model)
         self.canvas.buttonSelected.connect(self._on_button_selected)
+        self.canvas.menuRequested.connect(self._popup_button_menu)
         left_layout.addWidget(self.canvas, stretch=1)
 
         self.selection_summary = QLabel()
@@ -688,6 +691,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.view_menu.addAction(self.log_dock.toggleViewAction())
         self.overview = LayersOverview()
         self.overview.cellChosen.connect(self._on_overview_cell)
+        self.overview.menuRequested.connect(self._on_overview_menu)
         self.overview.extraChosen.connect(self._on_overview_wheel)
         self.overview_dock = QDockWidget("All layers", self)
         self.overview_dock.setObjectName("OverviewDock")
@@ -1715,6 +1719,121 @@ class MainWindow(PreviewMixin, QMainWindow):
         new = [list(r) for r in self.keymap]
         new[idx] = [0x0001] * len(new[idx])
         self._write_full_keymap(new, status_msg=f"Cleared layer {idx}.")
+
+    # ---- the right-click menu of a button or gesture -----------------------
+    def _cell_name(self, col: int) -> str:
+        spec = self.model.buttons[col]
+        return spec.name if self.model.is_gesture_cell(col) else f"#{col + 1} {spec.name}"
+
+    def _popup_button_menu(self, col: int, pos) -> None:
+        old = getattr(self, "_button_menu", None)
+        if old is not None:
+            old.deleteLater()
+        self._button_menu = self.build_button_menu(col)
+        self._button_menu.popup(pos)
+
+    def _on_overview_menu(self, layer: int, col: int, pos) -> None:
+        if self._preview is not None and self._preview.show_now:
+            return  # the table and picture show the trackball: nothing to edit
+        self._on_overview_cell(layer, col)
+        self._popup_button_menu(col, pos)
+
+    def build_button_menu(self, col: int) -> QMenu:
+        layer = self.current_layer
+        code = self.keymap[layer][col]
+        gesture = self.model.is_gesture_cell(col)
+
+        def label(kc: int, on: int = layer) -> str:
+            return self._overview_label(kc, on).replace("&", "&&")
+
+        m = QMenu(self)
+        head = m.addAction(f"{self._cell_name(col)}, layer {layer}: {label(code)}")
+        head.setEnabled(False)
+        m.addSeparator()
+        above = m.addAction("Same on the layers above (transparent)…", lambda: self._clear_above(col))
+        # a transparent gesture takes layer 0's action, not the one of the layer below
+        above.setEnabled(layer + 1 < len(self.keymap) and code != 0x0001 and not (gesture and layer > 0))
+        m.addAction("Copy to other layers…", lambda: self._copy_to_layers(col)).setEnabled(code != 0x0001)
+        m.addSeparator()
+        m.addAction("Copy action", lambda: setattr(self, "_copied_action", code))
+        paste = m.addAction("Paste action" if self._copied_action is None
+                            else f"Paste action: {label(self._copied_action)}",
+                            lambda: self._write_single_keycode(layer, col, self._copied_action))
+        paste.setEnabled(self._copied_action is not None)
+        swap = submenu(m, "Swap with")
+        for other in range(self.model.cols):
+            if other != col and self.model.is_gesture_cell(other) == gesture:
+                act = QAction(f"{self._cell_name(other)}: {label(self.keymap[layer][other])}", swap)
+                act.triggered.connect(lambda _c=False, o=other: self._swap_buttons(col, o))
+                swap.addAction(act)
+        swap.setEnabled(bool(swap.actions()))
+        m.addSeparator()
+        below = m.addAction("Transparent (layer 0's action)" if gesture else "Transparent (use the layer below)",
+                            lambda: self._write_single_keycode(layer, col, 0x0001))
+        below.setEnabled(layer > 0 and code != 0x0001)
+        m.addAction("No action", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
+        target = layer_of_key(code)
+        if target is not None and target < len(self.keymap) and target != layer:
+            m.addSeparator()
+            name = layer_short_name(target, self.layer_names[target]).replace("&", "&&")
+            m.addAction(f"Show layer {target} · {name}", lambda: self.layer_combo.setCurrentIndex(target))
+        return m
+
+    def _pick_layers_for(self, col: int, title: str, intro: str, layers: List[int], new: int) -> List[int]:
+        """Tick the layers whose button `col` becomes `new`; those that may hurt start unticked."""
+        rows, ticked = [], []
+        for i in layers:
+            old = self.keymap[i][col]
+            text = self._overview_label(old, i)
+            if layer_of_key(old) is not None:
+                text += "   ⚠ changes layers: maybe your way back from here"
+            elif i in self.layer_bar.fixed:
+                text += "   ⚠ the base layer for left-handed use" if i else "   ⚠ the base layer"
+            else:
+                ticked.append(i)
+            rows.append((i, self.layer_names[i], text))
+        dlg = LayerPickDialog(self, title, intro, rows, checked=ticked, ok_text="Change", what="Now")
+        return dlg.chosen() if dlg.exec() == QDialog.DialogCode.Accepted else []
+
+    def _set_on_layers(self, col: int, layers: List[int], code: int) -> None:
+        if layers:
+            new = [list(r) for r in self.keymap]
+            for i in layers:
+                new[i][col] = code
+            self._write_full_keymap(
+                new, status_msg=f"{self._cell_name(col)}: changed on layer(s) {', '.join(map(str, layers))}.")
+
+    def _clear_above(self, col: int) -> None:
+        layer = self.current_layer
+        layers = [i for i in range(layer + 1, len(self.keymap)) if self.keymap[i][col] != 0x0001]
+        if not layers:
+            self._report(f"{self._cell_name(col)} is already transparent on every layer above.", 5000)
+            return
+        intro = (f"{self._cell_name(col)} becomes transparent (▽) on the ticked layers, so it does there what it "
+                 f"does here: {self._overview_label(self.keymap[layer][col], layer)}.")
+        if layer > 0:
+            intro += (f"\nThat works while layer {layer} is on too; otherwise the button does what it does on "
+                      "the next layer below that is on, usually layer 0.")
+        self._set_on_layers(col, self._pick_layers_for(
+            col, "Same on the layers above", intro, layers, 0x0001), 0x0001)
+
+    def _copy_to_layers(self, col: int) -> None:
+        code = self.keymap[self.current_layer][col]
+        layers = [i for i, row in enumerate(self.keymap) if i != self.current_layer and row[col] != code]
+        if not layers:
+            self._report(f"{self._cell_name(col)} is the same on every layer.", 5000)
+            return
+        self._set_on_layers(col, self._pick_layers_for(
+            col, "Copy to other layers",
+            f"{self._cell_name(col)} becomes {self._overview_label(code, self.current_layer)} on the ticked layers.",
+            layers, code), code)
+
+    def _swap_buttons(self, a: int, b: int) -> None:
+        new = [list(r) for r in self.keymap]
+        row = new[self.current_layer]
+        row[a], row[b] = row[b], row[a]
+        self._write_full_keymap(new, status_msg=f"Swapped {self._cell_name(a)} and {self._cell_name(b)} "
+                                                f"on layer {self.current_layer}.")
 
     def _on_keycode_dropped(self, col: int, code: int) -> None:
         """An action dragged from the Assign pane onto a button in the picture."""

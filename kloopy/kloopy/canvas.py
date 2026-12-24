@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Callable, Dict, List, Optional, Tuple, Set
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
@@ -57,6 +57,7 @@ class TrackballCanvas(QWidget):
     """Clickable diagram of the Ploopy A+ (8 buttons) or Ploopy Adept (6 buttons)."""
 
     buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
+    menuRequested = pyqtSignal(int, QPoint)  # right-click: col, global position
     ballClicked = pyqtSignal()  # the ball or its LED ring was clicked
     keycodeDropped = pyqtSignal(int, int)  # col, keycode dragged from the Assign pane
 
@@ -1073,6 +1074,18 @@ class TrackballCanvas(QWidget):
         if self._hovered_col is not None:
             self._hovered_col = None
             self.update()
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """Right-click, or the menu key for the selected button."""
+        by_mouse = event.reason() == event.Reason.Mouse
+        col = self._hit_test(QPointF(event.pos())) if by_mouse else self._selected_col
+        if col is None or col not in self._hit_shapes:
+            return
+        self._selected_col = col
+        self.update()
+        self.buttonSelected.emit(col)
+        pos = event.pos() if by_mouse else self._hit_shapes[col].boundingRect().center().toPoint()
+        self.menuRequested.emit(col, self.mapToGlobal(pos))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
