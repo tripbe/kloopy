@@ -1,0 +1,43 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "adept",
+  "name": "VLC (macOS, Ploopy Adept)",
+  "notes": "VLC on macOS, for the Ploopy Adept (VLC 3.0.23, macOS defaults in its source code, not tried in the program). #2 back to layer 0; #3 Play / Pause; #4 Fullscreen; #6 Next. The other buttons keep their layer 0 action. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. Keys are sent as on a US keyboard.",
+  "created_at": "2026-12-24T12:00:00",
+  "columns": [
+    "Bottom Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Bottom Right"
+  ],
+  "layers": [
+    {
+      "layer": 4,
+      "name": "L4: VLC",
+      "keys": [
+        "KC_TRNS",
+        "TO(0)",
+        "KC_SPC",
+        "LGUI(KC_F)",
+        "KC_TRNS",
+        "LGUI(KC_RGHT)"
+      ],
+      "hex": [
+        "0x0001",
+        "0x5200",
+        "0x002C",
+        "0x0809",
+        "0x0001",
+        "0x084F"
+      ],
+      "action_names": {
+        "0x002C": "Play / Pause",
+        "0x0809": "Fullscreen",
+        "0x084F": "Next"
+      }
+    }
+  ],
+  "scope": "layers"
+}

@@ -1,0 +1,56 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "nano2",
+  "name": "Kdenlive (macOS, Ploopy Nano 2)",
+  "notes": "Kdenlive on macOS, for the Ploopy Nano 2 (Kdenlive 26.12.0, default shortcuts in its source code, not tried in the program). flick → Next snap; flick ↘ Zoom out; flick ↓ back to layer 0; flick ↙ Undo; flick ← Previous snap; flick ↖ Cut clip; flick ↑ Play / Pause; flick ↗ Zoom in. The other buttons keep their layer 0 action. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. Hold the gesture button and flick. Needs the experimental build option \"Gestures per layer\": without it the gestures are dropped on import, and with them the way back to layer 0. Keys are sent as on a US keyboard.",
+  "created_at": "2026-12-24T12:00:00",
+  "columns": [
+    "Button",
+    "Gesture →",
+    "Gesture ↘",
+    "Gesture ↓",
+    "Gesture ↙",
+    "Gesture ←",
+    "Gesture ↖",
+    "Gesture ↑",
+    "Gesture ↗"
+  ],
+  "layers": [
+    {
+      "layer": 4,
+      "name": "L4: Kdenlive",
+      "keys": [
+        "KC_TRNS",
+        "LALT(KC_RGHT)",
+        "LGUI(KC_PMNS)",
+        "TO(0)",
+        "LGUI(KC_Z)",
+        "LALT(KC_LEFT)",
+        "LSFT(KC_R)",
+        "KC_SPC",
+        "LGUI(KC_PPLS)"
+      ],
+      "hex": [
+        "0x0001",
+        "0x044F",
+        "0x0856",
+        "0x5200",
+        "0x081D",
+        "0x0450",
+        "0x0215",
+        "0x002C",
+        "0x0857"
+      ],
+      "action_names": {
+        "0x002C": "Play / Pause",
+        "0x0215": "Cut clip",
+        "0x044F": "Next snap",
+        "0x0450": "Previous snap",
+        "0x081D": "Undo",
+        "0x0856": "Zoom out",
+        "0x0857": "Zoom in"
+      }
+    }
+  ],
+  "scope": "layers"
+}
