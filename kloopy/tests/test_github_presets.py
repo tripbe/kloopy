@@ -282,12 +282,14 @@ class ImportConfirmationTests(unittest.TestCase):
         from kloopy.profiles import ProfileStore
 
         app = QApplication.instance() or QApplication([])
+        cfg = CustomFwConfig()
+        cfg.gestures.threshold = 77  # differs from the trackball's
         data = {"schema": "kloopy-profile-v1", "device": "aplus", "name": "P",
                 "layers": [{"name": "L%d" % i, "keys": ["MS_BTN1"] * 8} for i in range(8)],
                 "macros": [{"name": "Run", "steps": [{"kind": "down", "value": 0xE3},
                                                      {"kind": "text", "value": "r"},
                                                      {"kind": "up", "value": 0xE3}]}],
-                "custom_fw": CustomFwConfig().to_dict()}
+                "custom_fw": cfg.to_dict()}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "p.json"
             path.write_text(json.dumps(data))
@@ -295,14 +297,15 @@ class ImportConfirmationTests(unittest.TestCase):
                              store=ProfileStore(base_dir=Path(tmp) / "cfg"))
             asked = []
             with mock.patch.object(QMessageBox, "question",
-                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No), \
-                 mock.patch.object(win, "_ask_layer_import", return_value="all"):  # all layers chosen
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No):
                 win.import_layout_from_path(path, confirm=True)
+                self.assertFalse(win.commit_preview())
+                win._leave_preview()
             win.close()
         text = asked[0]
         self.assertIn("Layer 7", text)  # every layer, not just the first five
-        self.assertIn("1 macro(s), replacing all of yours, typing text or system shortcuts: Run", text)
-        self.assertIn("custom firmware settings", text)
+        self.assertIn("Typing text or system shortcuts: Run", text)
+        self.assertIn("Custom firmware settings", text)
 
 
 class ImportWindowAndApplyTests(unittest.TestCase):
@@ -413,11 +416,12 @@ class FollowUpReviewTests(unittest.TestCase):
                              store=ProfileStore(base_dir=Path(tmp) / "cfg"))
             asked = []
             with mock.patch.object(QMessageBox, "question",
-                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No), \
-                 mock.patch.object(win, "_ask_layer_import", return_value="all"):  # all layers chosen
-                self.assertFalse(win.import_layout_from_path(path, confirm=True))
+                                   lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No):
+                self.assertTrue(win.import_layout_from_path(path, confirm=True))
+                self.assertFalse(win.commit_preview())
+                win._leave_preview()
             win.close()
-        self.assertTrue(asked and "Also included" not in asked[0])
+        self.assertTrue(asked and "macro" not in asked[0])
 
     def test_risky_alt_f2_and_right_modifiers(self):
         from kloopy.macros import MacroStep, risky_steps, steps_for_keycode

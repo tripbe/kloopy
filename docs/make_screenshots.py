@@ -211,3 +211,11 @@ n.picker.select("list", "My names")
 shot(n, "assign-names.png")
 set_action_names({})
 n.close()
+
+# a layer file in the preview, before it is on the trackball
+pv = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "preview"))
+pv.resize(1250, 820); pv.show()
+pv.import_layout_from_path(Path(__file__).resolve().parents[1] / "presets/layers/vim-layer-aplus.json", confirm=True)
+shot(pv, "preview.png")
+pv._leave_preview()
+pv.close()

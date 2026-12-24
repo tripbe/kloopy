@@ -1,7 +1,7 @@
 """Layer bar (tabs above the trackball picture) and the "All layers" overview table."""
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Set
 
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
@@ -65,13 +65,22 @@ class LayerBar(QTabBar):
         self.customContextMenuRequested.connect(self._menu)
         self.tabBarDoubleClicked.connect(lambda i: i >= 0 and self.renameRequested.emit(i))
         self.menu: QMenu = QMenu(self)
+        self._changed: Set[int] = set()
+
+    def set_changed(self, layers: Set[int]) -> None:
+        """Mark the layers a preview changes with a dot."""
+        for i in range(self.count()):
+            if (i in layers) != (i in self._changed):
+                text = self.tabText(i).removesuffix(" ●")
+                self.setTabText(i, text + (" ●" if i in layers else ""))
+        self._changed = set(layers)
 
     def set_layers(self, names: Sequence[str], colors: Dict[int, QColor], current: int) -> None:
         self.blockSignals(True)
         while self.count() > len(names):
             self.removeTab(self.count() - 1)
         for i, full in enumerate(names):
-            text = f"{i} · {layer_short_name(i, full)}"
+            text = f"{i} · {layer_short_name(i, full)}" + (" ●" if i in self._changed else "")
             if i >= self.count():
                 self.addTab(text)
             elif self.tabText(i) != text:

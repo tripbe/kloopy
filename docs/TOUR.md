@@ -129,15 +129,29 @@ macro storage, and how long it has been running.
 **Import…** (top bar, File menu, Ctrl+O) opens one window for a file on disk or a GitHub
 folder (by default the repo's `presets/`). Every file is previewed first, with every macro
 step and warnings for macros that type text or press system shortcuts. Presets can be applied
-to the empty slots right away or kept under "My Presets"; layouts go through the normal
-import. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
+to the empty slots right away or kept under "My Presets"; layouts open as a
+preview in the main window. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
-use. Importing a profile or layer file asks which layers to take; with one layer ticked,
-"Put it into" chooses its layer number. Only those layers change, the macros go into free
-macro slots, and Undo brings everything back. `presets/layers/vim-layer-aplus.json` is such a file
-(layer 4 for Vim / Neovim).
+use. Importing a profile or layer file opens it as a **preview**.
+
+### Preview
+
+The main window shows a copy of your trackball with the file on top, under an orange bar. Nothing
+is on the trackball yet. Changed buttons, gestures and wheels have a dashed orange frame, changed
+layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what it would become.
+
+- **put it into**: the layer a single layer goes to. Kloopy suggests the layer with the same name,
+  else an empty one. "Choose layers…" takes only some layers of a file with several.
+- **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
+- Everything else works as usual, so you can change buttons, names, macros and settings first.
+- **Put on Trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
+  it back. **Save as Profile…** keeps it for later, also without a trackball. **Discard** forgets it.
+
+Flashing, the live test and switching the trackball wait until the preview is closed.
+
+![A layer file in the preview](screenshots/preview.png)
 
 ![Import window previewing a presets file](screenshots/import.png)
 

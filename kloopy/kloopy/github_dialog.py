@@ -133,9 +133,9 @@ class GitHubFilesDialog(QDialog):
                                 "\"My Presets\" in the Macros and Tap / Hold preset menus")
         self.btn_add.clicked.connect(self._add_presets)
         act_row.addWidget(self.btn_add)
-        self.btn_import = QPushButton("Import Layout…")
-        self.btn_import.setToolTip("Applies the layout to the selected trackball (asks first; "
-                                   "the current button map is backed up)")
+        self.btn_import = QPushButton("Preview on My Trackball")
+        self.btn_import.setToolTip("Shows the layout in the main window, on a copy of your "
+                                   "trackball. Nothing is written until you put it there.")
         self.btn_import.clicked.connect(self._import_profile)
         act_row.addWidget(self.btn_import)
         bv.addLayout(act_row)

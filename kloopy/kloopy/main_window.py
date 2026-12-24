@@ -7,7 +7,6 @@ import html
 import logging
 import re
 import time
-from dataclasses import dataclass
 
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
@@ -134,6 +133,7 @@ from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
+from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profiles import (
     Profile,
     ProfileStore,
@@ -300,17 +300,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
-@dataclass
-class TrackballSnapshot:
-    """The state before an import, for Undo: a full profile and the stored names."""
-
-    profile: Profile
-    layer_names: Dict[int, str]
-    action_names: Dict[int, str]
-    layer_action_names: Dict[int, Dict[int, str]]
-
-
-class MainWindow(QMainWindow):
+class MainWindow(PreviewMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -422,6 +412,7 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.btn_reconnect)
 
         main_layout.addLayout(top_bar)
+        main_layout.addWidget(self._build_preview_bar())
 
         # Layer selector bar
         layer_row = QHBoxLayout()
@@ -1133,7 +1124,7 @@ class MainWindow(QMainWindow):
         menu.addAction(act_open)
 
         profiles_menu = submenu(menu, "Switch Profile")
-        paths = self.store.list_profiles()
+        paths = self.profile_store.list_profiles()
         if not paths:
             empty = QAction("(No saved profiles)", self)
             empty.setEnabled(False)
@@ -1158,7 +1149,7 @@ class MainWindow(QMainWindow):
         """Index of the last selected device in the dropdown: the same trackball (path),
         else the same product, else the first entry. A remembered connected trackball
         that is not plugged in falls back to the first entry, not its offline preview."""
-        last = self.store.load_ui_state().get("last_device")
+        last = self.profile_store.load_ui_state().get("last_device")
         if not isinstance(last, dict):
             return 0
         kind, model_id, path = last.get("kind"), last.get("model_id"), last.get("path")
@@ -1174,6 +1165,8 @@ class MainWindow(QMainWindow):
 
     def refresh_device_list(self, connect_initial: bool = True) -> None:
         """Scan for connected Ploopy devices and populate the Device dropdown."""
+        if self._blocked_in_preview("Rescan"):
+            return
         self._syncing_device_combo = True
         try:
             self.device_combo.clear()
@@ -1232,11 +1225,13 @@ class MainWindow(QMainWindow):
         self._device_combo_index = index
         kind, model_id, path = data
         model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
-        self.store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
+        self.profile_store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
         self.switch_device_model(model, hid_path=path if kind == "hid" else None)
 
     def switch_device_model(self, model: DeviceModel, hid_path: Optional[str] = None) -> None:
         """Switch the active configurator session to a connected HID device or offline model."""
+        if self._blocked_in_preview("Switching the trackball"):
+            return
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
         self.device.close()
@@ -1336,7 +1331,7 @@ class MainWindow(QMainWindow):
             return
         self.device_combo.setItemData(index, ("hid", data[1], new_path))
         self.device_combo.setItemData(index, new_path, Qt.ItemDataRole.ToolTipRole)
-        self.store.update_ui_state(last_device={"kind": "hid", "model_id": data[1], "path": new_path})
+        self.profile_store.update_ui_state(last_device={"kind": "hid", "model_id": data[1], "path": new_path})
         self._log(f"The trackball reconnected under a new address: {new_path}")
 
     def reconnect_device(self) -> None:
@@ -1794,6 +1789,7 @@ class MainWindow(QMainWindow):
                 + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
+        self._refresh_preview()
 
         self._sync_all_shortcut_fields_from_keycode(kc)
 
@@ -1864,6 +1860,8 @@ class MainWindow(QMainWindow):
         get_logger().log(level, msg, extra={"device": model.short_name.replace("Ploopy ", "") if model else ""})
 
     def _report(self, msg: str, timeout: int = 4000, level: int = logging.INFO) -> None:
+        if self._preview is not None:
+            msg = f"[Preview] {msg}"
         """Show msg in the status bar and keep it in the log."""
         self._log(msg, level)
         self.statusBar().showMessage(msg, timeout)
@@ -2166,6 +2164,9 @@ class MainWindow(QMainWindow):
 
     def _toggle_live_test(self, enabled: bool) -> None:
         if enabled:
+            if self._blocked_in_preview("Live Matrix Test"):
+                self.btn_live_test.setChecked(False)
+                return
             if not self.device.connected:
                 self.btn_live_test.setChecked(False)
                 self._report(
@@ -2338,7 +2339,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_profile_list(self) -> None:
         self.profile_list.clear()
-        for p in self.store.list_profiles():
+        for p in self.profile_store.list_profiles():
             it = QListWidgetItem(p.stem)
             it.setData(Qt.ItemDataRole.UserRole, str(p))
             self.profile_list.addItem(it)
@@ -2366,7 +2367,7 @@ class MainWindow(QMainWindow):
             action_names=action_names(),
             layer_action_names=self.layer_action_names,
         )
-        path = self.store.save_profile(profile)
+        path = self.profile_store.save_profile(profile)
         self._refresh_profile_list()
         self._report(f"Saved profile to {path}", 4000)
 
@@ -2379,8 +2380,10 @@ class MainWindow(QMainWindow):
 
     def _load_and_apply_profile(self, path: Path, confirm: bool = False) -> None:
         """confirm: ask first (Profiles tab); the tray menu's quick switch doesn't."""
+        if not self.close_preview("applying another profile"):
+            return
         try:
-            profile = self.store.load_profile(path, expected_model=self.model)
+            profile = self.profile_store.load_profile(path, expected_model=self.model)
         except Exception as exc:
             self._warn("Failed to Load Profile", str(exc))
             return
@@ -2471,7 +2474,8 @@ class MainWindow(QMainWindow):
                     self._warn("Macros Not Applied", str(exc))
             elif any(m.steps for m in profile.macros):
                 left_out.append("macros")
-        if profile.kde_mouse is not None and self.kde_mouse.available:
+        # the mouse settings belong to this computer: a preview must not change them
+        if profile.kde_mouse is not None and self.kde_mouse.available and self._preview is None:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
         if profile.custom_config is not None:
@@ -2485,10 +2489,13 @@ class MainWindow(QMainWindow):
 
     def _apply_whole_profile(self, profile, backup_label: str, done: str) -> bool:
         """Back up everything, then write the button map, macros, settings and names."""
+        self._import_notes: List[str] = []
         backup = self._backup_and_push_undo(backup_label)
         if not self._write_full_keymap(profile.keymap, record_undo=False, status_msg=done):
             return False
         left_out = self._write_profile_parts(profile)
+        if left_out:
+            self._import_notes = [f"Left out: {', '.join(left_out)}."]
         self._take_layer_names(profile)
         self._import_action_names(profile.action_names)
         if profile.layer_action_names:  # a file without any leaves yours alone
@@ -2520,15 +2527,19 @@ class MainWindow(QMainWindow):
         if not self._write_full_keymap(snap.profile.keymap, record_undo=False, status_msg="Reverted the import."):
             return
         left_out = self._write_profile_parts(snap.profile)
+        self._store_names(snap)
+        self._report("Reverted the import: button map, macros, settings and names"
+                     + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+
+    def _store_names(self, snap: "TrackballSnapshot") -> None:
+        """Replace the stored layer and action names with the snapshot's."""
         model_id, base = self.model.model_id, self.store.base_dir
         self.layer_names_store.set(model_id, snap.layer_names)
         for layer in set(self.layer_action_names) | set(snap.layer_action_names):
             save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base)
         self._sync_layer_combo(len(self.keymap))
         self._save_action_names(snap.action_names)
-        self._report("Reverted the import: button map, macros, settings and names"
-                     + (f"; not written: {', '.join(left_out)}" if left_out else "")
-                     + f" (backup: {backup.name})", 8000)
 
     def _delete_selected_profile(self) -> None:
         item = self.profile_list.currentItem()
@@ -2537,7 +2548,7 @@ class MainWindow(QMainWindow):
         path = Path(item.data(Qt.ItemDataRole.UserRole))
         ans = QMessageBox.question(self, "Delete Profile", f"Delete profile '{path.stem}'?")
         if ans == QMessageBox.StandardButton.Yes:
-            self.store.delete_profile(path)
+            self.profile_store.delete_profile(path)
             self._refresh_profile_list()
 
     # ---- presets & profiles from GitHub (preview first; see github_dialog.py) ----
@@ -2556,7 +2567,8 @@ class MainWindow(QMainWindow):
         """The one Import window: a file or a GitHub folder, always previewed first."""
         dlg = GitHubFilesDialog(self._github_preview_context, parent=self)
         dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
-        dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data))
+        # the preview is the main window itself, so this window makes room for it
+        dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data) and dlg.accept())
         dlg.applyPresets.connect(lambda pf: self.apply_preset_file(pf, parent=dlg))
         dlg.exec()
 
@@ -2638,7 +2650,7 @@ class MainWindow(QMainWindow):
         return ok
 
     def _import_layout_bytes(self, name: str, data: bytes) -> bool:
-        """Import a downloaded layout through the normal path (it asks before writing)."""
+        """Preview a downloaded layout through the normal path (nothing is written yet)."""
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2647,9 +2659,9 @@ class MainWindow(QMainWindow):
             return self.import_layout_from_path(path, confirm=True)
 
     def import_layout_from_path(self, path: Path, confirm: bool = False, mapping=None) -> bool:
-        """Import a profile, VIA layout or layer file. With confirm, a window asks which layers
-        to take (all layers of a full profile = the whole profile, as before). mapping: file
-        layer → target layer, or "all"; None without confirm = the whole file."""
+        """Import a profile, VIA layout or layer file. With confirm it opens as a preview
+        (preview_mode.py), which asks before writing. Without: write at once. mapping: file
+        layer → target layer, or "all"; None = the whole file."""
         try:
             profile = load_layout_json(path, expected_model=self.model)
         except Exception as exc:
@@ -2666,16 +2678,12 @@ class MainWindow(QMainWindow):
             )
             return False
 
-        if confirm and mapping is None:
-            mapping = self._ask_layer_import(profile, path)
-            if mapping is None:
-                return False
+        if confirm:
+            return self.open_preview(profile, path)
         if mapping is None and profile.layer_indices is not None:
             mapping = {i: i for i in profile.layer_indices}
         if isinstance(mapping, dict):
             return self._apply_layer_import(profile, mapping, path)
-        if confirm and not self._confirm_whole_profile(profile, path):
-            return False
         return self._apply_whole_profile(
             profile, f"pre_import_{path.stem}", f"Imported '{profile.name}' from {path.name}")
 
@@ -2701,9 +2709,9 @@ class MainWindow(QMainWindow):
         if extra:
             intro += "\n\n" + " ".join(extra)
         dlg = LayerPickDialog(
-            self, "Import layers", intro,
+            self, "Choose layers", intro,
             [(l.index, l.name, layer_summary(l, label)) for l in layers],
-            checked=[l.index for l in layers], targets=self.layer_names, ok_text="Import",
+            checked=[l.index for l in layers], targets=self.layer_names, ok_text="Show in Preview",
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return None
@@ -2749,7 +2757,8 @@ class MainWindow(QMainWindow):
             elif self.model.model_id == "aplus":
                 notes.append("The wheel turning in the file needs the Kloopy custom firmware; it wasn't applied.")
         self._refresh_canvas_and_summary()
-        if notes:
+        self._import_notes = notes
+        if notes and self._preview is None:  # a preview shows them in its bar
             QMessageBox.information(self, "Layers imported", "\n".join(notes))
         return True
 
@@ -2831,6 +2840,8 @@ class MainWindow(QMainWindow):
     def _enter_bootloader_dialog(self) -> None:
         from .build_dialog import MANUAL_BOOT_STEPS
 
+        if self._blocked_in_preview("The bootloader"):
+            return
         if not isinstance(self.device, PloopyDevice) or not self.device.connected:
             return
         if not self._has_custom_fw:
@@ -2890,6 +2901,8 @@ class MainWindow(QMainWindow):
     def _open_build_flash_dialog(self) -> None:
         from .build_dialog import BuildFlashDialog
 
+        if self._blocked_in_preview("Build & Flash"):
+            return
         if not self.model.supports_custom_fw:
             return
         # VIA resets the button map when the firmware's build date changes: keep a copy
@@ -3044,6 +3057,8 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def _quit_app(self) -> None:
+        if not self.close_preview("closing Kloopy"):
+            return
         self._poll_timer.stop()
         self.device.close()
         if self.tray_icon:
@@ -3066,7 +3081,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         to_tray = self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible()
-        if not to_tray and not self._confirm_unsaved("closing Kloopy"):
+        if not to_tray and not (self.close_preview("closing Kloopy") and self._confirm_unsaved("closing Kloopy")):
             event.ignore()
             return
         if to_tray:

@@ -1,0 +1,682 @@
+"""Preview mode: a profile or layer file shown in the main window before it is on the trackball.
+
+The window runs on a simulated trackball (MockPloopyDevice) that starts as a copy of the real
+one, with the file on top, and on a temporary settings folder, so nothing done in a preview
+reaches the trackball or the stored names. "Put on trackball" writes only what differs.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
+
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtWidgets import (
+    QButtonGroup,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QVBoxLayout,
+)
+
+from .custom_channel import CustomChannelClient, describe_wheel_turn
+from .devices import GESTURE_ARROWS, MODELS_BY_ID
+from .hid_device import HidDeviceError, MockPloopyDevice
+from .keycodes import (
+    QK_DF,
+    QK_LAYER_TAP_MIN,
+    QK_MACRO,
+    QK_MO,
+    QK_OSL,
+    QK_TG,
+    QK_TO,
+    QK_TT,
+    set_action_names,
+    short_button_label,
+)
+from .layer_views import layer_short_name
+from .macros import (
+    ACTION_NAMES_FILE,
+    ACTION_NAMES_KEY,
+    MacroNames,
+    encode_buffer,
+    load_action_names,
+    macro_title,
+    risky_steps,
+    save_layer_action_names,
+)
+from .profiles import Profile, ProfileStore
+
+TRANSPARENT = 0x0001
+CLICKS = (0x00D1, 0x00D2)  # never offered for "Get there with"
+
+
+@dataclass
+class TrackballSnapshot:
+    """Everything an import can change: a full profile and the stored names (Undo, preview)."""
+
+    profile: Profile
+    layer_names: Dict[int, str]
+    action_names: Dict[int, str]
+    layer_action_names: Dict[int, Dict[int, str]]
+
+    def key(self) -> str:
+        """Equal for two snapshots with the same content."""
+        data = self.profile.to_dict()
+        for k in ("created_at", "name", "notes", "kde_mouse"):
+            data.pop(k, None)
+        return json.dumps([data, self.layer_names, self.action_names, self.layer_action_names],
+                          sort_keys=True, default=str)
+
+
+@dataclass
+class Changes:
+    """What a preview changes compared with the trackball."""
+
+    buttons: Dict[int, Set[int]] = field(default_factory=dict)  # layer → columns
+    wheels: Dict[int, Set[str]] = field(default_factory=dict)  # layer → "left" / "right"
+    macros: List[int] = field(default_factory=list)
+    settings: bool = False  # custom firmware settings other than the wheels per layer
+    names: bool = False
+
+    @property
+    def layers(self) -> Set[int]:
+        return set(self.buttons) | set(self.wheels)
+
+    @property
+    def config(self) -> bool:
+        return self.settings or bool(self.wheels)
+
+    def __bool__(self) -> bool:
+        return bool(self.layers or self.macros or self.settings or self.names)
+
+    def summary(self) -> str:
+        parts = []
+        for layer in sorted(self.layers):
+            n, w = len(self.buttons.get(layer, ())), len(self.wheels.get(layer, ()))
+            what = [f"{n} button{'s' if n != 1 else ''}/gesture{'s' if n != 1 else ''}"] if n else []
+            what += [f"{w} wheel{'s' if w != 1 else ''}"] if w else []
+            parts.append(f"layer {layer}: {', '.join(what)}")
+        if self.macros:
+            parts.append(f"{len(self.macros)} macro{'s' if len(self.macros) != 1 else ''}")
+        if self.settings:
+            parts.append("custom firmware settings")
+        if self.names:
+            parts.append("names")
+        return " · ".join(parts) or "nothing differs from the trackball"
+
+
+def compare(old: TrackballSnapshot, new: TrackballSnapshot) -> Changes:
+    ch = Changes()
+    for layer, (a, b) in enumerate(zip(old.profile.keymap, new.profile.keymap)):
+        cols = {c for c, (x, y) in enumerate(zip(a, b)) if x != y}
+        if cols:
+            ch.buttons[layer] = cols
+    ca, cb = old.profile.custom_config, new.profile.custom_config
+    if ca is not None and cb is not None:
+        for layer, (a, b) in enumerate(zip(ca.wheels.layers, cb.wheels.layers)):
+            da, db = a.to_dict(), b.to_dict()
+            sides = {k.split("_")[0] for k in da if da[k] != db.get(k)}
+            if sides:
+                ch.wheels[layer] = sides
+        da, db = ca.to_dict(), copy.deepcopy(cb)
+        db.wheels.layers = copy.deepcopy(ca.wheels.layers)
+        ch.settings = da != db.to_dict()
+    ma, mb = old.profile.macros or [], new.profile.macros or []
+    ch.macros = [i for i in range(max(len(ma), len(mb)))
+                 if (ma[i].to_dict() if i < len(ma) else None) != (mb[i].to_dict() if i < len(mb) else None)]
+    ch.names = (old.layer_names, old.action_names, old.layer_action_names) != (
+        new.layer_names, new.action_names, new.layer_action_names)
+    return ch
+
+
+def switches_to(code: int, layer: int) -> bool:
+    """Whether this keycode turns `layer` on (hold, toggle, switch, one-shot, layer-tap)."""
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MIN | 0x0FFF:
+        return (code >> 8) & 0x0F == layer
+    return code in {base | layer for base in (QK_MO, QK_TG, QK_TO, QK_TT, QK_OSL, QK_DF)}
+
+
+def ways_to(snapshot: TrackballSnapshot, layer: int) -> List[str]:
+    """The buttons, gestures and slots that already lead to `layer`."""
+    p, out = snapshot.profile, []
+    model = p.model
+    for li, row in enumerate(p.keymap):
+        for col, code in enumerate(row):
+            if li != layer and switches_to(code, layer):
+                out.append((f"gesture {model.buttons[col].name}" if model.is_gesture_cell(col)
+                            else f"button {col + 1}") + (f" on layer {li}" if li else ""))
+    if p.custom_config is not None:
+        for i, slot in enumerate(p.custom_config.taphold):
+            if any(switches_to(c, layer) for c in (slot.tap, slot.hold, slot.double_tap, slot.tap_hold)):
+                out.append(f"tap/hold slot {i + 1}")
+        if model.gesture_cells_col < 0:
+            out += [f"gesture {GESTURE_ARROWS[d]}" for d, c in enumerate(p.custom_config.gestures.keycodes[:8])
+                    if switches_to(c, layer)]
+    return out
+
+
+def default_target(snapshot: TrackballSnapshot, source: int, name: str) -> int:
+    """Where a single layer goes: the layer that already has this name (an update), else the
+    file's own layer if it is empty, else the first empty one, else the file's own."""
+    rows = snapshot.profile.keymap
+    short = layer_short_name(source, name).strip().lower()
+    for layer, own in snapshot.layer_names.items():
+        if 0 < layer < len(rows) and own.strip().lower() == short:
+            return layer
+    empty = [i for i, row in enumerate(rows) if i and all(c == TRANSPARENT for c in row)]
+    if source in empty or not empty:
+        return source if source < len(rows) else 0
+    return empty[0]
+
+
+class PreviewBar(QFrame):
+    """The coloured bar that says this is not on the trackball yet."""
+
+    targetChanged = pyqtSignal(int)
+    reachChanged = pyqtSignal(object)  # column on layer 0, or None
+    showNow = pyqtSignal(bool)
+    layersRequested = pyqtSignal()
+    discardRequested = pyqtSignal()
+    saveRequested = pyqtSignal()
+    commitRequested = pyqtSignal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("previewBar")
+        self.setStyleSheet(
+            "#previewBar { background: #b45309; border-radius: 6px; }"
+            "#previewBar QLabel, #previewBar QRadioButton { color: white; }"
+            "#previewBar QRadioButton:checked { font-weight: bold; }"
+            "#previewBar QRadioButton::indicator { width: 9px; height: 9px; border: 2px solid white;"
+            " border-radius: 6px; }"
+            "#previewBar QRadioButton::indicator:checked { background: white; }")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 6, 10, 6)
+        v.setSpacing(4)
+        top = QHBoxLayout()
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-weight: bold;")
+        top.addWidget(self.lbl_title)
+        self.lbl_target = QLabel("→ put it into")
+        top.addWidget(self.lbl_target)
+        self.cmb_target = QComboBox()
+        self.cmb_target.activated.connect(lambda _i: self.targetChanged.emit(int(self.cmb_target.currentData())))
+        top.addWidget(self.cmb_target)
+        self.lbl_reach = QLabel("Get there with")
+        top.addWidget(self.lbl_reach)
+        self.cmb_reach = QComboBox()
+        self.cmb_reach.setToolTip("Puts \"Toggle layer\" for the new layer on a button or gesture of layer 0")
+        self.cmb_reach.activated.connect(lambda _i: self.reachChanged.emit(self.cmb_reach.currentData()))
+        top.addWidget(self.cmb_reach)
+        self.btn_layers = QPushButton("Choose layers…")
+        self.btn_layers.clicked.connect(self.layersRequested.emit)
+        top.addWidget(self.btn_layers)
+        top.addStretch(1)
+        v.addLayout(top)
+        low = QHBoxLayout()
+        self.lbl_changes = QLabel()
+        self.lbl_changes.setWordWrap(True)
+        low.addWidget(self.lbl_changes, stretch=1)
+        group = QButtonGroup(self)
+        self.rb_now = QRadioButton("Now")
+        self.rb_now.setToolTip("Show what is on the trackball now, to compare")
+        self.rb_preview = QRadioButton("Preview")
+        self.rb_preview.setChecked(True)
+        for rb in (self.rb_now, self.rb_preview):
+            group.addButton(rb)
+            low.addWidget(rb)
+        self.rb_now.toggled.connect(self.showNow.emit)
+        self.btn_discard = QPushButton("Discard")
+        self.btn_discard.clicked.connect(self.discardRequested.emit)
+        self.btn_save = QPushButton("Save as Profile…")
+        self.btn_save.clicked.connect(self.saveRequested.emit)
+        self.btn_commit = QPushButton("Put on Trackball…")
+        self.btn_commit.setStyleSheet("font-weight: bold;")
+        self.btn_commit.clicked.connect(self.commitRequested.emit)
+        for b in (self.btn_discard, self.btn_save, self.btn_commit):
+            low.addWidget(b)
+        v.addLayout(low)
+        self.hide()
+
+
+@dataclass
+class _Live:
+    """The real side, put away while a preview runs."""
+
+    device: object
+    client: Optional[CustomChannelClient]
+    store: ProfileStore
+    macro_names_store: MacroNames
+    layer_names_store: MacroNames
+    action_names_store: MacroNames
+    undo_stack: list
+    current_layer: int
+    selected_col: int
+    connected: bool
+
+
+@dataclass
+class PreviewState:
+    profile: Profile
+    path: Path
+    live: _Live
+    snapshot: TrackballSnapshot  # the trackball when the preview began
+    mapping: Optional[Dict[int, int]]  # file layer → target; None = the whole profile
+    baseline: Optional[TrackballSnapshot] = None  # the same, as the simulated trackball reports it
+    applied: str = ""  # TrackballSnapshot.key() before the user's own edits
+    notes: List[str] = field(default_factory=list)
+    reach: Optional[int] = None  # layer 0 column that leads to the new layer
+    reach_old: int = 0
+    tmp: Optional[tempfile.TemporaryDirectory] = None
+    changes: Changes = field(default_factory=Changes)
+    show_now: bool = False
+
+    @property
+    def target(self) -> Optional[int]:
+        """The new layer's number when the file brings exactly one."""
+        return next(iter(self.mapping.values())) if self.mapping and len(self.mapping) == 1 else None
+
+
+class PreviewMixin:
+    """Preview mode of MainWindow."""
+
+    _preview: Optional[PreviewState] = None
+
+    def _build_preview_bar(self) -> PreviewBar:
+        bar = self.preview_bar = PreviewBar()
+        bar.targetChanged.connect(self._preview_set_target)
+        bar.reachChanged.connect(self._preview_set_reach)
+        bar.showNow.connect(self._preview_show_now)
+        bar.layersRequested.connect(self._preview_choose_layers)
+        bar.discardRequested.connect(lambda: self.close_preview("closing the preview", always_ask=False))
+        bar.saveRequested.connect(self._preview_save_profile)
+        bar.commitRequested.connect(self.commit_preview)
+        return bar
+
+    # ---- entering and leaving ---------------------------------------------
+    def open_preview(self, profile: Profile, path: Path) -> bool:
+        """Show `profile` (a whole one or a layer file) on top of the current trackball."""
+        if self._preview is not None and not self.close_preview("opening another file", always_ask=False):
+            return False
+        if not self._confirm_unsaved("opening a preview"):
+            return False
+        if self.macro_editor.is_dirty() and QMessageBox.question(
+            self, "Unsaved macros", "The Macros tab has changes that aren't saved on the trackball.\n"
+            "Open the preview and drop them?",
+        ) != QMessageBox.StandardButton.Yes:
+            return False
+        self.btn_live_test.setChecked(False)
+        self.log_pane.chk_watch.setChecked(False)
+        snapshot = self._snapshot()
+        mapping = None
+        if profile.layer_indices is not None:
+            mapping = {i: i for i in profile.layer_indices}
+            if len(mapping) == 1:
+                source = profile.layer_indices[0]
+                mapping = {source: default_target(snapshot, source, profile.layer_names[0])}
+        live = _Live(
+            self.device, self.custom_fw_panel.client, self.store, self.macro_names_store, self.layer_names_store,
+            self.action_names_store, self._undo_stack, self.current_layer, self.selected_col,
+            bool(self.device.connected),
+        )
+        self._preview = PreviewState(profile, path, live, snapshot, mapping)
+        try:
+            self._fill_preview()
+        except Exception as exc:
+            self._leave_preview()
+            self._warn("Preview Failed", f"'{profile.name}' can't be shown: {exc}")
+            return False
+        self._set_preview_controls(True)
+        self._report(f"'{profile.name}' is only shown here. Nothing is on the trackball yet.", 8000)
+        return True
+
+    def _fill_preview(self) -> None:
+        """(Re)build the simulated trackball: the real one's state, then the file."""
+        st = self._preview
+        st.baseline = None  # no comparing while it is being filled
+        st.show_now = False
+        snap, model = st.snapshot, self.model
+        old_tmp, st.tmp = st.tmp, tempfile.TemporaryDirectory(prefix="kloopy-preview-")
+        base = Path(st.tmp.name)
+        self.store = ProfileStore(base_dir=base)
+        self.macro_names_store = MacroNames(base)
+        self.layer_names_store = MacroNames(base, "layer_names.json")
+        self.action_names_store = MacroNames(base, ACTION_NAMES_FILE)
+        if old_tmp is not None:
+            old_tmp.cleanup()
+        self.layer_names_store.set(model.model_id, snap.layer_names)
+        self.action_names_store.set(ACTION_NAMES_KEY, snap.action_names)
+        for layer, names in snap.layer_action_names.items():
+            save_layer_action_names(model.model_id, layer, names, base)
+        set_action_names(snap.action_names)
+
+        custom = snap.profile.custom_config is not None or (
+            not st.live.connected and st.profile.custom_config is not None)
+        dev = MockPloopyDevice(
+            model=MODELS_BY_ID.get(model.model_id, model), initial_keymap=snap.profile.keymap,
+            simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0)
+        info = getattr(st.live.device, "info", None)
+        if info is not None and st.live.connected:
+            dev.info = replace(dev.info, macro_count=info.macro_count, macro_buffer_size=info.macro_buffer_size)
+            dev._macro_buf = bytearray(info.macro_buffer_size)
+        if snap.profile.macros:
+            self.macro_names_store.set(
+                model.model_id, {i: m.name for i, m in enumerate(snap.profile.macros) if m.name})
+            dev.write_macro_buffer(encode_buffer([m.steps for m in snap.profile.macros], len(dev._macro_buf)))
+        if custom and snap.profile.custom_config is not None:
+            client = CustomChannelClient(dev.xfer)
+            client.probe_telemetry()
+            client.write_all(copy.deepcopy(snap.profile.custom_config), save=True)
+        self.device = dev
+        self._undo_stack = []
+        self.reconnect_device()
+        st.baseline = self._snapshot()
+        st.reach = None
+        self.preview_bar.rb_preview.setChecked(True)
+
+        if st.mapping is None:
+            self._apply_whole_profile(st.profile, "preview", f"Preview of '{st.profile.name}'")
+        else:
+            self._apply_layer_import(st.profile, st.mapping, st.path)
+        st.notes = list(self._import_notes)
+        self._undo_stack = []
+        self.btn_undo.setEnabled(False)
+        st.applied = self._snapshot().key()
+        if st.mapping:
+            self.layer_combo.setCurrentIndex(min(st.mapping.values()))
+        self._update_preview_bar()
+        self._refresh_canvas_and_summary()
+
+    def close_preview(self, what: str, always_ask: bool = True) -> bool:
+        """Leave preview mode without writing. Asks when the user changed something in it."""
+        st = self._preview
+        if st is None:
+            return True
+        edited = self._preview_edited()
+        if (always_ask or edited) and QMessageBox.question(
+            self, "Preview not on the trackball",
+            f"The preview of '{st.profile.name}' isn't on the trackball yet"
+            + (", and you changed it" if edited else "") + f".\nDiscard it before {what}?",
+            QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Discard:
+            return False
+        self._leave_preview()
+        return True
+
+    def _leave_preview(self) -> None:
+        """Back to the real trackball and the stored names."""
+        st, self._preview = self._preview, None
+        live = st.live
+        self.device, self.store = live.device, live.store
+        self.macro_names_store, self.layer_names_store = live.macro_names_store, live.layer_names_store
+        self.action_names_store = live.action_names_store
+        set_action_names(load_action_names(self.store.base_dir))
+        self._set_preview_controls(False)
+        self.current_layer = live.current_layer
+        self.selected_col = live.selected_col
+        self.reconnect_device()
+        self._undo_stack = live.undo_stack
+        self.btn_undo.setEnabled(bool(self._undo_stack))
+        if st.tmp is not None:
+            st.tmp.cleanup()
+
+    def _set_preview_controls(self, on: bool) -> None:
+        self.preview_bar.setVisible(on)
+        for w in (self.device_combo, self.btn_reconnect, self.btn_live_test, self.log_pane.chk_watch):
+            w.setEnabled(not on)
+        self.right_tabs.setTabEnabled(self.kde_mouse_tab_index, not on)
+        self.canvas.setEnabled(True)
+        self.right_tabs.setEnabled(True)
+        if on:
+            self.status_badge.setText("Preview")
+
+    @property
+    def profile_store(self) -> ProfileStore:
+        """The user's own profiles and UI state, also while a preview uses a temporary store."""
+        return self._preview.live.store if self._preview is not None else self.store
+
+    def _blocked_in_preview(self, what: str) -> bool:
+        if self._preview is None:
+            return False
+        self._report(f"{what} isn't available in a preview: put it on the trackball or discard it first.", 6000)
+        return True
+
+    def _flush_preview_edits(self) -> None:
+        """Edits still waiting for "Save" in the Macros or Custom Firmware tab belong to the preview."""
+        if self.macro_editor.is_dirty():
+            self.macro_editor.save_to_device()
+        if self.custom_fw_panel.check_unsaved():
+            self.custom_fw_panel.push_to_device_and_save()
+
+    def _preview_edited(self) -> bool:
+        return (self.macro_editor.is_dirty() or bool(self.custom_fw_panel.check_unsaved())
+                or self._snapshot().key() != self._preview.applied)
+
+    # ---- the bar ----------------------------------------------------------
+    def _update_preview_bar(self) -> None:
+        st, bar = self._preview, self.preview_bar
+        single = st.target is not None
+        bar.lbl_title.setText(f"PREVIEW: {st.profile.name}")
+        bar.btn_layers.setVisible(len(st.profile.keymap) > 1)
+        for w in (bar.lbl_target, bar.cmb_target, bar.lbl_reach, bar.cmb_reach):
+            w.setVisible(single)
+        bar.btn_commit.setEnabled(st.live.connected)
+        bar.btn_commit.setToolTip("" if st.live.connected else "No trackball is connected")
+        if not single:
+            return
+        rows = st.snapshot.profile.keymap
+        bar.cmb_target.clear()
+        for i in range(len(rows)):
+            used = sum(1 for c in rows[i] if c != TRANSPARENT)
+            name = st.snapshot.profile.layer_names[i] if i < len(st.snapshot.profile.layer_names) else f"Layer {i}"
+            bar.cmb_target.addItem(f"{i} · {layer_short_name(i, name)} ({'empty' if not used else f'{used} in use'})", i)
+        bar.cmb_target.setCurrentIndex(st.target)
+        bar.cmb_reach.clear()
+        known = ways_to(st.snapshot, st.target)
+        bar.cmb_reach.addItem(f"{known[0]} (already set)" if known else "nothing yet: choose…", None)
+        for col, code in enumerate(rows[0]):
+            if st.target == 0 or code in CLICKS:
+                continue
+            place = (f"gesture {self.model.buttons[col].name}" if self.model.is_gesture_cell(col)
+                     else f"button {col + 1}")
+            now = short_button_label(code).replace("\n", " ")
+            bar.cmb_reach.addItem(f"Toggle on {place} (now: {now})", col)
+        bar.cmb_reach.setCurrentIndex(max(0, bar.cmb_reach.findData(st.reach)) if st.reach is not None else 0)
+
+    def _preview_drop_edits(self) -> bool:
+        return not self._preview_edited() or QMessageBox.question(
+            self, "Preview changed", "This loads the file again and drops the changes you made in the preview. Go on?",
+        ) == QMessageBox.StandardButton.Yes
+
+    def _preview_set_target(self, layer: int) -> None:
+        st = self._preview
+        if layer == st.target:
+            return
+        if self._preview_drop_edits():
+            st.mapping = {next(iter(st.mapping)): layer}
+            self._fill_preview()
+        else:
+            self._update_preview_bar()
+
+    def _preview_choose_layers(self) -> None:
+        st = self._preview
+        mapping = self._ask_layer_import(st.profile, st.path)
+        if mapping is None or not self._preview_drop_edits():
+            return
+        st.mapping = None if mapping == "all" else mapping
+        self._fill_preview()
+
+    def _preview_set_reach(self, col: Optional[int]) -> None:
+        """Put "Toggle layer" on a layer 0 button or gesture, and take it back from the last one."""
+        st = self._preview
+        was_applied = self._snapshot().key() == st.applied
+        if st.reach is not None and self.keymap[0][st.reach] == QK_TG | st.target:
+            self.keymap[0][st.reach] = st.reach_old
+        st.reach = col
+        if col is not None:
+            st.reach_old = self.keymap[0][col]
+            self.keymap[0][col] = QK_TG | st.target
+        self.device.set_keymap(self.keymap)
+        if was_applied:
+            st.applied = self._snapshot().key()
+        self._refresh_canvas_and_summary()
+
+    # ---- the picture ------------------------------------------------------
+    def _refresh_preview(self) -> None:
+        """At the end of every refresh: mark what differs from the trackball."""
+        st = self._preview
+        if st is None or st.baseline is None:
+            self.canvas.set_changed_cols(set())
+            self.layer_bar.set_changed(set())
+            return
+        st.changes = ch = compare(st.baseline, self._snapshot())
+        cols = set(ch.buttons.get(self.current_layer, ()))
+        cols |= {6 if side == "left" else 7 for side in ch.wheels.get(self.current_layer, ())}
+        self.layer_bar.set_changed(ch.layers)
+        text = "Nothing is on the trackball yet. Changes: " + ch.summary()
+        if st.notes:
+            text += "\n⚠ " + " ".join(st.notes)
+        self.preview_bar.lbl_changes.setText(text)
+        if st.show_now:
+            self._paint_now()
+            cols = set()
+        self.canvas.set_changed_cols(cols)
+
+    def _paint_now(self) -> None:
+        """Show the trackball's current layer in the picture, instead of the preview's."""
+        base = self._preview.baseline
+        layer, p = self.current_layer, base.profile
+        row = p.keymap[layer]
+        own = base.layer_action_names.get(layer, {})
+        self.canvas.set_layer_state(layer, row)
+        self.canvas.set_button_names({c: own[k] for c, k in enumerate(row) if k in own})
+        overrides = dict(getattr(self.canvas, "_label_overrides", {}))
+        overrides.update({QK_MACRO + i: f"M{i}\n{macro_title(i, m)}" for i, m in enumerate(p.macros or [])})
+        self.canvas.set_label_overrides(overrides)
+        if self.model.model_id == "aplus":
+            cfg = p.custom_config
+            self.canvas.set_wheel_turn_labels(*(
+                describe_wheel_turn(cfg, layer, is_right_wheel=right, layer_names=base.layer_action_names)[0]
+                for right in (False, True)))
+
+    def _preview_show_now(self, now: bool) -> None:
+        st = self._preview
+        if st is None or st.show_now == now:
+            return
+        st.show_now = now
+        self.canvas.setEnabled(not now)  # the picture shows the trackball: nothing to edit there
+        self.right_tabs.setEnabled(not now)
+        self._refresh_canvas_and_summary()
+
+    # ---- keeping it -------------------------------------------------------
+    def _preview_save_profile(self) -> None:
+        self._flush_preview_edits()
+        self._save_profile()
+
+    def _live_state(self) -> Tuple[List[List[int]], Optional[dict]]:
+        live = self._preview.live
+        keymap = [list(r) for r in live.device.get_keymap()]
+        custom = self._preview.snapshot.profile.custom_config is not None and live.client is not None
+        return keymap, live.client.read_all().to_dict() if custom else None
+
+    def _commit_text(self, new: TrackballSnapshot, ch: Changes) -> str:
+        """What will be written (security review, finding 3: macros that type or press system
+        shortcuts are named, because files can come from the internet)."""
+        st = self._preview
+        lines = []
+        for layer in sorted(ch.layers):
+            name = layer_short_name(layer, self.layer_names[layer])
+            n, w = len(ch.buttons.get(layer, ())), len(ch.wheels.get(layer, ()))
+            what = [f"{n} button(s) or gesture(s)"] if n else []
+            what += [f"{w} wheel(s)"] if w else []
+            lines.append(f"Layer {layer} ({name}): " + ", ".join(what))
+        macros = new.profile.macros or []
+        if ch.macros:
+            filled = [i for i in ch.macros if i < len(macros) and macros[i].steps]
+            lines.append(f"{len(ch.macros)} macro(s)" + (": " + ", ".join(
+                macros[i].name or f"Macro {i}" for i in filled) if filled else ""))
+            risky = [macros[i].name or f"Macro {i}" for i in filled if risky_steps(macros[i].steps)]
+            if risky:
+                lines.append(f"⚠ Typing text or system shortcuts: {', '.join(risky)}")
+        if ch.settings:
+            lines.append("Custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
+        if ch.names:
+            lines.append("Names")
+        if st.mapping is None and st.profile.kde_mouse is not None and self.kde_mouse.available:
+            lines.append("KDE mouse settings of this computer")
+        if st.target and st.reach is None and not ways_to(new, st.target):
+            lines.append(f"\nNothing leads to layer {st.target} yet (see \"Get there with\").")
+        return "\n".join(lines)
+
+    def commit_preview(self) -> bool:
+        """Write what differs to the real trackball, after asking once."""
+        st = self._preview
+        if st is None or not st.live.connected:
+            return False
+        self._flush_preview_edits()
+        new = self._snapshot()
+        ch = compare(st.baseline, new)
+        whole_kde = st.profile.kde_mouse if st.mapping is None else None
+        if not ch and whole_kde is None:
+            self._report("The preview is the same as the trackball: nothing to write.", 5000)
+            return False
+        try:
+            keymap, config = self._live_state()
+        except Exception as exc:
+            QMessageBox.warning(
+                self, "Trackball Not Found",
+                f"The trackball doesn't answer ({exc}).\nPlug it in and try again; the preview stays open. "
+                "\"Save as Profile…\" keeps it for later.")
+            return False
+        moved = keymap != st.snapshot.profile.keymap or (
+            config is not None and config != st.snapshot.profile.custom_config.to_dict())
+        ans = QMessageBox.question(
+            self, "Put on Trackball",
+            f"Write '{st.profile.name}' to your {self.model.name}?\n\n{self._commit_text(new, ch)}\n\n"
+            + ("⚠ The trackball was changed since the preview was opened; those changes may be replaced.\n" if moved else "")
+            + "Everything is backed up first; Undo brings it back.")
+        if ans != QMessageBox.StandardButton.Yes:
+            return False
+        layer = self.current_layer
+        self._leave_preview()
+        ok = self._write_previewed(new, ch, whole_kde, st)
+        self.layer_combo.setCurrentIndex(layer)
+        return ok
+
+    def _keep_unwritten(self, new: TrackballSnapshot, st: PreviewState) -> bool:
+        kept = self.store.save_full_backup(new.profile, f"not_written_{st.path.stem}")
+        self._report(f"The preview couldn't be written. It is saved as {kept.name} in the backups folder.", 10000)
+        return False
+
+    def _write_previewed(self, new: TrackballSnapshot, ch: Changes, kde_mouse, st: PreviewState) -> bool:
+        if not self.device.connected:  # unplugged in this very moment
+            return self._keep_unwritten(new, st)
+        backup = self._backup_and_push_undo(f"pre_import_{st.path.stem}")
+        if ch.buttons:
+            # only the changed cells, so edits made elsewhere in the meantime stay
+            keymap = [list(r) for r in self.keymap]
+            for li, cols in ch.buttons.items():
+                for c in cols:
+                    keymap[li][c] = new.profile.keymap[li][c]
+            if not self._write_full_keymap(keymap, record_undo=False, status_msg="Writing the preview…"):
+                return self._keep_unwritten(new, st)
+        left_out = self._write_profile_parts(replace(
+            new.profile, kde_mouse=kde_mouse, macros=new.profile.macros if ch.macros else None,
+            custom_config=new.profile.custom_config if ch.config else None))
+        if ch.names:
+            self._store_names(new)
+        self._refresh_canvas_and_summary()
+        self._report(f"'{st.profile.name}' is on the trackball"
+                     + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+        return True

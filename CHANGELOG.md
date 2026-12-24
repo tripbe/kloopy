@@ -13,6 +13,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gesture guide: every layer has a name.** Layers you didn't name in Kloopy show the same
   default name as Kloopy's layer list (e.g. A+ "Base (Left)", "Control"), in the ring and on
   the layer-switch gestures, instead of "Layer 2".
+- **See a file in Kloopy before it is on the trackball.** Importing a profile or layer file now opens
+  it as a preview in the main window, under an orange bar: every button, gesture, wheel and layer
+  as usual, with what changes marked. Switch between "Now" and "Preview", pick the layer it goes to
+  and the button that leads there, change what you like, then "Put on Trackball…", save it as a
+  profile, or discard it. Nothing is written before you confirm.
 - **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its
   macros, and layer names were lost at the next start. "Apply to Trackball" in the Profiles tab
   overwrote everything without asking. The automatic backup before it, and Undo after it, now

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple, Set
 
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -154,6 +154,12 @@ class TrackballCanvas(QWidget):
         """The user's own action name per button or gesture cell (column → name)."""
         if names != getattr(self, "_button_names", {}):
             self._button_names = dict(names)
+            self.update()
+
+    def set_changed_cols(self, cols: Set[int]) -> None:
+        """Buttons a preview changes: drawn with an orange dashed frame."""
+        if cols != getattr(self, "_changed_cols", set()):
+            self._changed_cols = set(cols)
             self.update()
 
     def set_selected_col(self, col: int) -> None:
@@ -778,6 +784,10 @@ class TrackballCanvas(QWidget):
             painter.setPen(QPen(border, pen_w))
             painter.setBrush(QBrush(fill))
             painter.drawPath(shape)
+            if col in getattr(self, "_changed_cols", ()):
+                painter.setPen(QPen(QColor("#f59e0b"), max(2.0, 3.0 * scale), Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPath(shape)
 
             bounds = shape.boundingRect()
             if is_round_wheel:
