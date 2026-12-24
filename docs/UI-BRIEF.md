@@ -29,12 +29,15 @@ in the "Custom Firmware" tab (counted in the offline preview, hidden ones includ
 
 | | Stock firmware | Kloopy firmware |
 |---|---|---|
-| **Simple** | Buttons, layers, app presets that only need buttons | + gestures, scrolling, pointer speed, lights |
+| **Simple** | Buttons, layers, app presets that only need buttons | + choosing gestures, scrolling, pointer speed and lights |
 | **Expert** | + macros, keycodes, matrix test | Everything |
 
 Design all four, plus: no trackball connected, and a trackball Kloopy only supports experimentally.
 What each trackball can do also differs (wheels and LED ring only on the A+; the Nano 2 has one
 button).
+
+The stock A+ firmware already has eight fixed gestures, drag scroll, DPI steps, LED brightness and
+arrow keys on the wheels. What the unlock adds there is choosing them, not having them.
 
 **The unlock:**
 

@@ -3324,6 +3324,40 @@ class DragDropAndUnsavedTests(unittest.TestCase):
         win._wheel_preset_buttons["Volume"].click()
         self.assertTrue(panel.check_unsaved())
 
+    def test_wheel_preset_does_not_store_unsaved_leds(self):
+        win = self._window()
+        panel = win.custom_fw_panel
+        client, saved = panel.client, panel.spn_led_bright.value()
+        panel.spn_led_bright.setValue(33)
+        stored, commit = [], client.commit_eeprom
+
+        def spy():
+            stored.append(client.read_all().leds.brightness)
+            commit()
+
+        client.commit_eeprom = spy
+        win._on_button_selected(6)
+        win._wheel_preset_buttons["Volume"].click()
+        self.assertEqual(stored, [saved])
+        self.assertEqual(client.read_all().leds.brightness, 33)  # still shown on the ring
+        self.assertTrue(panel.check_unsaved())
+
+    def test_discard_puts_the_leds_and_fields_back(self):
+        from unittest import mock
+        from PyQt6.QtWidgets import QMessageBox
+        from kloopy import main_window
+        win = self._window()
+        panel = win.custom_fw_panel
+        before = panel.client.read_all().to_dict()
+        tick = panel.spn_vol_tick.value()
+        panel.spn_led_bright.setValue(33)
+        panel.spn_vol_tick.setValue(tick + 40)
+        with mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
+            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+        self.assertEqual(panel.client.read_all().to_dict(), before)
+        self.assertEqual(panel.spn_vol_tick.value(), tick)
+        self.assertFalse(panel.check_unsaved())
+
     def test_reminder_on_close_and_device_switch(self):
         from unittest import mock
         from PyQt6.QtWidgets import QMessageBox
@@ -3337,6 +3371,7 @@ class DragDropAndUnsavedTests(unittest.TestCase):
             self.assertFalse(win._confirm_unsaved("closing Kloopy"))
             q.return_value = QMessageBox.StandardButton.Discard
             self.assertTrue(win._confirm_unsaved("closing Kloopy"))
+            panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
             q.return_value = QMessageBox.StandardButton.Save
             self.assertTrue(win._confirm_unsaved("closing Kloopy"))
         self.assertFalse(panel.check_unsaved())  # Save wrote it

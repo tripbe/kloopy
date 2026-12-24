@@ -50,6 +50,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   to" now copies wheel turning and names too. In the preview, "Choose & map layers…" gives every
   layer its own target, and a layer's keys for its own number follow it.
 - **App layers for VLC and Kdenlive**, for Linux, Windows and macOS and all three trackballs.
+- **LED changes you haven't saved stay unsaved.** Choosing a wheel preset used to store them along with
+  the wheel, and "Discard" left them on the ring until the trackball was unplugged.
 - **File windows remember the last folder**, for each kind of file, and start in Kloopy's own.
 - **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its
   macros, and layer names were lost at the next start. "Apply to Trackball" in the Profiles tab

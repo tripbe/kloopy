@@ -887,8 +887,7 @@ class MainWindow(PreviewMixin, QMainWindow):
                 if also_global:
                     client.write_wheels_global(cfg.wheels)
                 client.write_wheel_layer(self.current_layer, cfg.wheels.layers[self.current_layer])
-                client.commit_eeprom()
-                panel.mark_saved("wheels")
+                panel.commit_wheels()
                 self.statusBar().showMessage(f"Saved the wheel setting for layer {self.current_layer}.", 4000)
             except Exception as exc:
                 QMessageBox.warning(self, "Wheel setting not saved", str(exc))
@@ -982,7 +981,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         layout.addWidget(scroll_group)
 
         # Pointer settings
-        ptr_group = QGroupBox("Pointer Speed & Acceleration")
+        ptr_group = QGroupBox("Pointer Speed && Acceleration")
         pg = QVBoxLayout(ptr_group)
 
         pa_row = QHBoxLayout()
@@ -1958,7 +1957,10 @@ class MainWindow(PreviewMixin, QMainWindow):
         )
         if ans == QMessageBox.StandardButton.Save:
             return panel.push_to_device_and_save()
-        return ans == QMessageBox.StandardButton.Discard
+        if ans != QMessageBox.StandardButton.Discard:
+            return False
+        panel.discard_changes()
+        return True
 
     def _leds_editable(self) -> bool:
         return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
@@ -2999,8 +3001,7 @@ class MainWindow(PreviewMixin, QMainWindow):
                 try:
                     for dst in plan.wheels:
                         client.write_wheel_layer(dst, cfg.wheels.layers[dst])
-                    client.commit_eeprom()
-                    self.custom_fw_panel.mark_saved("wheels")
+                    self.custom_fw_panel.commit_wheels()
                 except Exception as exc:
                     notes.append(f"The wheel turning wasn't saved: {exc}")
             elif self.model.model_id == "aplus":

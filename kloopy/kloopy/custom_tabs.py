@@ -1349,6 +1349,35 @@ class CustomFirmwarePanel(QWidget):
             self._saved_snapshot[part] = self._ui_snapshot()[part]
         self.check_unsaved()
 
+    def commit_wheels(self) -> None:
+        """Store wheel settings already written to the trackball. A commit stores all its
+        current settings, also LED changes only shown so far: those step aside for it."""
+        saved = (getattr(self, "_saved_snapshot", None) or {}).get("leds")
+        live = self.collect_config_from_ui().leds
+        aside = saved is not None and live.to_dict() != saved
+        if aside:
+            self.client.write_leds(LedSettings.from_dict(saved))
+        try:
+            self.client.commit_eeprom()
+        finally:
+            if aside:
+                self.client.write_leds(live)
+        self.mark_saved("wheels")
+
+    def discard_changes(self) -> None:
+        """Back to what is saved, here and for the LEDs, which show changes at once."""
+        snap = getattr(self, "_saved_snapshot", None)
+        if self.client is None or snap is None:
+            return
+        self.load_config_into_ui(CustomFwConfig.from_dict(copy.deepcopy(snap)))
+        if self._has_leds:
+            try:
+                self.client.write_leds(self.cfg.leds)
+            except Exception:
+                pass  # unplugged: it starts with the saved settings anyway
+        self.check_unsaved()
+        self.configEdited.emit()
+
     def is_dirty(self) -> bool:
         snap = getattr(self, "_saved_snapshot", None)
         if self.client is None or snap is None:
@@ -1724,7 +1753,7 @@ class CustomFirmwarePanel(QWidget):
         if accepted and dlg.selectedColor().isValid():
             preview(dlg.selectedColor())
             try:
-                self.client.write_leds(self.cfg.leds)
+                self.client.write_leds(self.collect_config_from_ui().leds)
                 self.client.commit_eeprom()
             except Exception as exc:
                 QMessageBox.warning(self, "LED colour not saved", str(exc))
