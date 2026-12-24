@@ -7,7 +7,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 - **Your own names for actions.** Call Shift+Meta+S "Screenshot" once, in the new Name field of the
   Assign pane or with a right-click on an action, and the name shows on every button, gesture and
-  wheel that uses it. "My names" lists them. Profiles and layer files carry the names they use.
+  wheel that uses it, and in the gesture guide. "My names" lists them. Profiles and layer files carry the names they use.
   Stored in Kloopy; nothing changes on the trackball.
 - **macOS: a native Apple silicon app** (`Kloopy-<version>-macos-arm64.dmg`), next to the Intel
   one. It doesn't need Rosetta, which Apple is phasing out after macOS 27. Both run on macOS 11+.

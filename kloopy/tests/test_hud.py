@@ -58,6 +58,13 @@ def spin_until(cond, ms: int) -> bool:
     return cond()
 
 
+def setUpModule():
+    """Never the user's own action names: the guide reads them from the settings folder."""
+    patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 class FakeCursor:
     def __init__(self, pos=QPoint(400, 300)):
         self.pos = pos

@@ -195,11 +195,7 @@ flash, so everything resets, our settings included. Kloopy must first back up an
 the custom settings when flashing. If both are needed, do A and B in one release (one
 reset, not two).
 
-## Your own names for actions: the gesture guide (started 2026-12-24)
+## Your own names for actions: later ideas
 
-Kloopy itself has them (Assign pane, picture, gestures, wheels, profiles; see `docs/TOUR.md`).
-Left: the gesture guide. It is its own process, so `hud.py` must call
-`set_action_names(load_action_names())` where it reloads the macro and layer names, and use
-`action_label` in `gesture_label` instead of splitting at " (", or a name with a bracket is cut.
-
-Later, if it is missed: a different name per button or layer, and names for wheels that scroll.
+Kloopy and the gesture guide have them (2026-12-24, see `docs/TOUR.md`). If it is missed: a
+different name per button or layer, and names for wheels that scroll.

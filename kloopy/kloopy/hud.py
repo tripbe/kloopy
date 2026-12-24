@@ -58,7 +58,7 @@ from .custom_channel import (
     parse_event,
 )
 from .devices import GESTURE_ARROWS, layer_gesture_codes
-from .keycodes import QK_MACRO, QK_TO, describe_keycode
+from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 
 log = logging.getLogger("kloopy.hud")
 
@@ -182,6 +182,14 @@ def load_macro_names(model_id: str) -> Dict[int, str]:
         return {}
 
 
+def apply_action_names() -> None:
+    """Use the names the user gave to actions in Kloopy (action_names.json). Read again at
+    every label refresh: Kloopy is another process and may have changed them."""
+    from .macros import load_action_names
+
+    set_action_names(load_action_names())
+
+
 def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None) -> Tuple[str, str]:
     """("Next Desktop", "Ctrl+Meta+Right") for the ring; ("", "") for no action.
     A named macro shows its name ("Clone + vibe", "Macro 0")."""
@@ -191,11 +199,7 @@ def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None) ->
         name = (macro_names.get(keycode - QK_MACRO) or "").strip()
         if name:
             return (name, f"Macro {keycode - QK_MACRO}")
-    text = describe_keycode(keycode)
-    if text.endswith(")") and " (" in text:
-        name, keys = text[:-1].split(" (", 1)
-        return (name, keys)
-    return (text, "")
+    return action_label(keycode)
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +275,7 @@ class DeviceLink:
         self.four_way = g.four_way_only
         self.macro_names = load_macro_names(self.device.model.model_id)
         self.layer_names = load_layer_names(self.device.model.model_id)
+        apply_action_names()
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col

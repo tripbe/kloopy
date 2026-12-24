@@ -49,6 +49,13 @@ app = QApplication.instance() or QApplication([])
 TRNS, TO = 0x0001, 0x5200
 
 
+def setUpModule():
+    """Never the user's own action names: the guide reads them from the settings folder."""
+    patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 class ModelTests(unittest.TestCase):
     def test_gesture_cells_model(self):
         m = with_gesture_cells(MODEL_NANO2)
@@ -204,6 +211,24 @@ class HudLayerTests(unittest.TestCase):
         # transparent cells show layer 0's gesture
         self.assertEqual(self.ring.labels[0], ("Next Desktop", "Ctrl+Meta+Right"))
         self.ring.grab()
+
+    def test_your_own_action_names(self):
+        from kloopy import keycodes
+
+        self.addCleanup(keycodes.set_action_names, {})
+        link = self.ctl.links["mock"]
+        code = parse_keycode("C(KC_T)")
+        named = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {code: "Tab (new)"})
+        with named:
+            link.refresh_labels()
+            name, keys = link.labels_for(1)[6]
+            self.assertEqual(name, "Tab (new)")  # a bracket in the name isn't cut
+            self.assertIn("Ctrl+T", keys)
+            self.dev.set_keycode(1, 0, code)
+            link.refresh_labels()
+            self.assertEqual(link.buttons_for(1)[0][1], "Tab (new)")
+        link.refresh_labels()  # the name was removed in Kloopy
+        self.assertNotEqual(link.labels_for(1)[6][0], "Tab (new)")
 
     def test_plain_firmware_has_no_title(self):
         link = hud.DeviceLink(MockPloopyDevice(model=MODEL_NANO2), "plain")

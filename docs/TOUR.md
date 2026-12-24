@@ -39,7 +39,7 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
 and type it into the **Name** field below the list, or right-click an action in the list. The name
 belongs to the shortcut, so it shows wherever that shortcut is assigned: on buttons, gestures and
-wheels (for "Turn", select the wheel and then ↻ or ↺), on every layer and every trackball.
+wheels (for "Turn", select the wheel and then ↻ or ↺), on every layer and every trackball, and in the gesture guide.
 **My names** in the tree lists them, to assign, rename or remove. An empty name brings the
 built-in one back. Names are stored in Kloopy, not on the trackball; a saved profile or layer file
 carries the ones it uses, and importing it never replaces a name you gave yourself. Macros,
