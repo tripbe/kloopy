@@ -198,14 +198,14 @@ class HudLayerTests(unittest.TestCase):
         self.ctl.poll()
         self.assertEqual(self.ring.labels[6], ("Browsing", "Switch layer"))
         self.assertEqual(self.ring.labels[0], ("Next Desktop", "Ctrl+Meta+Right"))
-        self.assertEqual(self.ring.title, "Layer 0")
+        self.assertEqual(self.ring.title, "Base")  # the default name, as in Kloopy's layer list
 
         self.dev.active_layer = 1
         self.dev.simulate_gesture([(0, -80, 6)])
         self.dev._events.pop()
         self.ctl.poll()
         self.assertEqual(self.ring.title, "Browsing")
-        self.assertEqual(self.ring.labels[5], ("Layer 0", "Switch layer"))
+        self.assertEqual(self.ring.labels[5], ("Base", "Switch layer"))
         self.assertEqual(self.ring.labels[1], ("Clone + vibe", "Macro 0"))
         self.assertNotEqual(self.ring.labels[6][0], "Browsing")
         # transparent cells show layer 0's gesture

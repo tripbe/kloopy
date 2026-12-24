@@ -172,6 +172,17 @@ def load_layer_names(model_id: str) -> Dict[int, str]:
         return {}
 
 
+def layer_names_with_defaults(model, stored: Dict[int, str]) -> Dict[int, str]:
+    """The names Kloopy's layer list shows: the user's, else the model's default.
+
+    The defaults read "L2: Control"; the guide draws "L2" itself, so the prefix goes."""
+    names = {}
+    for i, full in enumerate(model.layer_names):
+        names[i] = full.split(": ", 1)[1] if full.startswith(f"L{i}: ") else full
+    names.update({i: n for i, n in stored.items() if n})
+    return names
+
+
 def load_macro_names(model_id: str) -> Dict[int, str]:
     """The macro names the user gave in Kloopy (macro_names.json); {} if none."""
     from .macros import MacroNames
@@ -274,7 +285,8 @@ class DeviceLink:
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
         self.macro_names = load_macro_names(self.device.model.model_id)
-        self.layer_names = load_layer_names(self.device.model.model_id)
+        self.layer_names = layer_names_with_defaults(
+            self.device.model, load_layer_names(self.device.model.model_id))
         apply_action_names()
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
