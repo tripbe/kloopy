@@ -215,34 +215,43 @@ Import window's preview). Buttons: Save current… / Apply… / More (rename, du
 delete to trash). Second view **Backups**: when and why each was made ("before importing VLC"),
 Restore…, and tidying up (keep the newest 30 per trackball; ask before the first clean-up).
 
-**Step 3: Import window.** One window instead of two:
+**Step 3: choose a file, then see it in Kloopy itself (preview mode).** The import window only
+chooses; the preview is the normal main window, showing the trackball as it would be.
+
+*Choosing* (one small window): the Kloopy collection loads by itself (last list kept for offline),
+titles instead of file names, grouped (apps, whole profiles, macros & tap/hold), search, filter
+by system and trackball, one entry per app that picks the version for the firmware (buttons or
+gestures per layer). Needs a generated and tested `presets/index.json`. Also: Open file…, My
+profiles, Backups, My Presets, another GitHub folder. Button: **Preview**.
+
+*Preview mode* in the main window, with a coloured bar across the top that can't be missed:
 
 ```
- Source: [ Kloopy collection v ]  [Open file…]        [search…]  System [Linux v]  [x] this trackball
- +-------------------------+----------------------------------------------+
- | Apps                    |  VLC · Linux · A+           (picture of the  |
- |   VLC                   |  Play / Pause, Fullscreen…   layer)          |
- |   Kdenlive              |                                              |
- | Whole profiles          |  Take: [x] 4 · VLC   into  [ 5 · Custom 5 v ]|
- |   KDE everyday          |  Get there with: [ Toggle on button 8 v ]    |
- | Macros & tap/hold       |  Replaces: layer 5 (3 buttons in use)        |
- +-------------------------+----------------------------------------------+
-                                               [Cancel]  [Import to layer 5]
+ PREVIEW: VLC → layer [ 5 · Custom 5 v ]   Get there with [ Toggle on button 8 v ]
+ Nothing is on the trackball yet.  ( ) Now  (•) Preview    [Discard] [Save as profile…] [Put on trackball]
 ```
 
-- Loads by itself when opened (needs the network; the last list is kept for offline use). "Kloopy collection" = `tripbe/kloopy@main:presets`;
-  another repo is behind "Other GitHub folder…".
-- Titles instead of file names, grouped by kind, filtered by system and trackball. That needs a
-  small `presets/index.json` (title, kind, app, system, trackball per file), generated and
-  tested; folders without one keep the plain list.
-- Layers are chosen in the same window. An app layer goes to the first empty layer by default,
-  and each chosen layer can get its own target, not only when a single one is ticked.
-- **"Get there with"**: puts the switch to the new layer on a button, gesture or tap/hold slot.
-  Without it an imported app layer can't be reached.
-- The preview draws the layer on the trackball picture, with the action names.
-- "My Presets" becomes a source in the same list.
+- Everything works as usual: layer tabs, All layers, tooltips, Macros and Custom Firmware tabs,
+  and editing, so a preset can be adapted before it is written. "Save as profile…" needs no trackball.
+- A layer file is shown on top of a copy of the current trackball, a whole profile by itself.
+  What differs from the trackball is marked: buttons, wheels, layer tabs, macros, settings.
+- "Now / Preview" switches the picture for comparing.
+- "Put on trackball" lists the changes in short (macros that type text or press system
+  shortcuts by name), asks once, makes the full backup and writes; Undo works as for an import.
+
+*How:* the window already runs on `MockPloopyDevice` (`--offline`). Preview mode swaps `self.device`
+for a mock filled from the snapshot plus the file, and `self.store` and the name stores for a
+temporary folder, so nothing typed in a preview reaches the real settings; leaving swaps them back.
+The real device stays open but unused. Writing goes through `_apply_whole_profile`.
+Off during a preview: Live Matrix Test, Build & Flash, device switching, Rescan, KDE Mouse, the
+bootloader jump. Before writing: the same trackball must still be there, unchanged
+since the preview began (else ask). Closing the window or the tray's profile switch asks first.
+The gesture guide keeps showing the real trackball. Mock and firmware must match: gesture cells,
+macro slots and custom firmware or not are copied from the real one.
+
+The layer dialog, the text confirmation and the picture inside the import window aren't needed then.
 
 **Step 4: Export** from the Profiles tab and File menu with the same layer list; the VIA format
 moves to an "other formats" choice.
 
-Order: 3 (the app layers need it most), then 2 and 4.
+Order: 3 in two parts, first preview mode (for Open file…), then the chooser with the index; then 2 and 4.
