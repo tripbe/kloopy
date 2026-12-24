@@ -5,6 +5,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## Unreleased
 
+- **Gesture guide: every layer has a name.** Layers you didn't name in Kloopy show the same
+  default name as Kloopy's layer list (e.g. A+ "Base (Left)", "Control"), in the ring and on
+  the layer-switch gestures, instead of "Layer 2".
 - **macOS: a native Apple silicon app** (`Kloopy-<version>-macos-arm64.dmg`), next to the Intel
   one. It doesn't need Rosetta, which Apple is phasing out after macOS 27. Both run on macOS 11+.
 
