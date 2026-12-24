@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
@@ -150,6 +150,7 @@ from .profiles import (
     profile_name_prefix,
     save_layout_json,
 )
+from .saving import TICK_MS, SavingMixin
 
 
 class ShortcutRecorderButton(QPushButton):
@@ -237,7 +238,7 @@ class KdeLayer3Dialog(QDialog):
             f"Configure <b>#{trig_btn.col + 1} {trig_btn.name}</b> on Layer 0 to activate "
             f"<b>Layer {layer_idx}</b> with a ready-to-use <b>KDE Plasma 6</b> button map for "
             f"<b>{model.name}</b>.\n"
-            "Your current keymap will be backed up automatically first."
+            "Your current button map will be backed up automatically first."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -308,7 +309,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
-class MainWindow(PreviewMixin, QMainWindow):
+class MainWindow(PreviewMixin, SavingMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -349,8 +350,11 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
         self._copied_action: Optional[int] = None  # button menu: Copy action / Paste
         self._import_into: Optional[int] = None  # "Load a layer into this one…"
-        self._undo_stack: List[Union[List[List[int]], TrackballSnapshot]] = []
-        self._close_to_tray: bool = False
+        # a button map, a snapshot (imports), or a function that takes one change back
+        self._undo_stack: List[Union[List[List[int]], TrackballSnapshot, Callable[[], object]]] = []
+        self._saved_keymap = [list(r) for r in self.keymap]  # what the trackball has (saving.py)
+        self._load_saving_mode()
+        self._close_to_tray: bool = self.profile_store.load_ui_state().get("close_to_tray") is True
         self._has_custom_fw: bool = False
         self._macro_count: int = 0
         self.tray_icon: Optional[QSystemTrayIcon] = None
@@ -378,7 +382,7 @@ class MainWindow(PreviewMixin, QMainWindow):
 
         # Top toolbar row
         top_bar = QHBoxLayout()
-        top_bar.addWidget(QLabel("Device:"))
+        top_bar.addWidget(QLabel("Trackball:"))
         self.device_combo = QComboBox()
         self.device_combo.setMinimumWidth(230)
         self.device_combo.currentIndexChanged.connect(self._on_device_combo_changed)
@@ -401,7 +405,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.btn_export.clicked.connect(self._save_layout_json)
         top_bar.addWidget(self.btn_export)
 
-        self.btn_live_test = QPushButton("Live Matrix Test")
+        self.btn_live_test = QPushButton("Button test")
         self.btn_live_test.setCheckable(True)
         self.btn_live_test.setToolTip("Highlight physical trackball buttons on screen as you press them")
         self.btn_live_test.toggled.connect(self._toggle_live_test)
@@ -418,11 +422,17 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.btn_undo.clicked.connect(self._undo)
         top_bar.addWidget(self.btn_undo)
 
-        self.btn_reconnect = QPushButton("Rescan / Read")
-        self.btn_reconnect.clicked.connect(lambda: self.refresh_device_list(connect_initial=True))
+        self.btn_reconnect = QPushButton("Read again")
+        self.btn_reconnect.clicked.connect(self._rescan)
         top_bar.addWidget(self.btn_reconnect)
 
+        self.btn_settings = QPushButton("Settings…")
+        self.btn_settings.setToolTip("How changes are saved, the system tray and the gesture guide")
+        self.btn_settings.clicked.connect(self._open_settings)
+        top_bar.addWidget(self.btn_settings)
+
         main_layout.addLayout(top_bar)
+        main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
 
         # Layer selector bar
@@ -454,12 +464,6 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.btn_overview.setCheckable(True)
         self.btn_overview.setToolTip("Show every button on every layer in one table")
         layer_row.addWidget(self.btn_overview)
-
-        self.chk_tray = QCheckBox(
-            "Minimize to KDE tray on close" if platform_support.desktop() == "kde" else "Minimize to system tray on close"
-        )
-        self.chk_tray.toggled.connect(self._on_tray_toggle)
-        layer_row.addWidget(self.chk_tray)
         main_layout.addLayout(layer_row)
 
         # "you can get stuck on this layer", with the cure
@@ -551,7 +555,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             self.builder_key_combo.addItem(label, code)
         self.builder_key_combo.currentIndexChanged.connect(self._update_builder_preview)
         key_row.addWidget(self.builder_key_combo, stretch=1)
-        btn_apply_builder = QPushButton("Apply Shortcut")
+        btn_apply_builder = QPushButton("Set")
         btn_apply_builder.clicked.connect(self._apply_builder_shortcut)
         key_row.addWidget(btn_apply_builder)
         bv.addLayout(key_row)
@@ -570,7 +574,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.human_input.setPlaceholderText("e.g. Meta+Alt+C or ctrl+meta+left…")
         self.human_input.returnPressed.connect(self._apply_human_input)
         self.human_input.textEdited.connect(self._on_human_text_edited)
-        btn_apply_human = QPushButton("Apply")
+        btn_apply_human = QPushButton("Set")
         btn_apply_human.clicked.connect(self._apply_human_input)
         human_row.addWidget(self.human_input, stretch=1)
         human_row.addWidget(btn_apply_human)
@@ -592,7 +596,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         btn_copy_raw = QPushButton("Copy")
         btn_copy_raw.setToolTip("Copy Raw QMK keycode to clipboard")
         btn_copy_raw.clicked.connect(lambda: QApplication.clipboard().setText(self.raw_input.text()))
-        btn_apply_raw = QPushButton("Apply")
+        btn_apply_raw = QPushButton("Set")
         btn_apply_raw.clicked.connect(self._apply_raw_input)
         raw_row.addWidget(self.raw_input, stretch=1)
         raw_row.addWidget(btn_copy_raw)
@@ -624,6 +628,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
+        self.macro_editor.macrosReplaced.connect(self._on_macros_replaced)
         self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
         self.macro_editor.githubRequested.connect(self._open_import_dialog)
         self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
@@ -635,7 +640,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.profiles_tab.exportRequested.connect(self._export_saved_profile)
         self.profiles_tab.filesChanged.connect(self._rebuild_tray_menu)
         self.profiles_tab.statusMessage.connect(lambda m: self._report(m, 5000))
-        btn_factory = QPushButton("Restore Factory Defaults")
+        btn_factory = QPushButton("Reset button map…")
         btn_factory.clicked.connect(self._restore_factory_defaults)
         self.profiles_tab.buttons.addStretch(1)
         self.profiles_tab.buttons.addWidget(btn_factory)
@@ -643,7 +648,7 @@ class MainWindow(PreviewMixin, QMainWindow):
 
         # KDE Mouse (KWin Wayland per-device libinput settings) tab
         kde_mouse_tab = self._build_kde_mouse_tab()
-        self.kde_mouse_tab_index = self.right_tabs.addTab(kde_mouse_tab, "KDE Mouse")
+        self.kde_mouse_tab_index = self.right_tabs.addTab(kde_mouse_tab, "This computer")
         self.right_tabs.setTabVisible(self.kde_mouse_tab_index, self._kde_mouse_supported)
 
         # KDE custom firmware (Channel 0x50) tab — A+, Nano 2 and Adept
@@ -651,11 +656,14 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.canvas.ballClicked.connect(self._on_ball_clicked)
         self.canvas.keycodeDropped.connect(self._on_keycode_dropped)
-        self.custom_fw_panel.unsavedChanged.connect(self._on_unsaved_changed)
-        self._unsaved_timer = QTimer(self)
-        self._unsaved_timer.setInterval(1000)
-        self._unsaved_timer.timeout.connect(self.custom_fw_panel.check_unsaved)
-        self._unsaved_timer.start()
+        self.custom_fw_panel.flatProfileRequested.connect(self._set_flat_profile)
+        self.custom_fw_panel.chk_accel_en.toggled.connect(lambda _on: self._update_accel_hints())
+        self.custom_fw_panel.settingsReset.connect(self._on_settings_reset)
+        self.custom_fw_panel.tapHoldDone.connect(self._save_taphold)
+        self._settings_timer = QTimer(self)
+        self._settings_timer.setInterval(TICK_MS)
+        self._settings_timer.timeout.connect(self._settings_tick)
+        self._settings_timer.start()
         self.canvas.set_tooltip_provider(self._button_tooltip)
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
@@ -668,7 +676,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             lambda d: self._show_gesture_cells(d))
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
-        self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Custom Firmware")
+        self._custom_fw_tab_index = self.right_tabs.addTab(self.custom_fw_panel, "Kloopy firmware")
 
         self.setStatusBar(QStatusBar(self))
 
@@ -816,7 +824,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         btn_jump_kde_mouse.clicked.connect(
             lambda: self.right_tabs.setCurrentIndex(self.kde_mouse_tab_index)
         )
-        btn_jump_custom_fw = QPushButton("Custom FW Wheel Turning…")
+        btn_jump_custom_fw = QPushButton("Wheel settings…")
         btn_jump_custom_fw.clicked.connect(self._jump_to_wheel_settings_tab)
         sr.addWidget(btn_jump_kde_mouse)
         btn_jump_kde_mouse.setVisible(self._kde_mouse_supported)
@@ -859,7 +867,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             except ValueError:
                 pass
 
-        self._store_wheel_config(cfg, also_global=True)
+        self._store_wheel_config(cfg)
 
     def _toggle_wheel_advanced(self, on: bool) -> None:
         self.wheel_ctx_advanced.setVisible(on)
@@ -877,20 +885,10 @@ class MainWindow(PreviewMixin, QMainWindow):
     def _on_wheel_target_changed(self) -> None:
         self._refresh_canvas_and_summary()
 
-    def _store_wheel_config(self, cfg, also_global: bool = False) -> None:
-        """Show `cfg` and save the shown layer's wheel settings on the trackball at once."""
-        panel = self.custom_fw_panel
-        panel.load_config_into_ui(cfg)
-        client = panel.client
-        if client is not None:
-            try:
-                if also_global:
-                    client.write_wheels_global(cfg.wheels)
-                client.write_wheel_layer(self.current_layer, cfg.wheels.layers[self.current_layer])
-                panel.commit_wheels()
-                self.statusBar().showMessage(f"Saved the wheel setting for layer {self.current_layer}.", 4000)
-            except Exception as exc:
-                QMessageBox.warning(self, "Wheel setting not saved", str(exc))
+    def _store_wheel_config(self, cfg) -> None:
+        """Show `cfg` and take it over without waiting for the settings timer."""
+        self.custom_fw_panel.load_config_into_ui(cfg)
+        self._settle_settings()
         self._refresh_canvas_and_summary()
 
     def _set_wheel_turn(self, mode: int, cw: Optional[int] = None, ccw: Optional[int] = None) -> None:
@@ -1012,6 +1010,18 @@ class MainWindow(PreviewMixin, QMainWindow):
         prof_row.addWidget(self.rb_accel_flat)
         prof_row.addStretch(1)
         pg.addLayout(prof_row)
+        self.accel_hint = QWidget()
+        hint = QHBoxLayout(self.accel_hint)
+        hint.setContentsMargins(0, 0, 0, 0)
+        lbl = QLabel("Your trackball can accelerate the pointer itself: precise when slow, fast when fast, "
+                     "and the same on every computer.")
+        lbl.setWordWrap(True)
+        hint.addWidget(lbl, stretch=1)
+        btn = QPushButton("Show…")
+        btn.clicked.connect(self._show_trackball_acceleration)
+        hint.addWidget(btn)
+        self.accel_hint.setVisible(False)
+        pg.addWidget(self.accel_hint)
         layout.addWidget(ptr_group)
 
         # General / Ergonomics
@@ -1028,9 +1038,9 @@ class MainWindow(PreviewMixin, QMainWindow):
 
         # Action buttons
         btn_row = QHBoxLayout()
-        btn_refresh = QPushButton("Refresh from KDE")
+        btn_refresh = QPushButton("Read again")
         btn_refresh.clicked.connect(self.refresh_kde_mouse)
-        btn_defaults = QPushButton("Reset KDE Mouse Defaults")
+        btn_defaults = QPushButton("Reset to defaults")
         btn_defaults.clicked.connect(self._reset_kde_mouse_defaults)
         btn_row.addWidget(btn_refresh)
         btn_row.addWidget(btn_defaults)
@@ -1053,6 +1063,21 @@ class MainWindow(PreviewMixin, QMainWindow):
         ]
         return tab
 
+    def _show_trackball_acceleration(self) -> None:
+        self.right_tabs.setCurrentIndex(self._custom_fw_tab_index)
+        self.custom_fw_panel.show_acceleration()
+
+    def _set_flat_profile(self) -> None:
+        """The trackball accelerates: KDE's own acceleration goes off for it."""
+        self.rb_accel_flat.setChecked(True)
+
+    def _update_accel_hints(self) -> None:
+        panel = self.custom_fw_panel
+        kde = self._kde_mouse_supported and self.kde_mouse.available
+        panel.set_os_acceleration(self.kde_mouse_settings.flat_acceleration if kde else None)
+        self.accel_hint.setVisible(self._has_custom_fw and panel.client is not None
+                                   and not panel.chk_accel_en.isChecked())
+
     def _build_menubar(self) -> None:
         file_menu = submenu(self.menuBar(), "&File")
 
@@ -1069,13 +1094,20 @@ class MainWindow(PreviewMixin, QMainWindow):
         file_menu.addAction(act_export)
 
         file_menu.addSeparator()
+        act_settings = QAction("&Settings…", self)
+        act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)  # macOS: in the app menu
+        act_settings.setShortcut(QKeySequence.StandardKey.Preferences)
+        act_settings.triggered.connect(self._open_settings)
+        file_menu.addAction(act_settings)
+
+        file_menu.addSeparator()
         act_quit = QAction("&Quit", self)
         act_quit.setShortcut(QKeySequence.StandardKey.Quit)
         act_quit.triggered.connect(self._quit_app)
         file_menu.addAction(act_quit)
 
         self.view_menu = submenu(self.menuBar(), "&View")
-        act_hud = QAction("On-screen Gesture Guide…", self)
+        act_hud = QAction("Gesture guide…", self)
         act_hud.triggered.connect(self._open_hud_settings)
         self.view_menu.addAction(act_hud)
         self.view_menu.addSeparator()
@@ -1087,7 +1119,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self._help_menu = help_menu
 
     def _maybe_start_guide(self) -> None:
-        """A trackball with gesture events is connected: start the on-screen gesture guide
+        """A trackball with gesture events is connected: start the gesture guide
         (its own process) unless it runs already or is switched off in its settings. Once
         per Kloopy session; the guide keeps running after Kloopy closes (tray icon: Quit)."""
         if getattr(self, "_guide_start_tried", False):
@@ -1104,11 +1136,16 @@ class MainWindow(PreviewMixin, QMainWindow):
             if not hud.settings_path().exists():
                 hud.save_settings(settings)  # the choice is on record (and in the dialog) from now on
         except Exception as exc:  # never let the guide stop Kloopy from starting
-            self._log(f"Could not start the on-screen gesture guide: {exc}", logging.WARNING)
+            self._log(f"Could not start the gesture guide: {exc}", logging.WARNING)
             return
-        msg = ("Started the on-screen gesture guide (View → On-screen Gesture Guide… to change "
+        msg = ("Started the gesture guide (View → Gesture guide… to change "
                "or switch it off).")
         self._report(msg, 10000)  # status bar and log
+
+    def _open_settings(self) -> None:
+        from .settings_dialog import SettingsDialog
+
+        SettingsDialog(self).exec()
 
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog
@@ -1187,9 +1224,13 @@ class MainWindow(PreviewMixin, QMainWindow):
                     return i
         return 0
 
+    def _rescan(self) -> None:
+        if self._preview is not None or self._confirm_unsaved("reading the trackball again"):
+            self.refresh_device_list(connect_initial=True)
+
     def refresh_device_list(self, connect_initial: bool = True) -> None:
-        """Scan for connected Ploopy devices and populate the Device dropdown."""
-        if self._blocked_in_preview("Rescan"):
+        """Scan for connected Ploopy devices and populate the Trackball list."""
+        if self._blocked_in_preview("Reading again"):
             return
         self._syncing_device_combo = True
         try:
@@ -1347,7 +1388,7 @@ class MainWindow(PreviewMixin, QMainWindow):
 
     def _note_moved_device_path(self) -> None:
         """connect() may have followed the trackball to a new path (macOS, after a flash):
-        keep the Device dropdown and the remembered device pointing at it."""
+        keep the Trackball list and the remembered device pointing at it."""
         new_path = getattr(self.device, "device_path", None)
         index = self.device_combo.currentIndex()
         data = self.device_combo.itemData(index) if index >= 0 else None
@@ -1368,6 +1409,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             self._macro_count = info.macro_count
             self.canvas.set_model(self.model)
             self.keymap = self.device.get_keymap()
+            self._saved_keymap = [list(r) for r in self.keymap]
             self._sync_layer_combo(len(self.keymap))
             self._load_macros(info)
             is_mock = isinstance(self.device, MockPloopyDevice)
@@ -1384,14 +1426,14 @@ class MainWindow(PreviewMixin, QMainWindow):
             tel = self.custom_fw_panel.telemetry
             if not is_mock and self._has_custom_fw and tel is not None and tel.has_events:
                 self._maybe_start_guide()
-            fw_tag = " • Custom FW" if (self._has_custom_fw and not is_mock) else ""
+            fw_tag = " • Kloopy firmware" if (self._has_custom_fw and not is_mock) else ""
             if is_mock:
                 self.status_badge.setText(f"Offline • {len(self.keymap)} layers")
             else:
                 self.status_badge.setText(
                     f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}"
                 )
-            fw = "custom firmware" if self._has_custom_fw else "stock firmware"
+            fw = "Kloopy firmware" if self._has_custom_fw else "stock firmware"
             self._report(f"Connected: {info.name}, {len(self.keymap)} layers, {fw}.", 4000)
         except HidDeviceError as exc:
             self._has_custom_fw = False
@@ -1400,6 +1442,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             self.custom_fw_panel.attach_client(None, is_supported=self.model.supports_custom_fw, is_offline=True)
             self.canvas.set_custom_ring_colors({})
             self.keymap = self.model.factory_keymap_list()
+            self._saved_keymap = [list(r) for r in self.keymap]
             self._sync_layer_combo(len(self.keymap))
             self.status_badge.setText("Disconnected")
             self._report(str(exc), 8000, level=logging.WARNING)
@@ -1781,7 +1824,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         client = self._preview.live.client if self._preview is not None else self.custom_fw_panel.client
         try:
             if client is None:
-                text = f"{self.model.short_name}: this needs Kloopy's custom firmware (Build & Flash)."
+                text = f"{self.model.short_name}: this needs the Kloopy firmware (Build & Flash)."
                 ok = False
             else:
                 ok = client.go_to_layer(idx)
@@ -1865,7 +1908,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         below = m.addAction("Transparent (layer 0's action)" if gesture else "Transparent (use the layer below)",
                             lambda: self._write_single_keycode(layer, col, 0x0001))
         below.setEnabled(layer > 0 and code != 0x0001)
-        m.addAction("No action", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
+        m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
         target = layer_of_key(code)
         if target is not None and target < len(self.keymap) and target != layer:
             m.addSeparator()
@@ -1935,33 +1978,6 @@ class MainWindow(PreviewMixin, QMainWindow):
         self._refresh_canvas_and_summary()
         self._apply_keycode_to_selected(code)
 
-    def _on_unsaved_changed(self, dirty: bool) -> None:
-        self.right_tabs.setTabText(self._custom_fw_tab_index, "Custom Firmware •" if dirty else "Custom Firmware")
-        self.right_tabs.setTabToolTip(
-            self._custom_fw_tab_index,
-            "Settings changed but not saved on the trackball: Apply & Save" if dirty else "",
-        )
-
-    def _confirm_unsaved(self, what: str) -> bool:
-        """Ask before `what` when custom firmware settings are not saved. True: go on."""
-        panel = self.custom_fw_panel
-        if not panel.check_unsaved():
-            return True
-        ans = QMessageBox.question(
-            self, "Unsaved settings",
-            f"The custom firmware settings were changed but not saved on the trackball.\n"
-            f"Save them before {what}?",
-            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
-        )
-        if ans == QMessageBox.StandardButton.Save:
-            return panel.push_to_device_and_save()
-        if ans != QMessageBox.StandardButton.Discard:
-            return False
-        panel.discard_changes()
-        return True
-
     def _leds_editable(self) -> bool:
         return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
 
@@ -1969,7 +1985,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         if self._leds_editable():
             self.canvas.set_ball_action(True, f"Click to choose the LED colour for layer {self.current_layer}")
         elif self.model.has_leds:
-            self.canvas.set_ball_action(False, "LED colours need the Kloopy custom firmware (Build && Flash)")
+            self.canvas.set_ball_action(False, "LED colours need the Kloopy firmware (Build && Flash)")
         else:
             self.canvas.set_ball_action(False, f"The {html.escape(self.model.short_name)} has no LEDs")
 
@@ -1979,7 +1995,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             self.statusBar().showMessage(self.canvas._ball_hint.replace("&&", "&"), 6000)
             return
         if self.custom_fw_panel.edit_layer_color(self.current_layer, self):
-            self.statusBar().showMessage(f"Saved the LED colour for layer {self.current_layer} on the trackball.", 6000)
+            self._settle_settings()
 
     def _taphold_detail(self, kc: int) -> str:
         """Extra line for a button that runs a tap/hold slot."""
@@ -1987,7 +2003,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         i = kc - 0x7E4F
         if not (0 <= i < len(slots)):
             return ""
-        text = taphold_summary(slots[i]) or "empty: set it up in Custom Firmware → Tap / Hold"
+        text = taphold_summary(slots[i]) or "empty: set it up in Kloopy firmware → Tap / Hold"
         return f"<br><b>Slot {i + 1}:</b> {html.escape(text)}"
 
     def _update_picker_context(self) -> None:
@@ -2035,6 +2051,8 @@ class MainWindow(PreviewMixin, QMainWindow):
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
         )
         self.canvas.set_label_overrides(overrides)
+        self._update_pending_bar()
+        self._update_accel_hints()
         self._update_ball_action()
         self._refresh_layer_bar()
         dock = getattr(self, "overview_dock", None)
@@ -2149,22 +2167,27 @@ class MainWindow(PreviewMixin, QMainWindow):
             )
             self.lbl_wheel_ctx_info.setText(f"Stock Turn: <b>{turn_detail}</b><br>{kde_info}")
 
-    def _push_undo(self, snapshot: "Optional[TrackballSnapshot]" = None) -> None:
-        """The button map, or after an import a snapshot of everything it can change."""
+    def _push_undo(self, snapshot: "Union[TrackballSnapshot, Callable[[], object], None]" = None) -> None:
+        """The button map, a snapshot of everything an import can change, or a function."""
         self._undo_stack.append(snapshot or [list(r) for r in self.keymap])
         if len(self._undo_stack) > 30:
             self._undo_stack.pop(0)
         self.btn_undo.setEnabled(True)
 
     def _undo(self) -> None:
+        self._settle_settings()  # an edit made just now is the last step
         if not self._undo_stack:
             return
         prev = self._undo_stack.pop()
         self.btn_undo.setEnabled(bool(self._undo_stack))
+        if callable(prev):
+            if prev() is False:  # not possible now: keep the step
+                self._push_undo(prev)
+            return
         if isinstance(prev, TrackballSnapshot):
             self._restore_snapshot(prev)
             return
-        self._write_full_keymap(prev, record_undo=False, status_msg="Reverted last change.")
+        self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
 
     # ------------------------------------------------------------------
     # Log helpers
@@ -2197,13 +2220,13 @@ class MainWindow(PreviewMixin, QMainWindow):
             self._watch_timer.stop()
             return
         if not (self.device.connected and self._has_custom_fw):
-            self._log("Watch trackball needs a connected trackball with the custom firmware.", logging.WARNING)
+            self._log("Watch trackball needs a connected trackball with the Kloopy firmware.", logging.WARNING)
             self.log_pane.chk_watch.setChecked(False)
             return
         tel = self.custom_fw_panel.telemetry
         if tel is not None and getattr(tel, "build_flags", 0x02) & 0x02 == 0:
             self._log(
-                "Button presses can't be shown: this firmware was built without Live Matrix Test "
+                "Button presses can't be shown: this firmware was built without button test "
                 "support (Build & Flash option). Modes, layer and DPI are still watched.",
                 logging.WARNING,
             )
@@ -2225,7 +2248,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         if not cols:
             return "No gesture button on this layer: assign Mouse Gestures to a button"
         names = ", ".join(f"#{c + 1} {self.model.buttons[c].name}" for c in cols)
-        return f"Hold {names} and flick the ball"
+        return f"Hold {names} and move the ball"
 
     def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
         """Keycode a press on `col` triggers with `layer` on top (transparent keys fall through)."""
@@ -2273,9 +2296,12 @@ class MainWindow(PreviewMixin, QMainWindow):
         old = self.keymap[layer][col]
         self.keymap[layer][col] = kc & 0xFFFF
         btn_name = self.model.buttons[col].name
-        if self.device.connected:
+        if self._holding():
+            self._report(f"L{layer} #{col + 1} {btn_name}: {describe_keycode(kc)} waits for Save.", 4000)
+        elif self.device.connected:
             try:
                 self.device.set_keycode(layer, col, kc)
+                self._saved_keymap[layer][col] = kc & 0xFFFF
                 self._report(
                     f"L{layer} #{col + 1} {btn_name}: {describe_keycode(old)} → "
                     f"{describe_keycode(kc)} [{format_keycode(kc)}]",
@@ -2292,9 +2318,12 @@ class MainWindow(PreviewMixin, QMainWindow):
         self._refresh_canvas_and_summary()
 
     def _write_full_keymap(
-        self, new_keymap: List[List[int]], record_undo: bool = True, status_msg: str = "Keymap applied."
+        self, new_keymap: List[List[int]], record_undo: bool = True, status_msg: str = "Button map written.",
+        hold: Optional[bool] = None,
     ) -> bool:
-        """Returns False when the trackball didn't take it (the user has seen a warning)."""
+        """Returns False when the trackball didn't take it (the user has seen a warning).
+        hold: may wait for Save (saving.py). The default: an edit with its own undo step may, the
+        parts of an import or an Undo of one are written now."""
         if record_undo:
             self._push_undo()
         cols = self.model.cols
@@ -2304,6 +2333,10 @@ class MainWindow(PreviewMixin, QMainWindow):
             1 for li, row in enumerate(self.keymap) for ci, kc in enumerate(row)
             if li >= len(before) or ci >= len(before[li]) or before[li][ci] != kc
         )
+        if self._holding() and (record_undo if hold is None else hold):
+            self._refresh_canvas_and_summary()
+            self._report(status_msg, 5000)
+            return True
         if changed:
             self._log(f"Writing the button map: {changed} button(s) changed.")
         if self.device.connected:
@@ -2313,6 +2346,7 @@ class MainWindow(PreviewMixin, QMainWindow):
                 self._warn("HID Write Error", str(exc))
                 self.status_badge.setText("Disconnected")
                 return False
+        self._saved_keymap = [list(r) for r in self.keymap]
         self._refresh_canvas_and_summary()
         self._report(status_msg, 5000)
         return True
@@ -2343,7 +2377,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self._open_taphold_editor_for(kc)
 
     def _open_taphold_editor_for(self, kc: int) -> bool:
-        """A button with a tap/hold slot: show that slot in Custom Firmware → Tap / Hold."""
+        """A button with a tap/hold slot: show that slot in Kloopy firmware → Tap / Hold."""
         slot = kc - 0x7E4F
         if not (0 <= slot < len(self._taphold_slots())):
             return False
@@ -2479,20 +2513,20 @@ class MainWindow(PreviewMixin, QMainWindow):
 
     def _toggle_live_test(self, enabled: bool) -> None:
         if enabled:
-            if self._blocked_in_preview("Live Matrix Test"):
+            if self._blocked_in_preview("The button test"):
                 self.btn_live_test.setChecked(False)
                 return
             if not self.device.connected:
                 self.btn_live_test.setChecked(False)
                 self._report(
-                    f"Connect your {self.model.short_name} to use Live Matrix Test.", 4000
+                    f"Connect your {self.model.short_name} to use the button test.", 4000
                 )
                 return
             self._poll_timer.start()
-            msg = f"Live Matrix Test active — press any {self.model.short_name} button!"
+            msg = f"Button test on: press any {self.model.short_name} button!"
             if not self._has_custom_fw:
                 # Stock QMK VIA reports an all-zero matrix unless built with VIA_INSECURE
-                msg += " (Stock firmware may not report presses; the custom KDE firmware does.)"
+                msg += " (Stock firmware may not report presses; the Kloopy firmware does.)"
             self._report(msg, 5000)
         else:
             self._poll_timer.stop()
@@ -2559,6 +2593,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         for w in self._kde_mouse_controls:
             w.setEnabled(True)
         self._populate_kde_mouse_ui(settings)
+        self._update_accel_hints()
 
     def _populate_kde_mouse_ui(self, s: KdeMouseSettings) -> None:
         self._syncing_kde_ui = True
@@ -2628,6 +2663,7 @@ class MainWindow(PreviewMixin, QMainWindow):
 
     def _apply_kde_mouse_settings(self, settings: KdeMouseSettings) -> None:
         self.kde_mouse_settings = settings
+        self._update_accel_hints()
         if not self.kde_mouse.available:
             return
         try:
@@ -2684,12 +2720,12 @@ class MainWindow(PreviewMixin, QMainWindow):
                 "Device Mismatch",
                 f"Profile '{profile.name}' is for {profile.model.name}, "
                 f"but {self.model.name} is currently selected.\n"
-                "Switch the Device dropdown first and try again.",
+                "Switch the Trackball list first and try again.",
             )
             return
         if preview:
             self.open_preview(profile, path)
-        elif not self.close_preview("applying another profile"):
+        elif not (self.close_preview("applying another profile") and self._confirm_unsaved("applying the profile")):
             return
         elif profile.layer_indices is not None:  # a layer file in the profiles folder
             self._apply_layer_import(profile, {i: i for i in profile.layer_indices}, path)
@@ -2745,7 +2781,7 @@ class MainWindow(PreviewMixin, QMainWindow):
                 if not self.custom_fw_panel.push_to_device_and_save():
                     left_out.append("settings")
             else:
-                left_out.append("settings (they need the Kloopy custom firmware)")
+                left_out.append("settings (they need the Kloopy firmware)")
         return left_out
 
     def _apply_whole_profile(self, profile, backup_label: str, done: str) -> bool:
@@ -2841,9 +2877,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             QMessageBox.information(parent, "Apply Presets", "Connect the trackball first.")
             return False
         ed = self.macro_editor
-        if macros and ed.is_dirty():
-            QMessageBox.information(parent, "Apply Presets", "The Macros tab has unsaved changes: save or "
-                                    "discard them first, so they aren't written along with the presets.")
+        if not self._confirm_unsaved("applying the presets"):
             return False
         notes: List[str] = []
         empty_m = [i for i, s in enumerate(ed._slots) if not s.steps and not s.name]
@@ -2879,8 +2913,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             if fit_m:
                 lines.append("Macros into empty slots: " + ", ".join(p.name for p in fit_m))
             if fit_t:
-                lines.append("Tap/hold into empty slots: " + ", ".join(p.name for p in fit_t)
-                             + " (other unsaved Custom Firmware changes are saved too)")
+                lines.append("Tap/hold into empty slots: " + ", ".join(p.name for p in fit_t))
             if risky:
                 lines += ["", "⚠ These macros type text or press system shortcuts: " + ", ".join(risky)
                           + ". Only apply files you trust."]
@@ -2925,7 +2958,7 @@ class MainWindow(PreviewMixin, QMainWindow):
                 "Device Mismatch",
                 f"Layout '{profile.name}' is for {profile.model.name}, "
                 f"but {self.model.name} is currently selected.\n"
-                "Switch the Device dropdown to match and try again.",
+                "Switch the Trackball list to match and try again.",
             )
             return False
 
@@ -3005,7 +3038,7 @@ class MainWindow(PreviewMixin, QMainWindow):
                 except Exception as exc:
                     notes.append(f"The wheel turning wasn't saved: {exc}")
             elif self.model.model_id == "aplus":
-                notes.append("The wheel turning in the file needs the Kloopy custom firmware; it wasn't applied.")
+                notes.append("The wheel turning in the file needs the Kloopy firmware; it wasn't applied.")
         self._refresh_canvas_and_summary()
         self._import_notes = notes
         if notes and self._preview is None:  # a preview shows them in its bar
@@ -3110,9 +3143,11 @@ class MainWindow(PreviewMixin, QMainWindow):
             QMessageBox.information(
                 self,
                 "Bootloader Jump Unavailable",
-                "Rebooting into the bootloader from the app needs the custom KDE firmware.\n\n"
+                "Rebooting into the bootloader from the app needs the Kloopy firmware.\n\n"
                 "Instead: unplug the trackball, hold Button #1 (lower-left) and plug it back in.",
             )
+            return
+        if not self._confirm_unsaved("restarting the trackball"):
             return
         uf2_path = resources.output_firmware_dir() / custom_uf2_name(self.model)
         ans = QMessageBox.question(
@@ -3167,6 +3202,8 @@ class MainWindow(PreviewMixin, QMainWindow):
             return
         if not self.model.supports_custom_fw:
             return
+        if not self._confirm_unsaved("opening Build & Flash"):
+            return
         # VIA resets the button map when the firmware's build date changes: keep a copy
         snapshot: Optional[List[List[int]]] = None
         backup: Optional[str] = None
@@ -3209,7 +3246,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         """
         self.reconnect_device()
         if not self.device.connected:
-            raise HidDeviceError("the app could not reconnect to the trackball (try Rescan / Read)")
+            raise HidDeviceError("the app could not reconnect to the trackball (try Read again)")
         def restore_macros() -> str:
             # after the button map, so a macro problem can't stop the map restore
             if macros is None or not self._macro_count:
@@ -3234,7 +3271,8 @@ class MainWindow(PreviewMixin, QMainWindow):
             restored.append([0x0001] * self.model.cols)
         if restored == self.keymap:
             return "Reconnected. Button map was not reset by the flash; nothing to restore." + restore_macros()
-        self._write_full_keymap(restored, record_undo=True, status_msg="Restored your button map after flashing.")
+        self._write_full_keymap(restored, record_undo=True, hold=False,
+                                status_msg="Restored your button map after flashing.")
         if self.device.get_keymap() != restored:
             raise HidDeviceError("writing the button map back did not stick; import the pre_flash backup")
         dropped = len(keymap) - n
@@ -3284,9 +3322,9 @@ class MainWindow(PreviewMixin, QMainWindow):
     def _restore_factory_defaults(self) -> None:
         ans = QMessageBox.question(
             self,
-            "Restore Factory Defaults",
-            f"Reset all {len(self.keymap)} layers on the {self.model.name} back to factory defaults?\n"
-            "(A backup of your current keymap will be saved first.)",
+            "Reset button map",
+            f"Reset all {len(self.keymap)} layers on the {self.model.name} to defaults?\n"
+            "(A backup of your current button map will be saved first.)",
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
@@ -3296,15 +3334,17 @@ class MainWindow(PreviewMixin, QMainWindow):
         self._write_full_keymap(
             self.model.factory_keymap_list(len(self.keymap)),
             record_undo=True,
-            status_msg=f"Restored factory defaults. Backup saved to {backup.name}",
+            hold=False,  # it asked
+            status_msg=f"Reset the button map. Backup saved to {backup.name}",
         )
 
     # ------------------------------------------------------------------
     # Tray lifecycle
     # ------------------------------------------------------------------
 
-    def _on_tray_toggle(self, checked: bool) -> None:
-        self._close_to_tray = checked
+    def set_close_to_tray(self, on: bool) -> None:
+        self._close_to_tray = on
+        self.profile_store.update_ui_state(close_to_tray=on)
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
@@ -3319,7 +3359,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.activateWindow()
 
     def _quit_app(self) -> None:
-        if not self.close_preview("closing Kloopy"):
+        if not (self.close_preview("closing Kloopy") and self._confirm_unsaved("closing Kloopy")):
             return
         self._poll_timer.stop()
         self.device.close()

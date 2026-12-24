@@ -148,7 +148,7 @@ The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders und
 
 ### Build & Flash from the app
 
-The configurator's **Build & Flash Firmware…** button (custom firmware tab) does the whole
+The configurator's **Build & Flash Firmware…** button (Kloopy firmware tab) does the whole
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
@@ -260,7 +260,7 @@ was saved just before the flash, from the `backups` folder in Kloopy's settings 
 Profiles → Import
 Layout JSON, or `kloopy --import-json <file>`).
 
-**Live Matrix Test, or button presses in the log, show nothing**
+**The button test, or button presses in the log, show nothing**
 The firmware was built without "Live Matrix Test support". Turn it on in Build & Flash and
 reflash. Stock VIA firmware never reports buttons.
 

@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         win = MainWindow()
 
     if args.tray and win.tray_icon is not None:
-        win.chk_tray.setChecked(True)
+        win._close_to_tray = True  # for this start only
     else:
         win.show()
     return app.exec()

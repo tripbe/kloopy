@@ -111,7 +111,7 @@ class Changes:
         if self.macros:
             parts.append(f"{len(self.macros)} macro{'s' if len(self.macros) != 1 else ''}")
         if self.settings:
-            parts.append("custom firmware settings")
+            parts.append("settings")
         if self.names:
             parts.append("names")
         return " · ".join(parts) or "nothing differs from the trackball"
@@ -242,7 +242,7 @@ class PreviewBar(QFrame):
         self.btn_discard.clicked.connect(self.discardRequested.emit)
         self.btn_save = QPushButton("Save as Profile…")
         self.btn_save.clicked.connect(self.saveRequested.emit)
-        self.btn_commit = QPushButton("Put on Trackball…")
+        self.btn_commit = QPushButton("Put on trackball…")
         self.btn_commit.setStyleSheet("font-weight: bold;")
         self.btn_commit.clicked.connect(self.commitRequested.emit)
         for b in (self.btn_discard, self.btn_save, self.btn_commit):
@@ -334,11 +334,6 @@ class PreviewMixin:
         if self._preview is not None and not self.close_preview("opening another file", always_ask=False):
             return False
         if not self._confirm_unsaved("opening a preview"):
-            return False
-        if self.macro_editor.is_dirty() and QMessageBox.question(
-            self, "Unsaved macros", "The Macros tab has changes that aren't saved on the trackball.\n"
-            "Open the preview and drop them?",
-        ) != QMessageBox.StandardButton.Yes:
             return False
         self.btn_live_test.setChecked(False)
         self.log_pane.chk_watch.setChecked(False)
@@ -481,14 +476,15 @@ class PreviewMixin:
         return True
 
     def _flush_preview_edits(self) -> None:
-        """Edits still waiting for "Save" in the Macros or Custom Firmware tab belong to the preview."""
+        """Edits not taken over yet (unfinished macros and slots, a setting changed just now)
+        belong to the preview."""
         if self.macro_editor.is_dirty():
             self.macro_editor.save_to_device()
-        if self.custom_fw_panel.check_unsaved():
+        if self.custom_fw_panel.is_dirty():
             self.custom_fw_panel.push_to_device_and_save()
 
     def _preview_edited(self) -> bool:
-        return (self.macro_editor.is_dirty() or bool(self.custom_fw_panel.check_unsaved())
+        return (self.macro_editor.is_dirty() or self.custom_fw_panel.is_dirty()
                 or self._snapshot().key() != self._preview.applied)
 
     # ---- the bar ----------------------------------------------------------
@@ -644,7 +640,7 @@ class PreviewMixin:
             if risky:
                 lines.append(f"⚠ Typing text or system shortcuts: {', '.join(risky)}")
         if ch.settings:
-            lines.append("Custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
+            lines.append("Settings (gestures, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
         if ch.names:
             lines.append("Names")
         if st.mapping is None and st.profile.kde_mouse is not None and self.kde_mouse.available:
@@ -676,7 +672,7 @@ class PreviewMixin:
         moved = keymap != st.snapshot.profile.keymap or (
             config is not None and config != st.snapshot.profile.custom_config.to_dict())
         ans = QMessageBox.question(
-            self, "Put on Trackball",
+            self, "Put on trackball",
             f"Write '{st.profile.name}' to your {self.model.name}?\n\n{self._commit_text(new, ch)}\n\n"
             + ("⚠ The trackball was changed since the preview was opened; those changes may be replaced.\n" if moved else "")
             + "Everything is backed up first; Undo brings it back.")

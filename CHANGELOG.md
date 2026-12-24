@@ -5,6 +5,17 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## Unreleased
 
+- **You choose how changes are saved** (new Settings window). At once, the default: every change is on the
+  trackball right away, and Undo now also takes back wheel, gesture, LED, DPI, drag scroll, tap/hold and
+  macro changes. Or when you click Save: changes wait, and a bar lists them with Save and Discard.
+  "Apply & Save to Trackball EEPROM" is gone; macros and tap/hold slots have a Done button.
+- **Quitting asks about unfinished macros and slots** instead of dropping them, also from the menu and the
+  tray icon. "Keep running in the system tray" moved to Settings and is remembered.
+- **Pointer acceleration is easy to find.** The trackball's own acceleration (by drashna, burkfers and
+  Wimads) now says what it does, each number has an explanation, the mouse settings page points to it, and
+  when it's on Kloopy offers to switch off KDE's own acceleration, so the two don't add up.
+- Fixed a rare crash after copying a layer or renaming an action.
+- **One word for one thing** in the main window: "Kloopy firmware", "Button test", "Read again", "Nothing".
 - **Your own names for actions.** Call Shift+Meta+S "Screenshot" once, in the new Name field of the
   Assign pane or with a right-click on an action, and the name shows on every button, gesture and
   wheel that uses it, and in the gesture guide; or only on one layer (Space = "Play / Pause" on a

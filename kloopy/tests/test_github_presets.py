@@ -305,7 +305,7 @@ class ImportConfirmationTests(unittest.TestCase):
         text = asked[0]
         self.assertIn("Layer 7", text)  # every layer, not just the first five
         self.assertIn("Typing text or system shortcuts: Run", text)
-        self.assertIn("Custom firmware settings", text)
+        self.assertIn("Settings (gestures", text)
 
 
 class ImportWindowAndApplyTests(unittest.TestCase):

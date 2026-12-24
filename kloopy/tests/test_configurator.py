@@ -275,7 +275,7 @@ class ProfileStoreTests(unittest.TestCase):
             try:
                 # 1. On Ploopy A+, 'Custom Firmware' tab is visible and picker has A+-only keycodes
                 self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
-                self.assertEqual(win.right_tabs.tabText(win._custom_fw_tab_index), "Custom Firmware")
+                self.assertEqual(win.right_tabs.tabText(win._custom_fw_tab_index), "Kloopy firmware")
                 def mouse_labels() -> str:
                     win.picker.select("list", "Mouse")
                     lw = win.picker.list
@@ -3306,79 +3306,6 @@ class DragDropAndUnsavedTests(unittest.TestCase):
         c = page.view._rect(key).center()
         QTest.mouseClick(page.view, Qt.MouseButton.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
         self.assertEqual(got, [0x04])
-
-    def test_unsaved_marker_and_partial_saves(self):
-        win = self._window()
-        panel = win.custom_fw_panel
-        self.assertFalse(panel.check_unsaved())
-        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
-        self.assertTrue(panel.check_unsaved())
-        self.assertIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
-        self.assertIn("unsaved", panel.btn_apply_eeprom.text())
-        self.assertTrue(panel.push_to_device_and_save())
-        self.assertFalse(panel.check_unsaved())
-        self.assertNotIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
-        # a wheel preset saves only the wheels: an unsaved LED change stays marked
-        panel.spn_led_bright.setValue((panel.spn_led_bright.value() + 30) % 255)
-        win._on_button_selected(6)
-        win._wheel_preset_buttons["Volume"].click()
-        self.assertTrue(panel.check_unsaved())
-
-    def test_wheel_preset_does_not_store_unsaved_leds(self):
-        win = self._window()
-        panel = win.custom_fw_panel
-        client, saved = panel.client, panel.spn_led_bright.value()
-        panel.spn_led_bright.setValue(33)
-        stored, commit = [], client.commit_eeprom
-
-        def spy():
-            stored.append(client.read_all().leds.brightness)
-            commit()
-
-        client.commit_eeprom = spy
-        win._on_button_selected(6)
-        win._wheel_preset_buttons["Volume"].click()
-        self.assertEqual(stored, [saved])
-        self.assertEqual(client.read_all().leds.brightness, 33)  # still shown on the ring
-        self.assertTrue(panel.check_unsaved())
-
-    def test_discard_puts_the_leds_and_fields_back(self):
-        from unittest import mock
-        from PyQt6.QtWidgets import QMessageBox
-        from kloopy import main_window
-        win = self._window()
-        panel = win.custom_fw_panel
-        before = panel.client.read_all().to_dict()
-        tick = panel.spn_vol_tick.value()
-        panel.spn_led_bright.setValue(33)
-        panel.spn_vol_tick.setValue(tick + 40)
-        with mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-        self.assertEqual(panel.client.read_all().to_dict(), before)
-        self.assertEqual(panel.spn_vol_tick.value(), tick)
-        self.assertFalse(panel.check_unsaved())
-
-    def test_reminder_on_close_and_device_switch(self):
-        from unittest import mock
-        from PyQt6.QtWidgets import QMessageBox
-        from kloopy import main_window
-        win = self._window()
-        panel = win.custom_fw_panel
-        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
-        ask = mock.patch.object(main_window.QMessageBox, "question")
-        with ask as q:
-            q.return_value = QMessageBox.StandardButton.Cancel
-            self.assertFalse(win._confirm_unsaved("closing Kloopy"))
-            q.return_value = QMessageBox.StandardButton.Discard
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-            panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
-            q.return_value = QMessageBox.StandardButton.Save
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-        self.assertFalse(panel.check_unsaved())  # Save wrote it
-        with mock.patch.object(main_window.QMessageBox, "question") as q:
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-            q.assert_not_called()  # nothing unsaved: no question
-
 
 
 class OverviewJumpTests(unittest.TestCase):

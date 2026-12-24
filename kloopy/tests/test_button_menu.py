@@ -99,7 +99,7 @@ class ButtonMenuTests(unittest.TestCase):
         swap.trigger()
         self.assertEqual(self.dev.get_keymap()[0][:2], [K("KC_A") + 1, K("KC_A")])
         self.actions(2, 6)["Transparent (use the layer below)"].trigger()
-        self.actions(3)["No action"].trigger()
+        self.actions(3)["Nothing"].trigger()
         self.assertEqual((self.dev.get_keymap()[6][2], self.dev.get_keymap()[0][3]), (T, 0))
         self.assertFalse(self.actions(0)["Transparent (use the layer below)"].isEnabled())
 

@@ -194,6 +194,8 @@ capability byte and still jumps at once.
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── saving.py          At once or on Save; undo                 │
+│  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
 │  ├── profiles_tab.py    The Profiles tab                         │
@@ -298,6 +300,23 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                   custom_tabs.py shows/hides custom settings tabs
 ```
 
+### Saving (`saving.py`, `settings_dialog.py`)
+
+`saving_mode` (in `ui_state.json`) is `at_once` or `on_save`. Both use the same paths:
+
+- **Button map:** `_write_single_keycode` / `_write_full_keymap` write, or only change `self.keymap`
+  while `_holding()`; `_saved_keymap` is what the trackball has.
+- **Settings:** `_settings_tick` (every 0.5 s) waits until the edited fields are left alone, then
+  `_settle_settings` makes one undo step and, at once, calls `CustomFirmwarePanel.store(parts)`.
+  Only changed parts are written, so a DPI step chosen on the trackball isn't set back by another setting.
+- A commit stores everything the firmware holds at that moment, so LED changes that are only shown step
+  aside for it (`_commit`).
+- **Macros and tap/hold slots** are drafts until "Done", in both modes.
+- **Imports, layer moves, profile switches and resets** ask, settle what waits first
+  (`_confirm_unsaved`), and write when confirmed.
+- The undo stack holds button maps, snapshots (imports) and functions (settings, macros).
+- A preview works on its copy at once, in either mode.
+
 ### Preview mode (`preview_mode.py`)
 
 A profile or layer file is shown in the normal main window before it is on the trackball.
@@ -308,11 +327,11 @@ A profile or layer file is shown in the normal main window before it is on the t
   leaving. So nothing done in a preview reaches the trackball or the stored names, and editing
   works as usual.
 - **Layer files** are laid over the copy, on the layers the user picks; **whole profiles** replace it.
-- **"Put on Trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
+- **"Put on trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
   meanwhile), asks once, makes a full backup and writes only what differs. Undo is one step. If the
   trackball is gone, the preview stays open or is saved to the backups folder.
-- **Off during a preview** (`_blocked_in_preview`): Rescan, switching the trackball, moving a layer,
-  Live Matrix Test, the bootloader and Build & Flash.
+- **Off during a preview** (`_blocked_in_preview`): Read again, switching the trackball, moving a layer,
+  the button test, the bootloader and Build & Flash.
 - The mock must keep matching the firmware: whether it has custom firmware and gesture cells is
   copied from the real trackball.
 

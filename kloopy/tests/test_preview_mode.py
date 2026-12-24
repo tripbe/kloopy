@@ -122,7 +122,7 @@ class PreviewTests(unittest.TestCase):
         self.assertFalse(self.win.commit_preview())
         self.assertIsNotNone(self.win._preview)
         self.assertIn("Typing text or system shortcuts: Run", self.asked[0])
-        self.assertIn("Custom firmware settings", self.asked[0])
+        self.assertIn("Settings (gestures", self.asked[0])
         self.answers = [YES]
         self.assertTrue(self.win.commit_preview())
         self.assertIsNone(self.win._preview)
