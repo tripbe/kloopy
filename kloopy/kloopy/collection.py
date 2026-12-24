@@ -69,7 +69,8 @@ class Choice:
 def describe(path: Path, root: Path) -> Item:
     rel = path.relative_to(root).as_posix()
     data = json.loads(path.read_text(encoding="utf-8"))
-    size = path.stat().st_size
+    # as on GitHub, also in a Windows checkout with CRLF line endings
+    size = len(path.read_bytes().replace(b"\r\n", b"\n"))
     if data.get("schema") == mp.PRESETS_SCHEMA:
         _tests, macros, taphold, _demo = mp.load_presets(path)
         systems = tuple(s for s in SYSTEMS if macros.get(s) or taphold.get(s))

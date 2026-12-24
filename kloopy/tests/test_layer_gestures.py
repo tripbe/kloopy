@@ -35,11 +35,6 @@ from kloopy import keycodes  # noqa: E402
 _kde_names = [mock.patch.object(keycodes, "_IS_WINDOWS", False), mock.patch.object(keycodes, "_IS_MACOS", False)]
 
 
-def setUpModule():
-    for p in _kde_names:
-        p.start()
-
-
 def tearDownModule():
     for p in _kde_names:
         p.stop()
@@ -50,7 +45,10 @@ TRNS, TO = 0x0001, 0x5200
 
 
 def setUpModule():
-    """Never the user's own action names: the guide reads them from the settings folder."""
+    """KDE's names on every system, and never the user's own action names: the guide reads
+    them from the settings folder."""
+    for p in _kde_names:
+        p.start()
     patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)

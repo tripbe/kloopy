@@ -23,7 +23,8 @@ class SingleWindowTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
-        self.name = f"kloopy-test-{os.getpid()}-{self._testMethodName}"
+        # short: with macOS's long temp folder a socket path gets close to its limit (104)
+        self.name = f"kt{os.getpid()}-{abs(hash(self._testMethodName)) % 1000}"
 
     def start(self, token="tok"):
         code = ("import sys; from PyQt6.QtCore import QCoreApplication; a = QCoreApplication([]);"

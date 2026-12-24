@@ -10,6 +10,8 @@ from PyQt6.QtCore import QObject, Qt, pyqtSignal, qEnvironmentVariable
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QWidget
 
+from .platform_support import IS_WINDOWS
+
 # Wayland lets a program raise its window only with a token from the click that asked for it.
 # The desktop gives it to the tray icon's program, whose child inherits it.
 TOKEN = "XDG_ACTIVATION_TOKEN"
@@ -38,19 +40,29 @@ class SingleWindow(QObject):
         self._server.close()
 
 
+def _tell(name: str) -> bool:
+    """Ask the open window to show itself; False when there is none."""
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if not sock.waitForConnected(500):
+        return False
+    sock.write((qEnvironmentVariable(TOKEN) or "-").encode("ascii", "ignore"))
+    sock.waitForBytesWritten(500)
+    sock.waitForDisconnected(1000)
+    return True
+
+
 def claim(name: str) -> Optional[SingleWindow]:
     """The holder of `name`; None if a window is already open, which has then been told to show."""
     server = QLocalServer()
+    # Windows lets several programs listen under one name, so there the question comes first
+    if IS_WINDOWS and _tell(name):
+        return None
     for _attempt in range(2):
         # listen first, ask later: of two starts at the same time only one can get the name
         if server.listen(name):
             return SingleWindow(server)
-        sock = QLocalSocket()
-        sock.connectToServer(name)
-        if sock.waitForConnected(500):
-            sock.write((qEnvironmentVariable(TOKEN) or "-").encode("ascii", "ignore"))
-            sock.waitForBytesWritten(500)
-            sock.waitForDisconnected(1000)
+        if _tell(name):
             return None
         QLocalServer.removeServer(name)  # left behind by a crash
     return SingleWindow(server)  # no name to be had: better a second window than none
