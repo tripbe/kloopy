@@ -23,6 +23,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   and Kloopy takes the version for your system, trackball and firmware. With a search field, and a
   list for your own profiles and one for the automatic backups ("2026-12-24 13:49 · before importing
   …"), so a backup can be looked at and restored. Any GitHub folder still works.
+- **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
+  along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
+  if the other layer is in use, the two change places. "Save layer to My Profiles", "Export layer to
+  a file" and "Load a layer into this one" (also one layer out of a whole profile). "Copy this layer
+  to" now copies wheel turning and names too. In the preview, "Choose & map layers…" gives every
+  layer its own target, and a layer's keys for its own number follow it.
 - **App layers for VLC and Kdenlive**, for Linux, Windows and macOS and all three trackballs.
 - **File windows remember the last folder**, for each kind of file, and start in Kloopy's own.
 - **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its

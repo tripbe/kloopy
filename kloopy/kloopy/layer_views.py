@@ -13,10 +13,10 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QMenu,
     QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QTabBar,
     QTableWidget,
@@ -53,6 +53,10 @@ class LayerBar(QTabBar):
     renameRequested = pyqtSignal(int)
     copyRequested = pyqtSignal(int, int)  # from, to
     clearRequested = pyqtSignal(int)
+    moveRequested = pyqtSignal(int, int)  # from, to (the two layers change places)
+    saveRequested = pyqtSignal(int)  # into My profiles
+    exportRequested = pyqtSignal(int)  # into a file
+    loadRequested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -66,6 +70,7 @@ class LayerBar(QTabBar):
         self.tabBarDoubleClicked.connect(lambda i: i >= 0 and self.renameRequested.emit(i))
         self.menu: QMenu = QMenu(self)
         self._changed: Set[int] = set()
+        self.fixed: Set[int] = {0}  # the layers the trackball starts on: they can't move
 
     def set_changed(self, layers: Set[int]) -> None:
         """Mark the layers a preview changes with a dot."""
@@ -85,7 +90,7 @@ class LayerBar(QTabBar):
                 self.addTab(text)
             elif self.tabText(i) != text:
                 self.setTabText(i, text)
-            self.setTabToolTip(i, f"{full}\nDouble-click to rename; right-click to copy or clear")
+            self.setTabToolTip(i, f"{full}\nDouble-click to rename; right-click to move, copy, save, load or clear")
             if i in colors:
                 self.setTabIcon(i, _swatch(colors[i]))
         if 0 <= current < self.count():
@@ -102,6 +107,20 @@ class LayerBar(QTabBar):
                 act = QAction(self.tabText(j), copy)
                 act.triggered.connect(lambda _c=False, t=j: self.copyRequested.emit(idx, t))
                 copy.addAction(act)
+        move = submenu(m, "Move this layer to")
+        for j in range(self.count()):
+            if j != idx and j not in self.fixed:
+                act = QAction(self.tabText(j), move)
+                act.triggered.connect(lambda _c=False, t=j: self.moveRequested.emit(idx, t))
+                move.addAction(act)
+        if idx in self.fixed:
+            move.setEnabled(False)
+            move.setTitle("Move this layer (not possible: the trackball starts on it)")
+        m.addSeparator()
+        m.addAction("Save layer to My Profiles…", lambda: self.saveRequested.emit(idx))
+        m.addAction("Export layer to a file…", lambda: self.exportRequested.emit(idx))
+        m.addAction("Load a layer into this one…", lambda: self.loadRequested.emit(idx))
+        m.addSeparator()
         clear = m.addAction("Clear layer (all buttons transparent)", lambda: self.clearRequested.emit(idx))
         if idx == 0:
             clear.setEnabled(False)
@@ -187,79 +206,82 @@ class LayersOverview(QTableWidget):
 
 
 class LayerPickDialog(QDialog):
-    """Choose layers for an export or an import. With exactly one layer ticked on import, a
-    "Put it into" list chooses the target layer (default: the same number)."""
+    """Choose layers for an export or an import. On import every layer has its own "Put it
+    into" list (default: the same number)."""
 
     def __init__(self, parent, title: str, intro: str, layers: Sequence[Tuple[int, str, str]],
-                 checked: Sequence[int], targets: Optional[Sequence[str]] = None, ok_text: str = "OK") -> None:
-        """layers: (index, name, summary); targets: target layer names (import only)."""
+                 checked: Sequence[int], targets: Optional[Sequence[str]] = None, ok_text: str = "OK",
+                 mapping: Optional[Dict[int, int]] = None) -> None:
+        """layers: (index, name, summary); targets: target layer names (import only);
+        mapping: the targets to start with."""
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(640, 420)
+        self.resize(760, 440)
         v = QVBoxLayout(self)
         lbl = QLabel(intro)
         lbl.setWordWrap(True)
         v.addWidget(lbl)
-        self.list = QListWidget()
+        self.tree = QTreeWidget()
+        self.tree.setRootIsDecorated(False)
+        self.tree.setHeaderLabels(["Layer"] + (["Put it into"] if targets is not None else []) + ["Buttons"])
+        self.targets: Dict[int, QComboBox] = {}
+        self._items: Dict[int, QTreeWidgetItem] = {}
         for idx, name, summary in layers:
-            it = QListWidgetItem(f"{idx} · {layer_short_name(idx, name)}  —  {summary}")
-            it.setData(Qt.ItemDataRole.UserRole, idx)
-            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            it.setCheckState(Qt.CheckState.Checked if idx in checked else Qt.CheckState.Unchecked)
-            it.setToolTip(summary)
-            self.list.addItem(it)
-        v.addWidget(self.list, stretch=1)
+            it = QTreeWidgetItem(self.tree)
+            it.setText(0, f"{idx} · {layer_short_name(idx, name)}")
+            it.setCheckState(0, Qt.CheckState.Checked if idx in checked else Qt.CheckState.Unchecked)
+            it.setText(self.tree.columnCount() - 1, summary)
+            it.setToolTip(self.tree.columnCount() - 1, summary)
+            self._items[idx] = it
+            if targets is not None:
+                combo = QComboBox()
+                for i, target in enumerate(targets):
+                    combo.addItem(f"{i} · {layer_short_name(i, target)}", i)
+                combo.setCurrentIndex(max(0, combo.findData((mapping or {}).get(idx, idx))))
+                combo.currentIndexChanged.connect(lambda *_: self._update())
+                self.targets[idx] = combo
+                self.tree.setItemWidget(it, 1, combo)
+        for c in range(self.tree.columnCount() - 1):
+            self.tree.resizeColumnToContents(c)
+        if targets is not None:
+            self.tree.setColumnWidth(1, 190)
+        v.addWidget(self.tree, stretch=1)
         row = QHBoxLayout()
-        for text, state in (("All", Qt.CheckState.Checked), ("None", Qt.CheckState.Unchecked)):
+        for text, on in (("All", True), ("None", False)):
             b = QPushButton(text)
-            b.clicked.connect(lambda _c=False, s=state: self._set_all(s))
+            b.clicked.connect(lambda _c=False, on=on: self.check(self._items if on else ()))
             row.addWidget(b)
         row.addStretch(1)
-        self.target = None
-        if targets is not None:
-            row.addWidget(QLabel("Put it into:"))
-            self.target = QComboBox()
-            for i, name in enumerate(targets):
-                self.target.addItem(f"{i} · {layer_short_name(i, name)}", i)
-            self.target.activated.connect(lambda *_: setattr(self, "_target_touched", True))
-            row.addWidget(self.target)
         v.addLayout(row)
         self.lbl_note = QLabel("")
         self.lbl_note.setWordWrap(True)
-        self.lbl_note.setStyleSheet("color: gray;")
         v.addWidget(self.lbl_note)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Ok).setText(ok_text)
+        self.ok_button = bb.button(QDialogButtonBox.StandardButton.Ok)
+        self.ok_button.setText(ok_text)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        self.ok_button = bb.button(QDialogButtonBox.StandardButton.Ok)
         v.addWidget(bb)
-        self.list.itemChanged.connect(lambda *_: self._update())
+        self.tree.itemChanged.connect(lambda *_: self._update())
         self._update()
 
-    def _set_all(self, state) -> None:
-        for i in range(self.list.count()):
-            self.list.item(i).setCheckState(state)
+    def check(self, layers) -> None:
+        """Tick exactly these layers."""
+        for idx, it in self._items.items():
+            it.setCheckState(0, Qt.CheckState.Checked if idx in layers else Qt.CheckState.Unchecked)
 
     def chosen(self) -> List[int]:
-        return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())
-                if self.list.item(i).checkState() == Qt.CheckState.Checked]
+        return [i for i, it in self._items.items() if it.checkState(0) == Qt.CheckState.Checked]
 
     def mapping(self) -> Dict[int, int]:
         """file layer → target layer."""
-        chosen = self.chosen()
-        if self.target is not None and len(chosen) == 1:
-            return {chosen[0]: int(self.target.currentData())}
-        return {i: i for i in chosen}
+        return {i: int(self.targets[i].currentData()) if self.targets else i for i in self.chosen()}
 
     def _update(self) -> None:
         chosen = self.chosen()
-        self.ok_button.setEnabled(bool(chosen))
-        if self.target is not None:
-            single = len(chosen) == 1
-            self.target.setEnabled(single)
-            if single:
-                i = self.target.findData(chosen[0])
-                if i >= 0 and not getattr(self, "_target_touched", False):
-                    self.target.setCurrentIndex(i)
-            self.lbl_note.setText("" if single else "Tick one layer to put it into a different layer number.")
+        for i, combo in self.targets.items():
+            combo.setEnabled(i in chosen)
+        used = list(self.mapping().values())
+        twice = sorted({t for t in used if used.count(t) > 1})
+        self.ok_button.setEnabled(bool(chosen) and not twice)
+        self.lbl_note.setText(f"⚠ Two layers can't go into the same one: layer {twice[0]}." if twice else "")

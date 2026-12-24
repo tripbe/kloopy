@@ -512,6 +512,21 @@ ACTION_NAME_MAX = 24
 _action_names: Dict[int, str] = {}  # the names in use; set_action_names() replaces them all
 
 
+def remap_layer_key(code: int, moves: Dict[int, int]) -> int:
+    """The same layer key (hold, toggle, switch, one-shot, layer-tap …) for the layer's new
+    number: `moves` is old → new. Any other keycode comes back unchanged."""
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        old = (code >> 8) & 0x0F
+        return (code & ~0x0F00) | (moves.get(old, old) << 8)
+    if QK_LAYER_MOD_MIN <= code <= QK_LAYER_MOD_MAX:  # LM: layer in bits 5-8, modifiers below
+        old = (code >> 5) & 0x0F
+        return (code & ~0x01E0) | (moves.get(old, old) << 5)
+    for base in (QK_TO, QK_MO, QK_DF, QK_TG, QK_OSL, QK_TT, 0x52E0):  # 0x52E0: PDF
+        if base <= code < base + 0x20:
+            return base + moves.get(code - base, code - base)
+    return code
+
+
 def can_name(code: int) -> bool:
     """Whether the user can name this keycode. Macros, layer keys and tap/hold slots show
     their own name or contents, which differ per trackball."""

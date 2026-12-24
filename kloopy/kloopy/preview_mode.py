@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -42,6 +43,7 @@ from .keycodes import (
     set_action_names,
     short_button_label,
 )
+from .layer_transfer import file_layers, layer_summary
 from .layer_views import layer_short_name
 from .macros import (
     ACTION_NAMES_FILE,
@@ -217,7 +219,7 @@ class PreviewBar(QFrame):
         self.cmb_reach.setToolTip("Puts \"Toggle layer\" for the new layer on a button or gesture of layer 0")
         self.cmb_reach.activated.connect(lambda _i: self.reachChanged.emit(self.cmb_reach.currentData()))
         top.addWidget(self.cmb_reach)
-        self.btn_layers = QPushButton("Choose layers…")
+        self.btn_layers = QPushButton("Choose && map layers…")
         self.btn_layers.clicked.connect(self.layersRequested.emit)
         top.addWidget(self.btn_layers)
         top.addStretch(1)
@@ -308,8 +310,26 @@ class PreviewMixin:
         return bar
 
     # ---- entering and leaving ---------------------------------------------
-    def open_preview(self, profile: Profile, path: Path) -> bool:
-        """Show `profile` (a whole one or a layer file) on top of the current trackball."""
+    def _pick_source_layer(self, profile: Profile, into: int) -> Optional[int]:
+        """Which layer of the file goes into layer `into`; asks when it has several."""
+        layers = file_layers(profile)
+        if len(layers) == 1:
+            return layers[0].index
+        texts = [f"{l.index} · {layer_short_name(l.index, l.name)}: {layer_summary(l, self._overview_label)[:70]}"
+                 for l in layers]
+        text, ok = QInputDialog.getItem(
+            self, "Load Layer", f"Which layer of '{profile.name}' goes into layer {into}?", texts,
+            next((i for i, l in enumerate(layers) if l.index == into), 0), False)
+        return layers[texts.index(text)].index if ok and text in texts else None
+
+    def open_preview(self, profile: Profile, path: Path, into: Optional[int] = None) -> bool:
+        """Show `profile` (a whole one or a layer file) on top of the current trackball.
+        into: take only one of its layers, for this layer."""
+        source = None
+        if into is not None:
+            source = self._pick_source_layer(profile, into)
+            if source is None:
+                return False
         if self._preview is not None and not self.close_preview("opening another file", always_ask=False):
             return False
         if not self._confirm_unsaved("opening a preview"):
@@ -323,7 +343,9 @@ class PreviewMixin:
         self.log_pane.chk_watch.setChecked(False)
         snapshot = self._snapshot()
         mapping = None
-        if profile.layer_indices is not None:
+        if source is not None:
+            mapping = {source: into}
+        elif profile.layer_indices is not None:
             mapping = {i: i for i in profile.layer_indices}
             if len(mapping) == 1:
                 source = profile.layer_indices[0]
@@ -516,7 +538,7 @@ class PreviewMixin:
 
     def _preview_choose_layers(self) -> None:
         st = self._preview
-        mapping = self._ask_layer_import(st.profile, st.path)
+        mapping = self._ask_layer_import(st.profile, st.path, st.mapping)
         if mapping is None or not self._preview_drop_edits():
             return
         st.mapping = None if mapping == "all" else mapping

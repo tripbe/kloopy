@@ -144,6 +144,18 @@ Both can work with single layers. Export asks which layers to save: all of them 
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
 use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
 
+### One layer at a time
+
+Right-click a layer tab:
+
+- **Move this layer to**: buttons, gestures, wheel turning, LED colour and names go along, and every
+  button, gesture or slot that switches to the layer gets its new number. If the other layer is in
+  use, the two change places. The layers the trackball starts on (0, on the A+ also 1) stay.
+- **Copy this layer to**: a second copy; what led to the first one still does.
+- **Save layer to My Profiles** / **Export layer to a file**: a layer file with only this layer.
+- **Load a layer into this one**: pick anything in the import window; from a file with several
+  layers Kloopy asks which one. It opens as a preview.
+
 ### Preview
 
 The main window shows a copy of your trackball with the file on top, under an orange bar. Nothing
@@ -151,7 +163,8 @@ is on the trackball yet. Changed buttons, gestures and wheels have a dashed oran
 layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what it would become.
 
 - **put it into**: the layer a single layer goes to. Kloopy suggests the layer with the same name,
-  else an empty one. "Choose layers…" takes only some layers of a file with several.
+  else an empty one. "Choose & map layers…" takes only some
+  layers of a file with several, each into the layer you say.
 - **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
 - Everything else works as usual, so you can change buttons, names, macros and settings first.
 - **Put on Trackball…** lists what changes, asks once, backs everything up and writes; Undo brings

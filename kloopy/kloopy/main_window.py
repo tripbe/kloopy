@@ -110,6 +110,7 @@ from .keycodes import (
     format_human_shortcut,
     format_keycode,
     parse_keycode,
+    remap_layer_key,
     set_action_names,
     short_button_label,
 )
@@ -129,7 +130,7 @@ from .macros import (
     summarize,
     write_slots,
 )
-from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_profile, plan_import
+from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
@@ -340,6 +341,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.layer_names: List[str] = list(self.model.layer_names)
         self.current_layer: int = 0
         self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
+        self._import_into: Optional[int] = None  # "Load a layer into this one…"
         self._undo_stack: List[Union[List[List[int]], TrackballSnapshot]] = []
         self._close_to_tray: bool = False
         self._has_custom_fw: bool = False
@@ -434,6 +436,10 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.layer_bar.renameRequested.connect(self._rename_layer)
         self.layer_bar.copyRequested.connect(self._copy_layer)
         self.layer_bar.clearRequested.connect(self._clear_layer)
+        self.layer_bar.moveRequested.connect(self._move_layer)
+        self.layer_bar.saveRequested.connect(self._save_layer)
+        self.layer_bar.exportRequested.connect(self._export_layer)
+        self.layer_bar.loadRequested.connect(self._load_layer)
         layer_row.addWidget(self.layer_bar, stretch=1)
         self.btn_overview = QToolButton()
         self.btn_overview.setText("▦ All layers")
@@ -1435,6 +1441,8 @@ class MainWindow(PreviewMixin, QMainWindow):
 
     def _refresh_layer_bar(self) -> None:
         if hasattr(self, "layer_bar"):
+            # layer 1 of the A+ is the base layer for left-handed use
+            self.layer_bar.fixed = {0, 1} if self.model.model_id == "aplus" else {0}
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
 
     def _overview_label(self, kc: int, layer: int = -1) -> str:
@@ -1597,16 +1605,102 @@ class MainWindow(PreviewMixin, QMainWindow):
             return
         ans = QMessageBox.question(
             self, "Copy layer",
-            f"Copy every button of {self.layer_names[src]} to {self.layer_names[dst]}?\n"
+            f"Copy {self.layer_names[src]} to {self.layer_names[dst]}, with its wheel turning and names?\n"
             f"This replaces layer {dst} on the trackball (Undo can bring it back).",
         )
-        if ans != QMessageBox.StandardButton.Yes:
+        if ans != QMessageBox.StandardButton.Yes or not self._confirm_unsaved("copying the layer"):
             return
-        new = [list(r) for r in self.keymap]
-        new[dst] = list(self.keymap[src])
-        self._write_full_keymap(new, status_msg=f"Copied layer {src} to layer {dst}.")
-        if self.layer_action_names.get(src):
-            self._save_layer_action_names({dst: self.layer_action_names[src]})
+        new, moves = self._snapshot(), {src: dst}
+        p = new.profile
+        p.keymap[dst] = [remap_layer_key(kc, moves) for kc in p.keymap[src]]
+        if p.custom_config is not None:
+            p.custom_config.wheels.layers[dst] = remap_wheel(p.custom_config.wheels.layers[src], moves)
+        new.layer_action_names[dst] = {
+            remap_layer_key(kc, moves): n for kc, n in new.layer_action_names.get(src, {}).items()}
+        self._write_layers(new, f"copy_layer_{src}_to_{dst}", f"Copied layer {src} to layer {dst}")
+
+    def _write_layers(self, new: "TrackballSnapshot", label: str, done: str) -> bool:
+        """Back up, then write a snapshot whose layers were rearranged; one Undo step."""
+        backup = self._backup_and_push_undo(label)
+        if not self._write_full_keymap(new.profile.keymap, record_undo=False, status_msg=done):
+            return False
+        left_out = self._write_profile_parts(replace(new.profile, macros=None, kde_mouse=None))
+        self._store_names(new)
+        self._refresh_canvas_and_summary()
+        self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+        return True
+
+    def _move_layer(self, src: int, dst: int) -> None:
+        """Exchange two layers, so nothing is lost; whatever led to a layer still does."""
+        n = len(self.keymap)
+        if src == dst or not (0 < src < n and 0 < dst < n) or {src, dst} & self.layer_bar.fixed:
+            return
+        if self._blocked_in_preview("Moving a layer"):
+            return
+        empty = all(kc == 0x0001 for kc in self.keymap[dst])
+        text = (f"Move {self.layer_names[src]} to layer {dst}?" if empty else
+                f"Layer {dst} is in use, so the two change places: {self.layer_names[src]} and "
+                f"{self.layer_names[dst]}. Go on?")
+        ans = QMessageBox.question(
+            self, "Move layer",
+            f"{text}\n\nGestures, wheel turning, LED colour and names move along, and every button, gesture or "
+            "slot that switches to the layer is changed to its new number. Everything is backed up first; "
+            "Undo brings it back.")
+        if ans != QMessageBox.StandardButton.Yes or not self._confirm_unsaved("moving the layer"):
+            return
+        new = self._snapshot()
+        shown = {i: self.layer_names[i] for i in (src, dst)}
+        swap_layers(new.profile, src, dst)
+        moves = {src: dst, dst: src}
+        names = {i: v for i, v in new.layer_names.items() if i not in moves}
+        for old, target in moves.items():
+            short = layer_short_name(old, shown[old])
+            if re.fullmatch(r"(Custom|Layer) \d+", short):
+                short = re.sub(r"\d+", str(target), short)
+            default = self.model.layer_names[target] if target < len(self.model.layer_names) else f"Layer {target}"
+            if short != layer_short_name(target, default):
+                names[target] = short
+        new.layer_names = names
+        new.layer_action_names = {
+            moves.get(i, i): {remap_layer_key(kc, moves): n for kc, n in own.items()}
+            for i, own in new.layer_action_names.items()}
+        new.action_names = {remap_layer_key(kc, moves): n for kc, n in new.action_names.items()}
+        if self._write_layers(new, f"move_layer_{src}_to_{dst}", f"Moved layer {src} to layer {dst}"):
+            self.layer_combo.setCurrentIndex(dst)
+
+    def _save_layer(self, idx: int) -> None:
+        """One layer as a layer file in My profiles."""
+        name, ok = QInputDialog.getText(
+            self, "Save layer", f"Name for layer {idx} in My Profiles:",
+            text=layer_short_name(idx, self._profile_to_save("").layer_names[idx]))
+        if not ok or not name.strip():
+            return
+        profile = make_layer_profile(self._profile_to_save(name.strip()), [idx])
+        path = self.profile_store.profile_path(profile.name)
+        if path.exists() and QMessageBox.question(
+            self, "Save layer", f"'{path.stem}' already exists. Replace it?"
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.profile_store.save_profile(profile)
+        self._refresh_profile_list()
+        self._report(f"Saved layer {idx} as '{profile.name}' in My Profiles", 5000)
+
+    def _export_layer(self, idx: int) -> None:
+        name = re.sub(r"[^A-Za-z0-9]+", "-", layer_short_name(idx, self.layer_names[idx])).strip("-").lower()
+        fn, _ = file_dialogs.save_file(self, "layout", f"Export Layer {idx}",
+                                       f"{name or f'layer-{idx}'}-{self.model.model_id}.json",
+                                       "Kloopy layer file (*.json)")
+        if fn:
+            self.save_layout_to_path(Path(fn if fn.endswith(".json") else fn + ".json"), layers=[idx])
+
+    def _load_layer(self, idx: int) -> None:
+        """The import window; whatever is chosen there goes into layer `idx`."""
+        self._import_into = idx
+        try:
+            self._open_import_dialog()
+        finally:
+            self._import_into = None
 
     def _clear_layer(self, idx: int) -> None:
         if idx <= 0 or idx >= len(self.keymap):
@@ -2638,7 +2732,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             return False
 
         if confirm:
-            return self.open_preview(profile, path)
+            return self.open_preview(profile, path, into=self._import_into)
         if mapping is None and profile.layer_indices is not None:
             mapping = {i: i for i in profile.layer_indices}
         if isinstance(mapping, dict):
@@ -2646,7 +2740,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         return self._apply_whole_profile(
             profile, f"pre_import_{path.stem}", f"Imported '{profile.name}' from {path.name}")
 
-    def _ask_layer_import(self, profile, path: Path):
+    def _ask_layer_import(self, profile, path: Path, start: Optional[Dict[int, int]] = None):
         """The import window's layer choice. Returns "all" (whole profile), a mapping, or None."""
         layers = file_layers(profile)
         label = self._overview_label
@@ -2670,7 +2764,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         dlg = LayerPickDialog(
             self, "Choose layers", intro,
             [(l.index, l.name, layer_summary(l, label)) for l in layers],
-            checked=[l.index for l in layers], targets=self.layer_names, ok_text="Show in Preview",
+            checked=list(start) if start else [l.index for l in layers], mapping=start, targets=self.layer_names, ok_text="Show in Preview",
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return None

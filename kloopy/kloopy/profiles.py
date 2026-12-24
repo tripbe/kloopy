@@ -433,8 +433,11 @@ class ProfileStore:
         except OSError:
             pass  # not worth interrupting the user for
 
+    def profile_path(self, name: str) -> Path:
+        return self.profiles_dir / f"{_slugify(name)}.json"
+
     def save_profile(self, profile: Profile) -> Path:
-        path = self.profiles_dir / f"{_slugify(profile.name)}.json"
+        path = self.profile_path(profile.name)
         return save_layout_json(path, profile, via_format=False)
 
     def load_profile(self, path: Path, expected_model: Optional[DeviceModel] = None) -> Profile:

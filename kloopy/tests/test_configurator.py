@@ -3602,11 +3602,8 @@ class LayerTransferTests(unittest.TestCase):
                 self.assertEqual(win._ask_layer_import(prof, full), "all")
 
             def only_layer3_into_5(dlg):
-                for i in range(dlg.list.count()):
-                    it = dlg.list.item(i)
-                    it.setCheckState(Qt.CheckState.Checked if it.data(Qt.ItemDataRole.UserRole) == 3
-                                     else Qt.CheckState.Unchecked)
-                dlg.target.setCurrentIndex(dlg.target.findData(5))
+                dlg.check([3])
+                dlg.targets[3].setCurrentIndex(dlg.targets[3].findData(5))
                 return layer_views.QDialog.DialogCode.Accepted
 
             with mock.patch.object(layer_views.LayerPickDialog, "exec", only_layer3_into_5):
