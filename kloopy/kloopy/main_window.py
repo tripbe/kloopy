@@ -42,8 +42,6 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -132,12 +130,16 @@ from .macros import (
     summarize,
     write_slots,
 )
-from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers
+from .layer_transfer import (
+    file_layers, file_macros, keep_layers, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers,
+)
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from . import file_dialogs
+from . import profile_library
 from .live_layer import result_text
+from .profiles_tab import ProfilesTab
 from .way_out import base_layer, gesture_button_on, stuck_layers, usable_gesture_cells
 from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profiles import (
@@ -627,36 +629,17 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
 
         # Profiles tab
-        profiles_tab = QWidget()
-        pv = QVBoxLayout(profiles_tab)
-        pv.addWidget(QLabel(f"Saved Profiles ({self.store.profiles_dir}):"))
-        self.profile_list = QListWidget()
-        pv.addWidget(self.profile_list, stretch=1)
-
-        p_btns = QHBoxLayout()
-        btn_save_p = QPushButton("Save Current…")
-        btn_save_p.clicked.connect(self._save_profile)
-        btn_apply_p = QPushButton("Preview on My Trackball")
-        btn_apply_p.setToolTip("Shows the profile in this window first; nothing is written until you put it there. "
-                               "The tray icon's Switch Profile writes at once.")
-        self.profile_list.itemActivated.connect(lambda _it: self._apply_selected_profile())
-        btn_apply_p.clicked.connect(self._apply_selected_profile)
-        btn_del_p = QPushButton("Delete")
-        btn_del_p.clicked.connect(self._delete_selected_profile)
-        p_btns.addWidget(btn_save_p)
-        p_btns.addWidget(btn_apply_p)
-        p_btns.addWidget(btn_del_p)
-        pv.addLayout(p_btns)
-
-        p_btns2 = QHBoxLayout()
-        p_btns2.addWidget(QLabel("Files: Import… and Export… at the top (File menu: Ctrl+O, Ctrl+S)."))
-        p_btns2.addStretch(1)
+        self.profiles_tab = ProfilesTab(lambda: self.profile_store, lambda: self.model)
+        self.profiles_tab.saveRequested.connect(self._save_profile)
+        self.profiles_tab.previewRequested.connect(lambda p: self._load_and_apply_profile(p, preview=True))
+        self.profiles_tab.exportRequested.connect(self._export_saved_profile)
+        self.profiles_tab.filesChanged.connect(self._rebuild_tray_menu)
+        self.profiles_tab.statusMessage.connect(lambda m: self._report(m, 5000))
         btn_factory = QPushButton("Restore Factory Defaults")
         btn_factory.clicked.connect(self._restore_factory_defaults)
-        p_btns2.addWidget(btn_factory)
-        pv.addLayout(p_btns2)
-
-        self.right_tabs.addTab(profiles_tab, "Profiles")
+        self.profiles_tab.buttons.addStretch(1)
+        self.profiles_tab.buttons.addWidget(btn_factory)
+        self.right_tabs.addTab(self.profiles_tab, "Profiles")
 
         # KDE Mouse (KWin Wayland per-device libinput settings) tab
         kde_mouse_tab = self._build_kde_mouse_tab()
@@ -1158,13 +1141,14 @@ class MainWindow(PreviewMixin, QMainWindow):
 
         profiles_menu = submenu(menu, "Switch Profile")
         paths = self.profile_store.list_profiles()
+        names = {e.path: e.name for e in profile_library.entries(self.profile_store)}
         if not paths:
             empty = QAction("(No saved profiles)", self)
             empty.setEnabled(False)
             profiles_menu.addAction(empty)
         else:
             for p in paths:
-                act = QAction(p.stem, self)
+                act = QAction(names.get(p, p.stem).replace("&", "&&"), self)
                 act.triggered.connect(lambda _chk=False, path=p: self._load_and_apply_profile(path))
                 profiles_menu.addAction(act)
 
@@ -2666,12 +2650,8 @@ class MainWindow(PreviewMixin, QMainWindow):
     # Profiles
     # ------------------------------------------------------------------
 
-    def _refresh_profile_list(self) -> None:
-        self.profile_list.clear()
-        for p in self.profile_store.list_profiles():
-            it = QListWidgetItem(p.stem)
-            it.setData(Qt.ItemDataRole.UserRole, str(p))
-            self.profile_list.addItem(it)
+    def _refresh_profile_list(self, select: Optional[Path] = None) -> None:
+        self.profiles_tab.refresh(select)
         self._rebuild_tray_menu()
 
     def _save_profile(self) -> None:
@@ -2685,15 +2665,9 @@ class MainWindow(PreviewMixin, QMainWindow):
             return
         profile = self._profile_to_save(prefixed_profile_name(self.model.short_name, name))
         path = self.profile_store.save_profile(profile)
-        self._refresh_profile_list()
+        self.profiles_tab.rb_profiles.setChecked(True)
+        self._refresh_profile_list(select=path)
         self._report(f"Saved profile to {path}", 4000)
-
-    def _apply_selected_profile(self) -> None:
-        item = self.profile_list.currentItem()
-        if not item:
-            return
-        path = Path(item.data(Qt.ItemDataRole.UserRole))
-        self._load_and_apply_profile(path, preview=True)
 
     def _load_and_apply_profile(self, path: Path, preview: bool = False) -> None:
         """preview: show it first (Profiles tab); the tray menu's quick switch writes at once."""
@@ -2743,6 +2717,8 @@ class MainWindow(PreviewMixin, QMainWindow):
         snap = self._snapshot()
         backup = self.store.save_full_backup(snap.profile, label)
         self._push_undo(snap)
+        if self.profiles_tab.isVisible():
+            self.profiles_tab.refresh()
         return backup
 
     def _write_profile_parts(self, profile) -> List[str]:
@@ -2823,16 +2799,6 @@ class MainWindow(PreviewMixin, QMainWindow):
             save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base)
         self._sync_layer_combo(len(self.keymap))
         self._save_action_names(snap.action_names)
-
-    def _delete_selected_profile(self) -> None:
-        item = self.profile_list.currentItem()
-        if not item:
-            return
-        path = Path(item.data(Qt.ItemDataRole.UserRole))
-        ans = QMessageBox.question(self, "Delete Profile", f"Delete profile '{path.stem}'?")
-        if ans == QMessageBox.StandardButton.Yes:
-            self.profile_store.delete_profile(path)
-            self._refresh_profile_list()
 
     # ---- presets & profiles from GitHub (preview first; see github_dialog.py) ----
 
@@ -3045,36 +3011,59 @@ class MainWindow(PreviewMixin, QMainWindow):
             QMessageBox.information(self, "Layers imported", "\n".join(notes))
         return True
 
-    def _save_layout_json(self, force_via: bool = False) -> None:
-        slug = f"ploopy-{self.model.model_id}"
-        if force_via:
-            default_name = f"{slug}.layout.json"
-            filters = "VIA Layout JSON (*.layout.json *.json)"
-        else:
-            default_name = f"{slug}-layout.json"
-            filters = "Ploopy Layout JSON (*.json);;VIA Layout JSON (*.layout.json)"
+    def _save_layout_json(self) -> None:
+        """Export…: what the window shows."""
+        self._export(self._profile_to_save(f"ploopy-{self.model.model_id}"), f"ploopy-{self.model.model_id}-layout")
 
-        fn, selected_filter = file_dialogs.save_file(self, "layout", "Save Layout as JSON", default_name, filters)
-        if not fn:
+    def _export_saved_profile(self, path: Path) -> None:
+        """Export… on the Profiles tab: a saved profile or backup."""
+        try:
+            profile = self.profile_store.load_profile(path)
+        except Exception as exc:
+            self._warn("Failed to Load Profile", str(exc))
             return
-        use_via = force_via or ("VIA Layout" in selected_filter) or fn.endswith(".layout.json")
-        layers = None
-        if not use_via and len(self.keymap) > 1:
+        self._export(profile, path.stem, keep_name=True)
+
+    def _export(self, profile: Profile, file_name: str, keep_name: bool = False) -> Optional[Path]:
+        """Which layers and which format, then where to. A layer file has no VIA version."""
+        layers = file_layers(profile)
+        everything = [fl.index for fl in layers]
+        chosen, via = everything, False
+        if len(layers) > 1:
+            whole = profile.layer_indices is None
             dlg = LayerPickDialog(
-                self, "Export layers",
-                "Choose the layers to save. All layers = a full profile with every setting and macro. "
-                "Some layers = a layer file with those layers, their wheel turning and the macros they use; "
-                "importing it changes only those layers. (VIA files always hold every layer.)",
-                [(fl.index, fl.name, layer_summary(fl, self._overview_label))
-                 for fl in file_layers(self._full_profile(Path(fn).stem))],
-                checked=list(range(len(self.keymap))), ok_text="Save",
+                self, "Export",
+                "All layers = a full profile with every setting and macro. Some layers = a layer file with those "
+                "layers, their wheel turning and the macros they use; importing it changes only those layers."
+                if whole else "Choose the layers to save.",
+                [(fl.index, fl.name, layer_summary(fl, self._overview_label)) for fl in layers],
+                checked=everything, ok_text="Save…",
+                formats=(("Kloopy file", "kloopy"),
+                         ("Other: VIA layout for usevia.app (button map of all layers only)", "via"))
+                if whole else (),
             )
             if dlg.exec() != QDialog.DialogCode.Accepted:
-                return
-            chosen = dlg.chosen()
-            if chosen != list(range(len(self.keymap))):
-                layers = chosen
-        self.save_layout_to_path(Path(fn), via_format=use_via, layers=layers)
+                return None
+            chosen, via = dlg.chosen(), dlg.format() == "via"
+        fn, _ = file_dialogs.save_file(
+            self, "layout", "Export", f"{file_name.removesuffix('-layout') if via else file_name}"
+            + (".layout.json" if via else ".json"),
+            "VIA Layout JSON (*.layout.json *.json)" if via else "Kloopy layout (*.json)")
+        if not fn:
+            return None
+        path = Path(fn if fn.endswith(".json") else fn + (".layout.json" if via else ".json"))
+        if not keep_name:
+            profile = replace(profile, name=path.stem.replace(".layout", ""))
+        if not via and chosen != everything:
+            profile = make_layer_profile(profile, chosen) if profile.layer_indices is None \
+                else keep_layers(profile, chosen)
+        try:
+            out = save_layout_json(path, profile, via_format=via)
+        except OSError as exc:
+            self._warn("Export", str(exc))
+            return None
+        self._report(f"Saved {'VIA layout' if via else 'layer(s) ' + ', '.join(map(str, chosen)) if chosen != everything else 'layout'} to {out}", 5000)
+        return out
 
     def _profile_to_save(self, name: str) -> Profile:
         """What the window shows: in a preview switched to "Now", that is the real trackball."""

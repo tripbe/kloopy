@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import copy
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import WheelLayerConfig
@@ -80,6 +80,21 @@ def make_layer_profile(full, indices: Sequence[int]):
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
         action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
         layer_action_names={i: dict(full.layer_action_names[i]) for i in indices if i in full.layer_action_names},
+    )
+
+
+def keep_layers(profile, chosen: Sequence[int]):
+    """A layer file with only the `chosen` ones of its layers, and the macros they use."""
+    pos = [i for i, idx in enumerate(profile.layer_indices) if idx in chosen]
+    layers = [file_layers(profile)[i] for i in pos]
+    used = used_macros(layers)
+    return replace(
+        profile, keymap=[profile.keymap[i] for i in pos], layer_names=[l.name for l in layers],
+        layer_indices=[l.index for l in layers],
+        layer_wheels={i: w for i, w in profile.layer_wheels.items() if i in chosen},
+        layer_macros={s: m for s, m in profile.layer_macros.items() if s in used},
+        layer_cols={i: n for i, n in profile.layer_cols.items() if i in chosen},
+        layer_action_names={i: n for i, n in profile.layer_action_names.items() if i in chosen},
     )
 
 

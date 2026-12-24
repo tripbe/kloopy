@@ -23,6 +23,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   and Kloopy takes the version for your system, trackball and firmware. With a search field, and a
   list for your own profiles and one for the automatic backups ("2026-12-24 13:49 · before importing
   …"), so a backup can be looked at and restored. Any GitHub folder still works.
+- **A new Profiles tab.** Your profiles with date and contents ("8 layers · 2 macros · settings"),
+  newest first, with search; rename, duplicate, notes, export, and delete to the trash. **Backups**
+  shows every automatic backup and why it was made, to look at, restore or keep as a profile. "Tidy
+  Up…" keeps the newest 30 of each trackball.
+- **One Export window:** choose the layers and the format (Kloopy file, or VIA layout for
+  usevia.app) first, then the place. Saved profiles and backups can be exported too.
 - **Right-click a button or gesture**, in the picture or in "All layers". "Same on the layers above"
   makes it transparent there, for a button that always does the same; "Copy to other layers"; copy
   and paste an action; swap two buttons; and jump to the layer a button leads to. Buttons that may

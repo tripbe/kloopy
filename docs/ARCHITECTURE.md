@@ -194,6 +194,9 @@ capability byte and still jumps at once.
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── profile_library.py Saved profiles and backups: list, rename, │
+│  │                      copy, notes, which backups are old       │
+│  ├── profiles_tab.py    The Profiles tab                         │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │

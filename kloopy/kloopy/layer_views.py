@@ -230,9 +230,11 @@ class LayerPickDialog(QDialog):
 
     def __init__(self, parent, title: str, intro: str, layers: Sequence[Tuple[int, str, str]],
                  checked: Sequence[int], targets: Optional[Sequence[str]] = None, ok_text: str = "OK",
-                 mapping: Optional[Dict[int, int]] = None, what: str = "Buttons") -> None:
+                 mapping: Optional[Dict[int, int]] = None, what: str = "Buttons",
+                 formats: Sequence[Tuple[str, str]] = ()) -> None:
         """layers: (index, name, summary); targets: target layer names (import only);
-        mapping: the targets to start with; what: heading of the summaries."""
+        mapping: the targets to start with; what: heading of the summaries;
+        formats: (label, key) to choose from (export only); "via" always holds every layer."""
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(760, 440)
@@ -272,6 +274,15 @@ class LayerPickDialog(QDialog):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
+        self.cmb_format = QComboBox()
+        for label, key in formats:
+            self.cmb_format.addItem(label, key)
+        if formats:
+            frow = QHBoxLayout()
+            frow.addWidget(QLabel("Format:"))
+            frow.addWidget(self.cmb_format, stretch=1)
+            v.addLayout(frow)
+            self.cmb_format.currentIndexChanged.connect(lambda *_: self._update())
         self.lbl_note = QLabel("")
         self.lbl_note.setWordWrap(True)
         v.addWidget(self.lbl_note)
@@ -292,15 +303,19 @@ class LayerPickDialog(QDialog):
     def chosen(self) -> List[int]:
         return [i for i, it in self._items.items() if it.checkState(0) == Qt.CheckState.Checked]
 
+    def format(self) -> Optional[str]:
+        return self.cmb_format.currentData()
+
     def mapping(self) -> Dict[int, int]:
         """file layer → target layer."""
         return {i: int(self.targets[i].currentData()) if self.targets else i for i in self.chosen()}
 
     def _update(self) -> None:
+        self.tree.setEnabled(self.format() != "via")
         chosen = self.chosen()
         for i, combo in self.targets.items():
             combo.setEnabled(i in chosen)
         used = list(self.mapping().values())
         twice = sorted({t for t in used if used.count(t) > 1})
-        self.ok_button.setEnabled(bool(chosen) and not twice)
+        self.ok_button.setEnabled((bool(chosen) or self.format() == "via") and not twice)
         self.lbl_note.setText(f"⚠ Two layers can't go into the same one: layer {twice[0]}." if twice else "")

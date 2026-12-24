@@ -129,17 +129,3 @@ is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
    starts from defaults.
 
 Making the whole storage bigger is a separate idea: [EXPERIMENTS.md](EXPERIMENTS.md#8-kb-of-settings-storage).
-
-## Profiles and import: one clear flow (started 2026-12-24)
-
-Done on 2026-12-24: whole profiles are written, backed up and undone in one go; the import window
-with the Kloopy collection; preview mode (ARCHITECTURE.md, "Preview mode"). Still to do:
-
-**Profiles tab.** A list with name, trackball, date and contents ("8 layers · 2 macros ·
-settings"), newest first, only this trackball's by default. Preview opens the
-selected one in preview mode. Buttons: Save current… / Apply… / More (rename, duplicate, export, notes,
-delete to trash). Second view **Backups**: when and why each was made ("before importing VLC"),
-Restore…, and tidying up (keep the newest 30 per trackball; ask before the first clean-up).
-
-**Export** from the Profiles tab and File menu with the same layer list; the VIA format
-moves to an "other formats" choice.

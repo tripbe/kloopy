@@ -7,11 +7,8 @@ Nothing is written to the trackball here: presets go to the settings folder (men
 from __future__ import annotations
 
 import html
-import json
-import re
 import threading
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -35,7 +32,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import collection, file_dialogs
+from . import collection, file_dialogs, profile_library
 from . import github_files as gh
 from . import macro_presets as mp
 from .devices import MODELS_BY_ID
@@ -54,27 +51,6 @@ class Row:
     heading: str
     tooltip: str
     load: Callable[[], Tuple[str, bytes]]
-
-
-_BACKUP_REASONS = (("pre_flash", "before flashing"), ("pre_undo", "before Undo"),
-                   ("pre_import_", "before importing "), ("pre_profile_", "before the profile "),
-                   ("not_written_", "couldn't be written: "))
-
-
-def backup_label(stem: str, created_at: str) -> str:
-    """"backup_aplus_20261224-135237_pre_import_vlc" → "2026-12-24 13:52 · before importing vlc"."""
-    reason = re.sub(r"^backup_[a-z0-9]+_\d{8}-\d{6}_", "", stem)
-    for start, words in _BACKUP_REASONS:
-        if reason.startswith(start):
-            rest = reason[len(start):] if start.endswith("_") else ""
-            reason = words + rest
-            break
-    else:
-        reason = reason.replace("_", " ")
-    try:
-        return f"{datetime.fromisoformat(created_at):%Y-%m-%d %H:%M} · {reason}"
-    except ValueError:
-        return reason
 
 
 def read_capped(p: Path) -> bytes:
@@ -367,23 +343,17 @@ class GitHubFilesDialog(QDialog):
         model = self._context_fn().model
         hidden = 0
         found = []
-        for p in (self._store.backups_dir if backups else self._store.profiles_dir).glob("*.json"):
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-                device, when = str(data.get("device", "aplus")), str(data.get("created_at", ""))
-            except (OSError, ValueError, AttributeError):
+        for e in profile_library.entries(self._store, backups):
+            label = f"{e.when} · {e.name}" if backups else e.name
+            if self.edt_search.text().lower().strip() not in f"{label} {e.path.name}".lower():
                 continue
-            label = backup_label(p.stem, when) if backups else str(data.get("name") or p.stem)
-            if self.edt_search.text().lower().strip() not in f"{label} {p.name}".lower():
-                continue
-            if self.chk_this_model.isChecked() and model is not None and device != model.model_id:
+            if self.chk_this_model.isChecked() and model is not None and e.device != model.model_id:
                 hidden += 1
                 continue
-            if not self.chk_this_model.isChecked() and device in MODELS_BY_ID:
-                label += f" · {MODELS_BY_ID[device].short_name}"
-            found.append((when, Row(label, "", str(p), lambda p=p: (p.name, read_capped(p)))))
-        found.sort(key=lambda x: x[0] if backups else x[1].label.lower(), reverse=backups)
-        self._rows = [r for _key, r in found]
+            if not self.chk_this_model.isChecked() and e.device in MODELS_BY_ID:
+                label += f" · {MODELS_BY_ID[e.device].short_name}"
+            found.append(Row(label, "", str(e.path), lambda p=e.path: (p.name, read_capped(p))))
+        self._rows = found if backups else sorted(found, key=lambda r: r.label.lower())
         return hidden
 
     def _file_selected(self, row) -> None:

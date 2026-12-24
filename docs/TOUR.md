@@ -144,6 +144,19 @@ Both can work with single layers. Export asks which layers to save: all of them 
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
 use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
 
+### Profiles and backups
+
+The **Profiles** tab lists what you saved, newest first, with what is in each file. Double-click one
+to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, and
+keeps notes; removed files go to the trash.
+
+**Backups** shows the ones Kloopy makes before every import, profile switch and flash, and why. A
+backup opens as a preview too, so you see what you get before restoring it. **Tidy Up…** moves all but
+the newest 30 of each trackball to the trash, after asking.
+
+**Export…** asks for the layers and the format first: a Kloopy file, or a VIA layout for usevia.app
+(the button map only).
+
 ### Right-click a button
 
 In the picture or in the "All layers" table, on a button or a gesture:

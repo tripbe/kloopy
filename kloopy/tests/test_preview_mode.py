@@ -199,7 +199,7 @@ class PreviewTests(unittest.TestCase):
         with mock.patch.object(QInputDialog, "getText", return_value=("Mine", True)):
             self.win._preview_save_profile()
         self.assertEqual(len(self.store.list_profiles()), 1)
-        self.assertEqual(self.win.profile_list.count(), 1)
+        self.assertEqual(len(self.win.profiles_tab.names()), 1)
 
     def test_now_saves_and_exports_the_trackball(self):
         now = self.live.get_keymap()
