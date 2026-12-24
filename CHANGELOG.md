@@ -19,6 +19,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   and the button that leads there, change what you like, then "Put on Trackball…", save it as a
   profile, or discard it. Nothing is written before you confirm.
   Saved profiles open the same way; the tray icon's Switch Profile still writes at once.
+- **A new import window.** It opens with the Kloopy collection, by name instead of by file: pick "VLC"
+  and Kloopy takes the version for your system, trackball and firmware. With a search field, and a
+  list for your own profiles and one for the automatic backups ("2026-12-24 13:49 · before importing
+  …"), so a backup can be looked at and restored. Any GitHub folder still works.
+- **App layers for VLC and Kdenlive**, for Linux, Windows and macOS and all three trackballs.
 - **File windows remember the last folder**, for each kind of file, and start in Kloopy's own.
 - **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its
   macros, and layer names were lost at the next start. "Apply to Trackball" in the Profiles tab

@@ -2524,7 +2524,7 @@ class MainWindow(PreviewMixin, QMainWindow):
 
     def _open_import_dialog(self) -> None:
         """The one Import window: a file or a GitHub folder, always previewed first."""
-        dlg = GitHubFilesDialog(self._github_preview_context, parent=self)
+        dlg = GitHubFilesDialog(self._github_preview_context, parent=self, store=self.profile_store)
         dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
         # the preview is the main window itself, so this window makes room for it
         dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data) and dlg.accept())

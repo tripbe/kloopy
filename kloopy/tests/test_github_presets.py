@@ -627,7 +627,7 @@ class ImportListFolderTests(unittest.TestCase):
             self.assertIn("2 for other trackballs hidden", dlg.lbl_status.text())
             # headings aren't selectable; files map back to their entry
             self.assertFalse(dlg.lst_files.item(1).flags() & Qt.ItemFlag.ItemIsSelectable)
-            self.assertEqual(files[dlg.lst_files.item(2).data(Qt.ItemDataRole.UserRole)].name, "kde-nano2.json")
+            self.assertEqual(dlg._rows[dlg.lst_files.item(2).data(Qt.ItemDataRole.UserRole)].label, "kde-nano2.json")
             dlg.chk_this_model.setChecked(False)
             self.assertEqual(dlg.lst_files.count(), 8)  # all six files and both headings
         finally:

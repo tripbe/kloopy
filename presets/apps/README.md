@@ -34,7 +34,8 @@ The JSON files are generated. Edit the `APPS` table in `make_apps.py`, then from
 
 ```bash
 python3 presets/apps/make_apps.py
-cd kloopy && QT_QPA_PLATFORM=offscreen python3 -m unittest tests/test_app_presets.py
+cd kloopy && python3 -m kloopy.collection build   # the list in the Import window
+QT_QPA_PLATFORM=offscreen python3 -m unittest tests/test_app_presets.py
 bin/kloopy --offline --device aplus      # Import… → the file, without a trackball
 ```
 

@@ -7,15 +7,19 @@ Nothing is written to the trackball here: presets go to the settings folder (men
 from __future__ import annotations
 
 import html
-
+import json
+import re
 import threading
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from PyQt6.QtCore import QObject, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -31,10 +35,52 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import file_dialogs
+from . import collection, file_dialogs
 from . import github_files as gh
 from . import macro_presets as mp
+from .devices import MODELS_BY_ID
 from .preset_preview import KIND_PRESETS, KIND_PROFILE, Preview, PreviewContext, preview
+from .profiles import ProfileStore
+
+
+COLLECTION, MY_PROFILES, BACKUPS, GITHUB = "collection", "profiles", "backups", "github"
+
+
+@dataclass
+class Row:
+    """One line of the list, and how to get its file (runs in the background)."""
+
+    label: str
+    heading: str
+    tooltip: str
+    load: Callable[[], Tuple[str, bytes]]
+
+
+_BACKUP_REASONS = (("pre_flash", "before flashing"), ("pre_undo", "before Undo"),
+                   ("pre_import_", "before importing "), ("pre_profile_", "before the profile "),
+                   ("not_written_", "couldn't be written: "))
+
+
+def backup_label(stem: str, created_at: str) -> str:
+    """"backup_aplus_20261224-135237_pre_import_vlc" → "2026-12-24 13:52 · before importing vlc"."""
+    reason = re.sub(r"^backup_[a-z0-9]+_\d{8}-\d{6}_", "", stem)
+    for start, words in _BACKUP_REASONS:
+        if reason.startswith(start):
+            rest = reason[len(start):] if start.endswith("_") else ""
+            reason = words + rest
+            break
+    else:
+        reason = reason.replace("_", " ")
+    try:
+        return f"{datetime.fromisoformat(created_at):%Y-%m-%d %H:%M} · {reason}"
+    except ValueError:
+        return reason
+
+
+def read_capped(p: Path) -> bytes:
+    if p.stat().st_size > gh.MAX_FILE_BYTES:
+        raise gh.GitHubError(f"{p.name} is larger than {gh.MAX_FILE_BYTES // 1024} KB.")
+    return p.read_bytes()
 
 
 class _Relay(QObject):
@@ -49,12 +95,16 @@ class GitHubFilesDialog(QDialog):
     applyPresets = pyqtSignal(object)  # UserPresetFile: main window fills empty slots (asks first)
 
     def __init__(self, context_fn: Callable[[], PreviewContext], source: str = gh.DEFAULT_SOURCE,
-                 parent: Optional[QWidget] = None) -> None:
+                 parent: Optional[QWidget] = None, store: Optional[ProfileStore] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Import Presets & Layouts")
         self.resize(980, 640)
         self._context_fn = context_fn
-        self._files: List[gh.RemoteFile] = []
+        self._store = store
+        self._items: List[collection.Item] = []  # the Kloopy collection
+        self._files: List[gh.RemoteFile] = []  # the GitHub folder
+        self._rows: List[Row] = []  # what the list shows
+        self._load_token = 0
         self._current: Optional[Preview] = None
         self._current_name = ""
         self._current_data = b""
@@ -69,36 +119,60 @@ class GitHubFilesDialog(QDialog):
         browse = QWidget()
         bv = QVBoxLayout(browse)
         row = QHBoxLayout()
+        row.addWidget(QLabel("Show:"))
+        self.cmb_source = QComboBox()
+        for label, key in (("Kloopy collection", COLLECTION), ("My profiles", MY_PROFILES),
+                           ("Backups", BACKUPS), ("GitHub folder…", GITHUB)):
+            if key in (MY_PROFILES, BACKUPS) and store is None:
+                continue
+            self.cmb_source.addItem(label, key)
+        self.cmb_source.currentIndexChanged.connect(lambda _i: self._source_changed())
+        row.addWidget(self.cmb_source)
+        self.cmb_system = QComboBox()
+        for key in collection.SYSTEMS:
+            self.cmb_system.addItem(f"for {collection.SYSTEM_LABELS[key]}", key)
+        self.cmb_system.addItem("for all systems", None)
+        self.cmb_system.setCurrentIndex(max(0, self.cmb_system.findData(context_fn().system)))
+        self.cmb_system.currentIndexChanged.connect(lambda _i: self._show_files())
+        row.addWidget(self.cmb_system)
+        self.edt_search = QLineEdit()
+        self.edt_search.setPlaceholderText("Search…")
+        self.edt_search.setClearButtonEnabled(True)
+        self.edt_search.textChanged.connect(lambda _t: self._show_files())
+        row.addWidget(self.edt_search, stretch=1)
         btn_local = QPushButton("Open File…")
-        btn_local.setToolTip("Preview a JSON file on this computer (presets, Kloopy layout or VIA .layout.json)")
+        btn_local.setToolTip("A JSON file on this computer (presets, Kloopy layout or VIA .layout.json)")
         btn_local.clicked.connect(self._open_local)
         row.addWidget(btn_local)
-        row.addSpacing(12)
-        row.addWidget(QLabel("or from GitHub:"))
+        bv.addLayout(row)
+
+        self.github_row = QWidget()
+        gr = QHBoxLayout(self.github_row)
+        gr.setContentsMargins(0, 0, 0, 0)
+        gr.addWidget(QLabel("Folder:"))
         self.edt_source = QLineEdit(source)
         self.edt_source.setToolTip("owner/repo, optionally @branch and :folder, e.g. " + gh.DEFAULT_SOURCE)
         self.edt_source.returnPressed.connect(self.fetch)
-        row.addWidget(self.edt_source, stretch=1)
+        gr.addWidget(self.edt_source, stretch=1)
         self.btn_fetch = QPushButton("Fetch")
         self.btn_fetch.clicked.connect(self.fetch)
-        row.addWidget(self.btn_fetch)
+        gr.addWidget(self.btn_fetch)
         btn_web = QPushButton("Open on GitHub")
         btn_web.clicked.connect(self._open_web)
-        row.addWidget(btn_web)
-        bv.addLayout(row)
+        gr.addWidget(btn_web)
+        bv.addWidget(self.github_row)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        self.chk_this_model = QCheckBox("Only files for this trackball")
+        self.chk_this_model = QCheckBox("Only for this trackball")
         self.chk_this_model.setChecked(True)
-        self.chk_this_model.setToolTip("Hides files named for another trackball (e.g. the demo "
-                                       "profiles for the A+ when a Nano 2 is selected)")
         self.chk_this_model.toggled.connect(lambda _on: self._show_files())
         lv.addWidget(self.chk_this_model)
         self.lst_files = QListWidget()
         # selection, not just the current row: also reacts to keyboard and accessibility selection
+        self.lst_files.itemActivated.connect(lambda _it: self._open_row())
         self.lst_files.itemSelectionChanged.connect(
             lambda: self._file_selected(self.lst_files.selectedItems()[0].data(Qt.ItemDataRole.UserRole))
             if self.lst_files.selectedItems() else None)
@@ -119,8 +193,7 @@ class GitHubFilesDialog(QDialog):
         bv.addWidget(split, stretch=1)
 
         act_row = QHBoxLayout()
-        self.lbl_status = QLabel("Open a file, or Fetch the JSON files of a GitHub folder and pick one. "
-                                 "Every file is previewed before anything changes.")
+        self.lbl_status = QLabel()
         self.lbl_status.setWordWrap(True)
         act_row.addWidget(self.lbl_status, stretch=1)
         self.btn_apply = QPushButton("Apply to Trackball…")
@@ -166,8 +239,8 @@ class GitHubFilesDialog(QDialog):
         bottom.addWidget(btn_close)
         v.addLayout(bottom)
 
-        self._set_preview(None)
         self._refresh_mine()
+        self._load_collection()
 
     # ---- background work ----
     def _run(self, work: Callable[[], object], callback: Callable[[object], None]) -> None:
@@ -181,6 +254,34 @@ class GitHubFilesDialog(QDialog):
         threading.Thread(target=target, daemon=True).start()
 
     # ---- browse ----
+    @property
+    def _source(self) -> str:
+        return self.cmb_source.currentData()
+
+    def _source_changed(self) -> None:
+        self.github_row.setVisible(self._source == GITHUB)
+        self.cmb_system.setVisible(self._source == COLLECTION)
+        self._set_preview(None)
+        self._show_files()
+        if self._source == GITHUB and not self._files:
+            self.fetch()
+
+    def _load_collection(self) -> None:
+        """The list that came with Kloopy at once; the installed app then asks GitHub for a newer one."""
+        self._items = collection.bundled()
+        self._source_changed()
+        if collection.local_root() is None:
+            self._run(collection.newest, self._newer_collection)
+
+    def _newer_collection(self, res) -> None:
+        if isinstance(res, Exception):  # offline: the bundled list stays
+            if self._source == COLLECTION and not self.lst_files.selectedItems():
+                self.lbl_status.setText(f"Showing the list that came with Kloopy ({res})")
+        elif res and res != self._items:
+            self._items = res
+            if self._source == COLLECTION and not self.lst_files.selectedItems():
+                self._show_files()
+
     def fetch(self) -> None:
         try:
             source = gh.parse_source(self.edt_source.text())
@@ -193,18 +294,14 @@ class GitHubFilesDialog(QDialog):
 
     def _fetched(self, res) -> None:
         self.btn_fetch.setEnabled(True)
-        self.lst_files.clear()
-        self._files = []
+        self._files = [] if isinstance(res, Exception) else list(res)
+        self.cmb_source.setCurrentIndex(self.cmb_source.findData(GITHUB))
+        self._show_files()
         if isinstance(res, Exception):
             self.lbl_status.setText(str(res))
-            return
-        self._files = list(res)
-        self._show_files()
 
     def _for_other_model(self, f: gh.RemoteFile) -> bool:
         """The file's name says it's for another trackball (demo/kde-aplus.json …)."""
-        from .devices import MODELS_BY_ID
-
         model = getattr(self._context_fn(), "model", None)
         if model is None:
             return False
@@ -213,39 +310,96 @@ class GitHubFilesDialog(QDialog):
         return bool(named) and model.model_id not in named
 
     def _show_files(self) -> None:
+        self._load_token += 1  # a download still under way isn't wanted any more
         self.lst_files.clear()
-        only = self.chk_this_model.isChecked()
-        hidden = 0
-        folder = None
-        for i, f in enumerate(self._files):
-            if only and self._for_other_model(f):
-                hidden += 1
-                continue
-            if f.folder != folder:  # a heading per subfolder (presets/layers → "Layers")
-                folder = f.folder
-                if folder:
-                    head = QListWidgetItem(folder.replace("-", " ").replace("_", " ").capitalize())
+        self._rows: List[Row] = []
+        hidden = {COLLECTION: self._collection_rows, GITHUB: self._github_rows}.get(
+            self._source, self._own_rows)()
+        heading = None
+        for i, r in enumerate(self._rows):
+            if r.heading != heading:
+                heading = r.heading
+                if heading:
+                    head = QListWidgetItem(heading)
                     font = head.font()
                     font.setBold(True)
                     head.setFont(font)
                     head.setFlags(Qt.ItemFlag.NoItemFlags)
                     self.lst_files.addItem(head)
-            it = QListWidgetItem(("    " if f.folder else "") + f.name)
+            it = QListWidgetItem(("    " if r.heading else "") + r.label)
             it.setData(Qt.ItemDataRole.UserRole, i)
-            it.setToolTip(f"{f.path} · {max(1, f.size // 1024)} KB")
+            it.setToolTip(r.tooltip)
             self.lst_files.addItem(it)
-        n = len(self._files) - hidden
+        n = len(self._rows)
         more = f" ({hidden} for other trackballs hidden)" if hidden else ""
-        self.lbl_status.setText(f"{n} JSON file{'s' if n != 1 else ''}{more}. Pick one to preview it." if n
-                                else "No JSON files in that folder." + more)
+        what = {MY_PROFILES: "saved profile", BACKUPS: "backup", GITHUB: "JSON file"}.get(self._source, "entr")
+        plural = ("ies" if n != 1 else "y") if what == "entr" else ("s" if n != 1 else "")
+        self.lbl_status.setText(f"{n} {what}{plural}{more}. Pick one to see what's in it." if n
+                                else "Nothing found." + more)
+
+    def _collection_rows(self) -> int:
+        model = self._context_fn().model
+        found = collection.choices(self._items, model, self.cmb_system.currentData(),
+                                   self.chk_this_model.isChecked(), self.edt_search.text())
+        for group, rows in found.items():
+            for c in rows:
+                note = " (needs other firmware)" if c.needs_gestures else ""
+                tip = c.item.path + ("\nNeeds the \"Gestures per layer\" firmware (Build & Flash): with yours "
+                                     "the gestures are left out." if c.needs_gestures else "")
+                self._rows.append(Row(c.label + note, group, tip,
+                                      lambda item=c.item: (item.name, collection.load(item))))
+        return 0
+
+    def _github_rows(self) -> int:
+        hidden = 0
+        for f in self._files:
+            if self.chk_this_model.isChecked() and self._for_other_model(f):
+                hidden += 1
+            elif self.edt_search.text().lower().strip() in f.path.lower():
+                self._rows.append(Row(
+                    f.name, f.folder.replace("-", " ").replace("_", " ").capitalize(),
+                    f"{f.path} · {max(1, f.size // 1024)} KB", lambda f=f: (f.name, gh.download(f))))
+        return hidden
+
+    def _own_rows(self) -> int:
+        """Saved profiles by name, backups by date (newest first)."""
+        backups = self._source == BACKUPS
+        model = self._context_fn().model
+        hidden = 0
+        found = []
+        for p in (self._store.backups_dir if backups else self._store.profiles_dir).glob("*.json"):
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                device, when = str(data.get("device", "aplus")), str(data.get("created_at", ""))
+            except (OSError, ValueError, AttributeError):
+                continue
+            label = backup_label(p.stem, when) if backups else str(data.get("name") or p.stem)
+            if self.edt_search.text().lower().strip() not in f"{label} {p.name}".lower():
+                continue
+            if self.chk_this_model.isChecked() and model is not None and device != model.model_id:
+                hidden += 1
+                continue
+            if not self.chk_this_model.isChecked() and device in MODELS_BY_ID:
+                label += f" · {MODELS_BY_ID[device].short_name}"
+            found.append((when, Row(label, "", str(p), lambda p=p: (p.name, read_capped(p)))))
+        found.sort(key=lambda x: x[0] if backups else x[1].label.lower(), reverse=backups)
+        self._rows = [r for _key, r in found]
+        return hidden
 
     def _file_selected(self, row) -> None:
-        if row is None or not 0 <= row < len(self._files):
-            return  # a folder heading
-        f = self._files[row]
-        self.lbl_status.setText(f"Downloading {f.name} …")
+        if row is None or not 0 <= row < len(self._rows):
+            return  # a heading
+        r = self._rows[row]
+        self._load_token += 1
+        token = self._load_token
+        self.lbl_status.setText(f"Loading {r.label.strip()} …")
         self._set_preview(None)
-        self._run(lambda: (f.name, gh.download(f)), self._downloaded)
+        self._run(r.load, lambda res: self._downloaded(res) if token == self._load_token else None)
+
+    def _open_row(self) -> None:
+        """Double-click or Enter: straight to the preview on the trackball picture."""
+        if self._current is not None and self._current.kind == KIND_PROFILE:
+            self._import_profile()
 
     def _downloaded(self, res) -> None:
         if isinstance(res, Exception):
@@ -264,6 +418,7 @@ class GitHubFilesDialog(QDialog):
         if p.stat().st_size > gh.MAX_FILE_BYTES:
             self.lbl_status.setText(f"{p.name} is larger than {gh.MAX_FILE_BYTES // 1024} KB.")
             return
+        self._load_token += 1
         self.lst_files.clearSelection()
         self._show(p.name, p.read_bytes())
 

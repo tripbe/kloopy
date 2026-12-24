@@ -2,7 +2,7 @@
 
 Ready-made macros and tap/hold slots that Kloopy can fetch from here: **Import…** (top bar,
 File menu or Ctrl+O; also "Import Presets…" in the Macros and Tap / Hold preset menus). The
-window lists this folder by default (`tripbe/kloopy@main:presets`) and previews each file.
+window lists this folder by default (the "Kloopy collection") and previews each file.
 "Apply to Trackball…" puts a file's presets for your system into the empty macro and
 tap/hold slots and saves them (it asks first); "Add to My Presets" keeps the file for the
 preset menus ("My Presets"). Nothing is written to a trackball without asking.
@@ -44,6 +44,10 @@ list explains every field. In short:
   other layouts some characters come out wrong (German: y and z swap).
 - Kloopy profiles (`kloopy-profile-v1`) and VIA `.layout.json` files may go here too; the
   window imports those through the normal profile import.
+- After adding or changing a file, run `python -m kloopy.collection build` in `kloopy/`: it writes
+  the list the Import window shows (`kloopy/kloopy/data/collection.json`; a test compares it).
+  Files with the same name (without the part in brackets) for other systems, trackballs or
+  firmware become one entry.
 - `kloopy/tests/test_presets_folder.py` checks that every file here loads.
 
 Whole button maps live in the subfolders, which the Import window lists under their own

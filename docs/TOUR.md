@@ -126,11 +126,19 @@ macro storage, and how long it has been running.
 
 ## Import and export
 
-**Import…** (top bar, File menu, Ctrl+O) opens one window for a file on disk or a GitHub
-folder (by default the repo's `presets/`). Every file is previewed first, with every macro
+**Import…** (top bar, File menu, Ctrl+O) opens one window for everything. "Show" chooses the list:
+
+- **Kloopy collection**: layers for apps (VLC, Kdenlive), other layers, whole profiles, and macros
+  with tap/hold slots. You see one entry per name; Kloopy takes the file for your system, trackball
+  and firmware. The list comes with Kloopy, and the installed app looks on GitHub for a newer one.
+- **My profiles** and **Backups**: what you saved, and the backups Kloopy made before each import,
+  flash or Undo, newest first. Open one to look at it or to go back to it.
+- **GitHub folder…**: the JSON files of any public repository.
+
+"Open File…" takes a file on this computer. Every file shows what is in it, with every macro
 step and warnings for macros that type text or press system shortcuts. Presets can be applied
-to the empty slots right away or kept under "My Presets"; layouts open as a
-preview in the main window. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
+to the empty slots right away or kept under "My Presets"; layouts open as a preview in the main
+window (button or double-click). **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they

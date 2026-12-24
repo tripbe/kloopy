@@ -5,6 +5,7 @@ Uses simulated trackballs and a temporary settings folder, so no personal data e
 in the images.
 """
 
+import time
 import sys
 import tempfile
 from pathlib import Path
@@ -112,7 +113,10 @@ from kloopy.preset_preview import PreviewContext  # noqa: E402
 imp = GitHubFilesDialog(lambda: PreviewContext(model=MODEL_APLUS, custom_fw=True, taphold=True,
                                                macro_buffer=3600, system="KDE / Linux", us_layout=True))
 imp.resize(1100, 680); imp.show()
-imp.open_file(Path(__file__).resolve().parents[1] / "presets" / "browser.json")
+imp.lst_files.setCurrentRow(next(i for i in range(imp.lst_files.count()) if imp.lst_files.item(i).text().strip() == "VLC"))
+_end = time.monotonic() + 5
+while imp._current is None and time.monotonic() < _end:  # loaded in the background
+    app.processEvents()
 shot(imp, "import.png")
 imp.close()
 

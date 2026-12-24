@@ -254,4 +254,4 @@ The layer dialog, the text confirmation and the picture inside the import window
 **Step 4: Export** from the Profiles tab and File menu with the same layer list; the VIA format
 moves to an "other formats" choice.
 
-Order: 3 in two parts: preview mode (done 2026-12-24, `preview_mode.py`), then the chooser with the index; then 2 and 4.
+Step 3 is done (2026-12-24: `preview_mode.py`, `collection.py`; the index is `kloopy/kloopy/data/collection.json`, not `presets/index.json`, so it ships with the app). Next: 2 and 4.
