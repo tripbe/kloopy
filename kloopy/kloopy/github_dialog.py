@@ -17,7 +17,6 @@ from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -32,6 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import file_dialogs
 from . import github_files as gh
 from . import macro_presets as mp
 from .preset_preview import KIND_PRESETS, KIND_PROFILE, Preview, PreviewContext, preview
@@ -255,8 +255,7 @@ class GitHubFilesDialog(QDialog):
         self._show(name, data)
 
     def _open_local(self) -> None:
-        fn, _ = QFileDialog.getOpenFileName(self, "Open Presets or Layout", str(Path.home()),
-                                            "JSON (*.json);;All Files (*)")
+        fn = file_dialogs.open_file(self, "layout", "Open Presets or Layout", "JSON (*.json);;All Files (*)")
         if fn:
             self.open_file(Path(fn))
 

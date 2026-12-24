@@ -19,7 +19,7 @@ from kloopy.keycodes import QK_TG, action_names, set_action_names
 from kloopy.macros import load_action_names, load_layer_action_names
 from kloopy.main_window import MainWindow
 from kloopy.preview_mode import switches_to
-from kloopy.profiles import ProfileStore
+from kloopy.profiles import ProfileStore, load_layout_json
 
 YES, NO = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
 DISCARD, CANCEL = QMessageBox.StandardButton.Discard, QMessageBox.StandardButton.Cancel
@@ -200,6 +200,40 @@ class PreviewTests(unittest.TestCase):
             self.win._preview_save_profile()
         self.assertEqual(len(self.store.list_profiles()), 1)
         self.assertEqual(self.win.profile_list.count(), 1)
+
+    def test_now_saves_and_exports_the_trackball(self):
+        now = self.live.get_keymap()
+        self.open(layer_file())
+        self.win.preview_bar.rb_now.setChecked(True)
+        self.assertIn("Current", self.win.preview_bar.btn_save.text())
+        with mock.patch.object(QInputDialog, "getText", return_value=("Before", True)):
+            self.win.preview_bar.btn_save.click()
+        saved = self.store.load_profile(self.store.list_profiles()[0], expected_model=MODELS_BY_ID["aplus"])
+        self.assertEqual(saved.keymap, now)
+        self.assertNotIn(5, saved.layer_action_names)
+        self.win.save_layout_to_path(self.tmp / "out.layout.json", via_format=True)
+        self.assertEqual(load_layout_json(self.tmp / "out.layout.json").keymap, now)
+        self.win.preview_bar.rb_preview.setChecked(True)
+        self.assertIn("Preview", self.win.preview_bar.btn_save.text())
+        self.assertEqual(self.win.keymap[5][0], 0x2C)
+
+    def test_file_dialogs_remember_the_folder(self):
+        from kloopy import file_dialogs
+
+        chosen = self.tmp / "mine" / "a.json"
+        chosen.parent.mkdir()
+        target = "kloopy.file_dialogs.QFileDialog.getOpenFileName"
+        with mock.patch(target, return_value=(str(chosen), "")) as dlg:
+            file_dialogs.open_file(self.win, "layout", "t", "f")
+            self.assertEqual(dlg.call_args[0][2], str(file_dialogs.REPO_DIR))
+        with mock.patch(target, return_value=("", "")) as dlg:  # cancelled: still remembered
+            file_dialogs.open_file(self.win, "layout", "t", "f")
+            self.assertEqual(file_dialogs.last_dir("open_layout", self.tmp), chosen.parent)
+            self.assertEqual(dlg.call_args[0][2], str(chosen.parent))
+            file_dialogs.open_file(self.win, "firmware", "t", "f")
+            self.assertEqual(dlg.call_args[0][2], str(file_dialogs.REPO_DIR))
+        chosen.parent.rmdir()  # the folder is gone
+        self.assertEqual(file_dialogs.last_dir("open_layout", self.tmp), self.tmp)
 
     def test_flashing_and_switching_are_off(self):
         self.open(layer_file())

@@ -191,6 +191,7 @@ capability byte and still jumps at once.
 │  ├── layer_views.py     Layer tabs, "All layers", layer chooser  │
 │  ├── layer_transfer.py  Layer files: export / import some layers │
 │  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │

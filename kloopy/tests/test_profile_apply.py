@@ -83,17 +83,21 @@ class ProfileApplyTests(unittest.TestCase):
         self.win._undo()
         self.assertEqual(self.state(), self.before)
 
-    def test_apply_saved_profile_asks_first(self):
+    def test_saved_profile_is_previewed_first(self):
         path = self.win.store.save_profile(self.demo)
         self.win._refresh_profile_list()
         self.win.profile_list.setCurrentRow(0)
         with mock.patch(ASK, return_value=QMessageBox.StandardButton.No) as ask:
             self.win._apply_selected_profile()
+            ask.assert_not_called()
+            self.assertFalse(self.win.commit_preview())
             self.assertIn("2 macro(s)", ask.call_args[0][2])
+        self.win._leave_preview()
         self.assertEqual(self.state(), self.before)
         self.assertEqual(list((self.base / "backups").glob("*.json")), [])
         with mock.patch(ASK, return_value=QMessageBox.StandardButton.Yes):
             self.win._apply_selected_profile()
+            self.assertTrue(self.win.commit_preview())
         self.check_demo_is_on()
         self.check_backup()
         self.win._undo()

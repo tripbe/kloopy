@@ -18,9 +18,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   as usual, with what changes marked. Switch between "Now" and "Preview", pick the layer it goes to
   and the button that leads there, change what you like, then "Put on Trackball…", save it as a
   profile, or discard it. Nothing is written before you confirm.
+  Saved profiles open the same way; the tray icon's Switch Profile still writes at once.
+- **File windows remember the last folder**, for each kind of file, and start in Kloopy's own.
 - **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its
   macros, and layer names were lost at the next start. "Apply to Trackball" in the Profiles tab
-  overwrote everything without asking. The automatic backup before it, and Undo after it, now
+  overwrote everything without asking; it is a preview now. The automatic backup before it, and Undo after it, now
   cover the macros, custom firmware settings and names too, not only the button map.
 - **macOS: a native Apple silicon app** (`Kloopy-<version>-macos-arm64.dmg`), next to the Intel
   one. It doesn't need Rosetta, which Apple is phasing out after macOS 27. Both run on macOS 11+.

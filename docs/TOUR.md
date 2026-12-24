@@ -134,7 +134,7 @@ preview in the main window. **Export…** (Ctrl+S) saves the layout as Kloopy JS
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
-use. Importing a profile or layer file opens it as a **preview**.
+use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
 
 ### Preview
 
@@ -147,7 +147,8 @@ layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what 
 - **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
 - Everything else works as usual, so you can change buttons, names, macros and settings first.
 - **Put on Trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
-  it back. **Save as Profile…** keeps it for later, also without a trackball. **Discard** forgets it.
+  it back. **Save Preview as Profile…** keeps it for later, also without a
+  trackball; switched to "Now", the button saves what is on the trackball instead. **Discard** forgets it.
 
 Flashing, the live test and switching the trackball wait until the preview is closed.
 

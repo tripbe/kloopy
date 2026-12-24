@@ -14,7 +14,6 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QFileDialog,
     QHBoxLayout,
     QLineEdit,
     QPlainTextEdit,
@@ -22,6 +21,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from . import file_dialogs
 
 LOGGER_NAME = "kloopy"
 MAX_ENTRIES = 5000
@@ -198,9 +199,7 @@ class LogPane(QWidget):
                 self._append(e)
 
     def _save(self) -> None:
-        fn, _ = QFileDialog.getSaveFileName(
-            self, "Save Log", str(Path.home() / "kloopy-log.txt"), "Text (*.txt);;All Files (*)"
-        )
+        fn, _ = file_dialogs.save_file(self, "log", "Save Log", "kloopy-log.txt", "Text (*.txt);;All Files (*)")
         if fn:
             Path(fn).write_text("\n".join(e.plain() for e in self._entries) + "\n", encoding="utf-8")
 

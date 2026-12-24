@@ -245,7 +245,12 @@ class PreviewBar(QFrame):
         for b in (self.btn_discard, self.btn_save, self.btn_commit):
             low.addWidget(b)
         v.addLayout(low)
+        self.show_save_target(False)
         self.hide()
+
+    def show_save_target(self, now: bool) -> None:
+        self.btn_save.setText("Save Current as Profile…" if now else "Save Preview as Profile…")
+        self.btn_save.setToolTip("Saves what is on the trackball now" if now else "Saves the preview, with your changes")
 
 
 @dataclass
@@ -382,6 +387,7 @@ class PreviewMixin:
         st.baseline = self._snapshot()
         st.reach = None
         self.preview_bar.rb_preview.setChecked(True)
+        self.preview_bar.show_save_target(False)
 
         if st.mapping is None:
             self._apply_whole_profile(st.profile, "preview", f"Preview of '{st.profile.name}'")
@@ -574,13 +580,16 @@ class PreviewMixin:
         if st is None or st.show_now == now:
             return
         st.show_now = now
+        self.preview_bar.show_save_target(now)
         self.canvas.setEnabled(not now)  # the picture shows the trackball: nothing to edit there
         self.right_tabs.setEnabled(not now)
         self._refresh_canvas_and_summary()
 
     # ---- keeping it -------------------------------------------------------
     def _preview_save_profile(self) -> None:
-        self._flush_preview_edits()
+        """Saves what is shown: the preview, or with "Now" the trackball as it is."""
+        if not self._preview.show_now:
+            self._flush_preview_edits()
         self._save_profile()
 
     def _live_state(self) -> Tuple[List[List[int]], Optional[dict]]:
