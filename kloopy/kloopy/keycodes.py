@@ -545,26 +545,32 @@ def action_names() -> Dict[int, str]:
     return dict(_action_names)
 
 
-def user_action_name(code: int) -> str:
+# In the functions below, `names` are the names for one layer only (keycode → name). They win over
+# the names used everywhere: Space can be "Play / Pause" on a VLC layer and nothing elsewhere.
+LayerNames = Optional[Dict[int, str]]
+
+
+def user_action_name(code: int, names: LayerNames = None) -> str:
     """The user's name for this keycode, or ""."""
-    return _action_names.get(code & 0xFFFF, "")
+    code &= 0xFFFF
+    return (names or {}).get(code) or _action_names.get(code, "")
 
 
-def action_label(code: int) -> Tuple[str, str]:
+def action_label(code: int, names: LayerNames = None) -> Tuple[str, str]:
     """(name, keys) of a keycode: ("Screenshot", "Shift+Meta+S") with the user's own name,
     ("Next Desktop", "Ctrl+Meta+Right") for a built-in one, (text, "") when there's no name."""
     text = builtin_description(code)
     name, keys = text, ""
     if text.endswith(")") and " (" in text:
         name, keys = text[:-1].split(" (", 1)
-    own = user_action_name(code)
+    own = user_action_name(code, names)
     return (own, keys or text) if own else (name, keys)
 
 
-def describe_keycode(code: int) -> str:
+def describe_keycode(code: int, names: LayerNames = None) -> str:
     """Return a short human-readable label for display on buttons and lists."""
-    if user_action_name(code):
-        name, keys = action_label(code)
+    if user_action_name(code, names):
+        name, keys = action_label(code, names)
         return f"{name} ({keys})"
     return builtin_description(code)
 
@@ -629,10 +635,10 @@ def builtin_description(code: int) -> str:
     return f"0x{code:04X}"
 
 
-def short_button_label(code: int) -> str:
+def short_button_label(code: int, names: LayerNames = None) -> str:
     """Compact two-line-friendly label for drawing inside trackball buttons."""
     code &= 0xFFFF
-    own = user_action_name(code)
+    own = user_action_name(code, names)
     if own:
         return own
     overrides = {

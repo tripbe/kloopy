@@ -150,6 +150,12 @@ class TrackballCanvas(QWidget):
         self._keycodes = list(keycodes[: self._model.cols])
         self.update()
 
+    def set_button_names(self, names: Dict[int, str]) -> None:
+        """The user's own action name per button or gesture cell (column → name)."""
+        if names != getattr(self, "_button_names", {}):
+            self._button_names = dict(names)
+            self.update()
+
     def set_selected_col(self, col: int) -> None:
         if 0 <= col < self._model.cols and col != self._selected_col:
             self._selected_col = col
@@ -870,6 +876,7 @@ class TrackballCanvas(QWidget):
                     16 * scale,
                 )
 
+            own_name = getattr(self, "_button_names", {}).get(col) or user_action_name(kc)
             override = getattr(self, "_label_overrides", {}).get(kc)
             if override:
                 # one line per entry, shortened to fit (narrow buttons would wrap to 4 lines)
@@ -883,13 +890,13 @@ class TrackballCanvas(QWidget):
                 # small gesture cell: the action's name on one line, the keys in the footer
                 label_font.setPointSizeF(max(6.5, 8.0 * scale))
                 painter.setFont(label_font)
-                text = user_action_name(kc) or short_button_label(kc).replace("\n", " ").split(" (")[0]
+                text = own_name or short_button_label(kc).replace("\n", " ").split(" (")[0]
                 fm = QFontMetricsF(label_font)
                 painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter,
                                  fm.elidedText(text, Qt.TextElideMode.ElideRight, label_rect.width()))
-            elif user_action_name(kc):
+            elif own_name:
                 # the user's own name can be long: wrap it, then smaller text, then cut it
-                name = user_action_name(kc)
+                name = own_name
                 while True:
                     fm = QFontMetricsF(label_font)
                     room = max(1, int(label_rect.height() / fm.lineSpacing()))

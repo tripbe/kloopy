@@ -332,7 +332,19 @@ class MacroNames:
             return {}
 
     def get(self, model_id: str) -> Dict[int, str]:
-        raw = self._load().get(model_id, {})
+        return self._names(self._load().get(model_id, {}))
+
+    def get_per_layer(self, model_id: str) -> Dict[int, Dict[int, str]]:
+        """The entries "<model>:<layer>": layer → names."""
+        out = {}
+        for key, raw in self._load().items():
+            model, _, layer = key.rpartition(":")
+            if model == model_id and layer.isdecimal():
+                out[int(layer)] = self._names(raw)
+        return out
+
+    @staticmethod
+    def _names(raw) -> Dict[int, str]:
         out: Dict[int, str] = {}
         if isinstance(raw, dict):
             for k, v in raw.items():
@@ -363,6 +375,22 @@ def load_action_names(base_dir: Optional[Path] = None) -> Dict[int, str]:
         return clean_action_names(MacroNames(base_dir, ACTION_NAMES_FILE).get(ACTION_NAMES_KEY))
     except (OSError, ValueError):
         return {}
+
+
+def load_layer_action_names(model_id: str, base_dir: Optional[Path] = None) -> Dict[int, Dict[int, str]]:
+    """The names that count on one layer only: layer → keycode → name, for one trackball model
+    (in the same file, under "aplus:4"). {} on any read error, like load_action_names()."""
+    try:
+        stored = MacroNames(base_dir, ACTION_NAMES_FILE).get_per_layer(model_id)
+        cleaned = {layer: clean_action_names(names) for layer, names in stored.items()}
+    except (OSError, ValueError):
+        return {}
+    return {layer: names for layer, names in cleaned.items() if names}
+
+
+def save_layer_action_names(model_id: str, layer: int, names: Dict[int, str],
+                            base_dir: Optional[Path] = None) -> None:
+    MacroNames(base_dir, ACTION_NAMES_FILE).set(f"{model_id}:{layer}", clean_action_names(names))
 
 
 def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:

@@ -380,6 +380,24 @@ def layer_gesture_codes(cells_by_layer: Sequence[Sequence[int]], layer: int) -> 
     return [base[d] if row[d] == 0x0001 else row[d] for d in range(8)]
 
 
+def names_in_effect(rows: Sequence[Sequence[int]], layer: int,
+                    names: Dict[int, Dict[int, str]]) -> Dict[int, str]:
+    """Column → the user's layer-only name of the action there with `layer` on top. A
+    transparent cell does layer 0's action, so it has layer 0's name."""
+    out: Dict[int, str] = {}
+    if not rows or not names:
+        return out
+    row = rows[layer] if 0 <= layer < len(rows) else rows[0]
+    for col, kc in enumerate(row):
+        src = layer
+        if kc == 0x0001 and col < len(rows[0]):
+            src, kc = 0, rows[0][col]
+        name = names.get(src, {}).get(kc)
+        if name:
+            out[col] = name
+    return out
+
+
 def with_gesture_cells(model: DeviceModel) -> DeviceModel:
     """The model as the experimental "gestures per layer" firmware presents it: 8 virtual
     button-map cells after the real buttons, one per gesture direction. Layer 0 starts with

@@ -57,7 +57,7 @@ from .custom_channel import (
     GestureEvent,
     parse_event,
 )
-from .devices import GESTURE_ARROWS, layer_gesture_codes
+from .devices import GESTURE_ARROWS, layer_gesture_codes, names_in_effect
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 
 log = logging.getLogger("kloopy.hud")
@@ -201,16 +201,25 @@ def apply_action_names() -> None:
     set_action_names(load_action_names())
 
 
-def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None) -> Tuple[str, str]:
+def load_action_names_per_layer(model_id: str) -> Dict[int, Dict[int, str]]:
+    """The names the user gave to actions on one layer only: layer → keycode → name."""
+    from .macros import load_layer_action_names
+
+    return load_layer_action_names(model_id)
+
+
+def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
+                  own_name: str = "") -> Tuple[str, str]:
     """("Next Desktop", "Ctrl+Meta+Right") for the ring; ("", "") for no action.
-    A named macro shows its name ("Clone + vibe", "Macro 0")."""
+    A named macro shows its name ("Clone + vibe", "Macro 0"). own_name: the user's name for
+    the action on this layer."""
     if not keycode:
         return ("", "")
     if macro_names and QK_MACRO <= keycode < QK_MACRO + 32:
         name = (macro_names.get(keycode - QK_MACRO) or "").strip()
         if name:
             return (name, f"Macro {keycode - QK_MACRO}")
-    return action_label(keycode)
+    return action_label(keycode, {keycode: own_name} if own_name else None)
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +241,7 @@ class DeviceLink:
         self.cells: List[List[int]] = []
         self.layer_names: Dict[int, str] = {}
         self.macro_names: Dict[int, str] = {}
+        self.action_names: Dict[int, Dict[int, str]] = {}  # the user's names per layer
         self.keymap: List[List[int]] = []  # the button map, every layer
         self.labels_at = 0.0  # time.monotonic() of the last label refresh
         self.telemetry = None  # LiveTelemetry from start()
@@ -288,6 +298,7 @@ class DeviceLink:
         self.layer_names = layer_names_with_defaults(
             self.device.model, load_layer_names(self.device.model.model_id))
         apply_action_names()
+        self.action_names = load_action_names_per_layer(self.device.model.model_id)
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col
@@ -336,12 +347,14 @@ class DeviceLink:
         keys = [rows[0][i] if i < len(own) and own[i] == KC_TRNS and i < len(rows[0]) else
                 (own[i] if i < len(own) else KC_TRNS) for i in range(model.cols)]
         c.set_layer_state(layer, keys)
+        c.set_button_names(names_in_effect(rows, layer, self.action_names))
         c._selected_col = -1  # nothing selected in the guide's picture
         c.set_label_overrides({QK_MACRO + i: f"M{i}\n{n}" for i, n in self.macro_names.items() if n})
         c.set_custom_ring_colors({i: QColor(self.layer_color(i)) for i in range(8)})
         if self.wheel_cfg is not None:
-            c.set_wheel_turn_labels(describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=False)[0],
-                                    describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=True)[0])
+            c.set_wheel_turn_labels(*(
+                describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=right,
+                                    layer_names=self.action_names)[0] for right in (False, True)))
         c.resize(max(1, width), max(1, height))
         # drawn onto a transparent pixmap without the widget's background (grab() would paint
         # the window colour as a square behind the trackball)
@@ -363,7 +376,8 @@ class DeviceLink:
 
         rows = []
         for right, name in ((False, "Left wheel (turn)"), (True, "Right wheel (turn)")):
-            short, _detail = describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=right)
+            short, _detail = describe_wheel_turn(self.wheel_cfg, layer, is_right_wheel=right,
+                                                 layer_names=self.action_names)
             rows.append((name, short, ""))
         return rows
 
@@ -372,6 +386,7 @@ class DeviceLink:
         beside the ring. A transparent button shows layer 0's action, as for the gestures."""
         model = self.device.model
         rows = self.keymap or []
+        names = names_in_effect(rows, layer, self.action_names)
         out = []
         for c in range(model.real_cols):
             kc = rows[layer][c] if layer < len(rows) and c < len(rows[layer]) else KC_TRNS
@@ -380,7 +395,7 @@ class DeviceLink:
             if QK_TO <= kc <= QK_TO | 0x1F:
                 action, keys = self.layer_title(kc & 0x1F), "Switch layer"
             else:
-                action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names)
+                action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(c, ""))
             out.append((f"#{c + 1} {model.buttons[c].name}", action, keys))
         return out + self.wheel_rows(layer)
 
@@ -393,11 +408,12 @@ class DeviceLink:
         if not self.per_layer or not self.cells:
             return self.labels
         out = []
-        for kc in layer_gesture_codes(self.cells, layer):
+        names = names_in_effect(self.cells, layer, self.action_names)
+        for d, kc in enumerate(layer_gesture_codes(self.cells, layer)):
             if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
                 out.append((self.layer_title(kc & 0x1F), "Switch layer"))
             else:
-                out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names))
+                out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(d, "")))
         return out
 
     def title_for(self, layer: int) -> str:

@@ -757,8 +757,10 @@ def describe_wheel_turn(
     cfg: Optional[CustomFwConfig],
     layer: int,
     is_right_wheel: bool,
+    layer_names: Optional[Dict[int, Dict[int, str]]] = None,
 ) -> Tuple[str, str]:
-    """Return (short_canvas_label, detailed_summary) for Left or Right wheel turning on `layer`."""
+    """Return (short_canvas_label, detailed_summary) for Left or Right wheel turning on `layer`.
+    layer_names: the user's action names per layer (layer → keycode → name)."""
     if cfg is None:
         # Stock Ploopy A+ firmware behavior
         if layer == 2:
@@ -790,6 +792,7 @@ def describe_wheel_turn(
         cw = base_wl.right_cw if is_right_wheel else base_wl.left_cw
         ccw = base_wl.right_ccw if is_right_wheel else base_wl.left_ccw
         inherited = idx != base_idx
+    names = (layer_names or {}).get(base_idx if inherited else idx)
 
     inv = w.invert_right if is_right_wheel else w.invert_left
     inv_str = ", inverted" if inv else ""
@@ -807,11 +810,11 @@ def describe_wheel_turn(
         return (f"{CW} Vol+ {CCW} Vol−", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_CUSTOM_KEYS:
         def short(kc: int) -> str:
-            return short_button_label(kc).replace("\n", " ") if kc else "—"
+            return short_button_label(kc, names).replace("\n", " ") if kc else "—"
         return (
             f"{CW} {short(cw)} {CCW} {short(ccw)}",
-            f"CW: {describe_keycode(cw)} [{format_keycode(cw)}] • "
-            f"CCW: {describe_keycode(ccw)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
+            f"CW: {describe_keycode(cw, names)} [{format_keycode(cw)}] • "
+            f"CCW: {describe_keycode(ccw, names)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
         )
     if eff_mode == WHEEL_MODE_DISABLED:
         return (f"{BOTH} off", f"Wheel turning disabled{inh_str}")

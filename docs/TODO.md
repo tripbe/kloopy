@@ -197,5 +197,5 @@ reset, not two).
 
 ## Your own names for actions: later ideas
 
-Kloopy and the gesture guide have them (2026-12-24, see `docs/TOUR.md`). If it is missed: a
-different name per button or layer, and names for wheels that scroll.
+Kloopy and the gesture guide have them (2026-12-24, see `docs/TOUR.md`). A name can
+count everywhere or on one layer. If it is missed: names for wheels that scroll.

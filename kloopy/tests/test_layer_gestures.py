@@ -54,6 +54,9 @@ def setUpModule():
     patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
+    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: {})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 class ModelTests(unittest.TestCase):
@@ -229,6 +232,19 @@ class HudLayerTests(unittest.TestCase):
             self.assertEqual(link.buttons_for(1)[0][1], "Tab (new)")
         link.refresh_labels()  # the name was removed in Kloopy
         self.assertNotEqual(link.labels_for(1)[6][0], "Tab (new)")
+
+    def test_names_for_one_layer(self):
+        link = self.ctl.links["mock"]
+        code = parse_keycode("C(KC_T)")
+        self.dev.set_keycode(0, 0, code)
+        self.dev.set_keycode(1, 0, 1)  # transparent: layer 0's button
+        names = {0: {code: "Base name"}, 1: {code: "Tab here"}}
+        with mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: names):
+            link.refresh_labels()
+        self.assertEqual(link.labels_for(1)[6][0], "Tab here")
+        self.assertEqual(link.buttons_for(0)[0][1], "Base name")
+        self.assertEqual(link.buttons_for(1)[0][1], "Base name")
+        self.assertFalse(link.picture(1, 200, 200).isNull())
 
     def test_plain_firmware_has_no_title(self):
         link = hud.DeviceLink(MockPloopyDevice(model=MODEL_NANO2), "plain")
