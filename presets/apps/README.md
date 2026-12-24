@@ -7,8 +7,15 @@ gesture or tap/hold slot to get there.
 
 | App | Linux | Windows | macOS | Trackballs |
 |---|---|---|---|---|
-| VLC | `vlc-linux-aplus.json` (keys checked, not yet tried on a trackball) | to do | to do | A+; Adept, Nano 2 to do |
-| Kdenlive | to do | to do | to do | |
+| VLC | `vlc-linux-aplus.json` | `vlc-windows-aplus.json` | `vlc-macos-aplus.json` | A+; Adept, Nano 2 to do |
+| Kdenlive | `kdenlive-linux-aplus.json` | `kdenlive-windows-aplus.json` | `kdenlive-macos-aplus.json` | A+; Adept, Nano 2 to do |
+
+VLC: keys checked against VLC 3.0.23 (vlcrc on Linux, the source defaults for Windows and macOS); none
+of the three tried on a trackball yet.
+
+Kdenlive: keys read from the 26.12.0 source (Ctrl there is Command on macOS), not tried in the program
+or on a trackball. Undo is Ctrl+Z (Command+Z): on a German (QWERTZ) layout the trackball sends
+Ctrl+Y instead, so put Y on that button there.
 
 ## Adding an app
 
@@ -26,7 +33,7 @@ action). `vlc-linux-aplus.json` is the sample; all files are named `<app>-<syste
 Rules:
 
 1. **Default shortcuts only, and checked.** Read them from the program itself (its shortcut
-   settings or config file) or its official manual, not from memory, and write the version and
+   settings or config file), its source code or its official manual, not from memory, and write the version and
    source into `checked`. A system nobody has checked stays "to do". Never copy the Linux keys to macOS.
 2. **Same action in the same place** on every system, and across similar apps (play / pause is
    button 3 in every media and video app).
