@@ -8,7 +8,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox, QMenu
 
 from kloopy import file_dialogs
 from kloopy.devices import MODELS_BY_ID
@@ -181,6 +181,19 @@ class LayerMoveTests(unittest.TestCase):
             self.assertIn(text, moves)
         base = next(a for a in self.win.layer_bar.build_menu(1).actions() if a.text().startswith("Move"))
         self.assertFalse(base.menu().isEnabled())
+
+    def test_move_and_swap_are_separate_entries(self):
+        def targets(layer):
+            menu = self.win.layer_bar.build_menu(layer)
+            return {m.title(): [a.text()[:1] for a in m.actions()] for m in menu.findChildren(QMenu)}
+        got = targets(4)
+        used = [str(i) for i, r in enumerate(self.dev.get_keymap()) if i > 1 and i != 4 and any(k != 1 for k in r)]
+        free = [str(i) for i in range(2, 8) if i != 4 and str(i) not in used]
+        self.assertTrue(used and free)
+        self.assertEqual((got["Move this layer to"], got["Swap this layer with"]), (free, used))
+        self.assertIn("Swap this layer (not possible: the trackball starts on it)", targets(0))
+        self.win._move_layer(4, int(used[0]))
+        self.assertEqual(self.ask.call_args[0][1], "Swap Layers")
 
 
 if __name__ == "__main__":

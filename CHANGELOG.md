@@ -45,7 +45,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   instead of opening another one.
 - **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
   along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
-  if the other layer is in use, the two change places. "Save layer to My Profiles", "Export layer to
+  "Swap this layer with" exchanges two layers in use. "Save layer to My Profiles", "Export layer to
   a file" and "Load a layer into this one" (also one layer out of a whole profile). "Copy this layer
   to" now copies wheel turning and names too. In the preview, "Choose & map layers…" gives every
   layer its own target, and a layer's keys for its own number follow it.

@@ -189,9 +189,9 @@ layer" firmware: older gesture tables can't switch layers.
 
 Right-click a layer tab:
 
-- **Move this layer to**: buttons, gestures, wheel turning, LED colour and names go along, and every
-  button, gesture or slot that switches to the layer gets its new number. If the other layer is in
-  use, the two change places. The layers the trackball starts on (0, on the A+ also 1) stay.
+- **Move this layer to** (an empty one) or **Swap this layer with** (one in use): buttons, gestures,
+  wheel turning, LED colour and names go along, and every button, gesture or slot that switches to
+  the layer gets its new number. The layers the trackball starts on (0, on the A+ also 1) stay.
 - **Copy this layer to**: a second copy; what led to the first one still does.
 - **Save layer to My Profiles** / **Export layer to a file**: a layer file with only this layer.
 - **Load a layer into this one**: pick anything in the import window; from a file with several

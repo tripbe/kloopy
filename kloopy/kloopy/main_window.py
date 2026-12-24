@@ -1459,6 +1459,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             self.layer_bar.fixed = {0, 1} if self.model.model_id == "aplus" else {0}
             if getattr(self, "_tray_layers", None) != self.layer_names:
                 self._rebuild_tray_menu()
+            self.layer_bar.empty = {i for i, row in enumerate(self.keymap) if all(kc == 0x0001 for kc in row)}
             self.layer_bar.stuck = stuck_layers(self.keymap, self.model, self._layer_key_cfg())
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
             self._refresh_stuck_row()
@@ -1723,10 +1724,9 @@ class MainWindow(PreviewMixin, QMainWindow):
             return
         empty = all(kc == 0x0001 for kc in self.keymap[dst])
         text = (f"Move {self.layer_names[src]} to layer {dst}?" if empty else
-                f"Layer {dst} is in use, so the two change places: {self.layer_names[src]} and "
-                f"{self.layer_names[dst]}. Go on?")
+                f"Swap {self.layer_names[src]} and {self.layer_names[dst]}? The two change places.")
         ans = QMessageBox.question(
-            self, "Move layer",
+            self, "Move Layer" if empty else "Swap Layers",
             f"{text}\n\nGestures, wheel turning, LED colour and names move along, and every button, gesture or "
             "slot that switches to the layer is changed to its new number. Everything is backed up first; "
             "Undo brings it back.")
@@ -1749,7 +1749,7 @@ class MainWindow(PreviewMixin, QMainWindow):
             moves.get(i, i): {remap_layer_key(kc, moves): n for kc, n in own.items()}
             for i, own in new.layer_action_names.items()}
         new.action_names = {remap_layer_key(kc, moves): n for kc, n in new.action_names.items()}
-        if self._write_layers(new, f"move_layer_{src}_to_{dst}", f"Moved layer {src} to layer {dst}"):
+        if self._write_layers(new, f"move_layer_{src}_to_{dst}", f"Moved layer {src} to layer {dst}" if empty else f"Swapped layers {src} and {dst}"):
             self.layer_combo.setCurrentIndex(dst)
 
     def _save_layer(self, idx: int) -> None:

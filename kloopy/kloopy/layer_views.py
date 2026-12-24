@@ -72,6 +72,7 @@ class LayerBar(QTabBar):
         self.menu: QMenu = QMenu(self)
         self._changed: Set[int] = set()
         self.fixed: Set[int] = {0}  # the layers the trackball starts on: they can't move
+        self.empty: Set[int] = set()  # all buttons transparent: a layer can move there
         self.stuck: Dict[int, str] = {}  # layers without a way back → why (way_out.py)
         self._names: List[str] = []
 
@@ -117,15 +118,21 @@ class LayerBar(QTabBar):
                 act = QAction(self.tabText(j), copy)
                 act.triggered.connect(lambda _c=False, t=j: self.copyRequested.emit(idx, t))
                 copy.addAction(act)
-        move = submenu(m, "Move this layer to")
+        # the same exchange either way; two entries, so it's clear which one keeps both layers in use
+        move, swap = submenu(m, "Move this layer to"), submenu(m, "Swap this layer with")
         for j in range(self.count()):
             if j != idx and j not in self.fixed:
-                act = QAction(self.tabText(j), move)
+                sub = move if j in self.empty else swap
+                act = QAction(self.tabText(j), sub)
                 act.triggered.connect(lambda _c=False, t=j: self.moveRequested.emit(idx, t))
-                move.addAction(act)
-        if idx in self.fixed:
-            move.setEnabled(False)
-            move.setTitle("Move this layer (not possible: the trackball starts on it)")
+                sub.addAction(act)
+        for sub, what in ((move, "Move this layer"), (swap, "Swap this layer")):
+            if idx in self.fixed:
+                sub.setEnabled(False)
+                sub.setTitle(f"{what} (not possible: the trackball starts on it)")
+            elif not sub.actions():
+                sub.setEnabled(False)
+                sub.setTitle(f"{what} (no {'empty' if sub is move else 'other used'} layer)")
         m.addSeparator()
         m.addAction("Save layer to My Profiles…", lambda: self.saveRequested.emit(idx))
         m.addAction("Export layer to a file…", lambda: self.exportRequested.emit(idx))
