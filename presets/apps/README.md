@@ -7,15 +7,22 @@ gesture or tap/hold slot to get there.
 
 | App | Linux | Windows | macOS | Trackballs |
 |---|---|---|---|---|
-| VLC | `vlc-linux-aplus.json` | `vlc-windows-aplus.json` | `vlc-macos-aplus.json` | A+; Adept, Nano 2 to do |
-| Kdenlive | `kdenlive-linux-aplus.json` | `kdenlive-windows-aplus.json` | `kdenlive-macos-aplus.json` | A+; Adept, Nano 2 to do |
+| VLC | `vlc-linux-*.json` | `vlc-windows-*.json` | `vlc-macos-*.json` | A+, Adept, Nano 2 |
+| Kdenlive | `kdenlive-linux-*.json` | `kdenlive-windows-*.json` | `kdenlive-macos-*.json` | A+, Adept, Nano 2 |
 
-VLC: keys checked against VLC 3.0.23 (vlcrc on Linux, the source defaults for Windows and macOS); none
-of the three tried on a trackball yet.
+VLC: keys checked against VLC 3.0.23 (vlcrc on Linux, the source defaults for Windows and macOS); nothing
+tried on a trackball yet.
 
 Kdenlive: keys read from the 26.12.0 source (Ctrl there is Command on macOS), not tried in the program
 or on a trackball. Undo is Ctrl+Z (Command+Z): on a German (QWERTZ) layout the trackball sends
 Ctrl+Y instead, so put Y on that button there.
+
+No shortcut was read from a manual. `checked` in `make_apps.py` says per app and system whether it
+came from the program or its source code.
+
+On the Adept (no wheels) button 2 goes back to layer 0, so "previous" is left out, and Kdenlive has
+Undo on button 6. On the Nano 2 the actions are on the gestures: hold the button and flick (↓ = back to
+layer 0). That needs the experimental build option "Gestures per layer".
 
 ## Adding an app
 
@@ -51,8 +58,6 @@ writing to a trackball and before pushing. No personal data or local paths in th
 
 ## Open points
 
-- **Names:** Kloopy's own action names belong to the shortcut, not to the layer. Calling Space
-  "Play / Pause" or N "Next" would show that in every other app layer too, so these files carry no
-  `action_names`; the picture and the gesture guide show the keys. Names per layer would solve it
-  (idea in `docs/TODO.md`).
+- **Names:** each file names its keys for its own layer (`action_names` inside the layer entry, at
+  most 24 characters). Importing a layer replaces that layer's own names.
 - **Switching by itself** when the program gets the focus doesn't exist in Kloopy.

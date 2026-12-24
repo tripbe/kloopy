@@ -2,7 +2,7 @@
   "schema": "kloopy-profile-v1",
   "device": "aplus",
   "name": "Kdenlive (Linux, Ploopy A+)",
-  "notes": "Kdenlive on Linux, for the Ploopy A+ (Kdenlive 26.12.0, default shortcuts in its source code). #2 previous snap; #3 play / pause; #4 cut clip; #6 next snap; #7 back to layer 0; #8 undo; left wheel frame forward / frame back; right wheel zoom in / zoom out. The other buttons keep their layer 0 action. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. The wheels need Kloopy's custom firmware. Keys are sent as on a US keyboard.",
+  "notes": "Kdenlive on Linux, for the Ploopy A+ (Kdenlive 26.12.0, default shortcuts in its source code, not tried in the program). #2 Previous snap; #3 Play / Pause; #4 Cut clip; #6 Next snap; #7 back to layer 0; #8 Undo; left wheel Frame forward / Frame back; right wheel Zoom in / Zoom out. The other buttons keep their layer 0 action. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. The wheels need Kloopy's custom firmware. Keys are sent as on a US keyboard.",
   "created_at": "2026-12-24T12:00:00",
   "columns": [
     "Lower Left",
@@ -37,7 +37,18 @@
         "0x044F",
         "0x5200",
         "0x011D"
-      ]
+      ],
+      "action_names": {
+        "0x002C": "Play / Pause",
+        "0x004F": "Frame forward",
+        "0x0050": "Frame back",
+        "0x011D": "Undo",
+        "0x0156": "Zoom out",
+        "0x0157": "Zoom in",
+        "0x0215": "Cut clip",
+        "0x044F": "Next snap",
+        "0x0450": "Previous snap"
+      }
     }
   ],
   "scope": "layers",

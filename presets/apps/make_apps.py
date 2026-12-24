@@ -19,14 +19,16 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "kloopy"))
 
 from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS, WheelLayerConfig  # noqa: E402
-from kloopy.devices import MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2  # noqa: E402
-from kloopy.keycodes import parse_keycode  # noqa: E402
+from kloopy.devices import MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2, with_gesture_cells  # noqa: E402
+from kloopy.keycodes import gesture_tap_problem, parse_keycode  # noqa: E402
 from kloopy.profiles import Profile  # noqa: E402
 
 LAYER = 4  # the import window can put it on another layer
 CREATED = "2026-12-24T12:00:00"
 SYSTEMS = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}
-MODELS = {"aplus": MODEL_APLUS, "adept": MODEL_ADEPT, "nano2": MODEL_NANO2}
+# The Nano 2 has one button: its actions are on the gestures (experimental "gestures per layer")
+MODELS = {"aplus": MODEL_APLUS, "adept": MODEL_ADEPT, "nano2": with_gesture_cells(MODEL_NANO2)}
+FLICKS = ("→", "↘", "↓", "↙", "←", "↖", "↑", "↗")  # the gesture cells: E, clockwise to NE
 KEEP = "keep"  # the button does what it does on the layer below (transparent)
 BACK = "back"  # back to layer 0
 SPECIAL = {KEEP: 0x0001, BACK: parse_keycode("TO(0)")}
@@ -34,7 +36,8 @@ SPECIAL = {KEEP: 0x0001, BACK: parse_keycode("TO(0)")}
 
 @dataclass(frozen=True)
 class Placement:
-    """Actions per button (in Kloopy's order, #1 first) and, on the A+, per wheel turn."""
+    """Actions per button (in Kloopy's order, #1 first) and, on the A+, per wheel turn.
+    On the Nano 2 the button is followed by the 8 gesture directions."""
 
     buttons: Tuple[str, ...]
     left_wheel: Optional[Tuple[str, str]] = None  # (clockwise, counter-clockwise)
@@ -55,98 +58,104 @@ APPS: List[App] = [
         key="vlc",
         title="VLC",
         checked={
-            "linux": "VLC 3.0.23, defaults in vlcrc",
-            "windows": "VLC 3.0.23, Windows defaults in src/libvlc-module.c",
-            "macos": "VLC 3.0.23, macOS defaults in src/libvlc-module.c",
+            "linux": "VLC 3.0.23, defaults in the program's vlcrc",
+            "windows": "VLC 3.0.23, Windows defaults in its source code, not tried in the program",
+            "macos": "VLC 3.0.23, macOS defaults in its source code, not tried in the program",
         },
         shortcuts={
             "linux": {
-                "play / pause": "KC_SPC",
-                "previous": "KC_P",
-                "next": "KC_N",
-                "fullscreen": "KC_F",
-                "mute": "KC_M",
-                "10 s forward": "LALT(KC_RGHT)",
-                "10 s back": "LALT(KC_LEFT)",
-                "volume up": "LCTL(KC_UP)",
-                "volume down": "LCTL(KC_DOWN)",
+                "Play / Pause": "KC_SPC",
+                "Previous": "KC_P",
+                "Next": "KC_N",
+                "Fullscreen": "KC_F",
+                "Mute": "KC_M",
+                "Forward 10 s": "LALT(KC_RGHT)",
+                "Back 10 s": "LALT(KC_LEFT)",
+                "Volume up": "LCTL(KC_UP)",
+                "Volume down": "LCTL(KC_DOWN)",
             },
             "windows": {
-                "play / pause": "KC_SPC",
-                "previous": "KC_P",
-                "next": "KC_N",
-                "fullscreen": "KC_F",
-                "mute": "KC_M",
-                "10 s forward": "LALT(KC_RGHT)",
-                "10 s back": "LALT(KC_LEFT)",
-                "volume up": "LCTL(KC_UP)",
-                "volume down": "LCTL(KC_DOWN)",
+                "Play / Pause": "KC_SPC",
+                "Previous": "KC_P",
+                "Next": "KC_N",
+                "Fullscreen": "KC_F",
+                "Mute": "KC_M",
+                "Forward 10 s": "LALT(KC_RGHT)",
+                "Back 10 s": "LALT(KC_LEFT)",
+                "Volume up": "LCTL(KC_UP)",
+                "Volume down": "LCTL(KC_DOWN)",
             },
             "macos": {  # Command = LGUI, Option = LALT
-                "play / pause": "KC_SPC",
-                "previous": "LGUI(KC_LEFT)",
-                "next": "LGUI(KC_RGHT)",
-                "fullscreen": "LGUI(KC_F)",
-                "mute": "LAG(KC_DOWN)",
-                "10 s forward": "LAG(KC_RGHT)",
-                "10 s back": "LAG(KC_LEFT)",
-                "volume up": "LGUI(KC_UP)",
-                "volume down": "LGUI(KC_DOWN)",
+                "Play / Pause": "KC_SPC",
+                "Previous": "LGUI(KC_LEFT)",
+                "Next": "LGUI(KC_RGHT)",
+                "Fullscreen": "LGUI(KC_F)",
+                "Mute": "LAG(KC_DOWN)",
+                "Forward 10 s": "LAG(KC_RGHT)",
+                "Back 10 s": "LAG(KC_LEFT)",
+                "Volume up": "LGUI(KC_UP)",
+                "Volume down": "LGUI(KC_DOWN)",
             },
         },
         placements={
             "aplus": Placement(
-                buttons=(KEEP, "previous", "play / pause", "fullscreen", KEEP, "next", BACK, "mute"),
-                left_wheel=("10 s forward", "10 s back"),
-                right_wheel=("volume up", "volume down"),
+                buttons=(KEEP, "Previous", "Play / Pause", "Fullscreen", KEEP, "Next", BACK, "Mute"),
+                left_wheel=("Forward 10 s", "Back 10 s"),
+                right_wheel=("Volume up", "Volume down"),
             ),
+            "adept": Placement(buttons=(KEEP, BACK, "Play / Pause", "Fullscreen", KEEP, "Next")),
+            "nano2": Placement(buttons=(
+                KEEP, "Next", "Volume down", BACK, "Mute", "Previous", "Fullscreen", "Play / Pause", "Volume up")),
         },
     ),
     App(
         key="kdenlive",
         title="Kdenlive",
-        checked={system: "Kdenlive 26.12.0, default shortcuts in its source code" for system in SYSTEMS},
+        checked={system: "Kdenlive 26.12.0, default shortcuts in its source code, not tried in the program" for system in SYSTEMS},
         shortcuts={
             "linux": {
-                "play / pause": "KC_SPC",
-                "previous snap": "LALT(KC_LEFT)",
-                "next snap": "LALT(KC_RGHT)",
-                "cut clip": "LSFT(KC_R)",
-                "undo": "LCTL(KC_Z)",
-                "frame forward": "KC_RGHT",
-                "frame back": "KC_LEFT",
-                "zoom in": "LCTL(KC_PPLS)",
-                "zoom out": "LCTL(KC_PMNS)",
+                "Play / Pause": "KC_SPC",
+                "Previous snap": "LALT(KC_LEFT)",
+                "Next snap": "LALT(KC_RGHT)",
+                "Cut clip": "LSFT(KC_R)",
+                "Undo": "LCTL(KC_Z)",
+                "Frame forward": "KC_RGHT",
+                "Frame back": "KC_LEFT",
+                "Zoom in": "LCTL(KC_PPLS)",
+                "Zoom out": "LCTL(KC_PMNS)",
             },
             "windows": {
-                "play / pause": "KC_SPC",
-                "previous snap": "LALT(KC_LEFT)",
-                "next snap": "LALT(KC_RGHT)",
-                "cut clip": "LSFT(KC_R)",
-                "undo": "LCTL(KC_Z)",
-                "frame forward": "KC_RGHT",
-                "frame back": "KC_LEFT",
-                "zoom in": "LCTL(KC_PPLS)",
-                "zoom out": "LCTL(KC_PMNS)",
+                "Play / Pause": "KC_SPC",
+                "Previous snap": "LALT(KC_LEFT)",
+                "Next snap": "LALT(KC_RGHT)",
+                "Cut clip": "LSFT(KC_R)",
+                "Undo": "LCTL(KC_Z)",
+                "Frame forward": "KC_RGHT",
+                "Frame back": "KC_LEFT",
+                "Zoom in": "LCTL(KC_PPLS)",
+                "Zoom out": "LCTL(KC_PMNS)",
             },
             "macos": {
-                "play / pause": "KC_SPC",
-                "previous snap": "LALT(KC_LEFT)",
-                "next snap": "LALT(KC_RGHT)",
-                "cut clip": "LSFT(KC_R)",
-                "undo": "LGUI(KC_Z)",
-                "frame forward": "KC_RGHT",
-                "frame back": "KC_LEFT",
-                "zoom in": "LGUI(KC_PPLS)",
-                "zoom out": "LGUI(KC_PMNS)",
+                "Play / Pause": "KC_SPC",
+                "Previous snap": "LALT(KC_LEFT)",
+                "Next snap": "LALT(KC_RGHT)",
+                "Cut clip": "LSFT(KC_R)",
+                "Undo": "LGUI(KC_Z)",
+                "Frame forward": "KC_RGHT",
+                "Frame back": "KC_LEFT",
+                "Zoom in": "LGUI(KC_PPLS)",
+                "Zoom out": "LGUI(KC_PMNS)",
             },  # Command, Option
         },
         placements={
             "aplus": Placement(
-                buttons=(KEEP, "previous snap", "play / pause", "cut clip", KEEP, "next snap", BACK, "undo"),
-                left_wheel=("frame forward", "frame back"),
-                right_wheel=("zoom in", "zoom out"),
+                buttons=(KEEP, "Previous snap", "Play / Pause", "Cut clip", KEEP, "Next snap", BACK, "Undo"),
+                left_wheel=("Frame forward", "Frame back"),
+                right_wheel=("Zoom in", "Zoom out"),
             ),
+            "adept": Placement(buttons=(KEEP, BACK, "Play / Pause", "Cut clip", KEEP, "Undo")),
+            "nano2": Placement(buttons=(
+                KEEP, "Next snap", "Zoom out", BACK, "Undo", "Previous snap", "Cut clip", "Play / Pause", "Zoom in")),
         },
     ),
 ]
@@ -162,8 +171,16 @@ def build(app: App, system: str, product: str) -> Profile:
     def code(action: str) -> int:
         return SPECIAL[action] if action in SPECIAL else parse_keycode(keys[action])
 
-    where = [f"#{i + 1} {'back to layer 0' if a == BACK else a}"
+    def label(i: int) -> str:
+        return f"flick {FLICKS[i - model.real_cols]}" if model.is_gesture_cell(i) else f"#{i + 1}"
+
+    for i, a in enumerate(place.buttons):
+        if model.is_gesture_cell(i) and (problem := gesture_tap_problem(code(a))):
+            raise ValueError(f"{app.key}/{product}: {a}: {problem}")
+    where = [f"{label(i)} {'back to layer 0' if a == BACK else a}"
              for i, a in enumerate(place.buttons) if a != KEEP]
+    used = list(place.buttons) + [a for turn in (place.left_wheel, place.right_wheel) if turn for a in turn]
+    names = {code(a): a for a in used if a not in SPECIAL}
     wheels = {}
     if place.left_wheel or place.right_wheel:
         cfg = WheelLayerConfig()
@@ -180,12 +197,14 @@ def build(app: App, system: str, product: str) -> Profile:
         f"A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" "
         f"or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. "
         + ("The wheels need Kloopy's custom firmware. " if wheels else "")
+        + ("Hold the gesture button and flick. Needs the experimental build option \"Gestures per layer\". "
+           if model.gesture_cells_col >= 0 else "")
         + "Keys are sent as on a US keyboard."
     )
     return Profile(
         name=f"{app.title} ({SYSTEMS[system]}, {model.short_name})", keymap=[[code(a) for a in place.buttons]],
         layer_names=[f"L{LAYER}: {app.title}"], notes=notes, created_at=CREATED, device=model.model_id,
-        layer_indices=[LAYER], layer_wheels=wheels,
+        layer_indices=[LAYER], layer_wheels=wheels, layer_action_names={LAYER: names},
     )
 
 

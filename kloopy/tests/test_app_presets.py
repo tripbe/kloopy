@@ -9,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kloopy"))
 
-from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402
 from kloopy.profiles import load_layout_json  # noqa: E402
 
@@ -38,9 +37,17 @@ class AppPresetTests(unittest.TestCase):
 
     def test_every_file_is_one_layer_with_a_way_back(self):
         for name, payload in self.built.items():
-            profile = load_layout_json(APPS / name, expected_model=MODELS_BY_ID[payload["device"]])
+            profile = load_layout_json(APPS / name, expected_model=self.gen.MODELS[payload["device"]])
             self.assertEqual(profile.layer_indices, [self.gen.LAYER], name)
             self.assertIn(parse_keycode("TO(0)"), profile.keymap[0], f"{name}: no way back to layer 0")
+
+    def test_every_named_key_is_in_the_file(self):
+        for name, payload in self.built.items():
+            profile = load_layout_json(APPS / name, expected_model=self.gen.MODELS[payload["device"]])
+            names = profile.layer_action_names[self.gen.LAYER]
+            self.assertEqual(profile.layer_names_in_use(self.gen.LAYER, profile.keymap[0]), names, name)
+            self.assertTrue(all(n[0].isupper() and len(n) <= 24 for n in names.values()), name)
+            self.assertNotIn("action_names", payload, f"{name}: top-level names count on every layer")
 
     def test_every_system_says_where_its_shortcuts_come_from(self):
         for app in self.gen.APPS:
