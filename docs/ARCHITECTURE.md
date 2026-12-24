@@ -437,3 +437,4 @@ built on). See [DECISIONS.md](DECISIONS.md) #9 and [SECURITY_REVIEW.md](SECURITY
 - [SECURITY_REVIEW.md](SECURITY_REVIEW.md) — threat model and remediations
 - [TOUR.md](TOUR.md) — visual walkthrough of the app
 - [TODO.md](TODO.md) — planned features
+- [EXPERIMENTS.md](EXPERIMENTS.md) — ideas for a later review, not planned

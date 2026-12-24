@@ -62,6 +62,7 @@ needed). Or run from source, see [Setup](#setup).
 | `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
 | `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |
 | `docs/TODO.md` | Planned features not started yet |
+| `docs/EXPERIMENTS.md` | Ideas that are not planned, kept for a later review |
 | `.github/` | CI: tests on Linux, Windows and macOS; firmware builds; `build-recipe.yml` builds one recipe on request (firmware manager) |
 | `presets/layers/kde-layer-aplus.json` | Example A+ profile with a KDE Plasma layer (import it in Kloopy → Profiles) |
 | `presets/layers/windows-layer-aplus.json` | The same for Windows 11: layer 3 with Task View, virtual desktops, show desktop, search |

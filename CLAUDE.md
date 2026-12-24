@@ -84,7 +84,8 @@ default branch for the cloud method. Experimental products stay `"status":
 An overview of how the parts fit together is in `docs/ARCHITECTURE.md`; keep it in step when
 modules, the protocol or the packaging change. Design decisions (plain Qt/PyQt6, no KDE Frameworks; hidapi; one repo) are recorded in
 `docs/DECISIONS.md`; add an entry there for decisions of that kind. Agreed but
-unstarted features are listed in `docs/TODO.md`.
+unstarted features are listed in `docs/TODO.md`; ideas that are not going in for now, with what we
+found out about them, in `docs/EXPERIMENTS.md`.
 
 Support for GNOME/other desktops, Windows and macOS (merged from the `cross-platform`
 branch on 2026-12-18): keep `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.

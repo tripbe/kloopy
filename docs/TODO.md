@@ -1,7 +1,8 @@
 # To do
 
 Planned features that are agreed in principle but not started. Platform work
-(Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do).
+(Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
+not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Gestures per layer: from experimental to tested (started 2026-12-19)
 
