@@ -232,6 +232,10 @@ import, new names are added and a name you already have is kept.
    name, so the picture, overview, tooltips, gesture tab and `describe_wheel_turn` follow.
    Code that splits a label at " (" (`canvas.py`, `custom_tabs.py`, `hud.gesture_label`)
    uses `action_label` instead, or a name with a bracket would be cut.
+   `set_action_names` replaces the whole set (`{}` is valid): the guide is its own process
+   and reloads the names, so a merge would keep names removed in the app.
+   `load_action_names()` sits next to `MacroNames` and returns `{}` on any read error, so
+   the guide can read the file without importing window or picker code.
 2. `picker.py`: the Name field, "My names", and the names in labels and search
    (`build_catalog` has labels of its own).
 3. `main_window.py`: load at start, save, refresh picture, overview and picker.
