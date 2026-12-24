@@ -32,6 +32,22 @@ tap = A, hold = Ctrl). For mouse buttons or Kloopy functions on tap, use a Tap /
 Switch on Ctrl, Shift, Alt or Win (Cmd and Option on macOS) first for a combination. The key
 on the selected button is highlighted; "Numpad" adds the number pad.
 
+### Your own names for actions
+
+![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
+
+Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
+and type it into the **Name** field below the list, or right-click an action in the list. The name
+belongs to the shortcut, so it shows wherever that shortcut is assigned: on buttons, gestures and
+wheels (for "Turn", select the wheel and then ↻ or ↺), on every layer and every trackball, and in the gesture guide.
+Tick **only on layer n** to give the key another name on just that layer of this trackball:
+Space can be "Play / Pause" on a VLC layer and stay Space elsewhere. It wins over the general name.
+**My names** in the tree lists them, to assign, rename or remove. An empty name brings the
+built-in one back. Names are stored in Kloopy, not on the trackball; a saved profile or layer file
+carries the ones it uses. Importing never replaces a general name you gave yourself; an imported
+layer brings its own layer names and replaces the ones that layer had. Macros,
+layer keys and tap/hold slots already show their own name or contents.
+
 Macros show by name on the buttons, and hovering over a button shows everything it does. On
 the A+, a click on the ball opens the colour of the shown layer's LED ring; OK saves it.
 
@@ -110,18 +126,95 @@ macro storage, and how long it has been running.
 
 ## Import and export
 
-**Import…** (top bar, File menu, Ctrl+O) opens one window for a file on disk or a GitHub
-folder (by default the repo's `presets/`). Every file is previewed first, with every macro
+**Import…** (top bar, File menu, Ctrl+O) opens one window for everything. "Show" chooses the list:
+
+- **Kloopy collection**: layers for apps (VLC, Kdenlive), other layers, whole profiles, and macros
+  with tap/hold slots. You see one entry per name; Kloopy takes the file for your system, trackball
+  and firmware. The list comes with Kloopy, and the installed app looks on GitHub for a newer one.
+- **My profiles** and **Backups**: what you saved, and the backups Kloopy made before each import,
+  flash or Undo, newest first. Open one to look at it or to go back to it.
+- **GitHub folder…**: the JSON files of any public repository.
+
+"Open File…" takes a file on this computer. Every file shows what is in it, with every macro
 step and warnings for macros that type text or press system shortcuts. Presets can be applied
-to the empty slots right away or kept under "My Presets"; layouts go through the normal
-import. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
+to the empty slots right away or kept under "My Presets"; layouts open as a preview in the main
+window (button or double-click). **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
-use. Importing a profile or layer file asks which layers to take; with one layer ticked,
-"Put it into" chooses its layer number. Only those layers change, the macros go into free
-macro slots, and Undo brings the old map back. `presets/layers/vim-layer-aplus.json` is such a file
-(layer 4 for Vim / Neovim).
+use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
+
+### Profiles and backups
+
+The **Profiles** tab lists what you saved, newest first, with what is in each file. Double-click one
+to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, and
+keeps notes; removed files go to the trash.
+
+**Backups** shows the ones Kloopy makes before every import, profile switch and flash, and why. A
+backup opens as a preview too, so you see what you get before restoring it. **Tidy Up…** moves all but
+the newest 30 of each trackball to the trash, after asking.
+
+**Export…** asks for the layers and the format first: a Kloopy file, or a VIA layout for usevia.app
+(the button map only).
+
+### Right-click a button
+
+In the picture or in the "All layers" table, on a button or a gesture:
+
+- **Same on the layers above (transparent)**: the button does the same everywhere. You tick the
+  layers; one where the button changes layers starts unticked, as it may be your way back.
+- **Copy to other layers**: puts the action itself on the layers you tick.
+- **Copy action**, **Paste action**, **Swap with** another button on this layer.
+- **Transparent** and **No action**; **Show layer n** for a button that leads to a layer.
+
+Transparent means: what the next layer below *that is switched on* does, usually layer 0. A
+transparent gesture always takes layer 0's action.
+
+### Stuck in a layer?
+
+If a layer has no button that leads back, use **Back to layer 0 (drag scroll off)** in Kloopy's or
+the gesture guide's tray menu. **Go to layer** beside it switches to any layer, as does a
+right-click on a layer tab. `kloopy --layer 0` does the same from a keyboard shortcut. Switching
+layers needs firmware that has it (Build & Flash); older Kloopy firmware only gets drag scroll and
+sniper turned off. Unplugging the trackball always brings it back to layer 0.
+
+Kloopy also warns before it happens: a layer that something switches on, with nothing there that
+switches it off again, has a ⚠ on its tab and a line below the tabs. **Add a way back…** lets you
+pick the gesture or button that becomes "Switch to layer 0". With "on every layer that doesn't use
+it otherwise", one gesture on layer 0 is the way out of all of them, as unused gestures take layer
+0's action. A gesture only counts where a button starts gestures, and only with the "Gestures per
+layer" firmware: older gesture tables can't switch layers.
+
+### One layer at a time
+
+Right-click a layer tab:
+
+- **Move this layer to** (an empty one) or **Swap this layer with** (one in use): buttons, gestures,
+  wheel turning, LED colour and names go along, and every button, gesture or slot that switches to
+  the layer gets its new number. The layers the trackball starts on (0, on the A+ also 1) stay.
+- **Copy this layer to**: a second copy; what led to the first one still does.
+- **Save layer to My Profiles** / **Export layer to a file**: a layer file with only this layer.
+- **Load a layer into this one**: pick anything in the import window; from a file with several
+  layers Kloopy asks which one. It opens as a preview.
+
+### Preview
+
+The main window shows a copy of your trackball with the file on top, under an orange bar. Nothing
+is on the trackball yet. Changed buttons, gestures and wheels have a dashed orange frame, changed
+layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what it would become.
+
+- **put it into**: the layer a single layer goes to. Kloopy suggests the layer with the same name,
+  else an empty one. "Choose & map layers…" takes only some
+  layers of a file with several, each into the layer you say.
+- **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
+- Everything else works as usual, so you can change buttons, names, macros and settings first.
+- **Put on Trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
+  it back. **Save Preview as Profile…** keeps it for later, also without a
+  trackball; switched to "Now", the button saves what is on the trackball instead. **Discard** forgets it.
+
+Flashing, the live test and switching the trackball wait until the preview is closed.
+
+![A layer file in the preview](screenshots/preview.png)
 
 ![Import window previewing a presets file](screenshots/import.png)
 

@@ -661,7 +661,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[22] = (uint8_t)(pk_recipe_marker[1] >> 8);
                 data[23] = (uint8_t)(pk_recipe_marker[1]);
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
-                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT | PK_CAP2_LED_FADE_IF_BUILT;
+                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT | PK_CAP2_LED_FADE_IF_BUILT | PK_CAP2_SET_LAYER;
                 data[25] = pk_bootguard_state();
                 break;
             }
@@ -835,6 +835,19 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             }
             case VAL_RUNTIME: {
                 bool on;
+                if (data[3] == RT_TARGET_LAYER) {
+                    if (data[4] >= DYNAMIC_KEYMAP_LAYER_COUNT) {
+                        data[0] = id_unhandled;
+                        break;
+                    }
+                    /* only this layer, on top of the base layer for the handedness */
+                    layer_clear();
+                    pk_device_apply_runtime();
+                    if (data[4] > 0) {
+                        layer_on(data[4]);
+                    }
+                    break;
+                }
                 if (data[3] == RT_TARGET_DRAG_SCROLL) {
                     on = data[4] == RT_ACTION_TOGGLE ? !ds_key_active : data[4] == RT_ACTION_ON;
                     pk_ds_key_set(on);

@@ -27,13 +27,13 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
-    QFileDialog,
     QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from . import file_dialogs
 from . import firmware_builder as fb
 from . import firmware_manager as fm
 from . import firmware_variants as fv
@@ -512,7 +512,7 @@ class BuildFlashDialog(QDialog):
             self._reload_recipes()
 
     def _import_recipe(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Import Recipe", str(Path.home()), "Kloopy recipe (*.json)")
+        path = file_dialogs.open_file(self, "recipe", "Import Recipe", "Kloopy recipe (*.json)")
         if not path:
             return
         try:
@@ -531,8 +531,8 @@ class BuildFlashDialog(QDialog):
 
     def _export_recipe(self) -> None:
         r = self.current_recipe()
-        default = str(Path.home() / fm.recipe_path(r).name)
-        path, _ = QFileDialog.getSaveFileName(self, "Export Recipe", default, "Kloopy recipe (*.json)")
+        path, _ = file_dialogs.save_file(
+            self, "recipe", "Export Recipe", fm.recipe_path(r).name, "Kloopy recipe (*.json)")
         if path:
             import json as _json
 
@@ -700,9 +700,8 @@ class BuildFlashDialog(QDialog):
                    note: str = "") -> None:
         """Flash a ready-made UF2 (no build): pick it, check it, confirm, then flash."""
         if path is None:
-            path, _ = QFileDialog.getOpenFileName(
-                self, f"Firmware for the {self.model.short_name}", str(Path.home()), "UF2 firmware (*.uf2)"
-            )
+            path = file_dialogs.open_file(
+                self, "firmware", f"Firmware for the {self.model.short_name}", "UF2 firmware (*.uf2)")
             if not path:
                 return
         uf2 = Path(path)

@@ -5,9 +5,58 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## Unreleased
 
+- **Your own names for actions.** Call Shift+Meta+S "Screenshot" once, in the new Name field of the
+  Assign pane or with a right-click on an action, and the name shows on every button, gesture and
+  wheel that uses it, and in the gesture guide; or only on one layer (Space = "Play / Pause" on a
+  VLC layer). "My names" lists them. Profiles and layer files
+  carry the names they use. Stored in Kloopy; nothing changes on the trackball.
 - **Gesture guide: every layer has a name.** Layers you didn't name in Kloopy show the same
   default name as Kloopy's layer list (e.g. A+ "Base (Left)", "Control"), in the ring and on
   the layer-switch gestures, instead of "Layer 2".
+- **See a file in Kloopy before it is on the trackball.** Importing a profile or layer file now opens
+  it as a preview in the main window, under an orange bar: every button, gesture, wheel and layer
+  as usual, with what changes marked. Switch between "Now" and "Preview", pick the layer it goes to
+  and the button that leads there, change what you like, then "Put on Trackball…", save it as a
+  profile, or discard it. Nothing is written before you confirm.
+  Saved profiles open the same way; the tray icon's Switch Profile still writes at once.
+- **A new import window.** It opens with the Kloopy collection, by name instead of by file: pick "VLC"
+  and Kloopy takes the version for your system, trackball and firmware. With a search field, and a
+  list for your own profiles and one for the automatic backups ("2026-12-24 13:49 · before importing
+  …"), so a backup can be looked at and restored. Any GitHub folder still works.
+- **A new Profiles tab.** Your profiles with date and contents ("8 layers · 2 macros · settings"),
+  newest first, with search; rename, duplicate, notes, export, and delete to the trash. **Backups**
+  shows every automatic backup and why it was made, to look at, restore or keep as a profile. "Tidy
+  Up…" keeps the newest 30 of each trackball.
+- **One Export window:** choose the layers and the format (Kloopy file, or VIA layout for
+  usevia.app) first, then the place. Saved profiles and backups can be exported too.
+- **Right-click a button or gesture**, in the picture or in "All layers". "Same on the layers above"
+  makes it transparent there, for a button that always does the same; "Copy to other layers"; copy
+  and paste an action; swap two buttons; and jump to the layer a button leads to. Buttons that may
+  be your way back from a layer start unticked.
+- **Stuck in a layer? (Firmware)** Kloopy's and the gesture guide's tray menus have "Back to layer 0
+  (drag scroll off)" and "Go to layer"; also with a right-click on a layer tab and as
+  `kloopy --layer 0` for a keyboard shortcut. With older firmware it turns drag scroll and sniper
+  off, but can't switch the layer.
+- **Warns about layers without a way back.** When a button or gesture switches a layer on and nothing
+  there switches it off again, its tab shows ⚠ and a line under the tabs says why; the preview says
+  so too before writing. "Add a way back…" makes a gesture or button "Switch to layer 0", or one
+  gesture for every layer.
+- **Gesture guide on KDE:** clicking the tray icon again brings the open settings window to the front
+  instead of opening another one.
+- **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
+  along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
+  "Swap this layer with" exchanges two layers in use. "Save layer to My Profiles", "Export layer to
+  a file" and "Load a layer into this one" (also one layer out of a whole profile). "Copy this layer
+  to" now copies wheel turning and names too. In the preview, "Choose & map layers…" gives every
+  layer its own target, and a layer's keys for its own number follow it.
+- **App layers for VLC and Kdenlive**, for Linux, Windows and macOS and all three trackballs.
+- **LED changes you haven't saved stay unsaved.** Choosing a wheel preset used to store them along with
+  the wheel, and "Discard" left them on the ring until the trackball was unplugged.
+- **File windows remember the last folder**, for each kind of file, and start in Kloopy's own.
+- **Importing and applying whole profiles, fixed.** Importing all layers of a profile left out its
+  macros, and layer names were lost at the next start. "Apply to Trackball" in the Profiles tab
+  overwrote everything without asking; it is a preview now. The automatic backup before it, and Undo after it, now
+  cover the macros, custom firmware settings and names too, not only the button map.
 - **macOS: a native Apple silicon app** (`Kloopy-<version>-macos-arm64.dmg`), next to the Intel
   one. It doesn't need Rosetta, which Apple is phasing out after macOS 27. Both run on macOS 11+.
 

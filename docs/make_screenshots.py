@@ -5,6 +5,7 @@ Uses simulated trackballs and a temporary settings folder, so no personal data e
 in the images.
 """
 
+import time
 import sys
 import tempfile
 from pathlib import Path
@@ -112,7 +113,10 @@ from kloopy.preset_preview import PreviewContext  # noqa: E402
 imp = GitHubFilesDialog(lambda: PreviewContext(model=MODEL_APLUS, custom_fw=True, taphold=True,
                                                macro_buffer=3600, system="KDE / Linux", us_layout=True))
 imp.resize(1100, 680); imp.show()
-imp.open_file(Path(__file__).resolve().parents[1] / "presets" / "browser.json")
+imp.lst_files.setCurrentRow(next(i for i in range(imp.lst_files.count()) if imp.lst_files.item(i).text().strip() == "VLC"))
+_end = time.monotonic() + 5
+while imp._current is None and time.monotonic() < _end:  # loaded in the background
+    app.processEvents()
 shot(imp, "import.png")
 imp.close()
 
@@ -198,3 +202,24 @@ br.move_to(36, 4, 0)  # rolling East: "Next Tab" lights up
 br.show_at(QPoint(400, 300))
 shot(br, "hud-ring-buttons.png")
 br.hide()
+
+# your own names for actions; last and in its own window, because the names are global
+from kloopy.keycodes import parse_keycode, set_action_names
+n = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "names"))
+n.resize(1300, 820); n.show()
+for _col, _keys, _name in ((2, "shift+meta+s", "Screenshot"), (3, "ctrl+shift+t", "Reopen the closed tab")):
+    n._write_single_keycode(0, _col, parse_keycode(_keys))
+    n._set_action_name(parse_keycode(_keys), _name)
+n._on_button_selected(2)
+n.picker.select("list", "My names")
+shot(n, "assign-names.png")
+set_action_names({})
+n.close()
+
+# a layer file in the preview, before it is on the trackball
+pv = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "preview"))
+pv.resize(1250, 820); pv.show()
+pv.import_layout_from_path(Path(__file__).resolve().parents[1] / "presets/layers/vim-layer-aplus.json", confirm=True)
+shot(pv, "preview.png")
+pv._leave_preview()
+pv.close()

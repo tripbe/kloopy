@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import html
 import logging
 import re
 import time
+from dataclasses import replace
 
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
@@ -32,7 +34,6 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDockWidget,
     QDoubleSpinBox,
-    QFileDialog,
     QFormLayout,
     QFrame,
     QGridLayout,
@@ -41,8 +42,6 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -72,7 +71,7 @@ from .custom_channel import (
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes, names_in_effect
 from .github_dialog import GitHubFilesDialog
 from .preset_preview import PreviewContext, detect_us_layout
 from .hid_device import (
@@ -92,7 +91,9 @@ from .kde_mouse import (
 )
 from .keycodes import (
     BUILDER_KEYS,
+    QK_TO,
     gesture_tap_problem,
+    layer_of_key,
     QK_LALT,
     QK_LCTL,
     QK_LGUI,
@@ -102,19 +103,45 @@ from .keycodes import (
     QK_MO,
     QK_TG,
     QK_TT,
+    action_names,
+    builtin_description,
+    clean_action_name,
     describe_keycode,
     format_human_shortcut,
     format_keycode,
     parse_keycode,
+    remap_layer_key,
+    set_action_names,
     short_button_label,
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
-from .macros import MacroNames, MacroSlot, macro_title, read_slots, risky_steps, summarize, write_slots
-from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_profile, plan_import
+from .macros import (
+    ACTION_NAMES_FILE,
+    ACTION_NAMES_KEY,
+    MacroNames,
+    MacroSlot,
+    load_action_names,
+    load_layer_action_names,
+    macro_title,
+    read_slots,
+    risky_steps,
+    save_layer_action_names,
+    summarize,
+    write_slots,
+)
+from .layer_transfer import (
+    file_layers, file_macros, keep_layers, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers,
+)
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
+from . import file_dialogs
+from . import profile_library
+from .live_layer import result_text
+from .profiles_tab import ProfilesTab
+from .way_out import base_layer, gesture_button_on, stuck_layers, usable_gesture_cells
+from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profiles import (
     Profile,
     ProfileStore,
@@ -281,7 +308,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
-class MainWindow(QMainWindow):
+class MainWindow(PreviewMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -296,6 +323,7 @@ class MainWindow(QMainWindow):
         self.resize(1080, 680)
 
         self.store = store or ProfileStore()
+        file_dialogs.use_store(self.store)
         self._explicit_device = device is not None
         self.device: Union[PloopyDevice, MockPloopyDevice] = device or PloopyDevice()
         self.model: DeviceModel = self.device.model
@@ -319,7 +347,9 @@ class MainWindow(QMainWindow):
         self.layer_names: List[str] = list(self.model.layer_names)
         self.current_layer: int = 0
         self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
-        self._undo_stack: List[List[List[int]]] = []
+        self._copied_action: Optional[int] = None  # button menu: Copy action / Paste
+        self._import_into: Optional[int] = None  # "Load a layer into this one…"
+        self._undo_stack: List[Union[List[List[int]], TrackballSnapshot]] = []
         self._close_to_tray: bool = False
         self._has_custom_fw: bool = False
         self._macro_count: int = 0
@@ -393,6 +423,7 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.btn_reconnect)
 
         main_layout.addLayout(top_bar)
+        main_layout.addWidget(self._build_preview_bar())
 
         # Layer selector bar
         layer_row = QHBoxLayout()
@@ -412,6 +443,11 @@ class MainWindow(QMainWindow):
         self.layer_bar.renameRequested.connect(self._rename_layer)
         self.layer_bar.copyRequested.connect(self._copy_layer)
         self.layer_bar.clearRequested.connect(self._clear_layer)
+        self.layer_bar.moveRequested.connect(self._move_layer)
+        self.layer_bar.saveRequested.connect(self._save_layer)
+        self.layer_bar.exportRequested.connect(self._export_layer)
+        self.layer_bar.loadRequested.connect(self._load_layer)
+        self.layer_bar.activateRequested.connect(self._activate_layer)
         layer_row.addWidget(self.layer_bar, stretch=1)
         self.btn_overview = QToolButton()
         self.btn_overview.setText("▦ All layers")
@@ -426,6 +462,20 @@ class MainWindow(QMainWindow):
         layer_row.addWidget(self.chk_tray)
         main_layout.addLayout(layer_row)
 
+        # "you can get stuck on this layer", with the cure
+        self.stuck_row = QWidget()
+        stuck_layout = QHBoxLayout(self.stuck_row)
+        stuck_layout.setContentsMargins(0, 0, 0, 0)
+        self.lbl_stuck = QLabel()
+        self.lbl_stuck.setWordWrap(True)
+        self.lbl_stuck.setTextFormat(Qt.TextFormat.PlainText)
+        stuck_layout.addWidget(self.lbl_stuck, stretch=1)
+        self.btn_way_back = QPushButton()
+        self.btn_way_back.clicked.connect(self._on_way_back)
+        stuck_layout.addWidget(self.btn_way_back)
+        self.stuck_row.setVisible(False)
+        main_layout.addWidget(self.stuck_row)
+
         # Main 2-pane splitter
         splitter = QSplitter(Qt.Orientation.Horizontal)
         main_layout.addWidget(splitter, stretch=1)
@@ -437,6 +487,7 @@ class MainWindow(QMainWindow):
 
         self.canvas = TrackballCanvas(model=self.model)
         self.canvas.buttonSelected.connect(self._on_button_selected)
+        self.canvas.menuRequested.connect(self._popup_button_menu)
         left_layout.addWidget(self.canvas, stretch=1)
 
         self.selection_summary = QLabel()
@@ -456,8 +507,12 @@ class MainWindow(QMainWindow):
         splitter.setSizes([470, 530])
 
         # Assign pane: every action in one searchable category tree
-        self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json")
+        self.action_names_store = MacroNames(self.store.base_dir, ACTION_NAMES_FILE)
+        set_action_names(load_action_names(self.store.base_dir))
+        self.layer_action_names: Dict[int, Dict[int, str]] = {}  # this model's names per layer
+        self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
+        self.picker.nameChanged.connect(self._set_action_name)
         self.right_tabs.addTab(self.picker, "Assign")
 
         # Custom Shortcut / Raw QMK tab
@@ -574,33 +629,17 @@ class MainWindow(QMainWindow):
         self.macros_tab_index = self.right_tabs.addTab(self.macro_editor, "Macros")
 
         # Profiles tab
-        profiles_tab = QWidget()
-        pv = QVBoxLayout(profiles_tab)
-        pv.addWidget(QLabel(f"Saved Profiles ({self.store.profiles_dir}):"))
-        self.profile_list = QListWidget()
-        pv.addWidget(self.profile_list, stretch=1)
-
-        p_btns = QHBoxLayout()
-        btn_save_p = QPushButton("Save Current…")
-        btn_save_p.clicked.connect(self._save_profile)
-        btn_apply_p = QPushButton("Apply to Trackball")
-        btn_apply_p.clicked.connect(self._apply_selected_profile)
-        btn_del_p = QPushButton("Delete")
-        btn_del_p.clicked.connect(self._delete_selected_profile)
-        p_btns.addWidget(btn_save_p)
-        p_btns.addWidget(btn_apply_p)
-        p_btns.addWidget(btn_del_p)
-        pv.addLayout(p_btns)
-
-        p_btns2 = QHBoxLayout()
-        p_btns2.addWidget(QLabel("Files: Import… and Export… at the top (File menu: Ctrl+O, Ctrl+S)."))
-        p_btns2.addStretch(1)
+        self.profiles_tab = ProfilesTab(lambda: self.profile_store, lambda: self.model)
+        self.profiles_tab.saveRequested.connect(self._save_profile)
+        self.profiles_tab.previewRequested.connect(lambda p: self._load_and_apply_profile(p, preview=True))
+        self.profiles_tab.exportRequested.connect(self._export_saved_profile)
+        self.profiles_tab.filesChanged.connect(self._rebuild_tray_menu)
+        self.profiles_tab.statusMessage.connect(lambda m: self._report(m, 5000))
         btn_factory = QPushButton("Restore Factory Defaults")
         btn_factory.clicked.connect(self._restore_factory_defaults)
-        p_btns2.addWidget(btn_factory)
-        pv.addLayout(p_btns2)
-
-        self.right_tabs.addTab(profiles_tab, "Profiles")
+        self.profiles_tab.buttons.addStretch(1)
+        self.profiles_tab.buttons.addWidget(btn_factory)
+        self.right_tabs.addTab(self.profiles_tab, "Profiles")
 
         # KDE Mouse (KWin Wayland per-device libinput settings) tab
         kde_mouse_tab = self._build_kde_mouse_tab()
@@ -653,6 +692,7 @@ class MainWindow(QMainWindow):
         self.view_menu.addAction(self.log_dock.toggleViewAction())
         self.overview = LayersOverview()
         self.overview.cellChosen.connect(self._on_overview_cell)
+        self.overview.menuRequested.connect(self._on_overview_menu)
         self.overview.extraChosen.connect(self._on_overview_wheel)
         self.overview_dock = QDockWidget("All layers", self)
         self.overview_dock.setObjectName("OverviewDock")
@@ -847,8 +887,7 @@ class MainWindow(QMainWindow):
                 if also_global:
                     client.write_wheels_global(cfg.wheels)
                 client.write_wheel_layer(self.current_layer, cfg.wheels.layers[self.current_layer])
-                client.commit_eeprom()
-                panel.mark_saved("wheels")
+                panel.commit_wheels()
                 self.statusBar().showMessage(f"Saved the wheel setting for layer {self.current_layer}.", 4000)
             except Exception as exc:
                 QMessageBox.warning(self, "Wheel setting not saved", str(exc))
@@ -942,7 +981,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(scroll_group)
 
         # Pointer settings
-        ptr_group = QGroupBox("Pointer Speed & Acceleration")
+        ptr_group = QGroupBox("Pointer Speed && Acceleration")
         pg = QVBoxLayout(ptr_group)
 
         pa_row = QHBoxLayout()
@@ -1100,17 +1139,26 @@ class MainWindow(QMainWindow):
         menu.addAction(act_open)
 
         profiles_menu = submenu(menu, "Switch Profile")
-        paths = self.store.list_profiles()
+        paths = self.profile_store.list_profiles()
+        names = {e.path: e.name for e in profile_library.entries(self.profile_store)}
         if not paths:
             empty = QAction("(No saved profiles)", self)
             empty.setEnabled(False)
             profiles_menu.addAction(empty)
         else:
             for p in paths:
-                act = QAction(p.stem, self)
+                act = QAction(names.get(p, p.stem).replace("&", "&&"), self)
                 act.triggered.connect(lambda _chk=False, path=p: self._load_and_apply_profile(path))
                 profiles_menu.addAction(act)
 
+        menu.addSeparator()
+        menu.addAction("Back to layer 0 (drag scroll off)", lambda: self._activate_layer(0))
+        layers = submenu(menu, "Go to layer")
+        for i, name in enumerate(self.layer_names):
+            act = QAction(f"{i} · {layer_short_name(i, name)}".replace("&", "&&"), layers)
+            act.triggered.connect(lambda _c=False, i=i: self._activate_layer(i))
+            layers.addAction(act)
+        self._tray_layers = list(self.layer_names)
         menu.addSeparator()
         act_quit = QAction("Quit", self)
         act_quit.triggered.connect(self._quit_app)
@@ -1125,7 +1173,7 @@ class MainWindow(QMainWindow):
         """Index of the last selected device in the dropdown: the same trackball (path),
         else the same product, else the first entry. A remembered connected trackball
         that is not plugged in falls back to the first entry, not its offline preview."""
-        last = self.store.load_ui_state().get("last_device")
+        last = self.profile_store.load_ui_state().get("last_device")
         if not isinstance(last, dict):
             return 0
         kind, model_id, path = last.get("kind"), last.get("model_id"), last.get("path")
@@ -1141,6 +1189,8 @@ class MainWindow(QMainWindow):
 
     def refresh_device_list(self, connect_initial: bool = True) -> None:
         """Scan for connected Ploopy devices and populate the Device dropdown."""
+        if self._blocked_in_preview("Rescan"):
+            return
         self._syncing_device_combo = True
         try:
             self.device_combo.clear()
@@ -1199,11 +1249,13 @@ class MainWindow(QMainWindow):
         self._device_combo_index = index
         kind, model_id, path = data
         model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
-        self.store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
+        self.profile_store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
         self.switch_device_model(model, hid_path=path if kind == "hid" else None)
 
     def switch_device_model(self, model: DeviceModel, hid_path: Optional[str] = None) -> None:
         """Switch the active configurator session to a connected HID device or offline model."""
+        if self._blocked_in_preview("Switching the trackball"):
+            return
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
         self.device.close()
@@ -1226,6 +1278,7 @@ class MainWindow(QMainWindow):
         self.refresh_kde_mouse()
 
     def _sync_layer_combo(self, layer_count: int) -> None:
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
         stored = self.layer_names_store.get(self.model.model_id)
         names = [
             f"L{i}: {stored[i]}" if i in stored
@@ -1302,7 +1355,7 @@ class MainWindow(QMainWindow):
             return
         self.device_combo.setItemData(index, ("hid", data[1], new_path))
         self.device_combo.setItemData(index, new_path, Qt.ItemDataRole.ToolTipRole)
-        self.store.update_ui_state(last_device={"kind": "hid", "model_id": data[1], "path": new_path})
+        self.profile_store.update_ui_state(last_device={"kind": "hid", "model_id": data[1], "path": new_path})
         self._log(f"The trackball reconnected under a new address: {new_path}")
 
     def reconnect_device(self) -> None:
@@ -1381,13 +1434,14 @@ class MainWindow(QMainWindow):
         kc = self.keymap[layer][col]
         text = (
             f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {layer})<br>"
-            f"{html.escape(describe_keycode(kc))} <code>{html.escape(format_keycode(kc))}</code>"
+            f"{html.escape(describe_keycode(kc, self.layer_action_names.get(layer)))} <code>{html.escape(format_keycode(kc))}</code>"
             + self._taphold_detail(kc)
             + self._macro_detail(kc)
         )
         if self.model.model_id == "aplus" and col in (6, 7):
             ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
-            _, turn = describe_wheel_turn(ext_cfg, layer, is_right_wheel=(col == 7))
+            _, turn = describe_wheel_turn(ext_cfg, layer, is_right_wheel=(col == 7),
+                                          layer_names=self.layer_action_names)
             text += f"<br><b>Turn:</b> {html.escape(turn)}"
         return text
 
@@ -1400,13 +1454,85 @@ class MainWindow(QMainWindow):
 
     def _refresh_layer_bar(self) -> None:
         if hasattr(self, "layer_bar"):
+            # layer 1 of the A+ is the base layer for left-handed use
+            self.layer_bar.fixed = {0, 1} if self.model.model_id == "aplus" else {0}
+            if getattr(self, "_tray_layers", None) != self.layer_names:
+                self._rebuild_tray_menu()
+            self.layer_bar.empty = {i for i, row in enumerate(self.keymap) if all(kc == 0x0001 for kc in row)}
+            self.layer_bar.stuck = stuck_layers(self.keymap, self.model, self._layer_key_cfg())
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
+            self._refresh_stuck_row()
 
-    def _overview_label(self, kc: int) -> str:
+    def _layer_key_cfg(self):
+        return self.custom_fw_panel.cfg if self._has_custom_fw else None
+
+    def _refresh_stuck_row(self) -> None:
+        stuck = self.layer_bar.stuck
+        self.stuck_row.setVisible(bool(stuck))
+        if not stuck:
+            return
+        here = self.current_layer in stuck
+        layer = self.current_layer if here else min(stuck)
+        name = layer_short_name(layer, self.layer_names[layer])
+        others = [str(i) for i in sorted(stuck) if i != layer]
+        self.lbl_stuck.setText(
+            f"⚠ Layer {layer} ({name}) can be switched on, but not off again: {stuck[layer]}."
+            + (f" The same goes for layer {', '.join(others)}." if others else ""))
+        self.btn_way_back.setText("Add a way back…" if here else f"Show layer {layer}")
+        self._stuck_layer = layer
+
+    def _on_way_back(self) -> None:
+        if self.current_layer != self._stuck_layer:
+            self.layer_combo.setCurrentIndex(self._stuck_layer)
+            return
+        self._way_back_menu = self.build_way_back_menu(self._stuck_layer)
+        self._way_back_menu.popup(self.btn_way_back.mapToGlobal(self.btn_way_back.rect().bottomLeft()))
+
+    def build_way_back_menu(self, layer: int) -> QMenu:
+        """Pick the gesture or button that becomes "Switch to layer 0" (left-handed A+: 1)."""
+        cfg = self._layer_key_cfg()
+        base = base_layer(self.model, cfg)
+        m = QMenu(self)
+        head = m.addAction(f"Switch to layer {base} with…")
+        head.setEnabled(False)
+
+        def fill(title: str, cols, everywhere: bool = False) -> QMenu:
+            sub = submenu(m, title)
+            for col in cols:
+                code = self.keymap[0 if everywhere else layer][col]
+                now = self._overview_label(code, 0 if everywhere else layer).replace("&", "&&")
+                act = QAction(f"{self._cell_name(col)}   (now: {now})", sub)
+                act.triggered.connect(lambda _c=False, c=col: self._add_way_back(layer, c, everywhere))
+                sub.addAction(act)
+            return sub
+
+        cells = usable_gesture_cells(self.keymap, self.model, cfg)
+        if cells and gesture_button_on(self.keymap, self.model, cfg, layer):
+            fill("A gesture, on this layer", cells)
+            fill("A gesture, on every layer that doesn't use it otherwise", cells, everywhere=True)
+        elif cells:
+            m.addAction("A gesture (no button on this layer starts gestures)").setEnabled(False)
+        fill("A button, on this layer", range(self.model.real_cols))
+        return m
+
+    def _add_way_back(self, layer: int, col: int, everywhere: bool = False) -> None:
+        base = base_layer(self.model, self._layer_key_cfg())
+        new = [list(r) for r in self.keymap]
+        if everywhere:  # a transparent gesture takes layer 0's action
+            new[0][col] = QK_TO | base
+            new[layer][col] = 0x0001
+        else:
+            new[layer][col] = QK_TO | base
+        self._write_full_keymap(
+            new, status_msg=f"{self._cell_name(col)} switches to layer {base}"
+                            + (" on every layer that doesn't use it otherwise." if everywhere
+                               else f" on layer {layer}."))
+
+    def _overview_label(self, kc: int, layer: int = -1) -> str:
         override = getattr(self.canvas, "_label_overrides", {}).get(kc)
         if override:
             return " ".join(override.split("\n"))
-        return short_button_label(kc).replace("\n", " ")
+        return short_button_label(kc, self.layer_action_names.get(layer)).replace("\n", " ")
 
     def _overview_wheel_rows(self):
         """The A+ wheel turning per layer, as extra rows of the overview."""
@@ -1417,7 +1543,8 @@ class MainWindow(QMainWindow):
         for col, right in ((6, False), (7, True)):
             texts, tips = [], []
             for layer in range(len(self.keymap)):
-                short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right)
+                short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right,
+                                                    layer_names=self.layer_action_names)
                 texts.append(short)
                 tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
                             f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
@@ -1513,19 +1640,165 @@ class MainWindow(QMainWindow):
         if ok:
             self._set_layer_name(idx, name)
 
+    # ---- the user's own names for actions ----------------------------------
+    def _set_action_name(self, code: int, name: str, layer: int = -1) -> None:
+        """Name a keycode everywhere it is used, or only on one layer; "" removes the name."""
+        name = clean_action_name(name)
+        if layer >= 0:
+            names = dict(self.layer_action_names.get(layer, {}))
+            names.pop(code, None)
+            if name:
+                names[code] = name
+            self._save_layer_action_names({layer: names})
+            self._report(f"{builtin_description(code)} is now called “{name}” on layer {layer}" if name
+                         else f"{builtin_description(code)} has no name of its own on layer {layer} any more", 4000)
+            return
+        names = load_action_names(self.store.base_dir)
+        if name:
+            names[code] = name
+        else:
+            names.pop(code, None)
+        self._save_action_names(names)
+        self._report(f"{builtin_description(code)} is now called “{name}”" if name
+                     else f"{builtin_description(code)} has its built-in name again", 4000)
+
+    def _save_layer_action_names(self, by_layer: Dict[int, Dict[int, str]]) -> None:
+        for layer, names in by_layer.items():
+            save_layer_action_names(self.model.model_id, layer, names, self.store.base_dir)
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
+
+    def _save_action_names(self, names: Dict[int, str]) -> None:
+        self.action_names_store.set(ACTION_NAMES_KEY, names)
+        set_action_names(names)
+        self.custom_fw_panel.refresh_action_names()
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
+
+    def _import_action_names(self, names: Dict[int, str]) -> None:
+        """Add the names a file brings; a name you already gave is kept."""
+        mine = load_action_names(self.store.base_dir)
+        new = {kc: n for kc, n in names.items() if kc not in mine}
+        if new:
+            self._save_action_names({**mine, **new})
+
     def _copy_layer(self, src: int, dst: int) -> None:
         if src == dst or not (0 <= src < len(self.keymap)) or not (0 <= dst < len(self.keymap)):
             return
         ans = QMessageBox.question(
             self, "Copy layer",
-            f"Copy every button of {self.layer_names[src]} to {self.layer_names[dst]}?\n"
+            f"Copy {self.layer_names[src]} to {self.layer_names[dst]}, with its wheel turning and names?\n"
             f"This replaces layer {dst} on the trackball (Undo can bring it back).",
         )
-        if ans != QMessageBox.StandardButton.Yes:
+        if ans != QMessageBox.StandardButton.Yes or not self._confirm_unsaved("copying the layer"):
             return
-        new = [list(r) for r in self.keymap]
-        new[dst] = list(self.keymap[src])
-        self._write_full_keymap(new, status_msg=f"Copied layer {src} to layer {dst}.")
+        new, moves = self._snapshot(), {src: dst}
+        p = new.profile
+        p.keymap[dst] = [remap_layer_key(kc, moves) for kc in p.keymap[src]]
+        if p.custom_config is not None:
+            p.custom_config.wheels.layers[dst] = remap_wheel(p.custom_config.wheels.layers[src], moves)
+        new.layer_action_names[dst] = {
+            remap_layer_key(kc, moves): n for kc, n in new.layer_action_names.get(src, {}).items()}
+        self._write_layers(new, f"copy_layer_{src}_to_{dst}", f"Copied layer {src} to layer {dst}")
+
+    def _write_layers(self, new: "TrackballSnapshot", label: str, done: str) -> bool:
+        """Back up, then write a snapshot whose layers were rearranged; one Undo step."""
+        backup = self._backup_and_push_undo(label)
+        if not self._write_full_keymap(new.profile.keymap, record_undo=False, status_msg=done):
+            return False
+        left_out = self._write_profile_parts(replace(new.profile, macros=None, kde_mouse=None))
+        self._store_names(new)
+        self._refresh_canvas_and_summary()
+        self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+        return True
+
+    def _move_layer(self, src: int, dst: int) -> None:
+        """Exchange two layers, so nothing is lost; whatever led to a layer still does."""
+        n = len(self.keymap)
+        if src == dst or not (0 < src < n and 0 < dst < n) or {src, dst} & self.layer_bar.fixed:
+            return
+        if self._blocked_in_preview("Moving a layer"):
+            return
+        empty = all(kc == 0x0001 for kc in self.keymap[dst])
+        text = (f"Move {self.layer_names[src]} to layer {dst}?" if empty else
+                f"Swap {self.layer_names[src]} and {self.layer_names[dst]}? The two change places.")
+        ans = QMessageBox.question(
+            self, "Move Layer" if empty else "Swap Layers",
+            f"{text}\n\nGestures, wheel turning, LED colour and names move along, and every button, gesture or "
+            "slot that switches to the layer is changed to its new number. Everything is backed up first; "
+            "Undo brings it back.")
+        if ans != QMessageBox.StandardButton.Yes or not self._confirm_unsaved("moving the layer"):
+            return
+        new = self._snapshot()
+        shown = {i: self.layer_names[i] for i in (src, dst)}
+        swap_layers(new.profile, src, dst)
+        moves = {src: dst, dst: src}
+        names = {i: v for i, v in new.layer_names.items() if i not in moves}
+        for old, target in moves.items():
+            short = layer_short_name(old, shown[old])
+            if re.fullmatch(r"(Custom|Layer) \d+", short):
+                short = re.sub(r"\d+", str(target), short)
+            default = self.model.layer_names[target] if target < len(self.model.layer_names) else f"Layer {target}"
+            if short != layer_short_name(target, default):
+                names[target] = short
+        new.layer_names = names
+        new.layer_action_names = {
+            moves.get(i, i): {remap_layer_key(kc, moves): n for kc, n in own.items()}
+            for i, own in new.layer_action_names.items()}
+        new.action_names = {remap_layer_key(kc, moves): n for kc, n in new.action_names.items()}
+        if self._write_layers(new, f"move_layer_{src}_to_{dst}", f"Moved layer {src} to layer {dst}" if empty else f"Swapped layers {src} and {dst}"):
+            self.layer_combo.setCurrentIndex(dst)
+
+    def _save_layer(self, idx: int) -> None:
+        """One layer as a layer file in My profiles."""
+        name, ok = QInputDialog.getText(
+            self, "Save layer", f"Name for layer {idx} in My Profiles:",
+            text=layer_short_name(idx, self._profile_to_save("").layer_names[idx]))
+        if not ok or not name.strip():
+            return
+        profile = make_layer_profile(self._profile_to_save(name.strip()), [idx])
+        path = self.profile_store.profile_path(profile.name)
+        if path.exists() and QMessageBox.question(
+            self, "Save layer", f"'{path.stem}' already exists. Replace it?"
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.profile_store.save_profile(profile)
+        self._refresh_profile_list()
+        self._report(f"Saved layer {idx} as '{profile.name}' in My Profiles", 5000)
+
+    def _export_layer(self, idx: int) -> None:
+        name = re.sub(r"[^A-Za-z0-9]+", "-", layer_short_name(idx, self.layer_names[idx])).strip("-").lower()
+        fn, _ = file_dialogs.save_file(self, "layout", f"Export Layer {idx}",
+                                       f"{name or f'layer-{idx}'}-{self.model.model_id}.json",
+                                       "Kloopy layer file (*.json)")
+        if fn:
+            self.save_layout_to_path(Path(fn if fn.endswith(".json") else fn + ".json"), layers=[idx])
+
+    def _activate_layer(self, idx: int) -> None:
+        """Switch the trackball itself (also from a preview) to a layer: nothing is stored."""
+        client = self._preview.live.client if self._preview is not None else self.custom_fw_panel.client
+        try:
+            if client is None:
+                text = f"{self.model.short_name}: this needs Kloopy's custom firmware (Build & Flash)."
+                ok = False
+            else:
+                ok = client.go_to_layer(idx)
+                text = result_text(ok, self.model.short_name, idx)
+        except (HidDeviceError, OSError) as exc:
+            ok, text = False, f"{self.model.short_name}: {exc}"
+        self._report(text, 10000, level=logging.INFO if ok else logging.WARNING)
+        if not ok and self.tray_icon is not None and not self.isActiveWindow():
+            self.tray_icon.showMessage("Kloopy", text, QSystemTrayIcon.MessageIcon.Warning, 10000)
+
+    def _load_layer(self, idx: int) -> None:
+        """The import window; whatever is chosen there goes into layer `idx`."""
+        self._import_into = idx
+        try:
+            self._open_import_dialog()
+        finally:
+            self._import_into = None
 
     def _clear_layer(self, idx: int) -> None:
         if idx <= 0 or idx >= len(self.keymap):
@@ -1540,6 +1813,121 @@ class MainWindow(QMainWindow):
         new = [list(r) for r in self.keymap]
         new[idx] = [0x0001] * len(new[idx])
         self._write_full_keymap(new, status_msg=f"Cleared layer {idx}.")
+
+    # ---- the right-click menu of a button or gesture -----------------------
+    def _cell_name(self, col: int) -> str:
+        spec = self.model.buttons[col]
+        return spec.name if self.model.is_gesture_cell(col) else f"#{col + 1} {spec.name}"
+
+    def _popup_button_menu(self, col: int, pos) -> None:
+        old = getattr(self, "_button_menu", None)
+        if old is not None:
+            old.deleteLater()
+        self._button_menu = self.build_button_menu(col)
+        self._button_menu.popup(pos)
+
+    def _on_overview_menu(self, layer: int, col: int, pos) -> None:
+        if self._preview is not None and self._preview.show_now:
+            return  # the table and picture show the trackball: nothing to edit
+        self._on_overview_cell(layer, col)
+        self._popup_button_menu(col, pos)
+
+    def build_button_menu(self, col: int) -> QMenu:
+        layer = self.current_layer
+        code = self.keymap[layer][col]
+        gesture = self.model.is_gesture_cell(col)
+
+        def label(kc: int, on: int = layer) -> str:
+            return self._overview_label(kc, on).replace("&", "&&")
+
+        m = QMenu(self)
+        head = m.addAction(f"{self._cell_name(col)}, layer {layer}: {label(code)}")
+        head.setEnabled(False)
+        m.addSeparator()
+        above = m.addAction("Same on the layers above (transparent)…", lambda: self._clear_above(col))
+        # a transparent gesture takes layer 0's action, not the one of the layer below
+        above.setEnabled(layer + 1 < len(self.keymap) and code != 0x0001 and not (gesture and layer > 0))
+        m.addAction("Copy to other layers…", lambda: self._copy_to_layers(col)).setEnabled(code != 0x0001)
+        m.addSeparator()
+        m.addAction("Copy action", lambda: setattr(self, "_copied_action", code))
+        paste = m.addAction("Paste action" if self._copied_action is None
+                            else f"Paste action: {label(self._copied_action)}",
+                            lambda: self._write_single_keycode(layer, col, self._copied_action))
+        paste.setEnabled(self._copied_action is not None)
+        swap = submenu(m, "Swap with")
+        for other in range(self.model.cols):
+            if other != col and self.model.is_gesture_cell(other) == gesture:
+                act = QAction(f"{self._cell_name(other)}: {label(self.keymap[layer][other])}", swap)
+                act.triggered.connect(lambda _c=False, o=other: self._swap_buttons(col, o))
+                swap.addAction(act)
+        swap.setEnabled(bool(swap.actions()))
+        m.addSeparator()
+        below = m.addAction("Transparent (layer 0's action)" if gesture else "Transparent (use the layer below)",
+                            lambda: self._write_single_keycode(layer, col, 0x0001))
+        below.setEnabled(layer > 0 and code != 0x0001)
+        m.addAction("No action", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
+        target = layer_of_key(code)
+        if target is not None and target < len(self.keymap) and target != layer:
+            m.addSeparator()
+            name = layer_short_name(target, self.layer_names[target]).replace("&", "&&")
+            m.addAction(f"Show layer {target} · {name}", lambda: self.layer_combo.setCurrentIndex(target))
+        return m
+
+    def _pick_layers_for(self, col: int, title: str, intro: str, layers: List[int], new: int) -> List[int]:
+        """Tick the layers whose button `col` becomes `new`; those that may hurt start unticked."""
+        rows, ticked = [], []
+        for i in layers:
+            old = self.keymap[i][col]
+            text = self._overview_label(old, i)
+            if layer_of_key(old) is not None:
+                text += "   ⚠ changes layers: maybe your way back from here"
+            elif i in self.layer_bar.fixed:
+                text += "   ⚠ the base layer for left-handed use" if i else "   ⚠ the base layer"
+            else:
+                ticked.append(i)
+            rows.append((i, self.layer_names[i], text))
+        dlg = LayerPickDialog(self, title, intro, rows, checked=ticked, ok_text="Change", what="Now")
+        return dlg.chosen() if dlg.exec() == QDialog.DialogCode.Accepted else []
+
+    def _set_on_layers(self, col: int, layers: List[int], code: int) -> None:
+        if layers:
+            new = [list(r) for r in self.keymap]
+            for i in layers:
+                new[i][col] = code
+            self._write_full_keymap(
+                new, status_msg=f"{self._cell_name(col)}: changed on layer(s) {', '.join(map(str, layers))}.")
+
+    def _clear_above(self, col: int) -> None:
+        layer = self.current_layer
+        layers = [i for i in range(layer + 1, len(self.keymap)) if self.keymap[i][col] != 0x0001]
+        if not layers:
+            self._report(f"{self._cell_name(col)} is already transparent on every layer above.", 5000)
+            return
+        intro = (f"{self._cell_name(col)} becomes transparent (▽) on the ticked layers, so it does there what it "
+                 f"does here: {self._overview_label(self.keymap[layer][col], layer)}.")
+        if layer > 0:
+            intro += (f"\nThat works while layer {layer} is on too; otherwise the button does what it does on "
+                      "the next layer below that is on, usually layer 0.")
+        self._set_on_layers(col, self._pick_layers_for(
+            col, "Same on the layers above", intro, layers, 0x0001), 0x0001)
+
+    def _copy_to_layers(self, col: int) -> None:
+        code = self.keymap[self.current_layer][col]
+        layers = [i for i, row in enumerate(self.keymap) if i != self.current_layer and row[col] != code]
+        if not layers:
+            self._report(f"{self._cell_name(col)} is the same on every layer.", 5000)
+            return
+        self._set_on_layers(col, self._pick_layers_for(
+            col, "Copy to other layers",
+            f"{self._cell_name(col)} becomes {self._overview_label(code, self.current_layer)} on the ticked layers.",
+            layers, code), code)
+
+    def _swap_buttons(self, a: int, b: int) -> None:
+        new = [list(r) for r in self.keymap]
+        row = new[self.current_layer]
+        row[a], row[b] = row[b], row[a]
+        self._write_full_keymap(new, status_msg=f"Swapped {self._cell_name(a)} and {self._cell_name(b)} "
+                                                f"on layer {self.current_layer}.")
 
     def _on_keycode_dropped(self, col: int, code: int) -> None:
         """An action dragged from the Assign pane onto a button in the picture."""
@@ -1569,7 +1957,10 @@ class MainWindow(QMainWindow):
         )
         if ans == QMessageBox.StandardButton.Save:
             return panel.push_to_device_and_save()
-        return ans == QMessageBox.StandardButton.Discard
+        if ans != QMessageBox.StandardButton.Discard:
+            return False
+        panel.discard_changes()
+        return True
 
     def _leds_editable(self) -> bool:
         return bool(self.model.has_leds and self._has_custom_fw and getattr(self.custom_fw_panel, "_has_leds", False))
@@ -1608,6 +1999,7 @@ class MainWindow(QMainWindow):
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
             taphold_names=names,
+            layer_action_names=self.layer_action_names,
         )
 
     def _on_taphold_edited(self) -> None:
@@ -1653,11 +2045,15 @@ class MainWindow(QMainWindow):
         ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
 
         if is_aplus:
-            l_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=False)
-            r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True)
+            l_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=False,
+                                             layer_names=self.layer_action_names)
+            r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True,
+                                             layer_names=self.layer_action_names)
             self.canvas.set_wheel_turn_labels(l_short, r_short)
 
         self.canvas.set_layer_state(self.current_layer, row)
+        layer_names = self.layer_action_names.get(self.current_layer, {})
+        self.canvas.set_button_names({c: layer_names[k] for c, k in enumerate(row) if k in layer_names})
         self.canvas.set_selected_col(self.selected_col)
         self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
         if self.model.gesture_cells_col >= 0:
@@ -1667,22 +2063,25 @@ class MainWindow(QMainWindow):
             name = self.layer_names[self.current_layer] if self.current_layer < len(self.layer_names) else ""
             self.custom_fw_panel.set_layer_gestures(
                 self.current_layer, layer_gesture_codes(cells, self.current_layer),
-                re.sub(r"^L\d+:\s*", "", name))
+                re.sub(r"^L\d+:\s*", "", name),
+                names_in_effect(cells, self.current_layer, self.layer_action_names))
         target = self.wheel_target()
         if target == "press":
-            self.picker.set_current_code(row[self.selected_col])
+            self.picker.set_current_code(row[self.selected_col], self.current_layer)
         else:
             wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
             side = "right" if self.selected_col == 7 else "left"
-            self.picker.set_current_code(getattr(wl, f"{side}_{target}"))
+            self.picker.set_current_code(getattr(wl, f"{side}_{target}"), self.current_layer)
 
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]
+        own = self.layer_action_names.get(self.current_layer)
         is_wheel_btn = is_aplus and self.selected_col in (6, 7)
 
         if is_wheel_btn:
             is_right = self.selected_col == 7
-            _, turn_detail = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=is_right)
+            _, turn_detail = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=is_right,
+                                                 layer_names=self.layer_action_names)
             kde_sf = (
                 f" • KDE Scroll Speed: {self.kde_mouse_settings.scroll_factor:.2f}×"
                 if self.kde_mouse.available
@@ -1690,7 +2089,7 @@ class MainWindow(QMainWindow):
             )
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Press (L{self.current_layer}):</b> {describe_keycode(kc)} "
+                f"<b>Press (L{self.current_layer}):</b> {describe_keycode(kc, own)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)<br>"
                 f"<b>Turn (L{self.current_layer}):</b> {turn_detail}{kde_sf}"
             )
@@ -1699,12 +2098,13 @@ class MainWindow(QMainWindow):
         else:
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc)} "
+                f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc, own)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
                 + self._taphold_detail(kc)
                 + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
+        self._refresh_preview()
 
         self._sync_all_shortcut_fields_from_keycode(kc)
 
@@ -1749,8 +2149,9 @@ class MainWindow(QMainWindow):
             )
             self.lbl_wheel_ctx_info.setText(f"Stock Turn: <b>{turn_detail}</b><br>{kde_info}")
 
-    def _push_undo(self) -> None:
-        self._undo_stack.append([list(r) for r in self.keymap])
+    def _push_undo(self, snapshot: "Optional[TrackballSnapshot]" = None) -> None:
+        """The button map, or after an import a snapshot of everything it can change."""
+        self._undo_stack.append(snapshot or [list(r) for r in self.keymap])
         if len(self._undo_stack) > 30:
             self._undo_stack.pop(0)
         self.btn_undo.setEnabled(True)
@@ -1760,6 +2161,9 @@ class MainWindow(QMainWindow):
             return
         prev = self._undo_stack.pop()
         self.btn_undo.setEnabled(bool(self._undo_stack))
+        if isinstance(prev, TrackballSnapshot):
+            self._restore_snapshot(prev)
+            return
         self._write_full_keymap(prev, record_undo=False, status_msg="Reverted last change.")
 
     # ------------------------------------------------------------------
@@ -1771,6 +2175,8 @@ class MainWindow(QMainWindow):
         get_logger().log(level, msg, extra={"device": model.short_name.replace("Ploopy ", "") if model else ""})
 
     def _report(self, msg: str, timeout: int = 4000, level: int = logging.INFO) -> None:
+        if self._preview is not None:
+            msg = f"[Preview] {msg}"
         """Show msg in the status bar and keep it in the log."""
         self._log(msg, level)
         self.statusBar().showMessage(msg, timeout)
@@ -1887,7 +2293,8 @@ class MainWindow(QMainWindow):
 
     def _write_full_keymap(
         self, new_keymap: List[List[int]], record_undo: bool = True, status_msg: str = "Keymap applied."
-    ) -> None:
+    ) -> bool:
+        """Returns False when the trackball didn't take it (the user has seen a warning)."""
         if record_undo:
             self._push_undo()
         cols = self.model.cols
@@ -1905,9 +2312,10 @@ class MainWindow(QMainWindow):
             except HidDeviceError as exc:
                 self._warn("HID Write Error", str(exc))
                 self.status_badge.setText("Disconnected")
-                return
+                return False
         self._refresh_canvas_and_summary()
         self._report(status_msg, 5000)
+        return True
 
     # ------------------------------------------------------------------
     # Slots & Actions
@@ -2071,6 +2479,9 @@ class MainWindow(QMainWindow):
 
     def _toggle_live_test(self, enabled: bool) -> None:
         if enabled:
+            if self._blocked_in_preview("Live Matrix Test"):
+                self.btn_live_test.setChecked(False)
+                return
             if not self.device.connected:
                 self.btn_live_test.setChecked(False)
                 self._report(
@@ -2241,12 +2652,8 @@ class MainWindow(QMainWindow):
     # Profiles
     # ------------------------------------------------------------------
 
-    def _refresh_profile_list(self) -> None:
-        self.profile_list.clear()
-        for p in self.store.list_profiles():
-            it = QListWidgetItem(p.stem)
-            it.setData(Qt.ItemDataRole.UserRole, str(p))
-            self.profile_list.addItem(it)
+    def _refresh_profile_list(self, select: Optional[Path] = None) -> None:
+        self.profiles_tab.refresh(select)
         self._rebuild_tray_menu()
 
     def _save_profile(self) -> None:
@@ -2258,31 +2665,16 @@ class MainWindow(QMainWindow):
         )
         if not ok:
             return
-        profile = Profile(
-            name=prefixed_profile_name(self.model.short_name, name),
-            keymap=self.keymap,
-            layer_names=self.layer_names,
-            kde_mouse=self.kde_mouse_settings if self.kde_mouse.available else None,
-            device=self.model.model_id,
-            custom_config=(
-                self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
-            ),
-            macros=self._current_macros(),
-        )
-        path = self.store.save_profile(profile)
-        self._refresh_profile_list()
+        profile = self._profile_to_save(prefixed_profile_name(self.model.short_name, name))
+        path = self.profile_store.save_profile(profile)
+        self.profiles_tab.rb_profiles.setChecked(True)
+        self._refresh_profile_list(select=path)
         self._report(f"Saved profile to {path}", 4000)
 
-    def _apply_selected_profile(self) -> None:
-        item = self.profile_list.currentItem()
-        if not item:
-            return
-        path = Path(item.data(Qt.ItemDataRole.UserRole))
-        self._load_and_apply_profile(path)
-
-    def _load_and_apply_profile(self, path: Path) -> None:
+    def _load_and_apply_profile(self, path: Path, preview: bool = False) -> None:
+        """preview: show it first (Profiles tab); the tray menu's quick switch writes at once."""
         try:
-            profile = self.store.load_profile(path, expected_model=self.model)
+            profile = self.profile_store.load_profile(path, expected_model=self.model)
         except Exception as exc:
             self._warn("Failed to Load Profile", str(exc))
             return
@@ -2295,35 +2687,120 @@ class MainWindow(QMainWindow):
                 "Switch the Device dropdown first and try again.",
             )
             return
-        self.store.save_backup(
-            self.keymap, label=f"pre_profile_{path.stem}", model=self.model, macros=self._current_macros()
+        if preview:
+            self.open_preview(profile, path)
+        elif not self.close_preview("applying another profile"):
+            return
+        elif profile.layer_indices is not None:  # a layer file in the profiles folder
+            self._apply_layer_import(profile, {i: i for i in profile.layer_indices}, path)
+        else:
+            self._apply_whole_profile(profile, f"pre_profile_{path.stem}", f"Applied profile '{profile.name}'")
+
+    # ---- writing a whole profile, and taking it back ----------------------
+    def _snapshot(self) -> "TrackballSnapshot":
+        """Everything an import can change, as it is now on the trackball and in Kloopy."""
+        profile = self._full_profile("snapshot")
+        profile.keymap = [list(r) for r in self.keymap]
+        profile.layer_names = list(self.layer_names)
+        profile.macros = copy.deepcopy(self.macro_editor.saved_slots()) if self._macro_count else None
+        if self._has_custom_fw:
+            try:  # what is on the trackball, not unsaved edits in the window
+                profile.custom_config = self.custom_fw_panel.client.read_all()
+            except Exception:
+                profile.custom_config = copy.deepcopy(self.custom_fw_panel.cfg)
+        return TrackballSnapshot(
+            profile=profile,
+            layer_names=self.layer_names_store.get(self.model.model_id),
+            action_names=load_action_names(self.store.base_dir),
+            layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir),
         )
-        self._write_full_keymap(
-            profile.keymap,
-            record_undo=True,
-            status_msg=f"Applied profile '{profile.name}' to {self.model.short_name}.",
-        )
-        if profile.macros is not None and self._macro_count:
-            try:
-                self._write_macros(profile.macros)
-            except (HidDeviceError, ValueError) as exc:
-                self._warn("Macros Not Applied", str(exc))
-        if profile.kde_mouse is not None and self.kde_mouse.available:
+
+    def _backup_and_push_undo(self, label: str) -> Path:
+        snap = self._snapshot()
+        backup = self.store.save_full_backup(snap.profile, label)
+        self._push_undo(snap)
+        if self.profiles_tab.isVisible():
+            self.profiles_tab.refresh()
+        return backup
+
+    def _write_profile_parts(self, profile) -> List[str]:
+        """The macros and settings of a whole profile. Returns what couldn't be written."""
+        left_out = []
+        if profile.macros is not None:
+            if self._macro_count:
+                try:
+                    self._write_macros(copy.deepcopy(profile.macros))
+                except (HidDeviceError, ValueError) as exc:
+                    left_out.append("macros")
+                    self._warn("Macros Not Applied", str(exc))
+            elif any(m.steps for m in profile.macros):
+                left_out.append("macros")
+        # the mouse settings belong to this computer: a preview must not change them
+        if profile.kde_mouse is not None and self.kde_mouse.available and self._preview is None:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
-        if profile.custom_config is not None and self._has_custom_fw:
-            self.custom_fw_panel.load_config_into_ui(profile.custom_config)
-            self.custom_fw_panel.push_to_device_and_save()
+        if profile.custom_config is not None:
+            if self._has_custom_fw:
+                self.custom_fw_panel.load_config_into_ui(copy.deepcopy(profile.custom_config))
+                if not self.custom_fw_panel.push_to_device_and_save():
+                    left_out.append("settings")
+            else:
+                left_out.append("settings (they need the Kloopy custom firmware)")
+        return left_out
 
-    def _delete_selected_profile(self) -> None:
-        item = self.profile_list.currentItem()
-        if not item:
+    def _apply_whole_profile(self, profile, backup_label: str, done: str) -> bool:
+        """Back up everything, then write the button map, macros, settings and names."""
+        self._import_notes: List[str] = []
+        backup = self._backup_and_push_undo(backup_label)
+        if not self._write_full_keymap(profile.keymap, record_undo=False, status_msg=done):
+            return False
+        left_out = self._write_profile_parts(profile)
+        if left_out:
+            self._import_notes = [f"Left out: {', '.join(left_out)}."]
+        self._take_layer_names(profile)
+        self._import_action_names(profile.action_names)
+        if profile.layer_action_names:  # a file without any leaves yours alone
+            self._save_layer_action_names(
+                {i: profile.layer_action_names.get(i, {}) for i in range(len(self.keymap))})
+        self._refresh_canvas_and_summary()
+        self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+        return True
+
+    def _take_layer_names(self, profile) -> None:
+        """Keep the profile's layer names, as if they were typed in. A file with only default
+        names (VIA layouts, older backups) says nothing about names, so yours stay."""
+        names = {}
+        for i, name in enumerate(profile.layer_names[: len(self.keymap)]):
+            default = self.model.layer_names[i] if i < len(self.model.layer_names) else f"Layer {i}"
+            short = layer_short_name(i, name).strip()
+            if short and short not in (layer_short_name(i, default), f"Layer {i}"):
+                names[i] = short
+        if names:
+            self.layer_names_store.set(self.model.model_id, names)
+            self._sync_layer_combo(len(self.keymap))
+            self._update_picker_context()
+
+    def _restore_snapshot(self, snap: "TrackballSnapshot") -> None:
+        """Undo a whole import: button map, macros, settings and names."""
+        # settings changed since the import would be lost otherwise
+        backup = self.store.save_full_backup(self._snapshot().profile, "pre_undo")
+        if not self._write_full_keymap(snap.profile.keymap, record_undo=False, status_msg="Reverted the import."):
             return
-        path = Path(item.data(Qt.ItemDataRole.UserRole))
-        ans = QMessageBox.question(self, "Delete Profile", f"Delete profile '{path.stem}'?")
-        if ans == QMessageBox.StandardButton.Yes:
-            self.store.delete_profile(path)
-            self._refresh_profile_list()
+        left_out = self._write_profile_parts(snap.profile)
+        self._store_names(snap)
+        self._report("Reverted the import: button map, macros, settings and names"
+                     + (f"; not written: {', '.join(left_out)}" if left_out else "")
+                     + f" (backup: {backup.name})", 8000)
+
+    def _store_names(self, snap: "TrackballSnapshot") -> None:
+        """Replace the stored layer and action names with the snapshot's."""
+        model_id, base = self.model.model_id, self.store.base_dir
+        self.layer_names_store.set(model_id, snap.layer_names)
+        for layer in set(self.layer_action_names) | set(snap.layer_action_names):
+            save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base)
+        self._sync_layer_combo(len(self.keymap))
+        self._save_action_names(snap.action_names)
 
     # ---- presets & profiles from GitHub (preview first; see github_dialog.py) ----
 
@@ -2339,9 +2816,10 @@ class MainWindow(QMainWindow):
 
     def _open_import_dialog(self) -> None:
         """The one Import window: a file or a GitHub folder, always previewed first."""
-        dlg = GitHubFilesDialog(self._github_preview_context, parent=self)
+        dlg = GitHubFilesDialog(self._github_preview_context, parent=self, store=self.profile_store)
         dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
-        dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data))
+        # the preview is the main window itself, so this window makes room for it
+        dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data) and dlg.accept())
         dlg.applyPresets.connect(lambda pf: self.apply_preset_file(pf, parent=dlg))
         dlg.exec()
 
@@ -2423,7 +2901,7 @@ class MainWindow(QMainWindow):
         return ok
 
     def _import_layout_bytes(self, name: str, data: bytes) -> bool:
-        """Import a downloaded layout through the normal path (it asks before writing)."""
+        """Preview a downloaded layout through the normal path (nothing is written yet)."""
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2432,9 +2910,9 @@ class MainWindow(QMainWindow):
             return self.import_layout_from_path(path, confirm=True)
 
     def import_layout_from_path(self, path: Path, confirm: bool = False, mapping=None) -> bool:
-        """Import a profile, VIA layout or layer file. With confirm, a window asks which layers
-        to take (all layers of a full profile = the whole profile, as before). mapping: file
-        layer → target layer, or "all"; None without confirm = the whole file."""
+        """Import a profile, VIA layout or layer file. With confirm it opens as a preview
+        (preview_mode.py), which asks before writing. Without: write at once. mapping: file
+        layer → target layer, or "all"; None = the whole file."""
         try:
             profile = load_layout_json(path, expected_model=self.model)
         except Exception as exc:
@@ -2451,84 +2929,40 @@ class MainWindow(QMainWindow):
             )
             return False
 
-        if confirm and mapping is None:
-            mapping = self._ask_layer_import(profile, path)
-            if mapping is None:
-                return False
+        if confirm:
+            return self.open_preview(profile, path, into=self._import_into)
         if mapping is None and profile.layer_indices is not None:
             mapping = {i: i for i in profile.layer_indices}
         if isinstance(mapping, dict):
             return self._apply_layer_import(profile, mapping, path)
-        if confirm:  # the whole profile: list everything it changes (security review, finding 3)
-            active_layers = [
-                f"Layer {i} ({profile.layer_names[i]}): "
-                + ", ".join(format_keycode(k) for k in row)
-                for i, row in enumerate(profile.keymap)
-                if any(k != 0x0001 for k in row)
-            ]
-            summary = "\n".join(active_layers) or "(all transparent)"
-            extra = []
-            macros = [m for m in profile.macros or () if m.steps]  # None: VIA layout, no macros
-            if macros:
-                risky = [m.name or f"macro {i}" for i, m in enumerate(profile.macros or ())
-                         if m.steps and risky_steps(m.steps)]
-                extra.append(f"{len(macros)} macro(s)" + (f", typing text or system shortcuts: {', '.join(risky)}" if risky else ""))
-            if profile.custom_config is not None:
-                extra.append("custom firmware settings (gestures, drag actions, wheel keys, tap/hold slots)")
-            more = ("\n\nAlso included: " + "; ".join(extra) + ".") if extra else ""
-            ans = QMessageBox.question(
-                self,
-                "Import & Apply Layout",
-                f"Apply layout '{profile.name}' from {path.name} to your {self.model.name}?\n"
-                f"(Your current keymap will be backed up automatically.)\n\n{summary}{more}",
-            )
-            if ans != QMessageBox.StandardButton.Yes:
-                return False
+        return self._apply_whole_profile(
+            profile, f"pre_import_{path.stem}", f"Imported '{profile.name}' from {path.name}")
 
-        backup = self.store.save_backup(
-            self.keymap, label=f"pre_import_{path.stem}", model=self.model
-        )
-        n = min(len(profile.layer_names), self.layer_combo.count())
-        self.layer_names = list(profile.layer_names[:n])
-        for i, name in enumerate(self.layer_names):
-            self.layer_combo.setItemText(i, name)
-        self._refresh_layer_bar()
-        self._write_full_keymap(
-            profile.keymap,
-            record_undo=True,
-            status_msg=f"Imported '{profile.name}' from {path.name} (backup: {backup.name})",
-        )
-        if profile.kde_mouse is not None and self.kde_mouse.available:
-            self._populate_kde_mouse_ui(profile.kde_mouse)
-            self._apply_kde_mouse_settings(profile.kde_mouse)
-        if profile.custom_config is not None and self._has_custom_fw:
-            self.custom_fw_panel.load_config_into_ui(profile.custom_config)
-            self.custom_fw_panel.push_to_device_and_save()
-        return True
-
-    def _ask_layer_import(self, profile, path: Path):
+    def _ask_layer_import(self, profile, path: Path, start: Optional[Dict[int, int]] = None):
         """The import window's layer choice. Returns "all" (whole profile), a mapping, or None."""
         layers = file_layers(profile)
         label = self._overview_label
         macros = file_macros(profile)
+        is_full = profile.layer_indices is None
         extra = []
         if macros:
             risky = [m.name or f"macro {i}" for i, m in macros.items() if risky_steps(m.steps)]
-            extra.append(f"The file has {len(macros)} macro(s); the chosen layers' macros go into free slots."
+            extra.append(f"The file has {len(macros)} macro(s). "
+                         + ("All layers: they replace yours. Some layers: only the macros those layers use, in free slots."
+                            if is_full else "The chosen layers' macros go into free slots.")
                          + (f" ⚠ Typing text or system shortcuts: {', '.join(risky)}." if risky else ""))
         if any(l.wheel is not None for l in layers) and self.model.model_id == "aplus":
             extra.append("Wheel turning of the chosen layers comes along.")
-        is_full = profile.layer_indices is None
         intro = (f"Import from {path.name} ({profile.name}) into your {self.model.short_name}. "
                  + ("All layers = the whole profile, with its settings, as before. Some layers = only those layers. "
                     if is_full else "This is a layer file: only these layers change. ")
-                 + "Your button map is backed up first; Undo brings it back.")
+                 + "Everything is backed up first; Undo brings it back.")
         if extra:
             intro += "\n\n" + " ".join(extra)
         dlg = LayerPickDialog(
-            self, "Import layers", intro,
+            self, "Choose layers", intro,
             [(l.index, l.name, layer_summary(l, label)) for l in layers],
-            checked=[l.index for l in layers], targets=self.layer_names, ok_text="Import",
+            checked=list(start) if start else [l.index for l in layers], mapping=start, targets=self.layer_names, ok_text="Show in Preview",
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return None
@@ -2541,7 +2975,7 @@ class MainWindow(QMainWindow):
         """Write only the chosen layers, their wheel turning and the macros they use."""
         current = self.macro_editor.saved_slots() if self._macro_count else []
         plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
-        backup = self.store.save_backup(self.keymap, label=f"pre_import_{path.stem}", model=self.model)
+        backup = self._backup_and_push_undo(f"pre_import_{path.stem}")
         if plan.macros:
             slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]
             for i, m in plan.macros.items():
@@ -2549,11 +2983,13 @@ class MainWindow(QMainWindow):
             self._write_macros(slots)
         targets = sorted(set(mapping.values()))
         self._write_full_keymap(
-            plan.keymap, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
+            plan.keymap, record_undo=False, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
                                     f"(backup: {backup.name})",
         )
         for dst, name in plan.names.items():
             self._set_layer_name(dst, name)
+        self._import_action_names(plan.action_names)
+        self._save_layer_action_names(plan.layer_action_names)
         notes = list(plan.notes)
         if plan.wheels:
             if self._has_custom_fw and self.model.model_id == "aplus":
@@ -2565,52 +3001,76 @@ class MainWindow(QMainWindow):
                 try:
                     for dst in plan.wheels:
                         client.write_wheel_layer(dst, cfg.wheels.layers[dst])
-                    client.commit_eeprom()
-                    self.custom_fw_panel.mark_saved("wheels")
+                    self.custom_fw_panel.commit_wheels()
                 except Exception as exc:
                     notes.append(f"The wheel turning wasn't saved: {exc}")
             elif self.model.model_id == "aplus":
                 notes.append("The wheel turning in the file needs the Kloopy custom firmware; it wasn't applied.")
         self._refresh_canvas_and_summary()
-        if notes:
+        self._import_notes = notes
+        if notes and self._preview is None:  # a preview shows them in its bar
             QMessageBox.information(self, "Layers imported", "\n".join(notes))
         return True
 
-    def _save_layout_json(self, force_via: bool = False) -> None:
-        slug = f"ploopy-{self.model.model_id}"
-        if force_via:
-            default_path = str(Path.home() / f"{slug}.layout.json")
-            filters = "VIA Layout JSON (*.layout.json *.json)"
-        else:
-            default_path = str(Path.home() / f"{slug}-layout.json")
-            filters = "Ploopy Layout JSON (*.json);;VIA Layout JSON (*.layout.json)"
+    def _save_layout_json(self) -> None:
+        """Export…: what the window shows."""
+        self._export(self._profile_to_save(f"ploopy-{self.model.model_id}"), f"ploopy-{self.model.model_id}-layout")
 
-        fn, selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Save Layout as JSON",
-            default_path,
-            filters,
-        )
-        if not fn:
+    def _export_saved_profile(self, path: Path) -> None:
+        """Export… on the Profiles tab: a saved profile or backup."""
+        try:
+            profile = self.profile_store.load_profile(path)
+        except Exception as exc:
+            self._warn("Failed to Load Profile", str(exc))
             return
-        use_via = force_via or ("VIA Layout" in selected_filter) or fn.endswith(".layout.json")
-        layers = None
-        if not use_via and len(self.keymap) > 1:
+        self._export(profile, path.stem, keep_name=True)
+
+    def _export(self, profile: Profile, file_name: str, keep_name: bool = False) -> Optional[Path]:
+        """Which layers and which format, then where to. A layer file has no VIA version."""
+        layers = file_layers(profile)
+        everything = [fl.index for fl in layers]
+        chosen, via = everything, False
+        if len(layers) > 1:
+            whole = profile.layer_indices is None
             dlg = LayerPickDialog(
-                self, "Export layers",
-                "Choose the layers to save. All layers = a full profile with every setting and macro. "
-                "Some layers = a layer file with those layers, their wheel turning and the macros they use; "
-                "importing it changes only those layers. (VIA files always hold every layer.)",
-                [(fl.index, fl.name, layer_summary(fl, self._overview_label))
-                 for fl in file_layers(self._full_profile(Path(fn).stem))],
-                checked=list(range(len(self.keymap))), ok_text="Save",
+                self, "Export",
+                "All layers = a full profile with every setting and macro. Some layers = a layer file with those "
+                "layers, their wheel turning and the macros they use; importing it changes only those layers."
+                if whole else "Choose the layers to save.",
+                [(fl.index, fl.name, layer_summary(fl, self._overview_label)) for fl in layers],
+                checked=everything, ok_text="Save…",
+                formats=(("Kloopy file", "kloopy"),
+                         ("Other: VIA layout for usevia.app (button map of all layers only)", "via"))
+                if whole else (),
             )
             if dlg.exec() != QDialog.DialogCode.Accepted:
-                return
-            chosen = dlg.chosen()
-            if chosen != list(range(len(self.keymap))):
-                layers = chosen
-        self.save_layout_to_path(Path(fn), via_format=use_via, layers=layers)
+                return None
+            chosen, via = dlg.chosen(), dlg.format() == "via"
+        fn, _ = file_dialogs.save_file(
+            self, "layout", "Export", f"{file_name.removesuffix('-layout') if via else file_name}"
+            + (".layout.json" if via else ".json"),
+            "VIA Layout JSON (*.layout.json *.json)" if via else "Kloopy layout (*.json)")
+        if not fn:
+            return None
+        path = Path(fn if fn.endswith(".json") else fn + (".layout.json" if via else ".json"))
+        if not keep_name:
+            profile = replace(profile, name=path.stem.replace(".layout", ""))
+        if not via and chosen != everything:
+            profile = make_layer_profile(profile, chosen) if profile.layer_indices is None \
+                else keep_layers(profile, chosen)
+        try:
+            out = save_layout_json(path, profile, via_format=via)
+        except OSError as exc:
+            self._warn("Export", str(exc))
+            return None
+        self._report(f"Saved {'VIA layout' if via else 'layer(s) ' + ', '.join(map(str, chosen)) if chosen != everything else 'layout'} to {out}", 5000)
+        return out
+
+    def _profile_to_save(self, name: str) -> Profile:
+        """What the window shows: in a preview switched to "Now", that is the real trackball."""
+        if self._preview is not None and self._preview.show_now:
+            return replace(self._preview.snapshot.profile, name=name, created_at="")
+        return self._full_profile(name)
 
     def _full_profile(self, name: str) -> Profile:
         return Profile(
@@ -2623,25 +3083,17 @@ class MainWindow(QMainWindow):
                 self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
             ),
             macros=self._current_macros(),
+            action_names=action_names(),
+            layer_action_names=self.layer_action_names,
         )
 
     def save_layout_to_path(self, path: Path, via_format: bool = False, layers=None) -> Path:
         """Save a full profile, or with `layers` a layer file holding only those layers."""
         if layers is not None and not via_format:
-            out = save_layout_json(path, make_layer_profile(self._full_profile(path.stem), layers))
+            out = save_layout_json(path, make_layer_profile(self._profile_to_save(path.stem), layers))
             self._report(f"Saved layer(s) {', '.join(map(str, sorted(layers)))} to {out}", 5000)
             return out
-        profile = Profile(
-            name=path.stem.replace(".layout", ""),
-            keymap=self.keymap,
-            layer_names=self.layer_names,
-            kde_mouse=self.kde_mouse_settings if self.kde_mouse.available else None,
-            device=self.model.model_id,
-            custom_config=(
-                self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
-            ),
-            macros=self._current_macros(),
-        )
+        profile = self._profile_to_save(path.stem.replace(".layout", ""))
         out = save_layout_json(path, profile, via_format=via_format)
         fmt = "VIA layout JSON" if via_format else "layout JSON"
         self._report(f"Saved {fmt} to {out}", 5000)
@@ -2650,6 +3102,8 @@ class MainWindow(QMainWindow):
     def _enter_bootloader_dialog(self) -> None:
         from .build_dialog import MANUAL_BOOT_STEPS
 
+        if self._blocked_in_preview("The bootloader"):
+            return
         if not isinstance(self.device, PloopyDevice) or not self.device.connected:
             return
         if not self._has_custom_fw:
@@ -2709,6 +3163,8 @@ class MainWindow(QMainWindow):
     def _open_build_flash_dialog(self) -> None:
         from .build_dialog import BuildFlashDialog
 
+        if self._blocked_in_preview("Build & Flash"):
+            return
         if not self.model.supports_custom_fw:
             return
         # VIA resets the button map when the firmware's build date changes: keep a copy
@@ -2863,6 +3319,8 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def _quit_app(self) -> None:
+        if not self.close_preview("closing Kloopy"):
+            return
         self._poll_timer.stop()
         self.device.close()
         if self.tray_icon:
@@ -2885,7 +3343,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         to_tray = self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible()
-        if not to_tray and not self._confirm_unsaved("closing Kloopy"):
+        if not to_tray and not (self.close_preview("closing Kloopy") and self._confirm_unsaved("closing Kloopy")):
             event.ignore()
             return
         if to_tray:

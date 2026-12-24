@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple, Set
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
@@ -21,10 +21,25 @@ from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from .glyphs import CW
 from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
-from .keycodes import format_keycode, short_button_label
+from .keycodes import format_keycode, short_button_label, user_action_name
 
 
 KEYCODE_MIME = "application/x-kloopy-keycode"  # drag and drop of an action (decimal keycode)
+
+
+def wrap_name(text: str, fm: QFontMetricsF, width: float, max_lines: int) -> List[str]:
+    """`text` in at most max_lines lines of `width`; what doesn't fit is cut with "…"."""
+    lines: List[str] = []
+    words = text.split()
+    while words:
+        if len(lines) == max_lines - 1:
+            lines.append(" ".join(words))
+            break
+        line = words.pop(0)
+        while words and fm.horizontalAdvance(f"{line} {words[0]}") <= width:
+            line += " " + words.pop(0)
+        lines.append(line)
+    return [fm.elidedText(line, Qt.TextElideMode.ElideRight, width) for line in lines]
 
 LAYER_RING_COLORS: Dict[int, QColor] = {
     0: QColor("#2d8cf0"),  # Layer 0: Nav Blue
@@ -42,6 +57,7 @@ class TrackballCanvas(QWidget):
     """Clickable diagram of the Ploopy A+ (8 buttons) or Ploopy Adept (6 buttons)."""
 
     buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
+    menuRequested = pyqtSignal(int, QPoint)  # right-click: col, global position
     ballClicked = pyqtSignal()  # the ball or its LED ring was clicked
     keycodeDropped = pyqtSignal(int, int)  # col, keycode dragged from the Assign pane
 
@@ -134,6 +150,18 @@ class TrackballCanvas(QWidget):
         self._layer = layer
         self._keycodes = list(keycodes[: self._model.cols])
         self.update()
+
+    def set_button_names(self, names: Dict[int, str]) -> None:
+        """The user's own action name per button or gesture cell (column → name)."""
+        if names != getattr(self, "_button_names", {}):
+            self._button_names = dict(names)
+            self.update()
+
+    def set_changed_cols(self, cols: Set[int]) -> None:
+        """Buttons a preview changes: drawn with an orange dashed frame."""
+        if cols != getattr(self, "_changed_cols", set()):
+            self._changed_cols = set(cols)
+            self.update()
 
     def set_selected_col(self, col: int) -> None:
         if 0 <= col < self._model.cols and col != self._selected_col:
@@ -757,6 +785,10 @@ class TrackballCanvas(QWidget):
             painter.setPen(QPen(border, pen_w))
             painter.setBrush(QBrush(fill))
             painter.drawPath(shape)
+            if col in getattr(self, "_changed_cols", ()):
+                painter.setPen(QPen(QColor("#f59e0b"), max(2.0, 3.0 * scale), Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPath(shape)
 
             bounds = shape.boundingRect()
             if is_round_wheel:
@@ -855,6 +887,7 @@ class TrackballCanvas(QWidget):
                     16 * scale,
                 )
 
+            own_name = getattr(self, "_button_names", {}).get(col) or user_action_name(kc)
             override = getattr(self, "_label_overrides", {}).get(kc)
             if override:
                 # one line per entry, shortened to fit (narrow buttons would wrap to 4 lines)
@@ -868,10 +901,23 @@ class TrackballCanvas(QWidget):
                 # small gesture cell: the action's name on one line, the keys in the footer
                 label_font.setPointSizeF(max(6.5, 8.0 * scale))
                 painter.setFont(label_font)
-                text = short_button_label(kc).replace("\n", " ").split(" (")[0]
+                text = own_name or short_button_label(kc).replace("\n", " ").split(" (")[0]
                 fm = QFontMetricsF(label_font)
                 painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter,
                                  fm.elidedText(text, Qt.TextElideMode.ElideRight, label_rect.width()))
+            elif own_name:
+                # the user's own name can be long: wrap it, then smaller text, then cut it
+                name = own_name
+                while True:
+                    fm = QFontMetricsF(label_font)
+                    room = max(1, int(label_rect.height() / fm.lineSpacing()))
+                    lines = wrap_name(name, fm, label_rect.width(), room)
+                    size = label_font.pointSizeF()
+                    if " ".join(lines) == name or size <= 6.5 * scale:
+                        break
+                    label_font.setPointSizeF(max(6.5 * scale, size - 0.5 * scale))
+                painter.setFont(label_font)
+                painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, "\n".join(lines))
             else:
                 painter.drawText(
                     label_rect,
@@ -1028,6 +1074,18 @@ class TrackballCanvas(QWidget):
         if self._hovered_col is not None:
             self._hovered_col = None
             self.update()
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """Right-click, or the menu key for the selected button."""
+        by_mouse = event.reason() == event.Reason.Mouse
+        col = self._hit_test(QPointF(event.pos())) if by_mouse else self._selected_col
+        if col is None or col not in self._hit_shapes:
+            return
+        self._selected_col = col
+        self.update()
+        self.buttonSelected.emit(col)
+        pos = event.pos() if by_mouse else self._hit_shapes[col].boundingRect().center().toPoint()
+        self.menuRequested.emit(col, self.mapToGlobal(pos))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:

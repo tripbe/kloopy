@@ -109,7 +109,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
-| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle |
+| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
@@ -190,12 +190,22 @@ capability byte and still jumps at once.
 │  ├── glyphs.py          Rotation arrows / icons per system       │
 │  ├── layer_views.py     Layer tabs, "All layers", layer chooser  │
 │  ├── layer_transfer.py  Layer files: export / import some layers │
+│  ├── way_out.py         Finds layers without a way back          │
+│  ├── live_layer.py      Switch the trackball to a layer (trays,  │
+│  │                      --layer N), over its own connection     │
+│  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── profile_library.py Saved profiles and backups: list, rename, │
+│  │                      copy, notes, which backups are old       │
+│  ├── profiles_tab.py    The Profiles tab                         │
+│  ├── single_window.py   A second start shows the open window     │
+│  ├── file_dialogs.py    Open/save windows, last folder remembered│
+│  ├── collection.py      presets/ by title; picks the fitting file│
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
-│  ├── github_dialog.py   Import window: file or GitHub, preview,  │
-│  │                      apply presets / import layout            │
+│  ├── github_dialog.py   Import window: collection, my profiles,  │
+│  │                      backups, GitHub folder                   │
 │  ├── log_pane.py        Log + live watch (button presses, modes) │
 │  ├── hud.py             On-screen gesture guide (kloopy --hud):  │
 │  │                      own process, event lease, layer-shell    │
@@ -287,6 +297,24 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                        ▼
                   custom_tabs.py shows/hides custom settings tabs
 ```
+
+### Preview mode (`preview_mode.py`)
+
+A profile or layer file is shown in the normal main window before it is on the trackball.
+
+- **The window runs on a copy.** `self.device` becomes a `MockPloopyDevice` filled from a
+  `TrackballSnapshot` of the real one plus the file; the profile store and name stores point to a
+  temporary folder. The real device, stores and undo history wait in `_Live` and are put back on
+  leaving. So nothing done in a preview reaches the trackball or the stored names, and editing
+  works as usual.
+- **Layer files** are laid over the copy, on the layers the user picks; **whole profiles** replace it.
+- **"Put on Trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
+  meanwhile), asks once, makes a full backup and writes only what differs. Undo is one step. If the
+  trackball is gone, the preview stays open or is saved to the backups folder.
+- **Off during a preview** (`_blocked_in_preview`): Rescan, switching the trackball, moving a layer,
+  Live Matrix Test, the bootloader and Build & Flash.
+- The mock must keep matching the firmware: whether it has custom firmware and gesture cells is
+  copied from the real trackball.
 
 ### Data flow: flashing firmware
 
@@ -431,3 +459,5 @@ built on). See [DECISIONS.md](DECISIONS.md) #9 and [SECURITY_REVIEW.md](SECURITY
 - [SECURITY_REVIEW.md](SECURITY_REVIEW.md) — threat model and remediations
 - [TOUR.md](TOUR.md) — visual walkthrough of the app
 - [TODO.md](TODO.md) — planned features
+- [UI-BRIEF.md](UI-BRIEF.md) — goal and rules for simple and expert mode
+- [EXPERIMENTS.md](EXPERIMENTS.md) — ideas for a later review, not planned

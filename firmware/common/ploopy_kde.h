@@ -48,6 +48,7 @@ enum aplus_custom_value_id {
 /* VAL_RUNTIME: data[3] target, data[4] action */
 #define RT_TARGET_DRAG_SCROLL 0x01
 #define RT_TARGET_SNIPER      0x02
+#define RT_TARGET_LAYER       0x03 /* data[4] = layer to switch to, like TO(n) (PK_CAP2_SET_LAYER) */
 #define RT_ACTION_OFF         0x00
 #define RT_ACTION_ON          0x01
 #define RT_ACTION_TOGGLE      0x02
@@ -259,6 +260,9 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #    define PK_CAP2_LED_FADE_IF_BUILT 0
 #endif
 void pk_led_fade_task(void);
+
+/* VAL_INFO byte 24: VAL_RUNTIME knows RT_TARGET_LAYER, e.g. to leave a layer without a way back */
+#define PK_CAP2_SET_LAYER 0x40
 
 #define PK_CAP2_LAYER_GESTURES 0x08 /* VAL_INFO byte 24: this build has the gesture cells */
 #if PK_OPT_LAYER_GESTURES

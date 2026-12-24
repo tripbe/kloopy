@@ -30,11 +30,6 @@ from kloopy import keycodes  # noqa: E402
 _kde_names = [mock.patch.object(keycodes, "_IS_WINDOWS", False), mock.patch.object(keycodes, "_IS_MACOS", False)]
 
 
-def setUpModule():
-    for p in _kde_names:
-        p.start()
-
-
 def tearDownModule():
     for p in _kde_names:
         p.stop()
@@ -56,6 +51,19 @@ def spin_until(cond, ms: int) -> bool:
             return True
         time.sleep(0.005)
     return cond()
+
+
+def setUpModule():
+    """KDE's names on every system, and never the user's own action names: the guide reads
+    them from the settings folder."""
+    for p in _kde_names:
+        p.start()
+    patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: {})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 class FakeCursor:
@@ -648,7 +656,8 @@ class SettingsProcessEnvTests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"QT_WAYLAND_SHELL_INTEGRATION": "layer-shell"}), \
              mock.patch("kloopy.hud_settings_dialog.HudSettingsDialog", FakeDialog), \
-             mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()):
+             mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()), \
+             mock.patch("kloopy.hud.instance_name", lambda: f"kloopy-test-{os.getpid()}"):
             self.assertEqual(kapp.run_hud_settings([]), 0)
         self.assertIsNone(seen["env"])
 

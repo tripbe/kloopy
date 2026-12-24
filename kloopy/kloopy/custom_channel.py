@@ -40,6 +40,7 @@ LED_FLAG_FADE = 0x08      # led_flags bit 3 (0 on older firmware: instant change
 CAP2_LED_PULSE = 0x20     # VAL_LEDS_LAYERS byte 28: the LED pulse (firmware led_pulse)
 PULSE_STYLES = ("off", "breathe", "laser")  # led_pulse bits 0-1
 PULSE_DRAG_SCROLL, PULSE_GESTURE, PULSE_LAYERS, PULSE_SNIPER = 0x04, 0x08, 0x10, 0x20
+CAP2_SET_LAYER = 0x40     # VAL_RUNTIME can switch the layer (RT_TARGET_LAYER)
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
@@ -85,6 +86,7 @@ TAPHOLD_KEY_BASE = 0x7E4F  # PKC_TH_0; slot n = TAPHOLD_KEY_BASE + n
 # VAL_RUNTIME targets / actions
 RT_TARGET_DRAG_SCROLL = 0x01
 RT_TARGET_SNIPER = 0x02
+RT_TARGET_LAYER = 0x03  # the "action" is the layer (CAP2_SET_LAYER)
 RT_ACTION_OFF = 0x00
 RT_ACTION_ON = 0x01
 RT_ACTION_TOGGLE = 0x02
@@ -707,6 +709,11 @@ class LiveTelemetry:
         """The firmware can fade the LED ring (the "Fade colour changes" option)."""
         return bool(self.caps2 and self.caps2 & CAP2_LED_FADE)
 
+    @property
+    def can_set_layer(self) -> bool:
+        """The app can switch the trackball to a layer."""
+        return bool(self.caps2 and self.caps2 & CAP2_SET_LAYER)
+
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
 
@@ -757,8 +764,10 @@ def describe_wheel_turn(
     cfg: Optional[CustomFwConfig],
     layer: int,
     is_right_wheel: bool,
+    layer_names: Optional[Dict[int, Dict[int, str]]] = None,
 ) -> Tuple[str, str]:
-    """Return (short_canvas_label, detailed_summary) for Left or Right wheel turning on `layer`."""
+    """Return (short_canvas_label, detailed_summary) for Left or Right wheel turning on `layer`.
+    layer_names: the user's action names per layer (layer → keycode → name)."""
     if cfg is None:
         # Stock Ploopy A+ firmware behavior
         if layer == 2:
@@ -790,6 +799,7 @@ def describe_wheel_turn(
         cw = base_wl.right_cw if is_right_wheel else base_wl.left_cw
         ccw = base_wl.right_ccw if is_right_wheel else base_wl.left_ccw
         inherited = idx != base_idx
+    names = (layer_names or {}).get(base_idx if inherited else idx)
 
     inv = w.invert_right if is_right_wheel else w.invert_left
     inv_str = ", inverted" if inv else ""
@@ -807,11 +817,11 @@ def describe_wheel_turn(
         return (f"{CW} Vol+ {CCW} Vol−", f"System Volume Up / Down (tick {w.volume_tick_size}{inv_str}){inh_str}")
     if eff_mode == WHEEL_MODE_CUSTOM_KEYS:
         def short(kc: int) -> str:
-            return short_button_label(kc).replace("\n", " ") if kc else "—"
+            return short_button_label(kc, names).replace("\n", " ") if kc else "—"
         return (
             f"{CW} {short(cw)} {CCW} {short(ccw)}",
-            f"CW: {describe_keycode(cw)} [{format_keycode(cw)}] • "
-            f"CCW: {describe_keycode(ccw)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
+            f"CW: {describe_keycode(cw, names)} [{format_keycode(cw)}] • "
+            f"CCW: {describe_keycode(ccw, names)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
         )
     if eff_mode == WHEEL_MODE_DISABLED:
         return (f"{BOTH} off", f"Wheel turning disabled{inh_str}")
@@ -968,6 +978,21 @@ class CustomChannelClient:
     def set_runtime(self, target: int, action: int) -> None:
         """Switch live state (drag scroll / sniper) without touching saved settings."""
         self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_RUNTIME, target & 0xFF, action & 0xFF)
+
+    def go_to_layer(self, layer: int) -> bool:
+        """Switch the trackball to `layer`. Layer 0 also ends drag scroll and sniper, the way out
+        of a layer without a way back. False: this firmware can't switch layers (drag scroll and
+        sniper are off anyway)."""
+        tel = self.probe_telemetry()
+        if tel is None:
+            return False
+        if layer == 0 and tel.has(CAP_RUNTIME):
+            self.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_OFF)
+            self.set_runtime(RT_TARGET_SNIPER, RT_ACTION_OFF)
+        if not tel.can_set_layer:
+            return False
+        self.set_runtime(RT_TARGET_LAYER, layer)
+        return True
 
     def commit_eeprom(self) -> None:
         self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_COMMIT)

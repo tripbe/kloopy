@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import copy
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import WheelLayerConfig
-from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem
+from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, remap_layer_key
 from .macros import MacroSlot
 
 LAYER_SCOPE = "layers"
@@ -78,6 +78,23 @@ def make_layer_profile(full, indices: Sequence[int]):
     return Profile(
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+        action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
+        layer_action_names={i: dict(full.layer_action_names[i]) for i in indices if i in full.layer_action_names},
+    )
+
+
+def keep_layers(profile, chosen: Sequence[int]):
+    """A layer file with only the `chosen` ones of its layers, and the macros they use."""
+    pos = [i for i, idx in enumerate(profile.layer_indices) if idx in chosen]
+    layers = [file_layers(profile)[i] for i in pos]
+    used = used_macros(layers)
+    return replace(
+        profile, keymap=[profile.keymap[i] for i in pos], layer_names=[l.name for l in layers],
+        layer_indices=[l.index for l in layers],
+        layer_wheels={i: w for i, w in profile.layer_wheels.items() if i in chosen},
+        layer_macros={s: m for s, m in profile.layer_macros.items() if s in used},
+        layer_cols={i: n for i, n in profile.layer_cols.items() if i in chosen},
+        layer_action_names={i: n for i, n in profile.layer_action_names.items() if i in chosen},
     )
 
 
@@ -88,6 +105,9 @@ class ImportPlan:
     wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # target layer → turning
     macros: Dict[int, MacroSlot] = field(default_factory=dict)  # target slot → new macro
     macro_moves: Dict[int, int] = field(default_factory=dict)  # file slot → target slot
+    action_names: Dict[int, str] = field(default_factory=dict)  # the file's names the layers use
+    # target layer → its new layer-only names; the layer is replaced, so its old ones go
+    layer_action_names: Dict[int, Dict[int, str]] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
 
 
@@ -125,6 +145,7 @@ def plan_import(
         plan.macro_moves[src] = free
         plan.macros[free] = copy.deepcopy(macro)
 
+    moves = {s: d for s, d in mapping.items() if s != d}
     for src, dst in mapping.items():
         layer = layers.get(src)
         if layer is None or not (0 <= dst < len(keymap)):
@@ -148,13 +169,54 @@ def plan_import(
             if TAPHOLD_MIN <= kc <= TAPHOLD_MAX:
                 plan.notes.append(f"Layer {dst} uses tap/hold slot {kc - TAPHOLD_MIN + 1}; its settings aren't in "
                                   "layer files, so it runs whatever your slot holds.")
-            row.append(kc)
+            row.append(remap_layer_key(kc, moves))  # e.g. "Toggle layer 4" inside layer 4
         keymap[dst] = row + keymap[dst][len(row):]
+        plan.layer_action_names[dst] = {
+            remap_layer_key(kc, moves): n for kc, n in profile.layer_action_names.get(src, {}).items()}
         plan.names[dst] = re.sub(r"^L\d+:\s*", "", layer.name)  # the target has its own number
         if layer.wheel is not None:
-            plan.wheels[dst] = copy.deepcopy(layer.wheel)
+            plan.wheels[dst] = remap_wheel(layer.wheel, moves)
+    used = {kc for layer in chosen for kc in layer.keys}
+    for w in (layer.wheel for layer in chosen):
+        if w is not None:
+            used |= {w.left_cw, w.left_ccw, w.right_cw, w.right_ccw}
+    plan.action_names = {kc: n for kc, n in profile.action_names.items() if kc in used}
     plan.notes = list(dict.fromkeys(plan.notes))
     return plan
+
+
+def remap_wheel(wheel: WheelLayerConfig, moves: Dict[int, int]) -> WheelLayerConfig:
+    out = copy.deepcopy(wheel)
+    for name in ("left_cw", "left_ccw", "right_cw", "right_ccw"):
+        setattr(out, name, remap_layer_key(getattr(out, name), moves))
+    return out
+
+
+def swap_layers(profile, a: int, b: int) -> None:
+    """Exchange two layers of a full profile, in place, with everything that belongs to them
+    (buttons, gestures, wheel turning, LED colour, names) and everything that points at them
+    (layer keys on any layer, wheel, gesture, drag action or tap/hold slot; drag scroll layers)."""
+    moves = {a: b, b: a}
+
+    def swapped(rows):
+        rows = list(rows)
+        if max(a, b) < len(rows):
+            rows[a], rows[b] = rows[b], rows[a]
+        return rows
+
+    profile.keymap = swapped([remap_layer_key(kc, moves) for kc in row] for row in profile.keymap)
+    cfg = profile.custom_config
+    if cfg is None:
+        return
+    cfg.wheels.layers = swapped(remap_wheel(w, moves) for w in cfg.wheels.layers)
+    cfg.leds.layer_hs = swapped(cfg.leds.layer_hs)
+    cfg.gestures.keycodes = [remap_layer_key(kc, moves) for kc in cfg.gestures.keycodes]
+    cfg.extras.drag_action_keys = [remap_layer_key(kc, moves) for kc in cfg.extras.drag_action_keys]
+    cfg.extras.layer_a = moves.get(cfg.extras.layer_a, cfg.extras.layer_a)
+    cfg.extras.layer_b = moves.get(cfg.extras.layer_b, cfg.extras.layer_b)
+    for slot in cfg.taphold:
+        for name in ("tap", "hold", "double_tap", "tap_hold"):
+            setattr(slot, name, remap_layer_key(getattr(slot, name), moves))
 
 
 def layer_summary(layer: FileLayer, label) -> str:

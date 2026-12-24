@@ -63,7 +63,7 @@ default branch for the cloud method. Experimental products stay `"status":
   0x80 memory report `VAL_SYSINFO`; byte 24 second capabilities 0x80 valid / 0x01 bootloader
   jump / 0x02 needs the 2 s hold / 0x04 gesture events / 0x08 gestures per layer (wider
   button map) / 0x10 LED fade (`led_flags` bit 3) / 0x20 LED pulse
-  (`led_pulse`, `VAL_LEDS_LAYERS` byte 28), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11),
+  (`led_pulse`, `VAL_LEDS_LAYERS` byte 28) / 0x40 layer switch (`RT_TARGET_LAYER`), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the
@@ -84,7 +84,8 @@ default branch for the cloud method. Experimental products stay `"status":
 An overview of how the parts fit together is in `docs/ARCHITECTURE.md`; keep it in step when
 modules, the protocol or the packaging change. Design decisions (plain Qt/PyQt6, no KDE Frameworks; hidapi; one repo) are recorded in
 `docs/DECISIONS.md`; add an entry there for decisions of that kind. Agreed but
-unstarted features are listed in `docs/TODO.md`.
+unstarted features are listed in `docs/TODO.md`; ideas that are not going in for now, with what we
+found out about them, in `docs/EXPERIMENTS.md`.
 
 Support for GNOME/other desktops, Windows and macOS (merged from the `cross-platform`
 branch on 2026-12-18): keep `docs/PLATFORMS.md` (status table, test log, to-do) up to date when that changes.

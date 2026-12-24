@@ -1,0 +1,65 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "aplus",
+  "name": "VLC (Windows, Ploopy A+)",
+  "notes": "VLC on Windows, for the Ploopy A+ (VLC 3.0.23, Windows defaults in its source code, not tried in the program). #2 Previous; #3 Play / Pause; #4 Fullscreen; #6 Next; #7 back to layer 0; #8 Mute; left wheel Forward 10 s / Back 10 s; right wheel Volume up / Volume down. The other buttons keep their layer 0 action. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. The wheels need Kloopy's custom firmware. Keys are sent as on a US keyboard.",
+  "created_at": "2026-12-24T12:00:00",
+  "columns": [
+    "Lower Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Lower Right",
+    "Left Wheel Press",
+    "Right Wheel Press"
+  ],
+  "layers": [
+    {
+      "layer": 4,
+      "name": "L4: VLC",
+      "keys": [
+        "KC_TRNS",
+        "KC_P",
+        "KC_SPC",
+        "KC_F",
+        "KC_TRNS",
+        "KC_N",
+        "TO(0)",
+        "KC_M"
+      ],
+      "hex": [
+        "0x0001",
+        "0x0013",
+        "0x002C",
+        "0x0009",
+        "0x0001",
+        "0x0011",
+        "0x5200",
+        "0x0010"
+      ],
+      "action_names": {
+        "0x0009": "Fullscreen",
+        "0x0010": "Mute",
+        "0x0011": "Next",
+        "0x0013": "Previous",
+        "0x002C": "Play / Pause",
+        "0x0151": "Volume down",
+        "0x0152": "Volume up",
+        "0x044F": "Forward 10 s",
+        "0x0450": "Back 10 s"
+      }
+    }
+  ],
+  "scope": "layers",
+  "wheels": {
+    "4": {
+      "left_mode": 6,
+      "left_cw": "LALT(KC_RGHT)",
+      "left_ccw": "LALT(KC_LEFT)",
+      "right_mode": 6,
+      "right_cw": "LCTL(KC_UP)",
+      "right_ccw": "LCTL(KC_DOWN)"
+    }
+  }
+}

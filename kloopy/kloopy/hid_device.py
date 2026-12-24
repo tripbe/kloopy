@@ -28,6 +28,7 @@ from .custom_channel import (
     CAP2_LAYER_GESTURES,
     CAP2_LED_FADE,
     CAP2_LED_PULSE,
+    CAP2_SET_LAYER,
     CAP2_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
@@ -44,6 +45,7 @@ from .custom_channel import (
     RT_ACTION_ON,
     RT_ACTION_TOGGLE,
     RT_TARGET_DRAG_SCROLL,
+    RT_TARGET_LAYER,
     RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
     SAVE_OP_RESET_DEFAULTS,
@@ -733,6 +735,7 @@ class MockPloopyDevice:
         # live state switched by VAL_RUNTIME (drag scroll, sniper)
         self._rt_drag_scroll = False
         self._rt_sniper = False
+        self.can_set_layer = True  # False: firmware from before CAP2_SET_LAYER
         # bootloader guard: jump allowed (build option), state, and whether polling confirms
         self.boot_jump = True
         self.boot_state = BOOT_IDLE
@@ -834,6 +837,9 @@ class MockPloopyDevice:
 
         if cmd == CMD_CUSTOM_SET_VALUE and val_id == VAL_RUNTIME:
             target, action = pkt[3], pkt[4]
+            if target == RT_TARGET_LAYER and self.can_set_layer and action < len(self._keymap):
+                self.active_layer = action
+                return bytes(pkt)
             attr = {RT_TARGET_DRAG_SCROLL: "_rt_drag_scroll", RT_TARGET_SNIPER: "_rt_sniper"}.get(target)
             if attr is None:
                 pkt[0] = 0xFF
@@ -863,6 +869,8 @@ class MockPloopyDevice:
                 pkt[24] = CAP2_VALID | ((CAP2_BOOT_JUMP | CAP2_BOOT_CONFIRM) if self.boot_jump else 0)
                 if self.events_supported:
                     pkt[24] |= CAP2_EVENTS
+                if self.can_set_layer:
+                    pkt[24] |= CAP2_SET_LAYER
                 if self.layer_gestures:
                     pkt[24] |= CAP2_LAYER_GESTURES
                 if is_aplus and getattr(self, "led_fade_supported", True):

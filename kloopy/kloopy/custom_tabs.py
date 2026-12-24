@@ -69,6 +69,7 @@ from . import macro_presets, platform_support
 from .keycodes import (
     PICKER_CATEGORIES,
     WINDOWS_ONLY_NAMES,
+    action_label,
     describe_keycode,
     format_keycode,
     parse_keycode,
@@ -101,13 +102,17 @@ class GestureCompassWidget(QWidget):
         self.setMinimumSize(270, 270)
         self.setMouseTracking(True)
         self._keycodes: List[int] = list(DEFAULT_KDE_GESTURES)
+        self._names: Dict[int, str] = {}
         self._four_way: bool = False
         self._selected: int = 0  # 0=East .. 7=NE
         self._hovered: Optional[int] = None
         self._sector_paths: Dict[int, QPainterPath] = {}
 
-    def set_state(self, keycodes: List[int], four_way: bool, selected: Optional[int] = None) -> None:
+    def set_state(self, keycodes: List[int], four_way: bool, selected: Optional[int] = None,
+                  names: Optional[Dict[int, str]] = None) -> None:
+        """names: the user's action name per direction, where the layer has its own."""
         self._keycodes = list(keycodes[:8])
+        self._names = dict(names or {})
         self._four_way = four_way
         if selected is not None:
             self._selected = selected
@@ -176,7 +181,7 @@ class GestureCompassWidget(QWidget):
             lx = cx + rm * math.cos(rad_m)
             ly = cy - rm * math.sin(rad_m)
             kc = self._keycodes[idx]
-            desc = "Off" if disabled_diag else describe_keycode(kc).split(" (")[0]
+            desc = "Off" if disabled_diag else self._names.get(idx) or action_label(kc)[0]
             if len(desc) > 12:
                 desc = desc[:11] + "…"
 
@@ -1344,6 +1349,35 @@ class CustomFirmwarePanel(QWidget):
             self._saved_snapshot[part] = self._ui_snapshot()[part]
         self.check_unsaved()
 
+    def commit_wheels(self) -> None:
+        """Store wheel settings already written to the trackball. A commit stores all its
+        current settings, also LED changes only shown so far: those step aside for it."""
+        saved = (getattr(self, "_saved_snapshot", None) or {}).get("leds")
+        live = self.collect_config_from_ui().leds
+        aside = saved is not None and live.to_dict() != saved
+        if aside:
+            self.client.write_leds(LedSettings.from_dict(saved))
+        try:
+            self.client.commit_eeprom()
+        finally:
+            if aside:
+                self.client.write_leds(live)
+        self.mark_saved("wheels")
+
+    def discard_changes(self) -> None:
+        """Back to what is saved, here and for the LEDs, which show changes at once."""
+        snap = getattr(self, "_saved_snapshot", None)
+        if self.client is None or snap is None:
+            return
+        self.load_config_into_ui(CustomFwConfig.from_dict(copy.deepcopy(snap)))
+        if self._has_leds:
+            try:
+                self.client.write_leds(self.cfg.leds)
+            except Exception:
+                pass  # unplugged: it starts with the saved settings anyway
+        self.check_unsaved()
+        self.configEdited.emit()
+
     def is_dirty(self) -> bool:
         snap = getattr(self, "_saved_snapshot", None)
         if self.client is None or snap is None:
@@ -1592,10 +1626,12 @@ class CustomFirmwarePanel(QWidget):
 
     # ---- Gesture Helpers ----
 
-    def set_layer_gestures(self, layer: int, codes: List[int], title: str) -> None:
+    def set_layer_gestures(self, layer: int, codes: List[int], title: str,
+                           names: Optional[Dict[int, str]] = None) -> None:
         """Per-layer firmware: the 8 gesture actions in effect on `layer` (transparent cells
         already resolved), shown in the compass instead of the unused global table."""
         self._layer_codes = list(codes[:8])
+        self._layer_gesture_names = dict(names or {})
         self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b> · {title}" if title
                                     else f"<b>Gestures on layer {layer}</b>")
         self._refresh_compass()
@@ -1607,7 +1643,8 @@ class CustomFirmwarePanel(QWidget):
 
     def _refresh_compass(self) -> None:
         self.compass.set_state(self._compass_codes(), self.chk_gest_4way.isChecked(),
-                               self._selected_gesture_dir)
+                               self._selected_gesture_dir,
+                               getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {})
 
     def _on_gesture_dir_selected(self, idx: int) -> None:
         self._selected_gesture_dir = idx
@@ -1622,6 +1659,14 @@ class CustomFirmwarePanel(QWidget):
         kc = self.cfg.gestures.keycodes[idx]
         self.lbl_gesture_dir.setText(f"<b>{full_name}</b> — {describe_keycode(kc)}")
         self.edt_gesture_kc.setText(format_keycode(kc))
+
+    def refresh_action_names(self) -> None:
+        """The user renamed an action: show it on the gesture wheel and the tap/hold slots."""
+        self._populate_selected_gesture_field()
+        self._th_slot_selected(self.th_list.currentRow())
+        self.update()
+        for child in self.findChildren(QWidget):
+            child.update()
 
     def _on_gesture_kc_edited(self) -> None:
         if self._syncing:
@@ -1708,7 +1753,7 @@ class CustomFirmwarePanel(QWidget):
         if accepted and dlg.selectedColor().isValid():
             preview(dlg.selectedColor())
             try:
-                self.client.write_leds(self.cfg.leds)
+                self.client.write_leds(self.collect_config_from_ui().leds)
                 self.client.commit_eeprom()
             except Exception as exc:
                 QMessageBox.warning(self, "LED colour not saved", str(exc))
