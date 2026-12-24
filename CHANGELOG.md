@@ -27,6 +27,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   makes it transparent there, for a button that always does the same; "Copy to other layers"; copy
   and paste an action; swap two buttons; and jump to the layer a button leads to. Buttons that may
   be your way back from a layer start unticked.
+- **Stuck in a layer? (Firmware)** Kloopy's and the gesture guide's tray menus have "Back to layer 0
+  (drag scroll off)" and "Go to layer"; also with a right-click on a layer tab and as
+  `kloopy --layer 0` for a keyboard shortcut. With older firmware it turns drag scroll and sniper
+  off, but can't switch the layer.
 - **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
   along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
   if the other layer is in use, the two change places. "Save layer to My Profiles", "Export layer to

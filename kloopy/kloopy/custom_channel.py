@@ -40,6 +40,7 @@ LED_FLAG_FADE = 0x08      # led_flags bit 3 (0 on older firmware: instant change
 CAP2_LED_PULSE = 0x20     # VAL_LEDS_LAYERS byte 28: the LED pulse (firmware led_pulse)
 PULSE_STYLES = ("off", "breathe", "laser")  # led_pulse bits 0-1
 PULSE_DRAG_SCROLL, PULSE_GESTURE, PULSE_LAYERS, PULSE_SNIPER = 0x04, 0x08, 0x10, 0x20
+CAP2_SET_LAYER = 0x40     # VAL_RUNTIME can switch the layer (RT_TARGET_LAYER)
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
@@ -85,6 +86,7 @@ TAPHOLD_KEY_BASE = 0x7E4F  # PKC_TH_0; slot n = TAPHOLD_KEY_BASE + n
 # VAL_RUNTIME targets / actions
 RT_TARGET_DRAG_SCROLL = 0x01
 RT_TARGET_SNIPER = 0x02
+RT_TARGET_LAYER = 0x03  # the "action" is the layer (CAP2_SET_LAYER)
 RT_ACTION_OFF = 0x00
 RT_ACTION_ON = 0x01
 RT_ACTION_TOGGLE = 0x02
@@ -707,6 +709,11 @@ class LiveTelemetry:
         """The firmware can fade the LED ring (the "Fade colour changes" option)."""
         return bool(self.caps2 and self.caps2 & CAP2_LED_FADE)
 
+    @property
+    def can_set_layer(self) -> bool:
+        """The app can switch the trackball to a layer."""
+        return bool(self.caps2 and self.caps2 & CAP2_SET_LAYER)
+
     def has(self, cap: int) -> bool:
         return bool(self.capabilities & cap)
 
@@ -971,6 +978,21 @@ class CustomChannelClient:
     def set_runtime(self, target: int, action: int) -> None:
         """Switch live state (drag scroll / sniper) without touching saved settings."""
         self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_RUNTIME, target & 0xFF, action & 0xFF)
+
+    def go_to_layer(self, layer: int) -> bool:
+        """Switch the trackball to `layer`. Layer 0 also ends drag scroll and sniper, the way out
+        of a layer without a way back. False: this firmware can't switch layers (drag scroll and
+        sniper are off anyway)."""
+        tel = self.probe_telemetry()
+        if tel is None:
+            return False
+        if layer == 0 and tel.has(CAP_RUNTIME):
+            self.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_OFF)
+            self.set_runtime(RT_TARGET_SNIPER, RT_ACTION_OFF)
+        if not tel.can_set_layer:
+            return False
+        self.set_runtime(RT_TARGET_LAYER, layer)
+        return True
 
     def commit_eeprom(self) -> None:
         self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_COMMIT)

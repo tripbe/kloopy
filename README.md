@@ -196,6 +196,7 @@ such as AutoHotkey (run `python …\kloopy\bin\kloopy …`). For example:
 ```bash
 kloopy --device nano2 --drag-scroll toggle
 kloopy --sniper toggle          # first trackball with custom firmware
+kloopy --layer 0                # stuck in a layer? back to layer 0, drag scroll and sniper off
 ```
 
 `on` / `off` work too. Without `--device` the first connected trackball running the

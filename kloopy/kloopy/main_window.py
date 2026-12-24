@@ -136,6 +136,7 @@ from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_
 from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from . import file_dialogs
+from .live_layer import result_text
 from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profiles import (
     Profile,
@@ -442,6 +443,7 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.layer_bar.saveRequested.connect(self._save_layer)
         self.layer_bar.exportRequested.connect(self._export_layer)
         self.layer_bar.loadRequested.connect(self._load_layer)
+        self.layer_bar.activateRequested.connect(self._activate_layer)
         layer_row.addWidget(self.layer_bar, stretch=1)
         self.btn_overview = QToolButton()
         self.btn_overview.setText("▦ All layers")
@@ -1151,6 +1153,14 @@ class MainWindow(PreviewMixin, QMainWindow):
                 profiles_menu.addAction(act)
 
         menu.addSeparator()
+        menu.addAction("Back to layer 0 (drag scroll off)", lambda: self._activate_layer(0))
+        layers = submenu(menu, "Go to layer")
+        for i, name in enumerate(self.layer_names):
+            act = QAction(f"{i} · {layer_short_name(i, name)}".replace("&", "&&"), layers)
+            act.triggered.connect(lambda _c=False, i=i: self._activate_layer(i))
+            layers.addAction(act)
+        self._tray_layers = list(self.layer_names)
+        menu.addSeparator()
         act_quit = QAction("Quit", self)
         act_quit.triggered.connect(self._quit_app)
         menu.addAction(act_quit)
@@ -1447,6 +1457,8 @@ class MainWindow(PreviewMixin, QMainWindow):
         if hasattr(self, "layer_bar"):
             # layer 1 of the A+ is the base layer for left-handed use
             self.layer_bar.fixed = {0, 1} if self.model.model_id == "aplus" else {0}
+            if getattr(self, "_tray_layers", None) != self.layer_names:
+                self._rebuild_tray_menu()
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
 
     def _overview_label(self, kc: int, layer: int = -1) -> str:
@@ -1697,6 +1709,22 @@ class MainWindow(PreviewMixin, QMainWindow):
                                        "Kloopy layer file (*.json)")
         if fn:
             self.save_layout_to_path(Path(fn if fn.endswith(".json") else fn + ".json"), layers=[idx])
+
+    def _activate_layer(self, idx: int) -> None:
+        """Switch the trackball itself (also from a preview) to a layer: nothing is stored."""
+        client = self._preview.live.client if self._preview is not None else self.custom_fw_panel.client
+        try:
+            if client is None:
+                text = f"{self.model.short_name}: this needs Kloopy's custom firmware (Build & Flash)."
+                ok = False
+            else:
+                ok = client.go_to_layer(idx)
+                text = result_text(ok, self.model.short_name, idx)
+        except (HidDeviceError, OSError) as exc:
+            ok, text = False, f"{self.model.short_name}: {exc}"
+        self._report(text, 10000, level=logging.INFO if ok else logging.WARNING)
+        if not ok and self.tray_icon is not None and not self.isActiveWindow():
+            self.tray_icon.showMessage("Kloopy", text, QSystemTrayIcon.MessageIcon.Warning, 10000)
 
     def _load_layer(self, idx: int) -> None:
         """The import window; whatever is chosen there goes into layer `idx`."""

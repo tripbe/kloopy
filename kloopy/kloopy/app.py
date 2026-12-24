@@ -265,6 +265,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Switch live sniper DPI on the trackball (custom firmware v2) and exit",
     )
     parser.add_argument(
+        "--layer",
+        type=int,
+        choices=range(16),
+        metavar="N",
+        help="Switch the trackball to layer N and exit; 0 also ends drag scroll and sniper. Bind "
+        "`kloopy --layer 0` to a keyboard shortcut to get out of a layer without a way back",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="Read and print connected Ploopy trackball keymaps to stdout (read-only) and exit",
@@ -322,6 +330,12 @@ def main(argv: list[str] | None = None) -> int:
         return run_cli_runtime(RT_TARGET_DRAG_SCROLL, args.drag_scroll, device_id=args.device)
     if args.sniper:
         return run_cli_runtime(RT_TARGET_SNIPER, args.sniper, device_id=args.device)
+    if args.layer is not None:
+        from .live_layer import go_to_layer
+
+        ok, text = go_to_layer(args.layer, model_id=args.device)
+        print(text, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if args.check:
         return run_cli_check(device_id=args.device)
     if args.export_json:

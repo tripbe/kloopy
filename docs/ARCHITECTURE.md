@@ -109,7 +109,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
-| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle |
+| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
@@ -190,6 +190,8 @@ capability byte and still jumps at once.
 │  ├── glyphs.py          Rotation arrows / icons per system       │
 │  ├── layer_views.py     Layer tabs, "All layers", layer chooser  │
 │  ├── layer_transfer.py  Layer files: export / import some layers │
+│  ├── live_layer.py      Switch the trackball to a layer (trays,  │
+│  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│

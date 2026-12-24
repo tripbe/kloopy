@@ -57,6 +57,7 @@ class LayerBar(QTabBar):
     saveRequested = pyqtSignal(int)  # into My profiles
     exportRequested = pyqtSignal(int)  # into a file
     loadRequested = pyqtSignal(int)
+    activateRequested = pyqtSignal(int)  # switch the trackball itself to this layer
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -100,6 +101,8 @@ class LayerBar(QTabBar):
     def build_menu(self, idx: int) -> QMenu:
         """The right-click menu for layer `idx` (also used by the tests)."""
         m = QMenu(self)
+        m.addAction("Switch the trackball to this layer", lambda: self.activateRequested.emit(idx))
+        m.addSeparator()
         m.addAction("Rename…", lambda: self.renameRequested.emit(idx))
         copy = submenu(m, "Copy this layer to")
         for j in range(self.count()):

@@ -157,6 +157,14 @@ In the picture or in the "All layers" table, on a button or a gesture:
 Transparent means: what the next layer below *that is switched on* does, usually layer 0. A
 transparent gesture always takes layer 0's action.
 
+### Stuck in a layer?
+
+If a layer has no button that leads back, use **Back to layer 0 (drag scroll off)** in Kloopy's or
+the gesture guide's tray menu. **Go to layer** beside it switches to any layer, as does a
+right-click on a layer tab. `kloopy --layer 0` does the same from a keyboard shortcut. Switching
+layers needs firmware that has it (Build & Flash); older Kloopy firmware only gets drag scroll and
+sniper turned off. Unplugging the trackball always brings it back to layer 0.
+
 ### One layer at a time
 
 Right-click a layer tab:

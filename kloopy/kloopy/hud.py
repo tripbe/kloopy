@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import os
+import threading
 import time
 from pathlib import Path
 import sys
@@ -1125,6 +1126,8 @@ class HudTray(QObject):
     with show_icon off, and absent where the desktop has no tray (e.g. GNOME without an
     extension); the settings dialog in Kloopy still works there."""
 
+    layer_result = pyqtSignal(bool, str)
+
     def __init__(self, ctl: "HudController", path: Path, app: QApplication, mode: str = "window") -> None:
         super().__init__(app)
         self._mode = mode
@@ -1139,6 +1142,12 @@ class HudTray(QObject):
         self.act_show.setCheckable(True)
         self.act_show.toggled.connect(self._toggle_shown)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
+        menu.addSeparator()
+        menu.addAction("Back to layer 0 (drag scroll off)").triggered.connect(lambda: self.go_to_layer(0))
+        self._layers_menu = QMenu("Go to layer", menu)
+        menu.addMenu(self._layers_menu)
+        self._layers_shown: Optional[list] = None
+        self.layer_result.connect(self._layer_switched)
         menu.addSeparator()
         menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
         self._menu = menu  # keep it alive
@@ -1158,11 +1167,47 @@ class HudTray(QObject):
         self.act_show.blockSignals(False)
         self.icon.setToolTip(self.tooltip(settings))
         self.icon.setIcon(self._current_icon(settings))
+        self._fill_layers_menu()
         self.icon.setVisible(settings.show_icon)
 
     def _layer_changed(self, link: "DeviceLink") -> None:
         self._layer_link = link
         self.sync(self._ctl.settings)
+
+    def _menu_link(self) -> Optional["DeviceLink"]:
+        """The trackball the layer entries are for: the one used last, else the first."""
+        links = getattr(self._ctl, "links", {}).values()
+        return self._followed_link() or next((v for v in links if v is not None), None)
+
+    def _fill_layers_menu(self) -> None:
+        link = self._menu_link()
+        shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
+        if shown != self._layers_shown:  # only then: rebuilding would close an open menu
+            self._layers_shown = shown
+            self._layers_menu.clear()
+            for i, text in enumerate(shown):
+                self._layers_menu.addAction(text).triggered.connect(lambda _c=False, i=i: self.go_to_layer(i))
+            self._layers_menu.setEnabled(bool(shown))
+
+    def go_to_layer(self, layer: int) -> None:
+        """In the background, over an own connection: the reader thread owns the link's."""
+        from . import live_layer
+
+        link = self._menu_link()
+        path = getattr(link.device, "device_path", None) if link is not None else None
+
+        def work():
+            try:
+                res = live_layer.go_to_layer(layer, path=path)
+            except Exception as exc:
+                res = (False, str(exc))
+            self.layer_result.emit(*res)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _layer_switched(self, ok: bool, text: str) -> None:
+        if not ok:
+            self.icon.showMessage("Kloopy gesture guide", text, QSystemTrayIcon.MessageIcon.Warning, 10000)
 
     def _followed_link(self) -> Optional["DeviceLink"]:
         link = self._layer_link
