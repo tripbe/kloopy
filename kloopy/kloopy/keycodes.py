@@ -505,8 +505,72 @@ def _windows_combo_names() -> Dict[int, str]:
 WINDOWS_COMBO_NAMES: Dict[int, str] = _windows_combo_names()
 
 
+# ---------------------------------------------------------------------------
+# The user's own names for actions ("Screenshot" for Shift+Meta+S)
+# ---------------------------------------------------------------------------
+ACTION_NAME_MAX = 24
+_action_names: Dict[int, str] = {}  # the names in use; set_action_names() replaces them all
+
+
+def can_name(code: int) -> bool:
+    """Whether the user can name this keycode. Macros, layer keys and tap/hold slots show
+    their own name or contents, which differ per trackball."""
+    code &= 0xFFFF
+    if code <= 0x0001 or QK_MACRO <= code <= QK_MACRO_MAX or 0x7E4F <= code <= 0x7E56:
+        return False
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        return False
+    return not any(base <= code < base + 32 for base in (QK_TG, QK_MO, QK_TO, QK_DF, QK_OSL, QK_TT))
+
+
+def clean_action_name(name: str) -> str:
+    """One line, at most ACTION_NAME_MAX characters. Names can come from an imported file and
+    are shown in rich text, so < and > become look-alikes that can't start a tag."""
+    text = " ".join("".join(c if c.isprintable() else " " for c in str(name)).split())
+    return text.replace("<", "‹").replace(">", "›")[:ACTION_NAME_MAX].strip()
+
+
+def clean_action_names(names: Dict[int, str]) -> Dict[int, str]:
+    out = {int(k): clean_action_name(v) for k, v in names.items() if 0 <= int(k) <= 0xFFFF and can_name(int(k))}
+    return {k: v for k, v in out.items() if v}
+
+
+def set_action_names(names: Dict[int, str]) -> None:
+    """Replace all names in use ({} = none), so a removed name goes away too."""
+    global _action_names
+    _action_names = clean_action_names(names)
+
+
+def action_names() -> Dict[int, str]:
+    return dict(_action_names)
+
+
+def user_action_name(code: int) -> str:
+    """The user's name for this keycode, or ""."""
+    return _action_names.get(code & 0xFFFF, "")
+
+
+def action_label(code: int) -> Tuple[str, str]:
+    """(name, keys) of a keycode: ("Screenshot", "Shift+Meta+S") with the user's own name,
+    ("Next Desktop", "Ctrl+Meta+Right") for a built-in one, (text, "") when there's no name."""
+    text = builtin_description(code)
+    name, keys = text, ""
+    if text.endswith(")") and " (" in text:
+        name, keys = text[:-1].split(" (", 1)
+    own = user_action_name(code)
+    return (own, keys or text) if own else (name, keys)
+
+
 def describe_keycode(code: int) -> str:
     """Return a short human-readable label for display on buttons and lists."""
+    if user_action_name(code):
+        name, keys = action_label(code)
+        return f"{name} ({keys})"
+    return builtin_description(code)
+
+
+def builtin_description(code: int) -> str:
+    """describe_keycode without the user's own names."""
     code &= 0xFFFF
     if _IS_MACOS:
         if code in MAC_COMBO_NAMES:
@@ -568,6 +632,9 @@ def describe_keycode(code: int) -> str:
 def short_button_label(code: int) -> str:
     """Compact two-line-friendly label for drawing inside trackball buttons."""
     code &= 0xFFFF
+    own = user_action_name(code)
+    if own:
+        return own
     overrides = {
         0x0000: "None",
         0x0001: "▽",

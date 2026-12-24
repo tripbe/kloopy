@@ -21,10 +21,25 @@ from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from .glyphs import CW
 from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
-from .keycodes import format_keycode, short_button_label
+from .keycodes import format_keycode, short_button_label, user_action_name
 
 
 KEYCODE_MIME = "application/x-kloopy-keycode"  # drag and drop of an action (decimal keycode)
+
+
+def wrap_name(text: str, fm: QFontMetricsF, width: float, max_lines: int) -> List[str]:
+    """`text` in at most max_lines lines of `width`; what doesn't fit is cut with "…"."""
+    lines: List[str] = []
+    words = text.split()
+    while words:
+        if len(lines) == max_lines - 1:
+            lines.append(" ".join(words))
+            break
+        line = words.pop(0)
+        while words and fm.horizontalAdvance(f"{line} {words[0]}") <= width:
+            line += " " + words.pop(0)
+        lines.append(line)
+    return [fm.elidedText(line, Qt.TextElideMode.ElideRight, width) for line in lines]
 
 LAYER_RING_COLORS: Dict[int, QColor] = {
     0: QColor("#2d8cf0"),  # Layer 0: Nav Blue
@@ -868,10 +883,23 @@ class TrackballCanvas(QWidget):
                 # small gesture cell: the action's name on one line, the keys in the footer
                 label_font.setPointSizeF(max(6.5, 8.0 * scale))
                 painter.setFont(label_font)
-                text = short_button_label(kc).replace("\n", " ").split(" (")[0]
+                text = user_action_name(kc) or short_button_label(kc).replace("\n", " ").split(" (")[0]
                 fm = QFontMetricsF(label_font)
                 painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter,
                                  fm.elidedText(text, Qt.TextElideMode.ElideRight, label_rect.width()))
+            elif user_action_name(kc):
+                # the user's own name can be long: wrap it, then smaller text, then cut it
+                name = user_action_name(kc)
+                while True:
+                    fm = QFontMetricsF(label_font)
+                    room = max(1, int(label_rect.height() / fm.lineSpacing()))
+                    lines = wrap_name(name, fm, label_rect.width(), room)
+                    size = label_font.pointSizeF()
+                    if " ".join(lines) == name or size <= 6.5 * scale:
+                        break
+                    label_font.setPointSizeF(max(6.5 * scale, size - 0.5 * scale))
+                painter.setFont(label_font)
+                painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, "\n".join(lines))
             else:
                 painter.drawText(
                     label_rect,

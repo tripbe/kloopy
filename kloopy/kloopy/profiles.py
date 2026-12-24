@@ -13,7 +13,7 @@ from . import platform_support
 from .custom_channel import CustomFwConfig, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
-from .keycodes import format_keycode, parse_keycode
+from .keycodes import clean_action_names, format_keycode, parse_keycode
 from .macros import MacroSlot
 
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
@@ -96,6 +96,8 @@ class Profile:
     # A layer file: layer → how many cells the file really had, when that differs from the
     # model (a file from the firmware with or without gesture cells); its rows are fitted.
     layer_cols: Dict[int, int] = field(default_factory=dict)
+    # The user's own names for the actions the profile uses (keycode → name)
+    action_names: Dict[int, str] = field(default_factory=dict)
 
     @property
     def model(self) -> DeviceModel:
@@ -139,6 +141,10 @@ class Profile:
             payload["custom_fw"] = self.custom_config.to_dict()
         if self.macros is not None:
             payload["macros"] = [m.to_dict() for m in self.macros]
+        used = self.used_keycodes() if self.action_names else set()
+        names = {kc: n for kc, n in self.action_names.items() if kc in used}
+        if names:
+            payload["action_names"] = {f"0x{kc:04X}": n for kc, n in sorted(names.items())}
         if self.layer_indices is not None:
             payload["scope"] = "layers"
             if self.layer_wheels:
@@ -146,6 +152,30 @@ class Profile:
             if self.layer_macros:
                 payload["layer_macros"] = [dict(m.to_dict(), slot=i) for i, m in sorted(self.layer_macros.items())]
         return payload
+
+    def used_keycodes(self) -> set:
+        """Every keycode in the button map, the gesture cells, the wheels and the custom
+        firmware settings (gestures, drag actions, tap/hold slots)."""
+        used = {kc for row in self.keymap for kc in row}
+
+        def walk(value) -> None:
+            if isinstance(value, dict):
+                for v in value.values():
+                    walk(v)
+            elif isinstance(value, (list, tuple)):
+                for v in value:
+                    walk(v)
+            elif isinstance(value, str):  # the settings are saved with keycodes as text
+                try:
+                    used.add(parse_keycode(value))
+                except ValueError:
+                    pass
+
+        if self.custom_config is not None:
+            walk(self.custom_config.to_dict())
+        for wheel in self.layer_wheels.values():
+            walk(wheel.to_dict())
+        return used
 
     def to_via_layout_dict(self) -> Dict:
         """Serialize to usevia.app compatible .layout.json format."""
@@ -247,7 +277,22 @@ class Profile:
             device=model.model_id,
             custom_config=custom_cfg,
             macros=macros,
+            action_names=_action_names_from_dict(data),
         )
+
+
+def _action_names_from_dict(data: Dict) -> Dict[int, str]:
+    """The file's "action_names" ({"0x0A16": "Screenshot"}); entries that make no sense are left out."""
+    raw = data.get("action_names")
+    out: Dict[int, str] = {}
+    if isinstance(raw, dict):
+        for key, name in raw.items():
+            if isinstance(name, str):
+                try:
+                    out[int(str(key), 16)] = name
+                except ValueError:
+                    pass
+    return clean_action_names(out)
 
 
 def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -> "Profile":
@@ -286,6 +331,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
         layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
+        action_names=_action_names_from_dict(data),
     )
 
 

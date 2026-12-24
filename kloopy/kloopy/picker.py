@@ -20,9 +20,11 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QInputDialog,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -36,7 +38,13 @@ from . import platform_support
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
+    ACTION_NAME_MAX,
+    action_names,
+    builtin_description,
+    can_name,
+    clean_action_name,
     gesture_tap_problem,
+    user_action_name,
     mac_shortcut,
     BASIC_KEYCODES,
     BUILDER_KEYS,
@@ -63,6 +71,7 @@ QK_LSFT = 0x0200
 QK_LGUI = 0x0800
 
 LAYERS_CATEGORY = "Layers"
+MY_NAMES_CATEGORY = "My names"
 RECENT_LIMIT = 12
 
 
@@ -331,8 +340,11 @@ def build_catalog(
         KeyAction("Transparent (use the layer below)", 0x0001, ("Special", ""), "trns pass through"),
         KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
     ]
+    mine = [KeyAction(name, code, (MY_NAMES_CATEGORY, ""), builtin_description(code))
+            for code, name in sorted(action_names().items(), key=lambda kv: kv[1].lower())]
     return (
-        (_kde_actions() if include_kde else [])
+        mine
+        + (_kde_actions() if include_kde else [])
         + _mouse_actions(model, has_custom_fw)
         + _for_system(_editing_actions() + _browsing_actions(), mac)
         + _media_actions()
@@ -530,9 +542,14 @@ class KeyPickerWidget(QWidget):
     """Category tree + action list + search; emits keycodeChosen(code)."""
 
     keycodeChosen = pyqtSignal(int)
+    nameChanged = pyqtSignal(int, str)  # keycode, the user's name ("" = remove)
 
-    def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
+                 naming: bool = False) -> None:
+        """naming: offer the Name field and the list's right-click menu (nameChanged)."""
         super().__init__(parent)
+        self._naming = naming
+        self._name_code: Optional[int] = None  # the keycode the Name field is for
         self._recent_path = recent_path
         self._recent: List[int] = self._load_recent()
         self._catalog: List[KeyAction] = []
@@ -582,6 +599,27 @@ class KeyPickerWidget(QWidget):
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
 
+        self.name_row = QWidget()
+        nh = QHBoxLayout(self.name_row)
+        nh.setContentsMargins(0, 0, 0, 0)
+        self.name_label = QLabel()
+        nh.addWidget(self.name_label)
+        self.name_edit = QLineEdit()
+        self.name_edit.setMaxLength(ACTION_NAME_MAX)
+        self.name_edit.setClearButtonEnabled(True)
+        self.name_edit.setToolTip(
+            "Your own name for this action, e.g. Screenshot. It shows wherever the action is assigned: "
+            "buttons, gestures, wheels, every layer and trackball. Empty = the built-in name.\n"
+            "Stored in Kloopy, not on the trackball."
+        )
+        self.name_edit.editingFinished.connect(self._commit_name)
+        nh.addWidget(self.name_edit, stretch=1)
+        self.name_row.hide()
+        v.addWidget(self.name_row)
+        if naming:
+            self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.list.customContextMenuRequested.connect(self._show_name_menu)
+
         self.modtap_form = _ModTapForm()
         self.modtap_form.keycodeChosen.connect(self._choose)
         self.add_page("Mod-Tap…", self.modtap_form)
@@ -609,8 +647,65 @@ class KeyPickerWidget(QWidget):
         self._rebuild_tree()
 
     def set_current_code(self, code: Optional[int]) -> None:
-        """The selected button's keycode, highlighted on the keyboard page."""
+        """The selected button's keycode: highlighted on the keyboard page, and what the
+        Name field names."""
         self.keyboard.set_current(code)
+        if not self._naming:
+            return
+        same = code == self._name_code
+        if same and self.name_edit.isModified():
+            return  # a refresh while the user is typing a name
+        old, typed = self._name_code, self.name_edit.text() if self.name_edit.isModified() else None
+        self._name_code = code
+        self.name_edit.setModified(False)
+        self.name_row.setVisible(code is not None and can_name(code))
+        if code is not None:
+            keys = builtin_description(code)
+            self.name_label.setText(f"Name for {keys if len(keys) <= 40 else keys[:39] + '…'}:")
+            self.name_edit.setText(user_action_name(code))
+            self.name_edit.setPlaceholderText("your own name (shown everywhere this action is used)")
+        if typed is not None and old is not None:  # another button was clicked before Enter
+            self._emit_name(old, typed)
+
+    # ---- the user's own names ---------------------------------------------
+    def _emit_name(self, code: int, text: str) -> None:
+        name = clean_action_name(text)
+        if can_name(code) and name != user_action_name(code):
+            self.nameChanged.emit(code, name)
+
+    def _commit_name(self) -> None:
+        if self._name_code is None or not self.name_edit.isModified():
+            return
+        self.name_edit.setModified(False)
+        self._emit_name(self._name_code, self.name_edit.text())
+
+    def build_name_menu(self, code: int) -> Optional[QMenu]:
+        """Right-click on an action in the list: name, rename or remove the name."""
+        if not can_name(code):
+            return None
+        menu = QMenu(self)
+        own = user_action_name(code)
+        menu.addAction("Rename…" if own else "Name this action…", lambda: self._ask_name(code))
+        if own:
+            menu.addAction("Remove name", lambda: self._emit_name(code, ""))
+        return menu
+
+    def _show_name_menu(self, pos) -> None:
+        item = self.list.itemAt(pos)
+        code = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        menu = self.build_name_menu(int(code)) if code is not None else None
+        if menu is not None:
+            menu.exec(self.list.viewport().mapToGlobal(pos))
+            menu.deleteLater()
+
+    def _ask_name(self, code: int) -> None:
+        name, ok = QInputDialog.getText(
+            self, "Name this action",
+            f"Your name for {builtin_description(code)}, shown everywhere it is used (empty = built-in name):",
+            text=user_action_name(code),
+        )
+        if ok:
+            self._emit_name(code, name)
 
     def note_recent(self, code: int) -> None:
         code &= 0xFFFF
@@ -722,6 +817,9 @@ class KeyPickerWidget(QWidget):
 
         if text:
             matches = search_catalog(self._catalog, text)
+            # an action with your own name is listed once, under that name
+            mine = {a.code for a in matches if a.path[0] == MY_NAMES_CATEGORY}
+            matches = [a for a in matches if a.code not in mine or a.path[0] == MY_NAMES_CATEGORY]
             for act in matches:
                 self._add_item(act.label, act.code, " › ".join(p for p in act.path if p))
             try:
@@ -749,6 +847,9 @@ class KeyPickerWidget(QWidget):
                 self._add_item(act.label, act.code, act.path[1] if len(key) < 3 else "")
 
     def _add_item(self, label: str, code: int, where: str) -> None:
+        own = user_action_name(code)
+        if own and own not in label:
+            label = f"{own} · {label}"
         text = f"{label}   [{format_keycode(code)}]"
         if where:
             text += f"   · {where}"

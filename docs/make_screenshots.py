@@ -198,3 +198,16 @@ br.move_to(36, 4, 0)  # rolling East: "Next Tab" lights up
 br.show_at(QPoint(400, 300))
 shot(br, "hud-ring-buttons.png")
 br.hide()
+
+# your own names for actions; last and in its own window, because the names are global
+from kloopy.keycodes import parse_keycode, set_action_names
+n = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "names"))
+n.resize(1300, 820); n.show()
+for _col, _keys, _name in ((2, "shift+meta+s", "Screenshot"), (3, "ctrl+shift+t", "Reopen the closed tab")):
+    n._write_single_keycode(0, _col, parse_keycode(_keys))
+    n._set_action_name(parse_keycode(_keys), _name)
+n._on_button_selected(2)
+n.picker.select("list", "My names")
+shot(n, "assign-names.png")
+set_action_names({})
+n.close()

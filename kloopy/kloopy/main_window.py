@@ -102,15 +102,30 @@ from .keycodes import (
     QK_MO,
     QK_TG,
     QK_TT,
+    action_names,
+    builtin_description,
+    clean_action_name,
     describe_keycode,
     format_human_shortcut,
     format_keycode,
     parse_keycode,
+    set_action_names,
     short_button_label,
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
-from .macros import MacroNames, MacroSlot, macro_title, read_slots, risky_steps, summarize, write_slots
+from .macros import (
+    ACTION_NAMES_FILE,
+    ACTION_NAMES_KEY,
+    MacroNames,
+    MacroSlot,
+    load_action_names,
+    macro_title,
+    read_slots,
+    risky_steps,
+    summarize,
+    write_slots,
+)
 from .layer_transfer import file_layers, file_macros, layer_summary, make_layer_profile, plan_import
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
@@ -456,8 +471,11 @@ class MainWindow(QMainWindow):
         splitter.setSizes([470, 530])
 
         # Assign pane: every action in one searchable category tree
-        self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json")
+        self.action_names_store = MacroNames(self.store.base_dir, ACTION_NAMES_FILE)
+        set_action_names(load_action_names(self.store.base_dir))
+        self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
+        self.picker.nameChanged.connect(self._set_action_name)
         self.right_tabs.addTab(self.picker, "Assign")
 
         # Custom Shortcut / Raw QMK tab
@@ -1513,6 +1531,33 @@ class MainWindow(QMainWindow):
         if ok:
             self._set_layer_name(idx, name)
 
+    # ---- the user's own names for actions ----------------------------------
+    def _set_action_name(self, code: int, name: str) -> None:
+        """Name a keycode everywhere it is used; "" goes back to the built-in name."""
+        names = load_action_names(self.store.base_dir)
+        name = clean_action_name(name)
+        if name:
+            names[code] = name
+        else:
+            names.pop(code, None)
+        self._save_action_names(names)
+        self._report(f"{builtin_description(code)} is now called “{name}”" if name
+                     else f"{builtin_description(code)} has its built-in name again", 4000)
+
+    def _save_action_names(self, names: Dict[int, str]) -> None:
+        self.action_names_store.set(ACTION_NAMES_KEY, names)
+        set_action_names(names)
+        self.custom_fw_panel.refresh_action_names()
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
+
+    def _import_action_names(self, names: Dict[int, str]) -> None:
+        """Add the names a file brings; a name you already gave is kept."""
+        mine = load_action_names(self.store.base_dir)
+        new = {kc: n for kc, n in names.items() if kc not in mine}
+        if new:
+            self._save_action_names({**mine, **new})
+
     def _copy_layer(self, src: int, dst: int) -> None:
         if src == dst or not (0 <= src < len(self.keymap)) or not (0 <= dst < len(self.keymap)):
             return
@@ -2268,6 +2313,7 @@ class MainWindow(QMainWindow):
                 self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
             ),
             macros=self._current_macros(),
+            action_names=action_names(),
         )
         path = self.store.save_profile(profile)
         self._refresh_profile_list()
@@ -2308,6 +2354,7 @@ class MainWindow(QMainWindow):
                 self._write_macros(profile.macros)
             except (HidDeviceError, ValueError) as exc:
                 self._warn("Macros Not Applied", str(exc))
+        self._import_action_names(profile.action_names)
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
@@ -2498,6 +2545,7 @@ class MainWindow(QMainWindow):
             record_undo=True,
             status_msg=f"Imported '{profile.name}' from {path.name} (backup: {backup.name})",
         )
+        self._import_action_names(profile.action_names)
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
@@ -2554,6 +2602,7 @@ class MainWindow(QMainWindow):
         )
         for dst, name in plan.names.items():
             self._set_layer_name(dst, name)
+        self._import_action_names(plan.action_names)
         notes = list(plan.notes)
         if plan.wheels:
             if self._has_custom_fw and self.model.model_id == "aplus":
@@ -2623,6 +2672,7 @@ class MainWindow(QMainWindow):
                 self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
             ),
             macros=self._current_macros(),
+            action_names=action_names(),
         )
 
     def save_layout_to_path(self, path: Path, via_format: bool = False, layers=None) -> Path:
@@ -2641,6 +2691,7 @@ class MainWindow(QMainWindow):
                 self.custom_fw_panel.collect_config_from_ui() if self._has_custom_fw else None
             ),
             macros=self._current_macros(),
+            action_names=action_names(),
         )
         out = save_layout_json(path, profile, via_format=via_format)
         fmt = "VIA layout JSON" if via_format else "layout JSON"

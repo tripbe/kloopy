@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
+from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names
 
 SS_PREFIX = 0x01
 SS_TAP = 0x01
@@ -58,7 +58,7 @@ class MacroStep:
             return f"Wait {self.value} ms"
         if self.kind == "text":
             return f"Type “{self.value}”"
-        return f"{KIND_LABELS[self.kind]} {describe_keycode(int(self.value))}"
+        return f"{KIND_LABELS[self.kind]} {builtin_description(int(self.value))}"
 
     def to_dict(self) -> Dict:
         return {"kind": self.kind, "value": self.value}
@@ -101,7 +101,7 @@ def validate_step(step: MacroStep) -> None:
         kc = int(step.value)
         if not 1 <= kc <= 0xFF or kc == 0x01:
             raise MacroError(
-                f"{describe_keycode(kc)} can't be used in a macro: macros take keys, "
+                f"{builtin_description(kc)} can't be used in a macro: macros take keys, "
                 "media keys and mouse buttons only"
             )
     elif step.kind == "delay":
@@ -139,7 +139,7 @@ def steps_for_keycode(code: int) -> List[MacroStep]:
             + [MacroStep("up", m) for m in reversed(mods)]
         )
     raise MacroError(
-        f"{describe_keycode(code)} can't be used in a macro: macros take keys, "
+        f"{builtin_description(code)} can't be used in a macro: macros take keys, "
         "shortcuts, media keys and mouse buttons only"
     )
 
@@ -262,7 +262,7 @@ def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:
             held.remove(int(step.value))
             continue
         if step.kind == "tap" and held:
-            parts.append(f"{_mod_names(held)}+{describe_keycode(int(step.value))}")
+            parts.append(f"{_mod_names(held)}+{builtin_description(int(step.value))}")
             continue
         if step.kind in ("text", "down") and held:
             parts.append(f"{_mod_names(held)}+{step.describe()}")
@@ -313,7 +313,8 @@ def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
 
 class MacroNames:
     """Macro names per device model, kept in macro_names.json (the trackball stores none).
-    With filename="layer_names.json" it keeps the layer names the same way."""
+    With filename="layer_names.json" it keeps the layer names the same way, and with
+    ACTION_NAMES_FILE the names of actions, under the one key ACTION_NAMES_KEY."""
 
     def __init__(self, base_dir: Optional[Path] = None, filename: str = "macro_names.json") -> None:
         if base_dir is None:
@@ -347,6 +348,21 @@ class MacroNames:
             self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except OSError:
             pass
+
+
+# The user's names for actions (keycode → name): one list for all trackballs, because a shortcut
+# does the same on this computer whichever trackball sends it.
+ACTION_NAMES_FILE = "action_names.json"
+ACTION_NAMES_KEY = "all"
+
+
+def load_action_names(base_dir: Optional[Path] = None) -> Dict[int, str]:
+    """The saved action names for keycodes.set_action_names(); {} if there are none or the
+    file can't be read. The gesture guide uses it too: keep it free of window imports."""
+    try:
+        return clean_action_names(MacroNames(base_dir, ACTION_NAMES_FILE).get(ACTION_NAMES_KEY))
+    except (OSError, ValueError):
+        return {}
 
 
 def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:

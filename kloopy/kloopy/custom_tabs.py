@@ -69,6 +69,7 @@ from . import macro_presets, platform_support
 from .keycodes import (
     PICKER_CATEGORIES,
     WINDOWS_ONLY_NAMES,
+    action_label,
     describe_keycode,
     format_keycode,
     parse_keycode,
@@ -176,7 +177,7 @@ class GestureCompassWidget(QWidget):
             lx = cx + rm * math.cos(rad_m)
             ly = cy - rm * math.sin(rad_m)
             kc = self._keycodes[idx]
-            desc = "Off" if disabled_diag else describe_keycode(kc).split(" (")[0]
+            desc = "Off" if disabled_diag else action_label(kc)[0]
             if len(desc) > 12:
                 desc = desc[:11] + "…"
 
@@ -1622,6 +1623,14 @@ class CustomFirmwarePanel(QWidget):
         kc = self.cfg.gestures.keycodes[idx]
         self.lbl_gesture_dir.setText(f"<b>{full_name}</b> — {describe_keycode(kc)}")
         self.edt_gesture_kc.setText(format_keycode(kc))
+
+    def refresh_action_names(self) -> None:
+        """The user renamed an action: show it on the gesture wheel and the tap/hold slots."""
+        self._populate_selected_gesture_field()
+        self._th_slot_selected(self.th_list.currentRow())
+        self.update()
+        for child in self.findChildren(QWidget):
+            child.update()
 
     def _on_gesture_kc_edited(self) -> None:
         if self._syncing:

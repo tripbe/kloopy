@@ -78,6 +78,7 @@ def make_layer_profile(full, indices: Sequence[int]):
     return Profile(
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+        action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
     )
 
 
@@ -88,6 +89,7 @@ class ImportPlan:
     wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # target layer → turning
     macros: Dict[int, MacroSlot] = field(default_factory=dict)  # target slot → new macro
     macro_moves: Dict[int, int] = field(default_factory=dict)  # file slot → target slot
+    action_names: Dict[int, str] = field(default_factory=dict)  # the file's names the layers use
     notes: List[str] = field(default_factory=list)
 
 
@@ -153,6 +155,11 @@ def plan_import(
         plan.names[dst] = re.sub(r"^L\d+:\s*", "", layer.name)  # the target has its own number
         if layer.wheel is not None:
             plan.wheels[dst] = copy.deepcopy(layer.wheel)
+    used = {kc for layer in chosen for kc in layer.keys}
+    for w in (layer.wheel for layer in chosen):
+        if w is not None:
+            used |= {w.left_cw, w.left_ccw, w.right_cw, w.right_ccw}
+    plan.action_names = {kc: n for kc, n in profile.action_names.items() if kc in used}
     plan.notes = list(dict.fromkeys(plan.notes))
     return plan
 
