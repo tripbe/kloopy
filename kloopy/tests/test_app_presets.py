@@ -29,6 +29,17 @@ class AppPresetTests(unittest.TestCase):
         cls.gen = _generator()
         cls.built = cls.gen.build_all()
 
+    def model(self, name):
+        """The model the file is for, from its name: <app>-<system>-<product>.json."""
+        return self.gen.MODELS[name[:-len(".json")].split("-", 2)[2]]
+
+    def test_gesture_files_keep_a_gesture_button(self):
+        for name, payload in self.built.items():
+            if name.endswith("-gestures.json"):
+                button = 6 if payload["device"] == "aplus" else 2
+                self.assertEqual(self.model(name).real_cols, len(payload["layers"][0]["keys"]) - 8, name)
+                self.assertEqual(payload["layers"][0]["keys"][button], "KC_TRNS", name)
+
     def test_files_match_generator(self):
         self.assertEqual({p.name for p in APPS.glob("*.json")}, set(self.built), "run presets/apps/make_apps.py")
         for name, payload in self.built.items():
@@ -37,13 +48,13 @@ class AppPresetTests(unittest.TestCase):
 
     def test_every_file_is_one_layer_with_a_way_back(self):
         for name, payload in self.built.items():
-            profile = load_layout_json(APPS / name, expected_model=self.gen.MODELS[payload["device"]])
+            profile = load_layout_json(APPS / name, expected_model=self.model(name))
             self.assertEqual(profile.layer_indices, [self.gen.LAYER], name)
             self.assertIn(parse_keycode("TO(0)"), profile.keymap[0], f"{name}: no way back to layer 0")
 
     def test_every_named_key_is_in_the_file(self):
         for name, payload in self.built.items():
-            profile = load_layout_json(APPS / name, expected_model=self.gen.MODELS[payload["device"]])
+            profile = load_layout_json(APPS / name, expected_model=self.model(name))
             names = profile.layer_action_names[self.gen.LAYER]
             self.assertEqual(profile.layer_names_in_use(self.gen.LAYER, profile.keymap[0]), names, name)
             self.assertTrue(all(n[0].isupper() and len(n) <= 24 for n in names.values()), name)

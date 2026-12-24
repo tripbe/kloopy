@@ -24,6 +24,10 @@ On the Adept (no wheels) button 2 goes back to layer 0, so "previous" is left ou
 Undo on button 6. On the Nano 2 the actions are on the gestures: hold the button and flick (↓ = back to
 layer 0). That needs the experimental build option "Gestures per layer".
 
+VLC also has `vlc-<system>-aplus-gestures.json` and `…-adept-gestures.json` for the "Gestures per
+layer" build: buttons and wheels as above plus the Nano 2's flicks. The gesture button stays free (#7 on
+the A+, #3 on the Adept, where play / pause is flick ↑) and flick ↓ goes back to layer 0.
+
 ## Adding an app
 
 The JSON files are generated. Edit the `APPS` table in `make_apps.py`, then from the repository root:

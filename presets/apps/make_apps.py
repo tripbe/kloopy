@@ -27,7 +27,9 @@ LAYER = 4  # the import window can put it on another layer
 CREATED = "2026-12-24T12:00:00"
 SYSTEMS = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}
 # The Nano 2 has one button: its actions are on the gestures (experimental "gestures per layer")
-MODELS = {"aplus": MODEL_APLUS, "adept": MODEL_ADEPT, "nano2": with_gesture_cells(MODEL_NANO2)}
+# "-gestures": buttons plus gestures, for the same build option on the A+ and Adept
+MODELS = {"aplus": MODEL_APLUS, "adept": MODEL_ADEPT, "nano2": with_gesture_cells(MODEL_NANO2),
+          "aplus-gestures": with_gesture_cells(MODEL_APLUS), "adept-gestures": with_gesture_cells(MODEL_ADEPT)}
 FLICKS = ("→", "↘", "↓", "↙", "←", "↖", "↑", "↗")  # the gesture cells: E, clockwise to NE
 KEEP = "keep"  # the button does what it does on the layer below (transparent)
 BACK = "back"  # back to layer 0
@@ -52,6 +54,9 @@ class App:
     shortcuts: Dict[str, Dict[str, str]]  # system -> action -> shortcut, as Kloopy parses it
     placements: Dict[str, Placement]  # trackball -> placement
 
+
+# E, SE, S, SW, W, NW, N, NE
+VLC_FLICKS = ("Next", "Volume down", BACK, "Mute", "Previous", "Fullscreen", "Play / Pause", "Volume up")
 
 APPS: List[App] = [
     App(
@@ -104,8 +109,15 @@ APPS: List[App] = [
                 right_wheel=("Volume up", "Volume down"),
             ),
             "adept": Placement(buttons=(KEEP, BACK, "Play / Pause", "Fullscreen", KEEP, "Next")),
-            "nano2": Placement(buttons=(
-                KEEP, "Next", "Volume down", BACK, "Mute", "Previous", "Fullscreen", "Play / Pause", "Volume up")),
+            "nano2": Placement(buttons=(KEEP, *VLC_FLICKS)),
+            # the gesture button stays (#7 on the A+, #3 on the Adept); back to layer 0 is flick ↓
+            "aplus-gestures": Placement(
+                buttons=(KEEP, "Previous", "Play / Pause", "Fullscreen", KEEP, "Next", KEEP, "Mute", *VLC_FLICKS),
+                left_wheel=("Forward 10 s", "Back 10 s"),
+                right_wheel=("Volume up", "Volume down"),
+            ),
+            "adept-gestures": Placement(
+                buttons=(KEEP, "Previous", KEEP, "Fullscreen", KEEP, "Next", *VLC_FLICKS)),
         },
     ),
     App(
@@ -197,12 +209,14 @@ def build(app: App, system: str, product: str) -> Profile:
         f"A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" "
         f"or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. "
         + ("The wheels need Kloopy's custom firmware. " if wheels else "")
-        + ("Hold the gesture button and flick. Needs the experimental build option \"Gestures per layer\". "
+        + ("Hold the gesture button and flick. Needs the experimental build option \"Gestures per layer\": "
+           "without it the gestures are dropped on import" + ("" if BACK in place.buttons[:model.real_cols] else
+           ", and with them the way back to layer 0") + ". "
            if model.gesture_cells_col >= 0 else "")
         + "Keys are sent as on a US keyboard."
     )
     return Profile(
-        name=f"{app.title} ({SYSTEMS[system]}, {model.short_name})", keymap=[[code(a) for a in place.buttons]],
+        name=f"{app.title} ({SYSTEMS[system]}, {model.short_name}{', gestures' if product.endswith('-gestures') else ''})", keymap=[[code(a) for a in place.buttons]],
         layer_names=[f"L{LAYER}: {app.title}"], notes=notes, created_at=CREATED, device=model.model_id,
         layer_indices=[LAYER], layer_wheels=wheels, layer_action_names={LAYER: names},
     )
