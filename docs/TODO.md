@@ -194,3 +194,52 @@ is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
 flash, so everything resets, our settings included. Kloopy must first back up and restore
 the custom settings when flashing. If both are needed, do A and B in one release (one
 reset, not two).
+
+## Your own names for actions (planned 2026-12-24, not started)
+
+Give a shortcut a name, e.g. Shift+Meta+S → "Screenshot", and see that name on the trackball
+picture, in the Assign list and in the gesture guide, for buttons, gestures and wheels.
+Today only macros and layers can be named; other keycodes show a built-in name or the keys.
+App only: nothing changes in the firmware or on the trackball.
+
+**Decisions proposed**
+
+- **A name belongs to the keycode, not to the place.** Name it once and it shows wherever that
+  shortcut is assigned, and it stays right when a button is moved or a layer copied.
+  A different name per button or layer can come later if it is missed.
+- **One list for all trackballs**, unlike macro and layer names: Shift+Meta+S does the same
+  on this computer whichever trackball sends it.
+- **Not nameable here:** macros, layer keys and tap/hold slots (they show their own name, layer
+  name or contents, which differ per trackball), "None" and "Transparent".
+- **Wheels:** in "custom keys" mode each direction is a keycode, so its name appears by itself.
+  Scroll, arrows and volume keep their fixed labels; no separate wheel names.
+- **Your name wins** over the built-in one ("KDE Overview"); empty = back to the built-in one.
+  One line, at most 24 characters; long names are shortened with "…" on small buttons.
+
+**Where to edit:** a "Name" field in the Assign pane for the selected button or gesture. It says
+that the name applies everywhere the shortcut is used. The Assign list also gets a "My names"
+category, to find, assign, rename or remove them. No menu on the picture at first.
+
+**Storage:** `action_names.json` in the settings folder, through `MacroNames` with one fixed key
+instead of a model id. Profiles get an optional `action_names` entry with the names of the
+keycodes they use (layer files: of their layers and wheels); older versions ignore it. On
+import, new names are added and a name you already have is kept.
+
+**Code**
+
+1. `keycodes.py`: the names in use (`set_action_names`) and `action_label(code)` → (name,
+   keys). `describe_keycode` gives "Screenshot (Shift+Meta+S)" and `short_button_label` the
+   name, so the picture, overview, tooltips, gesture tab and `describe_wheel_turn` follow.
+   Code that splits a label at " (" (`canvas.py`, `custom_tabs.py`, `hud.gesture_label`)
+   uses `action_label` instead, or a name with a bracket would be cut.
+2. `picker.py`: the Name field, "My names", and the names in labels and search
+   (`build_catalog` has labels of its own).
+3. `main_window.py`: load at start, save, refresh picture, overview and picker.
+4. `profiles.py`, `layer_transfer.py`: export and import.
+5. `hud.py` (gesture guide): load the names where it reloads macro and layer names, and use
+   `action_label` in `gesture_label`; wheels and the picture panel then follow.
+6. Tests: name set, changed and removed; built-in name overridden; brackets and long names;
+   custom wheel keys; profile round trip, old profile, import conflict; guide labels. The names
+   are global in the process, so tests must reset them. Then TOUR.md, a screenshot, CHANGELOG.
+
+Steps 1–4 come first, in one PR; the guide (step 5) follows once `action_label` is in main.
