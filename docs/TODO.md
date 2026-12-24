@@ -199,3 +199,62 @@ reset, not two).
 
 Kloopy and the gesture guide have them (2026-12-24, see `docs/TOUR.md`). A name can
 count everywhere or on one layer. If it is missed: names for wheels that scroll.
+
+## Profiles and import: one clear flow (planned 2026-12-24, not started)
+
+Today: a Profiles tab with file names only; an Import window (Browse / My Presets) with a raw list
+of GitHub files; after "Import Layout…" a second window for the layers. Export is a third place.
+
+**Bugs, to fix first (reproduced with the simulated A+ and `demo/kde-aplus.json`)**
+
+- Importing all layers of a profile leaves its macros out, although the window counts them. Buttons,
+  gestures or slots that use them then do nothing, or run another macro.
+- The layer names of an imported or applied whole profile aren't kept: import shows them until the
+  next start, "Apply to Trackball" doesn't use them, and the gesture guide never sees them.
+- "Apply to Trackball" in the Profiles tab overwrites everything without asking or a preview.
+- The backup made before an import or apply lacks the custom firmware settings (and on import the
+  macros), and Undo restores only the button map. So gestures, wheels, slots, LEDs and
+  macros that were overwritten are gone. Save a full profile as the backup, and let "Undo" after an
+  import or apply bring all of it back.
+
+**Step 1: one function to write a profile.** `import_layout_from_path`, `_load_and_apply_profile`
+and the layer import share one path: full backup → confirm → write button map, macros, settings,
+layer names, action names → report what was written and what wasn't.
+
+**Step 2: Profiles tab.** A list with name, trackball, date and contents ("8 layers · 2 macros ·
+settings"), newest first, only this trackball's by default. Preview of the selected one (the
+Import window's preview). Buttons: Save current… / Apply… / More (rename, duplicate, export, notes,
+delete to trash). Second view **Backups**: when and why each was made ("before importing VLC"),
+Restore…, and tidying up (keep the newest 30 per trackball; ask before the first clean-up).
+
+**Step 3: Import window.** One window instead of two:
+
+```
+ Source: [ Kloopy collection v ]  [Open file…]        [search…]  System [Linux v]  [x] this trackball
+ +-------------------------+----------------------------------------------+
+ | Apps                    |  VLC · Linux · A+           (picture of the  |
+ |   VLC                   |  Play / Pause, Fullscreen…   layer)          |
+ |   Kdenlive              |                                              |
+ | Whole profiles          |  Take: [x] 4 · VLC   into  [ 5 · Custom 5 v ]|
+ |   KDE everyday          |  Get there with: [ Toggle on button 8 v ]    |
+ | Macros & tap/hold       |  Replaces: layer 5 (3 buttons in use)        |
+ +-------------------------+----------------------------------------------+
+                                               [Cancel]  [Import to layer 5]
+```
+
+- Loads by itself when opened (needs the network; the last list is kept for offline use). "Kloopy collection" = `tripbe/kloopy@main:presets`;
+  another repo is behind "Other GitHub folder…".
+- Titles instead of file names, grouped by kind, filtered by system and trackball. That needs a
+  small `presets/index.json` (title, kind, app, system, trackball per file), generated and
+  tested; folders without one keep the plain list.
+- Layers are chosen in the same window. An app layer goes to the first empty layer by default,
+  and each chosen layer can get its own target, not only when a single one is ticked.
+- **"Get there with"**: puts the switch to the new layer on a button, gesture or tap/hold slot.
+  Without it an imported app layer can't be reached.
+- The preview draws the layer on the trackball picture, with the action names.
+- "My Presets" becomes a source in the same list.
+
+**Step 4: Export** from the Profiles tab and File menu with the same layer list; the VIA format
+moves to an "other formats" choice.
+
+Order: step 1 alone (bug fixes), then 3 (the app layers need it most), then 2 and 4.
