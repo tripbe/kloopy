@@ -197,6 +197,7 @@ capability byte and still jumps at once.
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
 │  ├── profiles_tab.py    The Profiles tab                         │
+│  ├── single_window.py   A second start shows the open window     │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │

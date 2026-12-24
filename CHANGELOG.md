@@ -41,6 +41,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   there switches it off again, its tab shows ⚠ and a line under the tabs says why; the preview says
   so too before writing. "Add a way back…" makes a gesture or button "Switch to layer 0", or one
   gesture for every layer.
+- **Gesture guide on KDE:** clicking the tray icon again brings the open settings window to the front
+  instead of opening another one.
 - **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
   along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
   if the other layer is in use, the two change places. "Save layer to My Profiles", "Export layer to

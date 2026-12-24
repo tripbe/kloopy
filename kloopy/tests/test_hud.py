@@ -658,7 +658,8 @@ class SettingsProcessEnvTests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"QT_WAYLAND_SHELL_INTEGRATION": "layer-shell"}), \
              mock.patch("kloopy.hud_settings_dialog.HudSettingsDialog", FakeDialog), \
-             mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()):
+             mock.patch("PyQt6.QtWidgets.QApplication", lambda *a: mock.MagicMock()), \
+             mock.patch("kloopy.hud.instance_name", lambda: f"kloopy-test-{os.getpid()}"):
             self.assertEqual(kapp.run_hud_settings([]), 0)
         self.assertIsNone(seen["env"])
 

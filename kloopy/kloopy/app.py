@@ -212,12 +212,20 @@ def run_hud_settings(qt_args) -> int:
     os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
     from PyQt6.QtWidgets import QApplication
 
+    from .hud import instance_name
     from .hud_settings_dialog import HudSettingsDialog
+    from .single_window import bring_to_front, claim
 
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("kloopy")
     app.setDesktopFileName("kloopy")
-    HudSettingsDialog().exec()
+    single = claim(instance_name() + "-settings")
+    if single is None:
+        return 0  # already open: it comes to the front
+    dialog = HudSettingsDialog()
+    single.showRequested.connect(lambda token: bring_to_front(dialog, token))
+    dialog.exec()
+    single.close()
     return 0
 
 

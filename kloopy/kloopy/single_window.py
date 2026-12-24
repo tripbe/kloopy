@@ -1,0 +1,65 @@
+"""One window per user for a program that may be started again and again (the gesture guide's
+settings, opened by its tray icon): a second start brings the open window to the front instead."""
+
+from __future__ import annotations
+
+import os
+from typing import Optional
+
+from PyQt6.QtCore import QObject, Qt, pyqtSignal, qEnvironmentVariable
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+from PyQt6.QtWidgets import QWidget
+
+# Wayland lets a program raise its window only with a token from the click that asked for it.
+# The desktop gives it to the tray icon's program, whose child inherits it.
+TOKEN = "XDG_ACTIVATION_TOKEN"
+
+
+class SingleWindow(QObject):
+    """Holds the name while the window is open."""
+
+    showRequested = pyqtSignal(str)  # activation token, or ""
+
+    def __init__(self, server: QLocalServer) -> None:
+        super().__init__()
+        self._server = server
+        server.newConnection.connect(self._asked)
+
+    def _asked(self) -> None:
+        while (sock := self._server.nextPendingConnection()) is not None:
+            if not sock.bytesAvailable():
+                sock.waitForReadyRead(200)
+            token = bytes(sock.readAll()).decode("ascii", "ignore").strip()
+            sock.disconnectFromServer()
+            sock.deleteLater()
+            self.showRequested.emit(token)
+
+    def close(self) -> None:
+        self._server.close()
+
+
+def claim(name: str) -> Optional[SingleWindow]:
+    """The holder of `name`; None if a window is already open, which has then been told to show."""
+    server = QLocalServer()
+    for _attempt in range(2):
+        # listen first, ask later: of two starts at the same time only one can get the name
+        if server.listen(name):
+            return SingleWindow(server)
+        sock = QLocalSocket()
+        sock.connectToServer(name)
+        if sock.waitForConnected(500):
+            sock.write((qEnvironmentVariable(TOKEN) or "-").encode("ascii", "ignore"))
+            sock.waitForBytesWritten(500)
+            sock.waitForDisconnected(1000)
+            return None
+        QLocalServer.removeServer(name)  # left behind by a crash
+    return SingleWindow(server)  # no name to be had: better a second window than none
+
+
+def bring_to_front(window: QWidget, token: str = "") -> None:
+    if token and token != "-":
+        os.environ[TOKEN] = token  # Qt uses it for the next activation
+    window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+    window.show()
+    window.raise_()
+    window.activateWindow()
