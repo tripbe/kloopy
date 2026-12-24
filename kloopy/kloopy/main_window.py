@@ -72,7 +72,7 @@ from .custom_channel import (
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes, names_in_effect
 from .github_dialog import GitHubFilesDialog
 from .preset_preview import PreviewContext, detect_us_layout
 from .hid_device import (
@@ -120,9 +120,11 @@ from .macros import (
     MacroNames,
     MacroSlot,
     load_action_names,
+    load_layer_action_names,
     macro_title,
     read_slots,
     risky_steps,
+    save_layer_action_names,
     summarize,
     write_slots,
 )
@@ -473,6 +475,7 @@ class MainWindow(QMainWindow):
         # Assign pane: every action in one searchable category tree
         self.action_names_store = MacroNames(self.store.base_dir, ACTION_NAMES_FILE)
         set_action_names(load_action_names(self.store.base_dir))
+        self.layer_action_names: Dict[int, Dict[int, str]] = {}  # this model's names per layer
         self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
         self.picker.nameChanged.connect(self._set_action_name)
@@ -1244,6 +1247,7 @@ class MainWindow(QMainWindow):
         self.refresh_kde_mouse()
 
     def _sync_layer_combo(self, layer_count: int) -> None:
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
         stored = self.layer_names_store.get(self.model.model_id)
         names = [
             f"L{i}: {stored[i]}" if i in stored
@@ -1399,13 +1403,14 @@ class MainWindow(QMainWindow):
         kc = self.keymap[layer][col]
         text = (
             f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {layer})<br>"
-            f"{html.escape(describe_keycode(kc))} <code>{html.escape(format_keycode(kc))}</code>"
+            f"{html.escape(describe_keycode(kc, self.layer_action_names.get(layer)))} <code>{html.escape(format_keycode(kc))}</code>"
             + self._taphold_detail(kc)
             + self._macro_detail(kc)
         )
         if self.model.model_id == "aplus" and col in (6, 7):
             ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
-            _, turn = describe_wheel_turn(ext_cfg, layer, is_right_wheel=(col == 7))
+            _, turn = describe_wheel_turn(ext_cfg, layer, is_right_wheel=(col == 7),
+                                          layer_names=self.layer_action_names)
             text += f"<br><b>Turn:</b> {html.escape(turn)}"
         return text
 
@@ -1420,11 +1425,11 @@ class MainWindow(QMainWindow):
         if hasattr(self, "layer_bar"):
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
 
-    def _overview_label(self, kc: int) -> str:
+    def _overview_label(self, kc: int, layer: int = -1) -> str:
         override = getattr(self.canvas, "_label_overrides", {}).get(kc)
         if override:
             return " ".join(override.split("\n"))
-        return short_button_label(kc).replace("\n", " ")
+        return short_button_label(kc, self.layer_action_names.get(layer)).replace("\n", " ")
 
     def _overview_wheel_rows(self):
         """The A+ wheel turning per layer, as extra rows of the overview."""
@@ -1435,7 +1440,8 @@ class MainWindow(QMainWindow):
         for col, right in ((6, False), (7, True)):
             texts, tips = [], []
             for layer in range(len(self.keymap)):
-                short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right)
+                short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right,
+                                                    layer_names=self.layer_action_names)
                 texts.append(short)
                 tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
                             f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
@@ -1532,10 +1538,19 @@ class MainWindow(QMainWindow):
             self._set_layer_name(idx, name)
 
     # ---- the user's own names for actions ----------------------------------
-    def _set_action_name(self, code: int, name: str) -> None:
-        """Name a keycode everywhere it is used; "" goes back to the built-in name."""
-        names = load_action_names(self.store.base_dir)
+    def _set_action_name(self, code: int, name: str, layer: int = -1) -> None:
+        """Name a keycode everywhere it is used, or only on one layer; "" removes the name."""
         name = clean_action_name(name)
+        if layer >= 0:
+            names = dict(self.layer_action_names.get(layer, {}))
+            names.pop(code, None)
+            if name:
+                names[code] = name
+            self._save_layer_action_names({layer: names})
+            self._report(f"{builtin_description(code)} is now called “{name}” on layer {layer}" if name
+                         else f"{builtin_description(code)} has no name of its own on layer {layer} any more", 4000)
+            return
+        names = load_action_names(self.store.base_dir)
         if name:
             names[code] = name
         else:
@@ -1543,6 +1558,13 @@ class MainWindow(QMainWindow):
         self._save_action_names(names)
         self._report(f"{builtin_description(code)} is now called “{name}”" if name
                      else f"{builtin_description(code)} has its built-in name again", 4000)
+
+    def _save_layer_action_names(self, by_layer: Dict[int, Dict[int, str]]) -> None:
+        for layer, names in by_layer.items():
+            save_layer_action_names(self.model.model_id, layer, names, self.store.base_dir)
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
+        self._update_picker_context()
+        self._refresh_canvas_and_summary()
 
     def _save_action_names(self, names: Dict[int, str]) -> None:
         self.action_names_store.set(ACTION_NAMES_KEY, names)
@@ -1571,6 +1593,8 @@ class MainWindow(QMainWindow):
         new = [list(r) for r in self.keymap]
         new[dst] = list(self.keymap[src])
         self._write_full_keymap(new, status_msg=f"Copied layer {src} to layer {dst}.")
+        if self.layer_action_names.get(src):
+            self._save_layer_action_names({dst: self.layer_action_names[src]})
 
     def _clear_layer(self, idx: int) -> None:
         if idx <= 0 or idx >= len(self.keymap):
@@ -1653,6 +1677,7 @@ class MainWindow(QMainWindow):
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
             taphold_names=names,
+            layer_action_names=self.layer_action_names,
         )
 
     def _on_taphold_edited(self) -> None:
@@ -1698,11 +1723,15 @@ class MainWindow(QMainWindow):
         ext_cfg = self.custom_fw_panel.cfg if (is_aplus and self._has_custom_fw) else None
 
         if is_aplus:
-            l_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=False)
-            r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True)
+            l_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=False,
+                                             layer_names=self.layer_action_names)
+            r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True,
+                                             layer_names=self.layer_action_names)
             self.canvas.set_wheel_turn_labels(l_short, r_short)
 
         self.canvas.set_layer_state(self.current_layer, row)
+        layer_names = self.layer_action_names.get(self.current_layer, {})
+        self.canvas.set_button_names({c: layer_names[k] for c, k in enumerate(row) if k in layer_names})
         self.canvas.set_selected_col(self.selected_col)
         self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
         if self.model.gesture_cells_col >= 0:
@@ -1712,22 +1741,25 @@ class MainWindow(QMainWindow):
             name = self.layer_names[self.current_layer] if self.current_layer < len(self.layer_names) else ""
             self.custom_fw_panel.set_layer_gestures(
                 self.current_layer, layer_gesture_codes(cells, self.current_layer),
-                re.sub(r"^L\d+:\s*", "", name))
+                re.sub(r"^L\d+:\s*", "", name),
+                names_in_effect(cells, self.current_layer, self.layer_action_names))
         target = self.wheel_target()
         if target == "press":
-            self.picker.set_current_code(row[self.selected_col])
+            self.picker.set_current_code(row[self.selected_col], self.current_layer)
         else:
             wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
             side = "right" if self.selected_col == 7 else "left"
-            self.picker.set_current_code(getattr(wl, f"{side}_{target}"))
+            self.picker.set_current_code(getattr(wl, f"{side}_{target}"), self.current_layer)
 
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]
+        own = self.layer_action_names.get(self.current_layer)
         is_wheel_btn = is_aplus and self.selected_col in (6, 7)
 
         if is_wheel_btn:
             is_right = self.selected_col == 7
-            _, turn_detail = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=is_right)
+            _, turn_detail = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=is_right,
+                                                 layer_names=self.layer_action_names)
             kde_sf = (
                 f" • KDE Scroll Speed: {self.kde_mouse_settings.scroll_factor:.2f}×"
                 if self.kde_mouse.available
@@ -1735,7 +1767,7 @@ class MainWindow(QMainWindow):
             )
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Press (L{self.current_layer}):</b> {describe_keycode(kc)} "
+                f"<b>Press (L{self.current_layer}):</b> {describe_keycode(kc, own)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)<br>"
                 f"<b>Turn (L{self.current_layer}):</b> {turn_detail}{kde_sf}"
             )
@@ -1744,7 +1776,7 @@ class MainWindow(QMainWindow):
         else:
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc)} "
+                f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc, own)} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
                 + self._taphold_detail(kc)
                 + self._macro_detail(kc)
@@ -2314,6 +2346,7 @@ class MainWindow(QMainWindow):
             ),
             macros=self._current_macros(),
             action_names=action_names(),
+            layer_action_names=self.layer_action_names,
         )
         path = self.store.save_profile(profile)
         self._refresh_profile_list()
@@ -2355,6 +2388,9 @@ class MainWindow(QMainWindow):
             except (HidDeviceError, ValueError) as exc:
                 self._warn("Macros Not Applied", str(exc))
         self._import_action_names(profile.action_names)
+        if profile.layer_action_names:  # a file without any leaves yours alone
+            self._save_layer_action_names(
+                {i: profile.layer_action_names.get(i, {}) for i in range(len(profile.keymap))})
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
@@ -2546,6 +2582,9 @@ class MainWindow(QMainWindow):
             status_msg=f"Imported '{profile.name}' from {path.name} (backup: {backup.name})",
         )
         self._import_action_names(profile.action_names)
+        if profile.layer_action_names:  # a file without any leaves yours alone
+            self._save_layer_action_names(
+                {i: profile.layer_action_names.get(i, {}) for i in range(len(profile.keymap))})
         if profile.kde_mouse is not None and self.kde_mouse.available:
             self._populate_kde_mouse_ui(profile.kde_mouse)
             self._apply_kde_mouse_settings(profile.kde_mouse)
@@ -2603,6 +2642,7 @@ class MainWindow(QMainWindow):
         for dst, name in plan.names.items():
             self._set_layer_name(dst, name)
         self._import_action_names(plan.action_names)
+        self._save_layer_action_names(plan.layer_action_names)
         notes = list(plan.notes)
         if plan.wheels:
             if self._has_custom_fw and self.model.model_id == "aplus":
@@ -2673,6 +2713,7 @@ class MainWindow(QMainWindow):
             ),
             macros=self._current_macros(),
             action_names=action_names(),
+            layer_action_names=self.layer_action_names,
         )
 
     def save_layout_to_path(self, path: Path, via_format: bool = False, layers=None) -> Path:
@@ -2692,6 +2733,7 @@ class MainWindow(QMainWindow):
             ),
             macros=self._current_macros(),
             action_names=action_names(),
+            layer_action_names=self.layer_action_names,
         )
         out = save_layout_json(path, profile, via_format=via_format)
         fmt = "VIA layout JSON" if via_format else "layout JSON"

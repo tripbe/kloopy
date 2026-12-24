@@ -63,6 +63,9 @@ def setUpModule():
     patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
+    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: {})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 class FakeCursor:

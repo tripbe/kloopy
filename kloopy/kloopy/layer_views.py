@@ -142,7 +142,7 @@ class LayersOverview(QTableWidget):
         current: tuple,
         extra_rows: Sequence[Tuple[str, List[str], List[str]]] = (),
     ) -> None:
-        """label(keycode) → one-line text; tooltip(layer, col) → rich text; current = (layer, col).
+        """label(keycode, layer) → one-line text; tooltip(layer, col) → rich text; current = (layer, col).
         extra_rows: (header, text per layer, tooltip per layer) shown below the buttons."""
         self.blockSignals(True)
         self._button_rows = len(button_names)
@@ -159,7 +159,7 @@ class LayersOverview(QTableWidget):
                     it = QTableWidgetItem("▽")
                     it.setForeground(grey)
                 else:
-                    it = QTableWidgetItem(label(kc))
+                    it = QTableWidgetItem(label(kc, li))
                 it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 it.setToolTip(tooltip(li, col))
                 self.setItem(col, li, it)

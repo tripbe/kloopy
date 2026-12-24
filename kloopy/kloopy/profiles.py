@@ -98,6 +98,8 @@ class Profile:
     layer_cols: Dict[int, int] = field(default_factory=dict)
     # The user's own names for the actions the profile uses (keycode → name)
     action_names: Dict[int, str] = field(default_factory=dict)
+    # Names that count on one layer only: layer → keycode → name
+    layer_action_names: Dict[int, Dict[int, str]] = field(default_factory=dict)
 
     @property
     def model(self) -> DeviceModel:
@@ -126,6 +128,9 @@ class Profile:
                     "hex": [f"0x{kc:04X}" for kc in row[: model.cols]],
                 }
             )
+            names = self.layer_names_in_use(idx, row)
+            if names:
+                layers_readable[-1]["action_names"] = _action_names_to_dict(names)
         payload: Dict = {
             "schema": PROFILE_SCHEMA,
             "device": model.model_id,
@@ -144,7 +149,7 @@ class Profile:
         used = self.used_keycodes() if self.action_names else set()
         names = {kc: n for kc, n in self.action_names.items() if kc in used}
         if names:
-            payload["action_names"] = {f"0x{kc:04X}": n for kc, n in sorted(names.items())}
+            payload["action_names"] = _action_names_to_dict(names)
         if self.layer_indices is not None:
             payload["scope"] = "layers"
             if self.layer_wheels:
@@ -152,6 +157,16 @@ class Profile:
             if self.layer_macros:
                 payload["layer_macros"] = [dict(m.to_dict(), slot=i) for i, m in sorted(self.layer_macros.items())]
         return payload
+
+    def layer_names_in_use(self, layer: int, row: List[int]) -> Dict[int, str]:
+        """The layer's own action names, for the keycodes on its buttons, gestures and wheels."""
+        used = set(row)
+        wheel = self.layer_wheels.get(layer)
+        if wheel is None and self.custom_config is not None and layer < len(self.custom_config.wheels.layers):
+            wheel = self.custom_config.wheels.layers[layer]
+        if wheel is not None:
+            used |= {wheel.left_cw, wheel.left_ccw, wheel.right_cw, wheel.right_ccw}
+        return {kc: n for kc, n in self.layer_action_names.get(layer, {}).items() if kc in used}
 
     def used_keycodes(self) -> set:
         """Every keycode in the button map, the gesture cells, the wheels and the custom
@@ -278,7 +293,18 @@ class Profile:
             custom_config=custom_cfg,
             macros=macros,
             action_names=_action_names_from_dict(data),
+            layer_action_names=_layer_action_names(enumerate(data["layers"])),
         )
+
+
+def _action_names_to_dict(names: Dict[int, str]) -> Dict[str, str]:
+    return {f"0x{kc:04X}": n for kc, n in sorted(names.items())}
+
+
+def _layer_action_names(entries) -> Dict[int, Dict[int, str]]:
+    """The "action_names" inside the file's layers, from (layer, entry) pairs."""
+    found = {i: _action_names_from_dict(e) for i, e in entries if isinstance(e, dict)}
+    return {i: names for i, names in found.items() if names}
 
 
 def _action_names_from_dict(data: Dict) -> Dict[int, str]:
@@ -332,6 +358,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
         layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
         action_names=_action_names_from_dict(data),
+        layer_action_names=_layer_action_names((e["layer"], e) for e in data["layers"]),
     )
 
 

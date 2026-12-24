@@ -79,6 +79,7 @@ def make_layer_profile(full, indices: Sequence[int]):
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
         action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
+        layer_action_names={i: dict(full.layer_action_names[i]) for i in indices if i in full.layer_action_names},
     )
 
 
@@ -90,6 +91,8 @@ class ImportPlan:
     macros: Dict[int, MacroSlot] = field(default_factory=dict)  # target slot → new macro
     macro_moves: Dict[int, int] = field(default_factory=dict)  # file slot → target slot
     action_names: Dict[int, str] = field(default_factory=dict)  # the file's names the layers use
+    # target layer → its new layer-only names; the layer is replaced, so its old ones go
+    layer_action_names: Dict[int, Dict[int, str]] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
 
 
@@ -152,6 +155,7 @@ def plan_import(
                                   "layer files, so it runs whatever your slot holds.")
             row.append(kc)
         keymap[dst] = row + keymap[dst][len(row):]
+        plan.layer_action_names[dst] = dict(profile.layer_action_names.get(src, {}))
         plan.names[dst] = re.sub(r"^L\d+:\s*", "", layer.name)  # the target has its own number
         if layer.wheel is not None:
             plan.wheels[dst] = copy.deepcopy(layer.wheel)

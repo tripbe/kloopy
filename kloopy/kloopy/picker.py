@@ -72,6 +72,7 @@ QK_LGUI = 0x0800
 
 LAYERS_CATEGORY = "Layers"
 MY_NAMES_CATEGORY = "My names"
+NAME_LAYER_ROLE = Qt.ItemDataRole.UserRole + 1  # list item: the one layer its name counts on
 RECENT_LIMIT = 12
 
 
@@ -81,6 +82,7 @@ class KeyAction:
     code: int
     path: Tuple[str, ...]  # (category, subcategory)
     keywords: str = ""
+    layer: Optional[int] = None  # "My names": the one layer the name counts on
 
     def haystack(self) -> str:
         human = format_human_shortcut(self.code) or ""
@@ -305,6 +307,7 @@ def build_catalog(
     include_kde: Optional[bool] = None,
     taphold_names: Optional[Dict[int, str]] = None,
     mac: Optional[bool] = None,
+    layer_action_names: Optional[Dict[int, Dict[int, str]]] = None,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -342,6 +345,9 @@ def build_catalog(
     ]
     mine = [KeyAction(name, code, (MY_NAMES_CATEGORY, ""), builtin_description(code))
             for code, name in sorted(action_names().items(), key=lambda kv: kv[1].lower())]
+    mine += [KeyAction(name, code, (MY_NAMES_CATEGORY, f"Only on layer {layer}"), builtin_description(code), layer)
+             for layer, names in sorted((layer_action_names or {}).items())
+             for code, name in sorted(names.items(), key=lambda kv: kv[1].lower())]
     return (
         mine
         + (_kde_actions() if include_kde else [])
@@ -542,7 +548,7 @@ class KeyPickerWidget(QWidget):
     """Category tree + action list + search; emits keycodeChosen(code)."""
 
     keycodeChosen = pyqtSignal(int)
-    nameChanged = pyqtSignal(int, str)  # keycode, the user's name ("" = remove)
+    nameChanged = pyqtSignal(int, str, int)  # keycode, the user's name ("" = remove), layer (-1 = all)
 
     def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
                  naming: bool = False) -> None:
@@ -550,6 +556,8 @@ class KeyPickerWidget(QWidget):
         super().__init__(parent)
         self._naming = naming
         self._name_code: Optional[int] = None  # the keycode the Name field is for
+        self._name_layer = 0  # and the layer it is on
+        self._layer_names: Dict[int, Dict[int, str]] = {}  # names for one layer only
         self._recent_path = recent_path
         self._recent: List[int] = self._load_recent()
         self._catalog: List[KeyAction] = []
@@ -609,11 +617,21 @@ class KeyPickerWidget(QWidget):
         self.name_edit.setClearButtonEnabled(True)
         self.name_edit.setToolTip(
             "Your own name for this action, e.g. Screenshot. It shows wherever the action is assigned: "
-            "buttons, gestures, wheels, every layer and trackball. Empty = the built-in name.\n"
+            "buttons, gestures, wheels, every layer and trackball, or only on this layer. "
+            "Empty = the built-in name.\n"
             "Stored in Kloopy, not on the trackball."
         )
         self.name_edit.editingFinished.connect(self._commit_name)
         nh.addWidget(self.name_edit, stretch=1)
+        self.name_only_here = QCheckBox()
+        self.name_only_here.setToolTip(
+            "On: the name counts only on this layer of this trackball, e.g. Space = Play / Pause on a "
+            "VLC layer. Off: it counts everywhere."
+        )
+        # no focus: ticking it after typing must not save the name for the other choice first
+        self.name_only_here.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.name_only_here.toggled.connect(self._on_only_here)
+        nh.addWidget(self.name_only_here)
         self.name_row.hide()
         v.addWidget(self.name_row)
         if naming:
@@ -633,9 +651,12 @@ class KeyPickerWidget(QWidget):
         macro_count: int = 0,
         macro_names: Optional[Dict[int, str]] = None,
         taphold_names: Optional[Dict[int, str]] = None,
+        layer_action_names: Optional[Dict[int, Dict[int, str]]] = None,
     ) -> None:
+        self._layer_names = layer_action_names or {}
         self._catalog = build_catalog(
-            model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names
+            model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names,
+            layer_action_names=self._layer_names,
         )
         self.layer_form.set_layer_names(layer_names)
         self._rebuild_tree()
@@ -646,66 +667,93 @@ class KeyPickerWidget(QWidget):
         self._pages.append((title, widget))
         self._rebuild_tree()
 
-    def set_current_code(self, code: Optional[int]) -> None:
+    def set_current_code(self, code: Optional[int], layer: int = 0) -> None:
         """The selected button's keycode: highlighted on the keyboard page, and what the
         Name field names."""
         self.keyboard.set_current(code)
         if not self._naming:
             return
-        same = code == self._name_code
+        same = (code, layer) == (self._name_code, self._name_layer)
         if same and self.name_edit.isModified():
             return  # a refresh while the user is typing a name
         old, typed = self._name_code, self.name_edit.text() if self.name_edit.isModified() else None
-        self._name_code = code
+        old_scope = self._name_scope()
+        self._name_code, self._name_layer = code, layer
         self.name_edit.setModified(False)
         self.name_row.setVisible(code is not None and can_name(code))
         if code is not None:
             keys = builtin_description(code)
             self.name_label.setText(f"Name for {keys if len(keys) <= 40 else keys[:39] + '…'}:")
-            self.name_edit.setText(user_action_name(code))
-            self.name_edit.setPlaceholderText("your own name (shown everywhere this action is used)")
+            if not same or self._own_name(code, layer):
+                self.name_only_here.blockSignals(True)
+                self.name_only_here.setChecked(bool(self._own_name(code, layer)))
+                self.name_only_here.blockSignals(False)
+            self.name_only_here.setText(f"only on layer {layer}")
+            self._fill_name()
         if typed is not None and old is not None:  # another button was clicked before Enter
-            self._emit_name(old, typed)
+            self._emit_name(old, typed, old_scope)
 
     # ---- the user's own names ---------------------------------------------
-    def _emit_name(self, code: int, text: str) -> None:
+    def _own_name(self, code: int, layer: int) -> str:
+        """The stored name for one layer, or with layer -1 the one for everywhere."""
+        return user_action_name(code) if layer < 0 else self._layer_names.get(layer, {}).get(code, "")
+
+    def _name_scope(self) -> int:
+        return self._name_layer if self.name_only_here.isChecked() else -1
+
+    def _fill_name(self) -> None:
+        code, here = self._name_code, self.name_only_here.isChecked()
+        self.name_edit.setText(self._own_name(code, self._name_scope()))
+        everywhere = user_action_name(code)
+        self.name_edit.setPlaceholderText(
+            f"empty: {everywhere}" if here and everywhere
+            else ("your own name on this layer" if here else "your own name (shown everywhere)"))
+
+    def _on_only_here(self, _on: bool) -> None:
+        if self._name_code is not None and not self.name_edit.isModified():
+            self._fill_name()  # else keep what was typed; Enter saves it for the new choice
+
+    def _emit_name(self, code: int, text: str, layer: int = -1) -> None:
         name = clean_action_name(text)
-        if can_name(code) and name != user_action_name(code):
-            self.nameChanged.emit(code, name)
+        if can_name(code) and name != self._own_name(code, layer):
+            self.nameChanged.emit(code, name, layer)
 
     def _commit_name(self) -> None:
         if self._name_code is None or not self.name_edit.isModified():
             return
         self.name_edit.setModified(False)
-        self._emit_name(self._name_code, self.name_edit.text())
+        self._emit_name(self._name_code, self.name_edit.text(), self._name_scope())
 
-    def build_name_menu(self, code: int) -> Optional[QMenu]:
-        """Right-click on an action in the list: name, rename or remove the name."""
+    def build_name_menu(self, code: int, layer: int = -1) -> Optional[QMenu]:
+        """Right-click on an action in the list: name, rename or remove the name. layer: for
+        an entry of "My names" that counts on one layer only."""
         if not can_name(code):
             return None
         menu = QMenu(self)
-        own = user_action_name(code)
-        menu.addAction("Rename…" if own else "Name this action…", lambda: self._ask_name(code))
+        own = self._own_name(code, layer)
+        menu.addAction("Rename…" if own else "Name this action…", lambda: self._ask_name(code, layer))
         if own:
-            menu.addAction("Remove name", lambda: self._emit_name(code, ""))
+            menu.addAction("Remove name", lambda: self._emit_name(code, "", layer))
         return menu
 
     def _show_name_menu(self, pos) -> None:
         item = self.list.itemAt(pos)
         code = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-        menu = self.build_name_menu(int(code)) if code is not None else None
+        layer = item.data(NAME_LAYER_ROLE) if item is not None else None
+        menu = self.build_name_menu(int(code), -1 if layer is None else int(layer)) if code is not None else None
         if menu is not None:
             menu.exec(self.list.viewport().mapToGlobal(pos))
             menu.deleteLater()
 
-    def _ask_name(self, code: int) -> None:
+    def _ask_name(self, code: int, layer: int = -1) -> None:
         name, ok = QInputDialog.getText(
             self, "Name this action",
-            f"Your name for {builtin_description(code)}, shown everywhere it is used (empty = built-in name):",
-            text=user_action_name(code),
+            f"Your name for {builtin_description(code)}, shown "
+            + ("everywhere it is used" if layer < 0 else f"only on layer {layer}") + " (empty = no name of your own):",
+            text=self._own_name(code, layer),
         )
         if ok:
-            self._emit_name(code, name)
+            self._emit_name(code, name, layer)
 
     def note_recent(self, code: int) -> None:
         code &= 0xFFFF
@@ -818,10 +866,10 @@ class KeyPickerWidget(QWidget):
         if text:
             matches = search_catalog(self._catalog, text)
             # an action with your own name is listed once, under that name
-            mine = {a.code for a in matches if a.path[0] == MY_NAMES_CATEGORY}
+            mine = {a.code for a in matches if a.path[0] == MY_NAMES_CATEGORY and a.layer is None}
             matches = [a for a in matches if a.code not in mine or a.path[0] == MY_NAMES_CATEGORY]
             for act in matches:
-                self._add_item(act.label, act.code, " › ".join(p for p in act.path if p))
+                self._add_item(act.label, act.code, " › ".join(p for p in act.path if p), act.layer)
             try:
                 code = parse_keycode(text)
             except ValueError:
@@ -837,17 +885,18 @@ class KeyPickerWidget(QWidget):
                 self._add_note("Actions you assign will appear here.")
             by_code = {}
             for act in self._catalog:
-                by_code.setdefault(act.code, act.label)
+                if act.layer is None:
+                    by_code.setdefault(act.code, act.label)
             for code in self._recent:
                 self._add_item(by_code.get(code, describe_keycode(code)), code, "")
             return
 
         for act in self._catalog:
             if act.path[0] == key[1] and (len(key) < 3 or act.path[1] == key[2]):
-                self._add_item(act.label, act.code, act.path[1] if len(key) < 3 else "")
+                self._add_item(act.label, act.code, act.path[1] if len(key) < 3 else "", act.layer)
 
-    def _add_item(self, label: str, code: int, where: str) -> None:
-        own = user_action_name(code)
+    def _add_item(self, label: str, code: int, where: str, layer: Optional[int] = None) -> None:
+        own = user_action_name(code) if layer is None else ""
         if own and own not in label:
             label = f"{own} · {label}"
         text = f"{label}   [{format_keycode(code)}]"
@@ -855,6 +904,7 @@ class KeyPickerWidget(QWidget):
             text += f"   · {where}"
         it = QListWidgetItem(text)
         it.setData(Qt.ItemDataRole.UserRole, code)
+        it.setData(NAME_LAYER_ROLE, layer)
         human = format_human_shortcut(code)
         tip = f"{describe_keycode(code)}\nQMK: {format_keycode(code)}  (0x{code:04X})"
         if human:

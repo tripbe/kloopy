@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -17,7 +18,7 @@ from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS, CustomFwConfig, descri
 from kloopy.devices import MODEL_APLUS
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.layer_transfer import make_layer_profile, plan_import
-from kloopy.macros import MacroStep, load_action_names, summarize
+from kloopy.macros import MacroStep, load_action_names, load_layer_action_names, summarize
 from kloopy.main_window import MainWindow
 from kloopy.picker import KeyPickerWidget
 from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json
@@ -81,6 +82,8 @@ class KeycodeNameTests(NamesCase):
         short, detail = describe_wheel_turn(cfg, 0, is_right_wheel=False)
         self.assertIn("Screenshot", short)
         self.assertIn("Screenshot", detail)
+        here = {0: {SHOT: "Zoom in"}}
+        self.assertIn("Zoom in", describe_wheel_turn(cfg, 0, is_right_wheel=False, layer_names=here)[0])
 
     def test_wrap_name(self):
         fm = QFontMetricsF(QFont())
@@ -179,6 +182,65 @@ class WindowTests(NamesCase):
         self.win._on_button_selected(1)
         self.assertEqual(load_action_names(self.base), {SHOT: "Screenshot"})
         self.assertEqual(self.win.picker.name_edit.text(), "")
+
+    def _name_here(self, text):
+        self._type(text)
+        self.win.picker.name_only_here.click()  # ticked after typing: the text is kept
+        self.assertEqual(self.win.picker.name_edit.text(), text)
+        self.win.picker.name_edit.editingFinished.emit()
+
+    def test_name_for_one_layer_only(self):
+        win, picker = self.win, self.win.picker
+        layer = win.current_layer
+        win._set_action_name(SHOT, "Everywhere")
+        self._name_here("Only here")
+        self.assertEqual(load_layer_action_names("aplus", self.base), {layer: {SHOT: "Only here"}})
+        self.assertEqual(load_action_names(self.base), {SHOT: "Everywhere"})
+        self.assertIn("Only here", win.selection_summary.text())
+        self.assertEqual(win.canvas._button_names, {0: "Only here"})
+        self.assertEqual(win._overview_label(SHOT, layer), "Only here")
+        self.assertEqual(win._overview_label(SHOT, layer + 1), "Everywhere")
+        self.assertIn("Only here", win._button_tooltip(0, layer))
+        win.canvas.grab()
+        # the same key on another layer
+        win._write_single_keycode(layer + 1, 0, SHOT)
+        win.layer_combo.setCurrentIndex(layer + 1)
+        self.assertFalse(picker.name_only_here.isChecked())
+        self.assertEqual(picker.name_edit.text(), "Everywhere")
+        win.layer_combo.setCurrentIndex(layer)
+        self.assertTrue(picker.name_only_here.isChecked())
+        # listed under its layer, and removable there
+        self.assertTrue(picker.select("list", "My names", f"Only on layer {layer}"))
+        self.assertEqual(picker.shown_codes(), [SHOT])
+        picker.build_name_menu(SHOT, layer).actions()[1].trigger()
+        self.assertEqual(load_layer_action_names("aplus", self.base), {})
+        self.assertEqual(load_action_names(self.base), {SHOT: "Everywhere"})
+
+    def test_layer_file_round_trip(self):
+        win = self.win
+        win._write_single_keycode(4, 0, SHOT)
+        win._save_layer_action_names({4: {SHOT: "VLC shot", COPY: "not used there"}})
+        path = win.save_layout_to_path(self.base / "l4.json", layers=[4])
+        entry = json.loads(path.read_text(encoding="utf-8"))["layers"][0]
+        self.assertEqual(entry["action_names"], {f"0x{SHOT:04X}": "VLC shot"})
+        win._save_layer_action_names({4: {}, 5: {COPY: "old"}})
+        with mock.patch("kloopy.main_window.QMessageBox.information"):
+            win.import_layout_from_path(path, mapping={4: 5})
+        self.assertEqual(load_layer_action_names("aplus", self.base), {5: {SHOT: "VLC shot"}})
+
+    def test_full_profile_round_trip(self):
+        win = self.win
+        win._save_layer_action_names({win.current_layer: {SHOT: "Here"}})
+        path = win.save_layout_to_path(self.base / "full.json")
+        win._save_layer_action_names({win.current_layer: {}, 3: {COPY: "old"}})
+        win._load_and_apply_profile(path)
+        self.assertEqual(load_layer_action_names("aplus", self.base), {win.current_layer: {SHOT: "Here"}})
+        plain = json.loads(path.read_text(encoding="utf-8"))
+        for entry in plain["layers"]:
+            entry.pop("action_names", None)
+        path.write_text(json.dumps(plain), encoding="utf-8")
+        win._load_and_apply_profile(path)  # an older file: your names stay
+        self.assertEqual(load_layer_action_names("aplus", self.base), {win.current_layer: {SHOT: "Here"}})
 
     def test_field_hidden_for_layer_keys(self):
         self.win._write_single_keycode(self.win.current_layer, 0, kc.QK_MO + 1)

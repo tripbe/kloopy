@@ -7,7 +7,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 - **Your own names for actions.** Call Shift+Meta+S "Screenshot" once, in the new Name field of the
   Assign pane or with a right-click on an action, and the name shows on every button, gesture and
-  wheel that uses it, and in the gesture guide. "My names" lists them. Profiles and layer files
+  wheel that uses it, and in the gesture guide; or only on one layer (Space = "Play / Pause" on a
+  VLC layer). "My names" lists them. Profiles and layer files
   carry the names they use. Stored in Kloopy; nothing changes on the trackball.
 - **Gesture guide: every layer has a name.** Layers you didn't name in Kloopy show the same
   default name as Kloopy's layer list (e.g. A+ "Base (Left)", "Control"), in the ring and on
