@@ -165,6 +165,13 @@ right-click on a layer tab. `kloopy --layer 0` does the same from a keyboard sho
 layers needs firmware that has it (Build & Flash); older Kloopy firmware only gets drag scroll and
 sniper turned off. Unplugging the trackball always brings it back to layer 0.
 
+Kloopy also warns before it happens: a layer that something switches on, with nothing there that
+switches it off again, has a ⚠ on its tab and a line below the tabs. **Add a way back…** lets you
+pick the gesture or button that becomes "Switch to layer 0". With "on every layer that doesn't use
+it otherwise", one gesture on layer 0 is the way out of all of them, as unused gestures take layer
+0's action. A gesture only counts where a button starts gestures, and only with the "Gestures per
+layer" firmware: older gesture tables can't switch layers.
+
 ### One layer at a time
 
 Right-click a layer tab:

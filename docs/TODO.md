@@ -173,7 +173,7 @@ is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
    - After the update these bytes hold leftovers of the old VIA area, not zeros. A wrong
      magic means the firmware writes defaults; it never trusts the bytes.
    - A `_Static_assert` that it fits in 512.
-4. **Tell the app:** a capability bit (byte 24 has room, see `pk_bootguard.h`). New
+4. **Tell the app:** a capability bit (byte 24 is full since `PK_CAP2_SET_LAYER`: start a third byte at 26). New
    settings go into new value ids in `custom_channel.py`. Firmware without the bit keeps
    working as before.
 5. **The one-time reset:** VIA's area moves, so VIA resets the button map and macros

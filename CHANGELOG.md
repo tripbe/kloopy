@@ -31,6 +31,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   (drag scroll off)" and "Go to layer"; also with a right-click on a layer tab and as
   `kloopy --layer 0` for a keyboard shortcut. With older firmware it turns drag scroll and sniper
   off, but can't switch the layer.
+- **Warns about layers without a way back.** When a button or gesture switches a layer on and nothing
+  there switches it off again, its tab shows ⚠ and a line under the tabs says why; the preview says
+  so too before writing. "Add a way back…" makes a gesture or button "Switch to layer 0", or one
+  gesture for every layer.
 - **Single layers: move, save, load.** Right-click a layer tab. "Move this layer to" takes everything
   along (gestures, wheel turning, LED colour, names) and changes every key that leads to the layer;
   if the other layer is in use, the two change places. "Save layer to My Profiles", "Export layer to

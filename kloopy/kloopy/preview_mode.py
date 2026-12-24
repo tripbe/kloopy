@@ -56,6 +56,7 @@ from .macros import (
     save_layer_action_names,
 )
 from .profiles import Profile, ProfileStore
+from .way_out import stuck_layers
 
 TRANSPARENT = 0x0001
 CLICKS = (0x00D1, 0x00D2)  # never offered for "Get there with"
@@ -631,6 +632,9 @@ class PreviewMixin:
             what = [f"{n} button(s) or gesture(s)"] if n else []
             what += [f"{w} wheel(s)"] if w else []
             lines.append(f"Layer {layer} ({name}): " + ", ".join(what))
+        for layer, why in stuck_layers(new.profile.keymap, self.model, new.profile.custom_config).items():
+            lines.append(f"⚠ Layer {layer} ({layer_short_name(layer, self.layer_names[layer])}) can be switched on, "
+                         f"but not off again: {why}.")
         macros = new.profile.macros or []
         if ch.macros:
             filled = [i for i in ch.macros if i < len(macros) and macros[i].steps]

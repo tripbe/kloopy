@@ -190,6 +190,7 @@ capability byte and still jumps at once.
 │  ├── glyphs.py          Rotation arrows / icons per system       │
 │  ├── layer_views.py     Layer tabs, "All layers", layer chooser  │
 │  ├── layer_transfer.py  Layer files: export / import some layers │
+│  ├── way_out.py         Finds layers without a way back          │
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│

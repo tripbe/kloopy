@@ -1,0 +1,126 @@
+"""Finds layers a trackball can get stuck on: a button, gesture or tap/hold slot switches the
+layer on for good, and nothing reachable from there switches it off again.
+
+It plays through the layer switching like the firmware does, so detours count (a layer that
+leads to another one with a way back), as do held layers, transparent buttons that fall through
+to a lower layer, and gestures, if a gesture button works on that layer. Default-layer keys (DF)
+and one-shot layers don't switch a layer for good and are left out.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set
+
+from .keycodes import (
+    QK_LAYER_MOD_MAX, QK_LAYER_MOD_MIN, QK_LAYER_TAP_MAX, QK_LAYER_TAP_MIN, QK_MO, QK_TG, QK_TO, QK_TT,
+    layer_of_key,
+)
+
+TRANSPARENT = 0x0001
+GESTURE_KEYS = (0x7E44, 0x7E4E)  # PKC_GESTURE, PKC_CLICK_GESTURE
+TAPHOLD_FIRST = 0x7E4F
+
+State = FrozenSet[int]  # the layers that are on, without layer 0, which always is
+
+
+def base_layer(model, cfg) -> int:
+    """The layer the trackball starts on: 1 on an A+ set up for the left hand, else 0."""
+    return 1 if model.model_id == "aplus" and cfg is not None and cfg.hardware.left_handed else 0
+
+
+class _Walk:
+    def __init__(self, keymap: Sequence[Sequence[int]], model, cfg) -> None:
+        self.keymap, self.model, self.cfg = keymap, model, cfg
+        self.buttons = range(model.real_cols)
+        first = model.gesture_cells_col
+        self.cells: List[int] = []
+        # older firmware taps its one gesture table as plain keys: layer keys do nothing there
+        if first >= 0 and (cfg is None or cfg.gestures.enabled):
+            step = 2 if cfg is not None and cfg.gestures.four_way_only else 1
+            self.cells = list(range(first, first + 8, step))
+
+    def codes(self, on: Iterable[int], cols: Iterable[int]) -> List[int]:
+        """What these columns do while the layers `on` are on, slots spelled out."""
+        order = sorted((i for i in on if 0 < i < len(self.keymap)), reverse=True) + [0]
+        out: List[int] = []
+        for col in cols:
+            code = next((self.keymap[i][col] for i in order if self.keymap[i][col] != TRANSPARENT), 0)
+            slot = code - TAPHOLD_FIRST
+            if 0 <= slot < 8:
+                if self.cfg is not None and slot < len(self.cfg.taphold):
+                    s = self.cfg.taphold[slot]
+                    # slots only run these layer keys (firmware th_action)
+                    out += [c for c in (s.tap, s.hold, s.double_tap, s.tap_hold)
+                            if c in GESTURE_KEYS or any(b <= c < b + 0x20 for b in (QK_MO, QK_TG, QK_TO))]
+            else:
+                out.append(code)
+        return out
+
+    def has_gesture_button(self, on: Iterable[int]) -> bool:
+        return any(c in GESTURE_KEYS for c in self.codes(on, self.buttons))
+
+    def pressable(self, on: Iterable[int]) -> List[int]:
+        codes = self.codes(on, self.buttons)
+        if self.cells and any(c in GESTURE_KEYS for c in codes):
+            codes += self.codes(on, self.cells)
+        return codes
+
+    def steps(self, state: State, held: Optional[int] = None) -> Set[State]:
+        """The states one press leads to; with a layer key held, one press while it is held."""
+        out: Set[State] = set()
+        for code in self.pressable(state if held is None else state | {held}):
+            layer = layer_of_key(code)
+            if layer is None or layer >= len(self.keymap):
+                continue
+            if QK_TO <= code < QK_TO + 0x20:
+                new = frozenset({layer} - {0})
+            elif QK_TG <= code < QK_TG + 0x20 or QK_TT <= code < QK_TT + 0x20:
+                new = (state ^ {layer}) - {0}
+            elif held is None and (QK_MO <= code < QK_MO + 0x20 or QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX
+                                   or QK_LAYER_MOD_MIN <= code <= QK_LAYER_MOD_MAX):
+                out |= self.steps(state, layer)
+                new = state - {layer}  # releasing the key switches its layer off, however it came on
+            else:
+                continue
+            out.add(new - {held} if held is not None else new)
+        return out
+
+
+def stuck_layers(keymap: Sequence[Sequence[int]], model, cfg=None) -> Dict[int, str]:
+    """Layer → why there is no way back from it. Only layers something leads to."""
+    if not keymap:
+        return {}
+    walk = _Walk(keymap, model, cfg)
+    base = base_layer(model, cfg)
+    start: State = frozenset({base} - {0})
+    after: Dict[State, Set[State]] = {}
+    todo = [start]
+    while todo:
+        state = todo.pop()
+        if state not in after:
+            after[state] = walk.steps(state)
+            todo += after[state]
+    free = {s for s in after if s <= {base}}
+    while True:
+        more = {s for s, nxt in after.items() if s not in free and nxt & free}
+        if not more:
+            break
+        free |= more
+    out: Dict[int, str] = {}
+    for state in sorted((s for s in after if s not in free), key=sorted):
+        why = "no button or gesture there leads back"
+        if walk.cells and not walk.has_gesture_button(state) and any(
+                QK_TO <= c < QK_TO + 0x20 or QK_TG <= c < QK_TG + 0x20 for c in walk.codes(state, walk.cells)):
+            why = "a gesture leads on from there, but no button there starts gestures"
+        out.setdefault(max(state), why)
+    return out
+
+
+def gesture_button_on(keymap, model, cfg, layer: int) -> bool:
+    """Whether gestures can be made with `layer` on."""
+    walk = _Walk(keymap, model, cfg)
+    return bool(walk.cells) and walk.has_gesture_button({layer, base_layer(model, cfg)})
+
+
+def usable_gesture_cells(keymap, model, cfg) -> List[int]:
+    return _Walk(keymap, model, cfg).cells

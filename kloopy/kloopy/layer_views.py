@@ -72,26 +72,33 @@ class LayerBar(QTabBar):
         self.menu: QMenu = QMenu(self)
         self._changed: Set[int] = set()
         self.fixed: Set[int] = {0}  # the layers the trackball starts on: they can't move
+        self.stuck: Dict[int, str] = {}  # layers without a way back → why (way_out.py)
+        self._names: List[str] = []
+
+    def _text(self, i: int) -> str:
+        return (("⚠ " if i in self.stuck else "") + f"{i} · {layer_short_name(i, self._names[i])}"
+                + (" ●" if i in self._changed else ""))
 
     def set_changed(self, layers: Set[int]) -> None:
         """Mark the layers a preview changes with a dot."""
-        for i in range(self.count()):
-            if (i in layers) != (i in self._changed):
-                text = self.tabText(i).removesuffix(" ●")
-                self.setTabText(i, text + (" ●" if i in layers else ""))
         self._changed = set(layers)
+        for i in range(min(self.count(), len(self._names))):
+            if self.tabText(i) != self._text(i):
+                self.setTabText(i, self._text(i))
 
     def set_layers(self, names: Sequence[str], colors: Dict[int, QColor], current: int) -> None:
         self.blockSignals(True)
+        self._names = list(names)
         while self.count() > len(names):
             self.removeTab(self.count() - 1)
         for i, full in enumerate(names):
-            text = f"{i} · {layer_short_name(i, full)}" + (" ●" if i in self._changed else "")
+            text = self._text(i)
             if i >= self.count():
                 self.addTab(text)
             elif self.tabText(i) != text:
                 self.setTabText(i, text)
-            self.setTabToolTip(i, f"{full}\nDouble-click to rename; right-click to move, copy, save, load or clear")
+            warn = f"\n⚠ You can get stuck here: {self.stuck[i]}." if i in self.stuck else ""
+            self.setTabToolTip(i, f"{full}{warn}\nDouble-click to rename; right-click to move, copy, save, load or clear")
             if i in colors:
                 self.setTabIcon(i, _swatch(colors[i]))
         if 0 <= current < self.count():

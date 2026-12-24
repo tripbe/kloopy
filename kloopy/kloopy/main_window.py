@@ -93,6 +93,7 @@ from .kde_mouse import (
 )
 from .keycodes import (
     BUILDER_KEYS,
+    QK_TO,
     gesture_tap_problem,
     layer_of_key,
     QK_LALT,
@@ -137,6 +138,7 @@ from .picker import KeyPickerWidget
 from .qt_keys import QT_KEY_TO_QMK
 from . import file_dialogs
 from .live_layer import result_text
+from .way_out import base_layer, gesture_button_on, stuck_layers, usable_gesture_cells
 from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profiles import (
     Profile,
@@ -457,6 +459,20 @@ class MainWindow(PreviewMixin, QMainWindow):
         self.chk_tray.toggled.connect(self._on_tray_toggle)
         layer_row.addWidget(self.chk_tray)
         main_layout.addLayout(layer_row)
+
+        # "you can get stuck on this layer", with the cure
+        self.stuck_row = QWidget()
+        stuck_layout = QHBoxLayout(self.stuck_row)
+        stuck_layout.setContentsMargins(0, 0, 0, 0)
+        self.lbl_stuck = QLabel()
+        self.lbl_stuck.setWordWrap(True)
+        self.lbl_stuck.setTextFormat(Qt.TextFormat.PlainText)
+        stuck_layout.addWidget(self.lbl_stuck, stretch=1)
+        self.btn_way_back = QPushButton()
+        self.btn_way_back.clicked.connect(self._on_way_back)
+        stuck_layout.addWidget(self.btn_way_back)
+        self.stuck_row.setVisible(False)
+        main_layout.addWidget(self.stuck_row)
 
         # Main 2-pane splitter
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -1459,7 +1475,74 @@ class MainWindow(PreviewMixin, QMainWindow):
             self.layer_bar.fixed = {0, 1} if self.model.model_id == "aplus" else {0}
             if getattr(self, "_tray_layers", None) != self.layer_names:
                 self._rebuild_tray_menu()
+            self.layer_bar.stuck = stuck_layers(self.keymap, self.model, self._layer_key_cfg())
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
+            self._refresh_stuck_row()
+
+    def _layer_key_cfg(self):
+        return self.custom_fw_panel.cfg if self._has_custom_fw else None
+
+    def _refresh_stuck_row(self) -> None:
+        stuck = self.layer_bar.stuck
+        self.stuck_row.setVisible(bool(stuck))
+        if not stuck:
+            return
+        here = self.current_layer in stuck
+        layer = self.current_layer if here else min(stuck)
+        name = layer_short_name(layer, self.layer_names[layer])
+        others = [str(i) for i in sorted(stuck) if i != layer]
+        self.lbl_stuck.setText(
+            f"⚠ Layer {layer} ({name}) can be switched on, but not off again: {stuck[layer]}."
+            + (f" The same goes for layer {', '.join(others)}." if others else ""))
+        self.btn_way_back.setText("Add a way back…" if here else f"Show layer {layer}")
+        self._stuck_layer = layer
+
+    def _on_way_back(self) -> None:
+        if self.current_layer != self._stuck_layer:
+            self.layer_combo.setCurrentIndex(self._stuck_layer)
+            return
+        self._way_back_menu = self.build_way_back_menu(self._stuck_layer)
+        self._way_back_menu.popup(self.btn_way_back.mapToGlobal(self.btn_way_back.rect().bottomLeft()))
+
+    def build_way_back_menu(self, layer: int) -> QMenu:
+        """Pick the gesture or button that becomes "Switch to layer 0" (left-handed A+: 1)."""
+        cfg = self._layer_key_cfg()
+        base = base_layer(self.model, cfg)
+        m = QMenu(self)
+        head = m.addAction(f"Switch to layer {base} with…")
+        head.setEnabled(False)
+
+        def fill(title: str, cols, everywhere: bool = False) -> QMenu:
+            sub = submenu(m, title)
+            for col in cols:
+                code = self.keymap[0 if everywhere else layer][col]
+                now = self._overview_label(code, 0 if everywhere else layer).replace("&", "&&")
+                act = QAction(f"{self._cell_name(col)}   (now: {now})", sub)
+                act.triggered.connect(lambda _c=False, c=col: self._add_way_back(layer, c, everywhere))
+                sub.addAction(act)
+            return sub
+
+        cells = usable_gesture_cells(self.keymap, self.model, cfg)
+        if cells and gesture_button_on(self.keymap, self.model, cfg, layer):
+            fill("A gesture, on this layer", cells)
+            fill("A gesture, on every layer that doesn't use it otherwise", cells, everywhere=True)
+        elif cells:
+            m.addAction("A gesture (no button on this layer starts gestures)").setEnabled(False)
+        fill("A button, on this layer", range(self.model.real_cols))
+        return m
+
+    def _add_way_back(self, layer: int, col: int, everywhere: bool = False) -> None:
+        base = base_layer(self.model, self._layer_key_cfg())
+        new = [list(r) for r in self.keymap]
+        if everywhere:  # a transparent gesture takes layer 0's action
+            new[0][col] = QK_TO | base
+            new[layer][col] = 0x0001
+        else:
+            new[layer][col] = QK_TO | base
+        self._write_full_keymap(
+            new, status_msg=f"{self._cell_name(col)} switches to layer {base}"
+                            + (" on every layer that doesn't use it otherwise." if everywhere
+                               else f" on layer {layer}."))
 
     def _overview_label(self, kc: int, layer: int = -1) -> str:
         override = getattr(self.canvas, "_label_overrides", {}).get(kc)
