@@ -56,12 +56,26 @@ is in place (generic button picture). Needs someone with the device to flash it 
 button order, the scroll wheel direction and notch size, and the bootmagic key. Then set
 `"status": "tested"` in `firmware/targets.json`.
 
-## VIA file round trip (later, agreed 2026-12-19)
+## usevia.app files: complete import (agreed 2026-12-19, extended 2026-12-25 for 0.6)
 
-Kloopy reads and writes VIA `.layout.json` button maps, but no file has been through
-usevia.app yet. Test: export a VIA file from Kloopy, load it in usevia.app, export it there,
-import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN1` →
-`MS_BTN1`). Also open: reading VIA's macros (its own text format), which Kloopy ignores today.
+Kloopy reads and writes VIA `.layout.json` button maps, but no file has been through usevia.app
+yet. A dropped VIA file (see "Drop a file onto the window") takes the same way as an imported one.
+
+- **Macros:** read VIA's own text format, with the usual warning for macros that type text or press
+  system shortcuts. Today they are left out without a message.
+- **Another keyboard's file:** warn when `vendorProductId` is there but isn't the trackball's. Today a
+  file with 8 keys per layer passes as an A+ layout, one with 6 as an Adept layout
+  (`_infer_base_model` in `profiles.py`).
+- **Say what was left out:** macros that don't fit, unknown keycodes, layers the file doesn't have
+  (they become transparent). A VIA definition file (no `layers`) gets its own explanation.
+- **"Add to My Profiles"** in the import window. Today it takes the preview and "Save Preview as
+  Profile…".
+- **Round trip:** export from Kloopy, load in usevia.app, export there, import back; fix keycode names
+  if they differ (QMK renamed some, e.g. `KC_BTN1` → `MS_BTN1`). Needs a file saved in usevia.app
+  from an A+ with at least one macro; keep a copy without personal macros as test data.
+
+Layouts for the shared collection (`presets/`) are added by hand: converted to Kloopy's format,
+tested, and only with their author's consent.
 
 ## Gesture guide: what's left (started 2026-12-19)
 
