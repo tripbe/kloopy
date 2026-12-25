@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen, qGray
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -61,7 +61,9 @@ from .custom_channel import (
     recommended_gestures,
     GestureSettings,
     HardwareSettings,
+    DIR_COLORS,
     LedSettings,
+    dir_color_hex,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_LABELS,
     WheelLayerConfig,
@@ -393,6 +395,7 @@ class CustomFirmwarePanel(QWidget):
     gestureCellSelected = pyqtSignal(int)  # a compass direction clicked, per-layer firmware
     gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
+    flashFileRequested = pyqtSignal()
     flashVariantRequested = pyqtSignal(str)  # a ready-made variant's id
     firmwareInfoRequested = pyqtSignal()
     pageRequested = pyqtSignal(str)
@@ -426,6 +429,8 @@ class CustomFirmwarePanel(QWidget):
         outer.addWidget(self._build_running_card())
         self.ready_card = self._build_ready_card()
         outer.addWidget(self.ready_card)
+        self.file_card = self._build_file_card()
+        outer.addWidget(self.file_card)
         self.own_build_card = self._build_own_card()
         outer.addWidget(self.own_build_card)
 
@@ -487,11 +492,21 @@ class CustomFirmwarePanel(QWidget):
                           "The next window shows each step; nothing happens before you confirm."))
         return box
 
-    def _build_own_card(self) -> QWidget:
-        box = QGroupBox("Your own build, stock firmware and files")
+    def _build_file_card(self) -> QWidget:
+        box = QGroupBox("Load your own firmware")
         v = QVBoxLayout(box)
-        v.addWidget(muted("Choose build options, recipes and the build method, go back to Ploopy's own "
-                          "firmware, or flash a .uf2 file."))
+        v.addWidget(muted("Flash a .uf2 file from this computer, for example one that you built or downloaded. "
+                          "Kloopy checks it and shows what it is first."))
+        self.btn_flash_file = QPushButton("Load a Firmware File…")
+        self.btn_flash_file.clicked.connect(self.flashFileRequested.emit)
+        v.addWidget(self.btn_flash_file, alignment=Qt.AlignmentFlag.AlignLeft)
+        return box
+
+    def _build_own_card(self) -> QWidget:
+        box = QGroupBox("Build firmware, or go back to Ploopy's")
+        v = QVBoxLayout(box)
+        v.addWidget(muted("Choose build options, recipes and the build method, flash an earlier build again, "
+                          "or go back to Ploopy's own firmware."))
         row = QHBoxLayout()
         self.btn_build_flash = QPushButton("Build && Flash Firmware…")
         self.btn_build_flash.clicked.connect(self.buildFlashRequested.emit)
@@ -945,9 +960,34 @@ class CustomFirmwarePanel(QWidget):
         arow.addWidget(self.cmb_fx_all)
         arow.addStretch(1)
         grid.addWidget(self.fx_all_box, 4, 0, 1, 4)
+        # "Follows the ball" with a colour for each way; shown while a layer uses it
+        self.dir_box = QWidget()
+        dv = QVBoxLayout(self.dir_box)
+        dv.setContentsMargins(0, 8, 0, 0)
+        dv.addWidget(QLabel("Follows the ball: colour for each direction"))
+        drow = QGridLayout()
+        self._dir_cmbs: List[QComboBox] = []
+        for n, way in enumerate(("Up", "Right", "Down", "Left")):
+            cmb = QComboBox()
+            for name in DIR_COLORS:
+                hx = dir_color_hex(name)
+                if hx:
+                    pix = QPixmap(14, 14)
+                    pix.fill(QColor(hx))
+                    cmb.addItem(QIcon(pix), name.capitalize(), name)
+                else:
+                    cmb.addItem("Layer's colour", name)
+            cmb.setAccessibleName(f"Colour when rolling {way.lower()}")
+            self._dir_cmbs.append(cmb)
+            drow.addWidget(QLabel(way), 0, n)
+            drow.addWidget(cmb, 1, n)
+            drow.setColumnStretch(n, 1)
+        dv.addLayout(drow)
+        dv.addWidget(muted("Diagonals mix two colours. At rest the ring shows the layer's colour."))
+        grid.addWidget(self.dir_box, 7, 0, 1, 4)
         v.addWidget(col_box)
         self.lbl_led_update = QLabel(
-            "Some LED settings, such as an effect for each layer, need newer firmware "
+            "Some LED settings, such as a colour for each direction of the ball, need newer firmware "
             "than the trackball has: see the <a href='firmware'>Firmware</a> page.")
         self.lbl_led_update.setWordWrap(True)
         self.lbl_led_update.linkActivated.connect(self.pageRequested.emit)
@@ -1569,6 +1609,7 @@ class CustomFirmwarePanel(QWidget):
         self._set_running_text(None)
         self._show_variants(model_id if is_supported else "", "")
         self.btn_build_flash.setEnabled(is_supported)
+        self.btn_flash_file.setEnabled(is_supported)
         self.btn_fw_info.setVisible(is_supported)
         self.lbl_led_update.hide()
         if not is_supported:
@@ -1747,6 +1788,9 @@ class CustomFirmwarePanel(QWidget):
         self.chk_pulse_drag.setEnabled(pulse and self.chk_led_drag.isChecked())
         self.chk_pulse_drag.setToolTip("" if self.chk_led_drag.isChecked() else
                                        "Needs the ring's own colour while scrolling.")
+        if hasattr(self, "dir_box"):
+            follows = any(c.currentData() == "motion" for c in self._layer_fx_cmbs)
+            self.dir_box.setVisible(follows and getattr(self, "_dirs_ok", True))
         self.chk_gest_blink.setEnabled(self.chk_led_blink.isChecked())
         self.chk_gest_blink.setToolTip("" if self.chk_led_blink.isChecked() else
                                        "Needs “Blink to confirm a change” on the LED ring page.")
@@ -1858,9 +1902,11 @@ class CustomFirmwarePanel(QWidget):
             w.setVisible(ext)
         self.cmb_pulse_speed.setVisible(ext)
         self._layer_fx_ok = tel is None or tel.has_layer_fx
+        self._dirs_ok = tel is None or tel.has_dirs
         self.fx_all_box.setVisible(self._layer_fx_ok)
         set_row_visible(self.cmb_led_theme, self._layer_fx_ok)
-        self.lbl_led_update.setVisible(not self._layer_fx_ok and self._has_leds)
+        self.lbl_led_update.setVisible(not self._dirs_ok and self._has_leds)
+        self._update_led_deps()
         self.spn_led_bright.setVisible(on)
         self.spn_led_idle.setVisible(on)
         self.cmb_led_idle.setVisible(not on)
@@ -1944,6 +1990,8 @@ class CustomFirmwarePanel(QWidget):
             self.cmb_pulse_speed.setCurrentIndex(max(0, self.cmb_pulse_speed.findData(l.pulse_speed)))
             for cmb, fx in zip(self._layer_fx_cmbs, l.layer_fx):
                 cmb.setCurrentIndex(max(0, cmb.findData(fx)))
+            for cmb, name in zip(self._dir_cmbs, l.dir_colors):
+                cmb.setCurrentIndex(max(0, cmb.findData(name)))
             self._refresh_color_swatches()
 
             # Hardware
@@ -2011,6 +2059,8 @@ class CustomFirmwarePanel(QWidget):
             self.cfg.leds.pulse_speed = self.cmb_pulse_speed.currentData() or "normal"
         if tel is not None and tel.has_layer_fx:
             self.cfg.leds.layer_fx = [c.currentData() or "auto" for c in self._layer_fx_cmbs]
+        if tel is not None and tel.has_dirs:
+            self.cfg.leds.dir_colors = [c.currentData() or "layer" for c in self._dir_cmbs]
 
         hw = self.cfg.hardware
         hw.dpi_presets = [sp.value() for sp in self._dpi_spins]

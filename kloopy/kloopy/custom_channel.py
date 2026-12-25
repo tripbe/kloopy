@@ -46,7 +46,13 @@ CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming, pulse speed
 CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
 CAP3_VALID = 0x80
+CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
+LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
 LED_EXT_LAYER_FX = 0x20   # VAL_LEDS_EXT flags: the effects are in the packet
+# "Follows the ball" by direction (up, right, down, left): 4 bits each, so 14 hues evenly round the
+# wheel, white, or the layer's own colour
+DIR_COLORS = ("layer", "red", "orange", "yellow", "lime", "green", "mint", "turquoise", "cyan", "sky blue",
+              "blue", "indigo", "violet", "magenta", "rose", "white")
 LAYER_FX = ("auto", "breathe", "laser", "steady", "rainbow", "motion")  # auto = the pulse for "other layers"
 LED_EXT_SNIPER, LED_EXT_DIM, LED_EXT_CAPS, LED_EXT_SET = 0x01, 0x02, 0x04, 0x80
 PULSE_SPEEDS = ("normal", "slow", "fast")  # VAL_LEDS_EXT flags, bits 3-4
@@ -362,6 +368,7 @@ class LedSettings:
     caps_color: bool = False
     caps_hs: Tuple[int, int] = (43, 255)         # Yellow
     layer_fx: List[str] = field(default_factory=lambda: ["auto"] * 8)  # LAYER_FX (CAP3_LAYER_FX)
+    dir_colors: List[str] = field(default_factory=lambda: ["layer"] * 4)  # DIR_COLORS (CAP3_DIRS)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -383,6 +390,7 @@ class LedSettings:
             "sniper": {"on": self.sniper_color, "color": qmk_hs_to_hex(*self.sniper_hs)},
             "caps_lock": {"on": self.caps_color, "color": qmk_hs_to_hex(*self.caps_hs)},
             "layer_effects": list(self.layer_fx[:8]),
+            "direction_colors": list(self.dir_colors[:4]),
             "layer_colors": [qmk_hs_to_hex(h, s) for h, s in self.layer_hs[:8]],
             "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
             "drag_scroll_color": qmk_hs_to_hex(*self.drag_scroll_hs),
@@ -404,8 +412,12 @@ class LedSettings:
         fx = d.get("layer_effects")
         fx = [str(x) for x in fx][:8] if isinstance(fx, list) else []
         fx = [x if x in LAYER_FX else "auto" for x in fx] + ["auto"] * (8 - len(fx))
+        dirs = d.get("direction_colors")
+        dirs = [str(x) for x in dirs][:4] if isinstance(dirs, list) else []
+        dirs = [x if x in DIR_COLORS else "layer" for x in dirs] + ["layer"] * (4 - len(dirs))
         return cls(
             layer_fx=fx,
+            dir_colors=dirs,
             enabled=bool(d.get("enabled", True)),
             brightness=max(0, min(255, int(d.get("brightness", 252)))),
             blink_on_change=bool(d.get("blink_on_change", True)),
@@ -440,6 +452,12 @@ class LedSettings:
                 else (230, 250)
             ),
         )
+
+
+def dir_color_hex(name: str) -> str:
+    """How a DIR_COLORS entry looks; "" for the layer's own colour (dir_color in ploopy_kde.c)."""
+    i = DIR_COLORS.index(name)
+    return "" if i == 0 else qmk_hs_to_hex(0, 0) if name == "white" else qmk_hs_to_hex((i - 1) * 256 // 14, 255)
 
 
 def pulse_byte(l: "LedSettings") -> int:
@@ -744,6 +762,11 @@ class LiveTelemetry:
         return bool(self.caps3 and self.caps3 & CAP3_LAYER_FX)
 
     @property
+    def has_dirs(self) -> bool:
+        """"Follows the ball" can show a colour for each direction."""
+        return bool(self.caps3 and self.caps3 & CAP3_DIRS)
+
+    @property
     def has_led_ext(self) -> bool:
         """Sniper and Caps Lock colours, dimming when unused, pulse speed."""
         return bool(self.caps3 and self.caps3 & CAP3_LED_EXT)
@@ -915,7 +938,7 @@ class CustomChannelClient:
         self._xfer = xfer_fn
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
-        self.has_led_ext = self.has_layer_fx = False
+        self.has_led_ext = self.has_layer_fx = self.has_dirs = False
         self.has_taphold = False
         self.has_sysinfo = False
 
@@ -948,6 +971,7 @@ class CustomChannelClient:
                 extra.update(caps3=resp[26], build_date=f"20{resp[27]:02x}-{resp[28]:02x}-{resp[29]:02x}")
         self.has_led_ext = bool(extra.get("caps3", 0) & CAP3_LED_EXT)
         self.has_layer_fx = bool(extra.get("caps3", 0) & CAP3_LAYER_FX)
+        self.has_dirs = bool(extra.get("caps3", 0) & CAP3_DIRS)
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
@@ -1053,6 +1077,11 @@ class CustomChannelClient:
     def set_runtime(self, target: int, action: int) -> None:
         """Switch live state (drag scroll / sniper) without touching saved settings."""
         self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_RUNTIME, target & 0xFF, action & 0xFF)
+
+    def withdraw_boot_request(self) -> None:
+        """End the wait for the 2 s hold: the firmware stops waiting at any change (via_command_kb),
+        so send one that is never stored."""
+        self.set_runtime(RT_TARGET_SNIPER, RT_ACTION_OFF)
 
     def go_to_layer(self, layer: int) -> bool:
         """Switch the trackball to `layer`. Layer 0 also ends drag scroll and sniper, the way out
@@ -1208,6 +1237,8 @@ class CustomChannelClient:
             leds.caps_color, leds.caps_hs = bool(e[3] & LED_EXT_CAPS), (e[6], e[7])
             if self.has_layer_fx:
                 leds.layer_fx = [LAYER_FX[b] if b < len(LAYER_FX) else "auto" for b in e[8:16]]
+            if self.has_dirs:
+                leds.dir_colors = [DIR_COLORS[n] for n in (e[16] & 15, e[16] >> 4, e[17] & 15, e[17] >> 4)]
         return leds
 
     def write_leds(self, l: LedSettings) -> None:
@@ -1239,6 +1270,10 @@ class CustomChannelClient:
         if self.has_led_ext:
             speed = PULSE_SPEEDS.index(l.pulse_speed) if l.pulse_speed in PULSE_SPEEDS else 0
             fx = [LAYER_FX.index(x) if x in LAYER_FX else 0 for x in l.layer_fx[:8]] if self.has_layer_fx else []
+            dirs: List[int] = []
+            if fx and self.has_dirs:
+                up, right, down, left = (DIR_COLORS.index(x) if x in DIR_COLORS else 0 for x in l.dir_colors[:4])
+                dirs = [up | right << 4, down | left << 4]
             self._xfer(
                 CMD_CUSTOM_SET_VALUE,
                 PLOOPY_CUSTOM_CHANNEL,
@@ -1248,10 +1283,12 @@ class CustomChannelClient:
                 | (LED_EXT_DIM if l.idle_dim else 0)
                 | (LED_EXT_CAPS if l.caps_color else 0)
                 | (LED_EXT_LAYER_FX if fx else 0)
+                | (LED_EXT_DIRS if dirs else 0)
                 | (speed << 3),
                 *l.sniper_hs,
                 *l.caps_hs,
                 *fx,
+                *dirs,
             )
 
     # ---- Hardware & Sensor ----

@@ -1049,7 +1049,7 @@ class FirmwareBuilderTests(unittest.TestCase):
                  lambda: [] if state["mounted"] and not (mnt / uf2.name).exists() else [disc]), \
              mock.patch.object(build_dialog, "PloopyDevice", device_factory), \
              mock.patch.object(build_dialog, "POLL_MS", 20):
-            dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
             flashed = []
             restores = []
@@ -1103,8 +1103,6 @@ class FirmwareBuilderTests(unittest.TestCase):
         junk.write_bytes(b"hello")
         with self.assertRaisesRegex(ValueError, "not UF2"):
             fb.inspect_uf2(junk)
-        self.assertTrue(fb.uf2_matches_model(good, MODEL_APLUS))
-        self.assertFalse(fb.uf2_matches_model(good, MODEL_ADEPT))
 
     def test_slow_reappearance_offers_retry_then_restores(self):
         """Windows: after the copy the trackball can take longer than the wait to come back.
@@ -1139,7 +1137,7 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
              mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
              mock.patch.object(build_dialog, "REAPPEAR_WAIT_S", 0.3):
-            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
             restores = []
             dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
@@ -1148,7 +1146,10 @@ class FirmwareBuilderTests(unittest.TestCase):
             check = QTimer()
             check.timeout.connect(lambda: loop.quit() if dlg._stage == "stalled" else None)
             check.start(20)
-            dlg.flash_file(str(uf2))
+            dlg.check_file(str(uf2))
+            self.assertFalse(dlg.btn_next.isEnabled())  # the file names no trackball
+            dlg.chk_sure.setChecked(True)
+            dlg.btn_next.click()
             loop.exec()
             self.assertEqual(dlg._stage, "stalled", dlg.log.toPlainText())
             self.assertFalse(dlg.btn_retry.isHidden())
@@ -1185,18 +1186,18 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(fb, "build_tools_missing", lambda: "qmk"):
             self.assertEqual(fb.prebuilt_uf2(MODEL_ADEPT), None)  # only the A+ file exists here
             self.assertEqual(fb.prebuilt_origin(fb.prebuilt_uf2(MODEL_APLUS)), "Built by CI run 1 (commit abc).")
-            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False, keymap_backup="x")
-            self.assertFalse(dlg.btn_flash_prebuilt.isHidden())
-            self.assertTrue(dlg.btn_flash_prebuilt.isDefault())
-            self.assertFalse(dlg.btn_start.isEnabled())
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False, backup=lambda: "x")
+            self.assertEqual(dlg.source(), "ready")
+            self.assertTrue(dlg.btn_next.isDefault())
+            self.assertFalse(dlg._sources["build"].isEnabled())
             called = []
-            dlg.flash_file = lambda path=None, **kw: called.append(path)
-            dlg.btn_flash_prebuilt.click()
+            dlg.check_file = lambda path=None, **kw: called.append(path)
+            dlg.btn_next.click()
             self.assertEqual(called, [str(pre / "standard" / fb.custom_uf2_name(MODEL_APLUS))])
             dlg.close()
-            nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, keymap_backup="x")
-            self.assertTrue(nano.btn_flash_prebuilt.isHidden())  # no file for it: Choose File… is the default
-            self.assertTrue(nano.btn_flash_file.isDefault())
+            nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, backup=lambda: "x")
+            self.assertTrue(nano._sources["ready"].isHidden())  # no file for it: choosing one is the default
+            self.assertEqual(nano.source(), "file")
             nano.close()
             app.processEvents()
 
@@ -1234,23 +1235,25 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
              mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
              mock.patch.object(build_dialog, "POLL_MS", 20):
-            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
-            self.assertFalse(dlg.btn_start.isEnabled())  # can't build here
-            self.assertTrue(dlg.btn_flash_file.isEnabled())
+            self.assertFalse(dlg._sources["build"].isEnabled())  # can't build here
+            self.assertTrue(dlg._sources["file"].isEnabled())
             restores = []
             dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
             loop = QEventLoop()
             dlg.flashed.connect(loop.quit)
             QTimer.singleShot(10000, loop.quit)
-            dlg.flash_file(str(uf2))
+            dlg.check_file(str(uf2))
+            self.assertFalse(dlg.btn_next.isEnabled())  # the file names no trackball
+            dlg.chk_sure.setChecked(True)
+            dlg.btn_next.click()
             loop.exec()
             log = dlg.log.toPlainText()
             self.assertIn("hold Button #1", log)
             self.assertEqual((mnt / uf2.name).read_bytes(), uf2.read_bytes(), log)
             self.assertEqual(restores, [True], log)
             self.assertIn("✔ Done", log)
-            self.assertFalse(dlg.btn_start.isEnabled())  # still no build tools afterwards
             dlg.close()
             app.processEvents()
 
@@ -1299,7 +1302,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             loop.exec()
             self.assertIn("Build failed (exit 3)", dlg.log.toPlainText())
             self.assertIn("boom", dlg.log.toPlainText())
-            self.assertTrue(dlg.btn_start.isEnabled())
+            self.assertFalse(dlg.btn_back.isHidden())  # "Start Again"
             dlg.close()
             app.processEvents()
 
@@ -2202,8 +2205,6 @@ class FirmwareManagerTests(unittest.TestCase):
             dlg.cmb_recipe.setCurrentIndex(0)
             dlg.cmb_recipe.setCurrentIndex(dlg.cmb_recipe.findText("Lean"))
             self.assertEqual(dlg._widgets["layer_count"].value(), 3)
-            self.assertIn("recipe “Lean”", dlg._describe_running_recipe(dlg.current_recipe().recipe_id))
-            self.assertIn("not in this computer", dlg._describe_running_recipe(0xDEADBEEF))
             dlg.close()
             app.processEvents()
 
@@ -3693,7 +3694,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
             p.start()
         self.addCleanup(lambda: [p.stop() for p in self._p])
         return build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False,
-                                             keymap_backup="x", telemetry=telemetry)
+                                             backup=lambda: "x", telemetry=telemetry)
 
     def test_lists_variants_with_files_default_first(self):
         dlg = self._dialog()
@@ -3704,8 +3705,8 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         self.assertEqual(dlg._prebuilt.parent.name, "layer-gestures")
         self.assertIn("Experimental", dlg.lbl_variant.text())
         called = []
-        dlg.flash_file = lambda path=None, note="", **kw: called.append((path, note))
-        dlg.btn_flash_prebuilt.click()
+        dlg.check_file = lambda path=None, note="", **kw: called.append((path, note))
+        dlg.btn_next.click()
         path, note = called[0]
         self.assertEqual(Path(path).parent.name, "layer-gestures")
         self.assertEqual(Path(path).name, self.fb.custom_uf2_name(MODEL_APLUS))

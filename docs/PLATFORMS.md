@@ -61,16 +61,16 @@ python kloopy/bin/kloopy                           # the app
 Flashing from the app asks you to confirm on the trackball (hold any button for 2 seconds);
 firmware built with the "Bootloader jump" option off needs the manual steps instead.
 
-Computers without the QMK tools can't build firmware. Kloopy's Build & Flash dialog
-notices that and offers:
+Computers without the QMK tools can't build firmware, but they can flash it. The first step of
+Kloopy's firmware window offers:
 
-- **Flash Ready-Made Firmware**: the file for the selected trackball in
+- **Ready-made by Kloopy**: the file for the selected trackball in
   [`firmware/prebuilt/`](../firmware/prebuilt/README.md), built by CI with the default
   build options.
-- **Choose File…**: any other `.uf2`, e.g. the `kloopy-firmware` download of a newer CI
+- **A firmware file (.uf2)**: any other one, e.g. the `kloopy-firmware` download of a newer CI
   run (GitHub → Actions → CI → a run → Artifacts; needs a GitHub login).
 
-Kloopy checks the file (UF2 for the RP2040, name matches the trackball) and asks before
+Kloopy checks the file (complete, for the RP2040, not for another Ploopy) and shows what it is before
 writing. It backs up the button map and macros, gets the trackball into its bootloader
 (by itself on custom firmware; on stock firmware it tells you which button to hold while
 plugging in), copies the file, waits for the trackball to come back and restores the

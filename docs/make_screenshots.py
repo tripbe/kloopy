@@ -136,7 +136,7 @@ shot(imp, "import.png")
 imp.close()
 
 dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, telemetry=None)
-dlg.resize(760, 900); dlg.show()
+dlg.resize(760, 520); dlg.show()
 shot(dlg, "build-flash.png")
 dlg.close(); n.close()
 
@@ -145,10 +145,15 @@ from kloopy.custom_channel import BOOT_ARMED, BOOT_HOLDING, BOOT_TIMED_OUT  # no
 
 states = iter([BOOT_ARMED, BOOT_HOLDING, BOOT_ARMED, BOOT_TIMED_OUT])
 g = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: "confirm",
-                                  boot_state=lambda: next(states, BOOT_TIMED_OUT))
-g.resize(760, 900); g.show()
-g._say("Flashing ploopyco_aplus_rev2_001_kde_custom.uf2: RP2040 UF2, 292 blocks (146 KiB)")
-g._stage = "wait_rp2"; g._deadline = 1e12
+                                  boot_state=lambda: next(states, BOOT_TIMED_OUT),
+                                  backup=lambda: "", telemetry=w.custom_fw_panel.telemetry)
+g.resize(760, 520); g.show()
+g.next()
+shot(g, "flash-check.png")
+g._file_mode = True
+g._start_run("wait_rp2")
+g._say("Flashing ploopyco_aplus_rev2_001_kde_custom.uf2")
+g._deadline = 1e12
 g._request_boot()
 import kloopy.build_dialog as _bd  # noqa: E402
 _bd.list_connected_ploopy_devices = lambda: [type("D", (), {"model": MODEL_APLUS})()]

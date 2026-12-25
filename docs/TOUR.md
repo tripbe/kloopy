@@ -249,17 +249,20 @@ Flashing, the live test and switching the trackball wait until the preview is cl
 
 ## Build & Flash
 
-![Build & Flash dialog for the Nano 2](screenshots/build-flash.png)
+![Step 1 for the Nano 2: which firmware](screenshots/build-flash.png)
 
-Build & Flash builds the firmware with your build-time options, reboots the trackball into
-its bootloader, copies the firmware and waits for the trackball to come back. It then puts
-your button map and macros back. Firmware is checked before it is copied; the ready-made
-files also against their checksums.
+New firmware takes three steps:
 
-Without build tools, **Flash Ready-Made Firmware** flashes a variant that ships with Kloopy:
-Standard, Gestures per layer (experimental), and on the Nano 2 Click / hold for gestures.
-The one the trackball runs now is preselected. The Firmware page has the same choice, and a
-shorter window without the build options.
+1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, and on the Nano 2 Click / hold for
+   gestures), a `.uf2` file from this computer, one of your earlier builds, or, in expert mode, your own
+   build or Ploopy's original firmware.
+2. **Check** it: what the trackball runs now, what the new firmware is, and anything to know first. Kloopy
+   refuses damaged files and files for another chip or another Ploopy. If a file doesn't say which trackball
+   it is for, you have to confirm it. These checks catch mistakes; they can't show that a file is safe.
+3. **Flash** it: Kloopy backs up your button map and macros, restarts the trackball into its bootloader,
+   copies the firmware, checks that the right firmware came back and puts your buttons and macros back.
+
+![Step 2: what the trackball runs now, and what it gets](screenshots/flash-check.png)
 
 ![Confirming the bootloader jump on the trackball](screenshots/flash-confirm.png)
 

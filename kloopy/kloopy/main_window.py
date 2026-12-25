@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
@@ -150,7 +150,7 @@ from .profiles import (
     profile_name_prefix,
     save_layout_json,
 )
-from .pages import EXPERT, PagesMixin, StatusBadge
+from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, basic_name
 from .saving import TICK_MS, SavingMixin
 
@@ -697,7 +697,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self._select_gesture_cell)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
-        self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog())
+        self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog(source="build"))
         self._build_pages(kde_mouse_tab)
 
         self.setStatusBar(QStatusBar(self))
@@ -3244,38 +3244,57 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             10000,
         )
 
-    def _open_build_flash_dialog(self, variant_id: str = "", ready_made: bool = False) -> None:
-        """variant_id: choose this ready-made firmware. ready_made: the short window, without
-        the options for building."""
+    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "") -> None:
+        """variant_id: go straight to the check of this ready-made firmware. source: what to
+        choose first (build_dialog.READY, FILE, LIBRARY or BUILD)."""
         from .build_dialog import BuildFlashDialog
 
         if self._blocked_in_preview("Build & Flash"):
             return
         if not self.model.supports_custom_fw:
             return
-        if not self._confirm_unsaved("opening Build & Flash"):
+        busy = self._flash_dialog_busy()
+        if busy is not None:  # one flash at a time
+            busy.raise_()
+            busy.activateWindow()
             return
-        # VIA resets the button map when the firmware's build date changes: keep a copy
-        snapshot: Optional[List[List[int]]] = None
-        backup: Optional[str] = None
-        macro_snapshot = self._current_macros()
-        if isinstance(self.device, PloopyDevice) and self.device.connected:
-            snapshot = [list(r) for r in self.keymap]
-            backup = str(
-                self.store.save_backup(snapshot, label="pre_flash", model=self.model, macros=macro_snapshot)
-            )
+        if not self._confirm_unsaved("opening the firmware window"):
+            return
+        kept: Dict[str, Any] = {"keymap": None, "macros": None}
+
+        def connected() -> bool:
+            return isinstance(self.device, PloopyDevice) and self.device.connected
+
+        def backup() -> Optional[str]:
+            # VIA resets the button map when the firmware's build date changes: keep a copy of
+            # what the trackball holds now, not when the window opened
+            if not self._confirm_unsaved("flashing"):
+                return None
+            keymap = [list(r) for r in self.device.get_keymap()]
+            macros = None
+            if self._macro_count:
+                names = self.macro_names_store.get(self.model.model_id)
+                slots = read_slots(self.device, self._macro_count, names)
+                macros = slots if any(m.steps or m.name for m in slots) else None
+            path = self.store.save_backup(keymap, label="pre_flash", model=self.model, macros=macros)
+            kept.update(keymap=keymap, macros=macros)
+            return str(path)
+
         dlg = BuildFlashDialog(
             self.model,
             reboot_to_bootloader=self._reboot_for_flash,
             boot_state=self._boot_state,
+            withdraw=self._withdraw_boot_request,
             telemetry=self.custom_fw_panel.telemetry,
-            keymap_backup=backup,
+            backup=backup,
+            can_backup=connected,
             after_flash=lambda restore: self._after_flash(
-                snapshot if restore else None, macro_snapshot if restore else None
+                kept["keymap"] if restore else None, kept["macros"] if restore else None
             ),
             parent=self,
             variant_id=variant_id,
-            ready_made=ready_made,
+            basic=self.ui_mode == BASIC,
+            source=source,
         )
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # If the dialog ends without a completed flash (cancelled, or the trackball came back
@@ -3285,6 +3304,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
+        if variant_id:
+            dlg.next()
 
     def _rescan_after_flash_dialog(self) -> None:
         self._log("Build & Flash closed: looking for the trackball again")
@@ -3365,6 +3386,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         except Exception:
             return None
         return tel.boot_state if tel else None
+
+    def _withdraw_boot_request(self) -> None:
+        if isinstance(self.device, PloopyDevice) and self.device.connected:
+            CustomChannelClient(self.device.xfer).withdraw_boot_request()
 
     def _reboot_for_flash(self):
         """Used by the Build & Flash dialog: True (asked, reboots at once), "confirm",

@@ -14,20 +14,28 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **LED ring in both modes**: blinking, soft changes, pulsing, the colours for scrolling, gestures and blinks,
   and switching off when unused are in basic mode too. Switches that need another one say so.
 - **Firmware page** in both modes: what the trackball runs (variant or own build, and when it was built),
-  and flashing ready-made firmware in a short window. Building your own, stock firmware and files are there
-  in expert mode. The memory report has its own page, Memory.
+  flashing ready-made firmware, and loading a firmware file of your own. Building and Ploopy's original
+  firmware are there in expert mode. The memory report has its own page, Memory.
+- **Flashing in three steps**: choose the firmware, check it, flash it, each on its own page. The check page
+  says what the trackball runs now and what the file is. Cancel works at any point; while the trackball
+  waits for you to hold a button, it stops waiting too.
+- **Safer flashing**: the backup is taken from the trackball right before flashing, and without one nothing is
+  flashed. Kloopy refuses incomplete files and firmware for another Ploopy, asks before it uses a bootloader
+  drive that may belong to another board, and says "Done" only when the firmware from the file is running.
 - **More for the LED ring** (A+, needs the new firmware): own colours while Sniper or Caps Lock is on,
   dimming instead of switching off when unused, and the pulse speed. The ring wakes up at once.
 - **Firmware reports its build date**, so Kloopy can say when a ready-made file is newer or older.
 - **An LED effect for each layer** (A+, new firmware): breathing, flash, rainbow, steady or "Follows the ball"
   (brighter the faster you roll) for every layer, the base layer too, or the same one for all of them.
+- **A colour for each direction of the ball** (A+, new firmware): with "Follows the ball", choose what the ring
+  shows while you roll up, right, down or left. Diagonals mix two colours; at rest it shows the layer's.
 - **LED themes**: Work, Calm, Party and Follows the ball set the whole LED ring page in one go; your colours
   and the brightness stay.
 - **Drag and drop**: drag an action from basic mode's tiles onto any button or gesture in the picture (the
   list in expert mode could do this already). The Gestures page has its own tiles, in both modes: drag one
   onto a direction of the wheel, or click the direction and then the action.
 - **Pages by task instead of tabs**, in a list on the left: Buttons, Pointer & Scrolling, Gestures, LED ring,
-  Profiles, Firmware, and in expert mode Macros, Tap / Hold and Memory. DPI, drag scroll, acceleration, the
+  Profiles, in expert mode Macros, Tap / Hold and Memory, and set apart at the end Firmware. DPI, drag scroll, acceleration, the
   wheels and this computer's mouse settings are now together on Pointer & Scrolling.
 - **A number field next to every slider** in expert mode, now also for scroll speed and drag scroll
   straightening, and in the gesture guide's settings.

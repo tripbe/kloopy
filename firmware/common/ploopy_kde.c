@@ -105,6 +105,10 @@ static uint8_t  led_req_h = 0, led_req_s = 0, led_req_v = 0; /* last colour aske
 static uint8_t  led_pulse_now   = 0; /* the effect running now (LAYER_FX_*), 0 = none */
 static uint16_t led_motion      = 0; /* sensor counts since the last LED step */
 static uint8_t  led_motion_lvl  = 0; /* LAYER_FX_MOTION: 0 at rest .. 255 fast */
+static int16_t  led_move_x      = 0; /* where to, since the last LED step */
+static int16_t  led_move_y      = 0;
+static bool     led_dirs_on     = false; /* LAYER_FX_MOTION may show the directions' colours */
+static bool     led_dir_known   = false; /* led_dir_tint has a colour to go on from */
 static bool     led_cur_known   = false; /* first write always reaches the LEDs */
 static bool     led_req_known   = false;
 static uint32_t led_pulse_start = 0;
@@ -302,6 +306,7 @@ static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
 static void led_pulse_set(uint8_t style) {
     if (style == LAYER_FX_STEADY || style > LAYER_FX_MOTION) style = 0;
     if (style && style != led_pulse_now) led_pulse_start = timer_read32(); /* laser: flash at once */
+    if (style != LAYER_FX_MOTION) led_dir_known = false;
     led_pulse_now = style;
 }
 
@@ -329,6 +334,67 @@ static void layer_fx_put(const uint8_t fx[8]) {
 static uint8_t lerp8(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
     return (uint8_t)(a + (((int16_t)b - (int16_t)a) * (int32_t)t) / 256);
 }
+
+/* Hues go the short way round the wheel (QMK hue is 0..255, wrapping). */
+static uint8_t lerp_hue(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
+    return (uint8_t)(a + ((int8_t)(uint8_t)(b - a) * (int32_t)t) / 256);
+}
+
+/* A DIR_COLOR_* as hue and saturation; h and s come in as the layer's. */
+static void dir_color(uint8_t code, uint8_t *h, uint8_t *s) {
+    if (code == DIR_COLOR_LAYER) return;
+    if (code == DIR_COLOR_WHITE) {
+        *s = 0;
+        return;
+    }
+    *h = (uint8_t)((code - 1) * 256 / 14);
+    *s = 255;
+}
+
+/* A quarter of the way to the goal, at least 1. */
+static int16_t quarter(int16_t d) {
+    return d / 4 ? d / 4 : (d > 0) - (d < 0);
+}
+
+/* The colour for the way the ball rolls, mixed for diagonals; the layer's colour at rest.
+ * Moves there in steps, so turning round doesn't flicker. h and s: the layer's, changed. */
+static void led_dir_tint(uint8_t *h, uint8_t *s) {
+    static int32_t vx, vy;            /* smoothed movement */
+    static uint8_t to_h, to_s;        /* where the colour goes */
+    static uint8_t now_h, now_s;
+    if (!led_dir_known) {
+        led_dir_known = true;
+        vx = vy = 0;
+        now_h = to_h = *h;
+        now_s = to_s = *s;
+    }
+    vx         = vx * 3 / 4 + led_move_x;
+    vy         = vy * 3 / 4 + led_move_y;
+    led_move_x = led_move_y = 0;
+    int32_t ax = vx < 0 ? -vx : vx, ay = vy < 0 ? -vy : vy;
+    if (!led_motion_lvl) {
+        to_h = *h;
+        to_s = *s;
+    } else if (ax + ay) { /* else: rolling out, keep the last direction */
+        uint8_t hh = *h, hs = *s, vh = *h, vs = *s;
+        dir_color(vx > 0 ? ext_cfg.dir_colors[0] >> 4 : ext_cfg.dir_colors[1] >> 4, &hh, &hs);
+        dir_color(vy < 0 ? ext_cfg.dir_colors[0] & 0x0F : ext_cfg.dir_colors[1] & 0x0F, &vh, &vs);
+        /* the sideways share; a direction is pure up to a quarter of the other one */
+        int32_t t = ax * 256 / (ax + ay);
+        t         = t < 64 ? 0 : t > 192 ? 256 : (t - 64) * 2;
+        to_h      = lerp_hue(vh, hh, (uint16_t)t);
+        to_s      = lerp8(vs, hs, (uint16_t)t);
+    }
+    now_h = (uint8_t)(now_h + quarter((int8_t)(uint8_t)(to_h - now_h)));
+    now_s = (uint8_t)(now_s + quarter((int16_t)to_s - now_s));
+    *h    = now_h;
+    *s    = now_s;
+}
+
+static int16_t add_move(int16_t sum, int16_t d) {
+    int32_t v = (int32_t)sum + d;
+    return (int16_t)(v > 30000 ? 30000 : v < -30000 ? -30000 : v);
+}
 #endif
 
 /* Called from housekeeping: advance a running fade and pulse. */
@@ -351,11 +417,7 @@ void pk_led_fade_task(void) {
             led_fading = false;
         } else {
             uint16_t t = (uint16_t)((elapsed * 256) / duration);
-            /* hue the short way round the wheel (QMK hue is 0..255, wrapping) */
-            int16_t dh = (int16_t)led_to_h - (int16_t)led_from_h;
-            if (dh > 127) dh -= 256;
-            if (dh < -128) dh += 256;
-            h = (uint8_t)(led_from_h + (dh * (int32_t)t) / 256);
+            h          = lerp_hue(led_from_h, led_to_h, t);
             s = lerp8(led_from_s, led_to_s, t);
             v = lerp8(led_from_v, led_to_v, t);
         }
@@ -389,6 +451,7 @@ void pk_led_fade_task(void) {
                 led_motion_lvl -= led_motion_lvl / 16 + 1;
             }
             v = (uint8_t)((uint32_t)v * (64 + (uint32_t)led_motion_lvl * 192 / 255) / 256);
+            if (led_dirs_on) led_dir_tint(&h, &s);
         } else {
             /* laser: flash to full, white-hot core, then a slow fall back, repeated */
             uint32_t t = ms % PK_LED_LASER_PERIOD_MS;
@@ -473,6 +536,9 @@ void pk_refresh_leds(void) {
     }
     /* the rainbow must not hide the Sniper or Caps Lock colour */
     if (pulse == LAYER_FX_RAINBOW && hs != ext_cfg.layer_hs[top_layer]) pulse = 0;
+    /* nor may the directions' colours */
+    led_dirs_on = (ext_cfg.dir_colors[0] || ext_cfg.dir_colors[1]) && hs == ext_cfg.layer_hs[top_layer];
+    if (!led_dirs_on) led_dir_known = false;
     led_pulse_set(idle ? 0 : pulse);
     pk_led_show(hs[0], hs[1], bright);
 #endif
@@ -553,7 +619,8 @@ static void pk_set_ext2_defaults(void) {
 }
 
 static void pk_set_led_ext_defaults(void) {
-    ext_cfg.led_ext      = LED_EXT_SET | LED_EXT_LAYER_FX;
+    ext_cfg.led_ext      = LED_EXT_SET | LED_EXT_LAYER_FX | LED_EXT_DIRS;
+    memset(ext_cfg.dir_colors, 0, sizeof(ext_cfg.dir_colors)); /* DIR_COLOR_LAYER */
     memset(ext_cfg.layer_fx, 0, sizeof(ext_cfg.layer_fx)); /* LAYER_FX_AUTO */
     ext_cfg.sniper_hs[0] = 0; /* white */
     ext_cfg.sniper_hs[1] = 0;
@@ -643,9 +710,14 @@ static void pk_load_config(void) {
     if (ext_cfg.led_pulse == 0xFF) ext_cfg.led_pulse = 0; /* never written by older firmware */
     if (!(ext_cfg.led_ext & LED_EXT_SET) || ext_cfg.led_ext == 0xFF) {
         pk_set_led_ext_defaults(); /* neither was this; stored with the next save */
-    } else if (!(ext_cfg.led_ext & LED_EXT_LAYER_FX)) {
+    }
+    if (!(ext_cfg.led_ext & LED_EXT_LAYER_FX)) {
         memset(ext_cfg.layer_fx, 0, sizeof(ext_cfg.layer_fx));
         ext_cfg.led_ext |= LED_EXT_LAYER_FX;
+    }
+    if (!(ext_cfg.led_ext & LED_EXT_DIRS)) {
+        memset(ext_cfg.dir_colors, 0, sizeof(ext_cfg.dir_colors));
+        ext_cfg.led_ext |= LED_EXT_DIRS;
     }
     if (ext_cfg.magic != PK_CONFIG_MAGIC) {
         pk_set_factory_defaults();
@@ -811,6 +883,8 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[6] = ext_cfg.caps_hs[0];
                 data[7] = ext_cfg.caps_hs[1];
                 for (uint8_t i = 0; i < 8; i++) data[8 + i] = layer_fx_get(i);
+                data[16] = ext_cfg.dir_colors[0];
+                data[17] = ext_cfg.dir_colors[1];
                 break;
             }
 #endif
@@ -921,15 +995,20 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             }
 #ifdef RGBLIGHT_ENABLE
             case VAL_LEDS_EXT: {
-                /* only the bits this firmware knows: 0xFF would read as "never written" */
+                /* 0xFF would read as "never written": speed 3 doesn't exist, so it can't be */
+                if ((data[3] & LED_EXT_SPEED_MASK) == LED_EXT_SPEED_MASK) data[3] &= ~LED_EXT_SPEED_MASK;
                 ext_cfg.led_ext = (data[3] & (LED_EXT_SNIPER | LED_EXT_DIM | LED_EXT_CAPS | LED_EXT_SPEED_MASK)) |
-                                  LED_EXT_SET | LED_EXT_LAYER_FX;
+                                  LED_EXT_SET | LED_EXT_LAYER_FX | LED_EXT_DIRS;
                 ext_cfg.sniper_hs[0] = data[4];
                 ext_cfg.sniper_hs[1] = data[5];
                 ext_cfg.caps_hs[0]   = data[6];
                 ext_cfg.caps_hs[1]   = data[7];
                 /* an app that doesn't know them leaves the bit out: keep them */
                 if (data[3] & LED_EXT_LAYER_FX) layer_fx_put(&data[8]);
+                if (data[3] & LED_EXT_DIRS) {
+                    ext_cfg.dir_colors[0] = data[16];
+                    ext_cfg.dir_colors[1] = data[17];
+                }
                 pk_refresh_leds();
                 break;
             }
@@ -1438,6 +1517,8 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
 #ifdef RGBLIGHT_ENABLE
         uint32_t moved = led_motion + (uint32_t)abs(mouse_report.x) + (uint32_t)abs(mouse_report.y);
         led_motion     = moved > 0xFFFF ? 0xFFFF : (uint16_t)moved;
+        led_move_x     = add_move(led_move_x, mouse_report.x);
+        led_move_y     = add_move(led_move_y, mouse_report.y);
 #endif
 
         /* 0. Software CPI scale (sniper below the sensor's minimum) */

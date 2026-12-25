@@ -64,8 +64,8 @@ APIs (its pip package ships the library for both). Details that matter:
 ## 5. Firmware: built by CI, flashed by any computer
 
 **Decision:** CI builds the firmware for every push; ready-made files for all three
-trackballs are kept in `firmware/prebuilt/`. Kloopy's Build & Flash offers "Flash
-Ready-Made Firmware" and "Choose File…" when the computer can't build.
+trackballs are kept in `firmware/prebuilt/`. Kloopy's firmware window offers them, and any
+`.uf2` file, also when the computer can't build.
 
 **Why:** the firmware runs on the trackball, so one file works whatever computer flashes
 it. Installing the QMK toolchain on Windows (QMK MSYS) or an old Mac (unsupported by
@@ -214,3 +214,13 @@ Basic mode hides the expert parts of a page or shows its own controls instead (t
 one undo and one way to the trackball, and switching can't change anything. A hidden setting that does
 something is named in a line on the page. Expert mode has everything. Kloopy asks once, at the first start
 or after the update, which mode to use; without an answer it stays in expert mode and asks again.
+
+## 14. Firmware in three steps, and what "Done" means (2026-12)
+
+Choose, check, flash, instead of everything in one window. The check page replaces the confirmation box; the
+trackball is only asked for the 2 s hold after the click on Flash, because it waits just 10 s, and a run can't
+be left without a question. The backup is read from the trackball at that click, and without it nothing is
+flashed. A bootloader drive that appears while the trackball is still connected may belong to another board, so
+Kloopy asks; with two drives it waits. The file must still have the SHA-256 it had when checked. A run counts as
+done only if the trackball reports the recipe id found in the file (unknown for stock and older files). Files are
+matched to a trackball by the USB id inside the image, no longer by their name.

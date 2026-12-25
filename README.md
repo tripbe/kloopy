@@ -155,12 +155,15 @@ on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait 
 guide support, the experimental gestures per layer, layer count, double-tap window, wiggle
 sensitivity, NKRO, debug console; on the Nano 2 also the button mode) are written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
-Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**
-(the file in `firmware/prebuilt/`) and **Choose File…** for any other `.uf2`.
+
+The window goes in three steps: choose the firmware, check it, flash it. Besides your own build it
+takes ready-made firmware (`firmware/prebuilt/`), an earlier build, or any other `.uf2` file; those
+need no QMK tools. **Load a Firmware File…** on the Firmware page (in both modes) goes straight to
+the file.
 
 ### Firmware manager
 
-The Build & Flash dialog is also the firmware manager:
+The same window is also the firmware manager:
 
 - **Recipes:** a recipe is the product, the firmware (Kloopy's, or **Ploopy stock** to go
   back) and the build options. Save, delete, import and export them; they live in the

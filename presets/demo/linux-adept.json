@@ -302,6 +302,12 @@
         "auto",
         "auto"
       ],
+      "direction_colors": [
+        "layer",
+        "layer",
+        "layer",
+        "layer"
+      ],
       "layer_colors": [
         "#177beb",
         "#0eeb0e",

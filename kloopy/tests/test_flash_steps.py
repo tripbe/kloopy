@@ -1,0 +1,337 @@
+"""The firmware window's guards: the backup, the bootloader drive, the file, and what counts as done.
+All with a simulated trackball and folders instead of drives."""
+
+import dataclasses
+import os
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from kloopy import build_dialog as bd  # noqa: E402
+from kloopy import firmware_builder as fb  # noqa: E402
+from kloopy.custom_channel import CustomChannelClient  # noqa: E402
+from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
+from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+
+RP2040 = 0xE48BFF56
+
+
+def uf2(pid=None, recipe=None, blocks=3, total=None, families=(RP2040,), base=0x10000000, skip=None, vid=0x5043):
+    """A made-up firmware file: blocks of 256 bytes with a USB descriptor and a recipe marker."""
+    image = bytearray(256 * blocks)
+    if pid is not None:
+        image[20:38] = bytes((18, 1)) + bytes(6) + struct.pack("<HH", vid, pid) + bytes(6)
+    if recipe is not None:
+        image[64:72] = b"KLRI" + struct.pack("<I", recipe)
+    out = b""
+    for i in range(blocks):
+        fam = families[i % len(families)]
+        number = 0 if i == skip else i
+        head = struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000 if fam else 0, base + 256 * i, 256, number,
+                           total or blocks, fam or 0)
+        out += head + bytes(image[256 * i:256 * i + 256]).ljust(476, b"\0") + struct.pack("<I", 0x0AB16F30)
+    return out
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.drive = self.tmp / "RPI-RP2"
+        self.drive.mkdir()
+
+    def file(self, name="mine.uf2", **kw):
+        p = self.tmp / name
+        p.write_bytes(uf2(**kw))
+        return p
+
+
+class FirmwareFileTests(Base):
+    def check(self, model=MODEL_APLUS, **kw):
+        return fb.check_firmware_file(self.file(**kw), model)
+
+    def test_reads_the_trackball_and_the_recipe_from_the_file(self):
+        got = self.check(pid=0x81DB, recipe=0xFB962E9B)
+        self.assertEqual((got.fits, got.chip_known, got.recipe_id), (True, True, 0xFB962E9B))
+        got = self.check(vid=0x1234, pid=0x5C47)  # another maker's id, or a chance match
+        self.assertEqual((got.fits, got.recipe_id), (False, None))
+        self.assertFalse(self.check(families=(None,)).chip_known)
+
+    def test_refuses_what_cannot_be_right(self):
+        for words, kw in (
+            ("for the Ploopy Adept", dict(pid=0x5C47)),
+            ("another Ploopy trackball", dict(pid=0x0001)),
+            ("another chip", dict(families=(0x68ED2B88,))),
+            ("mixes firmware", dict(families=(RP2040, 0x68ED2B88))),
+            ("mixes firmware", dict(families=(RP2040, None))),
+            ("should have 9", dict(total=9)),
+            ("blocks are missing", dict(skip=2)),
+            ("flash memory", dict(base=0x20000000)),
+            ("flash memory", dict(base=0x10001000)),
+        ):
+            with self.subTest(words, **kw), self.assertRaisesRegex(ValueError, words):
+                self.check(**kw)
+
+    def test_shipped_files_fit_only_their_trackball(self):
+        n = 0
+        for p in sorted(fb.prebuilt_dir().glob("*/*aplus*.uf2")):
+            n += 1
+            self.assertTrue(fb.check_firmware_file(p, MODEL_APLUS).fits)
+            with self.assertRaises(ValueError):
+                fb.check_firmware_file(p, MODEL_ADEPT)
+        self.assertTrue(n)
+
+
+class FlashGuardTests(Base):
+    """One run, driven by hand: `here` is whether the trackball is on USB, `drives` what is mounted."""
+
+    def setUp(self):
+        super().setUp()
+        self.here, self.drives, self.answers, self.asked = True, [], [], 0
+        self.recipe = None  # what the trackball reports when it is back; "stock": not Kloopy's
+        self.backups, self.restored = [], []
+
+        def question(*_a, **_k):
+            self.asked += 1
+            return self.answers.pop(0)
+
+        dev = mock.Mock(model=MODEL_APLUS, path="x")
+        probe = CustomChannelClient.probe_telemetry
+
+        def telemetry(client):
+            tel = probe(client)
+            return None if self.recipe == "stock" else dataclasses.replace(tel, recipe_id=self.recipe)
+
+        for p in (
+            mock.patch.object(bd, "list_connected_ploopy_devices", lambda: [dev] if self.here else []),
+            mock.patch.object(bd, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])),
+            mock.patch.object(CustomChannelClient, "probe_telemetry", telemetry),
+            mock.patch.object(fb, "find_rp2_mounts", lambda: list(self.drives)),
+            mock.patch.object(fb, "find_rp2_mount", lambda: next(iter(self.drives), None)),
+            mock.patch.object(fb, "rp2_block_device", lambda: None),
+            mock.patch.object(QMessageBox, "question", question),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_to_flash(self, path, backup=None, **kw):
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: "confirm",
+                                  backup=backup or (lambda: self.backups.append(1) or "kept.json"),
+                                  after_flash=lambda r: self.restored.append(r) or "Reconnected.", **kw)
+        self.addCleanup(dlg.deleteLater)
+        self.done = []
+        dlg.flashed.connect(lambda: self.done.append(1))
+        dlg.check_file(str(path))
+        self.assertEqual(self.backups, [])  # not before the click on Flash
+        dlg.btn_next.click()
+        dlg._timer.stop()
+        return dlg
+
+    def finish(self, dlg):
+        """The trackball leaves, its drive appears, the file is copied, the trackball is back."""
+        self.here, self.drives = False, [self.drive]
+        dlg._poll()
+        self.assertEqual(dlg._stage, "wait_device", dlg.log.toPlainText())
+        self.drives = []
+        dlg._poll()
+        self.here = True
+        dlg._poll()
+        dlg._timer.stop()
+
+    def copied(self):
+        return sorted(p.name for p in self.drive.iterdir())
+
+    def test_a_good_run(self):
+        self.recipe = 0x1234
+        dlg = self.run_to_flash(self.file(pid=0x81DB, recipe=0x1234))
+        self.assertIn("hold any of its buttons for 2 seconds", dlg.status.text())
+        self.assertTrue(dlg.is_busy() and dlg.btn_back.isHidden())
+        dlg._go(bd.PAGE_CHOOSE)
+        self.assertEqual(dlg.pages.currentIndex(), bd.PAGE_FLASH)  # a run stays on its page
+        self.finish(dlg)
+        self.assertEqual((self.done, self.restored, self.backups, self.asked), ([1], [True], [1], 0))
+        self.assertIn("✔ Done", dlg.status.text())
+        self.assertTrue(dlg.btn_back.isHidden())
+
+    def test_cancel(self):
+        withdrawn = []
+        for gone, words in ((False, "Nothing was flashed"), (True, "Unplug the trackball")):
+            self.here, self.drives, self.backups = True, [], []
+            dlg = self.run_to_flash(self.file(pid=0x81DB), withdraw=lambda: withdrawn.append(1))
+            self.assertFalse(dlg.btn_cancel.isHidden())
+            self.assertTrue(dlg.btn_close.isHidden())
+            self.here = not gone
+            dlg._poll()
+            dlg.btn_cancel.click()
+            self.assertIn(words, dlg.status.text())
+            self.assertFalse(dlg.is_busy() or dlg._timer.isActive())
+            self.assertTrue(dlg.btn_cancel.isHidden())
+            self.assertFalse(dlg.btn_close.isHidden() or dlg.btn_back.isHidden())
+            self.drives = [self.drive]
+            self.assertEqual(self.copied(), [])
+        self.assertEqual(withdrawn, [1])  # only while the trackball still waited
+        # once the firmware is copied, it asks first
+        self.here, self.drives, self.backups = True, [], []
+        dlg = self.run_to_flash(self.file(pid=0x81DB))
+        self.here, self.drives = False, [self.drive]
+        dlg._poll()
+        dlg._timer.stop()
+        self.answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+        dlg.btn_cancel.click()
+        self.assertEqual(dlg._stage, "wait_device")
+        dlg.btn_cancel.click()
+        self.assertIn("already on the trackball", dlg.status.text())
+
+    def test_the_trackball_stops_waiting(self):
+        from kloopy.custom_channel import (
+            BOOT_ARMED, BOOT_TIMED_OUT, CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_BOOTLOADER)
+
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        dev.connect()
+        dev.boot_auto_confirm = False
+        dev.xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_BOOTLOADER)
+        self.assertEqual(dev.boot_state, BOOT_ARMED)
+        CustomChannelClient(dev.xfer).withdraw_boot_request()
+        self.assertEqual(dev.boot_state, BOOT_TIMED_OUT)
+
+    def test_no_backup_no_flash(self):
+        def broken():
+            raise OSError("disk full")
+
+        for backup, words in ((broken, "disk full"), (lambda: None, "Cancelled")):
+            dlg = self.run_to_flash(self.file(pid=0x81DB), backup=backup)
+            self.assertIn(words, dlg.status.text())
+            self.assertFalse(dlg.is_busy())
+        # it was there when the window opened, but no longer
+        there = [True]
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: self.fail("asked"), backup=lambda: "x",
+                                  can_backup=lambda: there[0])
+        self.addCleanup(dlg.deleteLater)
+        dlg.check_file(str(self.file(pid=0x81DB)))
+        there[0] = False
+        dlg.btn_next.click()
+        self.assertIn("no longer connected", dlg.status.text())
+
+    def test_asks_about_a_drive_that_appears_while_the_trackball_is_still_there(self):
+        for answer, files in ((QMessageBox.StandardButton.No, []), (QMessageBox.StandardButton.Yes, ["mine.uf2"])):
+            self.asked, self.drives, self.answers, self.backups = 0, [], [answer], []
+            dlg = self.run_to_flash(self.file(pid=0x81DB))
+            self.drives = [self.drive]
+            for _ in range(6):
+                dlg._poll()
+                if not dlg.is_busy() or dlg._stage == "wait_device":
+                    break
+            dlg._timer.stop()
+            self.assertEqual((self.asked, self.copied()), (1, files))
+            dlg.cancel()
+
+    def test_two_drives_get_nothing(self):
+        other = self.tmp / "other"
+        other.mkdir()
+        dlg = self.run_to_flash(self.file(pid=0x81DB))
+        self.here, self.drives = False, [other, self.drive]
+        dlg._poll()
+        dlg._poll()
+        self.assertIn("More than one", dlg.status.text())
+        self.assertEqual((dlg._stage, self.copied(), list(other.iterdir())), ("wait_rp2", [], []))
+        self.drives, self.answers = [self.drive], [QMessageBox.StandardButton.Yes]
+        dlg._poll()  # asks which one is left
+        dlg._poll()
+        dlg._timer.stop()
+        self.assertEqual((self.asked, self.copied()), (1, ["mine.uf2"]))
+        dlg.cancel()
+        # both there from the start: not even asked
+        self.here, self.drives, self.backups = True, [other, self.drive], []
+        dlg = self.run_to_flash(self.file("two.uf2", pid=0x81DB))
+        self.assertIn("More than one", dlg.status.text())
+        self.assertNotIn("two.uf2", self.copied())
+
+    def test_not_done_unless_the_files_firmware_is_back(self):
+        for back, words in (("stock", "without Kloopy"), (0x9999, "different firmware"), (None, "different firmware")):
+            self.recipe, self.here, self.drives, self.backups, self.restored = back, True, [], [], []
+            dlg = self.run_to_flash(self.file(pid=0x81DB, recipe=0x1234))
+            self.finish(dlg)
+            self.assertIn(words, dlg.status.text())
+            self.assertNotIn("✔ Done", dlg.log.toPlainText())
+            self.assertEqual((self.done, self.restored), ([], [True]))  # the buttons are still put back
+            self.assertFalse(dlg.btn_back.isHidden())
+        # a file that doesn't say what it is can't be compared
+        self.recipe, self.here, self.drives, self.backups = "stock", True, [], []
+        dlg = self.run_to_flash(self.file(pid=0x81DB))
+        self.finish(dlg)
+        self.assertEqual(self.done, [1])
+
+    def test_a_file_that_changed_after_the_check_is_not_copied(self):
+        path = self.file(pid=0x81DB)
+        dlg = self.run_to_flash(path)
+        path.write_bytes(uf2(pid=0x81DB, recipe=5))
+        self.here, self.drives = False, [self.drive]
+        dlg._poll()
+        self.assertIn("has changed", dlg.status.text())
+        self.assertEqual(self.copied(), [])
+
+    def test_check_page_says_what_the_file_is(self):
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: self.fail("asked"), backup=lambda: "x", basic=True)
+        self.addCleanup(dlg.deleteLater)
+        dlg.check_file(str(self.file(pid=0x81DB, recipe=0xABCD)))
+        self.assertIn("Kloopy's firmware", dlg.lbl_new.text())
+        self.assertTrue(dlg.btn_next.isEnabled())
+        dlg.check_file(str(self.file()))
+        self.assertIn("Not Kloopy's firmware", dlg.lbl_new.text())
+        self.assertIn("can't tell which trackball", dlg.lbl_warn.text())
+        self.assertFalse(dlg.btn_next.isEnabled())
+        dlg.chk_sure.setChecked(True)
+        self.assertTrue(dlg.btn_next.isEnabled())
+        dlg._go(bd.PAGE_CHOOSE)
+        with mock.patch.object(QMessageBox, "warning") as warn:
+            dlg.check_file(str(self.file(pid=0x5C47)))
+        self.assertIn("Adept", warn.call_args[0][2])
+        self.assertEqual(dlg.pages.currentIndex(), bd.PAGE_CHOOSE)
+
+
+class OlderFirmwareTests(Base):
+    def test_says_when_the_ready_made_file_is_older(self):
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        dev.connect()
+        tel = CustomChannelClient(dev.xfer).probe_telemetry()
+        for date, older in (("2099-01-01", True), ("2020-01-01", False)):
+            dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: False, telemetry=dataclasses.replace(tel, build_date=date))
+            self.addCleanup(dlg.deleteLater)
+            dlg.next()
+            self.assertEqual("older than" in dlg.lbl_warn.text(), older)
+
+
+class BackupFromTheTrackballTests(Base):
+    def test_the_backup_is_taken_at_the_flash(self):
+        from kloopy import main_window as mw
+        from kloopy.profiles import ProfileStore
+
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        win = mw.MainWindow(device=dev, store=ProfileStore(base_dir=self.tmp / "store"))
+        self.addCleanup(win.close)
+        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+                mock.patch.object(bd, "BuildFlashDialog") as made:
+            win._open_build_flash_dialog()
+            args = made.call_args[1]
+            self.assertTrue(args["can_backup"]())
+            kept = set((self.tmp / "store").rglob("*pre_flash*"))
+            self.assertEqual(kept, set())  # opening the window keeps nothing yet
+            dev.set_keycode(0, 0, 0x0005)  # changed while the window is open
+            self.assertTrue(Path(args["backup"]()).is_file())
+            with mock.patch.object(win, "_after_flash", return_value="ok") as after:
+                args["after_flash"](True)
+            self.assertEqual(after.call_args[0][0][0][0], 0x0005)
+            with mock.patch.object(win, "_confirm_unsaved", return_value=False):
+                self.assertIsNone(args["backup"]())
+
+
+if __name__ == "__main__":
+    unittest.main()

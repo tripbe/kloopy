@@ -292,7 +292,7 @@ class PagesTests(unittest.TestCase):
             with mock.patch.object(win, "_open_build_flash_dialog") as flash:
                 panel._variant_btns["standard"].setChecked(True)
                 panel.btn_flash_ready.click()
-            flash.assert_called_once_with(variant_id="standard", ready_made=True)
+            flash.assert_called_once_with(variant_id="standard")
 
     def test_firmware_page_on_stock_firmware_and_without_a_trackball(self):
         win = self.window(BASIC, custom=False)
@@ -314,22 +314,31 @@ class PagesTests(unittest.TestCase):
             with mock.patch("kloopy.firmware_builder.prebuilt_date", return_value=ready):
                 self.assertEqual("newer" in running_firmware_text("aplus", rid, built), newer, (ready, built))
 
-    def test_short_flash_window_keeps_every_step(self):
-        from kloopy.build_dialog import BuildFlashDialog
+    def test_firmware_window_goes_step_by_step(self):
+        from kloopy import build_dialog as bd
 
-        for short in (True, False):
-            dlg = BuildFlashDialog(MODELS_BY_ID["nano2"], lambda: True, keymap_backup="x.json",
-                                   variant_id="nano-click-gestures", ready_made=short)
+        for basic in (True, False):
+            dlg = bd.BuildFlashDialog(MODELS_BY_ID["nano2"], lambda: self.fail("asked before Flash"),
+                                      backup=lambda: "x.json", variant_id="nano-click-gestures", basic=basic)
             self.addCleanup(dlg.deleteLater)
-            self.assertEqual(dlg._variant.id, "nano-click-gestures")
             self.assertEqual(dlg.cmb_variant.currentData(), "nano-click-gestures")
-            for w in (dlg.cmb_variant, dlg.chk_restore, dlg.btn_flash_prebuilt, dlg.btn_cancel, dlg.log):
-                self.assertFalse(w.isHidden())
+            self.assertEqual(dlg._sources["build"].isHidden(), basic)
+            self.assertFalse(dlg._sources["file"].isHidden())  # your own firmware, in both modes
+            dlg.btn_next.click()
+            self.assertEqual(dlg.pages.currentIndex(), bd.PAGE_CHECK)
+            self.assertIn("ready-made", dlg.lbl_new.text())
+            self.assertTrue(dlg.chk_sure.isHidden() and dlg.btn_next.isEnabled())
             self.assertTrue(dlg.chk_restore.isChecked())
-            self.assertEqual(dlg.btn_start.isHidden(), short)
-            with mock.patch.object(dlg, "flash_file") as flash:
-                dlg.btn_flash_prebuilt.click()
-            self.assertIn("nano-click-gestures", flash.call_args[0][0])
+            dlg.btn_back.click()
+            self.assertEqual(dlg.pages.currentIndex(), bd.PAGE_CHOOSE)
+
+    def test_load_a_firmware_file_from_the_page(self):
+        for mode in (BASIC, EXPERT):
+            win = self.window(mode)
+            self.assertFalse(win.custom_fw_panel.file_card.isHidden())
+            with mock.patch.object(win, "_open_build_flash_dialog") as flash:
+                win.custom_fw_panel.btn_flash_file.click()
+            flash.assert_called_once_with(source="file")
 
     def test_newer_led_settings(self):
         win = self.window(EXPERT)
@@ -349,7 +358,7 @@ class PagesTests(unittest.TestCase):
         self.assertEqual((back.sniper_color, back.caps_color, back.idle_dim, back.pulse_speed, back.sniper_hs),
                          (True, True, True, "fast", (10, 200)))
         self.assertEqual(LedSettings.from_dict(leds.to_dict()).to_dict(), leds.to_dict())
-        self.assertEqual(win.device._ext_buf[(0x31, 0)][3], 0x80 | 0x20 | 0x01 | 0x02 | 0x04 | (2 << 3))  # LED_EXT_*
+        self.assertEqual(win.device._ext_buf[(0x31, 0)][3], 0x80 | 0x40 | 0x20 | 0x01 | 0x02 | 0x04 | (2 << 3))  # LED_EXT_*
 
     def test_an_effect_for_each_layer(self):
         for mode in (BASIC, EXPERT):
@@ -373,6 +382,45 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(LedSettings.from_dict(leds.to_dict()).layer_fx, leds.layer_fx)
         self.assertEqual(LedSettings.from_dict({"layer_effects": ["laser", "disco"]}).layer_fx,
                          ["laser"] + ["auto"] * 7)
+
+    def test_a_colour_for_each_direction_of_the_ball(self):
+        for mode in (BASIC, EXPERT):
+            win = self.window(mode)
+            panel, client = win.custom_fw_panel, CustomChannelClient(win.device.xfer)
+            client.probe_telemetry()
+            win.show_page("leds")
+            self.assertTrue(panel.dir_box.isHidden())  # only with an effect that uses them
+            panel.cmb_led_theme.setCurrentIndex(panel.cmb_led_theme.findData("Follows the ball"))
+            panel.cmb_led_theme.activated.emit(panel.cmb_led_theme.currentIndex())
+            self.assertFalse(panel.dir_box.isHidden())
+            for cmb, name in zip(panel._dir_cmbs, ("red", "layer", "white", "blue")):
+                cmb.setCurrentIndex(cmb.findData(name))
+            win._settle_settings()
+            self.assertEqual(list(win.device._ext_buf[(0x31, 0)][16:18]), [0x01, 0xAF])
+            leds = client.read_leds()
+            self.assertEqual(leds.dir_colors, ["red", "layer", "white", "blue"])
+            self.assertEqual(LedSettings.from_dict(leds.to_dict()).dir_colors, leds.dir_colors)
+            win.btn_undo.click()
+            self.assertEqual(client.read_leds().dir_colors, ["layer"] * 4)
+        self.assertEqual(LedSettings.from_dict({"direction_colors": ["pink", "red"]}).dir_colors,
+                         ["layer", "red", "layer", "layer"])
+        client.has_dirs = False  # firmware from before them: left out of the packet
+        with mock.patch.object(client, "_xfer", wraps=client._xfer) as xfer:
+            client.write_leds(leds)
+        sent = xfer.call_args_list[-1].args
+        self.assertEqual((sent[3] & 0x40, len(sent)), (0, 16))
+
+    def test_firmware_is_the_last_menu_item_after_a_line(self):
+        for mode in (BASIC, EXPERT):
+            win = self.window(mode)
+            nav = win.nav
+            win.show()
+            self.app.processEvents()
+            shown = [nav.item(i) for i in range(nav.count()) if not nav.item(i).isHidden()]
+            self.assertEqual([i.text() for i in shown[-2:]], ["", "Firmware"])
+            self.assertTrue(shown[-3].text())  # one line, not two
+            rule = nav.itemWidget(shown[-2])
+            self.assertTrue(rule.isVisible() and rule.geometry().height() > 0)
 
     def test_led_themes(self):
         from kloopy.custom_channel import LAYER_FX, LED_THEMES

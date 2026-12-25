@@ -218,15 +218,21 @@ def rp2_candidates() -> List[Path]:
     return _linux_candidates()
 
 
-def find_rp2_mount() -> Optional[Path]:
-    """The mounted RP2040 bootloader drive, recognised by its INFO_UF2.TXT, if any."""
+def find_rp2_mounts() -> List[Path]:
+    """The mounted RP2040 bootloader drives, recognised by their INFO_UF2.TXT."""
+    out: List[Path] = []
     for p in rp2_candidates():
         try:
-            if (p / RP2_MARKER).is_file():
-                return p
+            if (p / RP2_MARKER).is_file() and p not in out:
+                out.append(p)
         except OSError:
             continue
-    return None
+    return out
+
+
+def find_rp2_mount() -> Optional[Path]:
+    """The first mounted RP2040 bootloader drive, if any."""
+    return next(iter(find_rp2_mounts()), None)
 
 
 def rp2_block_device() -> Optional[Path]:

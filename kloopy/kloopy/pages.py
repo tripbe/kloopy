@@ -39,10 +39,10 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("gestures", "Gestures", False),
     ("leds", "LED ring", False),
     ("profiles", "Profiles", False),
-    ("firmware", "Firmware", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
     ("memory", "Memory", True),
+    ("firmware", "Firmware", False),  # last and set apart: not a setting
 )
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
 PICTURE_PAGES = {"buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
@@ -136,14 +136,17 @@ class PagesMixin:
             body = bodies[key]
             if key in ("pointer", "gestures", "leds", "taphold", "memory"):
                 body = self._with_lock_bar(key, body)
-            if key == "macros":  # a line before the expert pages
-                line = self._nav_line = QListWidgetItem("")
+            if key in ("macros", "firmware"):  # a line before the expert pages, and before the firmware
+                line = QListWidgetItem("")
                 line.setFlags(Qt.ItemFlag.NoItemFlags)
-                line.setSizeHint(QSize(10, 12))
+                line.setSizeHint(QSize(10, 20))  # the style's item padding and margin take 18
                 self.nav.addItem(line)
                 rule = QFrame()
-                rule.setFrameShape(QFrame.Shape.HLine)
+                rule.setFixedHeight(1)
+                rule.setStyleSheet("background: palette(mid);")
                 self.nav.setItemWidget(line, rule)
+                if key == "macros":
+                    self._nav_line = line
             self.page_index[key] = self.right_tabs.addTab(body, title)
             item = QListWidgetItem(title.replace("&&", "&"))
             item.setData(Qt.ItemDataRole.UserRole, key)
@@ -158,7 +161,9 @@ class PagesMixin:
         self.custom_fw_panel.pageRequested.connect(self.show_page)
         self.custom_fw_panel.firmwareInfoRequested.connect(self._show_firmware_info)
         self.custom_fw_panel.flashVariantRequested.connect(
-            lambda vid: self._open_build_flash_dialog(variant_id=vid, ready_made=True))
+            lambda vid: self._open_build_flash_dialog(variant_id=vid))
+        self.custom_fw_panel.flashFileRequested.connect(
+            lambda: self._open_build_flash_dialog(source="file"))
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -436,7 +441,7 @@ class PagesMixin:
     def _show_firmware_info(self) -> None:
         dlg = FirmwareInfoDialog(self.model, self)
         if dlg.exec():
-            self._open_build_flash_dialog(ready_made=self.ui_mode == BASIC)
+            self._open_build_flash_dialog()
 
     def _expert_in_use(self) -> List[str]:
         """Settings of this page that basic mode hides and that do something."""

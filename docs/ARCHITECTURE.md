@@ -107,7 +107,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
-| 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02) |
+| 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02), 16-17 the colour for each direction of the ball (bit 0x04) |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
@@ -342,7 +342,7 @@ A profile or layer file is shown in the normal main window before it is on the t
 ### Data flow: flashing firmware
 
 ```
-User clicks Build & Flash ──► build_dialog.py
+User chooses firmware ─────► build_dialog.py (1. choose, 2. check, 3. flash)
                                   │
                     ┌─────────────┼─────────────┐
                     ▼             ▼             ▼
@@ -355,11 +355,13 @@ User clicks Build & Flash ──► build_dialog.py
                           .uf2 file produced
                                   │
                                   ▼
-                    inspect_uf2() validates (magic, family ID);
+                    check_firmware_file(): complete, for the RP2040, not for
+                    another Ploopy (USB id in the image), recipe id, SHA-256;
                     ready-made files also match firmware/prebuilt/SHA256SUMS
                                   │
                                   ▼
-                    Back up button map + macros (profiles.py)
+                    Click on Flash: back up button map + macros from the
+                    trackball (profiles.py); no backup, no flash
                                   │
                                   ▼
                     SAVE_OP_BOOTLOADER → bootguard window
@@ -370,16 +372,18 @@ User clicks Build & Flash ──► build_dialog.py
                     User holds button 2 s → UF2 bootloader
                                   │
                                   ▼
-                    platform_support.find_rp2_mount()
+                    platform_support.find_rp2_mounts(): asks if the trackball
+                    never left, waits while there is more than one
                                   │
                                   ▼
-                    Copy .uf2 to RPI-RP2 drive
+                    Copy .uf2 to RPI-RP2 drive, if its SHA-256 is unchanged
                                   │
                                   ▼
                     Wait for trackball to re-enumerate
                                   │
                                   ▼
-                    Restore button map + macros
+                    Restore button map + macros; "Done" only if the trackball
+                    reports the recipe id that the file has
 ```
 
 ## Build & packaging architecture
