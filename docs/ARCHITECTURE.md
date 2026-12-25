@@ -179,10 +179,10 @@ capability byte and still jumps at once.
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                        main_window.py                             │
-│  • Top-level window: device selector, tabs, Import/Export, log   │
+│  • Top-level window: device selector, pages, Import/Export, log  │
 │  • Profiles & backups, keyboard shortcuts, tray icon             │
 ├──────────────────────────────────────────────────────────────────┤
-│  Tabs                                                            │
+│  Pages (pages.py: page list, modes; basic_ui.py: basic mode)   │
 │  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
@@ -198,7 +198,7 @@ capability byte and still jumps at once.
 │  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
-│  ├── profiles_tab.py    The Profiles tab                         │
+│  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
@@ -297,7 +297,7 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                   Sends VAL_INFO (channel 0x50) to detect custom firmware
                        │
                        ▼
-                  custom_tabs.py shows/hides custom settings tabs
+                  custom_tabs.py shows/hides its sections, pages.py the pages
 ```
 
 ### Saving (`saving.py`, `settings_dialog.py`)
@@ -478,5 +478,5 @@ built on). See [DECISIONS.md](DECISIONS.md) #9 and [SECURITY_REVIEW.md](SECURITY
 - [SECURITY_REVIEW.md](SECURITY_REVIEW.md) — threat model and remediations
 - [TOUR.md](TOUR.md) — visual walkthrough of the app
 - [TODO.md](TODO.md) — planned features
-- [UI-BRIEF.md](UI-BRIEF.md) — goal and rules for simple and expert mode
+- [UI-BRIEF.md](UI-BRIEF.md) — goal and rules for basic and expert mode
 - [EXPERIMENTS.md](EXPERIMENTS.md) — ideas for a later review, not planned

@@ -206,3 +206,11 @@ button, and Undo covered only some of it. Now a setting decides for all of them:
 default), or waiting for Save. Macros and tap/hold slots keep a "Done" in both, because a half-finished
 one must not run. Settings are stored a moment after the last change, not on every slider step, to spare
 the flash. Names and the computer's own mouse settings aren't on the trackball and are stored directly.
+
+## 13. One set of pages, two modes (2026-12)
+
+Basic mode hides the expert parts of a page or shows its own controls instead (tiles, sliders;
+`basic_ui.py`). Those hold no values: they move the expert controls, so there is one value per setting,
+one undo and one way to the trackball, and switching can't change anything. A hidden setting that does
+something is named in a line on the page. Expert mode has everything. Kloopy asks once, at the first start
+or after the update, which mode to use; without an answer it stays in expert mode and asks again.

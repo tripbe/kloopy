@@ -99,10 +99,8 @@ class HudSettingsDialog(QDialog):
         self.sld_size.setRange(200, 800)
         self.sld_size.setSingleStep(20)
         self.sld_size.setValue(s.size)
-        self.lbl_size = QLabel()
-        self.sld_size.valueChanged.connect(lambda v: self.lbl_size.setText(f"{v} px"))
-        self.lbl_size.setText(f"{s.size} px")
-        form.addRow("Size:", self._row(self.sld_size, self.lbl_size))
+        self.spin_size = self._number_for(self.sld_size, " px")
+        form.addRow("Size:", self._row(self.sld_size, self.spin_size))
 
         self.cmb_position = QComboBox()
         self.cmb_position.addItem("At the pointer", "pointer")
@@ -119,9 +117,8 @@ class HudSettingsDialog(QDialog):
         self.sld_opacity = QSlider(Qt.Orientation.Horizontal)
         self.sld_opacity.setRange(30, 100)
         self.sld_opacity.setValue(round(s.opacity * 100))
-        self.lbl_opacity = QLabel(f"{round(s.opacity * 100)} %")
-        self.sld_opacity.valueChanged.connect(lambda v: self.lbl_opacity.setText(f"{v} %"))
-        form.addRow("Opacity:", self._row(self.sld_opacity, self.lbl_opacity))
+        self.spin_opacity = self._number_for(self.sld_opacity, " %")
+        form.addRow("Opacity:", self._row(self.sld_opacity, self.spin_opacity))
 
         self.cmb_style = QComboBox()
         self.cmb_style.addItem("Dark disc behind the labels", "disc")
@@ -146,9 +143,8 @@ class HudSettingsDialog(QDialog):
         self.sld_text.setRange(80, 150)
         self.sld_text.setSingleStep(10)
         self.sld_text.setValue(s.text_size)
-        self.lbl_text = QLabel(f"{s.text_size} %")
-        self.sld_text.valueChanged.connect(lambda v: self.lbl_text.setText(f"{v} %"))
-        form.addRow("Text size:", self._row(self.sld_text, self.lbl_text))
+        self.spin_text = self._number_for(self.sld_text, " %")
+        form.addRow("Text size:", self._row(self.sld_text, self.spin_text))
 
         self.chk_keys = QCheckBox("Show the shortcut keys under each action")
         self.chk_keys.setChecked(s.show_keys)
@@ -183,6 +179,18 @@ class HudSettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+
+    @staticmethod
+    def _number_for(slider: QSlider, suffix: str) -> QSpinBox:
+        """A number field next to a slider, for an exact value."""
+        spin = QSpinBox()
+        spin.setRange(slider.minimum(), slider.maximum())
+        spin.setSingleStep(slider.singleStep())
+        spin.setSuffix(suffix)
+        spin.setValue(slider.value())
+        slider.valueChanged.connect(spin.setValue)
+        spin.valueChanged.connect(slider.setValue)
+        return spin
 
     @staticmethod
     def _row(*widgets: QWidget) -> QWidget:

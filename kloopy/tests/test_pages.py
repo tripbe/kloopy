@@ -1,0 +1,394 @@
+"""The pages and the Basic | Expert switch (pages.py)."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
+
+from kloopy import app as app_module  # noqa: E402
+from kloopy.devices import MODELS_BY_ID  # noqa: E402
+from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
+from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
+from kloopy.profiles import ProfileStore  # noqa: E402
+from kloopy.settings_dialog import SettingsDialog  # noqa: E402
+
+COMMON = {"buttons", "pointer", "gestures", "profiles"}
+
+
+class PagesTests(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+
+    def window(self, mode=None, model="aplus", custom=True, **kw):
+        store = ProfileStore(base_dir=self.base)
+        if mode:
+            store.update_ui_state(mode=mode)
+        dev = MockPloopyDevice(model=MODELS_BY_ID[model], simulate_custom_firmware=custom, **kw)
+        win = MainWindow(device=dev, store=store)
+        self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
+        return win
+
+    def shown(self, win):
+        return {k for k, item in win._nav_items.items() if not item.isHidden()}
+
+    def test_pages_of_each_mode_and_trackball(self):
+        everything = {k for k, _t, _e in PAGES}
+        win = self.window()
+        self.assertEqual(win.ui_mode, EXPERT)  # nothing stored: whoever upgrades keeps everything
+        self.assertEqual(self.shown(win), everything)
+        win.set_ui_mode(BASIC)
+        self.assertEqual(self.shown(win), COMMON | {"leds"})
+        for model in ("nano2", "adept"):
+            other = self.window(BASIC, model)
+            self.assertEqual(self.shown(other), COMMON, model)
+            other.set_ui_mode(EXPERT)
+            self.assertEqual(self.shown(other), everything - {"leds"}, model)
+
+    def test_every_setting_can_be_reached_in_expert_mode(self):
+        win = self.window(EXPERT)
+        win.resize(1400, 900)
+        win.show()
+        panel = win.custom_fw_panel
+        panel.btn_wheel_adv.setChecked(True)
+        seen = set()
+        for key in win.page_index:
+            self.assertTrue(win.show_page(key))
+            self.app.processEvents()
+            seen |= {name for name, w in vars(panel).items()
+                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
+        controls = {name for name, w in vars(panel).items()
+                    if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
+        # these two show only in some situations, whatever the mode
+        self.assertLessEqual(controls - seen, {"btn_change_variant", "btn_accel_flat", "cmb_led_idle"})
+
+    def test_expert_mode_has_a_number_next_to_every_slider(self):
+        win = self.window(EXPERT)
+        win.show()
+        for key in win.page_index:
+            win.show_page(key)
+            self.app.processEvents()
+            for sld in win.right_tabs.currentWidget().findChildren(QSlider):
+                if sld.isVisible():
+                    spins = [s for s in sld.parentWidget().findChildren(QAbstractSpinBox) if s.isVisible()]
+                    self.assertTrue(spins, f"a slider on {key} has no number field")
+        panel = win.custom_fw_panel
+        panel.spn_straighten.setValue(75)
+        self.assertEqual(panel.sld_straighten.value(), 75)
+        panel.spn_vert_div.setValue(7)
+        self.assertEqual(panel.collect_config_from_ui().wheels.vert_speed_div, 7)
+
+    def test_guide_settings_have_numbers_too(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.base)}):
+            dlg = HudSettingsDialog()
+        self.addCleanup(dlg.deleteLater)
+        for spin, slider in ((dlg.spin_size, dlg.sld_size), (dlg.spin_opacity, dlg.sld_opacity),
+                             (dlg.spin_text, dlg.sld_text)):
+            self.assertIsInstance(spin, QSpinBox)
+            spin.setValue(spin.minimum() + 5)
+            self.assertEqual(slider.value(), slider.minimum() + 5)
+
+    def test_switching_changes_no_setting(self):
+        win = self.window(EXPERT)
+        panel = win.custom_fw_panel
+        panel.spn_sensor_angle.setValue(15)
+        panel.chk_led_fade.setChecked(not panel.chk_led_fade.isChecked())
+        panel.cmb_led_pulse.setCurrentIndex(1)
+        before = panel.collect_config_from_ui().to_dict()
+        keymap = [list(row) for row in win.keymap]
+        win.set_ui_mode(BASIC)
+        self.assertEqual(panel.collect_config_from_ui().to_dict(), before)
+        win.set_ui_mode(EXPERT)
+        self.assertEqual(panel.collect_config_from_ui().to_dict(), before)
+        self.assertEqual(win.keymap, keymap)
+
+    def test_mode_is_remembered_and_in_the_settings_window(self):
+        win = self.window()
+        dlg = SettingsDialog(win)
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(dlg.mode_toggle.isChecked())
+        dlg.mode_toggle.click()
+        self.assertEqual(win.ui_mode, BASIC)
+        self.assertFalse(win.mode_switch.isChecked())  # one toggle: on = expert
+        self.assertEqual(self.window().ui_mode, BASIC)
+        win.mode_switch.click()
+        self.assertEqual(self.window().ui_mode, EXPERT)
+
+    def test_basic_mode_leaves_an_expert_page(self):
+        win = self.window(EXPERT)
+        win.show_page("macros")
+        win.set_ui_mode(BASIC)
+        self.assertEqual(win.page, "buttons")
+        self.assertFalse(win.show_page("macros"))
+        self.assertEqual(win.nav.currentItem().text(), "Buttons")
+
+    def test_tap_hold_button_in_basic_mode_stays_on_buttons(self):
+        win = self.window(BASIC)
+        win._write_single_keycode(0, 1, 0x7E4F)
+        win._on_button_selected(1)
+        self.assertEqual(win.page, "buttons")
+
+    def test_basic_mode_says_when_an_expert_setting_is_in_use(self):
+        win = self.window(EXPERT)
+        win.custom_fw_panel.spn_sensor_angle.setValue(15)
+        win.custom_fw_panel.collect_config_from_ui()
+        win.show_page("pointer")
+        self.assertTrue(win.expert_note.isHidden())
+        win.set_ui_mode(BASIC)
+        self.assertFalse(win.expert_note.isHidden())
+        self.assertIn("rotation (15°)", win.lbl_expert_note.text())
+        win.show_page("profiles")
+        self.assertTrue(win.expert_note.isHidden())
+
+    def tile(self, win, text):
+        return next(b for b, _c in win.picker.tiles.tiles if b.text() == text)
+
+    def test_tiles_set_the_button(self):
+        win = self.window(BASIC)
+        win._on_button_selected(2)
+        self.assertEqual(win.picker.lbl_title.text(), "Button 3: Forward")
+        self.assertTrue(self.tile(win, "Forward").isChecked())
+        self.tile(win, "Copy").click()
+        self.assertEqual(win.device.get_keycode(0, 2), self.tile(win, "Copy").property("code"))
+        self.assertTrue(self.tile(win, "Copy").isChecked())
+        self.assertFalse(self.tile(win, "Forward").isChecked())
+        steps = len(win._undo_stack)
+        self.tile(win, "Copy").click()  # already set: nothing to write or undo
+        self.assertEqual(len(win._undo_stack), steps)
+        self.assertTrue(self.tile(win, "Copy").isChecked())
+
+    def test_search_shortcut_and_layers_come_back_to_the_tiles(self):
+        win = self.window(BASIC)
+        picker = win.picker
+        win._on_button_selected(2)
+        picker.search.setText("volume up")
+        self.assertTrue(picker.tiles.isHidden())
+        self.assertTrue(picker.tree.isHidden())
+        item = picker.list.item(0)
+        self.assertNotIn("[", item.text())
+        picker._on_item_activated(item)
+        self.assertFalse(picker.tiles.isHidden())
+        self.assertEqual(picker.search.text(), "")
+        picker.tiles.btn_shortcut.click()
+        self.assertIs(picker.stack.currentWidget(), picker._pages[1][1])
+        self.assertFalse(picker.btn_back.isHidden())
+        picker.btn_back.click()
+        self.assertFalse(picker.tiles.isHidden())
+        picker.tiles.btn_layer.click()
+        self.assertIs(picker.stack.currentWidget(), picker.layer_form)
+        win._on_button_selected(3)  # another button: its tiles
+        self.assertFalse(picker.tiles.isHidden())
+        win.set_ui_mode(EXPERT)
+        self.assertTrue(picker.tiles.isHidden())
+        self.assertFalse(picker.tree.isHidden())
+
+    def test_no_key_codes_in_basic_mode(self):
+        win = self.window(BASIC)
+        self.assertTrue(win.selection_summary.isHidden())
+        win.picker.search.setText("sniper")
+        texts = "\n".join(win.picker.list.item(i).text() for i in range(win.picker.list.count()))
+        self.assertIn("Sniper", texts)
+        self.assertNotIn("PKC_", texts)
+        self.assertNotIn("Mod-Tap…", [win.picker.tree.topLevelItem(i).text(0)
+                                       for i in range(win.picker.tree.topLevelItemCount())])
+        win.set_ui_mode(EXPERT)
+        self.assertIn("MS_BTN", win.selection_summary.text())
+
+    def test_one_button_trackball_asks_what_it_should_do(self):
+        win = self.window(BASIC, "nano2")
+        tiles = win.picker.tiles
+        self.assertFalse(tiles.one.isHidden())
+        self.assertTrue(tiles.common.isHidden())
+        next(b for b, c in tiles.tiles if c == 0x7E4E).click()
+        self.assertEqual(win.keymap[0][0], 0x7E4E)
+        tiles.btn_else.click()
+        self.assertFalse(tiles.common.isHidden())
+
+    def test_only_used_layers_and_a_new_one(self):
+        win = self.window(BASIC)
+        bar = win.layer_bar
+        shown = [bar.tabText(i) for i in range(bar.count()) if bar.isTabVisible(i)]
+        self.assertNotIn("Base (Left)", shown)
+        self.assertIn("Control", shown)
+        free = win._free_layer()
+        self.assertGreater(free, 1)
+        with mock.patch("kloopy.pages.QInputDialog.getText", return_value=("Video", True)):
+            win.btn_add_layer.click()
+        self.assertEqual((win.current_layer, bar.tabText(free)), (free, "Video"))
+        win.layer_combo.setCurrentIndex(0)
+        self.assertTrue(bar.isTabVisible(free))  # named: it stays
+        win.set_ui_mode(EXPERT)
+        self.assertTrue(all(bar.isTabVisible(i) for i in range(bar.count())))
+        self.assertTrue(bar.tabText(2).startswith("2 · "))
+
+    def test_the_first_name_of_basic_mode_still_loads(self):
+        self.window().profile_store.update_ui_state(mode="simple")
+        self.assertEqual(self.window().ui_mode, BASIC)
+
+    def test_basic_mode_has_the_led_effects(self):
+        win = self.window(BASIC)
+        panel = win.custom_fw_panel
+        win.show_page("leds")
+        for w in (panel.chk_led_blink, panel.chk_led_fade, panel.chk_led_drag, panel.cmb_led_pulse,
+                  panel.chk_pulse_sniper, panel.cmb_led_idle, panel.btn_col_drag, panel.btn_col_blink):
+            self.assertTrue(w.isVisibleTo(panel.sections["leds"]), w)
+        for w in (panel.spn_led_bright, panel.spn_led_idle):
+            self.assertFalse(w.isVisibleTo(panel.sections["leds"]), w)
+        self.assertEqual(panel.btn_col_drag.text(), "Scrolling")
+        panel.cmb_led_pulse.setCurrentIndex(panel.cmb_led_pulse.findData("breathe"))
+        panel.cmb_led_idle.setCurrentIndex(panel.cmb_led_idle.findData(300))
+        panel.cmb_led_idle.activated.emit(panel.cmb_led_idle.currentIndex())
+        leds = panel.collect_config_from_ui().leds
+        self.assertEqual((leds.pulse_style, leds.idle_timeout_sec), ("breathe", 300))
+        win._update_expert_note()
+        self.assertTrue(win.expert_note.isHidden())  # nothing on this page is hidden any more
+
+    def test_an_unusual_led_time_is_kept(self):
+        panel = self.window(EXPERT).custom_fw_panel
+        panel.spn_led_idle.setValue(90)
+        self.assertEqual(panel.cmb_led_idle.currentText(), "After 90 seconds")
+        self.assertEqual(panel.collect_config_from_ui().leds.idle_timeout_sec, 90)
+        panel.spn_led_idle.setValue(0)
+        self.assertEqual(panel.cmb_led_idle.currentText(), "Never")
+        self.assertEqual(panel.cmb_led_idle.count(), 5)
+
+    def test_led_switches_that_need_another_one(self):
+        panel = self.window(BASIC).custom_fw_panel
+        panel.cmb_led_pulse.setCurrentIndex(1)
+        panel.chk_led_drag.setChecked(False)
+        panel.chk_led_blink.setChecked(False)
+        self.assertFalse(panel.chk_pulse_drag.isEnabled() or panel.chk_gest_blink.isEnabled())
+        panel.chk_led_drag.setChecked(True)
+        panel.chk_led_blink.setChecked(True)
+        self.assertTrue(panel.chk_pulse_drag.isEnabled() and panel.chk_gest_blink.isEnabled())
+
+    def test_layer_tabs_get_the_room_they_need(self):
+        win = self.window(BASIC)
+        win.resize(1700, 800)
+        win.show()
+        for mode in (BASIC, EXPERT):
+            win.set_ui_mode(mode)
+            self.app.processEvents()
+            bar = win.layer_bar
+            last = max(i for i in range(bar.count()) if bar.isTabVisible(i))
+            self.assertLessEqual(bar.tabRect(last).right(), bar.width(), mode)
+            self.assertGreaterEqual(bar.tabRect(0).left(), 0, mode)
+
+    def test_basic_sliders_move_the_expert_settings(self):
+        win = self.window(BASIC)
+        panel, sp = win.custom_fw_panel, win.basic_pointer
+        before = panel.collect_config_from_ui().to_dict()
+        for _ in range(3):  # showing a value must never change it
+            sp.refresh()
+        self.assertEqual(panel.collect_config_from_ui().to_dict(), before)
+        spin = sp._dpi_spin()
+        sp.pointer.slider.setValue(100)
+        self.assertEqual(spin.value(), 4000)
+        panel.spn_drag_v.setValue(2.0)
+        panel.spn_drag_h.setValue(4.0)
+        sp.refresh()
+        for x in (30, 90, 60):
+            sp.ball.slider.setValue(x)
+        self.assertAlmostEqual(panel.spn_drag_h.value(), 2 * panel.spn_drag_v.value(), delta=0.11)
+        sp.wheels.slider.setValue(100)
+        self.assertEqual(panel.spn_vert_div.value(), 1)
+        sp.sniper.slider.setValue(0)
+        self.assertEqual(panel.spn_sniper_dpi.value(), panel.spn_sniper_dpi.minimum())
+        sp.chk_accel.click()
+        self.assertTrue(panel.chk_accel_en.isChecked())
+        panel.chk_inv_left.setChecked(True)
+        sp.refresh()
+        self.assertTrue(sp.chk_left_wheel.isChecked())
+
+    def test_stock_firmware_shows_what_could_be_unlocked(self):
+        win = self.window(BASIC, "nano2", custom=False)
+        self.assertEqual(self.shown(win), COMMON)
+        self.assertEqual(win._nav_items["gestures"].text(), "Gestures · locked")
+        self.assertTrue(win.basic_pointer.on_trackball.isHidden())
+        self.assertFalse(win.basic_pointer.lock.isHidden())
+        self.assertFalse(win._lock_sides["gestures"][0].isHidden())
+        self.assertTrue(win.custom_fw_panel.gest_right.isHidden())
+        win.set_ui_mode(EXPERT)
+        self.assertTrue(win.custom_fw_panel.sections["wheels"].isHidden())  # it has none
+        self.assertTrue(all(not bar.isHidden() for bar in win._lock_bars))
+        self.assertTrue(win._lock_sides["gestures"][0].isHidden())
+        aplus = self.window(BASIC, "aplus", custom=False)
+        self.assertEqual(self.shown(aplus), COMMON | {"leds"})
+        self.assertFalse(aplus._lock_sides["leds"][0].isHidden())
+        nano = self.window(BASIC, "nano2").custom_fw_panel  # its firmware reports no wheels
+        nano.attach_client(None, is_supported=True, is_offline=False)  # then a stock A+
+        nano.set_model(MODELS_BY_ID["aplus"])
+        self.assertTrue(nano.section_on("wheels") and nano.section_on("leds"))
+
+    def test_firmware_window_leads_to_the_installer_only_when_wanted(self):
+        win = self.window(BASIC, "nano2", custom=False)
+        with mock.patch.object(win, "_open_build_flash_dialog") as install:
+            with mock.patch("kloopy.pages.FirmwareInfoDialog.exec", return_value=0):
+                win.basic_pointer.lock.btn_more.click()
+            install.assert_not_called()
+            with mock.patch("kloopy.pages.FirmwareInfoDialog.exec", return_value=1):
+                win.basic_pointer.lock.btn_more.click()
+            install.assert_called_once()
+
+    def test_first_start_question(self):
+        from kloopy.basic_ui import ModeQuestionDialog
+
+        win = self.window()
+        with mock.patch.object(ModeQuestionDialog, "exec", lambda d: None):
+            win.ask_ui_mode()  # closed without an answer: ask again next time
+        self.assertNotIn("mode", win.profile_store.load_ui_state())
+        with mock.patch.object(ModeQuestionDialog, "exec", lambda d: d.btn_basic.click()):
+            win.ask_ui_mode()
+        self.assertEqual((win.ui_mode, win.profile_store.load_ui_state()["mode"]), (BASIC, BASIC))
+
+    def test_the_question_comes_once(self):
+        asked = []
+
+        class Win:
+            tray_icon = None
+
+            def __init__(self, **_kw):
+                pass
+
+            def show(self):
+                pass
+
+            def ask_ui_mode(self):
+                asked.append(True)
+
+        store = lambda: ProfileStore(base_dir=self.base)  # noqa: E731
+        with mock.patch.object(app_module, "ProfileStore", store), \
+                mock.patch("PyQt6.QtWidgets.QApplication", mock.Mock()), \
+                mock.patch("PyQt6.QtCore.QTimer.singleShot", lambda _ms, f: f()), \
+                mock.patch("kloopy.log_pane.setup_file_logging", lambda _d: "log"), \
+                mock.patch("sys.excepthook"), \
+                mock.patch("kloopy.main_window.MainWindow", Win):
+            app_module.main(["--offline"])
+            self.assertEqual(len(asked), 1)
+            store().update_ui_state(mode=EXPERT)
+            app_module.main(["--offline"])
+            self.assertEqual(len(asked), 1)
+
+    def test_guide_switch(self):
+        win = self.window(BASIC)
+        with mock.patch("kloopy.hud.save_settings") as save, \
+                mock.patch("kloopy.hud_settings_dialog.guide_running", return_value=False), \
+                mock.patch("kloopy.platform_support.start_detached") as start:
+            win._set_guide(False)
+            self.assertFalse(save.call_args[0][0].enabled)
+            start.assert_not_called()
+            win._set_guide(True)
+            start.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

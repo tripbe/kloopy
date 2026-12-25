@@ -5,6 +5,19 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## Unreleased
 
+- **Basic and expert mode**, with one switch at the top right and in Settings. Basic mode has common
+  actions as tiles with a search, sliders in place of numbers, only the layers you use ("+ Layer" adds
+  one), and no key codes. Expert mode shows every setting. Switching changes nothing on the trackball, and
+  basic mode says when an expert setting is in use. Kloopy asks once which one you want.
+- **What Kloopy's firmware adds**: on stock firmware, basic mode's locked pages lead to a window that explains
+  what you gain, what happens and what to know, before the installer opens.
+- **LED ring in both modes**: blinking, soft changes, pulsing, the colours for scrolling, gestures and blinks,
+  and switching off when unused are in basic mode too. Switches that need another one say so.
+- **Pages by task instead of tabs**, in a list on the left: Buttons, Pointer & Scrolling, Gestures, LED ring,
+  Profiles, and in expert mode Macros, Tap / Hold and Trackball. DPI, drag scroll, acceleration, the
+  wheels and this computer's mouse settings are now together on Pointer & Scrolling.
+- **A number field next to every slider** in expert mode, now also for scroll speed and drag scroll
+  straightening, and in the gesture guide's settings.
 - **You choose how changes are saved** (new Settings window). At once, the default: every change is on the
   trackball right away, and Undo now also takes back wheel, gesture, LED, DPI, drag scroll, tap/hold and
   macro changes. Or when you click Save: changes wait, and a bar lists them with Save and Discard.
@@ -14,7 +27,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Pointer acceleration is easy to find.** The trackball's own acceleration (by drashna, burkfers and
   Wimads) now says what it does, each number has an explanation, the mouse settings page points to it, and
   when it's on Kloopy offers to switch off KDE's own acceleration, so the two don't add up.
-- Fixed a rare crash after copying a layer or renaming an action.
+- Fixed rare crashes at the start and after copying a layer or renaming an action.
 - **One word for one thing** in the main window: "Kloopy firmware", "Button test", "Read again", "Nothing".
 - **Your own names for actions.** Call Shift+Meta+S "Screenshot" once, in the new Name field of the
   Assign pane or with a right-click on an action, and the name shows on every button, gesture and

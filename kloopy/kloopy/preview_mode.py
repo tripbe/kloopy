@@ -359,6 +359,7 @@ class PreviewMixin:
             self._warn("Preview Failed", f"'{profile.name}' can't be shown: {exc}")
             return False
         self._set_preview_controls(True)
+        self.show_page("buttons")
         self._report(f"'{profile.name}' is only shown here. Nothing is on the trackball yet.", 8000)
         return True
 
@@ -458,7 +459,7 @@ class PreviewMixin:
         self.preview_bar.setVisible(on)
         for w in (self.device_combo, self.btn_reconnect, self.btn_live_test, self.log_pane.chk_watch):
             w.setEnabled(not on)
-        self.right_tabs.setTabEnabled(self.kde_mouse_tab_index, not on)
+        self.computer_section.setEnabled(not on)
         self.canvas.setEnabled(True)
         self.right_tabs.setEnabled(True)
         if on:

@@ -148,7 +148,7 @@ The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders und
 
 ### Build & Flash from the app
 
-The configurator's **Build & Flash Firmware…** button (Kloopy firmware tab) does the whole
+The configurator's **Build & Flash Firmware…** button (Trackball page, in expert mode) does the whole
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture

@@ -15,7 +15,7 @@ Status as of 2026-12-23 (on `main`, Kloopy 0.4.0).
 | Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (Adept) | ⬜ not tested yet |
 | Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware | ⬜ not tested: use ready-made firmware |
 | Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ✅ ready-made file with the 2 s hold; button-map restore fixed after 0.2.1, see round 9 | ✅ ready-made file with the 2 s hold, button map restored (A+, through a USB hub) |
-| KDE Mouse tab (KWin per-device settings) | ✅ | hidden | hidden | hidden | hidden |
+| KDE mouse settings on Pointer & Scrolling (KWin per-device settings) | ✅ | hidden | hidden | hidden | hidden |
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected | none needed for reading and flashing |

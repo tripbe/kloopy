@@ -67,7 +67,7 @@ w.btn_overview.setChecked(False)
 w._set_layer_name(3, "")
 w.resize(1300, 820)
 
-w.right_tabs.setCurrentIndex(w.macros_tab_index)
+w.show_page("macros")
 ed = w.macro_editor
 ed.select_slot(0); ed.edt_name.setText("Signature"); ed.edt_name.textEdited.emit("Signature")
 ed.append_steps([MacroStep("text", "Best regards,"), MacroStep("tap", 0x28), MacroStep("delay", 100), MacroStep("text", "Kloopy user")])
@@ -78,16 +78,18 @@ ed.save_to_device()
 ed.select_slot(0)
 shot(w.right_tabs, "macros.png")
 
-w.right_tabs.setCurrentIndex(w._custom_fw_tab_index)
 w.resize(1750, 900)
 p = w.custom_fw_panel
-for idx, name in ((0, "fw-wheels.png"), (1, "fw-gestures.png"), (2, "fw-leds.png"), (3, "fw-sensor.png"), (4, "fw-dragscroll.png")):
-    p.subtabs.setCurrentIndex(idx)
+for page, name in (("gestures", "fw-gestures.png"), ("leds", "fw-leds.png"), ("pointer", "fw-sensor.png")):
+    w.show_page(page)
     shot(w.right_tabs, name)
+for part, name in (("wheels", "fw-wheels.png"), ("extras", "fw-dragscroll.png")):
+    shot(p.sections[part], name)
 p.fill_empty_taphold_slots()  # this system's demo set, as a user would load it
+w.show_page("taphold")
 p.show_taphold_slot(1)
 shot(w.right_tabs, "fw-taphold.png")
-p.subtabs.setCurrentIndex(p.TAPHOLD_TAB + 1)
+w.show_page("trackball")
 p.refresh_sysinfo()
 shot(w.right_tabs, "fw-device.png")
 p.mark_saved()  # the demo set was only for the picture: closing must not ask to save it
@@ -106,6 +108,14 @@ n._log("drag scroll ON")
 n._log("drag scroll OFF")
 n._log("DPI 900 → 1600")
 shot(n, "nano2-log.png")
+
+# the same window in basic mode
+sm = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "basic"))
+sm.set_ui_mode("basic"); sm.resize(1300, 820); sm.show()
+shot(sm, "basic-buttons.png")
+sm.show_page("pointer")
+shot(sm, "basic-pointer.png")
+sm.close()
 
 from kloopy.github_dialog import GitHubFilesDialog  # noqa: E402
 from kloopy.preset_preview import PreviewContext  # noqa: E402

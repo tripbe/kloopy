@@ -360,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.hud_settings:
         return run_hud_settings(qt_args)
 
+    from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QApplication
     from .main_window import MainWindow
 
@@ -392,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
         win._close_to_tray = True  # for this start only
     else:
         win.show()
+        if "mode" not in ProfileStore().load_ui_state():  # first start, or first after the update
+            QTimer.singleShot(0, win.ask_ui_mode)
     return app.exec()
 
 

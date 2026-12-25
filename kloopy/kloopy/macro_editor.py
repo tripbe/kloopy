@@ -370,13 +370,15 @@ class MacroEditor(QWidget):
         self._saved = copy.deepcopy(slots)
         self._slots = copy.deepcopy(slots)
         enabled = device is not None and bool(slots)
-        for w in self.findChildren(QPushButton) + [self.edt_name, self.step_list, self.slot_list]:
+        # not findChildren: PyQt can return a deleted widget's old wrapper there, and that crashes
+        for w in [b for b in vars(self).values() if isinstance(b, QPushButton)] + [
+                self.edt_name, self.step_list, self.slot_list]:
             w.setEnabled(enabled)
         if not enabled:
             self.lbl_state.setText("Connect a trackball to edit its macros.")
         else:
             self.lbl_state.setText(
-                f"{len(slots)} macro slots. Assign a macro to a button in the Assign pane "
+                f"{len(slots)} macro slots. Assign a macro to a button on the Buttons page "
                 "(Macros) or with the button below."
             )
         self._rebuild_slot_list(select=max(0, self._current))

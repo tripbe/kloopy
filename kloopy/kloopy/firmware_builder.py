@@ -119,7 +119,7 @@ BUILD_OPTIONS: List[BuildOption] = [
         "ball = left click; hold and flick the ball = mouse gesture (Gestures tab). No click-and-"
         "drag with this button; drag scroll then via the wiggle gesture. This sets the button's "
         "default: a button map restored after flashing wins (assign \u201cClick / Hold for "
-        "Gestures\u201d in the Assign tab instead).",
+        "Gestures\u201d on the Buttons page instead).",
         macro="PK_OPT_NANO_CLICK_GESTURE",
         models=("nano2",),
     ),

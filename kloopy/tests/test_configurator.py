@@ -274,8 +274,8 @@ class ProfileStoreTests(unittest.TestCase):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
                 # 1. On Ploopy A+, 'Custom Firmware' tab is visible and picker has A+-only keycodes
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
-                self.assertEqual(win.right_tabs.tabText(win._custom_fw_tab_index), "Kloopy firmware")
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
+                self.assertFalse(win._nav_items["trackball"].isHidden())
                 def mouse_labels() -> str:
                     win.picker.select("list", "Mouse")
                     lw = win.picker.list
@@ -287,12 +287,12 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertNotIn("[DRAG_SCROLL]", aplus_labels)
 
                 # Activate the Custom Firmware tab, then switch to the Adept
-                win.right_tabs.setCurrentIndex(win._custom_fw_tab_index)
+                win.right_tabs.setCurrentIndex(win.page_index["trackball"])
                 win.switch_device_model(MODEL_ADEPT, hid_path=None)
 
                 self.assertEqual(win.model, MODEL_ADEPT)
                 # Adept has a KDE custom firmware too; the offline preview simulates it
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
                 self.assertTrue(win._has_custom_fw)
                 self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
@@ -312,7 +312,7 @@ class ProfileStoreTests(unittest.TestCase):
 
                 # Switch back to A+: 'Custom Firmware' tab still there
                 win.switch_device_model(MODEL_APLUS, hid_path=None)
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
             finally:
                 win.close()
                 app.processEvents()
@@ -384,14 +384,14 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertTrue(win._has_custom_fw)
                 # v2 firmware: the "Drag Scroll & Keys" extras tab is shown, angle range is ±180°
                 panel = win.custom_fw_panel
-                self.assertTrue(panel.subtabs.isTabVisible(4))
+                self.assertTrue(panel.section_on("extras"))
                 self.assertEqual(panel.spn_sensor_angle.maximum(), 180)
                 # v1 firmware (no extras capability): tab hidden, angle back to ±60°
                 from dataclasses import replace as dc_replace
                 v1_tel = dc_replace(client.probe_telemetry(), protocol_version=1, capabilities=0x0F)
                 panel._apply_capabilities(v1_tel)
-                self.assertFalse(panel.subtabs.isTabVisible(4))
-                self.assertTrue(panel.subtabs.isTabVisible(0))
+                self.assertFalse(panel.section_on("extras"))
+                self.assertTrue(panel.section_on("wheels"))
                 self.assertEqual(panel.spn_sensor_angle.maximum(), 60)
                 panel._apply_capabilities(client.probe_telemetry())
                 # Render GestureCompassWidget offscreen
@@ -853,7 +853,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
                 panel = win.custom_fw_panel
                 # wheels, gestures, LEDs, sensor (with acceleration), extras
                 self.assertEqual(
-                    [panel.subtabs.isTabVisible(i) for i in range(5)], [False, True, False, True, True]
+                    [panel.section_on(k) for k in ("wheels", "gestures", "leds", "hardware", "extras")], [False, True, False, True, True]
                 )
                 cfg = panel.collect_config_from_ui()
                 cfg.hardware.accel_enabled = True
@@ -882,11 +882,11 @@ class Nano2AndRuntimeTests(unittest.TestCase):
             try:
                 self.assertEqual(win.model.model_id, "nano2")
                 self.assertTrue(win._has_custom_fw)
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
                 panel = win.custom_fw_panel
                 # tabs: 0 wheels, 1 gestures, 2 LEDs, 3 sensor, 4 extras
                 self.assertEqual(
-                    [panel.subtabs.isTabVisible(i) for i in range(5)], [False, True, False, True, True]
+                    [panel.section_on(k) for k in ("wheels", "gestures", "leds", "hardware", "extras")], [False, True, False, True, True]
                 )
                 self.assertEqual(panel._dpi_spins[0].minimum(), 480)
                 self.assertFalse(win.btn_kde_setup.isEnabled())
@@ -1372,7 +1372,7 @@ class AssignPaneTests(unittest.TestCase):
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
-                self.assertEqual(win.right_tabs.tabText(0), "Assign")
+                self.assertEqual(win.page, "buttons")
                 picker = win.picker
                 # categories browse with subcategories
                 self.assertTrue(picker.select("list", "KDE Plasma", "Desktops"))
@@ -1507,7 +1507,7 @@ class MacroEditorTests(unittest.TestCase):
             dev = MockPloopyDevice(model=MODEL_APLUS)
             win = MainWindow(device=dev, store=store)
             try:
-                self.assertEqual([win.right_tabs.tabText(i) for i in range(3)], ["Assign", "Macros", "Profiles"])
+                self.assertTrue(win.show_page("macros"))
                 ed = win.macro_editor
                 self.assertEqual(ed.slot_list.count(), 16)
                 self.assertFalse(ed.btn_save.isEnabled())
@@ -1988,13 +1988,12 @@ class PlatformSupportTests(unittest.TestCase):
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
             app.processEvents()
             panel = win.custom_fw_panel
-            self.assertTrue(panel.subtabs.isEnabled())
-            for i in range(panel.subtabs.count()):
-                page = panel.subtabs.widget(i)
-                self.assertIsInstance(page, QScrollArea)
-                self.assertTrue(page.verticalScrollBar().isEnabled())
-                self.assertFalse(page.widget().isEnabled())
-            self.assertFalse(win.right_tabs.isTabVisible(win.kde_mouse_tab_index))
+            for section in panel.sections.values():
+                self.assertFalse(section.isEnabled())
+            self.assertTrue(win.pointer_scroll.isEnabled())
+            self.assertTrue(win.pointer_scroll.verticalScrollBar().isEnabled())
+            self.assertTrue(all(not bar.isHidden() for bar in win._lock_bars))
+            self.assertTrue(win.computer_section.isHidden())
             win.close()
 
     def test_missing_hidapi_gives_install_hint(self):
@@ -2315,7 +2314,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
             panel = win.custom_fw_panel
-            self.assertTrue(panel.subtabs.isTabVisible(5) and panel.subtabs.isTabVisible(6))
+            self.assertTrue(panel.section_on("taphold") and panel.section_on("device"))
             # slot 1 from a preset, then assign slot 1 to button 2 on layer 0
             panel.th_list.setCurrentRow(0)
             gi = [n for n, _p in TAPHOLD_PRESETS].index("Click, hold and flick for gestures")
@@ -2344,8 +2343,8 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             win.right_tabs.setCurrentIndex(0)
             win.selected_col = 1
             win._apply_keycode_to_selected(0x7E51)  # slot 3
-            self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
-            self.assertEqual(panel.subtabs.currentIndex(), panel.TAPHOLD_TAB)
+            self.assertEqual(win.page, "taphold")
+            self.assertEqual(win.page, "taphold")
             self.assertEqual(panel.th_list.currentRow(), 2)
             panel.assignTabRequested.emit()
             self.assertEqual(win.right_tabs.currentIndex(), 0)
@@ -2353,7 +2352,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             self.assertEqual(win.right_tabs.currentIndex(), 0)
             win._on_button_selected(1)
             self.assertEqual(panel.th_list.currentRow(), 2)
-            self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+            self.assertEqual(win.page, "taphold")
             # memory monitor
             panel.refresh_sysinfo()
             self.assertIn("bytes", panel.sys_bars["ram"].format())
@@ -3139,10 +3138,8 @@ class WheelUiTests(unittest.TestCase):
     def test_one_layer_selector_and_speed_slider(self):
         win = self._window()
         panel = win.custom_fw_panel
-        self.assertTrue(panel.wheel_layer_combo.isHidden())
         win._on_layer_changed(5)
         self.assertEqual(panel.wheel_layer_combo.currentIndex(), 5)
-        self.assertIn("Layer 5", panel.lbl_wheel_layer.text())
         sld, spin = panel.sld_vert_speed, panel.spn_vert_div
         sld.setValue(sld.maximum())  # fastest
         self.assertEqual(spin.value(), spin.minimum())
@@ -3360,13 +3357,13 @@ class OverviewJumpTests(unittest.TestCase):
         win.keymap[1][2] = 0x0106  # Ctrl+C
         win.keymap[1][3] = 0x7E4F  # tap/hold slot 1
         self.assertEqual(win._open_editor_for(QK_MACRO + 1), "macro")
-        self.assertEqual(win.right_tabs.currentIndex(), win.macros_tab_index)
+        self.assertEqual(win.page, "macros")
         self.assertEqual(win._open_editor_for(0x5222), "layers")
         self.assertEqual(win.picker._current_key, ("layers",))
         self.assertEqual(win._open_editor_for(0x0106), "keyboard")
         self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
         self.assertEqual(win._open_editor_for(0x7E4F), "taphold")
-        self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+        self.assertEqual(win.page, "taphold")
         self.assertEqual(win._open_editor_for(0x00F0), "assign")  # e.g. a mouse button
         win.overview.cellChosen.emit(1, 2)
         self.assertEqual((win.current_layer, win.selected_col), (1, 2))

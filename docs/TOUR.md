@@ -5,6 +5,18 @@ running on other Linux desktops, Windows and macOS (A+, Nano 2, Adept), with
 custom QMK firmware for all three. These screenshots come from the app's offline
 preview (`kloopy --offline`), so they show a simulated trackball.
 
+## Basic and expert mode
+
+![Basic mode](screenshots/basic-buttons.png)
+
+The list on the left holds the pages. **Basic** shows Buttons, Pointer & Scrolling, Gestures, LED ring
+(A+) and Profiles, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Trackball
+(firmware and memory), and every other setting and key code. The switch is at the top right and in
+Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
+settings that are in use. The pictures below show expert mode.
+
+![Pointer & Scrolling in basic mode](screenshots/basic-pointer.png)
+
 ## Button map and the Assign pane
 
 ![Main window: A+ button map with the Assign pane](screenshots/main-assign.png)
@@ -76,12 +88,12 @@ the trackball, and closing Kloopy or switching the trackball asks about anything
 Select a wheel to choose what the Assign pane changes: **Press**, **Turn ↻** or **Turn ↺**.
 One click sets a ready-made use for both directions (scroll, volume, arrows, zoom, tabs,
 undo/redo, virtual desktops on KDE, brightness, off). The picture shows both directions, and
-the change is saved like any other. Speed sliders are in Kloopy firmware → Scroll
+the change is saved like any other. Speed sliders are on the Pointer & Scrolling page, under Scroll
 Wheels.
 
 ## Macros
 
-![Macros tab](screenshots/macros.png)
+![Macros page](screenshots/macros.png)
 
 There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
 shortcuts, text (typed as on a US layout), waits and mouse buttons. You can record key
@@ -105,7 +117,7 @@ With the Kloopy firmware, these settings change over USB, without flashing.
 - **Drag scroll** can be straightened, switched on by Caps / Num / Scroll Lock or by a
   layer, locked by double-tap, and toggled by wiggling the ball (handy on the
   one-button Nano 2).
-- **Pointer acceleration on the trackball** (Sensor & DPI page): slow movements get slower and more
+- **Pointer acceleration on the trackball** (Pointer & Scrolling page): slow movements get slower and more
   precise, fast ones keep the full DPI, the same on every computer. It is off at first and well worth
   trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
   burkfers and Wimads.
@@ -149,11 +161,11 @@ window (button or double-click). **Export…** (Ctrl+S) saves the layout as Kloo
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
-use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
+use. Importing a profile or layer file, or opening one on the Profiles page, shows it as a **preview**.
 
 ### Profiles and backups
 
-The **Profiles** tab lists what you saved, newest first, with what is in each file. Double-click one
+The **Profiles** page lists what you saved, newest first, with what is in each file. Double-click one
 to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, and
 keeps notes; removed files go to the trash.
 
@@ -236,7 +248,7 @@ files also against their checksums.
 
 Without build tools, **Flash Ready-Made Firmware** flashes a variant that ships with Kloopy:
 Standard, Gestures per layer (experimental), and on the Nano 2 Click / hold for gestures.
-The one the trackball runs now is preselected. The Kloopy firmware tab shows it as
+The one the trackball runs now is preselected. The Trackball page shows it as
 "Running: …" (or "custom build" for your own), with a **Change…** button that opens this
 dialog.
 
@@ -289,7 +301,7 @@ written to `~/.config/kloopy/kloopy.log`.
 ## Platforms
 
 Screenshots show Kloopy on KDE Plasma. On other desktops and on Windows and macOS the
-KDE-only parts (the This computer tab, the KDE layer Quick Setup) are hidden; see
+KDE-only parts (this computer's mouse settings, the KDE layer Quick Setup) are hidden; see
 [PLATFORMS.md](PLATFORMS.md) for what works where.
 
 ## Credits

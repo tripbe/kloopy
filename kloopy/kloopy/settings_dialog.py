@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .pages import EXPERT
+from .basic_ui import ModeToggle
 from .saving import AT_ONCE, ON_SAVE
 
 
@@ -40,6 +42,15 @@ class SettingsDialog(QDialog):
         self._show_mode()
         self.rb_on_save.clicked.connect(lambda: self._choose(ON_SAVE))
         self.rb_at_once.clicked.connect(lambda: self._choose(AT_ONCE))
+
+        mode = QGroupBox("Mode")
+        m = QVBoxLayout(mode)
+        self.mode_toggle = ModeToggle(win.set_expert)
+        self.mode_toggle.setChecked(win.ui_mode == EXPERT)
+        m.addWidget(self.mode_toggle)
+        m.addWidget(self._note("Basic: what most people need, in plain words. "
+                               "Expert: every setting, with key codes, macros and firmware."))
+        v.addWidget(mode)
 
         window = QGroupBox("Window")
         w = QVBoxLayout(window)

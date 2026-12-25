@@ -112,7 +112,7 @@ class GesturesTabTests(unittest.TestCase):
         """It used to need ~1250 px (long checkbox text, the preset box sized to its longest
         entry, an empty label column): wider than the pane, so it scrolled sideways."""
         for desktop in ("windows", "kde"):
-            inner = self._panel(desktop).subtabs.widget(1).widget()
+            inner = self._panel(desktop).sections["gestures"]
             self.assertLess(inner.minimumSizeHint().width(), 900, desktop)
 
     def test_button_and_loader_on_kde(self):
