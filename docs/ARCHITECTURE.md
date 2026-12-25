@@ -81,6 +81,11 @@ are set per device in `config.h` (`PK_DEVICE_TYPE`, `PK_HAS_WHEELS`, `PK_DPI_MIN
 products exist: QMK keyboard path, keymap folder, chip, bootloader, tested/experimental
 status. Read by `build-firmware.sh`, CI, and the app (`firmware_catalog.py`).
 
+**Ready-made variants.** `firmware/variants.json` lists named build-option sets ("standard",
+"layer-gestures", "nano-click-gestures", …) that CI builds into `firmware/prebuilt/<id>/`.
+Each variant is a recipe, so the firmware carries its fingerprint and `VAL_INFO` bytes 20–23
+report which variant a trackball runs.
+
 ### Settings storage (EEPROM)
 
 ```
@@ -230,6 +235,8 @@ capability byte and still jumps at once.
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
+│  ├── firmware_variants.py Ready-made variants (variants.json):    │
+│  │                      prebuilt/<id>/ + per-folder SHA256SUMS  │
 │  └── cloud_build.py       GitHub Actions builds (via gh); the    │
 │                             container method is in firmware_manager│
 ├──────────────────────────────────────────────────────────────────┤
@@ -243,6 +250,11 @@ capability byte and still jumps at once.
 │  │                      a packaged app, else the source tree     │
 │  ├── app.py             Entry point, command line (--check, …)   │
 │  └── qt_keys.py         Qt key events → QMK keycodes (recording) │
+├──────────────────────────────────────────────────────────────────┤
+│  UI helpers                                                      │
+│  ├── app_icon.py         The trackball icon, drawn (no image file)│
+│  └── qt_util.py          submenu(): QMenu wrappers that avoid a  │
+│                            PyQt stale-wrapper crash              │
 ├──────────────────────────────────────────────────────────────────┤
 │  Platform abstraction (OS differences live here and in           │
 │  hid_device.py; a few UI modules only ask "is this macOS/KDE?")  │
@@ -363,7 +375,7 @@ User chooses firmware ─────► build_dialog.py (1. choose, 2. check, 3
                                   ▼
                     check_firmware_file(): complete, for the RP2040, not for
                     another Ploopy (USB id in the image), recipe id, SHA-256;
-                    ready-made files also match firmware/prebuilt/SHA256SUMS
+                    ready-made files also match their variant folder's SHA256SUMS
                                   │
                                   ▼
                     Click on Flash: back up button map + macros from the
@@ -399,7 +411,7 @@ User chooses firmware ─────► build_dialog.py (1. choose, 2. check, 3
 ```
 Push to main ──┬──► ci.yml ──────► Tests on Linux, Windows, macOS (Intel)
                │                   Firmware builds (QMK container, pinned digest)
-               │                   Upload kloopy-firmware artifact
+               │                   Upload kloopy-firmware and kloopy-firmware-variants artifacts
                │
                ├──► windows-app.yml ─► PyInstaller + Inno Setup → Kloopy-Setup.exe
                │
@@ -433,7 +445,7 @@ Packaged apps find their bundled files (prebuilt firmware, udev rule, presets) t
 | Local QMK | Developer machine | QMK CLI, ARM GCC, Ploopy QMK fork on `ploopyco/a+` branch, drashna modules |
 | Container | Any OS with Docker/Podman | QMK's official `qmk_cli` image (pinned by digest); QMK checkout in user cache (~1.4 GB) |
 | GitHub Actions | Any OS with `gh` CLI | `build-recipe.yml` on the default branch of the user's fork; `gh auth login` |
-| Ready-made | Any OS (from the app) | Nothing — files in `firmware/prebuilt/`, verified against `SHA256SUMS` |
+| Ready-made | Any OS (from the app) | Nothing — `firmware/prebuilt/<variant-id>/` files (`firmware/variants.json`), each folder verified against its `SHA256SUMS` |
 
 ## Security boundaries
 
