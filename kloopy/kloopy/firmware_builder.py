@@ -505,14 +505,20 @@ def _prebuilt_root(uf2: Path) -> Optional[Path]:
 def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
     """Check a file from firmware/prebuilt/ against the SHA256SUMS at the top of prebuilt/
     (paths relative to it, e.g. "standard/kloopy-aplus-standard.uf2"; written with the files, see its
-    README). Raises ValueError on a missing entry or a mismatch. Files outside a prebuilt
-    folder, or a folder without SHA256SUMS, aren't checked; `root` names the folder for a
+    README). Raises ValueError on a missing entry or a mismatch, and when Kloopy's own
+    folder has no SHA256SUMS. Files outside a prebuilt folder, or in someone else's without
+    SHA256SUMS, aren't checked; `root` names the folder for a
     set that isn't called prebuilt (CI's build output)."""
     import hashlib
 
     uf2 = Path(uf2)
     root = Path(root) if root is not None else _prebuilt_root(uf2)
-    if root is None or not (root / PREBUILT_SUMS).is_file():
+    if root is None:
+        return
+    if not (root / PREBUILT_SUMS).is_file():
+        if root.resolve() == prebuilt_dir().resolve():  # Kloopy ships the list with its files
+            raise ValueError(f"{PREBUILT_SUMS} is missing next to Kloopy's ready-made firmware, so {uf2.name} "
+                             "can't be checked. Install Kloopy again.")
         return
     expected = {}
     for line in (root / PREBUILT_SUMS).read_text(encoding="utf-8").splitlines():

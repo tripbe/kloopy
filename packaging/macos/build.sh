@@ -84,6 +84,9 @@ for f in firmware/targets.json firmware/variants.json firmware/prebuilt/SHA256SU
   [[ -n "$(find "$APP/Contents" -path "*/$f" -print -quit)" ]] || { echo "Error: $f is missing from Kloopy.app" >&2; exit 1; }
 done
 echo "Kloopy.app carries the firmware data (targets, variants, SHA256SUMS)."
+PREBUILT="$(dirname "$(find "$APP/Contents" -path "*/firmware/prebuilt/SHA256SUMS" -print -quit)")"
+(cd "$PREBUILT" && shasum -a 256 -c SHA256SUMS >/dev/null) || { echo "Error: ready-made firmware doesn't match SHA256SUMS" >&2; exit 1; }
+[[ "$(find -L "$PREBUILT" -name '*.uf2' | wc -l)" -eq "$(grep -c . "$PREBUILT/SHA256SUMS")" ]] || { echo "Error: ready-made firmware missing from SHA256SUMS" >&2; exit 1; }
 
 if [[ $MAKE_DMG -eq 1 ]]; then
   step "Making the disk image"

@@ -116,6 +116,9 @@ class ReplyMatchingTests(unittest.TestCase):
         # macro buffer: offset and size echoed
         self.assertEqual(v(0x0E, (0, 28, 28), report(0x0E, 0, 28, 28, 1, 2)), hd.REPLY_OK)
         self.assertEqual(v(0x0E, (0, 28, 28), report(0x0E, 0, 0, 28, 1, 2)), hd.REPLY_FOREIGN)
+        # button map buffer: the same (id_dynamic_keymap_get_buffer in QMK's via.c)
+        self.assertEqual(v(0x12, (0, 28, 28), report(0x12, 0, 28, 28, 1, 2)), hd.REPLY_OK)
+        self.assertEqual(v(0x12, (0, 28, 28), report(0x12, 0, 0, 28, 1, 2)), hd.REPLY_FOREIGN)
 
 
 if __name__ == "__main__":

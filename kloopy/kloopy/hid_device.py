@@ -120,6 +120,7 @@ REPLY_ECHO_BYTES: Dict[int, int] = {
     CMD_CUSTOM_SAVE: 2,
     CMD_MACRO_GET_BUFFER: 3,  # offset hi, offset lo, size
     CMD_MACRO_SET_BUFFER: 3,
+    CMD_DYNAMIC_KEYMAP_GET_BUFFER: 3,
 }
 REPLY_OK, REPLY_REJECTED, REPLY_FOREIGN = "ok", "rejected", "foreign"
 

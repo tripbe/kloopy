@@ -8,6 +8,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -111,6 +112,11 @@ class PrebuiltChecksumTests(unittest.TestCase):
             moved.write_bytes(b"x" * 512)
             with self.assertRaisesRegex(ValueError, "not listed"):
                 self.fb.verify_prebuilt(moved)
+            (folder / "SHA256SUMS").unlink()
+            self.fb.verify_prebuilt(moved)  # someone's own folder of that name
+            with mock.patch.object(self.fb, "prebuilt_dir", return_value=folder):
+                with self.assertRaisesRegex(ValueError, "missing"):  # Kloopy's own
+                    self.fb.verify_prebuilt(moved)
             outside = Path(tmp) / "c.uf2"
             outside.write_bytes(b"z")
             self.fb.verify_prebuilt(outside)  # not from a prebuilt folder: not checked here
