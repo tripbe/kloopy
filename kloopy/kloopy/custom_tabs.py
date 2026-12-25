@@ -785,7 +785,8 @@ class CustomFirmwarePanel(QWidget):
         btn_kde_gest.clicked.connect(self._load_kde_gestures)
         opts.addWidget(btn_kde_gest)
         self._btn_kde_gest = btn_kde_gest
-        self.chk_guide = QCheckBox("Show the gestures on the screen while the button is held")
+        self.chk_guide = QCheckBox("Show the gestures on the screen")
+        self.chk_guide.setToolTip("The gesture guide: they appear at the pointer while the gesture button is held")
         opts.addWidget(self.chk_guide)
         right.addWidget(self.gest_options)
         right.addStretch(0)

@@ -34,7 +34,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   own builds, `stock-aplus.uf2` for Ploopy's original. Files with old names still work.
 - **Safer flashing**: the backup is taken from the trackball right before flashing, and without one nothing is
   flashed. Kloopy refuses incomplete files and firmware for another Ploopy, asks before it uses a bootloader
-  drive that may belong to another board, and says "Done" only when the firmware from the file is running.
+  drive that may belong to another board, and says "Done" only when the trackball is back with the kind of firmware that is in the file.
 - **More for the LED ring** (A+, needs the new firmware): own colours while Sniper or Caps Lock is on,
   dimming instead of switching off when unused, and the pulse speed. The ring wakes up at once.
 - **Firmware reports its build date**, so Kloopy can say when a ready-made file is newer or older.

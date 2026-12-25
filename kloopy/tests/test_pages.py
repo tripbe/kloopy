@@ -591,7 +591,7 @@ class PagesTests(unittest.TestCase):
 
     def test_layer_tabs_get_the_room_they_need(self):
         win = self.window(BASIC)
-        win.resize(1700, 800)
+        win.resize(3000, 800)  # room for all tabs with any font: the Windows runner's is twice as wide
         win.show()
         for mode in (BASIC, EXPERT):
             win.set_ui_mode(mode)
