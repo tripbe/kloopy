@@ -209,7 +209,9 @@ _Static_assert(sizeof(pk_config_t) <= 192, "pk_config_t must stay below the tap/
 #define LAYER_FX_AUTO    0 /* what led_pulse says for "layers other than the base" */
 #define LAYER_FX_BREATHE LED_PULSE_BREATHE
 #define LAYER_FX_LASER   LED_PULSE_LASER
-#define LAYER_FX_STEADY  3 /* never pulses; 4-7 are free for more effects */
+#define LAYER_FX_STEADY  3 /* never pulses */
+#define LAYER_FX_RAINBOW 4 /* drifts through all hues */
+#define LAYER_FX_MOTION  5 /* brighter the faster the ball rolls; 6 and 7 are free */
 
 #define HW_FLAG_LEFT_HANDED 0x01
 #define HW_FLAG_DRAG_TOGGLE 0x02

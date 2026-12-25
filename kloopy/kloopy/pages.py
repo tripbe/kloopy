@@ -459,9 +459,6 @@ class PagesMixin:
                     out.append("straightened drag scroll")
         elif self.page == "gestures" and cfg.gestures.four_way_only:
             out.append("only four directions")
-        elif (self.page == "leds" and cfg.leds.pulse_speed != "normal"
-              and (cfg.leds.pulse_style != "off" or {"breathe", "laser"} & set(cfg.leds.layer_fx))):
-            out.append(f"{cfg.leds.pulse_speed} pulse")
         return out
 
     def _update_expert_note(self) -> None:

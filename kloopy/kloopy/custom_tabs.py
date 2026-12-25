@@ -37,6 +37,7 @@ from PyQt6.QtWidgets import (
 from .pages import set_row_visible
 from .basic_ui import MAIN_STYLE, ActionTiles, dropped_code, heading, muted
 from .custom_channel import (
+    LED_THEMES,
     CustomFwConfig,
     CAP_GESTURES,
     CAP_HARDWARE,
@@ -110,7 +111,8 @@ def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: s
     return text
 
 
-LAYER_FX_LABELS = (("As above", "auto"), ("Breathing", "breathe"), ("Flash", "laser"), ("Steady", "steady"))
+LAYER_FX_LABELS = (("As above", "auto"), ("Breathing", "breathe"), ("Flash", "laser"),
+                   ("Rainbow", "rainbow"), ("Follows the ball", "motion"), ("Steady", "steady"))
 
 
 class GestureCompassWidget(QWidget):
@@ -844,6 +846,15 @@ class CustomFirmwarePanel(QWidget):
         ih.addWidget(self.chk_led_dim)
         ih.addStretch(1)
 
+        self.cmb_led_theme = QComboBox()
+        self.cmb_led_theme.addItem("Choose…")
+        for name, what, _fields in LED_THEMES:
+            self.cmb_led_theme.addItem(f"{name}: {what[0].lower()}{what[1:]}", name)
+        self.cmb_led_theme.setToolTip("Sets everything on this page in one go, except the colours and the brightness.")
+        self.cmb_led_theme.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_led_theme.setMinimumContentsLength(18)
+        self.cmb_led_theme.activated.connect(self._apply_led_theme)
+        gf.addRow("Theme:", self.cmb_led_theme)
         gf.addRow("", self.chk_led_enabled)
         gf.addRow("Brightness:", b_row)
         gf.addRow("", self.chk_led_drag)
@@ -900,7 +911,8 @@ class CustomFirmwarePanel(QWidget):
             for label, fx in LAYER_FX_LABELS:
                 cmb.addItem(label, fx)
             cmb.setToolTip("What the ring does while this layer is on.\n"
-                           "“As above”: it pulses only if “Other layers” is ticked above.")
+                           "“As above”: it pulses only if “Other layers” is ticked above.\n"
+                           "“Follows the ball”: brighter the faster you roll.")
             cmb.currentIndexChanged.connect(self._update_led_deps)
             self._layer_fx_cmbs.append(cmb)
             grid.addWidget(cmb, 2 * (i // 4) + 1, i % 4)
@@ -1730,7 +1742,7 @@ class CustomFirmwarePanel(QWidget):
         if not hasattr(self, "cmb_led_pulse"):
             return
         pulse = (self.cmb_led_pulse.currentData() or "off") != "off"
-        own = any(c.currentData() in ("breathe", "laser") for c in getattr(self, "_layer_fx_cmbs", ()))
+        own = any(c.currentData() in ("breathe", "laser", "rainbow") for c in getattr(self, "_layer_fx_cmbs", ()))
         self.cmb_pulse_speed.setEnabled(pulse or own)
         self.chk_pulse_drag.setEnabled(pulse and self.chk_led_drag.isChecked())
         self.chk_pulse_drag.setToolTip("" if self.chk_led_drag.isChecked() else
@@ -1738,6 +1750,24 @@ class CustomFirmwarePanel(QWidget):
         self.chk_gest_blink.setEnabled(self.chk_led_blink.isChecked())
         self.chk_gest_blink.setToolTip("" if self.chk_led_blink.isChecked() else
                                        "Needs “Blink to confirm a change” on the LED ring page.")
+
+    def _apply_led_theme(self, _index: int) -> None:
+        """Through the controls, like edits by hand: saved and undone the same way."""
+        fields = next((f for n, _w, f in LED_THEMES if n == self.cmb_led_theme.currentData()), None)
+        self.cmb_led_theme.setCurrentIndex(0)
+        if fields is None:
+            return
+        for chk, key in ((self.chk_led_enabled, "enabled"), (self.chk_led_fade, "fade"),
+                         (self.chk_led_drag, "show_drag_scroll_color"), (self.chk_led_blink, "blink_on_change"),
+                         (self.chk_led_sniper, "sniper_color"), (self.chk_led_caps, "caps_color"),
+                         (self.chk_pulse_drag, "pulse_drag_scroll"), (self.chk_pulse_gesture, "pulse_gesture"),
+                         (self.chk_pulse_layers, "pulse_layers"), (self.chk_pulse_sniper, "pulse_sniper"),
+                         (self.chk_led_dim, "idle_dim")):
+            chk.setChecked(fields[key])
+        self.spn_led_idle.setValue(fields["idle_timeout_sec"])
+        for cmb, value in [(self.cmb_led_pulse, fields["pulse_style"]), (self.cmb_pulse_speed, fields["pulse_speed"]),
+                           *zip(self._layer_fx_cmbs, fields["layer_fx"])]:
+            cmb.setCurrentIndex(cmb.findData(value))
 
     def _set_every_layer_fx(self, _index: int) -> None:
         fx = self.cmb_fx_all.currentData()
@@ -1826,9 +1856,10 @@ class CustomFirmwarePanel(QWidget):
             set_row_visible(w, ext)
         for w in (self.chk_led_dim, self.btn_col_sniper, self.btn_col_caps):
             w.setVisible(ext)
-        self.cmb_pulse_speed.setVisible(ext and on)
+        self.cmb_pulse_speed.setVisible(ext)
         self._layer_fx_ok = tel is None or tel.has_layer_fx
         self.fx_all_box.setVisible(self._layer_fx_ok)
+        set_row_visible(self.cmb_led_theme, self._layer_fx_ok)
         self.lbl_led_update.setVisible(not self._layer_fx_ok and self._has_leds)
         self.spn_led_bright.setVisible(on)
         self.spn_led_idle.setVisible(on)

@@ -374,6 +374,28 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(LedSettings.from_dict({"layer_effects": ["laser", "disco"]}).layer_fx,
                          ["laser"] + ["auto"] * 7)
 
+    def test_led_themes(self):
+        from kloopy.custom_channel import LAYER_FX, LED_THEMES
+        for name, _what, fields in LED_THEMES:
+            win = self.window(BASIC)
+            panel = win.custom_fw_panel
+            win.show_page("leds")
+            before = panel.collect_config_from_ui().leds.to_dict()
+            panel.cmb_led_theme.setCurrentIndex(panel.cmb_led_theme.findData(name))
+            panel.cmb_led_theme.activated.emit(panel.cmb_led_theme.currentIndex())
+            leds = panel.collect_config_from_ui().leds
+            self.assertEqual({k: getattr(leds, k) for k in fields}, fields, name)
+            self.assertEqual(leds.to_dict()["layer_colors"], before["layer_colors"])
+            self.assertEqual(leds.brightness, before["brightness"])
+            self.assertTrue(set(fields["layer_fx"]) <= set(LAYER_FX))
+            win._settle_settings()
+            client = CustomChannelClient(win.device.xfer)
+            client.probe_telemetry()
+            self.assertEqual(client.read_leds().to_dict(), leds.to_dict(), name)
+            self.assertEqual(win._expert_in_use(), [], name)
+            win.btn_undo.click()  # one step takes the whole theme back
+            self.assertEqual(client.read_leds().to_dict(), before, name)
+
     def test_firmware_without_layer_effects(self):
         client = CustomChannelClient(self.window(EXPERT).device.xfer)
         client.probe_telemetry()

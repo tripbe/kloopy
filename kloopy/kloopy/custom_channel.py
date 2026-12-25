@@ -47,7 +47,7 @@ CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming,
 CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
 CAP3_VALID = 0x80
 LED_EXT_LAYER_FX = 0x20   # VAL_LEDS_EXT flags: the effects are in the packet
-LAYER_FX = ("auto", "breathe", "laser", "steady")  # auto = the pulse for "other layers"
+LAYER_FX = ("auto", "breathe", "laser", "steady", "rainbow", "motion")  # auto = the pulse for "other layers"
 LED_EXT_SNIPER, LED_EXT_DIM, LED_EXT_CAPS, LED_EXT_SET = 0x01, 0x02, 0x04, 0x80
 PULSE_SPEEDS = ("normal", "slow", "fast")  # VAL_LEDS_EXT flags, bits 3-4
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
@@ -312,6 +312,28 @@ class GestureSettings:
             threshold=max(10, min(240, int(d.get("threshold", 40)))),
             keycodes=kcs,
         )
+
+
+def _led_theme(fx: str, **more: Any) -> Dict[str, Any]:
+    return {"enabled": True, "fade": True, "show_drag_scroll_color": True, "blink_on_change": True,
+            "sniper_color": False, "caps_color": False, "pulse_style": "off", "pulse_drag_scroll": False,
+            "pulse_gesture": False, "pulse_layers": False, "pulse_sniper": False, "pulse_speed": "normal",
+            "idle_timeout_sec": 600, "idle_dim": True, "layer_fx": [fx] * 8, **more}
+
+
+# Ready-made looks for the LED page: name, what it does, LedSettings fields. Colours and
+# brightness are the user's and stay.
+LED_THEMES: Tuple[Tuple[str, str, Dict[str, Any]], ...] = (
+    ("Work", "Steady colours; Sniper and Caps Lock show theirs", _led_theme(
+        "steady", sniper_color=True, caps_color=True, pulse_style="breathe", pulse_sniper=True)),
+    ("Calm", "Slow breathing, no blinks", _led_theme(
+        "breathe", blink_on_change=False, pulse_style="breathe", pulse_drag_scroll=True, pulse_speed="slow",
+        idle_timeout_sec=300)),
+    ("Party", "Rainbow, with flashes while scrolling, for gestures and Sniper", _led_theme(
+        "rainbow", sniper_color=True, pulse_style="laser", pulse_drag_scroll=True, pulse_gesture=True,
+        pulse_sniper=True, pulse_speed="fast", idle_timeout_sec=1800, idle_dim=False)),
+    ("Follows the ball", "Brighter the faster you roll", _led_theme("motion")),
+)
 
 
 @dataclass

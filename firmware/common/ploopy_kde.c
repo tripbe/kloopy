@@ -34,6 +34,9 @@
 #ifndef PK_LED_BREATHE_MS
 #    define PK_LED_BREATHE_MS 2400
 #endif
+#ifndef PK_LED_RAINBOW_MS
+#    define PK_LED_RAINBOW_MS 10000 /* once round the colours */
+#endif
 #ifndef PK_LED_LASER_PERIOD_MS
 #    define PK_LED_LASER_PERIOD_MS 1600
 #endif
@@ -99,7 +102,9 @@ static bool     led_fading      = false;
 static uint32_t led_fade_start  = 0;
 static uint32_t led_fade_step   = 0;
 static uint8_t  led_req_h = 0, led_req_s = 0, led_req_v = 0; /* last colour asked for */
-static uint8_t  led_pulse_now   = 0; /* the style running now, 0 = none */
+static uint8_t  led_pulse_now   = 0; /* the effect running now (LAYER_FX_*), 0 = none */
+static uint16_t led_motion      = 0; /* sensor counts since the last LED step */
+static uint8_t  led_motion_lvl  = 0; /* LAYER_FX_MOTION: 0 at rest .. 255 fast */
 static bool     led_cur_known   = false; /* first write always reaches the LEDs */
 static bool     led_req_known   = false;
 static uint32_t led_pulse_start = 0;
@@ -293,9 +298,9 @@ static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
     led_fade_step  = 0;
 }
 
-/* The pulse (LED_PULSE_BREATHE/LASER, 0 = none) for what pk_refresh_leds is about to show. */
+/* The effect (LAYER_FX_*, 0 = none) for what pk_refresh_leds is about to show. */
 static void led_pulse_set(uint8_t style) {
-    if (style > LED_PULSE_LASER) style = 0;
+    if (style == LAYER_FX_STEADY || style > LAYER_FX_MOTION) style = 0;
     if (style && style != led_pulse_now) led_pulse_start = timer_read32(); /* laser: flash at once */
     led_pulse_now = style;
 }
@@ -314,7 +319,7 @@ static uint8_t layer_fx_get(uint8_t layer) {
 static void layer_fx_put(const uint8_t fx[8]) {
     uint32_t all = 0;
     for (uint8_t i = 0; i < 8; i++) {
-        all |= (uint32_t)(fx[i] <= LAYER_FX_STEADY ? fx[i] : LAYER_FX_AUTO) << (3 * i);
+        all |= (uint32_t)(fx[i] <= LAYER_FX_MOTION ? fx[i] : LAYER_FX_AUTO) << (3 * i);
     }
     ext_cfg.layer_fx[0] = (uint8_t)all;
     ext_cfg.layer_fx[1] = (uint8_t)(all >> 8);
@@ -368,6 +373,22 @@ void pk_led_fade_task(void) {
             uint16_t tri = ph < 256 ? 255 - ph : ph - 256;                                   /* 255..0..255 */
             uint32_t sm  = (uint32_t)tri * tri * (765 - 2 * tri) / 65025;                    /* smoothstep, 0..255 */
             v            = (uint8_t)((uint32_t)v * (64 + sm * 192 / 255) / 256);
+        } else if (led_pulse_now == LAYER_FX_RAINBOW) {
+            h = (uint8_t)(h + (ms % PK_LED_RAINBOW_MS) * 256 / PK_LED_RAINBOW_MS); /* starts at the layer's hue */
+            s = 255;
+        } else if (led_pulse_now == LAYER_FX_MOTION) {
+            /* Counts per step at 1000 DPI, so it looks the same at every DPI: 120 (about 10
+             * inches a second) is full. Quick to rise, about half a second to fall. */
+            uint16_t cpi    = pk_current_cpi();
+            uint32_t target = (uint32_t)led_motion * 1000 / (cpi < PK_DPI_MIN ? PK_DPI_MIN : cpi) * 255 / 120;
+            if (target > 255) target = 255;
+            led_motion = 0;
+            if (target > led_motion_lvl) {
+                led_motion_lvl += (uint8_t)((target - led_motion_lvl + 1) / 2);
+            } else if (led_motion_lvl) {
+                led_motion_lvl -= led_motion_lvl / 16 + 1;
+            }
+            v = (uint8_t)((uint32_t)v * (64 + (uint32_t)led_motion_lvl * 192 / 255) / 256);
         } else {
             /* laser: flash to full, white-hot core, then a slow fall back, repeated */
             uint32_t t = ms % PK_LED_LASER_PERIOD_MS;
@@ -437,20 +458,22 @@ void pk_refresh_leds(void) {
     }
     uint8_t pulse = sniper_active ? led_pulse_for(LED_PULSE_SNIPER) : 0;
     if (!pulse) {
-        uint8_t fx = layer_fx_get(top_layer); /* LAYER_FX_BREATHE/LASER are the pulse styles */
+        uint8_t fx = layer_fx_get(top_layer);
         if (fx != LAYER_FX_AUTO) {
-            pulse = fx == LAYER_FX_STEADY ? 0 : fx;
+            pulse = fx;
         } else if (top_layer != get_highest_layer(default_layer_state)) {
             pulse = led_pulse_for(LED_PULSE_LAYERS);
         }
     }
-    led_pulse_set(idle ? 0 : pulse);
     const uint8_t *hs = ext_cfg.layer_hs[top_layer];
     if (sniper_active && (ext_cfg.led_ext & LED_EXT_SNIPER)) {
         hs = ext_cfg.sniper_hs;
     } else if ((ext_cfg.led_ext & LED_EXT_CAPS) && host_keyboard_led_state().caps_lock) {
         hs = ext_cfg.caps_hs;
     }
+    /* the rainbow must not hide the Sniper or Caps Lock colour */
+    if (pulse == LAYER_FX_RAINBOW && hs != ext_cfg.layer_hs[top_layer]) pulse = 0;
+    led_pulse_set(idle ? 0 : pulse);
     pk_led_show(hs[0], hs[1], bright);
 #endif
 }
@@ -1412,6 +1435,10 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
     pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {
         last_activity_timer = timer_read32();
+#ifdef RGBLIGHT_ENABLE
+        uint32_t moved = led_motion + (uint32_t)abs(mouse_report.x) + (uint32_t)abs(mouse_report.y);
+        led_motion     = moved > 0xFFFF ? 0xFFFF : (uint16_t)moved;
+#endif
 
         /* 0. Software CPI scale (sniper below the sensor's minimum) */
         if (sw_cpi_scale < 1.0f) {
