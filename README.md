@@ -60,6 +60,7 @@ needed). Or run from source, see [Setup](#setup).
 | `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works (with a short video) |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
 | `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
+| `docs/MULTI_AGENT_WORKFLOW.md` | How several coding agents work on this repo at once: one worktree each, handoffs via issues/PRs, roles, git hygiene |
 | `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |
 | `docs/TODO.md` | Planned features not started yet |
 | `docs/EXPERIMENTS.md` | Ideas that are not planned, kept for a later review |
