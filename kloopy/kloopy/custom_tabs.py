@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .pages import set_row_visible
-from .basic_ui import MAIN_STYLE, heading, muted
+from .basic_ui import MAIN_STYLE, ActionTiles, dropped_code, heading, muted
 from .custom_channel import (
     CustomFwConfig,
     CAP_GESTURES,
@@ -74,6 +74,7 @@ from .keycodes import (
     WINDOWS_ONLY_NAMES,
     action_label,
     describe_keycode,
+    gesture_tap_problem,
     format_keycode,
     parse_keycode,
     short_button_label,
@@ -113,11 +114,14 @@ class GestureCompassWidget(QWidget):
     """Interactive 8-sector compass diagram for editing mouse gestures."""
 
     directionSelected = pyqtSignal(int)
+    actionDropped = pyqtSignal(int, int)  # direction, keycode
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setMinimumSize(270, 270)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
+        self._drop_on: Optional[int] = None
         self._keycodes: List[int] = list(DEFAULT_KDE_GESTURES)
         self._names: Dict[int, str] = {}
         self._four_way: bool = False
@@ -174,9 +178,9 @@ class GestureCompassWidget(QWidget):
                 fill.setAlpha(90)
                 border = QColor("#333942") if is_dark else QColor("#cbd5e1")
                 txt_c = QColor("#64748b")
-            elif idx == self._selected:
+            elif idx == self._drop_on or (idx == self._selected and self._drop_on is None):
                 fill = QColor(accent)
-                fill.setAlpha(100)
+                fill.setAlpha(170 if idx == self._drop_on else 100)
                 border = accent
                 txt_c = QColor("#f8fafc") if is_dark else QColor("#0f172a")
             elif idx == self._hovered:
@@ -242,6 +246,43 @@ class GestureCompassWidget(QWidget):
             if (width <= box.width() and height <= box.height()) or size <= 6.0:
                 return f
             size = max(6.0, size - 0.5)
+
+    # ---- an action dragged onto a direction ----
+    def _drop_target(self, event) -> Optional[int]:
+        code = dropped_code(event)
+        if code is None or gesture_tap_problem(code):
+            return None
+        return next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+
+    def _set_drop_on(self, idx: Optional[int]) -> None:
+        if idx != self._drop_on:
+            self._drop_on = idx
+            self.update()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if dropped_code(event) is not None:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        self._set_drop_on(self._drop_target(event))
+        if self._drop_on is None:
+            event.ignore()
+        else:
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self._set_drop_on(None)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        hit, code = self._drop_target(event), dropped_code(event)
+        self._set_drop_on(None)
+        if hit is None or code is None:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self._selected = hit
+        self.update()
+        self.actionDropped.emit(hit, code)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
@@ -345,6 +386,7 @@ class CustomFirmwarePanel(QWidget):
     bootloaderRequested = pyqtSignal()
     gestureCellsRequested = pyqtSignal()  # "show the gesture cells" (gestures-per-layer firmware)
     gestureCellSelected = pyqtSignal(int)  # a compass direction clicked, per-layer firmware
+    gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
     flashVariantRequested = pyqtSignal(str)  # a ready-made variant's id
     firmwareInfoRequested = pyqtSignal()
@@ -659,6 +701,7 @@ class CustomFirmwarePanel(QWidget):
         top = QHBoxLayout()
         self.compass = GestureCompassWidget()
         self.compass.directionSelected.connect(self._on_gesture_dir_selected)
+        self.compass.actionDropped.connect(self._on_gesture_dropped)
         top.addWidget(self.compass, stretch=1)
 
         self.gest_right = QWidget()
@@ -667,6 +710,12 @@ class CustomFirmwarePanel(QWidget):
         self.lbl_gest_title, self.lbl_gest_how = heading("Gestures"), muted("")
         right.addWidget(self.lbl_gest_title)
         right.addWidget(self.lbl_gest_how)
+        self.lbl_gest_pick = heading("", 1.05)
+        right.addWidget(self.lbl_gest_pick)
+        self.gest_tiles = ActionTiles(gestures=True)
+        self.gest_tiles.chosen.connect(lambda code: self.set_gesture(self._selected_gesture_dir, code))
+        self.gest_tiles.shortcutRequested.connect(self._pick_gesture_action)
+        right.addWidget(self.gest_tiles)
         edit_box = QGroupBox("Selected direction")
         ef = QFormLayout(edit_box)
         self.lbl_gesture_dir = QLabel("East (Right)")
@@ -1724,15 +1773,14 @@ class CustomFirmwarePanel(QWidget):
         for key in ("wheels", "hardware", "extras", "device"):  # basic mode: basic_ui.BasicPointerPage
             self.sections[key].setVisible(self.section_on(key) and on)
         tel = self.telemetry
-        cells = self._per_layer and not on  # basic mode, gestures per layer: the picture's cells
-        self._gesture_edit_box.setVisible(not cells)
-        self._btn_kde_gest.setVisible(not cells)
+        # the key code field is for the one global set of gestures
+        self._gesture_edit_box.setVisible(on and not self._per_layer)
+        self._btn_kde_gest.setVisible(not self._per_layer)
         self.lbl_layer_gestures.setVisible(self._per_layer and on)
-        for w in (self.lbl_gest_title, self.lbl_gest_how):
-            w.setVisible(not on)
+        self.lbl_gest_title.setVisible(not on)
         self.lbl_gest_how.setText("Hold the gesture button and flick the ball. " + (
-            "Each layer has its own gestures: click a direction to choose what it does."
-            if self._per_layer else "Click a direction, then choose what it does."))
+            "Each layer has its own gestures. " if self._per_layer else "")
+            + "Drag an action onto a direction, or click the direction and then the action.")
         self.chk_guide.setVisible(tel is not None and tel.has_events)
         for w in (self.edt_gesture_kc, self.chk_gest_4way, self.spn_gest_thresh):
             set_row_visible(w, on)
@@ -1991,8 +2039,46 @@ class CustomFirmwarePanel(QWidget):
                                self._selected_gesture_dir,
                                getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {})
 
+        self._show_gesture_choice()
+
+    def _show_gesture_choice(self) -> None:
+        """The selected direction above the tiles, and its action framed."""
+        idx = self._selected_gesture_dir
+        if self.chk_gest_4way.isChecked() and idx & 1:
+            idx = self._selected_gesture_dir = 0  # as the wheel does
+        code = self._compass_codes()[idx]
+        names = getattr(self, "_layer_gesture_names", {}) if self._per_layer else {}
+        self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}: {names.get(idx) or action_label(code)[0]}")
+        self.gest_tiles.set_current(code, True)
+
+    def set_gesture(self, idx: int, code: int) -> None:
+        """Give a direction an action: from the tiles, the list or a drop on the wheel."""
+        problem = gesture_tap_problem(code)
+        if problem:
+            self.statusMessage.emit(f"A gesture only taps its action: {describe_keycode(code)} won't work ({problem}).")
+            return
+        self._selected_gesture_dir = idx
+        if self._per_layer:
+            self.gestureCellAssigned.emit(idx, code)
+            return
+        self.cfg.gestures.keycodes[idx] = code
+        self._populate_selected_gesture_field()
+        self._refresh_compass()
+
+    def _on_gesture_dropped(self, idx: int, code: int) -> None:
+        self.set_gesture(idx, code)
+
+    def _pick_gesture_action(self) -> None:
+        if self.pick_keycode is None:
+            return
+        idx = self._selected_gesture_dir
+        code = self.pick_keycode(f"Gesture {GESTURE_DIRECTIONS[idx][2]}: action")
+        if code is not None:
+            self.set_gesture(idx, code)
+
     def _on_gesture_dir_selected(self, idx: int) -> None:
         self._selected_gesture_dir = idx
+        self._show_gesture_choice()
         if getattr(self, "_per_layer", False):
             self.gestureCellSelected.emit(idx)
             return

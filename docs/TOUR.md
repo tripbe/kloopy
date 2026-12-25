@@ -48,6 +48,9 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 
 ![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
 
+Drag an action onto any button or gesture in the picture, or click the button and then the action.
+The Gestures page has its own actions to drag onto the wheel's directions.
+
 Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
 and type it into the **Name** field below the list, or right-click an action in the list. The name
 belongs to the shortcut, so it shows wherever that shortcut is assigned: on buttons, gestures and

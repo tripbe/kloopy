@@ -381,7 +381,7 @@ class PagesMixin:
             title = f"Wheel {col + 1}, turning {'↻' if target == 'cw' else '↺'}"
             side = "right" if col == 7 else "left"
             code = getattr(self.custom_fw_panel.cfg.wheels.layers[layer], f"{side}_{target}")
-        note = ("Choose what it does. "
+        note = ("Click an action, or drag it onto any button. "
                 + ("Nothing is on the trackball yet." if self._preview is not None
                    else "It waits until you click Save." if self._holding() else "Saved on the trackball at once.")
                 + self._taphold_detail(code) + self._macro_detail(code))

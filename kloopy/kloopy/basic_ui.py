@@ -10,9 +10,10 @@ import math
 import re
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QPainter, QPixmap
+from PyQt6.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QDrag, QPainter, QPixmap
 from PyQt6.QtWidgets import (
+    QApplication,
     QAbstractButton,
     QCheckBox,
     QComboBox,
@@ -184,6 +185,64 @@ class LockCard(QFrame):
 
 # --- Buttons: what a button does ---------------------------------------------------------------
 
+KEYCODE_MIME = "application/x-kloopy-keycode"  # as in canvas.py: an action being dragged
+
+
+def dropped_code(event) -> Optional[int]:
+    """The action a drag brings, or None."""
+    md = event.mimeData()
+    if md is None or not md.hasFormat(KEYCODE_MIME):
+        return None
+    try:
+        return int(bytes(md.data(KEYCODE_MIME)).decode("ascii")) & 0xFFFF
+    except ValueError:
+        return None
+
+
+def desktop_actions() -> Tuple[Tuple[str, int], ...]:
+    """What gestures are mostly used for, with this system's shortcuts."""
+    system = platform_support.desktop()
+    prev, nxt, overview, show = {
+        "windows": (0x0950, 0x094F, 0x082B, 0x0807),  # Ctrl+Win+Left/Right, Win+Tab, Win+D
+        "macos": (0x0150, 0x014F, 0x0152, 0x0044),  # Ctrl+Left/Right/Up, F11
+        "gnome": (0x0C50, 0x0C4F, 0x00E3, 0x0807),  # Super+Alt+Left/Right, Super, Super+D
+    }.get(system, (0x0950, 0x094F, 0x081A, 0x0807))  # KDE: Ctrl+Meta+Left/Right, Meta+W, Meta+D
+    return (("Previous desktop", prev), ("Next desktop", nxt), ("Overview", overview),
+            ("Show desktop", show), ("Back", 0xD4), ("Forward", 0xD5))
+
+
+class ActionTile(QPushButton):
+    """An action: click it, or drag it onto a button or a gesture."""
+
+    def __init__(self, text: str, code: int) -> None:
+        super().__init__(text)
+        self.setCheckable(True)
+        self.setProperty("code", code)
+        self._press: Optional[QPointF] = None
+
+    def drag_data(self) -> QMimeData:
+        md = QMimeData()
+        md.setData(KEYCODE_MIME, str(int(self.property("code"))).encode("ascii"))
+        return md
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._press = event.position() if event.button() == Qt.MouseButton.LeftButton else None
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if (self._press is not None and event.buttons() & Qt.MouseButton.LeftButton
+                and (event.position() - self._press).manhattanLength() >= QApplication.startDragDistance()):
+            start, self._press = self._press, None
+            self.setDown(False)  # dragged, not clicked
+            drag = QDrag(self)
+            drag.setMimeData(self.drag_data())
+            drag.setPixmap(self.grab())
+            drag.setHotSpot(start.toPoint())
+            drag.exec(Qt.DropAction.CopyAction)
+            return
+        super().mouseMoveEvent(event)
+
+
 class ActionTiles(QWidget):
     """Common actions as tiles. The one that is set now is framed."""
 
@@ -191,7 +250,8 @@ class ActionTiles(QWidget):
     shortcutRequested = pyqtSignal()
     layerRequested = pyqtSignal()
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, gestures: bool = False) -> None:
+        """gestures: the tiles next to the gesture wheel, for what a flick can do."""
         super().__init__(parent)
         self.setStyleSheet(TILE_STYLE)
         v = QVBoxLayout(self)
@@ -225,10 +285,18 @@ class ActionTiles(QWidget):
         self.btn_shortcut.clicked.connect(self.shortcutRequested.emit)
         self.btn_layer = QPushButton("Go to a layer…")
         self.btn_layer.clicked.connect(self.layerRequested.emit)
+        first = ("Mouse", mouse)
+        if gestures:
+            self.btn_layer.hide()
+            self.btn_shortcut.setText("Another action…")
+            for b in mouse:
+                b.hide()
+            self.tiles.clear()
+            first = ("Desktop", [self._tile(t, c) for t, c in desktop_actions()])
         for title, buttons in (
-            ("Mouse", mouse),
+            first,
             ("Everyday", [self._tile(t, c) for t, c in everyday_actions()]),
-            ("More", [self.btn_shortcut, self.btn_layer, self._tile("Nothing", 0)]),
+            ("More", [self.btn_shortcut] + ([] if gestures else [self.btn_layer]) + [self._tile("Nothing", 0)]),
         ):
             cv.addWidget(heading(title, 1.0))
             grid = QGridLayout()
@@ -241,9 +309,7 @@ class ActionTiles(QWidget):
         self._show_part()
 
     def _tile(self, text: str, code: int) -> QPushButton:
-        b = QPushButton(text)
-        b.setCheckable(True)
-        b.setProperty("code", code)
+        b = ActionTile(text, code)
         b.clicked.connect(lambda _c=False, btn=b: self._clicked(btn))
         self.tiles.append((b, code))
         return b

@@ -19,6 +19,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **More for the LED ring** (A+, needs the new firmware): own colours while Sniper or Caps Lock is on,
   dimming instead of switching off when unused, and the pulse speed. The ring wakes up at once.
 - **Firmware reports its build date**, so Kloopy can say when a ready-made file is newer or older.
+- **Drag and drop**: drag an action from basic mode's tiles onto any button or gesture in the picture (the
+  list in expert mode could do this already). The Gestures page has its own tiles, in both modes: drag one
+  onto a direction of the wheel, or click the direction and then the action.
 - **Pages by task instead of tabs**, in a list on the left: Buttons, Pointer & Scrolling, Gestures, LED ring,
   Profiles, Firmware, and in expert mode Macros, Tap / Hold and Memory. DPI, drag scroll, acceleration, the
   wheels and this computer's mouse settings are now together on Pointer & Scrolling.

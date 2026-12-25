@@ -694,7 +694,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.gestureCellsRequested.connect(self._show_gesture_cells)
         self.custom_fw_panel.gestureCellSelected.connect(
-            lambda d: self._show_gesture_cells(d))
+            self._select_gesture_cell)
+        self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog())
         self._build_pages(kde_mouse_tab)
@@ -1617,6 +1618,19 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             return
         self.show_page("buttons")
         self._on_button_selected(self.model.gesture_cells_col + direction)
+
+    def _select_gesture_cell(self, direction: int) -> None:
+        """A direction of the gesture wheel, gestures per layer: its cell, on the same page."""
+        if self.model.gesture_cells_col >= 0:
+            self.selected_col = self.model.gesture_cells_col + direction
+            self._refresh_canvas_and_summary()
+
+    def _assign_gesture_cell(self, direction: int, code: int) -> None:
+        if self.model.gesture_cells_col < 0:
+            return
+        self.selected_col = self.model.gesture_cells_col + direction
+        self._write_single_keycode(self.current_layer, self.selected_col, code)
+        self.picker.note_recent(code)
 
     def _refresh_overview(self) -> None:
         self.overview.populate(

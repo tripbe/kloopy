@@ -8,6 +8,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PyQt6.QtGui import QDropEvent, QMouseEvent  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
 
 from kloopy import app as app_module  # noqa: E402
@@ -15,6 +18,7 @@ from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy import platform_support  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, LedSettings  # noqa: E402
 from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
@@ -373,6 +377,77 @@ class PagesTests(unittest.TestCase):
         panel.chk_led_drag.setChecked(True)
         panel.chk_led_blink.setChecked(True)
         self.assertTrue(panel.chk_pulse_drag.isEnabled() and panel.chk_gest_blink.isEnabled())
+
+    def drop(self, target, pos, md):
+        ev = QDropEvent(QPointF(pos), Qt.DropAction.CopyAction, md, Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier)
+        target.dropEvent(ev)
+        return ev
+
+    def test_a_tile_dropped_on_a_button(self):
+        win = self.window(BASIC)
+        win._on_button_selected(2)
+        win.canvas.resize(420, 460)
+        win.canvas.grab()  # painting records the shapes
+        copy = self.tile(win, "Copy")
+        self.drop(win.canvas, win.canvas._hit_shapes[4].boundingRect().center(), copy.drag_data())
+        self.assertEqual(win.keymap[0][4], int(copy.property("code")))
+        self.assertEqual(win.selected_col, 4)
+
+    def test_dragging_a_tile_is_not_a_click(self):
+        win = self.window(BASIC)
+        win.show()
+        tile, before = self.tile(win, "Copy"), [list(r) for r in win.keymap]
+        with mock.patch("kloopy.basic_ui.QDrag") as drag:
+            QTest.mousePress(tile, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
+            ev = QMouseEvent(QEvent.Type.MouseMove, QPointF(60, 10), QPointF(tile.mapToGlobal(QPoint(60, 10))),
+                             Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            tile.mouseMoveEvent(ev)
+            drag.return_value.exec.assert_called_once()
+            QTest.mouseRelease(tile, Qt.MouseButton.LeftButton, pos=QPoint(12, 10))
+        self.assertEqual(win.keymap, before)
+
+    def test_actions_dropped_on_the_gesture_wheel(self):
+        for mode in (BASIC, EXPERT):
+            for per_layer in (False, True):
+                win = self.window(mode, layer_gestures=per_layer)
+                panel = win.custom_fw_panel
+                win.show_page("gestures")
+                panel.compass.resize(400, 400)
+                panel.compass.grab()
+
+                def action(direction):
+                    if per_layer:
+                        return win.keymap[win.current_layer][win.model.gesture_cells_col + direction]
+                    return panel.collect_config_from_ui().gestures.keycodes[direction]
+
+                tile = next(b for b, _c in panel.gest_tiles.tiles if b.text() == "Mute")
+                at = panel.compass._sector_paths[2].boundingRect().center()
+                self.assertTrue(self.drop(panel.compass, at, tile.drag_data()).isAccepted())
+                self.assertEqual(action(2), 0xA8)
+                self.assertTrue(tile.isChecked())
+                self.assertIn("Mute", panel.lbl_gest_pick.text())
+                panel.compass.directionSelected.emit(4)  # a click, then a tile
+                self.assertEqual(win.page, "gestures")
+                next(b for b, _c in panel.gest_tiles.tiles if b.text() == "Copy").click()
+                self.assertEqual(action(4), 0x0106 if not platform_support.IS_MACOS else 0x0806)
+                self.assertEqual(action(2), 0xA8)
+                with mock.patch.object(panel, "pick_keycode", return_value=0x0068):
+                    panel.gest_tiles.btn_shortcut.click()
+                self.assertEqual(action(4), 0x0068)
+                md = tile.drag_data()
+                md.setData("application/x-kloopy-keycode", str(0x5221).encode())  # MO(1) needs a hold
+                self.assertFalse(self.drop(panel.compass, at, md).isAccepted())
+                self.assertEqual(action(2), 0xA8)
+
+    def test_a_dropped_gesture_can_be_undone(self):
+        win = self.window(BASIC, layer_gestures=True)
+        col = win.model.gesture_cells_col
+        before = win.keymap[0][col]
+        win.custom_fw_panel.compass.actionDropped.emit(0, 0xA8)
+        self.assertEqual(win.device.get_keymap()[0][col], 0xA8)
+        win.btn_undo.click()
+        self.assertEqual(win.device.get_keymap()[0][col], before)
 
     def test_layer_tabs_get_the_room_they_need(self):
         win = self.window(BASIC)

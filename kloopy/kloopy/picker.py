@@ -630,7 +630,7 @@ class KeyPickerWidget(QWidget):
         split.setSizes([170, 380])
         v.addWidget(split, stretch=1)
 
-        self._hint_text = "Click an action to assign it to the selected button, or drag it onto a button."
+        self._hint_text = "Click an action to assign it to the selected button, or drag it onto a button or gesture."
         self.hint = QLabel(self._hint_text)
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color: gray;")
