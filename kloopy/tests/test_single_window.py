@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -12,7 +13,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from kloopy import single_window as sw
+from kloopy import platform_support, single_window as sw
+from kloopy.platform_support import socket_name
 
 ROOT = str(Path(__file__).resolve().parents[1])
 
@@ -62,11 +64,55 @@ class SingleWindowTests(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "win32", "Windows leaves no socket file behind")
     def test_after_a_crash(self):
-        import tempfile
-        Path(tempfile.gettempdir(), self.name).touch()
+        Path(socket_name(self.name)).touch()
         first = sw.claim(self.name)
         self.assertTrue(first._server.isListening())
         first.close()
+
+    @unittest.skipIf(sys.platform == "win32", "Windows has named pipes, no socket files")
+    def test_socket_is_in_a_private_folder(self):
+        first = sw.claim(self.name)
+        self.addCleanup(first.close)
+        folder = Path(first._server.fullServerName()).parent
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(folder.stat().st_uid, os.getuid())
+        self.assertIsNone(sw.claim(self.name))  # a second one never replaces the first
+
+    @unittest.skipIf(sys.platform == "win32", "Windows has named pipes, no socket files")
+    def test_private_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "kloopy").mkdir(mode=0o755)
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+                self.assertEqual(platform_support.private_run_dir().stat().st_mode & 0o777, 0o700)
+                (Path(tmp) / "kloopy").rmdir()
+                (Path(tmp) / "elsewhere").mkdir()
+                (Path(tmp) / "kloopy").symlink_to(Path(tmp) / "elsewhere")
+                with self.assertRaises(PermissionError):
+                    platform_support.private_run_dir()
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "", "XDG_CACHE_HOME": tmp}), \
+                 mock.patch.object(platform_support, "IS_MACOS", False):
+                self.assertEqual(platform_support.private_run_dir(), Path(tmp, "kloopy", "run"))
+
+    def test_only_one_guide(self):
+        from kloopy import hud
+        with mock.patch.object(hud, "instance_name", return_value=self.name):
+            first = hud._single_instance(self.app)
+            self.addCleanup(first.close)
+            self.assertTrue(first.isListening())
+            self.assertIsNone(hud._single_instance(self.app))
+
+    def test_only_a_token_is_taken(self):
+        self.assertEqual(sw.clean_token(b"kwin-12_ab/3"), "kwin-12_ab/3")
+        for bad in (b"", b"-", b"a b", b"a\nb", b"\xff", b"x" * (sw.MAX_TOKEN + 1)):
+            self.assertEqual(sw.clean_token(bad), "")
+
+    def test_a_flood_is_cut_off(self):
+        first = sw.claim(self.name)
+        self.addCleanup(first.close)
+        asked = []
+        first.showRequested.connect(asked.append)
+        self.assertEqual(self.wait(self.start("x" * 100000)), [0])
+        self.assertEqual(asked, [""])
 
 
 if __name__ == "__main__":

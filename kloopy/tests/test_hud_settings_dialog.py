@@ -116,6 +116,18 @@ class AutostartTests(unittest.TestCase):
             platform_support.set_autostart(False)
             self.assertFalse(platform_support.autostart_enabled())
 
+    def test_exec_line_quoting(self):
+        """Read back as the Desktop Entry Specification says: unescape, split, %% is a %."""
+        import re
+        import shlex
+        cmd = ["/a/50% off/$HOME `x` \"q\" \\b/K.AppImage", "--hud", "it's", "a;b"]
+        line = platform_support.desktop_exec(cmd)
+        # shlex, unlike a desktop, keeps the backslash of \$ and \` inside double quotes
+        args = [re.sub(r"\\([$`])", r"\1", a) for a in shlex.split(line.replace("\\\\", "\\"))]
+        self.assertEqual([a.replace("%%", "%") for a in args], cmd)
+        with self.assertRaises(ValueError):
+            platform_support.desktop_exec(["/a\nExec=evil"])
+
     def test_macos_launch_agent(self):
         with mock.patch.object(platform_support, "IS_WINDOWS", False), \
              mock.patch.object(platform_support, "IS_MACOS", True), \
@@ -128,8 +140,15 @@ class AutostartTests(unittest.TestCase):
             self.assertIn("<key>RunAtLoad</key>", text)
 
     def test_hud_command_prefers_appimage(self):
-        with mock.patch.dict(os.environ, {"APPIMAGE": "/home/u/Kloopy.AppImage"}):
-            self.assertEqual(platform_support.hud_command(), ["/home/u/Kloopy.AppImage", "--hud"])
+        image = os.path.join(self.tmp.name, "Kloopy.AppImage")
+        Path(image).touch()
+        with mock.patch.dict(os.environ, {"APPIMAGE": image}), mock.patch.object(platform_support, "IS_LINUX", True):
+            with mock.patch.object(sys, "frozen", True, create=True):
+                self.assertEqual(platform_support.hud_command(), [image, "--hud"])
+                os.environ["APPIMAGE"] = image + ".gone"
+                self.assertEqual(platform_support.hud_command(), [sys.executable, "--hud"])
+            os.environ["APPIMAGE"] = image  # another program's: Kloopy itself runs from source
+            self.assertNotIn(image, platform_support.hud_command())
         env = {k: v for k, v in os.environ.items() if k != "APPIMAGE"}
         with mock.patch.dict(os.environ, env, clear=True):
             cmd = platform_support.hud_command()

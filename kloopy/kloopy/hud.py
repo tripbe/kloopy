@@ -1780,14 +1780,16 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
     guide already runs."""
     from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
-    name = instance_name()
+    from .single_window import local_server
+
+    name = platform_support.socket_name(instance_name())
     probe = QLocalSocket()
     probe.connectToServer(name)
     if probe.waitForConnected(200):
         probe.disconnectFromServer()
         return None
     QLocalServer.removeServer(name)  # stale socket after a crash
-    server = QLocalServer(app)
+    server = local_server(app)
     server.listen(name)
     return server
 

@@ -30,6 +30,7 @@ from . import platform_support
 from .canvas import LAYER_RING_COLORS
 from .custom_channel import recommended_gestures
 from .hud import GestureRing, HudSettings, gesture_label, instance_name, load_settings, save_settings
+from .plain_text import QMessageBox
 
 THEME_NAMES = (("Dark", "dark"), ("Like the desktop (light or dark)", "desktop"), ("Light", "light"),
                ("High contrast", "contrast"), ("Highlight in the layer's colour", "layer"),
@@ -41,7 +42,7 @@ def guide_running() -> bool:
     from PyQt6.QtNetwork import QLocalSocket
 
     sock = QLocalSocket()
-    sock.connectToServer(instance_name())
+    sock.connectToServer(platform_support.socket_name(instance_name()))
     ok = sock.waitForConnected(200)
     if ok:
         sock.disconnectFromServer()
@@ -328,7 +329,10 @@ class HudSettingsDialog(QDialog):
         settings = self.chosen()
         save_settings(settings, self._path)  # a running guide applies it at once
         if self.chk_autostart.isChecked() != platform_support.autostart_enabled():
-            platform_support.set_autostart(self.chk_autostart.isChecked())
+            try:
+                platform_support.set_autostart(self.chk_autostart.isChecked())
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Start at Login", str(exc))
         if settings.enabled and not self._running():
             self._start()
         super().accept()

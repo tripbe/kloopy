@@ -7,10 +7,13 @@ how a build is stopped, and what to tell the user when the trackball can't be op
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import List, Optional
 
@@ -136,6 +139,31 @@ def cache_base_dir() -> Path:
         return Path.home() / "Library" / "Caches"
     xdg = os.environ.get("XDG_CACHE_HOME")
     return Path(xdg) if xdg else Path.home() / ".cache"
+
+
+def private_run_dir() -> Path:
+    """Linux, macOS: a folder only this user can enter, for the sockets of running Kloopy windows."""
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    folder = Path(run) / "kloopy" if run and os.path.isabs(run) else cache_base_dir() / "kloopy" / "run"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise PermissionError(f"{folder} belongs to someone else")
+    if st.st_mode & 0o077:
+        os.chmod(folder, 0o700)
+    return folder
+
+
+def socket_name(name: str) -> str:
+    """The name for a QLocalServer. A bare name would be a file in /tmp, where another user of
+    this computer could take it first. Windows has no files for it (see single_window.server)."""
+    if IS_WINDOWS:
+        return name
+    try:
+        return str(private_run_dir() / name)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("No private folder for %s: %s", name, exc)
+        return str(Path(tempfile.mkdtemp(prefix="kloopy-")) / name)  # two windows rather than an open door
 
 
 def permission_hint(path: str) -> str:
@@ -309,10 +337,12 @@ _WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 def kloopy_command(*args: str) -> List[str]:
     """The command that starts Kloopy with `args`: the installed app, the AppImage, or the
     source launcher."""
-    appimage = os.environ.get("APPIMAGE")
-    if appimage:  # inside an AppImage sys.executable is a temporary mount
-        return [appimage, *args]
     if getattr(sys, "frozen", False):
+        # Inside an AppImage sys.executable is a temporary mount. Only then: Kloopy started from
+        # another program's AppImage (a terminal, say) inherits that program's APPIMAGE.
+        appimage = os.environ.get("APPIMAGE")
+        if IS_LINUX and appimage and os.path.isfile(appimage):
+            return [appimage, *args]
         return [sys.executable, *args]
     launcher = Path(__file__).resolve().parents[1] / "bin" / "kloopy"
     return [sys.executable, str(launcher), *args]
@@ -328,8 +358,19 @@ def hud_settings_command() -> List[str]:
     return kloopy_command("--hud-settings")
 
 
-def _quote(arg: str) -> str:
-    return '"' + arg.replace('"', '\\"') + '"' if any(c in arg for c in ' "') else arg
+def desktop_exec(cmd: List[str]) -> str:
+    """`cmd` for the Exec line of a .desktop file (Desktop Entry Specification: quoting, then the
+    escaping of every string value, and % is a field code)."""
+    out = []
+    for arg in cmd:
+        if any(ord(c) < 32 or ord(c) == 127 for c in arg):
+            raise ValueError(f"Kloopy can't start by itself from a folder with this name: {arg!r}")
+        if not arg or any(c in arg for c in " \"'\\><~|&;$*?#()`"):
+            for c in '\\"`$':
+                arg = arg.replace(c, "\\" + c)
+            arg = f'"{arg}"'
+        out.append(arg.replace("\\", "\\\\").replace("%", "%%"))
+    return " ".join(out)
 
 
 def autostart_path() -> Optional[Path]:
@@ -365,7 +406,7 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
             if on:
                 winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ,
-                                  " ".join(_quote(a) for a in cmd))
+                                  subprocess.list2cmdline(cmd))
             else:
                 try:
                     winreg.DeleteValue(key, AUTOSTART_NAME)
@@ -399,7 +440,7 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
         text = (
             "[Desktop Entry]\nType=Application\nName=Kloopy gesture guide\n"
             "Comment=Shows the trackball's gestures on screen while a gesture button is held\n"
-            f"Exec={' '.join(_quote(a) for a in cmd)}\n"
+            f"Exec={desktop_exec(cmd)}\n"
             "Icon=kloopy\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
         )
     path.write_text(text, encoding="utf-8")
