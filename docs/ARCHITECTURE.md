@@ -321,6 +321,12 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
 - The undo stack holds button maps, snapshots (imports) and functions (settings, macros).
 - A preview works on its copy at once, in either mode.
 
+### Pages that stand apart (`more_pages.py`)
+
+`NoTrackballPage` takes the place of all pages while no trackball can be used, and looks for one every 2 s while the
+window is visible. The offline model underneath is only a stand-in and isn't remembered. `ChangesPage` lists what a
+preview changes (`describe_changes`). `Columns` puts the parts of Pointer & Scrolling side by side when they fit.
+
 ### Preview mode (`preview_mode.py`)
 
 A profile or layer file is shown in the normal main window before it is on the trackball.

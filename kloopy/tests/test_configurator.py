@@ -791,8 +791,8 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertEqual(model_for_usb(0x5043, 0x4CE5), MODEL_NANO2)
         self.assertTrue(MODEL_NANO2.matches_name("Ploopy Corporation Ploopy Nano 2 Trackball"))
         self.assertEqual(MODEL_NANO2.cols, 1)
-        self.assertEqual(custom_uf2_name(MODEL_NANO2), "ploopyco_nano_2_rev2_003_kde_custom.uf2")
-        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "ploopyco_madromys_rev1_001_kde_custom.uf2")
+        self.assertEqual(custom_uf2_name(MODEL_NANO2), "kloopy-nano2-own.uf2")
+        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "kloopy-adept-own.uf2")
         from dataclasses import replace as dc_replace
 
         self.assertEqual(custom_uf2_name(dc_replace(MODEL_ADEPT, model_id="other", supports_custom_fw=False)), "")
@@ -1092,7 +1092,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
     def test_inspect_uf2(self):
         fb = self.fb
-        good = self.repo / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        good = self.repo / "kloopy-aplus-standard.uf2"
         good.write_bytes(self._uf2())
         self.assertIn("RP2040 UF2, 3 blocks", fb.inspect_uf2(good))
         other = self.repo / "samd.uf2"
@@ -1115,7 +1115,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
         fb = self.fb
         app = QApplication.instance() or QApplication([])
-        uf2 = self.repo / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        uf2 = self.repo / "kloopy-aplus-standard.uf2"
         uf2.write_bytes(self._uf2())
         mnt = self.repo / "D_drive"
         mnt.mkdir()
@@ -1179,8 +1179,8 @@ class FirmwareBuilderTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         pre = self.repo / "firmware" / "prebuilt"
         (pre / "standard").mkdir(parents=True)
-        (pre / "standard" / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
-        (pre / fb.custom_uf2_name(MODEL_ADEPT)).write_bytes(self._uf2())  # old layout: ignored
+        (pre / "standard" / "kloopy-aplus-standard.uf2").write_bytes(self._uf2())
+        (pre / "kloopy-adept-standard.uf2").write_bytes(self._uf2())  # old layout: ignored
         (pre / "README.md").write_text("# x\n\nBuilt by CI run 1 (commit abc).\n\nOther.\n")
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
              mock.patch.object(fb, "build_tools_missing", lambda: "qmk"):
@@ -1193,7 +1193,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             called = []
             dlg.check_file = lambda path=None, **kw: called.append(path)
             dlg.btn_next.click()
-            self.assertEqual(called, [str(pre / "standard" / fb.custom_uf2_name(MODEL_APLUS))])
+            self.assertEqual(called, [str(pre / "standard" / "kloopy-aplus-standard.uf2")])
             dlg.close()
             nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, backup=lambda: "x")
             self.assertTrue(nano._sources["ready"].isHidden())  # no file for it: choosing one is the default
@@ -1212,7 +1212,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
         fb = self.fb
         app = QApplication.instance() or QApplication([])
-        uf2 = self.repo / "download" / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        uf2 = self.repo / "download" / "kloopy-aplus-standard.uf2"
         uf2.parent.mkdir()
         uf2.write_bytes(self._uf2())
         mnt = self.repo / "E_drive"
@@ -2035,7 +2035,7 @@ class FirmwareManagerTests(unittest.TestCase):
             self.assertEqual(len(m.factory_keymap[0]), m.cols)
             self.assertEqual(sorted(b.col for b in m.buttons), list(range(m.cols)))
             self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text(encoding="utf-8"))
-        self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "ploopyco_nano_2_rev2_003_default.uf2")
+        self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "stock-nano2.uf2")
 
     def test_recipe_fingerprint_and_files(self):
         from kloopy import firmware_manager as fm
@@ -2103,8 +2103,8 @@ class FirmwareManagerTests(unittest.TestCase):
         kloopy = fm.Recipe("K", "classic")
         local = fm.build_command(MODEL_NANO2, stock, fm.METHOD_LOCAL)
         self.assertEqual(local[-2:], ["--stock", "nano2"])
-        self.assertEqual(fm.output_uf2(MODEL_NANO2, stock).name, "ploopyco_nano_2_rev2_003_default.uf2")
-        self.assertEqual(fm.output_uf2(MODEL_CLASSIC, kloopy).name, "ploopyco_trackball_rev1_007_kde_custom.uf2")
+        self.assertEqual(fm.output_uf2(MODEL_NANO2, stock).name, "stock-nano2.uf2")
+        self.assertEqual(fm.output_uf2(MODEL_CLASSIC, kloopy).name, "kloopy-classic-own.uf2")
         with mock.patch.object(fm, "container_runtime", lambda: "podman"), \
              mock.patch.object(fm, "container_cache_dir", lambda base=None: self.base / "qmk"):
             c = fm.build_command(MODEL_CLASSIC, kloopy, fm.METHOD_CONTAINER)
@@ -2348,9 +2348,9 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             self.assertEqual(win.page, "taphold")
             self.assertEqual(panel.th_list.currentRow(), 2)
             panel.assignTabRequested.emit()
-            self.assertEqual(win.right_tabs.currentIndex(), 0)
+            self.assertEqual(win.page, "buttons")
             win._on_button_selected(0)  # an ordinary button: stays on Assign
-            self.assertEqual(win.right_tabs.currentIndex(), 0)
+            self.assertEqual(win.page, "buttons")
             win._on_button_selected(1)
             self.assertEqual(panel.th_list.currentRow(), 2)
             self.assertEqual(win.page, "taphold")
@@ -3336,7 +3336,7 @@ class OverviewJumpTests(unittest.TestCase):
         self.assertEqual((win.current_layer, win.selected_col), (3, 7))
         self.assertEqual(win.wheel_target(), "cw")  # picks now change the turning
         self.assertFalse(win.wheel_context_box.isHidden())
-        self.assertIs(win.right_tabs.currentWidget(), win.picker)
+        self.assertEqual(win.page, "buttons")
         # the wheel's button row means the press again
         t.cellChosen.emit(3, 7)
         self.assertEqual(win.wheel_target(), "press")
@@ -3678,7 +3678,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         pre = self.repo / "firmware" / "prebuilt"
         for vid in ("standard", "layer-gestures"):
             (pre / vid).mkdir(parents=True)
-            (pre / vid / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(b"x")
+            (pre / vid / f"kloopy-aplus-{vid}.uf2").write_bytes(b"x")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -3709,7 +3709,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         dlg.btn_next.click()
         path, note = called[0]
         self.assertEqual(Path(path).parent.name, "layer-gestures")
-        self.assertEqual(Path(path).name, self.fb.custom_uf2_name(MODEL_APLUS))
+        self.assertEqual(Path(path).name, "kloopy-aplus-layer-gestures.uf2")
         self.assertIn("experimental", note)
         self.assertIn("button map", note)  # the layout changes from standard
         dlg.close()

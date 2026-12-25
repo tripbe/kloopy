@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -74,7 +74,6 @@ from .custom_channel import (
 from . import macro_presets, platform_support
 from .keycodes import (
     PICKER_CATEGORIES,
-    WINDOWS_ONLY_NAMES,
     action_label,
     describe_keycode,
     gesture_tap_problem,
@@ -122,6 +121,7 @@ class GestureCompassWidget(QWidget):
 
     directionSelected = pyqtSignal(int)
     actionDropped = pyqtSignal(int, int)  # direction, keycode
+    menuRequested = pyqtSignal(int, QPoint)  # direction, where on the screen
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -135,6 +135,28 @@ class GestureCompassWidget(QWidget):
         self._selected: int = 0  # 0=East .. 7=NE
         self._hovered: Optional[int] = None
         self._sector_paths: Dict[int, QPainterPath] = {}
+        self._changed: frozenset = frozenset()
+
+    def set_changed(self, directions) -> None:
+        """Directions a preview changes: with an orange dashed line, as the buttons in the picture."""
+        if frozenset(directions) != self._changed:
+            self._changed = frozenset(directions)
+            self.update()
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """Right-click, or the menu key for the selected direction."""
+        by_mouse = event.reason() == event.Reason.Mouse
+        idx = self._sector_at(QPointF(event.pos())) if by_mouse else self._selected
+        if idx not in self._sector_paths:
+            return
+        self._selected = idx
+        self.update()
+        self.directionSelected.emit(idx)
+        pos = event.pos() if by_mouse else self._sector_paths[idx].boundingRect().center().toPoint()
+        self.menuRequested.emit(idx, self.mapToGlobal(pos))
+
+    def _sector_at(self, pos: QPointF) -> Optional[int]:
+        return next((i for i, path in self._sector_paths.items() if path.contains(pos)), None)
 
     def set_state(self, keycodes: List[int], four_way: bool, selected: Optional[int] = None,
                   names: Optional[Dict[int, str]] = None) -> None:
@@ -202,6 +224,10 @@ class GestureCompassWidget(QWidget):
             p.setPen(QPen(border, 2.2 if idx == self._selected else 1.2))
             p.setBrush(QBrush(fill))
             p.drawPath(path)
+            if idx in self._changed:
+                p.setPen(QPen(QColor("#f59e0b"), 2.5, Qt.PenStyle.DashLine))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(path)
 
             # Label at mid-radius
             rm = (r_inner + r_outer) * 0.52
@@ -259,7 +285,7 @@ class GestureCompassWidget(QWidget):
         code = dropped_code(event)
         if code is None or gesture_tap_problem(code):
             return None
-        return next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+        return self._sector_at(event.position())
 
     def _set_drop_on(self, idx: Optional[int]) -> None:
         if idx != self._drop_on:
@@ -292,7 +318,7 @@ class GestureCompassWidget(QWidget):
         self.actionDropped.emit(hit, code)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+        hit = self._sector_at(event.position())
         if hit != self._hovered:
             self._hovered = hit
             self.setCursor(
@@ -302,7 +328,7 @@ class GestureCompassWidget(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+            hit = self._sector_at(event.position())
             if hit is not None:
                 self._selected = hit
                 self.update()
@@ -391,8 +417,8 @@ class CustomFirmwarePanel(QWidget):
     configEdited = pyqtSignal()
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
-    gestureCellsRequested = pyqtSignal()  # "show the gesture cells" (gestures-per-layer firmware)
-    gestureCellSelected = pyqtSignal(int)  # a compass direction clicked, per-layer firmware
+    gestureSelected = pyqtSignal(int)  # a direction of the wheel clicked
+    gestureMenuRequested = pyqtSignal(int, QPoint)  # right-click on a direction
     gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
     flashFileRequested = pyqtSignal()
@@ -699,22 +725,9 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        # experimental "gestures per layer" firmware: the table below is not used
-        self.lbl_layer_gestures = QLabel(
-            "<b>Gestures per layer (experimental firmware):</b> this trackball takes its gestures "
-            "from 8 gesture cells in the button map, one set per layer: around the ball on the "
-            "Nano 2, in the Gestures panel next to the trackball on the A+ and Adept. Select a "
-            "cell and assign an action, or a layer key such as <i>Switch to Layer</i>. The "
-            "threshold and four-way settings below still apply. "
-            "<a href=\"cells\">Show the gesture cells</a>"
-        )
-        self.lbl_layer_gestures.linkActivated.connect(lambda _: self.gestureCellsRequested.emit())
-        self.lbl_layer_gestures.setWordWrap(True)
-        self.lbl_layer_gestures.setVisible(False)
-        v.addWidget(self.lbl_layer_gestures)
-
         # per-layer firmware: whose gestures the compass shows
         self.lbl_gest_layer = QLabel()
+        self.lbl_gest_layer.setWordWrap(True)
         self.lbl_gest_layer.setVisible(False)
         v.addWidget(self.lbl_gest_layer)
 
@@ -722,10 +735,13 @@ class CustomFirmwarePanel(QWidget):
         self.compass = GestureCompassWidget()
         self.compass.directionSelected.connect(self._on_gesture_dir_selected)
         self.compass.actionDropped.connect(self._on_gesture_dropped)
-        top.addWidget(self.compass, stretch=1)
+        self.compass.menuRequested.connect(self.gestureMenuRequested.emit)
+        self._gest_left = QVBoxLayout()  # expert mode: the options are under the wheel
+        self._gest_left.addWidget(self.compass, stretch=1)
+        top.addLayout(self._gest_left, stretch=1)
 
         self.gest_right = QWidget()
-        right = QVBoxLayout(self.gest_right)
+        right = self._gest_side = QVBoxLayout(self.gest_right)
         right.setContentsMargins(0, 0, 0, 0)
         self.lbl_gest_title, self.lbl_gest_how = heading("Gestures"), muted("")
         right.addWidget(self.lbl_gest_title)
@@ -736,40 +752,12 @@ class CustomFirmwarePanel(QWidget):
         self.gest_tiles.chosen.connect(lambda code: self.set_gesture(self._selected_gesture_dir, code))
         self.gest_tiles.shortcutRequested.connect(self._pick_gesture_action)
         right.addWidget(self.gest_tiles)
-        edit_box = QGroupBox("Selected direction")
-        ef = QFormLayout(edit_box)
-        self.lbl_gesture_dir = QLabel("East (Right)")
-        self.lbl_gesture_dir.setWordWrap(True)
-        on_windows = platform_support.desktop() == "windows"
-        self.edt_gesture_kc = QLineEdit()
-        self.edt_gesture_kc.setPlaceholderText(
-            "e.g. ctrl+win+right or win+shift+s" if on_windows else "e.g. ctrl+meta+right or meta-alt-c"
-        )
-        self.edt_gesture_kc.editingFinished.connect(self._on_gesture_kc_edited)
-        self.cmb_gesture_preset = QComboBox()
-        # don't size to the longest entry: that made the tab wider than the window
-        self.cmb_gesture_preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_gesture_preset.setMinimumContentsLength(18)
-        # this desktop's own shortcuts first (Windows ones, or KDE Plasma's), then the shared ones
-        system_presets = (
-            list(WINDOWS_ONLY_NAMES.items())
-            if on_windows
-            else [(code, lbl) for lbl, code in PICKER_CATEGORIES["KDE Plasma 6"]]
-        )
-        self.cmb_gesture_preset.addItem("Pick a preset…", None)
-        for code, lbl in system_presets:
-            self.cmb_gesture_preset.addItem(lbl, code)
-        for cat in ("Editing & Browser", "Media & System"):
-            for lbl, code in PICKER_CATEGORIES[cat]:
-                self.cmb_gesture_preset.addItem(describe_keycode(code) if on_windows else lbl, code)
-        self.cmb_gesture_preset.currentIndexChanged.connect(self._on_gesture_preset_picked)
+        self.gest_picker_slot = QVBoxLayout()  # expert mode: the full list of actions (pages.py)
+        right.addLayout(self.gest_picker_slot, stretch=1)
 
-        ef.addRow("Direction:", self.lbl_gesture_dir)
-        ef.addRow("Shortcut or key code:", self.edt_gesture_kc)
-        ef.addRow("Action:", self.cmb_gesture_preset)
-        right.addWidget(edit_box)
-        self._gesture_edit_box = edit_box
-
+        self.gest_options = QWidget()
+        opts = QVBoxLayout(self.gest_options)
+        opts.setContentsMargins(0, 0, 0, 0)
         opt_box = QGroupBox("How gestures work")
         of = QFormLayout(opt_box)
         self.chk_gest_enabled = QCheckBox("Gestures on")
@@ -789,17 +777,18 @@ class CustomFirmwarePanel(QWidget):
         of.addRow(self.chk_gest_4way)
         of.addRow(self.chk_gest_blink)
         of.addRow("Flick distance:", self.spn_gest_thresh)
-        right.addWidget(opt_box)
+        opts.addWidget(opt_box)
 
         # the set for this computer's desktop (Windows 11 or KDE Plasma 6); app-side only
         gest_name, _ = recommended_gestures(platform_support.desktop())
         btn_kde_gest = QPushButton(f"Load Recommended {gest_name} Gestures")
         btn_kde_gest.clicked.connect(self._load_kde_gestures)
-        right.addWidget(btn_kde_gest)
+        opts.addWidget(btn_kde_gest)
         self._btn_kde_gest = btn_kde_gest
         self.chk_guide = QCheckBox("Show the gestures on the screen while the button is held")
-        right.addWidget(self.chk_guide)
-        right.addStretch(1)
+        opts.addWidget(self.chk_guide)
+        right.addWidget(self.gest_options)
+        right.addStretch(0)
 
         top.addWidget(self.gest_right, stretch=1)
         v.addLayout(top)
@@ -1048,7 +1037,7 @@ class CustomFirmwarePanel(QWidget):
         self.spn_drag_h.setDecimals(1)
         self.chk_drag_inv_v = QCheckBox("Invert vertical drag scroll")
         self.chk_drag_inv_h = QCheckBox("Invert horizontal drag scroll")
-        self.chk_drag_v_only = QCheckBox("Vertical-only lock (prevents horizontal drift while scrolling)")
+        self.chk_drag_v_only = QCheckBox("Vertical only (no sideways drift)")
 
         dsf.addRow("The button works as:", self.cmb_drag_mode)
         dsf.addRow("Scroll divisor (lower = faster):", self.spn_drag_v)
@@ -1166,7 +1155,8 @@ class CustomFirmwarePanel(QWidget):
             "75 % drops sideways scroll that is under 75 % of the vertical scroll; 100 % is fully one-dimensional."
         )
         self.chk_ds_end_on_key = QCheckBox("End drag scroll when any other button is pressed")
-        self.chk_ds_wiggle = QCheckBox("Wiggle the ball quickly in any direction (about 3 back-and-forths, then stop) to toggle drag scroll")
+        self.chk_ds_wiggle = QCheckBox("Wiggle the ball to turn drag scroll on or off")
+        self.chk_ds_wiggle.setToolTip("Roll it back and forth quickly about 3 times, in any direction, then stop")
         self.cmb_ds_caps = QComboBox()
         self.cmb_ds_num = QComboBox()
         self.cmb_ds_scroll = QComboBox()
@@ -1189,7 +1179,7 @@ class CustomFirmwarePanel(QWidget):
         tf.addRow("…or while layer is active:", self.cmb_ds_layer_b)
         v.addWidget(trig_box)
 
-        da_box = QGroupBox("Drag Action (hold PKC_DRAG_ACTION, roll the ball to send keys)")
+        da_box = QGroupBox("Drag action: roll the ball to send keys")
         daf = QFormLayout(da_box)
         self._dragact_edits: List[QLineEdit] = []
         for label in ("Roll up:", "Roll down:", "Roll left:", "Roll right:"):
@@ -1594,7 +1584,7 @@ class CustomFirmwarePanel(QWidget):
         client: Optional[CustomChannelClient],
         is_supported: bool,
         is_offline: bool,
-        uf2_name: str = "ploopyco_aplus_rev2_001_kde_custom.uf2",
+        uf2_name: str = "",
         model_id: str = "",
     ) -> bool:
         """Probe custom firmware channel 0x50 and populate UI. Returns True if supported.
@@ -1844,8 +1834,7 @@ class CustomFirmwarePanel(QWidget):
         self.lbl_gest_layer.setVisible(per_layer)
         # the compass shows the current layer's cells (set_layer_gestures); clicking a
         # direction selects that cell for the Assign pane. The global table isn't used.
-        for wdg in (self._gesture_edit_box, self._btn_kde_gest):
-            wdg.setEnabled(not per_layer)
+        self._btn_kde_gest.setEnabled(not per_layer)
         self._refresh_compass()
         # v1 firmware stores the angle as int8 and the UI historically offered ±60°
         limit = 180 if telemetry.has(CAP_EXTRAS) else 60
@@ -1880,16 +1869,18 @@ class CustomFirmwarePanel(QWidget):
         for key in ("wheels", "hardware", "extras", "device"):  # basic mode: basic_ui.BasicPointerPage
             self.sections[key].setVisible(self.section_on(key) and on)
         tel = self.telemetry
-        # the key code field is for the one global set of gestures
-        self._gesture_edit_box.setVisible(on and not self._per_layer)
         self._btn_kde_gest.setVisible(not self._per_layer)
-        self.lbl_layer_gestures.setVisible(self._per_layer and on)
+        self.gest_tiles.setVisible(not on)  # expert mode has the full list there
+        if on:
+            self._gest_left.addWidget(self.gest_options)
+        else:
+            self._gest_side.insertWidget(self._gest_side.count() - 1, self.gest_options)
         self.lbl_gest_title.setVisible(not on)
         self.lbl_gest_how.setText("Hold the gesture button and flick the ball. " + (
             "Each layer has its own gestures. " if self._per_layer else "")
             + "Drag an action onto a direction, or click the direction and then the action.")
         self.chk_guide.setVisible(tel is not None and tel.has_events)
-        for w in (self.edt_gesture_kc, self.chk_gest_4way, self.spn_gest_thresh):
+        for w in (self.chk_gest_4way, self.spn_gest_thresh):
             set_row_visible(w, on)
         # the LED page is the same in both modes, apart from numbers and a few words
         set_row_visible(self.chk_gest_blink, self._model_leds)
@@ -1968,7 +1959,6 @@ class CustomFirmwarePanel(QWidget):
             self.chk_gest_blink.setChecked(g.blink_on_trigger)
             self.spn_gest_thresh.setValue(g.threshold)
             self._refresh_compass()
-            self._populate_selected_gesture_field()
 
             # LEDs
             l = cfg.leds
@@ -2143,13 +2133,13 @@ class CustomFirmwarePanel(QWidget):
     # ---- Gesture Helpers ----
 
     def set_layer_gestures(self, layer: int, codes: List[int], title: str,
-                           names: Optional[Dict[int, str]] = None) -> None:
+                           names: Optional[Dict[int, str]] = None, trigger: str = "") -> None:
         """Per-layer firmware: the 8 gesture actions in effect on `layer` (transparent cells
         already resolved), shown in the compass instead of the unused global table."""
         self._layer_codes = list(codes[:8])
         self._layer_gesture_names = dict(names or {})
-        self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b> · {title}" if title
-                                    else f"<b>Gestures on layer {layer}</b>")
+        self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b>" + (f" · {html.escape(title)}" if title else "")
+                                    + (f"<br>{html.escape(trigger)}." if trigger else ""))
         self._refresh_compass()
 
     def _compass_codes(self) -> List[int]:
@@ -2185,7 +2175,6 @@ class CustomFirmwarePanel(QWidget):
             self.gestureCellAssigned.emit(idx, code)
             return
         self.cfg.gestures.keycodes[idx] = code
-        self._populate_selected_gesture_field()
         self._refresh_compass()
 
     def _on_gesture_dropped(self, idx: int, code: int) -> None:
@@ -2202,47 +2191,29 @@ class CustomFirmwarePanel(QWidget):
     def _on_gesture_dir_selected(self, idx: int) -> None:
         self._selected_gesture_dir = idx
         self._show_gesture_choice()
-        if getattr(self, "_per_layer", False):
-            self.gestureCellSelected.emit(idx)
-            return
-        self._populate_selected_gesture_field()
+        self.gestureSelected.emit(self._selected_gesture_dir)
 
-    def _populate_selected_gesture_field(self) -> None:
-        idx = self._selected_gesture_dir
-        _, _, full_name = GESTURE_DIRECTIONS[idx]
-        kc = self.cfg.gestures.keycodes[idx]
-        self.lbl_gesture_dir.setText(f"<b>{full_name}</b> — {describe_keycode(kc)}")
-        self.edt_gesture_kc.setText(format_keycode(kc))
+    def select_gesture(self, idx: int) -> int:
+        """Select a direction from outside; returns the one selected (four directions only: no diagonals)."""
+        self._selected_gesture_dir = idx
+        self._refresh_compass()
+        return self._selected_gesture_dir
+
+    @property
+    def selected_gesture(self) -> int:
+        return self._selected_gesture_dir
+
+    def gesture_code(self) -> int:
+        """The action of the selected direction."""
+        return self._compass_codes()[self._selected_gesture_dir]
 
     def refresh_action_names(self) -> None:
         """The user renamed an action: show it on the gesture wheel and the tap/hold slots."""
-        self._populate_selected_gesture_field()
         self._th_refresh_list()
         self._th_slot_selected(self.th_list.currentRow())
         # only what shows names: walking all children also met Qt's internal ones, which can be
         # deleted meanwhile (a rare crash)
         self.compass.update()
-
-    def _on_gesture_kc_edited(self) -> None:
-        if self._syncing:
-            return
-        try:
-            kc = parse_keycode(self.edt_gesture_kc.text())
-        except ValueError as exc:
-            self.statusMessage.emit(f"Invalid gesture shortcut: {exc}")
-            return
-        self.cfg.gestures.keycodes[self._selected_gesture_dir] = kc
-        self._populate_selected_gesture_field()
-        self._refresh_compass()
-
-    def _on_gesture_preset_picked(self, combo_idx: int) -> None:
-        code = self.cmb_gesture_preset.itemData(combo_idx)
-        if code is None:
-            return
-        self.cfg.gestures.keycodes[self._selected_gesture_dir] = int(code)
-        self.cmb_gesture_preset.setCurrentIndex(0)
-        self._populate_selected_gesture_field()
-        self._refresh_compass()
 
     def _on_gesture_opts_changed(self) -> None:
         if self._syncing:
@@ -2253,7 +2224,6 @@ class CustomFirmwarePanel(QWidget):
         """Load the recommended set for this computer (name kept: tests and callers use it)."""
         name, keycodes = recommended_gestures(platform_support.desktop())
         self.cfg.gestures.keycodes = list(keycodes)
-        self._populate_selected_gesture_field()
         self._refresh_compass()
         self.statusMessage.emit(f"Loaded {name} gesture defaults.")
 

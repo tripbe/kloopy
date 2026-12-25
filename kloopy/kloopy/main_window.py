@@ -71,7 +71,7 @@ from .custom_channel import (
 )
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, custom_uf2_name, layer_gesture_codes, names_in_effect
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, layer_gesture_codes, names_in_effect
 from .github_dialog import GitHubFilesDialog
 from .preset_preview import PreviewContext, detect_us_layout
 from .hid_device import (
@@ -346,6 +346,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self._syncing_device_combo: bool = False
         self._syncing_shortcut_fields: bool = False
         self._syncing_wheel_ctx: bool = False
+        self._no_trackball = False  # nothing plugged in, or it can't be opened (NoTrackballPage)
+        self._offline_chosen = False  # the user wants to see a model without a trackball
         self.keymap: List[List[int]] = self.model.factory_keymap_list()
         self.layer_names: List[str] = list(self.model.layer_names)
         self.current_layer: int = 0
@@ -483,7 +485,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.btn_overview.setToolTip("Show every button on every layer in one table")
         layer_row.addWidget(self.btn_overview)
         # the page list on the left, everything about the page to its right
-        body = QHBoxLayout()
+        self.pages_body = QWidget()
+        body = QHBoxLayout(self.pages_body)
+        body.setContentsMargins(0, 0, 0, 0)
         body.addWidget(self._build_nav())
         page_col = QVBoxLayout()
         page_col.addWidget(self.layer_row)
@@ -504,17 +508,19 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
 
         # Main 2-pane splitter
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        page_col.addWidget(self._build_experimental_note())
         page_col.addWidget(self._build_expert_note())
         page_col.addWidget(splitter, stretch=1)
         body.addLayout(page_col, stretch=1)
-        main_layout.addLayout(body, stretch=1)
+        main_layout.addWidget(self.pages_body, stretch=1)
+        main_layout.addWidget(self._build_no_trackball(), stretch=1)
 
         # Left pane: Visual Trackball Canvas + selected button summary
         left_panel = self.left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.canvas = TrackballCanvas(model=self.model)
+        self.canvas = TrackballCanvas(model=buttons_only(self.model))
         self.canvas.buttonSelected.connect(self._on_button_selected)
         self.canvas.menuRequested.connect(self._popup_button_menu)
         left_layout.addWidget(self.canvas, stretch=1)
@@ -692,9 +698,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.show_page("buttons"))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
-        self.custom_fw_panel.gestureCellsRequested.connect(self._show_gesture_cells)
-        self.custom_fw_panel.gestureCellSelected.connect(
-            self._select_gesture_cell)
+        self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
+        self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog(source="build"))
@@ -1151,7 +1156,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
 
         try:
             settings = hud.load_settings()
-            if not settings.enabled or guide_running():
+            if not settings.enabled or not platform_support.has_screen() or guide_running():
                 return
             platform_support.start_detached(platform_support.hud_command())
             if not hud.settings_path().exists():
@@ -1267,7 +1272,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
                             f"{m.short_name} (Offline Preview)", ("mock", m.model_id, None)
                         )
             else:
-                discovered: List[DiscoveredDevice] = list_connected_ploopy_devices()
+                discovered: List[DiscoveredDevice] = self._find_trackballs()
                 for d, label in zip(discovered, device_labels(discovered)):
                     self.device_combo.addItem(label, ("hid", d.model.model_id, d.path))
                     self.device_combo.setItemData(
@@ -1287,17 +1292,32 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
                 self.refresh_kde_mouse()
             else:
                 index = self._remembered_device_index()
+                if self._offline_chosen and not discovered:  # stay with the model being looked at
+                    index = self._offline_index(self.model.model_id)
+                self._no_trackball = not discovered and not self._offline_chosen
                 self._syncing_device_combo = True
                 self.device_combo.setCurrentIndex(index)
                 self._syncing_device_combo = False
-                self._select_device_from_combo(index)
+                self._select_device_from_combo(index, remember=bool(discovered), searching=True)
+                if self._no_trackball and not discovered:
+                    self.no_trackball.start()
+                    self._report("No trackball found.", 0)
+
+    def _offline_index(self, model_id: str) -> int:
+        # findData() doesn't compare tuples
+        return next((i for i in range(self.device_combo.count())
+                     if self.device_combo.itemData(i) == ("mock", model_id, None)), 0)
+
+    def _find_trackballs(self) -> List[DiscoveredDevice]:
+        return list_connected_ploopy_devices()
 
     def _on_device_combo_changed(self, index: int) -> None:
         if self._syncing_device_combo or index < 0:
             return
         self._select_device_from_combo(index)
 
-    def _select_device_from_combo(self, index: int) -> None:
+    def _select_device_from_combo(self, index: int, remember: bool = True, searching: bool = False) -> None:
+        """searching: chosen by Kloopy while it looks for a trackball, not by the user."""
         data = self.device_combo.itemData(index)
         if not data:
             return
@@ -1311,7 +1331,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self._device_combo_index = index
         kind, model_id, path = data
         model = MODELS_BY_ID.get(model_id, MODEL_APLUS)
-        self.profile_store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
+        if remember:
+            self.profile_store.update_ui_state(last_device={"kind": kind, "model_id": model_id, "path": path})
+        if not searching:
+            self._offline_chosen = kind == "mock"
+            self._no_trackball = False
         self.switch_device_model(model, hid_path=path if kind == "hid" else None)
 
     def switch_device_model(self, model: DeviceModel, hid_path: Optional[str] = None) -> None:
@@ -1334,7 +1358,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             if not isinstance(self.kde_mouse, MockKdeMouseBackend):
                 self.kde_mouse = MockKdeMouseBackend(model=model)
 
-        self.canvas.set_model(model)
+        self.canvas.set_model(buttons_only(model))
         self.selected_col = min(model.kde_trigger_col, model.cols - 1)
         self.reconnect_device()
         self.refresh_kde_mouse()
@@ -1419,12 +1443,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
+        error: Optional[str] = None
         try:
             info = self.device.connect()
             self._note_moved_device_path()
             self.model = info.model
             self._macro_count = info.macro_count
-            self.canvas.set_model(self.model)
+            self.canvas.set_model(buttons_only(self.model))
             self.keymap = self.device.get_keymap()
             self._saved_keymap = [list(r) for r in self.keymap]
             self._sync_layer_combo(len(self.keymap))
@@ -1453,6 +1478,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             fw = "Kloopy firmware" if self._has_custom_fw else "stock firmware"
             self._report(f"Connected: {info.name}, {len(self.keymap)} layers, {fw}.", 4000)
         except HidDeviceError as exc:
+            error = str(exc)
             self._has_custom_fw = False
             self._macro_count = 0
             self.macro_editor.set_slots(None, [], 0)
@@ -1464,6 +1490,12 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self.status_badge.setText("Disconnected")
             self._report(str(exc), 8000, level=logging.WARNING)
 
+        if not isinstance(self.device, MockPloopyDevice):
+            self._no_trackball = error is not None
+            if error is not None:
+                self.no_trackball.start(self.model.short_name, error, sorted(d.path for d in self._find_trackballs()))
+        if not self._no_trackball:
+            self.no_trackball.stop()
         self._refresh_model_specific_ui()
         self.selected_col = min(self.selected_col, self.model.cols - 1)
         self._refresh_canvas_and_summary()
@@ -1612,18 +1644,25 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             rows.append((f"{CW} #{col + 1} turning", texts, tips))
         return rows
 
-    def _show_gesture_cells(self, direction: int = 0) -> None:
-        """From the Gestures tab: select a gesture cell of the current layer for assigning."""
-        if self.model.gesture_cells_col < 0:
-            return
-        self.show_page("buttons")
-        self._on_button_selected(self.model.gesture_cells_col + direction)
+    def _show_gesture(self, direction: int) -> None:
+        """Open the Gestures page with a direction selected."""
+        self.show_page("gestures")
+        self._on_gesture_selected(self.custom_fw_panel.select_gesture(direction))
 
-    def _select_gesture_cell(self, direction: int) -> None:
-        """A direction of the gesture wheel, gestures per layer: its cell, on the same page."""
+    def _show_layer_gestures(self, keymap: List[List[int]], action_names: Dict[int, Dict[int, str]]) -> None:
+        """The current layer's gestures on the wheel, with those that fall through to layer 0."""
+        first, layer = self.model.gesture_cells_col, self.current_layer
+        cells = [row[first:first + 8] for row in keymap]
+        name = self.layer_names[layer] if layer < len(self.layer_names) else ""
+        self.custom_fw_panel.set_layer_gestures(
+            layer, layer_gesture_codes(cells, layer), re.sub(r"^L\d+:\s*", "", name),
+            names_in_effect(cells, layer, action_names), self._gesture_trigger_text(layer))
+
+    def _on_gesture_selected(self, direction: int) -> None:
+        """A direction of the gesture wheel; with gestures per layer, its cell in the button map."""
         if self.model.gesture_cells_col >= 0:
             self.selected_col = self.model.gesture_cells_col + direction
-            self._refresh_canvas_and_summary()
+        self._refresh_canvas_and_summary()
 
     def _assign_gesture_cell(self, direction: int, code: int) -> None:
         if self.model.gesture_cells_col < 0:
@@ -1631,6 +1670,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.selected_col = self.model.gesture_cells_col + direction
         self._write_single_keycode(self.current_layer, self.selected_col, code)
         self.picker.note_recent(code)
+
+    def _popup_gesture_menu(self, direction: int, pos) -> None:
+        if self.model.gesture_cells_col >= 0:  # one set for all layers: nothing to copy between them
+            self._popup_button_menu(self.model.gesture_cells_col + direction, pos)
 
     def _refresh_overview(self) -> None:
         self.overview.populate(
@@ -1680,7 +1723,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         if QK_MACRO <= kc <= QK_MACRO_MAX and (kc - QK_MACRO) < self._macro_count and self.show_page("macros"):
             self.macro_editor.select_slot(kc - QK_MACRO)
             return "macro"
-        self.show_page("buttons")
+        if self.model.is_gesture_cell(self.selected_col):
+            self._show_gesture(self.selected_col - self.model.gesture_cells_col)
+        else:
+            self.show_page("buttons")
         if 0x4000 <= kc <= 0x52FF:  # layer-tap and the layer keys (TO, MO, DF, TG, OSL, TT)
             self.picker.select("layers")
             return "layers"
@@ -2116,18 +2162,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         layer_names = self.layer_action_names.get(self.current_layer, {})
         self.canvas.set_button_names({c: layer_names[k] for c, k in enumerate(row) if k in layer_names})
         self.canvas.set_selected_col(self.selected_col)
-        self.picker.set_tap_only(self.model.is_gesture_cell(self.selected_col))
+        self.picker.set_tap_only(self.page == "gestures")
         if self.model.gesture_cells_col >= 0:
-            self.canvas.set_gesture_trigger(self._gesture_trigger_text(self.current_layer))
-            first = self.model.gesture_cells_col
-            cells = [row[first:first + 8] for row in self.keymap]
-            name = self.layer_names[self.current_layer] if self.current_layer < len(self.layer_names) else ""
-            self.custom_fw_panel.set_layer_gestures(
-                self.current_layer, layer_gesture_codes(cells, self.current_layer),
-                re.sub(r"^L\d+:\s*", "", name),
-                names_in_effect(cells, self.current_layer, self.layer_action_names))
+            self._show_layer_gestures(self.keymap, self.layer_action_names)
         target = self.wheel_target()
-        if target == "press":
+        if self.page == "gestures":
+            self.picker.set_current_code(self.custom_fw_panel.gesture_code(), self.current_layer)
+        elif target == "press":
             self.picker.set_current_code(row[self.selected_col], self.current_layer)
         else:
             wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
@@ -2412,11 +2453,21 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self._refresh_canvas_and_summary()
 
     def _on_button_selected(self, col: int) -> None:
+        if self.model.is_gesture_cell(col):
+            self._show_gesture(col - self.model.gesture_cells_col)
+            return
         self.selected_col = col
+        if self.page in ("changes", "gestures"):
+            self.show_page("buttons")
         self._refresh_canvas_and_summary()
         self._open_taphold_editor_for(self.keymap[self.current_layer][col])
 
     def _apply_keycode_to_selected(self, kc: int) -> None:
+        if self.page == "gestures":
+            self.custom_fw_panel.set_gesture(self.custom_fw_panel.selected_gesture, kc)
+            self.picker.note_recent(kc)
+            self._refresh_canvas_and_summary()
+            return
         target = self.wheel_target()
         if target in ("cw", "ccw"):
             self._set_wheel_turn(WHEEL_MODE_CUSTOM_KEYS, **{target: kc})

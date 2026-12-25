@@ -19,6 +19,19 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Flashing in three steps**: choose the firmware, check it, flash it, each on its own page. The check page
   says what the trackball runs now and what the file is. Cancel works at any point; while the trackball
   waits for you to hold a button, it stops waiting too.
+- **Gestures have one place**: the Gestures page. The picture on the Buttons page shows only the buttons, and is
+  bigger. In expert mode the full list of actions is next to the gesture wheel; a right-click on the wheel
+  copies, swaps or clears a gesture, when each layer has its own.
+- **Gesture guide: pie slices and themes**: a new style draws the gestures as slices, like the wheel on the
+  Gestures page. Every style comes dark, light, like the desktop, in high contrast, with the highlight in the
+  layer's colour, or in your own colours. The guide's settings show a preview.
+- **No trackball plugged in**: Kloopy says so, looks for one by itself, and offers to try it without one. If Linux
+  doesn't give access to a trackball, the page shows what to do.
+- **What changes**: a preview lists in plain words what it would change, and how to get back from a new layer.
+- **Settings side by side**: Pointer & Scrolling in expert mode uses two or three columns when there is room.
+- **Models not tested yet** (Classic, Thumb, Mouse) say so; basic mode doesn't offer Kloopy's firmware for them.
+- **Firmware files have new names**: `kloopy-aplus-standard.uf2` for ready-made ones, `kloopy-aplus-own.uf2` for your
+  own builds, `stock-aplus.uf2` for Ploopy's original. Files with old names still work.
 - **Safer flashing**: the backup is taken from the trackball right before flashing, and without one nothing is
   flashed. Kloopy refuses incomplete files and firmware for another Ploopy, asks before it uses a bootloader
   drive that may belong to another board, and says "Done" only when the firmware from the file is running.
@@ -34,7 +47,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Drag and drop**: drag an action from basic mode's tiles onto any button or gesture in the picture (the
   list in expert mode could do this already). The Gestures page has its own tiles, in both modes: drag one
   onto a direction of the wheel, or click the direction and then the action.
-- **Pages by task instead of tabs**, in a list on the left: Buttons, Pointer & Scrolling, Gestures, LED ring,
+- **Pages by task instead of tabs**, in a list on the left: Buttons, Gestures, Pointer & Scrolling, LED ring,
   Profiles, in expert mode Macros, Tap / Hold and Memory, and set apart at the end Firmware. DPI, drag scroll, acceleration, the
   wheels and this computer's mouse settings are now together on Pointer & Scrolling.
 - **A number field next to every slider** in expert mode, now also for scroll speed and drag scroll

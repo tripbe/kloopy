@@ -49,6 +49,25 @@ class HudSettingsDialogTests(unittest.TestCase):
         self.assertAlmostEqual(s.opacity, 0.7)
         self.assertEqual(self.started, [True])
 
+    def test_theme_preview_and_own_colours(self):
+        from PyQt6.QtGui import QColor
+        d = self._dialog(running=True)
+        self.assertTrue(d.color_row.isHidden())
+        d.cmb_theme.setCurrentIndex(d.cmb_theme.findData("custom"))
+        self.assertFalse(d.color_row.isHidden())
+        d.cmb_style.setCurrentIndex(d.cmb_style.findData("pie"))
+        with mock.patch("kloopy.hud_settings_dialog.QColorDialog.getColor", return_value=QColor("#123456")):
+            d.color_buttons["color_accent"].click()
+        self.assertEqual((d.preview.ring.style, d.preview.ring.theme().accent.name()), ("pie", "#123456"))
+        self.assertFalse(d.preview.ring.isVisible())
+        d.preview.grab()
+        with mock.patch("kloopy.hud_settings_dialog.QColorDialog.getColor", return_value=QColor()):
+            d.color_buttons["color_back"].click()  # cancelled
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.theme, s.style, s.color_accent, s.color_back),
+                         ("custom", "pie", "#123456", hud.HudSettings.color_back))
+
     def test_running_guide_is_not_started_twice_and_off_does_not_start(self):
         d = self._dialog(running=True)
         d.accept()

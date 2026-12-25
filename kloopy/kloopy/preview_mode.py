@@ -45,6 +45,7 @@ from .keycodes import (
 )
 from .layer_transfer import file_layers, layer_summary
 from .layer_views import layer_short_name
+from .more_pages import describe_changes
 from .macros import (
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
@@ -359,7 +360,8 @@ class PreviewMixin:
             self._warn("Preview Failed", f"'{profile.name}' can't be shown: {exc}")
             return False
         self._set_preview_controls(True)
-        self.show_page("buttons")
+        self._refresh_pages()
+        self.show_page("changes")
         self._report(f"'{profile.name}' is only shown here. Nothing is on the trackball yet.", 8000)
         return True
 
@@ -563,6 +565,7 @@ class PreviewMixin:
         st = self._preview
         if st is None or st.baseline is None:
             self.canvas.set_changed_cols(set())
+            self.custom_fw_panel.compass.set_changed(())
             self.layer_bar.set_changed(set())
             return
         st.changes = ch = compare(st.baseline, self._snapshot())
@@ -573,10 +576,13 @@ class PreviewMixin:
         if st.notes:
             text += "\n⚠ " + " ".join(st.notes)
         self.preview_bar.lbl_changes.setText(text)
+        self.changes_page.show_changes(describe_changes(st.baseline, self._snapshot(), ch, st.notes))
         if st.show_now:
             self._paint_now()
             cols = set()
         self.canvas.set_changed_cols(cols)
+        first = self.model.gesture_cells_col
+        self.custom_fw_panel.compass.set_changed(c - first for c in cols if self.model.is_gesture_cell(c))
 
     def _paint_now(self) -> None:
         """Show the trackball's current layer in the picture, instead of the preview's."""
@@ -589,6 +595,8 @@ class PreviewMixin:
         overrides = dict(getattr(self.canvas, "_label_overrides", {}))
         overrides.update({QK_MACRO + i: f"M{i}\n{macro_title(i, m)}" for i, m in enumerate(p.macros or [])})
         self.canvas.set_label_overrides(overrides)
+        if self.model.gesture_cells_col >= 0:
+            self._show_layer_gestures(p.keymap, base.layer_action_names)
         if self.model.model_id == "aplus":
             cfg = p.custom_config
             self.canvas.set_wheel_turn_labels(*(

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Usage: build-firmware.sh [--stock] [DEVICE]   (default: aplus)
+# Usage: build-firmware.sh [--print-name] [--stock] [DEVICE]   (default: aplus)
 #   DEVICE: a target in firmware/targets.json (aplus, nano2, adept, classic, thumb, mouse)
 #   --stock: build Ploopy's own firmware (the board's stock keymap, with VIA) instead
 #            of Kloopy's, e.g. to go back to stock.
+#   --print-name: only print the file name of that build (flash-firmware.sh asks for it)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,29 +11,36 @@ REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 QMK_DIR="${QMK_DIR:-$REPO_DIR/qmk_firmware}"
 OUT_DIR="$SCRIPT_DIR/firmware"
 
+PRINT=0
+if [[ "${1:-}" == "--print-name" ]]; then PRINT=1; shift; fi
 STOCK=0
 if [[ "${1:-}" == "--stock" ]]; then STOCK=1; shift; fi
 DEVICE="${1:-aplus}"
 TARGETS="$REPO_DIR/firmware/targets.json"
-# KEYBOARD KB_DIR SRC_DIR STOCK_KEYMAP from the product catalogue
-if ! read -r KEYBOARD KB_DIR SRC_DIR STOCK_KEYMAP < <(python3 - "$TARGETS" "$DEVICE" <<'PY'
+# KEYBOARD KB_DIR SRC_DIR STOCK_KEYMAP PREFIX from the product catalogue
+if ! read -r KEYBOARD KB_DIR SRC_DIR STOCK_KEYMAP PREFIX < <(python3 - "$TARGETS" "$DEVICE" <<'PY'
 import json, sys
-targets = json.load(open(sys.argv[1]))["targets"]
+data = json.load(open(sys.argv[1]))
+targets = data["targets"]
 t = targets.get(sys.argv[2])
 if t is None:
     sys.stderr.write("Unknown device '%s' (expected one of: %s)\n" % (sys.argv[2], ", ".join(targets)))
     sys.exit(2)
-print(t["keyboard"], t["kb_dir"], t["keymap_src"], t.get("stock_keymap", "default"))
+print(t["keyboard"], t["kb_dir"], t["keymap_src"], t.get("stock_keymap", "default"), data["file_prefix"])
 PY
 ); then
   exit 2
 fi
 KEYMAP_SRC="$REPO_DIR/firmware/$SRC_DIR"
 KEYMAP_LINK="$QMK_DIR/keyboards/$KB_DIR/keymaps/kde_custom"
-UF2_NAME="${KEYBOARD//\//_}_kde_custom.uf2"
+# QMK's name for the result, and ours (firmware_catalog.py uf2_name; a test compares them)
+QMK_UF2="${KEYBOARD//\//_}_kde_custom.uf2"
+UF2_NAME="$PREFIX-$DEVICE-own.uf2"
 if [[ "$STOCK" == 1 ]]; then
-  UF2_NAME="${KEYBOARD//\//_}_${STOCK_KEYMAP}.uf2"
+  QMK_UF2="${KEYBOARD//\//_}_${STOCK_KEYMAP}.uf2"
+  UF2_NAME="stock-$DEVICE.uf2"
 fi
+if [[ "$PRINT" == 1 ]]; then echo "$UF2_NAME"; exit 0; fi
 
 # --- prerequisites: say exactly what is missing (see README "Requirements") ---
 MISSING=0
@@ -73,7 +81,7 @@ if [[ "$STOCK" == 1 ]]; then
   mkdir -p "$OUT_DIR"
   echo "Compiling stock $KEYBOARD:$STOCK_KEYMAP (with VIA) in $QMK_DIR ..."
   make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes VIA_ENABLE=yes "$KEYBOARD:$STOCK_KEYMAP"
-  cp -f "$QMK_DIR/$UF2_NAME" "$OUT_DIR/"
+  cp -f "$QMK_DIR/$QMK_UF2" "$OUT_DIR/$UF2_NAME"
   ls -lh "$OUT_DIR/$UF2_NAME"
   echo "Done! Stock firmware: $OUT_DIR/$UF2_NAME"
   exit 0
@@ -109,6 +117,6 @@ echo "Compiling $KEYBOARD:kde_custom in $QMK_DIR ..."
 make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes "$KEYBOARD:kde_custom"
 echo "$OPTS_HASH" > "$STAMP"
 
-cp -f "$QMK_DIR/$UF2_NAME" "$OUT_DIR/"
+cp -f "$QMK_DIR/$QMK_UF2" "$OUT_DIR/$UF2_NAME"
 ls -lh "$OUT_DIR/$UF2_NAME"
 echo "Done! Flash with: $SCRIPT_DIR/flash-firmware.sh $DEVICE"

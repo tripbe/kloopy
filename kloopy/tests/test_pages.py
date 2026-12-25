@@ -47,7 +47,7 @@ class PagesTests(unittest.TestCase):
         return {k for k, item in win._nav_items.items() if not item.isHidden()}
 
     def test_pages_of_each_mode_and_trackball(self):
-        everything = {k for k, _t, _e in PAGES}
+        everything = {k for k, _t, _e in PAGES} - {"changes"}  # that one is for previews
         win = self.window()
         self.assertEqual(win.ui_mode, EXPERT)  # nothing stored: whoever upgrades keeps everything
         self.assertEqual(self.shown(win), everything)
@@ -67,7 +67,7 @@ class PagesTests(unittest.TestCase):
         panel.btn_wheel_adv.setChecked(True)
         seen = set()
         for key in win.page_index:
-            self.assertTrue(win.show_page(key))
+            self.assertEqual(win.show_page(key), key != "changes")
             self.app.processEvents()
             seen |= {name for name, w in vars(panel).items()
                      if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
@@ -542,6 +542,44 @@ class PagesTests(unittest.TestCase):
                 self.assertFalse(self.drop(panel.compass, at, md).isAccepted())
                 self.assertEqual(action(2), 0xA8)
 
+    def test_gestures_are_on_their_own_page(self):
+        for per_layer in (False, True):
+            win = self.window(EXPERT, layer_gestures=per_layer)
+            panel, first = win.custom_fw_panel, win.model.gesture_cells_col
+            self.assertEqual(win.canvas._model.cols, 8)  # no gestures in the picture
+            win._on_button_selected(2)
+            win.show_page("gestures")
+            self.assertTrue(win.left_panel.isHidden() and panel.gest_tiles.isHidden())
+            self.assertGreaterEqual(panel.gest_picker_slot.indexOf(win.picker), 0)
+            self.assertTrue(win.picker._tap_only)
+            panel.compass.directionSelected.emit(4)
+            before = [r[:8] for r in win.keymap]
+            win.picker._choose(0xA8)  # Mute
+            self.assertEqual(panel.gesture_code(), 0xA8)
+            self.assertEqual([r[:8] for r in win.keymap], before)  # no button changed
+            if per_layer:
+                self.assertEqual(win.device.get_keymap()[0][first + 4], 0xA8)
+            win.show_page("buttons")  # the button from before is selected again
+            self.assertEqual((win.selected_col, win.picker._tap_only), (2, False))
+            self.assertGreaterEqual(win._buttons_slot.indexOf(win.picker), 0)
+            win.picker._choose(0xA9)
+            self.assertEqual((win.keymap[0][2], panel.gesture_code()), (0xA9, 0xA8))
+            win.show_page("gestures")
+            self.assertEqual(panel.selected_gesture, 4)
+            win.set_ui_mode(BASIC)
+            self.assertGreaterEqual(win._buttons_slot.indexOf(win.picker), 0)
+            self.assertFalse(panel.gest_tiles.isHidden())
+
+    def test_right_click_on_the_gesture_wheel(self):
+        win = self.window(EXPERT, layer_gestures=True)
+        win.show_page("gestures")
+        win.custom_fw_panel.compass.menuRequested.emit(6, QPoint(0, 0))
+        self.addCleanup(win._button_menu.close)
+        self.assertIn("Gesture", win._button_menu.actions()[0].text())
+        win = self.window(EXPERT)
+        win.custom_fw_panel.compass.menuRequested.emit(6, QPoint(0, 0))  # one set for all layers: no menu
+        self.assertFalse(hasattr(win, "_button_menu"))
+
     def test_a_dropped_gesture_can_be_undone(self):
         win = self.window(BASIC, layer_gestures=True)
         col = win.model.gesture_cells_col
@@ -662,6 +700,7 @@ class PagesTests(unittest.TestCase):
         win = self.window(BASIC)
         with mock.patch("kloopy.hud.save_settings") as save, \
                 mock.patch("kloopy.hud_settings_dialog.guide_running", return_value=False), \
+                mock.patch("kloopy.platform_support.has_screen", return_value=True), \
                 mock.patch("kloopy.platform_support.start_detached") as start:
             win._set_guide(False)
             self.assertFalse(save.call_args[0][0].enabled)

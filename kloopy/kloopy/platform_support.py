@@ -405,6 +405,14 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def has_screen() -> bool:
+    """False when Qt draws nowhere (tests, screenshots). A gesture guide started from there would
+    be invisible and, being the only one allowed, keep the real one from starting."""
+    from PyQt6.QtGui import QGuiApplication
+
+    return QGuiApplication.platformName() not in ("offscreen", "minimal")
+
+
 def start_detached(cmd: List[str]) -> None:
     """Start a program that keeps running after Kloopy exits."""
     kwargs = {}

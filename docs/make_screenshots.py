@@ -152,7 +152,7 @@ g.next()
 shot(g, "flash-check.png")
 g._file_mode = True
 g._start_run("wait_rp2")
-g._say("Flashing ploopyco_aplus_rev2_001_kde_custom.uf2")
+g._say("Flashing kloopy-aplus-standard.uf2")
 g._deadline = 1e12
 g._request_boot()
 import kloopy.build_dialog as _bd  # noqa: E402
@@ -163,7 +163,7 @@ g._timer.stop(); g._stage = "idle"
 shot(g, "flash-confirm.png")
 g.close()
 
-# gestures per layer (experimental build option): the A+ gesture panel and the Nano 2 compass
+# gestures per layer (experimental build option): the Gestures page of the A+, the Nano 2's wheel
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402
 
@@ -180,7 +180,7 @@ gn.resize(1300, 860); gn.show()
 first = gn.model.gesture_cells_col
 gn._write_single_keycode(0, first + 6, parse_keycode("TO(1)"))   # North: Switch to layer 1
 gn._on_button_selected(first + 6)
-shot(gn.canvas, "gesture-layers-nano2.png")
+shot(gn.custom_fw_panel.compass, "gesture-layers-nano2.png")
 gn.close()
 
 # the on-screen gesture guide's ring, as kloopy --hud shows it at the pointer

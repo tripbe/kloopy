@@ -9,9 +9,9 @@ it runs.
 
 | File (in each variant folder) | Trackball |
 |---|---|
-| `ploopyco_aplus_rev2_001_kde_custom.uf2` | A+ |
-| `ploopyco_nano_2_rev2_003_kde_custom.uf2` | Nano 2 |
-| `ploopyco_madromys_rev1_001_kde_custom.uf2` | Adept |
+| `kloopy-aplus-<variant>.uf2` | A+ |
+| `kloopy-nano2-<variant>.uf2` | Nano 2 |
+| `kloopy-adept-<variant>.uf2` | Adept |
 
 Refresh: download the `kloopy-firmware-variants` artifact of the CI run for the commit,
 replace the variant folders and `SHA256SUMS` with it, and update the "Built by" sentence.
@@ -24,8 +24,7 @@ container (`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as 
 guard (flashing from Kloopy asks you to hold a trackball button for 2 s), gesture events for
 the on-screen guide, the recipe marker, on the A+ the LED ring fade and pulse, and gestures that follow the latest movement.
 
-Flash with Kloopy: Firmware page (expert mode) → **Build & Flash Firmware…** → **Flash a
-Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
+Flash with Kloopy: Firmware page → **Load a Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
 macros, guides you into the bootloader (on stock firmware: hold the bootloader button
 while plugging the trackball in) and restores them afterwards.
 

@@ -19,21 +19,9 @@ for arg in "$@"; do
   esac
 done
 
-if ! KEYBOARD="$(python3 - "$REPO_DIR/firmware/targets.json" "$DEVICE" <<'PY'
-import json, sys
-targets = json.load(open(sys.argv[1]))["targets"]
-t = targets.get(sys.argv[2])
-if t is None:
-    sys.stderr.write("Unknown device '%s' (expected one of: %s)\n" % (sys.argv[2], ", ".join(targets)))
-    sys.exit(2)
-print(t["keyboard"] + " " + t.get("stock_keymap", "default"))
-PY
-)"; then
-  exit 2
-fi
-STOCK_KEYMAP="${KEYBOARD#* }"
-KEYBOARD="${KEYBOARD% *}"
-CUSTOM_UF2="$SCRIPT_DIR/firmware/${KEYBOARD//\//_}_kde_custom.uf2"
+# the file names come from the build script, so both agree
+CUSTOM_UF2="$(bash "$SCRIPT_DIR/build-firmware.sh" --print-name "$DEVICE")" || exit 2
+CUSTOM_UF2="$SCRIPT_DIR/firmware/$CUSTOM_UF2"
 FACTORY_UF2=""
 case "$DEVICE" in
   aplus)
@@ -56,7 +44,7 @@ case "$DEVICE" in
 esac
 if [[ "$STOCK" == 1 ]]; then
   FACTORY=1
-  FACTORY_UF2="$SCRIPT_DIR/firmware/${KEYBOARD//\//_}_${STOCK_KEYMAP}.uf2"
+  FACTORY_UF2="$SCRIPT_DIR/firmware/$(bash "$SCRIPT_DIR/build-firmware.sh" --print-name --stock "$DEVICE")"
 fi
 
 TARGET_UF2="$CUSTOM_UF2"

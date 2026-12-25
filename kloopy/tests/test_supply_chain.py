@@ -62,9 +62,10 @@ class ScriptHardeningTests(unittest.TestCase):
             t = Path(tmp)
             (t / "kloopy" / "firmware").mkdir(parents=True)
             (t / "firmware").mkdir()
-            shutil.copy(ROOT / "kloopy" / "flash-firmware.sh", t / "kloopy")
+            for script in ("flash-firmware.sh", "build-firmware.sh"):
+                shutil.copy(ROOT / "kloopy" / script, t / "kloopy")
             shutil.copy(ROOT / "firmware" / "targets.json", t / "firmware")
-            (t / "kloopy" / "firmware" / "ploopyco_nano_2_rev2_003_kde_custom.uf2").write_bytes(b"MZ" * 300)
+            (t / "kloopy" / "firmware" / "kloopy-nano2-own.uf2").write_bytes(b"MZ" * 300)
             r = subprocess.run(["bash", str(t / "kloopy" / "flash-firmware.sh"), "nano2"],
                                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
             self.assertNotEqual(r.returncode, 0)

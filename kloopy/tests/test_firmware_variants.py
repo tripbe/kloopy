@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kloopy import firmware_builder as fb  # noqa: E402
 from kloopy import firmware_variants as fv  # noqa: E402
-from kloopy.devices import MODELS_BY_ID, custom_uf2_name  # noqa: E402
+from kloopy.devices import MODELS_BY_ID  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -68,6 +68,26 @@ class VariantFileTests(unittest.TestCase):
             v for v in fv.load_variants() if v.id == "layer-gestures").recipe("nano2").recipe_id)
         self.assertEqual(lg.id, "layer-gestures")
 
+    @unittest.skipIf(sys.platform == "win32", "the build scripts need bash")
+    def test_file_names(self):
+        """No keyboard, desktop or maker names; the scripts and the app agree."""
+        import subprocess
+
+        from kloopy import firmware_catalog as fc
+
+        names = [v.uf2_name(pid) for v in fv.load_variants() for pid in v.products]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertIn("kloopy-nano2-click-gestures.uf2", names)  # the name of the release download
+        for pid, target in fc.TARGETS.items():
+            for args, name in (([], target.uf2_name()), (["--stock"], target.uf2_name(stock=True))):
+                out = subprocess.run(["bash", str(REPO / "kloopy/build-firmware.sh"), "--print-name", *args, pid],
+                                     capture_output=True, text=True, check=True)
+                self.assertEqual(out.stdout.strip(), name)
+                names.append(name)
+        self.assertEqual(len(set(names)), len(names))  # an own build never looks ready-made
+        for name in names:
+            self.assertNotRegex(name, "(?i)kde|ploopy")
+
     def test_bad_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "v.json"
@@ -98,7 +118,7 @@ class SetTests(unittest.TestCase):
                 d = folder / v.id
                 d.mkdir(parents=True, exist_ok=True)
                 rid = v.recipe(pid).recipe_id if tamper != (v.id, pid) else 0x0BAD0BAD
-                (d / custom_uf2_name(MODELS_BY_ID[pid])).write_bytes(firmware_with(rid))
+                (d / v.uf2_name(pid)).write_bytes(firmware_with(rid))
         fv.write_sums(folder)
 
     def test_check_a_built_set(self):
@@ -108,7 +128,7 @@ class SetTests(unittest.TestCase):
             self._set(out, variants)
             self.assertEqual(fv.check(out, variants), [])
             line = (out / "SHA256SUMS").read_text(encoding="utf-8").splitlines()[0]
-            self.assertRegex(line, r"^[0-9a-f]{64}  [a-z-]+/ploopyco_.*\.uf2$")
+            self.assertRegex(line, r"^[0-9a-f]{64}  [a-z-]+/kloopy-[a-z0-9-]+\.uf2$")
             # a changed file, a wrong fingerprint, a missing product
             f = next((out / "standard").glob("*.uf2"))
             f.write_bytes(f.read_bytes() + b"x")
@@ -118,7 +138,7 @@ class SetTests(unittest.TestCase):
             out = Path(tmp)
             self._set(out, variants, tamper=("layer-gestures", "adept"))
             self.assertTrue(any("not 0x" in p for p in fv.check(out, variants)))
-            (out / "standard" / custom_uf2_name(MODELS_BY_ID["nano2"])).unlink()
+            (out / "standard" / "kloopy-nano2-standard.uf2").unlink()
             self.assertTrue(any(p.startswith("missing") for p in fv.check(out, variants)))
 
     def test_prebuilt_lookup_by_variant(self):

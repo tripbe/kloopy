@@ -24,6 +24,7 @@
     },
     {
       "id": "nano-click-gestures",
+      "file_word": "click-gestures",
       "name": "Click / hold for gestures",
       "description": "The button clicks when released without moving the ball, and holding it while flicking the ball makes a mouse gesture (instead of drag scroll).",
       "products": ["nano2"],

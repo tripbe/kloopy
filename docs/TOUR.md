@@ -9,7 +9,7 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 
 ![Basic mode](screenshots/basic-buttons.png)
 
-The list on the left holds the pages. **Basic** shows Buttons, Pointer & Scrolling, Gestures, LED ring
+The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
 (A+), Profiles and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Memory
 (firmware and memory), and every other setting and key code. The switch is at the top right and in
 Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
@@ -48,8 +48,8 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 
 ![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
 
-Drag an action onto any button or gesture in the picture, or click the button and then the action.
-The Gestures page has its own actions to drag onto the wheel's directions.
+Drag an action onto any button in the picture, or click the button and then the action. Gestures are set
+the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action.
 
 Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
 and type it into the **Name** field below the list, or right-click an action in the list. The name
@@ -188,7 +188,7 @@ the newest 30 of each trackball to the trash, after asking.
 
 ### Right-click a button
 
-In the picture or in the "All layers" table, on a button or a gesture:
+In the picture, on the gesture wheel, or in the "All layers" table:
 
 - **Same on the layers above (transparent)**: the button does the same everywhere. You tick the
   layers; one where the button changes layers starts unticked, as it may be your way back.
@@ -273,19 +273,19 @@ a build option switches the jump off entirely (then: hold a button while pluggin
 
 ## Gestures per layer and the gesture guide
 
-![A+ with the gestures-per-layer firmware: the Gestures panel below the trackball](screenshots/gesture-layers-aplus.png)
+![A+ with the gestures-per-layer firmware: the Gestures page](screenshots/gesture-layers-aplus.png)
 
 With the experimental build option **Gestures per layer** (Nano 2, A+, Adept), every layer
-has its own 8 gestures. They are cells in the button map, set like buttons: on the A+ and
-Adept in a Gestures panel beside or below the trackball, whose middle shows which button
-starts gestures on that layer; on the Nano 2 around the ball. A gesture taps its action, so
-actions that need a held button are greyed out for a gesture cell. A *Switch to Layer*
+has its own 8 gestures. They are cells in the button map, set on the Gestures page: choose the
+layer at the top. The page says which button starts gestures on that layer, and a right-click on a
+direction copies, swaps or clears it. A gesture taps its action, so
+actions that need a held button are greyed out there. A *Switch to Layer*
 gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so on, with a
 gesture on each layer that goes back (`presets/layers/gesture-layers-nano2.json`).
 
-| Nano 2: gestures around the ball | The gesture guide (`kloopy --hud`) |
+| Nano 2: the gesture wheel | The gesture guide (`kloopy --hud`) |
 |---|---|
-| ![Nano 2 gesture cells](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
+| ![Nano 2 gesture wheel](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
 
 The **gesture guide** shows the gestures at the pointer while the gesture button is held a
 moment: the direction the ball is rolling lights up, and the one that fired flashes. It

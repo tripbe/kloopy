@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -27,6 +28,7 @@ from PyQt6.QtWidgets import (
 
 from .layer_views import layer_short_name
 from .basic_ui import FirmwareInfoDialog, LockCard, ModeQuestionDialog, BasicPointerPage, basic_name
+from .more_pages import ChangesPage, Columns, NoTrackballPage
 from .way_out import base_layer
 
 BASIC = "basic"
@@ -34,9 +36,10 @@ EXPERT = "expert"
 
 # key, title, only in expert mode
 PAGES: Tuple[Tuple[str, str, bool], ...] = (
+    ("changes", "What changes", False),  # only while a preview is open
     ("buttons", "Buttons", False),
-    ("pointer", "Pointer && Scrolling", False),
     ("gestures", "Gestures", False),
+    ("pointer", "Pointer && Scrolling", False),
     ("leds", "LED ring", False),
     ("profiles", "Profiles", False),
     ("macros", "Macros", True),
@@ -45,7 +48,10 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("firmware", "Firmware", False),  # last and set apart: not a setting
 )
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
-PICTURE_PAGES = {"buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
+PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
+
+NOTE_STYLE = ("#expertNote { border: 1px solid #c58b1b; border-radius: 4px; background: #fdf4dd; }"
+              "#expertNote QLabel { color: #1e2329; }")
 
 
 def set_row_visible(widget, visible: bool) -> None:
@@ -81,6 +87,7 @@ class PagesMixin:
     the list on the left chooses one."""
 
     ui_mode: str = EXPERT
+    _button_col = 0  # the button to select again after the Gestures page
 
     # ---- building ----------------------------------------------------------
     def _scroll(self, inner: QWidget) -> QScrollArea:
@@ -113,12 +120,21 @@ class PagesMixin:
         col.setContentsMargins(0, 0, 0, 0)
         self.basic_pointer = BasicPointerPage(self)
         self.basic_pointer.lock.moreRequested.connect(self._show_firmware_info)
-        for w in (self.basic_pointer, s["hardware"], s["wheels"], s["extras"], computer):
-            col.addWidget(w)
+        col.addWidget(self.basic_pointer)
+        self.pointer_columns = Columns(
+            [s["hardware"], s["wheels"], s["extras"], computer],
+            {1: [[0, 1, 2, 3]], 2: [[0, 3], [1, 2]], 3: [[0], [1, 3], [2]]})
+        col.addWidget(self.pointer_columns)
         col.addStretch(1)
         self.pointer_scroll = self._scroll(pointer)
+        self.changes_page = ChangesPage()
+        buttons = QWidget()
+        self._buttons_slot = QVBoxLayout(buttons)
+        self._buttons_slot.setContentsMargins(0, 0, 0, 0)
+        self._buttons_slot.addWidget(self.picker)
         bodies = {
-            "buttons": self.picker,
+            "changes": self.changes_page,
+            "buttons": buttons,
             "pointer": self.pointer_scroll,
             "gestures": self._scroll(s["gestures"]),
             "leds": self._scroll(s["leds"]),
@@ -147,6 +163,8 @@ class PagesMixin:
                 self.nav.setItemWidget(line, rule)
                 if key == "macros":
                     self._nav_line = line
+                else:
+                    self._firmware_line = line
             self.page_index[key] = self.right_tabs.addTab(body, title)
             item = QListWidgetItem(title.replace("&&", "&"))
             item.setData(Qt.ItemDataRole.UserRole, key)
@@ -156,7 +174,7 @@ class PagesMixin:
         self.right_tabs.tabBar().hide()
         self.right_tabs.setDocumentMode(True)
         self.right_tabs.currentChanged.connect(self._on_page_changed)
-        self.nav.setCurrentRow(0)
+        self.nav.setCurrentItem(self._nav_items["buttons"])
         self.custom_fw_panel.chk_guide.clicked.connect(self._set_guide)
         self.custom_fw_panel.pageRequested.connect(self.show_page)
         self.custom_fw_panel.firmwareInfoRequested.connect(self._show_firmware_info)
@@ -209,11 +227,23 @@ class PagesMixin:
         v.addLayout(cols, stretch=1)
         return page
 
+    def _build_experimental_note(self) -> QWidget:
+        bar = self.experimental_note = QFrame()
+        bar.setObjectName("expertNote")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(12, 7, 12, 7)
+        self.lbl_experimental = QLabel()
+        self.lbl_experimental.setWordWrap(True)
+        self.lbl_experimental.linkActivated.connect(lambda _l: self._explain_experimental())
+        row.addWidget(self.lbl_experimental)
+        bar.setStyleSheet(NOTE_STYLE)
+        bar.hide()
+        return bar
+
     def _build_expert_note(self) -> QWidget:
         bar = self.expert_note = QFrame()
         bar.setObjectName("expertNote")
-        bar.setStyleSheet("#expertNote { border: 1px solid #c58b1b; border-radius: 4px; background: #fdf4dd; }"
-                          "#expertNote QLabel { color: #1e2329; }")
+        bar.setStyleSheet(NOTE_STYLE)
         row = QHBoxLayout(bar)
         row.setContentsMargins(12, 7, 12, 7)
         self.lbl_expert_note = QLabel()
@@ -248,6 +278,9 @@ class PagesMixin:
         self.nav.setCurrentItem(self._nav_items[self.page])
         self.nav.blockSignals(False)
         self._show_picture()
+        moved, other = self._place_picker(), self._sync_selection()
+        if moved or other:
+            self._refresh_canvas_and_summary()
         self._update_expert_note()
         if self.page == "gestures":
             from .hud import load_settings
@@ -256,16 +289,43 @@ class PagesMixin:
         self._refresh_basic()
 
     def _show_picture(self) -> None:
-        per_layer = self.model.gesture_cells_col >= 0
-        cells = self.page == "gestures" and per_layer
-        self.left_panel.setVisible(self.page in PICTURE_PAGES or (cells and self.ui_mode == EXPERT))
-        self.layer_row.setVisible(self.page in PICTURE_PAGES or cells)
+        per_layer = self.page == "gestures" and self.model.gesture_cells_col >= 0
+        self.left_panel.setVisible(self.page in PICTURE_PAGES)
+        self.layer_row.setVisible(self.page in PICTURE_PAGES or per_layer)
+
+    def _place_picker(self) -> bool:
+        """Expert mode's list of actions is on the Buttons page and on the Gestures page. True: it moved."""
+        slot = (self.custom_fw_panel.gest_picker_slot if self.page == "gestures" and self.ui_mode == EXPERT
+                else self._buttons_slot)
+        if slot.indexOf(self.picker) >= 0:
+            return False
+        slot.addWidget(self.picker)
+        self.picker.show()
+        return True
+
+    def _sync_selection(self) -> bool:
+        """With gestures per layer, a gesture is a cell of the button map: selected on the Gestures page
+        only. Back on another page, the button from before is. True: the selection changed."""
+        before, first = self.selected_col, self.model.gesture_cells_col
+        cell = self.model.is_gesture_cell(before)
+        if self.page == "gestures" and first >= 0:
+            if not cell:
+                self._button_col = before
+            self.selected_col = first + self.custom_fw_panel.select_gesture(
+                before - first if cell else self.custom_fw_panel.selected_gesture)
+        elif cell:
+            self.selected_col = min(self._button_col, self.model.real_cols - 1)
+        return self.selected_col != before
 
     # ---- what is shown -----------------------------------------------------
     def _page_available(self, key: str) -> bool:
         if key in EXPERT_PAGES and self.ui_mode != EXPERT:
             return False
         panel, custom = self.custom_fw_panel, self.model.supports_custom_fw
+        if key == "changes":
+            return self._preview is not None
+        if key == "firmware" and self.model.experimental and self.ui_mode != EXPERT:
+            return self._has_custom_fw  # not tested there: basic mode doesn't offer it
         if key == "pointer":
             return custom or self._kde_mouse_supported
         if key in ("gestures", "taphold"):
@@ -288,6 +348,7 @@ class PagesMixin:
             self.right_tabs.setTabVisible(index, on)
             self._nav_items[key].setHidden(not on)
         self._nav_line.setHidden(not expert)
+        self._firmware_line.setHidden(not self._page_available("firmware"))
         if not self._page_available(before):
             self.right_tabs.setCurrentIndex(self.page_index["buttons"])
         locked = self.model.supports_custom_fw and not self._has_custom_fw
@@ -304,6 +365,12 @@ class PagesMixin:
                                         "gestures." if self.model.model_id == "aplus" else
                                         "With Kloopy's firmware you hold a button and flick the ball for an action.")
         self.basic_pointer.setVisible(not expert)
+        self.pointer_columns.setVisible(expert)
+        self.pointer_columns.fit()
+        self.lbl_experimental.setText(
+            f"Kloopy hasn't been tested on a real {self.model.short_name} yet. "
+            "<a href='more' style='color:#1f5f90'>What does that mean?</a>")
+        self.experimental_note.setVisible(self.model.experimental)
         self.computer_section.setVisible(self._kde_mouse_supported and expert)
         self.custom_fw_panel.set_expert(expert)
         self.picker.set_expert(expert)
@@ -326,6 +393,48 @@ class PagesMixin:
             self.btn_overview.setChecked(False)
             self.log_dock.hide()
         self._on_page_changed(self.right_tabs.currentIndex())
+        self._show_no_trackball()
+
+    # ---- no trackball ------------------------------------------------------
+    def _build_no_trackball(self) -> QWidget:
+        page = self.no_trackball = NoTrackballPage(self._find_trackballs)
+        page.lookAgain.connect(self._look_again)
+        page.previewRequested.connect(self._try_without_trackball)
+        page.hide()
+        return page
+
+    def _show_no_trackball(self) -> None:
+        """The page instead of the others, and only what makes sense there in the top row."""
+        off = self._no_trackball
+        self.no_trackball.setVisible(off)
+        self.pages_body.setVisible(not off)
+        for w in (self.btn_undo, self.btn_import, self.status_badge):
+            w.setVisible(not off)
+        if off:
+            for w in (self.btn_export, self.btn_live_test, self.btn_kde_setup, self.btn_reconnect,
+                      self.lbl_trackball, self.device_combo):
+                w.hide()
+            self.lbl_device.setText("No trackball")
+            self.lbl_device.show()
+
+    def _look_again(self) -> None:
+        self.refresh_device_list(connect_initial=True)
+
+    def _try_without_trackball(self, model_id: str) -> None:
+        """An offline preview. Not remembered: the next start looks for the trackball again."""
+        index = self._offline_index(model_id)
+        self._syncing_device_combo = True
+        self.device_combo.setCurrentIndex(index)
+        self._syncing_device_combo = False
+        self._select_device_from_combo(index, remember=False)
+
+    def _explain_experimental(self) -> None:
+        QMessageBox.information(
+            self, "Not tested yet",
+            f"Kloopy knows the {self.model.name} from Ploopy's plans and source code, but nobody has tried it on a "
+            "real one yet.\n\nChanging buttons uses the firmware that Ploopy ships, so that should work. "
+            "Kloopy's own firmware for it can be installed in expert mode; please have a second mouse ready.\n\n"
+            "If you try it, please tell us how it went, at github.com/tripbe/kloopy.")
 
     # ---- the mode ----------------------------------------------------------
     def _load_ui_mode(self) -> None:
@@ -404,7 +513,7 @@ class PagesMixin:
         settings = hud.load_settings()
         settings.enabled = on
         hud.save_settings(settings)
-        if on and not guide_running():
+        if on and platform_support.has_screen() and not guide_running():
             platform_support.start_detached(platform_support.hud_command())
 
     def _unused_layers(self) -> Set[int]:
@@ -439,7 +548,7 @@ class PagesMixin:
             self._report(f"“{name.strip()}” is ready. Give a button “Go to a layer…” to get there.", 8000)
 
     def _show_firmware_info(self) -> None:
-        dlg = FirmwareInfoDialog(self.model, self)
+        dlg = FirmwareInfoDialog(self.model, self, expert=self.ui_mode == EXPERT)
         if dlg.exec():
             self._open_build_flash_dialog()
 

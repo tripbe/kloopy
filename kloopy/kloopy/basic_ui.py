@@ -562,7 +562,7 @@ def _bullets(title: str, items: Sequence[str], tag: str = "ul") -> QLabel:
 class FirmwareInfoDialog(QDialog):
     """What Kloopy's firmware adds and what installing it means, before Build & Flash."""
 
-    def __init__(self, model, parent=None) -> None:
+    def __init__(self, model, parent=None, expert: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Kloopy's firmware")
         v = QVBoxLayout(self)
@@ -612,6 +612,9 @@ class FirmwareInfoDialog(QDialog):
         self.btn_install.clicked.connect(self.accept)
         row.addWidget(no)
         row.addWidget(self.btn_install)
+        if model.experimental and not expert:
+            self.btn_install.hide()
+            warn.setText(warn.text() + " So it can only be installed in expert mode.")
         v.addLayout(row)
         self.resize(820, 460)
 
@@ -634,7 +637,7 @@ class ModeQuestionDialog(QDialog):
         pic = QLabel()
         pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
         pic.setPixmap(picture.scaledToHeight(190, Qt.TransformationMode.SmoothTransformation))
-        sample = QLabel("Buttons<br>Pointer &amp; Scrolling<br>Gestures<br>Profiles<br><b>Macros<br>Tap / Hold<br>"
+        sample = QLabel("Buttons<br>Gestures<br>Pointer &amp; Scrolling<br>Profiles<br><b>Macros<br>Tap / Hold<br>"
                         "Trackball</b><br><br><code>MS_BTN5 &nbsp; LCTL(KC_C)</code><br>Takeoff 2.00 · Growth 0.25")
         for picture_label, title, text, button, expert in (
             (pic, "Basic", "Choose what buttons, wheels and gestures do, and how fast the pointer moves. "

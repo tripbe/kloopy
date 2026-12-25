@@ -8,14 +8,18 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
+    QPushButton,
     QSlider,
     QSpinBox,
     QVBoxLayout,
@@ -23,7 +27,13 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support
-from .hud import HudSettings, instance_name, load_settings, save_settings
+from .canvas import LAYER_RING_COLORS
+from .custom_channel import recommended_gestures
+from .hud import GestureRing, HudSettings, gesture_label, instance_name, load_settings, save_settings
+
+THEME_NAMES = (("Dark", "dark"), ("Like the desktop (light or dark)", "desktop"), ("Light", "light"),
+               ("High contrast", "contrast"), ("Highlight in the layer's colour", "layer"),
+               ("Your own colours", "custom"))
 
 
 def guide_running() -> bool:
@@ -36,6 +46,45 @@ def guide_running() -> bool:
     if ok:
         sock.disconnectFromServer()
     return ok
+
+
+class GuidePreview(QWidget):
+    """The ring as it will look, over something light and something dark."""
+
+    SIZE = 330
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(self.SIZE + 20, self.SIZE + 20)
+        self.setAccessibleName("Preview of the gesture guide")
+        self.ring = GestureRing("window", self.SIZE)  # never shown, only painted
+        self.ring.setParent(self, Qt.WindowType.Widget)
+        self.ring.hide()
+        codes = recommended_gestures(platform_support.desktop())[1]
+        self.ring.set_labels([gesture_label(k) for k in codes], False)
+
+    def show_look(self, settings: HudSettings) -> None:
+        color = LAYER_RING_COLORS[2].name()
+        self.ring.set_layer(2, "Control", color)
+        self.ring.set_layer_color(color if settings.layer_border else None)
+        self.ring.apply_look(settings)
+        self.ring.set_ring_size(self.SIZE)
+        self.ring.begin(40)
+        self.ring.move_to(44, 0, 0)
+        self.ring.opacity = 1.0
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        back = QLinearGradient(0, 0, self.width(), self.height())
+        for at, c in ((0.0, "#dfe6ee"), (0.45, "#a9bccd"), (0.55, "#4d6478"), (1.0, "#1d2833")):
+            back.setColorAt(at, QColor(c))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(back)
+        p.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        p.translate(QPointF(10, 10))
+        self.ring._paint(p)
 
 
 class HudSettingsDialog(QDialog):
@@ -121,11 +170,30 @@ class HudSettingsDialog(QDialog):
         form.addRow("Opacity:", self._row(self.sld_opacity, self.spin_opacity))
 
         self.cmb_style = QComboBox()
-        self.cmb_style.addItem("Dark disc behind the labels", "disc")
+        self.cmb_style.addItem("Disc behind the labels", "disc")
+        self.cmb_style.addItem("Pie slices, like the Gestures page", "pie")
         self.cmb_style.addItem("Labels only (more of the desktop shows)", "labels")
         self.cmb_style.addItem("Minimal: only the action you're flicking towards", "minimal")
         self.cmb_style.setCurrentIndex(max(0, self.cmb_style.findData(s.style)))
         form.addRow("Style:", self.cmb_style)
+
+        self.cmb_theme = QComboBox()
+        for label, key in THEME_NAMES:
+            self.cmb_theme.addItem(label, key)
+        self.cmb_theme.setCurrentIndex(max(0, self.cmb_theme.findData(s.theme)))
+        form.addRow("Theme:", self.cmb_theme)
+        self._colors = {"color_back": s.color_back, "color_text": s.color_text, "color_accent": s.color_accent}
+        self.color_buttons = {}
+        for key, label in (("color_back", "Background"), ("color_text", "Text"), ("color_accent", "Highlight")):
+            btn = self.color_buttons[key] = QPushButton(label)
+            btn.setAutoDefault(False)
+            btn.clicked.connect(lambda _=False, k=key: self._pick_color(k))
+            self._show_color(key)
+        self.color_row = self._row(*self.color_buttons.values())
+        form.addRow("Colours:", self.color_row)
+        self.cmb_theme.currentIndexChanged.connect(
+            lambda _i: form.setRowVisible(self.color_row, self.cmb_theme.currentData() == "custom"))
+        form.setRowVisible(self.color_row, s.theme == "custom")
 
         self.cmb_offset = QComboBox()
         for label, key in (("Centred on the pointer", "center"), ("Above the pointer", "above"),
@@ -166,7 +234,22 @@ class HudSettingsDialog(QDialog):
         self.chk_debug.setToolTip("Every gesture and what the guide did with it, for finding out "
                                   "why the ring didn't appear. Off: the guide logs nothing.")
         form.addRow(self.chk_debug)
-        lay.addLayout(form)
+        self.preview = GuidePreview()
+        side = QVBoxLayout()
+        side.addWidget(self.preview)
+        side.addStretch(1)
+        both = QHBoxLayout()
+        both.addLayout(form, 1)
+        both.addSpacing(12)
+        both.addLayout(side)
+        lay.addLayout(both)
+        for cmb in (self.cmb_style, self.cmb_theme):
+            cmb.currentIndexChanged.connect(self._update_preview)
+        for sld in (self.sld_opacity, self.sld_text):
+            sld.valueChanged.connect(self._update_preview)
+        for chk in (self.chk_keys, self.chk_border):
+            chk.toggled.connect(self._update_preview)
+        self._update_preview()
 
         self.lbl_status = QLabel()
         self.lbl_status.setWordWrap(True)
@@ -194,14 +277,27 @@ class HudSettingsDialog(QDialog):
 
     @staticmethod
     def _row(*widgets: QWidget) -> QWidget:
-        from PyQt6.QtWidgets import QHBoxLayout
-
         w = QWidget()
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 0, 0, 0)
         for x in widgets:
             h.addWidget(x)
         return w
+
+    def _update_preview(self, *_args) -> None:
+        self.preview.show_look(self.chosen())
+
+    def _show_color(self, key: str) -> None:
+        pm = QPixmap(16, 16)
+        pm.fill(QColor(self._colors[key]))
+        self.color_buttons[key].setIcon(QIcon(pm))
+
+    def _pick_color(self, key: str) -> None:
+        c = QColorDialog.getColor(QColor(self._colors[key]), self, self.color_buttons[key].text())
+        if c.isValid():
+            self._colors[key] = c.name()
+            self._show_color(key)
+            self._update_preview()
 
     def _update_status(self) -> None:
         self.lbl_status.setText(
@@ -224,6 +320,8 @@ class HudSettingsDialog(QDialog):
             text_size=self.sld_text.value(),
             offset=self.cmb_offset.currentData(),
             tray_layer=self.chk_tray_layer.isChecked(),
+            theme=self.cmb_theme.currentData(),
+            **self._colors,
         )
 
     def accept(self) -> None:

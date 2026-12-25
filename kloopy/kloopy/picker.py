@@ -630,8 +630,7 @@ class KeyPickerWidget(QWidget):
         split.setSizes([170, 380])
         v.addWidget(split, stretch=1)
 
-        self._hint_text = "Click an action to assign it to the selected button, or drag it onto a button or gesture."
-        self.hint = QLabel(self._hint_text)
+        self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
@@ -940,8 +939,9 @@ class KeyPickerWidget(QWidget):
             self.hint.hide()
             return
         self.stack.setCurrentIndex(0)
-        self.hint.setText(self._hint_text + (" Greyed-out actions need a hold, and a gesture only taps."
-                                              if self._tap_only else ""))
+        self.hint.setText("Click an action for the selected direction, or drag it onto the wheel. Greyed-out "
+                          "actions need a hold, and a gesture only taps." if self._tap_only else
+                          "Click an action to assign it to the selected button, or drag it onto a button.")
         self.hint.setVisible(self.tiles.isHidden())
         self.list.clear()
 

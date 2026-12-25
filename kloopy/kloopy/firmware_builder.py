@@ -482,17 +482,12 @@ def prebuilt_uf2(model: DeviceModel, variant: Optional[str] = None) -> Optional[
     """The ready-made firmware for this model: firmware/prebuilt/<variant>/<file>, the default
     variant (variants.json) unless one is named. Files at the top of prebuilt/ (the layout
     before variants, possibly left over from an older install) are never used."""
-    name = custom_uf2_name(model)
-    if not name:
-        return None
-    if variant is None:
-        from .firmware_variants import default_variant  # late: it imports this module
+    from .firmware_variants import variants_for  # late: it imports this module
 
-        v = default_variant(model.model_id)
-        if v is None:
-            return None
-        variant = v.id
-    p = prebuilt_dir() / variant / name
+    v = next((v for v in variants_for(model.model_id) if variant in (None, v.id)), None)
+    if v is None or model.model_id not in CUSTOM_FW_KEYBOARDS:
+        return None
+    p = prebuilt_dir() / v.id / v.uf2_name(model.model_id)
     return p if p.is_file() else None
 
 
@@ -509,7 +504,7 @@ def _prebuilt_root(uf2: Path) -> Optional[Path]:
 
 def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
     """Check a file from firmware/prebuilt/ against the SHA256SUMS at the top of prebuilt/
-    (paths relative to it, e.g. "standard/ploopyco_…uf2"; written with the files, see its
+    (paths relative to it, e.g. "standard/kloopy-aplus-standard.uf2"; written with the files, see its
     README). Raises ValueError on a missing entry or a mismatch. Files outside a prebuilt
     folder, or a folder without SHA256SUMS, aren't checked; `root` names the folder for a
     set that isn't called prebuilt (CI's build output)."""
