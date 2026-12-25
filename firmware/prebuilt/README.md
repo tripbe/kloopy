@@ -18,22 +18,24 @@ replace the variant folders and `SHA256SUMS` with it, and update the "Built by" 
 `python -m kloopy.firmware_variants check firmware/prebuilt` (from `kloopy/`) checks the
 checksums and that every file carries its variant's fingerprint.
 
-Built by CI run 51385323353 for commit f526053 on main (2026-12-23), in the pinned QMK
+Built by CI run 51777208429 for commit dbc8bc0 of pull request #31 (2026-12-25), in the pinned QMK
 container (`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as pinned in
 `.github/scripts/fetch-qmk.sh`). Includes tap/hold slots, the memory report, the bootloader
 guard (flashing from Kloopy asks you to hold a trackball button for 2 s), gesture events for
-the on-screen guide, the recipe marker, on the A+ the LED ring fade and pulse, and gestures that follow the latest movement.
+the on-screen guide, the recipe marker, gestures that follow the latest movement, the
+build date, and on the A+ the LED ring settings: fade and pulse, an effect for each layer, colours for
+Sniper, Caps Lock and the ball's directions, and dimming when unused.
 
 Flash with Kloopy: Firmware page → **Load a Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
 macros, guides you into the bootloader (on stock firmware: hold the bootloader button
 while plugging the trackball in) and restores them afterwards.
 
 These files are a snapshot for testing on machines without build tools. To build with
-your own options, use Build & Flash on a computer with the QMK tools (see the main
+your own options, build on the Firmware page (expert mode) on a computer with the QMK tools (see the main
 README), or download the `kloopy-firmware` artifact of a newer CI run.
 
 `SHA256SUMS` lists the checksum of each file, with its variant folder
-(`standard/ploopyco_…uf2`). Kloopy refuses to flash a ready-made file that doesn't match it;
+(`standard/kloopy-aplus-standard.uf2`). Kloopy refuses to flash a ready-made file that doesn't match it;
 refresh it together with the files (`sha256sum */*.uf2 > SHA256SUMS`).
 
 License: each firmware file as a whole is distributed under GPL-3.0 (it contains ChibiOS/RT);

@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## Unreleased
+## 0.5.0 (2026-12-25)
 
 - **Basic and expert mode**, with one switch at the top right and in Settings. Basic mode has common
   actions as tiles with a search, sliders in place of numbers, only the layers you use ("+ Layer" adds
