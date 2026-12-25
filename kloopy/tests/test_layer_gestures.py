@@ -265,7 +265,7 @@ class WindowTests(unittest.TestCase):
                 self.assertEqual(len(win.keymap[0]), 9)
                 self.assertFalse(win.btn_kde_setup.isEnabled())
                 panel = win.custom_fw_panel
-                self.assertFalse(panel.lbl_layer_gestures.isHidden())
+                self.assertEqual(win.canvas._model.cols, 1)  # the picture: the real button only
                 self.assertTrue(panel.compass.isEnabled())  # it shows the layer's cells and selects them
                 self.assertTrue(panel.spn_gest_thresh.isEnabled())
                 win.canvas.resize(420, 460)
@@ -457,7 +457,7 @@ class GesturePanelTests(unittest.TestCase):
                 self.assertIn("#7", win._gesture_trigger_text(3))   # transparent: falls through
                 self.assertIn("#8", win._gesture_trigger_text(1))   # left-handed layer
                 self.assertTrue(win._gesture_trigger_text(2).startswith("No gesture button"))
-                self.assertEqual(win.canvas._gesture_trigger, win._gesture_trigger_text(win.current_layer))
+                self.assertIn(win._gesture_trigger_text(win.current_layer), win.custom_fw_panel.lbl_gest_layer.text())
             finally:
                 win.close()
                 win.deleteLater()
@@ -476,8 +476,10 @@ class GestureOverviewTests(unittest.TestCase):
                 self.assertEqual(labels[0], "#1 Lower Left")
                 self.assertEqual(labels[8], "Gesture →")
                 self.assertIn("Gesture ↗", labels)
-                win.custom_fw_panel.gestureCellsRequested.emit()
-                self.assertEqual(win.selected_col, win.model.gesture_cells_col)
+                win._on_overview_cell(1, win.model.gesture_cells_col + 2)
+                self.assertEqual((win.page, win.current_layer), ("gestures", 1))
+                self.assertEqual(win.custom_fw_panel.selected_gesture, 2)
+                self.assertEqual(win.selected_col, win.model.gesture_cells_col + 2)
                 self.assertTrue(win.picker._tap_only)
             finally:
                 win.close()

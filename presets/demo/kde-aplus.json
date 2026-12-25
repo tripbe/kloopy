@@ -313,9 +313,35 @@
         "drag_scroll": true,
         "gesture": false,
         "layers": false,
-        "sniper": true
+        "sniper": true,
+        "speed": "normal"
       },
       "idle_timeout_sec": 0,
+      "idle_dim": false,
+      "sniper": {
+        "on": false,
+        "color": "#ebebeb"
+      },
+      "caps_lock": {
+        "on": false,
+        "color": "#e8eb00"
+      },
+      "layer_effects": [
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto"
+      ],
+      "direction_colors": [
+        "layer",
+        "layer",
+        "layer",
+        "layer"
+      ],
       "layer_colors": [
         "#177beb",
         "#0eeb0e",

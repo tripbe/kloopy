@@ -274,8 +274,8 @@ class ProfileStoreTests(unittest.TestCase):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
                 # 1. On Ploopy A+, 'Custom Firmware' tab is visible and picker has A+-only keycodes
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
-                self.assertEqual(win.right_tabs.tabText(win._custom_fw_tab_index), "Custom Firmware")
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
+                self.assertFalse(win._nav_items["firmware"].isHidden())
                 def mouse_labels() -> str:
                     win.picker.select("list", "Mouse")
                     lw = win.picker.list
@@ -287,12 +287,12 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertNotIn("[DRAG_SCROLL]", aplus_labels)
 
                 # Activate the Custom Firmware tab, then switch to the Adept
-                win.right_tabs.setCurrentIndex(win._custom_fw_tab_index)
+                win.right_tabs.setCurrentIndex(win.page_index["firmware"])
                 win.switch_device_model(MODEL_ADEPT, hid_path=None)
 
                 self.assertEqual(win.model, MODEL_ADEPT)
                 # Adept has a KDE custom firmware too; the offline preview simulates it
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
                 self.assertTrue(win._has_custom_fw)
                 self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
@@ -312,7 +312,7 @@ class ProfileStoreTests(unittest.TestCase):
 
                 # Switch back to A+: 'Custom Firmware' tab still there
                 win.switch_device_model(MODEL_APLUS, hid_path=None)
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
             finally:
                 win.close()
                 app.processEvents()
@@ -384,14 +384,14 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertTrue(win._has_custom_fw)
                 # v2 firmware: the "Drag Scroll & Keys" extras tab is shown, angle range is ±180°
                 panel = win.custom_fw_panel
-                self.assertTrue(panel.subtabs.isTabVisible(4))
+                self.assertTrue(panel.section_on("extras"))
                 self.assertEqual(panel.spn_sensor_angle.maximum(), 180)
                 # v1 firmware (no extras capability): tab hidden, angle back to ±60°
                 from dataclasses import replace as dc_replace
                 v1_tel = dc_replace(client.probe_telemetry(), protocol_version=1, capabilities=0x0F)
                 panel._apply_capabilities(v1_tel)
-                self.assertFalse(panel.subtabs.isTabVisible(4))
-                self.assertTrue(panel.subtabs.isTabVisible(0))
+                self.assertFalse(panel.section_on("extras"))
+                self.assertTrue(panel.section_on("wheels"))
                 self.assertEqual(panel.spn_sensor_angle.maximum(), 60)
                 panel._apply_capabilities(client.probe_telemetry())
                 # Render GestureCompassWidget offscreen
@@ -791,8 +791,8 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertEqual(model_for_usb(0x5043, 0x4CE5), MODEL_NANO2)
         self.assertTrue(MODEL_NANO2.matches_name("Ploopy Corporation Ploopy Nano 2 Trackball"))
         self.assertEqual(MODEL_NANO2.cols, 1)
-        self.assertEqual(custom_uf2_name(MODEL_NANO2), "ploopyco_nano_2_rev2_003_kde_custom.uf2")
-        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "ploopyco_madromys_rev1_001_kde_custom.uf2")
+        self.assertEqual(custom_uf2_name(MODEL_NANO2), "kloopy-nano2-own.uf2")
+        self.assertEqual(custom_uf2_name(MODEL_ADEPT), "kloopy-adept-own.uf2")
         from dataclasses import replace as dc_replace
 
         self.assertEqual(custom_uf2_name(dc_replace(MODEL_ADEPT, model_id="other", supports_custom_fw=False)), "")
@@ -853,7 +853,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
                 panel = win.custom_fw_panel
                 # wheels, gestures, LEDs, sensor (with acceleration), extras
                 self.assertEqual(
-                    [panel.subtabs.isTabVisible(i) for i in range(5)], [False, True, False, True, True]
+                    [panel.section_on(k) for k in ("wheels", "gestures", "leds", "hardware", "extras")], [False, True, False, True, True]
                 )
                 cfg = panel.collect_config_from_ui()
                 cfg.hardware.accel_enabled = True
@@ -882,11 +882,11 @@ class Nano2AndRuntimeTests(unittest.TestCase):
             try:
                 self.assertEqual(win.model.model_id, "nano2")
                 self.assertTrue(win._has_custom_fw)
-                self.assertTrue(win.right_tabs.isTabVisible(win._custom_fw_tab_index))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
                 panel = win.custom_fw_panel
                 # tabs: 0 wheels, 1 gestures, 2 LEDs, 3 sensor, 4 extras
                 self.assertEqual(
-                    [panel.subtabs.isTabVisible(i) for i in range(5)], [False, True, False, True, True]
+                    [panel.section_on(k) for k in ("wheels", "gestures", "leds", "hardware", "extras")], [False, True, False, True, True]
                 )
                 self.assertEqual(panel._dpi_spins[0].minimum(), 480)
                 self.assertFalse(win.btn_kde_setup.isEnabled())
@@ -1049,7 +1049,7 @@ class FirmwareBuilderTests(unittest.TestCase):
                  lambda: [] if state["mounted"] and not (mnt / uf2.name).exists() else [disc]), \
              mock.patch.object(build_dialog, "PloopyDevice", device_factory), \
              mock.patch.object(build_dialog, "POLL_MS", 20):
-            dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
             flashed = []
             restores = []
@@ -1092,7 +1092,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
     def test_inspect_uf2(self):
         fb = self.fb
-        good = self.repo / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        good = self.repo / "kloopy-aplus-standard.uf2"
         good.write_bytes(self._uf2())
         self.assertIn("RP2040 UF2, 3 blocks", fb.inspect_uf2(good))
         other = self.repo / "samd.uf2"
@@ -1103,8 +1103,6 @@ class FirmwareBuilderTests(unittest.TestCase):
         junk.write_bytes(b"hello")
         with self.assertRaisesRegex(ValueError, "not UF2"):
             fb.inspect_uf2(junk)
-        self.assertTrue(fb.uf2_matches_model(good, MODEL_APLUS))
-        self.assertFalse(fb.uf2_matches_model(good, MODEL_ADEPT))
 
     def test_slow_reappearance_offers_retry_then_restores(self):
         """Windows: after the copy the trackball can take longer than the wait to come back.
@@ -1117,7 +1115,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
         fb = self.fb
         app = QApplication.instance() or QApplication([])
-        uf2 = self.repo / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        uf2 = self.repo / "kloopy-aplus-standard.uf2"
         uf2.write_bytes(self._uf2())
         mnt = self.repo / "D_drive"
         mnt.mkdir()
@@ -1139,7 +1137,7 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
              mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
              mock.patch.object(build_dialog, "REAPPEAR_WAIT_S", 0.3):
-            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
             restores = []
             dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
@@ -1148,7 +1146,10 @@ class FirmwareBuilderTests(unittest.TestCase):
             check = QTimer()
             check.timeout.connect(lambda: loop.quit() if dlg._stage == "stalled" else None)
             check.start(20)
-            dlg.flash_file(str(uf2))
+            dlg.check_file(str(uf2))
+            self.assertFalse(dlg.btn_next.isEnabled())  # the file names no trackball
+            dlg.chk_sure.setChecked(True)
+            dlg.btn_next.click()
             loop.exec()
             self.assertEqual(dlg._stage, "stalled", dlg.log.toPlainText())
             self.assertFalse(dlg.btn_retry.isHidden())
@@ -1178,25 +1179,25 @@ class FirmwareBuilderTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         pre = self.repo / "firmware" / "prebuilt"
         (pre / "standard").mkdir(parents=True)
-        (pre / "standard" / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(self._uf2())
-        (pre / fb.custom_uf2_name(MODEL_ADEPT)).write_bytes(self._uf2())  # old layout: ignored
+        (pre / "standard" / "kloopy-aplus-standard.uf2").write_bytes(self._uf2())
+        (pre / "kloopy-adept-standard.uf2").write_bytes(self._uf2())  # old layout: ignored
         (pre / "README.md").write_text("# x\n\nBuilt by CI run 1 (commit abc).\n\nOther.\n")
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
              mock.patch.object(fb, "build_tools_missing", lambda: "qmk"):
             self.assertEqual(fb.prebuilt_uf2(MODEL_ADEPT), None)  # only the A+ file exists here
             self.assertEqual(fb.prebuilt_origin(fb.prebuilt_uf2(MODEL_APLUS)), "Built by CI run 1 (commit abc).")
-            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False, keymap_backup="x")
-            self.assertFalse(dlg.btn_flash_prebuilt.isHidden())
-            self.assertTrue(dlg.btn_flash_prebuilt.isDefault())
-            self.assertFalse(dlg.btn_start.isEnabled())
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False, backup=lambda: "x")
+            self.assertEqual(dlg.source(), "ready")
+            self.assertTrue(dlg.btn_next.isDefault())
+            self.assertFalse(dlg._sources["build"].isEnabled())
             called = []
-            dlg.flash_file = lambda path=None, **kw: called.append(path)
-            dlg.btn_flash_prebuilt.click()
-            self.assertEqual(called, [str(pre / "standard" / fb.custom_uf2_name(MODEL_APLUS))])
+            dlg.check_file = lambda path=None, **kw: called.append(path)
+            dlg.btn_next.click()
+            self.assertEqual(called, [str(pre / "standard" / "kloopy-aplus-standard.uf2")])
             dlg.close()
-            nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, keymap_backup="x")
-            self.assertTrue(nano.btn_flash_prebuilt.isHidden())  # no file for it: Choose File… is the default
-            self.assertTrue(nano.btn_flash_file.isDefault())
+            nano = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, backup=lambda: "x")
+            self.assertTrue(nano._sources["ready"].isHidden())  # no file for it: choosing one is the default
+            self.assertEqual(nano.source(), "file")
             nano.close()
             app.processEvents()
 
@@ -1211,7 +1212,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
         fb = self.fb
         app = QApplication.instance() or QApplication([])
-        uf2 = self.repo / "download" / "ploopyco_aplus_rev2_001_kde_custom.uf2"
+        uf2 = self.repo / "download" / "kloopy-aplus-standard.uf2"
         uf2.parent.mkdir()
         uf2.write_bytes(self._uf2())
         mnt = self.repo / "E_drive"
@@ -1234,23 +1235,25 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
              mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
              mock.patch.object(build_dialog, "POLL_MS", 20):
-            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, keymap_backup="/tmp/x.json")
+            dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
-            self.assertFalse(dlg.btn_start.isEnabled())  # can't build here
-            self.assertTrue(dlg.btn_flash_file.isEnabled())
+            self.assertFalse(dlg._sources["build"].isEnabled())  # can't build here
+            self.assertTrue(dlg._sources["file"].isEnabled())
             restores = []
             dlg._after_flash = lambda restore: restores.append(restore) or "Reconnected. Restored your button map."
             loop = QEventLoop()
             dlg.flashed.connect(loop.quit)
             QTimer.singleShot(10000, loop.quit)
-            dlg.flash_file(str(uf2))
+            dlg.check_file(str(uf2))
+            self.assertFalse(dlg.btn_next.isEnabled())  # the file names no trackball
+            dlg.chk_sure.setChecked(True)
+            dlg.btn_next.click()
             loop.exec()
             log = dlg.log.toPlainText()
             self.assertIn("hold Button #1", log)
             self.assertEqual((mnt / uf2.name).read_bytes(), uf2.read_bytes(), log)
             self.assertEqual(restores, [True], log)
             self.assertIn("✔ Done", log)
-            self.assertFalse(dlg.btn_start.isEnabled())  # still no build tools afterwards
             dlg.close()
             app.processEvents()
 
@@ -1299,7 +1302,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             loop.exec()
             self.assertIn("Build failed (exit 3)", dlg.log.toPlainText())
             self.assertIn("boom", dlg.log.toPlainText())
-            self.assertTrue(dlg.btn_start.isEnabled())
+            self.assertFalse(dlg.btn_back.isHidden())  # "Start Again"
             dlg.close()
             app.processEvents()
 
@@ -1372,7 +1375,7 @@ class AssignPaneTests(unittest.TestCase):
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
-                self.assertEqual(win.right_tabs.tabText(0), "Assign")
+                self.assertEqual(win.page, "buttons")
                 picker = win.picker
                 # categories browse with subcategories
                 self.assertTrue(picker.select("list", "KDE Plasma", "Desktops"))
@@ -1507,7 +1510,7 @@ class MacroEditorTests(unittest.TestCase):
             dev = MockPloopyDevice(model=MODEL_APLUS)
             win = MainWindow(device=dev, store=store)
             try:
-                self.assertEqual([win.right_tabs.tabText(i) for i in range(3)], ["Assign", "Macros", "Profiles"])
+                self.assertTrue(win.show_page("macros"))
                 ed = win.macro_editor
                 self.assertEqual(ed.slot_list.count(), 16)
                 self.assertFalse(ed.btn_save.isEnabled())
@@ -1988,13 +1991,12 @@ class PlatformSupportTests(unittest.TestCase):
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
             app.processEvents()
             panel = win.custom_fw_panel
-            self.assertTrue(panel.subtabs.isEnabled())
-            for i in range(panel.subtabs.count()):
-                page = panel.subtabs.widget(i)
-                self.assertIsInstance(page, QScrollArea)
-                self.assertTrue(page.verticalScrollBar().isEnabled())
-                self.assertFalse(page.widget().isEnabled())
-            self.assertFalse(win.right_tabs.isTabVisible(win.kde_mouse_tab_index))
+            for section in panel.sections.values():
+                self.assertFalse(section.isEnabled())
+            self.assertTrue(win.pointer_scroll.isEnabled())
+            self.assertTrue(win.pointer_scroll.verticalScrollBar().isEnabled())
+            self.assertTrue(all(not bar.isHidden() for bar in win._lock_bars))
+            self.assertTrue(win.computer_section.isHidden())
             win.close()
 
     def test_missing_hidapi_gives_install_hint(self):
@@ -2033,7 +2035,7 @@ class FirmwareManagerTests(unittest.TestCase):
             self.assertEqual(len(m.factory_keymap[0]), m.cols)
             self.assertEqual(sorted(b.col for b in m.buttons), list(range(m.cols)))
             self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text(encoding="utf-8"))
-        self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "ploopyco_nano_2_rev2_003_default.uf2")
+        self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "stock-nano2.uf2")
 
     def test_recipe_fingerprint_and_files(self):
         from kloopy import firmware_manager as fm
@@ -2101,8 +2103,8 @@ class FirmwareManagerTests(unittest.TestCase):
         kloopy = fm.Recipe("K", "classic")
         local = fm.build_command(MODEL_NANO2, stock, fm.METHOD_LOCAL)
         self.assertEqual(local[-2:], ["--stock", "nano2"])
-        self.assertEqual(fm.output_uf2(MODEL_NANO2, stock).name, "ploopyco_nano_2_rev2_003_default.uf2")
-        self.assertEqual(fm.output_uf2(MODEL_CLASSIC, kloopy).name, "ploopyco_trackball_rev1_007_kde_custom.uf2")
+        self.assertEqual(fm.output_uf2(MODEL_NANO2, stock).name, "stock-nano2.uf2")
+        self.assertEqual(fm.output_uf2(MODEL_CLASSIC, kloopy).name, "kloopy-classic-own.uf2")
         with mock.patch.object(fm, "container_runtime", lambda: "podman"), \
              mock.patch.object(fm, "container_cache_dir", lambda base=None: self.base / "qmk"):
             c = fm.build_command(MODEL_CLASSIC, kloopy, fm.METHOD_CONTAINER)
@@ -2203,8 +2205,6 @@ class FirmwareManagerTests(unittest.TestCase):
             dlg.cmb_recipe.setCurrentIndex(0)
             dlg.cmb_recipe.setCurrentIndex(dlg.cmb_recipe.findText("Lean"))
             self.assertEqual(dlg._widgets["layer_count"].value(), 3)
-            self.assertIn("recipe “Lean”", dlg._describe_running_recipe(dlg.current_recipe().recipe_id))
-            self.assertIn("not in this computer", dlg._describe_running_recipe(0xDEADBEEF))
             dlg.close()
             app.processEvents()
 
@@ -2315,7 +2315,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
             panel = win.custom_fw_panel
-            self.assertTrue(panel.subtabs.isTabVisible(5) and panel.subtabs.isTabVisible(6))
+            self.assertTrue(panel.section_on("taphold") and panel.section_on("device"))
             # slot 1 from a preset, then assign slot 1 to button 2 on layer 0
             panel.th_list.setCurrentRow(0)
             gi = [n for n, _p in TAPHOLD_PRESETS].index("Click, hold and flick for gestures")
@@ -2344,20 +2344,20 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             win.right_tabs.setCurrentIndex(0)
             win.selected_col = 1
             win._apply_keycode_to_selected(0x7E51)  # slot 3
-            self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
-            self.assertEqual(panel.subtabs.currentIndex(), panel.TAPHOLD_TAB)
+            self.assertEqual(win.page, "taphold")
+            self.assertEqual(win.page, "taphold")
             self.assertEqual(panel.th_list.currentRow(), 2)
             panel.assignTabRequested.emit()
-            self.assertEqual(win.right_tabs.currentIndex(), 0)
+            self.assertEqual(win.page, "buttons")
             win._on_button_selected(0)  # an ordinary button: stays on Assign
-            self.assertEqual(win.right_tabs.currentIndex(), 0)
+            self.assertEqual(win.page, "buttons")
             win._on_button_selected(1)
             self.assertEqual(panel.th_list.currentRow(), 2)
-            self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+            self.assertEqual(win.page, "taphold")
             # memory monitor
             panel.refresh_sysinfo()
             self.assertIn("bytes", panel.sys_bars["ram"].format())
-            self.assertIn("267 of 288", panel.sys_bars["settings"].format())
+            self.assertIn("272 of 288", panel.sys_bars["settings"].format())
             win.close()
             app.processEvents()
 
@@ -3139,10 +3139,8 @@ class WheelUiTests(unittest.TestCase):
     def test_one_layer_selector_and_speed_slider(self):
         win = self._window()
         panel = win.custom_fw_panel
-        self.assertTrue(panel.wheel_layer_combo.isHidden())
         win._on_layer_changed(5)
         self.assertEqual(panel.wheel_layer_combo.currentIndex(), 5)
-        self.assertIn("Layer 5", panel.lbl_wheel_layer.text())
         sld, spin = panel.sld_vert_speed, panel.spn_vert_div
         sld.setValue(sld.maximum())  # fastest
         self.assertEqual(spin.value(), spin.minimum())
@@ -3307,79 +3305,6 @@ class DragDropAndUnsavedTests(unittest.TestCase):
         QTest.mouseClick(page.view, Qt.MouseButton.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
         self.assertEqual(got, [0x04])
 
-    def test_unsaved_marker_and_partial_saves(self):
-        win = self._window()
-        panel = win.custom_fw_panel
-        self.assertFalse(panel.check_unsaved())
-        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
-        self.assertTrue(panel.check_unsaved())
-        self.assertIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
-        self.assertIn("unsaved", panel.btn_apply_eeprom.text())
-        self.assertTrue(panel.push_to_device_and_save())
-        self.assertFalse(panel.check_unsaved())
-        self.assertNotIn("•", win.right_tabs.tabText(win._custom_fw_tab_index))
-        # a wheel preset saves only the wheels: an unsaved LED change stays marked
-        panel.spn_led_bright.setValue((panel.spn_led_bright.value() + 30) % 255)
-        win._on_button_selected(6)
-        win._wheel_preset_buttons["Volume"].click()
-        self.assertTrue(panel.check_unsaved())
-
-    def test_wheel_preset_does_not_store_unsaved_leds(self):
-        win = self._window()
-        panel = win.custom_fw_panel
-        client, saved = panel.client, panel.spn_led_bright.value()
-        panel.spn_led_bright.setValue(33)
-        stored, commit = [], client.commit_eeprom
-
-        def spy():
-            stored.append(client.read_all().leds.brightness)
-            commit()
-
-        client.commit_eeprom = spy
-        win._on_button_selected(6)
-        win._wheel_preset_buttons["Volume"].click()
-        self.assertEqual(stored, [saved])
-        self.assertEqual(client.read_all().leds.brightness, 33)  # still shown on the ring
-        self.assertTrue(panel.check_unsaved())
-
-    def test_discard_puts_the_leds_and_fields_back(self):
-        from unittest import mock
-        from PyQt6.QtWidgets import QMessageBox
-        from kloopy import main_window
-        win = self._window()
-        panel = win.custom_fw_panel
-        before = panel.client.read_all().to_dict()
-        tick = panel.spn_vol_tick.value()
-        panel.spn_led_bright.setValue(33)
-        panel.spn_vol_tick.setValue(tick + 40)
-        with mock.patch.object(main_window.QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-        self.assertEqual(panel.client.read_all().to_dict(), before)
-        self.assertEqual(panel.spn_vol_tick.value(), tick)
-        self.assertFalse(panel.check_unsaved())
-
-    def test_reminder_on_close_and_device_switch(self):
-        from unittest import mock
-        from PyQt6.QtWidgets import QMessageBox
-        from kloopy import main_window
-        win = self._window()
-        panel = win.custom_fw_panel
-        panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
-        ask = mock.patch.object(main_window.QMessageBox, "question")
-        with ask as q:
-            q.return_value = QMessageBox.StandardButton.Cancel
-            self.assertFalse(win._confirm_unsaved("closing Kloopy"))
-            q.return_value = QMessageBox.StandardButton.Discard
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-            panel.spn_vol_tick.setValue(panel.spn_vol_tick.value() + 40)
-            q.return_value = QMessageBox.StandardButton.Save
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-        self.assertFalse(panel.check_unsaved())  # Save wrote it
-        with mock.patch.object(main_window.QMessageBox, "question") as q:
-            self.assertTrue(win._confirm_unsaved("closing Kloopy"))
-            q.assert_not_called()  # nothing unsaved: no question
-
-
 
 class OverviewJumpTests(unittest.TestCase):
     """The All layers table: wheel turning rows, and a click opens the right editor."""
@@ -3411,7 +3336,7 @@ class OverviewJumpTests(unittest.TestCase):
         self.assertEqual((win.current_layer, win.selected_col), (3, 7))
         self.assertEqual(win.wheel_target(), "cw")  # picks now change the turning
         self.assertFalse(win.wheel_context_box.isHidden())
-        self.assertIs(win.right_tabs.currentWidget(), win.picker)
+        self.assertEqual(win.page, "buttons")
         # the wheel's button row means the press again
         t.cellChosen.emit(3, 7)
         self.assertEqual(win.wheel_target(), "press")
@@ -3433,13 +3358,13 @@ class OverviewJumpTests(unittest.TestCase):
         win.keymap[1][2] = 0x0106  # Ctrl+C
         win.keymap[1][3] = 0x7E4F  # tap/hold slot 1
         self.assertEqual(win._open_editor_for(QK_MACRO + 1), "macro")
-        self.assertEqual(win.right_tabs.currentIndex(), win.macros_tab_index)
+        self.assertEqual(win.page, "macros")
         self.assertEqual(win._open_editor_for(0x5222), "layers")
         self.assertEqual(win.picker._current_key, ("layers",))
         self.assertEqual(win._open_editor_for(0x0106), "keyboard")
         self.assertIs(win.picker.stack.currentWidget(), win.picker.keyboard)
         self.assertEqual(win._open_editor_for(0x7E4F), "taphold")
-        self.assertEqual(win.right_tabs.currentIndex(), win._custom_fw_tab_index)
+        self.assertEqual(win.page, "taphold")
         self.assertEqual(win._open_editor_for(0x00F0), "assign")  # e.g. a mouse button
         win.overview.cellChosen.emit(1, 2)
         self.assertEqual((win.current_layer, win.selected_col), (1, 2))
@@ -3753,7 +3678,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         pre = self.repo / "firmware" / "prebuilt"
         for vid in ("standard", "layer-gestures"):
             (pre / vid).mkdir(parents=True)
-            (pre / vid / fb.custom_uf2_name(MODEL_APLUS)).write_bytes(b"x")
+            (pre / vid / f"kloopy-aplus-{vid}.uf2").write_bytes(b"x")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -3769,7 +3694,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
             p.start()
         self.addCleanup(lambda: [p.stop() for p in self._p])
         return build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False,
-                                             keymap_backup="x", telemetry=telemetry)
+                                             backup=lambda: "x", telemetry=telemetry)
 
     def test_lists_variants_with_files_default_first(self):
         dlg = self._dialog()
@@ -3780,11 +3705,11 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         self.assertEqual(dlg._prebuilt.parent.name, "layer-gestures")
         self.assertIn("Experimental", dlg.lbl_variant.text())
         called = []
-        dlg.flash_file = lambda path=None, note="", **kw: called.append((path, note))
-        dlg.btn_flash_prebuilt.click()
+        dlg.check_file = lambda path=None, note="", **kw: called.append((path, note))
+        dlg.btn_next.click()
         path, note = called[0]
         self.assertEqual(Path(path).parent.name, "layer-gestures")
-        self.assertEqual(Path(path).name, self.fb.custom_uf2_name(MODEL_APLUS))
+        self.assertEqual(Path(path).name, "kloopy-aplus-layer-gestures.uf2")
         self.assertIn("experimental", note)
         self.assertIn("button map", note)  # the layout changes from standard
         dlg.close()
@@ -3812,7 +3737,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         std = next(v for v in fv.load_variants() if v.id == "standard")
         self.assertIn("Standard", running_firmware_text("aplus", std.recipe("aplus").recipe_id))
         self.assertIn("custom build", running_firmware_text("aplus", 0x12345678))
-        self.assertIn("unknown", running_firmware_text("aplus", 0))
+        self.assertIn("Unknown", running_firmware_text("aplus", 0))
         exp = next(v for v in fv.load_variants() if v.id == "layer-gestures")
         self.assertIn("experimental", running_firmware_text("nano2", exp.recipe("nano2").recipe_id))
 

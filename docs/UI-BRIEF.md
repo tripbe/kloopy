@@ -1,4 +1,4 @@
-# UI brief: simple and expert mode
+# UI brief: basic and expert mode
 
 For the session that designs this. Agreed with the user on 2026-12-24. Read this first, then
 [TOUR.md](TOUR.md) (what the app does) and [ARCHITECTURE.md](ARCHITECTURE.md) (how it is built).
@@ -15,7 +15,7 @@ in the "Custom Firmware" tab (counted in the offline preview, hidden ones includ
 
 ## Decided
 
-1. **Two modes, simple and expert**, in one app. No third level.
+1. **Two modes, basic and expert**, in one app. No third level.
 2. **The user chooses** on the first start (existing users once after the update): two cards with a
    sentence and a small picture each.
 3. **Switching is always possible, both ways**, from a visible place in the main window:
@@ -23,13 +23,13 @@ in the "Custom Firmware" tab (counted in the offline preview, hidden ones includ
    - it changes only what is shown, never the trackball, a profile or a setting;
    - the trackball, layer and button stay selected, and unsaved edits, an open preview and Undo survive.
 4. **Kloopy's firmware is presented as an unlock** (below), not as a requirement.
-5. **Layers are in simple mode too**: stock firmware has them. They keep the name "layer".
+5. **Layers are in basic mode too**: stock firmware has them. They keep the name "layer".
 
 ## Mode and firmware are two things
 
 | | Stock firmware | Kloopy firmware |
 |---|---|---|
-| **Simple** | Buttons, layers, app presets that only need buttons | + choosing gestures, scrolling, pointer speed and lights |
+| **Basic** | Buttons, layers, app presets that only need buttons | + choosing gestures, scrolling, pointer speed and lights |
 | **Expert** | + macros, keycodes, matrix test | Everything |
 
 Design all four, plus: no trackball connected, and a trackball Kloopy only supports experimentally.
@@ -45,7 +45,7 @@ arrow keys on the wheels. What the unlock adds there is choosing them, not havin
 - One page explains the step honestly: what you gain, that the button map and macros are backed up
   and restored, how long it takes, and how to go back to stock.
 - No pop-ups at every start.
-- Simple mode picks the ready-made firmware itself; variants, build options and methods are expert.
+- Basic mode picks the ready-made firmware itself; variants, build options and methods are expert.
 - Going back to stock must work without build tools. Today Build & Flash can build "Ploopy stock
   firmware", and CI builds it for all products, but the ready-made files (`firmware/prebuilt/`) don't
   include it. That has to change before the unlock is offered.
@@ -55,11 +55,11 @@ arrow keys on the wheels. What the unlock adds there is choosing them, not havin
 
 1. **Organise by task, not by technology.** Starting point: Buttons, Pointer & Scrolling, Gestures,
    Lights, Profiles. "Custom Firmware" is not a task.
-2. **Expert is simple plus more in the same places**, so nobody relearns the app after switching.
+2. **Expert is basic plus more in the same places**, so nobody relearns the app after switching.
 3. **Never hide something that is active.** If a button uses a macro, or an expert setting is not at
-   its default, simple mode says so and offers to show it in expert mode.
-4. **Plain words in simple mode**: no keycodes, `PKC_…`, QMK, EEPROM, HID or matrix numbers.
-5. **Layers in simple mode:** tabs with name and colour, empty ones behind a "+". Adding one asks which
+   its default, basic mode says so and offers to show it in expert mode.
+4. **Plain words in basic mode**: no keycodes, `PKC_…`, QMK, EEPROM, HID or matrix numbers.
+5. **Layers in basic mode:** tabs with name and colour, empty ones behind a "+". Adding one asks which
    button or gesture leads there and always makes a way back (`way_out.py`). "All layers", moving,
    mapping and transparent are expert.
 6. **Every write can be undone**, or is asked about first.
@@ -105,9 +105,9 @@ On the sketches, then in the app; for the A+ and the Nano 2, each on stock and K
 ## How to work
 
 1. **Inventory:** every control in one table: page, what it does, needs Kloopy firmware or not, and a
-   proposal: simple, expert, merge or remove.
+   proposal: basic, expert, merge or remove.
 2. **Consistency findings**, ranked, with a screenshot each, and the word list.
-3. **Sketches** of the first start, simple mode, the switch, locked features and the unlock page.
+3. **Sketches** of the first start, basic mode, the switch, locked features and the unlock page.
 4. **Talk it through with the user.** No app code before that.
 5. **Build in small steps** that each leave the app working. The word list and one way of saving come
    first, because both modes build on them.
@@ -122,6 +122,6 @@ agree before changing code there.
 ## Open questions
 
 - Saving: write every change at once with Undo, or collect changes and write them with one button?
-- What does simple mode show for a layer that came with a preset and uses macros?
+- What does basic mode show for a layer that came with a preset and uses macros?
 - Where do KDE's own mouse settings (KDE Mouse tab) belong, and what stands there on other systems?
-- Should the gesture guide be offered in simple mode when gestures are unlocked?
+- Should the gesture guide be offered in basic mode when gestures are unlocked?

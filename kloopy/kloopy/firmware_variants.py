@@ -41,9 +41,15 @@ class Variant:
     default: bool = False
     experimental: bool = False
     changes_layout: bool = False
+    file_word: str = ""  # in the file name, when it isn't the id
 
     def for_product(self, model_id: str) -> bool:
         return model_id in self.products
+
+    def uf2_name(self, model_id: str) -> str:
+        from .firmware_catalog import target_for
+
+        return target_for(model_id).uf2_name(word=self.file_word or self.id)
 
     def recipe(self, model_id: str):
         """The recipe this variant builds for a product (its fingerprint is the firmware's)."""
@@ -77,6 +83,7 @@ def load_variants(path: Optional[Path] = None) -> List[Variant]:
             default=bool(v.get("default")),
             experimental=bool(v.get("experimental")),
             changes_layout=bool(v.get("changes_layout")),
+            file_word=str(v.get("file_word") or ""),
         ))
     return out
 
@@ -153,13 +160,11 @@ def write_sums(folder: Path) -> Path:
 def check(folder: Path, variants: Optional[List[Variant]] = None) -> List[str]:
     """Problems with a built set: every variant x product present, listed, matching its
     checksum and carrying its recipe's fingerprint. [] = all good."""
-    from .devices import MODELS_BY_ID, custom_uf2_name
-
     problems = []
     variants = variants if variants is not None else load_variants()
     for v in variants:
         for pid in v.products:
-            uf2 = folder / v.id / custom_uf2_name(MODELS_BY_ID[pid])
+            uf2 = folder / v.id / v.uf2_name(pid)
             if not uf2.is_file():
                 problems.append(f"missing: {uf2.relative_to(folder)}")
                 continue
@@ -198,7 +203,7 @@ def build(out: Path, variants: Optional[List[Variant]] = None) -> None:
                 subprocess.run(["bash", str(fb.APP_DIR / "build-firmware.sh"), pid], check=True)
                 dest = out / v.id
                 dest.mkdir(exist_ok=True)
-                shutil.copy2(fb.UF2_DIR / custom_uf2_name(model), dest / custom_uf2_name(model))
+                shutil.copy2(fb.UF2_DIR / custom_uf2_name(model), dest / v.uf2_name(pid))
     finally:
         for p, data in saved.items():
             if data is None:

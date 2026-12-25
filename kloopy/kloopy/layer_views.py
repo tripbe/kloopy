@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Set
 
-from PyQt6.QtCore import QPoint, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -75,9 +75,24 @@ class LayerBar(QTabBar):
         self.empty: Set[int] = set()  # all buttons transparent: a layer can move there
         self.stuck: Dict[int, str] = {}  # layers without a way back → why (way_out.py)
         self._names: List[str] = []
+        self._basic = False
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Room for every tab: Qt's own hint is capped when the scroll arrows are allowed."""
+        width = sum(self.tabSizeHint(i).width() for i in range(self.count()) if self.isTabVisible(i))
+        return QSize(width, super().sizeHint().height())
+
+    def set_basic(self, on: bool, hidden: Set[int]) -> None:
+        """Basic mode: no numbers, and only the layers in use."""
+        self._basic = on
+        for i in range(min(self.count(), len(self._names))):
+            if self.tabText(i) != self._text(i):
+                self.setTabText(i, self._text(i))
+            self.setTabVisible(i, not on or i not in hidden)
+        self.updateGeometry()
 
     def _text(self, i: int) -> str:
-        return (("⚠ " if i in self.stuck else "") + f"{i} · {layer_short_name(i, self._names[i])}"
+        return (("⚠ " if i in self.stuck else "") + ("" if self._basic else f"{i} · ") + layer_short_name(i, self._names[i])
                 + (" ●" if i in self._changed else ""))
 
     def set_changed(self, layers: Set[int]) -> None:
@@ -112,6 +127,10 @@ class LayerBar(QTabBar):
         m.addAction("Switch the trackball to this layer", lambda: self.activateRequested.emit(idx))
         m.addSeparator()
         m.addAction("Rename…", lambda: self.renameRequested.emit(idx))
+        if self._basic:
+            clear = m.addAction("Clear layer", lambda: self.clearRequested.emit(idx))
+            clear.setEnabled(idx != 0)
+            return m
         copy = submenu(m, "Copy this layer to")
         for j in range(self.count()):
             if j != idx:

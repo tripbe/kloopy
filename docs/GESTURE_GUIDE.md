@@ -52,8 +52,10 @@ checked for personal data before adding.*
 - Settings are in Kloopy under **View › On-screen Gesture Guide…**: on/off, start at login,
   **delay** (how long the gesture button must be held before the ring shows; default 250 ms),
   size, placement (at the pointer or in the middle of the screen, and above, below or beside the
-  pointer), opacity, the style (a dark disc behind the labels, labels only without circles, or
-minimal: only the action you're flicking towards, big, once the ball has moved far enough),
+  pointer), opacity, the style (a disc behind the labels, pie slices like the wheel on the Gestures
+  page, labels only without circles, or minimal: only the action you're flicking towards, big, once the
+  ball has moved far enough), the theme (dark, light, like the desktop, high contrast, the highlight in
+  the layer's colour, or your own three colours; the window shows a preview),
   text size, the shortcut keys under each action on or off, the ring's edge in the layer's colour
   (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the
   button panel: a list of the layer's buttons (on the A+ with the two wheels' turning too), or a

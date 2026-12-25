@@ -14,9 +14,9 @@ flashed. Still to do on hardware: backup and restore across the width change, al
 directions on two layers, transparent cells falling through, the matrix test, the guide's
 per-layer labels; then flash back with the option off and check the restore.
 
-## Simple and expert mode (agreed 2026-12-24)
+## Basic and expert mode (agreed 2026-12-24)
 
-One app with a simple mode for casual users and an expert mode with everything, plus a consistency
+One app with a basic mode for casual users and an expert mode with everything, plus a consistency
 check of the existing UI. The brief for the design session is [UI-BRIEF.md](UI-BRIEF.md).
 
 ## Layout-aware text macros (e.g. German QWERTZ)

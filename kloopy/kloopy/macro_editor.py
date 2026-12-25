@@ -125,6 +125,7 @@ class MacroEditor(QWidget):
     """List of macro slots + step editor + recorder; writes all slots to the trackball."""
 
     assignRequested = pyqtSignal(int)  # slot index
+    macrosReplaced = pyqtSignal(object)  # the slots as they were before saving, for Undo
     macrosSaved = pyqtSignal()
     statusMessage = pyqtSignal(str)
     githubRequested = pyqtSignal()  # "Import Presets…" in the presets menu (the Import window)
@@ -239,11 +240,13 @@ class MacroEditor(QWidget):
         v.addWidget(note)
 
         bottom = QHBoxLayout()
-        self.btn_assign = QPushButton("Assign to Selected Button")
+        self.btn_assign = QPushButton("Set on selected button")
         self.btn_assign.clicked.connect(self._assign)
-        self.btn_revert = QPushButton("Revert")
+        self.btn_revert = QPushButton("Cancel")
+        self.btn_revert.setToolTip("Drop the changes since the last Done")
         self.btn_revert.clicked.connect(self.revert)
-        self.btn_save = QPushButton("Save to Trackball")
+        self.btn_save = QPushButton("Done")
+        self.btn_save.setToolTip("Write the macros to the trackball")
         self.btn_save.clicked.connect(self.save_to_device)
         bottom.addWidget(self.btn_assign)
         bottom.addStretch(1)
@@ -329,7 +332,7 @@ class MacroEditor(QWidget):
         self.edt_name.setText(preset.name)
         self._refresh_steps()
         self._after_edit()
-        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Save to use it.")
+        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Click Done to use it.")
         return True
 
     def fill_empty_slots(self, presets) -> int:
@@ -344,7 +347,7 @@ class MacroEditor(QWidget):
                 placed += 1
         self._rebuild_slot_list(select=max(0, self._current))
         self._update_dirty()
-        msg = f"Placed {placed} preset macros in empty slots. Save to use them."
+        msg = f"Placed {placed} preset macros in empty slots. Click Done to use them."
         if queue:
             msg += f" {len(queue)} did not fit (no empty slot left)."
         self.statusMessage.emit(msg)
@@ -367,13 +370,15 @@ class MacroEditor(QWidget):
         self._saved = copy.deepcopy(slots)
         self._slots = copy.deepcopy(slots)
         enabled = device is not None and bool(slots)
-        for w in self.findChildren(QPushButton) + [self.edt_name, self.step_list, self.slot_list]:
+        # not findChildren: PyQt can return a deleted widget's old wrapper there, and that crashes
+        for w in [b for b in vars(self).values() if isinstance(b, QPushButton)] + [
+                self.edt_name, self.step_list, self.slot_list]:
             w.setEnabled(enabled)
         if not enabled:
             self.lbl_state.setText("Connect a trackball to edit its macros.")
         else:
             self.lbl_state.setText(
-                f"{len(slots)} macro slots. Assign a macro to a button in the Assign pane "
+                f"{len(slots)} macro slots. Assign a macro to a button on the Buttons page "
                 "(Macros) or with the button below."
             )
         self._rebuild_slot_list(select=max(0, self._current))
@@ -409,6 +414,7 @@ class MacroEditor(QWidget):
         except (MacroError, Exception) as exc:  # HidDeviceError comes from the device layer
             QMessageBox.warning(self, "Macros Not Saved", str(exc))
             return False
+        self.macrosReplaced.emit(self._saved)
         self._saved = copy.deepcopy(self._slots)
         self._update_dirty()
         self.statusMessage.emit(f"Saved {len(self._slots)} macros ({len(data)} bytes) to the trackball.")
@@ -506,7 +512,7 @@ class MacroEditor(QWidget):
         dirty = self.is_dirty()
         self.btn_save.setEnabled(self._device is not None and dirty and not too_big)
         self.btn_revert.setEnabled(self._device is not None and dirty)
-        self.btn_save.setText("Save to Trackball •" if dirty else "Save to Trackball")
+        self.btn_save.setText("Done •" if dirty else "Done")
         if too_big:
             self.statusMessage.emit(f"Macros need {used} bytes; the trackball has {self._buffer_size}.")
 
@@ -602,7 +608,7 @@ class MacroEditor(QWidget):
     def _assign(self) -> None:
         if 0 <= self._current < len(self._slots):
             if self.is_dirty():
-                self.statusMessage.emit("Assigned. Remember to Save the macros to the trackball.")
+                self.statusMessage.emit("Assigned. Click Done to write the macro to the trackball.")
             self.assignRequested.emit(self._current)
 
     def _sync_recorder_options(self) -> None:

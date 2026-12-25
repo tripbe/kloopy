@@ -107,6 +107,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
+| 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02), 16-17 the colour for each direction of the ball (bit 0x04) |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
@@ -136,6 +137,9 @@ active layer's cells. See DECISIONS 11.
 
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).
+
+`VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`); when it is valid,
+bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it).
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
@@ -179,10 +183,10 @@ capability byte and still jumps at once.
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                        main_window.py                             │
-│  • Top-level window: device selector, tabs, Import/Export, log   │
+│  • Top-level window: device selector, pages, Import/Export, log  │
 │  • Profiles & backups, keyboard shortcuts, tray icon             │
 ├──────────────────────────────────────────────────────────────────┤
-│  Tabs                                                            │
+│  Pages (pages.py: page list, modes; basic_ui.py: basic mode)   │
 │  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
@@ -194,9 +198,11 @@ capability byte and still jumps at once.
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── saving.py          At once or on Save; undo                 │
+│  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
-│  ├── profiles_tab.py    The Profiles tab                         │
+│  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
@@ -295,8 +301,31 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                   Sends VAL_INFO (channel 0x50) to detect custom firmware
                        │
                        ▼
-                  custom_tabs.py shows/hides custom settings tabs
+                  custom_tabs.py shows/hides its sections, pages.py the pages
 ```
+
+### Saving (`saving.py`, `settings_dialog.py`)
+
+`saving_mode` (in `ui_state.json`) is `at_once` or `on_save`. Both use the same paths:
+
+- **Button map:** `_write_single_keycode` / `_write_full_keymap` write, or only change `self.keymap`
+  while `_holding()`; `_saved_keymap` is what the trackball has.
+- **Settings:** `_settings_tick` (every 0.5 s) waits until the edited fields are left alone, then
+  `_settle_settings` makes one undo step and, at once, calls `CustomFirmwarePanel.store(parts)`.
+  Only changed parts are written, so a DPI step chosen on the trackball isn't set back by another setting.
+- A commit stores everything the firmware holds at that moment, so LED changes that are only shown step
+  aside for it (`_commit`).
+- **Macros and tap/hold slots** are drafts until "Done", in both modes.
+- **Imports, layer moves, profile switches and resets** ask, settle what waits first
+  (`_confirm_unsaved`), and write when confirmed.
+- The undo stack holds button maps, snapshots (imports) and functions (settings, macros).
+- A preview works on its copy at once, in either mode.
+
+### Pages that stand apart (`more_pages.py`)
+
+`NoTrackballPage` takes the place of all pages while no trackball can be used, and looks for one every 2 s while the
+window is visible. The offline model underneath is only a stand-in and isn't remembered. `ChangesPage` lists what a
+preview changes (`describe_changes`). `Columns` puts the parts of Pointer & Scrolling side by side when they fit.
 
 ### Preview mode (`preview_mode.py`)
 
@@ -308,18 +337,18 @@ A profile or layer file is shown in the normal main window before it is on the t
   leaving. So nothing done in a preview reaches the trackball or the stored names, and editing
   works as usual.
 - **Layer files** are laid over the copy, on the layers the user picks; **whole profiles** replace it.
-- **"Put on Trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
+- **"Put on trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
   meanwhile), asks once, makes a full backup and writes only what differs. Undo is one step. If the
   trackball is gone, the preview stays open or is saved to the backups folder.
-- **Off during a preview** (`_blocked_in_preview`): Rescan, switching the trackball, moving a layer,
-  Live Matrix Test, the bootloader and Build & Flash.
+- **Off during a preview** (`_blocked_in_preview`): Read again, switching the trackball, moving a layer,
+  the button test, the bootloader and Build & Flash.
 - The mock must keep matching the firmware: whether it has custom firmware and gesture cells is
   copied from the real trackball.
 
 ### Data flow: flashing firmware
 
 ```
-User clicks Build & Flash ──► build_dialog.py
+User chooses firmware ─────► build_dialog.py (1. choose, 2. check, 3. flash)
                                   │
                     ┌─────────────┼─────────────┐
                     ▼             ▼             ▼
@@ -332,11 +361,13 @@ User clicks Build & Flash ──► build_dialog.py
                           .uf2 file produced
                                   │
                                   ▼
-                    inspect_uf2() validates (magic, family ID);
+                    check_firmware_file(): complete, for the RP2040, not for
+                    another Ploopy (USB id in the image), recipe id, SHA-256;
                     ready-made files also match firmware/prebuilt/SHA256SUMS
                                   │
                                   ▼
-                    Back up button map + macros (profiles.py)
+                    Click on Flash: back up button map + macros from the
+                    trackball (profiles.py); no backup, no flash
                                   │
                                   ▼
                     SAVE_OP_BOOTLOADER → bootguard window
@@ -347,16 +378,18 @@ User clicks Build & Flash ──► build_dialog.py
                     User holds button 2 s → UF2 bootloader
                                   │
                                   ▼
-                    platform_support.find_rp2_mount()
+                    platform_support.find_rp2_mounts(): asks if the trackball
+                    never left, waits while there is more than one
                                   │
                                   ▼
-                    Copy .uf2 to RPI-RP2 drive
+                    Copy .uf2 to RPI-RP2 drive, if its SHA-256 is unchanged
                                   │
                                   ▼
                     Wait for trackball to re-enumerate
                                   │
                                   ▼
-                    Restore button map + macros
+                    Restore button map + macros; "Done" only if the trackball
+                    reports the recipe id that the file has
 ```
 
 ## Build & packaging architecture
@@ -459,5 +492,5 @@ built on). See [DECISIONS.md](DECISIONS.md) #9 and [SECURITY_REVIEW.md](SECURITY
 - [SECURITY_REVIEW.md](SECURITY_REVIEW.md) — threat model and remediations
 - [TOUR.md](TOUR.md) — visual walkthrough of the app
 - [TODO.md](TODO.md) — planned features
-- [UI-BRIEF.md](UI-BRIEF.md) — goal and rules for simple and expert mode
+- [UI-BRIEF.md](UI-BRIEF.md) — goal and rules for basic and expert mode
 - [EXPERIMENTS.md](EXPERIMENTS.md) — ideas for a later review, not planned

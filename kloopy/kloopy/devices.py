@@ -349,9 +349,9 @@ CUSTOM_FW_KEYBOARDS: Dict[str, str] = {
 
 
 def custom_uf2_name(model: DeviceModel) -> str:
-    """File name build-firmware.sh produces for this model's custom firmware."""
-    kb = CUSTOM_FW_KEYBOARDS.get(model.model_id, "")
-    return f"{kb.replace('/', '_')}_kde_custom.uf2" if kb else ""
+    """File name of the user's own build of this model's firmware (build-firmware.sh)."""
+    target = firmware_catalog.target_for(model.model_id)
+    return target.uf2_name() if target else ""
 
 
 # Gesture directions in firmware order (pk_gesture_direction: East first, clockwise on screen)
@@ -396,6 +396,11 @@ def names_in_effect(rows: Sequence[Sequence[int]], layer: int,
         if name:
             out[col] = name
     return out
+
+
+def buttons_only(model: DeviceModel) -> DeviceModel:
+    """The model without gesture cells, for a picture of the real buttons."""
+    return MODELS_BY_ID.get(model.model_id, model) if model.gesture_cells_col >= 0 else model
 
 
 def with_gesture_cells(model: DeviceModel) -> DeviceModel:

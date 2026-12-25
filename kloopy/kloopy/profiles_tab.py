@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .basic_ui import heading, muted
 from . import profile_library as lib
 from .devices import MODELS_BY_ID
 from .profiles import ProfileStore
@@ -54,6 +55,11 @@ class ProfilesTab(QWidget):
         self._entries: dict = {}
         v = QVBoxLayout(self)
 
+        self._expert = True
+        self.lbl_title = heading("Profiles")
+        self.lbl_note = muted("Kloopy makes a backup before every import, profile switch and firmware change.")
+        v.addWidget(self.lbl_title)
+        v.addWidget(self.lbl_note)
         top = QHBoxLayout()
         self.rb_profiles, self.rb_backups = QRadioButton("My profiles"), QRadioButton("Backups")
         self.rb_backups.setToolTip("Kloopy makes one before every import, profile switch and flash")
@@ -67,11 +73,12 @@ class ProfilesTab(QWidget):
         self.edt_search.setPlaceholderText("Search…")
         self.edt_search.setClearButtonEnabled(True)
         self.edt_search.textChanged.connect(lambda _t: self.refresh())
-        top.addWidget(self.edt_search, stretch=1)
+        top.addWidget(self.edt_search, stretch=100)
         self.chk_this_model = QCheckBox("Only for this trackball")
         self.chk_this_model.setChecked(True)
         self.chk_this_model.toggled.connect(lambda _on: self.refresh())
         top.addWidget(self.chk_this_model)
+        top.addStretch(1)
         v.addLayout(top)
 
         self.tree = QTreeWidget()
@@ -117,6 +124,18 @@ class ProfilesTab(QWidget):
         self.menu: Optional[QMenu] = None
         self._view_changed()
 
+    def set_expert(self, on: bool) -> None:
+        self._expert = on
+        for w in (self.edt_search, self.chk_this_model):
+            w.setVisible(on)
+        for w in (self.lbl_title, self.lbl_note):
+            w.setVisible(not on)
+        if not on:  # hidden filters must not hide anything
+            self.edt_search.clear()
+            self.chk_this_model.setChecked(True)
+        self.btn_preview.setText("Preview on My Trackball" if on else "Preview")
+        self._view_changed()
+
     # ---- the list ---------------------------------------------------------
     @property
     def backups(self) -> bool:
@@ -128,7 +147,7 @@ class ProfilesTab(QWidget):
 
     def _view_changed(self) -> None:
         self.btn_save.setVisible(not self.backups)
-        self.btn_tidy.setVisible(self.backups)
+        self.btn_tidy.setVisible(self.backups and self._expert)
         self.tree.setHeaderLabels(["Made" if self.backups else "Name", "Date", "Contents", "Trackball"])
         self.refresh()
 
@@ -215,7 +234,12 @@ class ProfilesTab(QWidget):
         else:
             m.addAction("Rename…", self._rename)
             m.addAction("Duplicate…", lambda: self._copy("Duplicate"))
-            m.addAction("Notes…", self._notes)
+            if self._expert:
+                m.addAction("Notes…", self._notes)
+        if not self._expert:
+            m.addSeparator()
+            m.addAction("Move to trash…", self._delete)
+            return m
         m.addAction("Export…", lambda: self.exportRequested.emit(self.selected_path()))
         m.addAction("Open folder", lambda: QDesktopServices.openUrl(
             QUrl.fromLocalFile(str(self.selected_path().parent))))

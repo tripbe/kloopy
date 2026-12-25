@@ -64,6 +64,7 @@ from .keycodes import (
     parse_keycode,
     ploopy_mouse_items_for_model,
 )
+from .basic_ui import ActionTiles, heading, muted
 
 QK_LALT = 0x0400
 QK_LCTL = 0x0100
@@ -412,6 +413,7 @@ class _LayerForm(QWidget):
         super().__init__(parent)
         v = QVBoxLayout(self)
         form = QFormLayout()
+        self._expert = True
         self.cmb_kind = QComboBox()
         for fn, text, _verb in LAYER_FORM_KINDS:
             self.cmb_kind.addItem(text, fn)
@@ -457,7 +459,19 @@ class _LayerForm(QWidget):
         self.cmb_tap.setVisible(is_lt)
         self.lbl_tap.setVisible(is_lt)
         kc = self.keycode()
-        self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b> &nbsp; [{format_keycode(kc)}]")
+        self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b>"
+                             + (f" &nbsp; [{format_keycode(kc)}]" if self._expert else ""))
+
+    def set_expert(self, on: bool) -> None:
+        """Basic mode: only the three common kinds of layer key."""
+        self._expert = on
+        view = self.cmb_kind.view()
+        for i in range(self.cmb_kind.count()):
+            hide = not on and self.cmb_kind.itemData(i) not in ("MO", "TG", "TO")
+            view.setRowHidden(i, hide)
+            if hide and i == self.cmb_kind.currentIndex():
+                self.cmb_kind.setCurrentIndex(self.cmb_kind.findData("TG"))
+        self._update()
 
 
 class _ModTapForm(QWidget):
@@ -564,17 +578,32 @@ class KeyPickerWidget(QWidget):
         self._pages: List[Tuple[str, QWidget]] = []
         self._current_key: Tuple = ("recent",)
         self._tap_only = False  # a gesture cell is selected
+        self._expert = True
 
         v = QVBoxLayout(self)
         v.setContentsMargins(4, 4, 4, 4)
+        self._browsing = False  # basic mode: the shortcut or layer page is open
+        self._selection: object = None
+        self.lbl_title, self.lbl_note = heading(""), muted("")
+        v.addWidget(self.lbl_title)
+        v.addWidget(self.lbl_note)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search all actions… (name, shortcut like ctrl+c, QMK name or hex)")
+        self._search_hint = "Search all actions… (name, shortcut like ctrl+c, QMK name or hex)"
+        self.search.setPlaceholderText(self._search_hint)
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._refresh_list)
         self.search.returnPressed.connect(self._apply_first_match)
         v.addWidget(self.search)
+        self.btn_back = QPushButton("← Back")
+        self.btn_back.clicked.connect(self.go_home)
+        v.addWidget(self.btn_back, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.tiles = ActionTiles()
+        self.tiles.chosen.connect(self._choose)
+        self.tiles.layerRequested.connect(lambda: self._browse("layers"))
+        self.tiles.shortcutRequested.connect(self._browse_shortcut)
+        v.addWidget(self.tiles, stretch=1)
 
-        split = QSplitter(Qt.Orientation.Horizontal)
+        split = self.split = QSplitter(Qt.Orientation.Horizontal)
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setMinimumWidth(150)
@@ -601,8 +630,7 @@ class KeyPickerWidget(QWidget):
         split.setSizes([170, 380])
         v.addWidget(split, stretch=1)
 
-        self._hint_text = "Click an action to assign it to the selected button, or drag it onto a button."
-        self.hint = QLabel(self._hint_text)
+        self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color: gray;")
         v.addWidget(self.hint)
@@ -633,7 +661,11 @@ class KeyPickerWidget(QWidget):
         self.name_only_here.toggled.connect(self._on_only_here)
         nh.addWidget(self.name_only_here)
         self.name_row.hide()
-        v.addWidget(self.name_row)
+        self.name_box = QWidget()  # hidden in basic mode, whatever the row shows
+        nb = QVBoxLayout(self.name_box)
+        nb.setContentsMargins(0, 0, 0, 0)
+        nb.addWidget(self.name_row)
+        v.addWidget(self.name_box)
         if naming:
             self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.list.customContextMenuRequested.connect(self._show_name_menu)
@@ -643,6 +675,49 @@ class KeyPickerWidget(QWidget):
         self.add_page("Mod-Tap…", self.modtap_form)
 
     # ---- public API -------------------------------------------------------
+    def set_expert(self, on: bool) -> None:
+        """Basic mode: tiles with the common actions, and the search, instead of the tree;
+        no key codes, no Mod-Tap page."""
+        if on != self._expert:
+            self._expert = on
+            self._browsing = False
+            self.layer_form.set_expert(on)
+            self.search.setPlaceholderText(self._search_hint if on else "Search, for example “copy” or “volume”")
+            self._rebuild_tree()
+
+    def set_selection(self, key: object, title: str, note: str) -> None:
+        """Basic mode's heading. `key`: what is selected; a new selection shows the tiles again."""
+        self.lbl_title.setText(title)
+        self.lbl_note.setText(note)
+        if key != self._selection:
+            self._selection = key
+            self.tiles.home()
+            self.go_home()
+
+    def go_home(self) -> None:
+        """Basic mode: back to the tiles."""
+        self._browsing = False
+        if not self._expert:
+            self.search.clear()
+        self._update_layout()
+
+    def _browse(self, *key) -> None:
+        self._browsing = self.select(*key)
+        self._refresh_list()
+
+    def _update_layout(self) -> None:
+        basic, text = not self._expert, bool(self.search.text().strip())
+        home = basic and not text and not self._browsing
+        self.tiles.setVisible(home)
+        self.split.setVisible(not home)
+        self.tree.setVisible(not basic)
+        for w in (self.lbl_title, self.lbl_note):
+            w.setVisible(basic)
+        self.btn_back.setVisible(basic and not home)
+        self.name_box.setVisible(not basic)
+        if home:
+            self.hint.hide()
+
     def set_context(
         self,
         model: DeviceModel,
@@ -784,6 +859,9 @@ class KeyPickerWidget(QWidget):
             return True
         return False
 
+    def _browse_shortcut(self) -> None:
+        self._browse("page", next((i for i, (t, _w) in enumerate(self._pages) if t.startswith("Shortcut")), 0))
+
     # ---- tree -------------------------------------------------------------
     def _rebuild_tree(self) -> None:
         cur = self._current_key
@@ -814,7 +892,9 @@ class KeyPickerWidget(QWidget):
                 add(top, "⌨ Keyboard", ("keyboard",))
             for sub in subs:
                 add(top, sub, ("list", cat, sub))
-        for idx, (title, _w) in enumerate(self._pages):
+        for idx, (title, w) in enumerate(self._pages):
+            if not self._expert and w is getattr(self, "modtap_form", None):
+                continue
             add(None, title, ("page", idx))
         self.tree.blockSignals(False)
 
@@ -843,6 +923,7 @@ class KeyPickerWidget(QWidget):
 
     # ---- list -------------------------------------------------------------
     def _refresh_list(self) -> None:
+        self._update_layout()
         text = self.search.text().strip()
         key = self._current_key
         if not text and (key[0] == "keyboard" or key == ("list", KEYBOARD_CATEGORY)):
@@ -858,9 +939,10 @@ class KeyPickerWidget(QWidget):
             self.hint.hide()
             return
         self.stack.setCurrentIndex(0)
-        self.hint.setText(self._hint_text + (" Greyed-out actions need a hold, and a gesture only taps."
-                                              if self._tap_only else ""))
-        self.hint.show()
+        self.hint.setText("Click an action for the selected direction, or drag it onto the wheel. Greyed-out "
+                          "actions need a hold, and a gesture only taps." if self._tap_only else
+                          "Click an action to assign it to the selected button, or drag it onto a button.")
+        self.hint.setVisible(self.tiles.isHidden())
         self.list.clear()
 
         if text:
@@ -899,7 +981,7 @@ class KeyPickerWidget(QWidget):
         own = user_action_name(code) if layer is None else ""
         if own and own not in label:
             label = f"{own} · {label}"
-        text = f"{label}   [{format_keycode(code)}]"
+        text = f"{label}   [{format_keycode(code)}]" if self._expert else label
         if where:
             text += f"   · {where}"
         it = QListWidgetItem(text)
@@ -948,6 +1030,8 @@ class KeyPickerWidget(QWidget):
             self.hint.show()
             return
         self.keycodeChosen.emit(code)
+        if not self._expert:
+            self.go_home()
 
     # ---- recent persistence ----------------------------------------------
     def _load_recent(self) -> List[int]:

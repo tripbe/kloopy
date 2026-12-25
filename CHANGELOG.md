@@ -3,8 +3,66 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## Unreleased
+## 0.5.0 (2026-12-25)
 
+- **Basic and expert mode**, with one switch at the top right and in Settings. Basic mode has common
+  actions as tiles with a search, sliders in place of numbers, only the layers you use ("+ Layer" adds
+  one), and no key codes. Expert mode shows every setting. Switching changes nothing on the trackball, and
+  basic mode says when an expert setting is in use. Kloopy asks once which one you want.
+- **What Kloopy's firmware adds**: on stock firmware, basic mode's locked pages lead to a window that explains
+  what you gain, what happens and what to know, before the installer opens.
+- **LED ring in both modes**: blinking, soft changes, pulsing, the colours for scrolling, gestures and blinks,
+  and switching off when unused are in basic mode too. Switches that need another one say so.
+- **Firmware page** in both modes: what the trackball runs (variant or own build, and when it was built),
+  flashing ready-made firmware, and loading a firmware file of your own. Building and Ploopy's original
+  firmware are there in expert mode. The memory report has its own page, Memory.
+- **Flashing in three steps**: choose the firmware, check it, flash it, each on its own page. The check page
+  says what the trackball runs now and what the file is. Cancel works at any point; while the trackball
+  waits for you to hold a button, it stops waiting too.
+- **Gestures have one place**: the Gestures page. The picture on the Buttons page shows only the buttons, and is
+  bigger. In expert mode the full list of actions is next to the gesture wheel; a right-click on the wheel
+  copies, swaps or clears a gesture, when each layer has its own.
+- **Gesture guide: pie slices and themes**: a new style draws the gestures as slices, like the wheel on the
+  Gestures page. Every style comes dark, light, like the desktop, in high contrast, with the highlight in the
+  layer's colour, or in your own colours. The guide's settings show a preview.
+- **No trackball plugged in**: Kloopy says so, looks for one by itself, and offers to try it without one. If Linux
+  doesn't give access to a trackball, the page shows what to do.
+- **What changes**: a preview lists in plain words what it would change, and how to get back from a new layer.
+- **Settings side by side**: Pointer & Scrolling in expert mode uses two or three columns when there is room.
+- **Models not tested yet** (Classic, Thumb, Mouse) say so; basic mode doesn't offer Kloopy's firmware for them.
+- **Firmware files have new names**: `kloopy-aplus-standard.uf2` for ready-made ones, `kloopy-aplus-own.uf2` for your
+  own builds, `stock-aplus.uf2` for Ploopy's original. Files with old names still work.
+- **Safer flashing**: the backup is taken from the trackball right before flashing, and without one nothing is
+  flashed. Kloopy refuses incomplete files and firmware for another Ploopy, asks before it uses a bootloader
+  drive that may belong to another board, and says "Done" only when the trackball is back with the kind of firmware that is in the file.
+- **More for the LED ring** (A+, needs the new firmware): own colours while Sniper or Caps Lock is on,
+  dimming instead of switching off when unused, and the pulse speed. The ring wakes up at once.
+- **Firmware reports its build date**, so Kloopy can say when a ready-made file is newer or older.
+- **An LED effect for each layer** (A+, new firmware): breathing, flash, rainbow, steady or "Follows the ball"
+  (brighter the faster you roll) for every layer, the base layer too, or the same one for all of them.
+- **A colour for each direction of the ball** (A+, new firmware): with "Follows the ball", choose what the ring
+  shows while you roll up, right, down or left. Diagonals mix two colours; at rest it shows the layer's.
+- **LED themes**: Work, Calm, Party and Follows the ball set the whole LED ring page in one go; your colours
+  and the brightness stay.
+- **Drag and drop**: drag an action from basic mode's tiles onto any button or gesture in the picture (the
+  list in expert mode could do this already). The Gestures page has its own tiles, in both modes: drag one
+  onto a direction of the wheel, or click the direction and then the action.
+- **Pages by task instead of tabs**, in a list on the left: Buttons, Gestures, Pointer & Scrolling, LED ring,
+  Profiles, in expert mode Macros, Tap / Hold and Memory, and set apart at the end Firmware. DPI, drag scroll, acceleration, the
+  wheels and this computer's mouse settings are now together on Pointer & Scrolling.
+- **A number field next to every slider** in expert mode, now also for scroll speed and drag scroll
+  straightening, and in the gesture guide's settings.
+- **You choose how changes are saved** (new Settings window). At once, the default: every change is on the
+  trackball right away, and Undo now also takes back wheel, gesture, LED, DPI, drag scroll, tap/hold and
+  macro changes. Or when you click Save: changes wait, and a bar lists them with Save and Discard.
+  "Apply & Save to Trackball EEPROM" is gone; macros and tap/hold slots have a Done button.
+- **Quitting asks about unfinished macros and slots** instead of dropping them, also from the menu and the
+  tray icon. "Keep running in the system tray" moved to Settings and is remembered.
+- **Pointer acceleration is easy to find.** The trackball's own acceleration (by drashna, burkfers and
+  Wimads) now says what it does, each number has an explanation, the mouse settings page points to it, and
+  when it's on Kloopy offers to switch off KDE's own acceleration, so the two don't add up.
+- Fixed rare crashes at the start and after copying a layer or renaming an action.
+- **One word for one thing** in the main window: "Kloopy firmware", "Button test", "Read again", "Nothing".
 - **Your own names for actions.** Call Shift+Meta+S "Screenshot" once, in the new Name field of the
   Assign pane or with a right-click on an action, and the name shows on every button, gesture and
   wheel that uses it, and in the gesture guide; or only on one layer (Space = "Play / Pause" on a

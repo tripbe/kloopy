@@ -5,6 +5,18 @@ running on other Linux desktops, Windows and macOS (A+, Nano 2, Adept), with
 custom QMK firmware for all three. These screenshots come from the app's offline
 preview (`kloopy --offline`), so they show a simulated trackball.
 
+## Basic and expert mode
+
+![Basic mode](screenshots/basic-buttons.png)
+
+The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
+(A+), Profiles and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Memory
+(firmware and memory), and every other setting and key code. The switch is at the top right and in
+Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
+settings that are in use. The pictures below show expert mode.
+
+![Pointer & Scrolling in basic mode](screenshots/basic-pointer.png)
+
 ## Button map and the Assign pane
 
 ![Main window: A+ button map with the Assign pane](screenshots/main-assign.png)
@@ -36,6 +48,9 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 
 ![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
 
+Drag an action onto any button in the picture, or click the button and then the action. Gestures are set
+the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action.
+
 Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
 and type it into the **Name** field below the list, or right-click an action in the list. The name
 belongs to the shortcut, so it shows wherever that shortcut is assigned: on buttons, gestures and
@@ -63,8 +78,11 @@ that button and layer and opens where its action is set up (keyboard, Layers pag
 the tap/hold slot, or the wheel's turn settings). Actions can also be dragged from the Assign pane (lists
 or keyboard) onto a button in the picture.
 
-When custom firmware settings are changed but not saved, the Custom Firmware tab shows a "•",
-and Kloopy asks before you close it or switch trackballs.
+**Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
+right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
+click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
+In both cases macros and tap/hold slots are written with **Done**, so half a macro never lands on
+the trackball, and closing Kloopy or switching the trackball asks about anything still waiting.
 
 ### Scroll wheels (A+)
 
@@ -73,12 +91,12 @@ and Kloopy asks before you close it or switch trackballs.
 Select a wheel to choose what the Assign pane changes: **Press**, **Turn ↻** or **Turn ↺**.
 One click sets a ready-made use for both directions (scroll, volume, arrows, zoom, tabs,
 undo/redo, virtual desktops on KDE, brightness, off). The picture shows both directions, and
-the change is saved on the trackball at once. Speed sliders are in Custom Firmware → Scroll
+the change is saved like any other. Speed sliders are on the Pointer & Scrolling page, under Scroll
 Wheels.
 
 ## Macros
 
-![Macros tab](screenshots/macros.png)
+![Macros page](screenshots/macros.png)
 
 There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
 shortcuts, text (typed as on a US layout), waits and mouse buttons. You can record key
@@ -87,7 +105,7 @@ names, and profiles and backups include macros.
 
 ## Custom firmware settings
 
-With the custom firmware, these settings change live over USB and are saved on the trackball.
+With the Kloopy firmware, these settings change over USB, without flashing.
 
 | Scroll wheels (A+) | Flick gestures |
 |---|---|
@@ -102,6 +120,10 @@ With the custom firmware, these settings change live over USB and are saved on t
 - **Drag scroll** can be straightened, switched on by Caps / Num / Scroll Lock or by a
   layer, locked by double-tap, and toggled by wiggling the ball (handy on the
   one-button Nano 2).
+- **Pointer acceleration on the trackball** (Pointer & Scrolling page): slow movements get slower and more
+  precise, fast ones keep the full DPI, the same on every computer. It is off at first and well worth
+  trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
+  burkfers and Wimads.
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
@@ -116,13 +138,20 @@ sends the tap only if nothing happened while it was held, so middle click on tap
 hold (Ctrl + wheel to zoom) don't delay each other. Assign "Tap / Hold → Slot n" to a button;
 clicking that button opens its slot here. Presets and a demo set fill the slots.
 
-### Device
+### Memory
 
-![Device page](screenshots/fw-device.png)
+![Memory page](screenshots/fw-device.png)
 
 What the trackball's RP2040 reports: RAM in use, the peak use of both stacks, settings and
 macro storage, and how long it has been running.
 
+### Firmware
+
+![Firmware page](screenshots/fw-firmware.png)
+
+Which firmware the trackball runs, and when it was built (firmware from before 2026-12-25 can't
+say when). Below it, the ready-made firmware to flash: Kloopy says when a file is newer or older
+than what the trackball runs. Expert mode adds your own builds, stock firmware and .uf2 files.
 
 ## Import and export
 
@@ -142,11 +171,11 @@ window (button or double-click). **Export…** (Ctrl+S) saves the layout as Kloo
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
-use. Importing a profile or layer file, or opening one in the Profiles tab, shows it as a **preview**.
+use. Importing a profile or layer file, or opening one on the Profiles page, shows it as a **preview**.
 
 ### Profiles and backups
 
-The **Profiles** tab lists what you saved, newest first, with what is in each file. Double-click one
+The **Profiles** page lists what you saved, newest first, with what is in each file. Double-click one
 to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, and
 keeps notes; removed files go to the trash.
 
@@ -159,7 +188,7 @@ the newest 30 of each trackball to the trash, after asking.
 
 ### Right-click a button
 
-In the picture or in the "All layers" table, on a button or a gesture:
+In the picture, on the gesture wheel, or in the "All layers" table:
 
 - **Same on the layers above (transparent)**: the button does the same everywhere. You tick the
   layers; one where the button changes layers starts unticked, as it may be your way back.
@@ -208,7 +237,7 @@ layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what 
   layers of a file with several, each into the layer you say.
 - **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
 - Everything else works as usual, so you can change buttons, names, macros and settings first.
-- **Put on Trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
+- **Put on trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
   it back. **Save Preview as Profile…** keeps it for later, also without a
   trackball; switched to "Now", the button saves what is on the trackball instead. **Discard** forgets it.
 
@@ -220,18 +249,20 @@ Flashing, the live test and switching the trackball wait until the preview is cl
 
 ## Build & Flash
 
-![Build & Flash dialog for the Nano 2](screenshots/build-flash.png)
+![Step 1 for the Nano 2: which firmware](screenshots/build-flash.png)
 
-Build & Flash builds the firmware with your build-time options, reboots the trackball into
-its bootloader, copies the firmware and waits for the trackball to come back. It then puts
-your button map and macros back. Firmware is checked before it is copied; the ready-made
-files also against their checksums.
+New firmware takes three steps:
 
-Without build tools, **Flash Ready-Made Firmware** flashes a variant that ships with Kloopy:
-Standard, Gestures per layer (experimental), and on the Nano 2 Click / hold for gestures.
-The one the trackball runs now is preselected. The Custom Firmware tab shows it as
-"Running: …" (or "custom build" for your own), with a **Change…** button that opens this
-dialog.
+1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, and on the Nano 2 Click / hold for
+   gestures), a `.uf2` file from this computer, one of your earlier builds, or, in expert mode, your own
+   build or Ploopy's original firmware.
+2. **Check** it: what the trackball runs now, what the new firmware is, and anything to know first. Kloopy
+   refuses damaged files and files for another chip or another Ploopy. If a file doesn't say which trackball
+   it is for, you have to confirm it. These checks catch mistakes; they can't show that a file is safe.
+3. **Flash** it: Kloopy backs up your button map and macros, restarts the trackball into its bootloader,
+   copies the firmware, checks that the right firmware came back and puts your buttons and macros back.
+
+![Step 2: what the trackball runs now, and what it gets](screenshots/flash-check.png)
 
 ![Confirming the bootloader jump on the trackball](screenshots/flash-confirm.png)
 
@@ -242,19 +273,19 @@ a build option switches the jump off entirely (then: hold a button while pluggin
 
 ## Gestures per layer and the gesture guide
 
-![A+ with the gestures-per-layer firmware: the Gestures panel below the trackball](screenshots/gesture-layers-aplus.png)
+![A+ with the gestures-per-layer firmware: the Gestures page](screenshots/gesture-layers-aplus.png)
 
 With the experimental build option **Gestures per layer** (Nano 2, A+, Adept), every layer
-has its own 8 gestures. They are cells in the button map, set like buttons: on the A+ and
-Adept in a Gestures panel beside or below the trackball, whose middle shows which button
-starts gestures on that layer; on the Nano 2 around the ball. A gesture taps its action, so
-actions that need a held button are greyed out for a gesture cell. A *Switch to Layer*
+has its own 8 gestures. They are cells in the button map, set on the Gestures page: choose the
+layer at the top. The page says which button starts gestures on that layer, and a right-click on a
+direction copies, swaps or clears it. A gesture taps its action, so
+actions that need a held button are greyed out there. A *Switch to Layer*
 gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so on, with a
 gesture on each layer that goes back (`presets/layers/gesture-layers-nano2.json`).
 
-| Nano 2: gestures around the ball | The gesture guide (`kloopy --hud`) |
+| Nano 2: the gesture wheel | The gesture guide (`kloopy --hud`) |
 |---|---|
-| ![Nano 2 gesture cells](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
+| ![Nano 2 gesture wheel](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
 
 The **gesture guide** shows the gestures at the pointer while the gesture button is held a
 moment: the direction the ball is rolling lights up, and the one that fired flashes. It
@@ -262,7 +293,7 @@ names the active layer and your macros. It runs on its own (`kloopy --hud`), nex
 or without it, never takes the keyboard focus and lets clicks through. It needs firmware
 with gesture events (on by default; a build option leaves them out); on KDE Wayland it uses layer-shell and a
 one-shot KWin script for the pointer position, on X11, Windows and macOS an always-on-top
-window. Its settings are in Kloopy under **View → On-screen Gesture Guide…** (on/off, start at
+window. Its settings are in Kloopy under **View → Gesture guide…** (on/off, start at
 login, delay, size, placement, opacity, and an optional panel of the layer's button actions
 beside the ring). While it runs, a tray icon (menu bar on macOS) pauses it, opens those
 settings or quits it; its tooltip says how many trackballs send gesture events. On Windows 11
@@ -282,7 +313,7 @@ written to `~/.config/kloopy/kloopy.log`.
 ## Platforms
 
 Screenshots show Kloopy on KDE Plasma. On other desktops and on Windows and macOS the
-KDE-only parts (the KDE Mouse tab, the KDE layer Quick Setup) are hidden; see
+KDE-only parts (this computer's mouse settings, the KDE layer Quick Setup) are hidden; see
 [PLATFORMS.md](PLATFORMS.md) for what works where.
 
 ## Credits

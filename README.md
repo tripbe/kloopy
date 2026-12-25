@@ -11,18 +11,18 @@ macOS; KDE-only parts are hidden elsewhere.
 
 ## Download
 
-**[Kloopy 0.4.0 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.4.0)** Self-contained
+**[Kloopy 0.5.0 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.5.0)** Self-contained
 apps (no Python needed) with the ready-made firmware inside:
 
 | System | Download | First start |
 |---|---|---|
-| Windows 10/11 | [Kloopy-Setup-0.4.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-Setup-0.4.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
-| macOS 11+, Apple silicon (M1 and newer) | [Kloopy-0.4.0-macos-arm64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-macos-arm64.dmg) | unsigned: right-click → Open the first time |
-| macOS 11+, Intel | [Kloopy-0.4.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
-| Linux x86_64 (glibc 2.35+) | [Kloopy-0.4.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.4.0/Kloopy-0.4.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
-| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.4.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Build & Flash → Flash a Firmware File…) |
+| Windows 10/11 | [Kloopy-Setup-0.5.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-Setup-0.5.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
+| macOS 11+, Apple silicon (M1 and newer) | [Kloopy-0.5.0-macos-arm64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-0.5.0-macos-arm64.dmg) | unsigned: right-click → Open the first time |
+| macOS 11+, Intel | [Kloopy-0.5.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-0.5.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
+| Linux x86_64 (glibc 2.35+) | [Kloopy-0.5.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-0.5.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
+| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.5.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.5.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.5.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Firmware page → Load a Firmware File…) |
 
-Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.4.0/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
+Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.5.0/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
 and **Linux app** runs under [Actions](https://github.com/tripbe/kloopy/actions) (GitHub login
 needed). Or run from source, see [Setup](#setup).
 
@@ -148,19 +148,22 @@ The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders und
 
 ### Build & Flash from the app
 
-The configurator's **Build & Flash Firmware…** button (custom firmware tab) does the whole
+The configurator's **Build & Flash Firmware…** button (Firmware page, in expert mode) does the whole
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
 guide support, the experimental gestures per layer, layer count, double-tap window, wiggle
 sensitivity, NKRO, debug console; on the Nano 2 also the button mode) are written to
 `firmware/<keymap>/build_opts.{h,mk,json}` (git-ignored); everything else is set live.
-Without the QMK tools (e.g. on Windows) the dialog offers **Flash Ready-Made Firmware**
-(the file in `firmware/prebuilt/`) and **Choose File…** for any other `.uf2`.
+
+The window goes in three steps: choose the firmware, check it, flash it. Besides your own build it
+takes ready-made firmware (`firmware/prebuilt/`), an earlier build, or any other `.uf2` file; those
+need no QMK tools. **Load a Firmware File…** on the Firmware page (in both modes) goes straight to
+the file.
 
 ### Firmware manager
 
-The Build & Flash dialog is also the firmware manager:
+The same window is also the firmware manager:
 
 - **Recipes:** a recipe is the product, the firmware (Kloopy's, or **Ploopy stock** to go
   back) and the build options. Save, delete, import and export them; they live in the
@@ -260,7 +263,7 @@ was saved just before the flash, from the `backups` folder in Kloopy's settings 
 Profiles → Import
 Layout JSON, or `kloopy --import-json <file>`).
 
-**Live Matrix Test, or button presses in the log, show nothing**
+**The button test, or button presses in the log, show nothing**
 The firmware was built without "Live Matrix Test support". Turn it on in Build & Flash and
 reflash. Stock VIA firmware never reports buttons.
 

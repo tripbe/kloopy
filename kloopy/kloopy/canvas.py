@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 from .glyphs import CW
 from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
 from .keycodes import format_keycode, short_button_label, user_action_name
+from .basic_ui import basic_button_label
 
 
 KEYCODE_MIME = "application/x-kloopy-keycode"  # drag and drop of an action (decimal keycode)
@@ -67,6 +68,7 @@ class TrackballCanvas(QWidget):
         model: DeviceModel = MODEL_APLUS,
     ) -> None:
         super().__init__(parent)
+        self._show_codes = True
         self.setMinimumSize(400, 440)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
@@ -134,6 +136,11 @@ class TrackballCanvas(QWidget):
         if updated != self._wheel_turn_labels:
             self._wheel_turn_labels = updated
             self.update()
+
+    def set_show_codes(self, on: bool) -> None:
+        """The key code under each button's action (expert mode)."""
+        self._show_codes = on
+        self.update()
 
     def set_model(self, model: DeviceModel) -> None:
         self._model = model
@@ -922,7 +929,7 @@ class TrackballCanvas(QWidget):
                 painter.drawText(
                     label_rect,
                     Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                    short_button_label(kc),
+                    short_button_label(kc) if self._show_codes else basic_button_label(kc),
                 )
 
             # On Ploopy A+ scroll wheels (#7 and #8), show configured wheel turning mode too
@@ -947,6 +954,8 @@ class TrackballCanvas(QWidget):
                     turn_text = fm.elidedText(turn_text, Qt.TextElideMode.ElideRight, turn_rect.width())
                 painter.drawText(turn_rect, Qt.AlignmentFlag.AlignCenter, turn_text)
 
+            if not self._show_codes:
+                continue
             # Small QMK keycode footer
             code_font = QFont("monospace")
             code_font.setPointSizeF(max(5.5, (5.8 if (is_narrow_top or is_aplus_cheek) else 6.8) * scale))

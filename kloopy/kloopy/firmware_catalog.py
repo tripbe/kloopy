@@ -36,9 +36,21 @@ class FirmwareTarget:
     def experimental(self) -> bool:
         return self.status != "tested"
 
-    def uf2_name(self, stock: bool = False) -> str:
-        keymap = self.stock_keymap if stock else "kde_custom"
-        return f"{self.keyboard.replace('/', '_')}_{keymap}.uf2"
+    def uf2_name(self, stock: bool = False, word: str = "own") -> str:
+        """File name of a build: the user's own, or with word a ready-made variant's. The
+        scripts take the same names from build-firmware.sh --print-name."""
+        return f"stock-{self.target_id}.uf2" if stock else f"{FILE_PREFIX}-{self.target_id}-{word}.uf2"
+
+
+def _file_prefix(path: Path = TARGETS_FILE) -> str:
+    """The app's name in firmware file names (one place: file_prefix in targets.json)."""
+    try:
+        return str(json.loads(path.read_text())["file_prefix"])
+    except (OSError, ValueError, KeyError):
+        return "kloopy"
+
+
+FILE_PREFIX = _file_prefix()
 
 
 def _load(path: Path = TARGETS_FILE) -> Dict[str, FirmwareTarget]:

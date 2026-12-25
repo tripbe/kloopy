@@ -37,6 +37,7 @@ enum aplus_custom_value_id {
     VAL_WHEEL_LAYER  = 0x11,
     VAL_GESTURES     = 0x20,
     VAL_LEDS_LAYERS  = 0x30,
+    VAL_LEDS_EXT     = 0x31, /* Sniper and Caps Lock colours, dimming, pulse speed (PK_CAP3_LED_EXT) */
     VAL_HARDWARE     = 0x40,
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
@@ -170,6 +171,17 @@ typedef struct __attribute__((packed)) {
      * runs: bit2 drag scroll, bit3 gesture, bit4 layers other than the base, bit5 sniper.
      * 0 on settings from older firmware (0xFF is read as 0 too) = no pulse. */
     uint8_t           led_pulse;
+    /* More LED settings (A+), see LED_EXT_*. Without LED_EXT_SET (settings from older
+     * firmware, or 0xFF) pk_load_config fills in the defaults: everything off. */
+    uint8_t           led_ext;
+    uint8_t           sniper_hs[2];
+    uint8_t           caps_hs[2];
+    /* The LED effect of each layer (A+), LAYER_FX_*, 3 bits each from layer 0. Only valid
+     * with LED_EXT_LAYER_FX in led_ext; pk_load_config clears it otherwise. */
+    uint8_t           layer_fx[3];
+    /* LAYER_FX_MOTION's colour for each way the ball rolls, 4 bits each (DIR_COLOR_*): up and
+     * right, down and left. Only valid with LED_EXT_DIRS in led_ext, cleared otherwise. */
+    uint8_t           dir_colors[2];
 } pk_config_t;
 
 #define PK_EXT2_VERSION 1
@@ -188,6 +200,25 @@ _Static_assert(sizeof(pk_config_t) <= 192, "pk_config_t must stay below the tap/
 #define LED_PULSE_GESTURE     0x08
 #define LED_PULSE_LAYERS      0x10
 #define LED_PULSE_SNIPER      0x20
+
+#define LED_EXT_SNIPER      0x01 /* own colour while Sniper is on */
+#define LED_EXT_DIM         0x02 /* when unused: dim to an eighth instead of off */
+#define LED_EXT_CAPS        0x04 /* own colour while Caps Lock is on */
+#define LED_EXT_SPEED_SHIFT 3    /* 2 bits, pulse speed: 0 normal, 1 slow, 2 fast */
+#define LED_EXT_SPEED_MASK  0x18
+#define LED_EXT_LAYER_FX    0x20 /* layer_fx is valid; in VAL_LEDS_EXT: bytes 8-15 hold one effect per layer */
+#define LED_EXT_DIRS        0x40 /* dir_colors is valid; in VAL_LEDS_EXT: bytes 16-17 hold it */
+#define LED_EXT_SET         0x80 /* the settings were written by firmware that knows them */
+
+#define DIR_COLOR_LAYER 0  /* the layer's own colour; 1..14 are hues, evenly round the wheel from red */
+#define DIR_COLOR_WHITE 15
+
+#define LAYER_FX_AUTO    0 /* what led_pulse says for "layers other than the base" */
+#define LAYER_FX_BREATHE LED_PULSE_BREATHE
+#define LAYER_FX_LASER   LED_PULSE_LASER
+#define LAYER_FX_STEADY  3 /* never pulses */
+#define LAYER_FX_RAINBOW 4 /* drifts through all hues */
+#define LAYER_FX_MOTION  5 /* brighter the faster the ball rolls; 6 and 7 are free */
 
 #define HW_FLAG_LEFT_HANDED 0x01
 #define HW_FLAG_DRAG_TOGGLE 0x02
@@ -254,6 +285,17 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP2_LED_FADE 0x10
 /* VAL_INFO byte 24: VAL_LEDS_LAYERS byte 28 is the LED pulse (pk_config_t.led_pulse) */
 #define PK_CAP2_LED_PULSE 0x20
+/* VAL_INFO byte 26: third capability byte (zero on older firmware). Bytes 27-29 are the
+ * build date then: year (two digits), month, day, each BCD. */
+#define PK_CAP3_LED_EXT 0x01 /* VAL_LEDS_EXT */
+#define PK_CAP3_LAYER_FX 0x02 /* VAL_LEDS_EXT has the effect of each layer */
+#define PK_CAP3_DIRS     0x04 /* ... and the colour for each way the ball rolls */
+#define PK_CAP3_VALID   0x80
+#ifdef RGBLIGHT_ENABLE
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
+#else
+#    define PK_CAP3 PK_CAP3_VALID
+#endif
 #ifdef RGBLIGHT_ENABLE
 #    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)
 #else

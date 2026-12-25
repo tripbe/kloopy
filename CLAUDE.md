@@ -15,7 +15,7 @@ Plasma; also other Linux desktops, Windows and macOS). See README.md for setup a
 - `kloopy/kloopy/`: the app. `hid_device.py` (VIA + mock device), `custom_channel.py`
   (custom firmware protocol), `macros.py`, `picker.py` (Assign pane), `macro_editor.py`,
   `build_dialog.py` + `firmware_builder.py` (Build & Flash), `log_pane.py`,
-  `main_window.py`, `hud.py` (on-screen gesture guide, `kloopy --hud`).
+  `main_window.py`, `pages.py` (page list, basic and expert mode), `basic_ui.py` (basic mode's parts), `more_pages.py` (no trackball, what a preview changes, columns), `hud.py` (on-screen gesture guide, `kloopy --hud`).
 - `qmk_firmware/`, `aplus-trackball/`, `ploopy_viamenus/` are third-party clones,
   git-ignored. QMK must be Ploopy's fork on branch `ploopyco/a+` (master lacks these
   boards), with drashna/qmk_modules cloned into `qmk_firmware/modules/drashna`.
@@ -45,7 +45,9 @@ product: an entry there, a keymap folder under `firmware/` (copy the Adept's), a
 `PK_DEVICE_*` id, a `DeviceModel` in `devices.py`, and the product in CI's firmware job.
 Recipes, the firmware library and the build methods (local, container, GitHub Actions)
 are in `firmware_manager.py` and `cloud_build.py`; `build-recipe.yml` must stay on the
-default branch for the cloud method. Experimental products stay `"status":
+default branch for the cloud method. Firmware file names come from one place: `file_prefix` in `targets.json` and
+`FirmwareTarget.uf2_name` (scripts: `build-firmware.sh --print-name`; a test compares them).
+Experimental products stay `"status":
 "experimental"` until tested on hardware.
 
 ## Do not break
@@ -63,7 +65,8 @@ default branch for the cloud method. Experimental products stay `"status":
   0x80 memory report `VAL_SYSINFO`; byte 24 second capabilities 0x80 valid / 0x01 bootloader
   jump / 0x02 needs the 2 s hold / 0x04 gesture events / 0x08 gestures per layer (wider
   button map) / 0x10 LED fade (`led_flags` bit 3) / 0x20 LED pulse
-  (`led_pulse`, `VAL_LEDS_LAYERS` byte 28) / 0x40 layer switch (`RT_TARGET_LAYER`), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11),
+  (`led_pulse`, `VAL_LEDS_LAYERS` byte 28) / 0x40 layer switch (`RT_TARGET_LAYER`), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11;
+  byte 26 third capabilities 0x80 valid / 0x01 `VAL_LEDS_EXT`, bytes 27–29 build date in BCD),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

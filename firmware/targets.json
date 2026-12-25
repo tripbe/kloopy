@@ -1,5 +1,6 @@
 {
   "schema": "kloopy-targets-v1",
+  "file_prefix": "kloopy",
   "comment": "Product catalogue for the firmware manager: one entry per device Kloopy can build. Read by kloopy/build-firmware.sh, the CI workflows and the app (kloopy/kloopy/firmware_catalog.py).",
   "qmk_sources": {
     "ploopy-aplus": {

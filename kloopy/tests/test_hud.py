@@ -374,6 +374,15 @@ class GuideModeAndStartTests(unittest.TestCase):
             try:
                 self.assertEqual(started, [])  # offline preview: never
                 with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
+                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False), \
+                     mock.patch.object(platform_support, "has_screen", lambda: False):
+                    win._maybe_start_guide()  # tests, screenshots: an invisible guide would block the real one
+                self.assertEqual(started, [])
+                win._guide_start_tried = False
+                screen = mock.patch.object(platform_support, "has_screen", lambda: True)
+                screen.start()
+                self.addCleanup(screen.stop)
+                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
                      mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
                     win._maybe_start_guide()
                     win._maybe_start_guide()  # once per session
@@ -873,7 +882,7 @@ class GuideLayerBadgeTests(unittest.TestCase):
             self.assertLess(link._canvas._model.gesture_cells_col, 0)  # real buttons only
             ring = hud.GestureRing("window", 300)
             try:
-                for style in ("disc", "labels", "minimal"):
+                for style in hud.STYLES:
                     ring.apply_look(hud.HudSettings(style=style))
                     ring.set_labels(link.labels_for(1), False)
                     ring.set_layer(1, "Browsing")
@@ -885,6 +894,59 @@ class GuideLayerBadgeTests(unittest.TestCase):
                 self.assertIsNone(ring.layer)  # the layer-shell surface slot stays untouched
             finally:
                 ring.deleteLater()
+
+
+class GuideThemeTests(unittest.TestCase):
+    def test_settings(self):
+        s = hud.HudSettings.from_dict({"theme": "custom", "style": "pie", "color_back": "#102030",
+                                       "color_text": "red", "color_accent": 5})
+        self.assertEqual((s.theme, s.style, s.color_back), ("custom", "pie", "#102030"))
+        self.assertEqual((s.color_text, s.color_accent), (hud.HudSettings.color_text, hud.HudSettings.color_accent))
+        self.assertEqual(hud.HudSettings.from_dict({"theme": "pink"}).theme, "dark")
+
+    def test_colours(self):
+        from PyQt6.QtGui import QColor, QPalette
+        QApplication.instance() or QApplication([])
+        light, dark = QPalette(QColor("#eeeeee")), QPalette(QColor("#222222"))
+
+        def theme(name, pal=light, layer=None):
+            return hud.ring_theme(hud.HudSettings(theme=name), pal, layer)
+
+        self.assertEqual(theme("desktop", light), theme("light", light))
+        self.assertEqual(theme("desktop", dark), theme("dark", dark))
+        red = QColor("#ff0000")
+        self.assertEqual(theme("layer", layer=red).accent, red)
+        self.assertEqual(theme("layer"), theme("dark"))  # no layer known
+        self.assertEqual(theme("contrast").on_accent, QColor("black"))  # on yellow
+        for name in hud.THEMES:
+            t = theme(name)
+            self.assertGreater(hud.contrast(t.text, t.back), 7, name)
+            for c in ("#ffff00", "#0000ff", "#ffffff", "#000000"):
+                self.assertGreater(hud.contrast(t.readable(QColor(c)), t.back), 2.1, (name, c))
+
+    def _slice_colour(self, direction, four_way=False, **look):
+        """The colour near the outer edge of a slice while the ball moves right."""
+        import math
+        from PyQt6.QtGui import QPainter, QPixmap
+        ring = hud.GestureRing("window", 300)
+        self.addCleanup(ring.deleteLater)
+        ring.set_labels([("", "")] * 8, four_way)
+        ring.set_layer(2, "Control", "#ff0000")
+        ring.apply_look(hud.HudSettings(style="pie", size=300, **look))
+        ring.begin(40)
+        ring.move_to(60, 0, 0)
+        ring.opacity = 1.0
+        pm = QPixmap(300, 300)
+        pm.fill()
+        ring._paint(QPainter(pm))
+        a = math.radians(direction * 45)
+        return pm.toImage().pixelColor(int(150 + 138 * math.cos(a)), int(150 + 138 * math.sin(a))).name()
+
+    def test_pie_slices(self):
+        self.assertEqual(self._slice_colour(0, theme="layer"), "#ff0000")      # flicked towards
+        self.assertEqual(self._slice_colour(2, theme="contrast"), "#000000")
+        self.assertEqual(self._slice_colour(0.5, theme="contrast"), "#ffffff")  # the gap: what is behind
+        self.assertEqual(self._slice_colour(1, True, theme="contrast"), "#ffffff")  # four wide slices
 
 
 class LayerNameDefaultTests(unittest.TestCase):

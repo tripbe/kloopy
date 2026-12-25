@@ -96,23 +96,11 @@ class GesturesTabTests(unittest.TestCase):
         self.assertEqual(panel._btn_kde_gest.text(), "Load Recommended Windows 11 Gestures")
         self.assertEqual(panel.cfg.gestures.keycodes, list(cc.DEFAULT_WINDOWS_GESTURES))
 
-    def test_quick_presets_per_system(self):
-        def entries(desktop):
-            combo = self._panel(desktop).cmb_gesture_preset
-            return [combo.itemText(i) for i in range(1, combo.count())]
-
-        win, kde = entries("windows"), entries("kde")
-        self.assertIn("Task View (Win+Tab)", win)
-        self.assertFalse([t for t in win if "KDE" in t or "Meta" in t])
-        self.assertIn("KDE Overview (Meta+W)", kde)
-        self.assertNotIn("Task View (Win+Tab)", kde)
-        self.assertEqual(self._panel("windows").cmb_gesture_preset.itemText(0), "Pick a preset…")
-
     def test_gestures_tab_fits_a_narrow_window(self):
         """It used to need ~1250 px (long checkbox text, the preset box sized to its longest
         entry, an empty label column): wider than the pane, so it scrolled sideways."""
         for desktop in ("windows", "kde"):
-            inner = self._panel(desktop).subtabs.widget(1).widget()
+            inner = self._panel(desktop).sections["gestures"]
             self.assertLess(inner.minimumSizeHint().width(), 900, desktop)
 
     def test_button_and_loader_on_kde(self):

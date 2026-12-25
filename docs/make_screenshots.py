@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 app = QApplication(sys.argv)
 app.setApplicationDisplayName("Kloopy")
+from kloopy.firmware_variants import default_variant  # noqa: E402
 from kloopy.main_window import MainWindow
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.devices import MODEL_APLUS, MODEL_NANO2
@@ -32,7 +33,9 @@ def shot(widget, name):
     widget.grab().save(str(OUT / name))
     print("saved", name)
 
-w = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "a"))
+dev = MockPloopyDevice(model=MODEL_APLUS)
+dev.recipe_id = default_variant("aplus").recipe("aplus").recipe_id  # the Firmware page names it
+w = MainWindow(device=dev, store=ProfileStore(base_dir=tmp / "a"))
 w.resize(1300, 820); w.show()
 w.selected_col = 2
 w.picker.select("list", "KDE Plasma", "Desktops")
@@ -67,7 +70,7 @@ w.btn_overview.setChecked(False)
 w._set_layer_name(3, "")
 w.resize(1300, 820)
 
-w.right_tabs.setCurrentIndex(w.macros_tab_index)
+w.show_page("macros")
 ed = w.macro_editor
 ed.select_slot(0); ed.edt_name.setText("Signature"); ed.edt_name.textEdited.emit("Signature")
 ed.append_steps([MacroStep("text", "Best regards,"), MacroStep("tap", 0x28), MacroStep("delay", 100), MacroStep("text", "Kloopy user")])
@@ -78,18 +81,22 @@ ed.save_to_device()
 ed.select_slot(0)
 shot(w.right_tabs, "macros.png")
 
-w.right_tabs.setCurrentIndex(w._custom_fw_tab_index)
 w.resize(1750, 900)
 p = w.custom_fw_panel
-for idx, name in ((0, "fw-wheels.png"), (1, "fw-gestures.png"), (2, "fw-leds.png"), (3, "fw-sensor.png"), (4, "fw-dragscroll.png")):
-    p.subtabs.setCurrentIndex(idx)
+for page, name in (("gestures", "fw-gestures.png"), ("leds", "fw-leds.png"), ("pointer", "fw-sensor.png")):
+    w.show_page(page)
     shot(w.right_tabs, name)
+for part, name in (("wheels", "fw-wheels.png"), ("extras", "fw-dragscroll.png")):
+    shot(p.sections[part], name)
 p.fill_empty_taphold_slots()  # this system's demo set, as a user would load it
+w.show_page("taphold")
 p.show_taphold_slot(1)
 shot(w.right_tabs, "fw-taphold.png")
-p.subtabs.setCurrentIndex(p.TAPHOLD_TAB + 1)
+w.show_page("memory")
 p.refresh_sysinfo()
 shot(w.right_tabs, "fw-device.png")
+w.show_page("firmware")
+shot(w.right_tabs, "fw-firmware.png")
 p.mark_saved()  # the demo set was only for the picture: closing must not ask to save it
 w.close()
 
@@ -107,6 +114,14 @@ n._log("drag scroll OFF")
 n._log("DPI 900 → 1600")
 shot(n, "nano2-log.png")
 
+# the same window in basic mode
+sm = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "basic"))
+sm.set_ui_mode("basic"); sm.resize(1300, 820); sm.show()
+shot(sm, "basic-buttons.png")
+sm.show_page("pointer")
+shot(sm, "basic-pointer.png")
+sm.close()
+
 from kloopy.github_dialog import GitHubFilesDialog  # noqa: E402
 from kloopy.preset_preview import PreviewContext  # noqa: E402
 
@@ -121,7 +136,7 @@ shot(imp, "import.png")
 imp.close()
 
 dlg = build_dialog.BuildFlashDialog(MODEL_NANO2, reboot_to_bootloader=lambda: False, telemetry=None)
-dlg.resize(760, 900); dlg.show()
+dlg.resize(760, 520); dlg.show()
 shot(dlg, "build-flash.png")
 dlg.close(); n.close()
 
@@ -130,10 +145,15 @@ from kloopy.custom_channel import BOOT_ARMED, BOOT_HOLDING, BOOT_TIMED_OUT  # no
 
 states = iter([BOOT_ARMED, BOOT_HOLDING, BOOT_ARMED, BOOT_TIMED_OUT])
 g = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: "confirm",
-                                  boot_state=lambda: next(states, BOOT_TIMED_OUT))
-g.resize(760, 900); g.show()
-g._say("Flashing ploopyco_aplus_rev2_001_kde_custom.uf2: RP2040 UF2, 292 blocks (146 KiB)")
-g._stage = "wait_rp2"; g._deadline = 1e12
+                                  boot_state=lambda: next(states, BOOT_TIMED_OUT),
+                                  backup=lambda: "", telemetry=w.custom_fw_panel.telemetry)
+g.resize(760, 520); g.show()
+g.next()
+shot(g, "flash-check.png")
+g._file_mode = True
+g._start_run("wait_rp2")
+g._say("Flashing kloopy-aplus-standard.uf2")
+g._deadline = 1e12
 g._request_boot()
 import kloopy.build_dialog as _bd  # noqa: E402
 _bd.list_connected_ploopy_devices = lambda: [type("D", (), {"model": MODEL_APLUS})()]
@@ -143,7 +163,7 @@ g._timer.stop(); g._stage = "idle"
 shot(g, "flash-confirm.png")
 g.close()
 
-# gestures per layer (experimental build option): the A+ gesture panel and the Nano 2 compass
+# gestures per layer (experimental build option): the Gestures page of the A+, the Nano 2's wheel
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402
 
@@ -160,7 +180,7 @@ gn.resize(1300, 860); gn.show()
 first = gn.model.gesture_cells_col
 gn._write_single_keycode(0, first + 6, parse_keycode("TO(1)"))   # North: Switch to layer 1
 gn._on_button_selected(first + 6)
-shot(gn.canvas, "gesture-layers-nano2.png")
+shot(gn.custom_fw_panel.compass, "gesture-layers-nano2.png")
 gn.close()
 
 # the on-screen gesture guide's ring, as kloopy --hud shows it at the pointer

@@ -12,13 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 from typing import Dict, List, Optional, Tuple, Union
 
 from . import firmware_catalog, platform_support, resources
-from .devices import CUSTOM_FW_KEYBOARDS, DeviceModel, custom_uf2_name
+from .devices import CUSTOM_FW_KEYBOARDS, PLOOPY_VID, DeviceModel, custom_uf2_name
 
 APP_DIR = resources.APP_DIR                                # kloopy/
 REPO_DIR = resources.REPO_DIR                              # repo root (or the app bundle)
@@ -119,7 +120,7 @@ BUILD_OPTIONS: List[BuildOption] = [
         "ball = left click; hold and flick the ball = mouse gesture (Gestures tab). No click-and-"
         "drag with this button; drag scroll then via the wiggle gesture. This sets the button's "
         "default: a button map restored after flashing wins (assign \u201cClick / Hold for "
-        "Gestures\u201d in the Assign tab instead).",
+        "Gestures\u201d on the Buttons page instead).",
         macro="PK_OPT_NANO_CLICK_GESTURE",
         models=("nano2",),
     ),
@@ -344,6 +345,11 @@ def find_rp2_mount() -> Optional[Path]:
     return platform_support.find_rp2_mount()
 
 
+def find_rp2_mounts() -> List[Path]:
+    """Every mounted RP2040 bootloader drive: with more than one, only the user knows which."""
+    return platform_support.find_rp2_mounts()
+
+
 def rp2_block_device() -> Optional[Path]:
     """Linux only: the not-yet-mounted bootloader drive."""
     return platform_support.rp2_block_device()
@@ -374,37 +380,95 @@ UF2_FLAG_FAMILY = 0x00002000
 RP2040_FAMILY_ID = 0xE48BFF56
 
 
-def inspect_uf2(path: Path) -> str:
-    """Check that a file is UF2 firmware for an RP2040 and describe it.
+FLASH_START, FLASH_END = 0x10000000, 0x11000000  # where the RP2040 maps its flash (16 MB at most)
 
-    Raises ValueError with a readable reason otherwise (wrong file, another chip)."""
+
+def _uf2_family(data: bytes, name: str) -> Optional[int]:
+    """The chip a UF2 file is for, None if it doesn't say. Raises ValueError with a readable
+    reason for anything that isn't one complete flash image."""
     import struct
 
-    data = Path(path).read_bytes()
     if len(data) < 512 or len(data) % 512:
-        raise ValueError(f"{Path(path).name} is not UF2 firmware (size {len(data)} bytes).")
+        raise ValueError(f"{name} is not UF2 firmware (size {len(data)} bytes).")
     blocks = len(data) // 512
-    families = set()
+    families, numbers, addresses = set(), set(), []
     for i in range(blocks):
         blk = data[i * 512 : (i + 1) * 512]
-        m0, m1, flags, _addr, _size, _no, _total, family = struct.unpack_from("<8I", blk)
+        m0, m1, flags, addr, size, number, total, family = struct.unpack_from("<8I", blk)
         (mend,) = struct.unpack_from("<I", blk, 508)
         if (m0, m1, mend) != (UF2_MAGIC_START0, UF2_MAGIC_START1, UF2_MAGIC_END):
-            raise ValueError(f"{Path(path).name} is not UF2 firmware (bad block {i}).")
-        if flags & UF2_FLAG_FAMILY:
-            families.add(family)
-    if families and RP2040_FAMILY_ID not in families:
-        fam = ", ".join(f"0x{f:08X}" for f in sorted(families))
-        raise ValueError(f"{Path(path).name} is firmware for another chip (family {fam}), not an RP2040.")
-    return f"{Path(path).name}: RP2040 UF2, {blocks} blocks ({len(data) // 1024} KiB)"
+            raise ValueError(f"{name} is not UF2 firmware (bad block {i}).")
+        families.add(family if flags & UF2_FLAG_FAMILY else None)
+        if total != blocks:
+            raise ValueError(f"{name} is incomplete or damaged: it has {blocks} blocks and should have {total}.")
+        numbers.add(number)
+        addresses.append((addr, size))
+    if families not in ({None}, {RP2040_FAMILY_ID}):
+        fam = ", ".join("none" if f is None else f"0x{f:08X}" for f in sorted(families, key=lambda f: f or 0))
+        if len(families) > 1:
+            raise ValueError(f"{name} mixes firmware for different chips (families {fam}).")
+        raise ValueError(f"{name} is firmware for another chip (family {fam}), not an RP2040.")
+    if numbers != set(range(blocks)):
+        raise ValueError(f"{name} is incomplete or damaged: some of its {blocks} blocks are missing.")
+    if min(addresses)[0] != FLASH_START or any(a < FLASH_START or a + n > FLASH_END for a, n in addresses):
+        raise ValueError(f"{name} is not firmware that starts from the trackball's flash memory.")
+    return families.pop()
 
 
-def uf2_matches_model(path: Path, model: DeviceModel) -> bool:
-    """Whether the file name names this trackball (custom or Ploopy's stock naming)."""
-    name = Path(path).name.lower()
-    kb = CUSTOM_FW_KEYBOARDS.get(model.model_id, "")
-    board = kb.split("/")[1] if kb.count("/") >= 1 else model.model_id
-    return board.lower() in name or model.model_id.lower() in name
+def inspect_uf2(path: Path) -> str:
+    """Check that a file is complete UF2 firmware for an RP2040 and describe it.
+
+    Raises ValueError with a readable reason otherwise (wrong file, damaged, another chip)."""
+    data = Path(path).read_bytes()
+    _uf2_family(data, Path(path).name)
+    return f"{Path(path).name}: RP2040 UF2, {len(data) // 512} blocks ({len(data) // 1024} KiB)"
+
+
+def _usb_products(image: bytes) -> set:
+    """Ploopy product ids in the USB device descriptors of a firmware image. Only Ploopy's
+    vendor id counts: the two bytes a descriptor starts with also turn up by chance."""
+    import struct
+
+    out, i = set(), image.find(b"\x12\x01")
+    while 0 <= i <= len(image) - 18:
+        vid, pid = struct.unpack_from("<HH", image, i + 8)
+        if vid == PLOOPY_VID:
+            out.add(pid)
+        i = image.find(b"\x12\x01", i + 1)
+    return out
+
+
+@dataclass(frozen=True)
+class FirmwareFile:
+    """What Kloopy can tell about a firmware file. It catches mistakes; it can't prove a file safe."""
+
+    path: Path
+    about: str
+    sha256: str
+    recipe_id: Optional[int]  # None: not Kloopy firmware, or from before 2026-12-20
+    fits: bool  # it names this trackball's USB id; False: it names none
+    chip_known: bool
+
+
+def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
+    """Look into a UF2 file before it is flashed to `model`. Raises ValueError for a file that
+    can't be right: damaged, for another chip or for another trackball."""
+    import hashlib
+
+    from .devices import MODELS_BY_ID
+    from .firmware_variants import uf2_payload, uf2_recipe_id
+
+    path = Path(path)
+    data = path.read_bytes()
+    family = _uf2_family(data, path.name)
+    products = _usb_products(uf2_payload(data))
+    if products and not products & set(model.pids):
+        other = next((f"the {m.short_name}" for m in MODELS_BY_ID.values() if products & set(m.pids)),
+                     "another Ploopy trackball")
+        raise ValueError(f"{path.name} is firmware for {other}, not for the {model.short_name}.")
+    return FirmwareFile(
+        path, f"{path.name}: RP2040 UF2, {len(data) // 512} blocks ({len(data) // 1024} KiB)",
+        hashlib.sha256(data).hexdigest(), uf2_recipe_id(data), bool(products), family is not None)
 
 
 PREBUILT_DIR_NAME = "prebuilt"
@@ -418,17 +482,12 @@ def prebuilt_uf2(model: DeviceModel, variant: Optional[str] = None) -> Optional[
     """The ready-made firmware for this model: firmware/prebuilt/<variant>/<file>, the default
     variant (variants.json) unless one is named. Files at the top of prebuilt/ (the layout
     before variants, possibly left over from an older install) are never used."""
-    name = custom_uf2_name(model)
-    if not name:
-        return None
-    if variant is None:
-        from .firmware_variants import default_variant  # late: it imports this module
+    from .firmware_variants import variants_for  # late: it imports this module
 
-        v = default_variant(model.model_id)
-        if v is None:
-            return None
-        variant = v.id
-    p = prebuilt_dir() / variant / name
+    v = next((v for v in variants_for(model.model_id) if variant in (None, v.id)), None)
+    if v is None or model.model_id not in CUSTOM_FW_KEYBOARDS:
+        return None
+    p = prebuilt_dir() / v.id / v.uf2_name(model.model_id)
     return p if p.is_file() else None
 
 
@@ -445,7 +504,7 @@ def _prebuilt_root(uf2: Path) -> Optional[Path]:
 
 def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
     """Check a file from firmware/prebuilt/ against the SHA256SUMS at the top of prebuilt/
-    (paths relative to it, e.g. "standard/ploopyco_…uf2"; written with the files, see its
+    (paths relative to it, e.g. "standard/kloopy-aplus-standard.uf2"; written with the files, see its
     README). Raises ValueError on a missing entry or a mismatch. Files outside a prebuilt
     folder, or a folder without SHA256SUMS, aren't checked; `root` names the folder for a
     set that isn't called prebuilt (CI's build output)."""
@@ -480,6 +539,20 @@ def prebuilt_origin(uf2: Path) -> str:
         if para.strip().startswith("Built by"):
             return " ".join(para.split())
     return ""
+
+
+# the first day on which firmware could report its build date (VAL_INFO bytes 26-29)
+REPORTS_DATE_SINCE = "2026-12-25"
+
+
+def prebuilt_date(model_id: str, variant_id: str) -> str:
+    """The day the ready-made firmware was built ("2026-12-23"), or ""."""
+    from .devices import MODELS_BY_ID
+
+    model = MODELS_BY_ID.get(model_id)
+    uf2 = prebuilt_uf2(model, variant_id) if model is not None else None
+    m = re.search(r"\b(20\d\d-\d\d-\d\d)\b", prebuilt_origin(uf2)) if uf2 is not None else None
+    return m.group(1) if m else ""
 
 
 def build_tools_missing() -> Optional[str]:

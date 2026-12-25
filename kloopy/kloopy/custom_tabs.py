@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
+import html
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -33,7 +34,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .pages import set_row_visible
+from .basic_ui import MAIN_STYLE, ActionTiles, dropped_code, heading, muted
 from .custom_channel import (
+    LED_THEMES,
     CustomFwConfig,
     CAP_GESTURES,
     CAP_HARDWARE,
@@ -57,7 +61,9 @@ from .custom_channel import (
     recommended_gestures,
     GestureSettings,
     HardwareSettings,
+    DIR_COLORS,
     LedSettings,
+    dir_color_hex,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_LABELS,
     WheelLayerConfig,
@@ -68,9 +74,9 @@ from .custom_channel import (
 from . import macro_presets, platform_support
 from .keycodes import (
     PICKER_CATEGORIES,
-    WINDOWS_ONLY_NAMES,
     action_label,
     describe_keycode,
+    gesture_tap_problem,
     format_keycode,
     parse_keycode,
     short_button_label,
@@ -78,35 +84,79 @@ from .keycodes import (
 
 
 
-def running_firmware_text(model_id: str, recipe_id: Optional[int]) -> str:
+def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: str = "") -> str:
     """What the trackball runs, from the recipe fingerprint it reports: a ready-made
     variant by name, a custom build, or unknown (firmware too old to record one)."""
+    from . import firmware_builder, firmware_manager
     from .firmware_variants import variant_for_recipe_id
 
+    built = f" Built on {build_date}." if build_date else ""
     if not recipe_id:
-        return "<b>Running:</b> unknown build (this firmware does not record its build options)"
+        return f"<b>Unknown build</b>: this firmware does not record its build options.{built}"
     v = variant_for_recipe_id(model_id, recipe_id) if model_id else None
     if v is None:
-        return f"<b>Running:</b> custom build (recipe {recipe_id:08x})"
-    tag = " — experimental" if v.experimental else ""
-    return f"<b>Running:</b> {v.name} (ready-made variant{tag})"
+        entry = firmware_manager.find_by_recipe_id(model_id, recipe_id) if model_id else None
+        name = entry.recipe.name if entry is not None and entry.recipe is not None else ""
+        named = f" “{html.escape(name)}”" if name else ""
+        if not built and entry is not None and entry.built_at:
+            built = f" Built on {html.escape(entry.built_at)}."  # from this computer's library
+        return f"<b>Your own build{named}</b> (custom build, recipe {recipe_id:08x}).{built}"
+    tag = "" if "experimental" in v.name or not v.experimental else " (experimental)"
+    text = f"<b>{html.escape(v.name)}</b>{tag}, a ready-made variant.{built}"
+    ready = firmware_builder.prebuilt_date(model_id, v.id)
+    # firmware from before the build date was reported is older than any file made since
+    if ready and ready > (build_date or firmware_builder.REPORTS_DATE_SINCE):
+        text += f"<br><b>Kloopy has a newer one</b>, built on {ready}."
+    elif not build_date:
+        text += " It is too old to say when it was built."
+    return text
+
+
+LAYER_FX_LABELS = (("As above", "auto"), ("Breathing", "breathe"), ("Flash", "laser"),
+                   ("Rainbow", "rainbow"), ("Follows the ball", "motion"), ("Steady", "steady"))
 
 
 class GestureCompassWidget(QWidget):
     """Interactive 8-sector compass diagram for editing mouse gestures."""
 
     directionSelected = pyqtSignal(int)
+    actionDropped = pyqtSignal(int, int)  # direction, keycode
+    menuRequested = pyqtSignal(int, QPoint)  # direction, where on the screen
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setMinimumSize(270, 270)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
+        self._drop_on: Optional[int] = None
         self._keycodes: List[int] = list(DEFAULT_KDE_GESTURES)
         self._names: Dict[int, str] = {}
         self._four_way: bool = False
         self._selected: int = 0  # 0=East .. 7=NE
         self._hovered: Optional[int] = None
         self._sector_paths: Dict[int, QPainterPath] = {}
+        self._changed: frozenset = frozenset()
+
+    def set_changed(self, directions) -> None:
+        """Directions a preview changes: with an orange dashed line, as the buttons in the picture."""
+        if frozenset(directions) != self._changed:
+            self._changed = frozenset(directions)
+            self.update()
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """Right-click, or the menu key for the selected direction."""
+        by_mouse = event.reason() == event.Reason.Mouse
+        idx = self._sector_at(QPointF(event.pos())) if by_mouse else self._selected
+        if idx not in self._sector_paths:
+            return
+        self._selected = idx
+        self.update()
+        self.directionSelected.emit(idx)
+        pos = event.pos() if by_mouse else self._sector_paths[idx].boundingRect().center().toPoint()
+        self.menuRequested.emit(idx, self.mapToGlobal(pos))
+
+    def _sector_at(self, pos: QPointF) -> Optional[int]:
+        return next((i for i, path in self._sector_paths.items() if path.contains(pos)), None)
 
     def set_state(self, keycodes: List[int], four_way: bool, selected: Optional[int] = None,
                   names: Optional[Dict[int, str]] = None) -> None:
@@ -157,9 +207,9 @@ class GestureCompassWidget(QWidget):
                 fill.setAlpha(90)
                 border = QColor("#333942") if is_dark else QColor("#cbd5e1")
                 txt_c = QColor("#64748b")
-            elif idx == self._selected:
+            elif idx == self._drop_on or (idx == self._selected and self._drop_on is None):
                 fill = QColor(accent)
-                fill.setAlpha(100)
+                fill.setAlpha(170 if idx == self._drop_on else 100)
                 border = accent
                 txt_c = QColor("#f8fafc") if is_dark else QColor("#0f172a")
             elif idx == self._hovered:
@@ -174,6 +224,10 @@ class GestureCompassWidget(QWidget):
             p.setPen(QPen(border, 2.2 if idx == self._selected else 1.2))
             p.setBrush(QBrush(fill))
             p.drawPath(path)
+            if idx in self._changed:
+                p.setPen(QPen(QColor("#f59e0b"), 2.5, Qt.PenStyle.DashLine))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(path)
 
             # Label at mid-radius
             rm = (r_inner + r_outer) * 0.52
@@ -226,8 +280,45 @@ class GestureCompassWidget(QWidget):
                 return f
             size = max(6.0, size - 0.5)
 
+    # ---- an action dragged onto a direction ----
+    def _drop_target(self, event) -> Optional[int]:
+        code = dropped_code(event)
+        if code is None or gesture_tap_problem(code):
+            return None
+        return self._sector_at(event.position())
+
+    def _set_drop_on(self, idx: Optional[int]) -> None:
+        if idx != self._drop_on:
+            self._drop_on = idx
+            self.update()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if dropped_code(event) is not None:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        self._set_drop_on(self._drop_target(event))
+        if self._drop_on is None:
+            event.ignore()
+        else:
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self._set_drop_on(None)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        hit, code = self._drop_target(event), dropped_code(event)
+        self._set_drop_on(None)
+        if hit is None or code is None:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self._selected = hit
+        self.update()
+        self.actionDropped.emit(hit, code)
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+        hit = self._sector_at(event.position())
         if hit != self._hovered:
             self._hovered = hit
             self.setCursor(
@@ -237,7 +328,7 @@ class GestureCompassWidget(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            hit = next((i for i, path in self._sector_paths.items() if path.contains(event.position())), None)
+            hit = self._sector_at(event.position())
             if hit is not None:
                 self._selected = hit
                 self.update()
@@ -321,15 +412,22 @@ class CustomFirmwarePanel(QWidget):
     """Live editor for the KDE custom QMK firmware (Channel 0x50) on A+, Nano 2 and Adept."""
 
     ledColorsChanged = pyqtSignal(dict)  # Dict[int, QColor] for TrackballCanvas
-    unsavedChanged = pyqtSignal(bool)  # settings differ from what is saved on the trackball
+    settingsReset = pyqtSignal(dict)  # everything set to defaults; carries the old settings
+    tapHoldDone = pyqtSignal()  # write the tap/hold slots
     configEdited = pyqtSignal()
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
-    gestureCellsRequested = pyqtSignal()  # "show the gesture cells" (gestures-per-layer firmware)
-    gestureCellSelected = pyqtSignal(int)  # a compass direction clicked, per-layer firmware
+    gestureSelected = pyqtSignal(int)  # a direction of the wheel clicked
+    gestureMenuRequested = pyqtSignal(int, QPoint)  # right-click on a direction
+    gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
+    flashFileRequested = pyqtSignal()
+    flashVariantRequested = pyqtSignal(str)  # a ready-made variant's id
+    firmwareInfoRequested = pyqtSignal()
+    pageRequested = pyqtSignal(str)
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
-    assignTabRequested = pyqtSignal()  # "← Back to Assign" on the Tap / Hold page
+    assignTabRequested = pyqtSignal()  # "← Back to Buttons" on the Tap / Hold page
+    flatProfileRequested = pyqtSignal()  # switch KDE's own pointer acceleration off
     importPresetsRequested = pyqtSignal()  # "Import Presets…" in the Tap / Hold preset list
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -337,6 +435,8 @@ class CustomFirmwarePanel(QWidget):
         self.client: Optional[CustomChannelClient] = None
         self.telemetry: Optional[LiveTelemetry] = None
         self.cfg: CustomFwConfig = CustomFwConfig()
+        self._saved_snapshot: Optional[Dict] = None  # what is stored on the trackball, part by part
+        self.undo_base: Optional[Dict] = None  # the settings before the edits that have no undo step yet
         self._syncing: bool = False
         self._current_layer: int = 0
         self._selected_gesture_dir: int = 0
@@ -350,68 +450,135 @@ class CustomFirmwarePanel(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
 
-        # Firmware status banner + flash button
-        banner_row = QHBoxLayout()
-        self.fw_banner = QLabel("Checking firmware capabilities…")
+        outer.addWidget(heading("Firmware", 1.2))
+        outer.addWidget(muted("The program inside the trackball."))
+        outer.addWidget(self._build_running_card())
+        self.ready_card = self._build_ready_card()
+        outer.addWidget(self.ready_card)
+        self.file_card = self._build_file_card()
+        outer.addWidget(self.file_card)
+        self.own_build_card = self._build_own_card()
+        outer.addWidget(self.own_build_card)
+
+        # The settings by subject. The main window puts them on its pages (pages.py); this
+        # panel itself is the Firmware page.
+        self.sections: Dict[str, QWidget] = {
+            "wheels": self._build_wheels_tab(),
+            "gestures": self._build_gestures_tab(),
+            "leds": self._build_leds_tab(),
+            "hardware": self._build_hardware_tab(),
+            "extras": self._build_extras_tab(),
+            "taphold": self._build_taphold_tab(),
+            "device": self._build_device_tab(),
+        }
+        self._sections_on: Dict[str, bool] = {key: True for key in self.sections}
+        self._expert = True
+        self._model_wheels = self._model_leds = True
+        self._per_layer = False
+        self._layer_titles: List[str] = []
+        self._hidden_layers: Set[int] = set()
+        outer.addStretch(1)
+
+        # Save / Reset footer
+        footer = QHBoxLayout()
+        self.btn_reset_custom = QPushButton("Reset settings to defaults…")
+        self.btn_reset_custom.clicked.connect(self._reset_defaults)
+        footer.addWidget(self.btn_reset_custom)
+        footer.addStretch(1)
+        outer.addLayout(footer)
+
+    def _build_running_card(self) -> QWidget:
+        box = QGroupBox("On the trackball now")
+        v = QVBoxLayout(box)
+        self.fw_banner = heading("Looking for the firmware…", 1.1)
         self.fw_banner.setWordWrap(True)
-        self.fw_banner.setStyleSheet("font-weight: bold; padding: 4px;")
-        banner_row.addWidget(self.fw_banner, stretch=1)
+        v.addWidget(self.fw_banner)
+        self.lbl_running = QLabel("")
+        self.lbl_running.setWordWrap(True)
+        v.addWidget(self.lbl_running)
+        self.lbl_fw_details = muted("")  # expert mode: build options, protocol, fingerprint
+        v.addWidget(self.lbl_fw_details)
+        self.btn_fw_info = QPushButton("See what Kloopy's firmware adds…")
+        self.btn_fw_info.clicked.connect(self.firmwareInfoRequested.emit)
+        v.addWidget(self.btn_fw_info, alignment=Qt.AlignmentFlag.AlignLeft)
+        return box
 
+    def _build_ready_card(self) -> QWidget:
+        box = QGroupBox("Flash ready-made firmware")
+        v = QVBoxLayout(box)
+        self.variant_rows = QVBoxLayout()
+        v.addLayout(self.variant_rows)
+        self._variant_btns: Dict[str, QRadioButton] = {}
+        self.btn_flash_ready = QPushButton("Flash it…")
+        self.btn_flash_ready.setStyleSheet(MAIN_STYLE)
+        self.btn_flash_ready.clicked.connect(
+            lambda: self.flashVariantRequested.emit(self.chosen_variant()))
+        v.addWidget(self.btn_flash_ready, alignment=Qt.AlignmentFlag.AlignLeft)
+        v.addWidget(muted("Your buttons and macros are backed up first and put back afterwards. "
+                          "The next window shows each step; nothing happens before you confirm."))
+        return box
+
+    def _build_file_card(self) -> QWidget:
+        box = QGroupBox("Load your own firmware")
+        v = QVBoxLayout(box)
+        v.addWidget(muted("Flash a .uf2 file from this computer, for example one that you built or downloaded. "
+                          "Kloopy checks it and shows what it is first."))
+        self.btn_flash_file = QPushButton("Load a Firmware File…")
+        self.btn_flash_file.clicked.connect(self.flashFileRequested.emit)
+        v.addWidget(self.btn_flash_file, alignment=Qt.AlignmentFlag.AlignLeft)
+        return box
+
+    def _build_own_card(self) -> QWidget:
+        box = QGroupBox("Build firmware, or go back to Ploopy's")
+        v = QVBoxLayout(box)
+        v.addWidget(muted("Choose build options, recipes and the build method, flash an earlier build again, "
+                          "or go back to Ploopy's own firmware."))
+        row = QHBoxLayout()
         self.btn_build_flash = QPushButton("Build && Flash Firmware…")
-        self.btn_build_flash.setToolTip(
-            "Choose build-time options (hi-res scrolling, layers, …), build the KDE custom firmware "
-            "and flash it — also the way to install it the first time"
-        )
         self.btn_build_flash.clicked.connect(self.buildFlashRequested.emit)
-        banner_row.addWidget(self.btn_build_flash)
-
+        row.addWidget(self.btn_build_flash)
         self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
         self.btn_bootloader.setToolTip(
             "Reboot the trackball into RP2040 UF2 bootloader mode to flash a firmware by hand"
         )
         self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
-        banner_row.addWidget(self.btn_bootloader)
-        outer.addLayout(banner_row)
+        row.addWidget(self.btn_bootloader)
+        row.addStretch(1)
+        v.addLayout(row)
+        return box
 
-        run_row = QHBoxLayout()
-        self.lbl_running = QLabel("")
-        self.lbl_running.setWordWrap(True)
-        run_row.addWidget(self.lbl_running, stretch=1)
-        self.btn_change_variant = QPushButton("Change…")
-        self.btn_change_variant.setToolTip(
-            "Flash another ready-made variant or build your own (opens Build & Flash)"
-        )
-        self.btn_change_variant.clicked.connect(self.buildFlashRequested.emit)
-        run_row.addWidget(self.btn_change_variant)
-        outer.addLayout(run_row)
-        self._set_running_text(None)
+    def chosen_variant(self) -> str:
+        return next((vid for vid, b in self._variant_btns.items() if b.isChecked()), "")
 
-        self.subtabs = QTabWidget()
-        self.subtabs.addTab(self._wrap_scroll(self._build_wheels_tab()), "1. Scroll Wheels")
-        self.subtabs.addTab(self._wrap_scroll(self._build_gestures_tab()), "2. Mouse Gestures")
-        self.subtabs.addTab(self._wrap_scroll(self._build_leds_tab()), "3. LED Ring")
-        self.subtabs.addTab(self._wrap_scroll(self._build_hardware_tab()), "4. Sensor && DPI")
-        self.subtabs.addTab(self._wrap_scroll(self._build_extras_tab()), "5. Drag Scroll && Keys")
-        self.subtabs.addTab(self._wrap_scroll(self._build_taphold_tab()), "6. Tap / Hold")
-        self.subtabs.addTab(self._wrap_scroll(self._build_device_tab()), "7. Device")
-        outer.addWidget(self.subtabs, stretch=1)
+    def _show_variants(self, model_id: str, running: str, running_date: str = "") -> None:
+        """The ready-made firmware that has a file here; the running one (or the default) chosen."""
+        from . import firmware_builder, firmware_variants
+        from .devices import MODELS_BY_ID
 
-        # Save / Reset footer
-        footer = QHBoxLayout()
-        self.btn_apply_eeprom = QPushButton("Apply && Save to Trackball EEPROM")
-        self.btn_apply_eeprom.clicked.connect(self.push_to_device_and_save)
-        self.btn_reset_custom = QPushButton("Reset Custom Firmware Defaults")
-        self.btn_reset_custom.clicked.connect(self._reset_defaults)
-        footer.addWidget(self.btn_apply_eeprom)
-        footer.addWidget(self.btn_reset_custom)
-        footer.addStretch(1)
-        outer.addLayout(footer)
-
-    def _wrap_scroll(self, inner: QWidget) -> QScrollArea:
-        sa = QScrollArea()
-        sa.setWidgetResizable(True)
-        sa.setWidget(inner)
-        return sa
+        while self.variant_rows.count():
+            w = self.variant_rows.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self._variant_btns = {}
+        model = MODELS_BY_ID.get(model_id)
+        found = [] if model is None else [
+            v for v in firmware_variants.variants_for(model_id)
+            if firmware_builder.prebuilt_uf2(model, v.id) is not None]
+        for v in found:
+            btn = QRadioButton(v.name.replace("&", "&&") + ("  (running now)" if v.id == running else ""))
+            btn.setChecked(v.id == running or (v is found[0] and running not in {f.id for f in found}))
+            self.variant_rows.addWidget(btn)
+            ready = firmware_builder.prebuilt_date(model_id, v.id)
+            when = f" Built on {ready}." if ready else ""
+            if ready and running_date and ready < running_date:
+                when += " <b>That is older than what the trackball runs now.</b>"
+            about = muted(html.escape(v.description) + when)
+            about.setContentsMargins(24, 0, 0, 6)
+            self.variant_rows.addWidget(about)
+            self._variant_btns[v.id] = btn
+        self._has_variants = bool(found)
+        self.ready_card.setVisible(bool(found))
 
     # ---- 1. Scroll Wheels Tab ----
 
@@ -419,20 +586,14 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        layer_box = QGroupBox("Per-Layer Wheel Turning Actions")
+        layer_box = self.wheel_layer_box = QGroupBox("Turning the wheels, layer by layer")
         lf = QFormLayout(layer_box)
 
         self.wheel_layer_combo = QComboBox()
         for i in range(8):
             self.wheel_layer_combo.addItem(f"Layer {i}")
         self.wheel_layer_combo.currentIndexChanged.connect(self._on_wheel_layer_switched)
-        self.wheel_layer_combo.setVisible(False)  # follows the layer chosen above the trackball picture
-        self.lbl_wheel_layer = QLabel("Layer 0 (the layer chosen above the picture)")
-        self.lbl_wheel_layer.setToolTip("Follows the layer chosen above the trackball picture")
-        self.wheel_layer_combo.currentIndexChanged.connect(
-            lambda i: self.lbl_wheel_layer.setText(f"Layer {i} (the layer chosen above the picture)")
-        )
-        lf.addRow("Layer:", self.lbl_wheel_layer)
+        lf.addRow("Layer:", self.wheel_layer_combo)
 
         self.cmb_left_wheel_mode = QComboBox()
         self.cmb_right_wheel_mode = QComboBox()
@@ -458,14 +619,14 @@ class CustomFirmwarePanel(QWidget):
         lf.addRow("  Right Turn CCW Key:", self._with_preset_picker(self.edt_right_ccw))
         v.addWidget(layer_box)
 
-        glob_box = QGroupBox("Global Wheel Speed && Sensitivity")
+        glob_box = QGroupBox("Scroll wheels")
         gf = QFormLayout(glob_box)
         self.spn_vert_div = QSpinBox()
         self.spn_vert_div.setRange(1, 32)
-        self.spn_vert_div.setToolTip("Lower = faster smooth vertical scroll (default 4)")
+        self.spn_vert_div.setToolTip("Scroll divisor: 1 is the fastest (default 4)")
         self.spn_horiz_div = QSpinBox()
         self.spn_horiz_div.setRange(1, 32)
-        self.spn_horiz_div.setToolTip("Lower = faster smooth horizontal scroll (default 2)")
+        self.spn_horiz_div.setToolTip("Scroll divisor: 1 is the fastest (default 2)")
         self.spn_key_tick = QSpinBox()
         self.spn_key_tick.setRange(60, 2000)
         self.spn_key_tick.setSingleStep(20)
@@ -482,11 +643,11 @@ class CustomFirmwarePanel(QWidget):
         self.chk_inv_right = QCheckBox("Invert Right Wheel direction")
         self.chk_suppress_press = QCheckBox("Suppress wheel scroll while wheel button is pressed")
 
-        # Speed sliders: slow … fast, kept in step with the divisors under Advanced
+        # Speed sliders: slow … fast, kept in step with the divisor next to them
         self.sld_vert_speed = self._speed_slider(self.spn_vert_div)
         self.sld_horiz_speed = self._speed_slider(self.spn_horiz_div)
-        gf.addRow("Vertical scroll speed:", self._slider_row(self.sld_vert_speed))
-        gf.addRow("Horizontal scroll speed:", self._slider_row(self.sld_horiz_speed))
+        gf.addRow("Vertical scroll speed:", self._slider_row(self.sld_vert_speed, self.spn_vert_div))
+        gf.addRow("Horizontal scroll speed:", self._slider_row(self.sld_horiz_speed, self.spn_horiz_div))
         gf.addRow("Scroll resolution:", self.cmb_hires)
 
         self.btn_wheel_adv = QPushButton("Advanced ▸")
@@ -495,8 +656,6 @@ class CustomFirmwarePanel(QWidget):
         gf.addRow("", self.btn_wheel_adv)
         self.wheel_adv_box = QGroupBox("Advanced")
         af = QFormLayout(self.wheel_adv_box)
-        af.addRow("Vertical scroll divisor (1=fastest):", self.spn_vert_div)
-        af.addRow("Horizontal scroll divisor (1=fastest):", self.spn_horiz_div)
         af.addRow("Arrow / Custom keycode tick size:", self.spn_key_tick)
         af.addRow("Volume tick size:", self.spn_vol_tick)
         af.addRow("Resting deadzone:", self.spn_deadzone)
@@ -520,7 +679,7 @@ class CustomFirmwarePanel(QWidget):
         lo, hi = spin.minimum(), spin.maximum()
         sld.setRange(lo, hi)
         sld.setValue(hi + lo - spin.value())
-        sld.setToolTip("Left: slower, right: faster. The exact divisor is under Advanced.")
+        sld.setToolTip("Left: slower, right: faster")
         sld.valueChanged.connect(lambda v: spin.setValue(hi + lo - v))
         spin.valueChanged.connect(
             lambda d: (sld.blockSignals(True), sld.setValue(hi + lo - d), sld.blockSignals(False))
@@ -528,13 +687,14 @@ class CustomFirmwarePanel(QWidget):
         return sld
 
     @staticmethod
-    def _slider_row(sld: QSlider) -> QWidget:
+    def _slider_row(sld: QSlider, spin: QSpinBox) -> QWidget:
         row = QWidget()
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
         h.addWidget(QLabel("slow"))
         h.addWidget(sld, stretch=1)
         h.addWidget(QLabel("fast"))
+        h.addWidget(spin)  # the exact divisor (expert mode)
         return row
 
     def _with_preset_picker(self, line_edit: QLineEdit, on_pick=None) -> QWidget:
@@ -565,71 +725,45 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        # experimental "gestures per layer" firmware: the table below is not used
-        self.lbl_layer_gestures = QLabel(
-            "<b>Gestures per layer (experimental firmware):</b> this trackball takes its gestures "
-            "from 8 gesture cells in the button map, one set per layer: around the ball on the "
-            "Nano 2, in the Gestures panel next to the trackball on the A+ and Adept. Select a "
-            "cell and assign an action, or a layer key such as <i>Switch to Layer</i>. The "
-            "threshold and four-way settings below still apply. "
-            "<a href=\"cells\">Show the gesture cells</a>"
-        )
-        self.lbl_layer_gestures.linkActivated.connect(lambda _: self.gestureCellsRequested.emit())
-        self.lbl_layer_gestures.setWordWrap(True)
-        self.lbl_layer_gestures.setVisible(False)
-        v.addWidget(self.lbl_layer_gestures)
-
         # per-layer firmware: whose gestures the compass shows
         self.lbl_gest_layer = QLabel()
+        self.lbl_gest_layer.setWordWrap(True)
         self.lbl_gest_layer.setVisible(False)
         v.addWidget(self.lbl_gest_layer)
 
         top = QHBoxLayout()
         self.compass = GestureCompassWidget()
         self.compass.directionSelected.connect(self._on_gesture_dir_selected)
-        top.addWidget(self.compass, stretch=1)
+        self.compass.actionDropped.connect(self._on_gesture_dropped)
+        self.compass.menuRequested.connect(self.gestureMenuRequested.emit)
+        self._gest_left = QVBoxLayout()  # expert mode: the options are under the wheel
+        self._gest_left.addWidget(self.compass, stretch=1)
+        top.addLayout(self._gest_left, stretch=1)
 
-        right = QVBoxLayout()
-        edit_box = QGroupBox("Selected Flick Direction")
-        ef = QFormLayout(edit_box)
-        self.lbl_gesture_dir = QLabel("East (Right)")
-        self.lbl_gesture_dir.setWordWrap(True)
-        on_windows = platform_support.desktop() == "windows"
-        self.edt_gesture_kc = QLineEdit()
-        self.edt_gesture_kc.setPlaceholderText(
-            "e.g. ctrl+win+right or win+shift+s" if on_windows else "e.g. ctrl+meta+right or meta-alt-c"
-        )
-        self.edt_gesture_kc.editingFinished.connect(self._on_gesture_kc_edited)
-        self.cmb_gesture_preset = QComboBox()
-        # don't size to the longest entry: that made the tab wider than the window
-        self.cmb_gesture_preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_gesture_preset.setMinimumContentsLength(18)
-        # this desktop's own shortcuts first (Windows ones, or KDE Plasma's), then the shared ones
-        system_presets = (
-            list(WINDOWS_ONLY_NAMES.items())
-            if on_windows
-            else [(code, lbl) for lbl, code in PICKER_CATEGORIES["KDE Plasma 6"]]
-        )
-        self.cmb_gesture_preset.addItem("Pick a preset…", None)
-        for code, lbl in system_presets:
-            self.cmb_gesture_preset.addItem(lbl, code)
-        for cat in ("Editing & Browser", "Media & System"):
-            for lbl, code in PICKER_CATEGORIES[cat]:
-                self.cmb_gesture_preset.addItem(describe_keycode(code) if on_windows else lbl, code)
-        self.cmb_gesture_preset.currentIndexChanged.connect(self._on_gesture_preset_picked)
+        self.gest_right = QWidget()
+        right = self._gest_side = QVBoxLayout(self.gest_right)
+        right.setContentsMargins(0, 0, 0, 0)
+        self.lbl_gest_title, self.lbl_gest_how = heading("Gestures"), muted("")
+        right.addWidget(self.lbl_gest_title)
+        right.addWidget(self.lbl_gest_how)
+        self.lbl_gest_pick = heading("", 1.05)
+        right.addWidget(self.lbl_gest_pick)
+        self.gest_tiles = ActionTiles(gestures=True)
+        self.gest_tiles.chosen.connect(lambda code: self.set_gesture(self._selected_gesture_dir, code))
+        self.gest_tiles.shortcutRequested.connect(self._pick_gesture_action)
+        right.addWidget(self.gest_tiles)
+        self.gest_picker_slot = QVBoxLayout()  # expert mode: the full list of actions (pages.py)
+        right.addLayout(self.gest_picker_slot, stretch=1)
 
-        ef.addRow("Direction:", self.lbl_gesture_dir)
-        ef.addRow("Shortcut / QMK:", self.edt_gesture_kc)
-        ef.addRow("Quick Preset:", self.cmb_gesture_preset)
-        right.addWidget(edit_box)
-        self._gesture_edit_box = edit_box
-
-        opt_box = QGroupBox("Gesture Engine Settings")
+        self.gest_options = QWidget()
+        opts = QVBoxLayout(self.gest_options)
+        opts.setContentsMargins(0, 0, 0, 0)
+        opt_box = QGroupBox("How gestures work")
         of = QFormLayout(opt_box)
-        self.chk_gest_enabled = QCheckBox("Enable Mouse Gestures (PKC_GESTURE)")
-        self.chk_gest_4way = QCheckBox("4-Way Only (N/E/S/W)")
+        self.chk_gest_enabled = QCheckBox("Gestures on")
+        self.chk_gest_4way = QCheckBox("Four directions only")
         self.chk_gest_4way.setToolTip("Only the four main directions: prevents diagonal mis-flicks")
-        self.chk_gest_blink = QCheckBox("Blink LED ring when gesture triggers")
+        self.chk_gest_blink = QCheckBox("Blink the LED ring when a gesture is made")
         self.spn_gest_thresh = QSpinBox()
         self.spn_gest_thresh.setRange(10, 240)
         self.spn_gest_thresh.setSuffix(" counts")
@@ -643,17 +777,21 @@ class CustomFirmwarePanel(QWidget):
         of.addRow(self.chk_gest_4way)
         of.addRow(self.chk_gest_blink)
         of.addRow("Flick distance:", self.spn_gest_thresh)
-        right.addWidget(opt_box)
+        opts.addWidget(opt_box)
 
         # the set for this computer's desktop (Windows 11 or KDE Plasma 6); app-side only
         gest_name, _ = recommended_gestures(platform_support.desktop())
         btn_kde_gest = QPushButton(f"Load Recommended {gest_name} Gestures")
         btn_kde_gest.clicked.connect(self._load_kde_gestures)
-        right.addWidget(btn_kde_gest)
+        opts.addWidget(btn_kde_gest)
         self._btn_kde_gest = btn_kde_gest
-        right.addStretch(1)
+        self.chk_guide = QCheckBox("Show the gestures on the screen")
+        self.chk_guide.setToolTip("The gesture guide: they appear at the pointer while the gesture button is held")
+        opts.addWidget(self.chk_guide)
+        right.addWidget(self.gest_options)
+        right.addStretch(0)
 
-        top.addLayout(right, stretch=1)
+        top.addWidget(self.gest_right, stretch=1)
         v.addLayout(top)
         return w
 
@@ -663,9 +801,9 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        gen = QGroupBox("Brightness && Behavior")
+        gen = QGroupBox("Ring")
         gf = QFormLayout(gen)
-        self.chk_led_enabled = QCheckBox("Enable onboard RGB ring")
+        self.chk_led_enabled = QCheckBox("LED ring on")
         self.chk_led_enabled.toggled.connect(self._on_led_live_change)
 
         b_row = QHBoxLayout()
@@ -679,9 +817,17 @@ class CustomFirmwarePanel(QWidget):
         b_row.addWidget(self.sld_led_bright, stretch=1)
         b_row.addWidget(self.spn_led_bright)
 
-        self.chk_led_drag = QCheckBox("Change LED ring color while Drag Scroll is active")
-        self.chk_led_blink = QCheckBox("Blink LED ring on DPI / mode / gesture triggers")
-        self.chk_led_fade = QCheckBox("Fade colour changes (blinks become soft pulses)")
+        self.chk_led_drag = QCheckBox("Own colour while drag scroll is on")
+        self.chk_led_blink = QCheckBox("Blink to confirm a change")
+        self.chk_led_blink.setToolTip(
+            "The ring blinks when a button changes the pointer speed (one blink for each step),\n"
+            "Sniper, drag scroll or a wheel. Gestures have their own switch on the Gestures page.")
+        for chk in (self.chk_led_blink, self.chk_led_drag):
+            chk.toggled.connect(self._update_led_deps)
+        self.chk_led_sniper = QCheckBox("Own colour while Sniper is on")
+        self.chk_led_caps = QCheckBox("Own colour while Caps Lock is on")
+        self.chk_led_caps.setToolTip("Shows the keyboard's Caps Lock, as this computer reports it to the trackball.")
+        self.chk_led_fade = QCheckBox("Soft colour changes and blinks")
         self.chk_led_fade.setToolTip(
             "The ring fades between layer, gesture and drag-scroll colours instead of\n"
             "jumping, and fades in and out when it blinks. Needs firmware from Kloopy 0.3.3 on."
@@ -690,26 +836,58 @@ class CustomFirmwarePanel(QWidget):
         self.spn_led_idle.setRange(0, 2550)
         self.spn_led_idle.setSingleStep(30)
         self.spn_led_idle.setSuffix(" sec (0 = never sleep)")
+        self.chk_led_dim = QCheckBox("Dim instead of off")
+        self.chk_led_dim.setToolTip("The ring stays on, much darker, so you still see which layer you are on.")
+        self.cmb_led_idle = QComboBox()  # basic mode; the value is spn_led_idle's
+        self.cmb_led_idle.activated.connect(
+            lambda _i: self.spn_led_idle.setValue(self.cmb_led_idle.currentData()))
+        self.spn_led_idle.valueChanged.connect(self._show_led_idle)
+        self._show_led_idle()
+        self.led_idle_box = QWidget()
+        ih = QHBoxLayout(self.led_idle_box)
+        ih.setContentsMargins(0, 0, 0, 0)
+        ih.addWidget(self.spn_led_idle)
+        ih.addWidget(self.cmb_led_idle)
+        ih.addWidget(self.chk_led_dim)
+        ih.addStretch(1)
 
+        self.cmb_led_theme = QComboBox()
+        self.cmb_led_theme.addItem("Choose…")
+        for name, what, _fields in LED_THEMES:
+            self.cmb_led_theme.addItem(f"{name}: {what[0].lower()}{what[1:]}", name)
+        self.cmb_led_theme.setToolTip("Sets everything on this page in one go, except the colours and the brightness.")
+        self.cmb_led_theme.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_led_theme.setMinimumContentsLength(18)
+        self.cmb_led_theme.activated.connect(self._apply_led_theme)
+        gf.addRow("Theme:", self.cmb_led_theme)
         gf.addRow("", self.chk_led_enabled)
         gf.addRow("Brightness:", b_row)
         gf.addRow("", self.chk_led_drag)
+        gf.addRow("", self.chk_led_sniper)
+        gf.addRow("", self.chk_led_caps)
         gf.addRow("", self.chk_led_blink)
         gf.addRow("", self.chk_led_fade)
         self.cmb_led_pulse = QComboBox()
-        for label, style in (("Off", "off"), ("Breathing (slow fade in and out)", "breathe"),
-                             ("Laser flash (bright flash, slow fade)", "laser")):
+        for label, style in (("Off", "off"), ("Breathing: slowly brighter and darker", "breathe"),
+                             ("Flash: a bright flash that fades", "laser")):
             self.cmb_led_pulse.addItem(label, style)
+        self.cmb_pulse_speed = QComboBox()
+        for label, speed in (("Normal speed", "normal"), ("Slow", "slow"), ("Fast", "fast")):
+            self.cmb_pulse_speed.addItem(label, speed)
+        self.cmb_pulse_speed.setAccessibleName("Pulse speed")
         self.chk_pulse_drag = QCheckBox("Drag scroll")
         self.chk_pulse_gesture = QCheckBox("Gestures")
-        self.chk_pulse_layers = QCheckBox("Layers other than the base")
+        self.chk_pulse_layers = QCheckBox("Other layers")
         self.chk_pulse_sniper = QCheckBox("Sniper")
         self._pulse_checks = (self.chk_pulse_drag, self.chk_pulse_gesture,
                               self.chk_pulse_layers, self.chk_pulse_sniper)
         self.pulse_box = QWidget()
         pv = QVBoxLayout(self.pulse_box)
         pv.setContentsMargins(0, 0, 0, 0)
-        pv.addWidget(self.cmb_led_pulse)
+        srow = QHBoxLayout()
+        srow.addWidget(self.cmb_led_pulse, stretch=1)
+        srow.addWidget(self.cmb_pulse_speed)
+        pv.addLayout(srow)
         prow = QHBoxLayout()
         prow.addWidget(QLabel("While:"))
         for chk in self._pulse_checks:
@@ -721,17 +899,28 @@ class CustomFirmwarePanel(QWidget):
         self.lbl_led_pulse = QLabel("Pulse:")
         gf.addRow(self.lbl_led_pulse, self.pulse_box)
         self._on_pulse_style_changed()
-        gf.addRow("Idle LED timeout:", self.spn_led_idle)
+        gf.addRow("Off when unused:", self.led_idle_box)
         v.addWidget(gen)
 
-        col_box = QGroupBox("Layer && State Colors (click swatch to pick color)")
+        col_box = QGroupBox("Colours (click one to change it) and each layer's effect")
         grid = QGridLayout(col_box)
+        self._color_grid = grid
         self._layer_color_btns.clear()
+        self._layer_fx_cmbs: List[QComboBox] = []
         for i in range(8):
             btn = QPushButton(f"Layer {i}")
             btn.clicked.connect(lambda _c=False, idx=i: self._pick_layer_color(idx))
             self._layer_color_btns.append(btn)
-            grid.addWidget(btn, i // 4, i % 4)
+            grid.addWidget(btn, 2 * (i // 4), i % 4)
+            cmb = QComboBox()
+            for label, fx in LAYER_FX_LABELS:
+                cmb.addItem(label, fx)
+            cmb.setToolTip("What the ring does while this layer is on.\n"
+                           "“As above”: it pulses only if “Other layers” is ticked above.\n"
+                           "“Follows the ball”: brighter the faster you roll.")
+            cmb.currentIndexChanged.connect(self._update_led_deps)
+            self._layer_fx_cmbs.append(cmb)
+            grid.addWidget(cmb, 2 * (i // 4) + 1, i % 4)
 
         self.btn_col_drag = QPushButton("Drag Scroll Active")
         self.btn_col_drag.clicked.connect(lambda: self._pick_state_color("drag"))
@@ -739,10 +928,60 @@ class CustomFirmwarePanel(QWidget):
         self.btn_col_gest.clicked.connect(lambda: self._pick_state_color("gesture"))
         self.btn_col_blink = QPushButton("Confirm Blink")
         self.btn_col_blink.clicked.connect(lambda: self._pick_state_color("blink"))
-        grid.addWidget(self.btn_col_drag, 2, 0, 1, 2)
-        grid.addWidget(self.btn_col_gest, 2, 2)
-        grid.addWidget(self.btn_col_blink, 2, 3)
+        self.btn_col_sniper = QPushButton("Sniper")
+        self.btn_col_sniper.clicked.connect(lambda: self._pick_state_color("sniper"))
+        self.btn_col_caps = QPushButton("Caps Lock")
+        self.btn_col_caps.clicked.connect(lambda: self._pick_state_color("caps lock"))
+        for n, btn in enumerate((self.btn_col_drag, self.btn_col_gest, self.btn_col_blink,
+                                 self.btn_col_sniper, self.btn_col_caps)):
+            grid.addWidget(btn, 5 + n // 4, n % 4)
+        for col in range(4):
+            grid.setColumnStretch(col, 1)
+        self.fx_all_box = QWidget()
+        arow = QHBoxLayout(self.fx_all_box)
+        arow.setContentsMargins(0, 0, 0, 0)
+        self.cmb_fx_all = QComboBox()
+        self.cmb_fx_all.addItem("Choose…", None)
+        for label, fx in LAYER_FX_LABELS:
+            self.cmb_fx_all.addItem(label, fx)
+        self.cmb_fx_all.setAccessibleName("Effect on every layer")
+        self.cmb_fx_all.activated.connect(self._set_every_layer_fx)
+        arow.addWidget(QLabel("Effect on every layer:"))
+        arow.addWidget(self.cmb_fx_all)
+        arow.addStretch(1)
+        grid.addWidget(self.fx_all_box, 4, 0, 1, 4)
+        # "Follows the ball" with a colour for each way; shown while a layer uses it
+        self.dir_box = QWidget()
+        dv = QVBoxLayout(self.dir_box)
+        dv.setContentsMargins(0, 8, 0, 0)
+        dv.addWidget(QLabel("Follows the ball: colour for each direction"))
+        drow = QGridLayout()
+        self._dir_cmbs: List[QComboBox] = []
+        for n, way in enumerate(("Up", "Right", "Down", "Left")):
+            cmb = QComboBox()
+            for name in DIR_COLORS:
+                hx = dir_color_hex(name)
+                if hx:
+                    pix = QPixmap(14, 14)
+                    pix.fill(QColor(hx))
+                    cmb.addItem(QIcon(pix), name.capitalize(), name)
+                else:
+                    cmb.addItem("Layer's colour", name)
+            cmb.setAccessibleName(f"Colour when rolling {way.lower()}")
+            self._dir_cmbs.append(cmb)
+            drow.addWidget(QLabel(way), 0, n)
+            drow.addWidget(cmb, 1, n)
+            drow.setColumnStretch(n, 1)
+        dv.addLayout(drow)
+        dv.addWidget(muted("Diagonals mix two colours. At rest the ring shows the layer's colour."))
+        grid.addWidget(self.dir_box, 7, 0, 1, 4)
         v.addWidget(col_box)
+        self.lbl_led_update = QLabel(
+            "Some LED settings, such as a colour for each direction of the ball, need newer firmware "
+            "than the trackball has: see the <a href='firmware'>Firmware</a> page.")
+        self.lbl_led_update.setWordWrap(True)
+        self.lbl_led_update.linkActivated.connect(self.pageRequested.emit)
+        v.addWidget(self.lbl_led_update)
         v.addStretch(1)
         return w
 
@@ -752,36 +991,40 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        dpi_box = QGroupBox("Sensor DPI && Precision Sniper Mode")
+        dpi_box = QGroupBox("Pointer, on the trackball")
         df = QFormLayout(dpi_box)
         presets_row = QHBoxLayout()
         self._dpi_spins: List[QSpinBox] = []
         for i in range(5):
             sp = QSpinBox()
             sp.setRange(100, 12000)
+            sp.setAccessibleName(f"DPI step {i + 1}")
             sp.setSingleStep(100)
             self._dpi_spins.append(sp)
             presets_row.addWidget(sp)
-        df.addRow("5 DPI Stages:", presets_row)
+        self._dpi_form, self._dpi_row = df, presets_row
+        df.addRow("DPI steps:", presets_row)
 
         self.cmb_active_dpi = QComboBox()
         for i in range(5):
-            self.cmb_active_dpi.addItem(f"Stage {i + 1}")
+            self.cmb_active_dpi.addItem("")
+            self._dpi_spins[i].valueChanged.connect(self._show_dpi_steps)
+        self._show_dpi_steps()
         self.spn_sniper_dpi = QSpinBox()
         self.spn_sniper_dpi.setRange(100, 4000)
         self.spn_sniper_dpi.setSingleStep(50)
         self.spn_sensor_angle = QSpinBox()
         self.spn_sensor_angle.setRange(-60, 60)
         self.spn_sensor_angle.setSuffix("°")
-        self.chk_hw_lefty = QCheckBox("Left-handed Base Layer Mirror (activate Layer 1)")
+        self.chk_hw_lefty = QCheckBox("Left-handed (starts on layer 1)")
 
-        df.addRow("Active DPI Stage:", self.cmb_active_dpi)
-        df.addRow("Sniper DPI (PKC_SNIPER):", self.spn_sniper_dpi)
+        df.addRow("Speed:", self.cmb_active_dpi)
+        df.addRow("Sniper (slow, precise) DPI:", self.spn_sniper_dpi)
         df.addRow("Sensor rotation angle:", self.spn_sensor_angle)
         df.addRow("", self.chk_hw_lefty)
         v.addWidget(dpi_box)
 
-        ds_box = QGroupBox("Drag Scroll Tuning (Ball Scrolling)")
+        ds_box = QGroupBox("Drag scroll")
         dsf = QFormLayout(ds_box)
         self.cmb_drag_mode = QComboBox()
         self.cmb_drag_mode.addItems(["Hold to Drag Scroll (Shift-style)", "Toggle Drag Scroll (Caps-Lock style)"])
@@ -795,19 +1038,39 @@ class CustomFirmwarePanel(QWidget):
         self.spn_drag_h.setDecimals(1)
         self.chk_drag_inv_v = QCheckBox("Invert vertical drag scroll")
         self.chk_drag_inv_h = QCheckBox("Invert horizontal drag scroll")
-        self.chk_drag_v_only = QCheckBox("Vertical-only lock (prevents horizontal drift while scrolling)")
+        self.chk_drag_v_only = QCheckBox("Vertical only (no sideways drift)")
 
-        dsf.addRow("Activation mode:", self.cmb_drag_mode)
-        dsf.addRow("Vertical divisor (lower=faster):", self.spn_drag_v)
-        dsf.addRow("Horizontal divisor (lower=faster):", self.spn_drag_h)
+        dsf.addRow("The button works as:", self.cmb_drag_mode)
+        dsf.addRow("Scroll divisor (lower = faster):", self.spn_drag_v)
+        dsf.addRow("Sideways divisor (lower = faster):", self.spn_drag_h)
         dsf.addRow("", self.chk_drag_inv_v)
         dsf.addRow("", self.chk_drag_inv_h)
         dsf.addRow("", self.chk_drag_v_only)
         v.addWidget(ds_box)
 
-        acc_box = QGroupBox("Hardware Pointer Acceleration (QMK drashna/pointing_device_accel)")
+        acc_box = QGroupBox("Pointer acceleration, on the trackball")
+        self.accel_box = acc_box
         af = QFormLayout(acc_box)
-        self.chk_accel_en = QCheckBox("Enable onboard sensor acceleration curve")
+        intro = QLabel(
+            "Slow movements get slower and more precise, fast ones keep the full DPI. It works the same on "
+            "every computer, and you may not need Sniper any more. By "
+            "<a href='https://github.com/drashna/qmk_modules/tree/main/pointing_device_accel'>drashna, "
+            "burkfers and Wimads</a>.")
+        intro.setWordWrap(True)
+        intro.setOpenExternalLinks(True)
+        af.addRow(intro)
+        self.chk_accel_en = QCheckBox("Acceleration on")
+        self.chk_accel_en.toggled.connect(lambda _on: self._show_accel_hint())
+        self.lbl_accel_os = QLabel()
+        self.lbl_accel_os.setWordWrap(True)
+        self.btn_accel_flat = QPushButton("Set KDE to Flat")
+        self.btn_accel_flat.clicked.connect(self.flatProfileRequested.emit)
+        self.accel_os_row = QWidget()
+        osr = QHBoxLayout(self.accel_os_row)
+        osr.setContentsMargins(0, 0, 0, 0)
+        osr.addWidget(self.lbl_accel_os, stretch=1)
+        osr.addWidget(self.btn_accel_flat)
+        self._os_flat: Optional[bool] = None
         self.spn_acc_takeoff = QDoubleSpinBox()
         self.spn_acc_takeoff.setRange(0.1, 10.0)
         self.spn_acc_takeoff.setSingleStep(0.1)
@@ -821,14 +1084,43 @@ class CustomFirmwarePanel(QWidget):
         self.spn_acc_limit.setRange(0.01, 1.00)
         self.spn_acc_limit.setSingleStep(0.05)
 
-        af.addRow("", self.chk_accel_en)
+        for spin, tip in (
+            (self.spn_acc_takeoff, "Higher: the change from slow to fast is more abrupt"),
+            (self.spn_acc_growth, "Higher: full speed is reached sooner"),
+            (self.spn_acc_offset, "Higher: it stays slow and precise for longer"),
+            (self.spn_acc_limit, "Speed of the slowest movements as a part of the DPI: 0.20 at 1000 DPI acts "
+                                 "like 200 DPI.\nA good start: DPI a little higher than usual, and this factor "
+                                 "where your Sniper DPI would be."),
+        ):
+            spin.setToolTip(tip)
+        af.addRow(self.chk_accel_en)
+        af.addRow(self.accel_os_row)
         af.addRow("Takeoff:", self.spn_acc_takeoff)
         af.addRow("Growth rate:", self.spn_acc_growth)
         af.addRow("Offset:", self.spn_acc_offset)
         af.addRow("Minimum factor:", self.spn_acc_limit)
         v.addWidget(acc_box)
         v.addStretch(1)
+        self._show_accel_hint()
         return w
+
+    def _show_dpi_steps(self, _value: int = 0) -> None:
+        for i, sp in enumerate(self._dpi_spins):
+            self.cmb_active_dpi.setItemText(i, f"{sp.value()} DPI (step {i + 1} of 5)")
+
+    def set_os_acceleration(self, flat: Optional[bool]) -> None:
+        """Whether KDE's own acceleration is off for this trackball; None: Kloopy can't tell."""
+        self._os_flat = flat
+        self._show_accel_hint()
+
+    def _show_accel_hint(self) -> None:
+        """Two accelerations on top of each other feel wrong: say how to switch off the other."""
+        self.accel_os_row.setVisible(self.chk_accel_en.isChecked() and self._os_flat is not True)
+        self.btn_accel_flat.setVisible(self._os_flat is False)
+        self.lbl_accel_os.setText(
+            "KDE accelerates the pointer too (Adaptive). Use only one of them." if self._os_flat is False
+            else "Switch off your system's own pointer acceleration, so only one of them works "
+                 "(Windows: “Enhance pointer precision”; macOS: “Pointer acceleration”).")
 
     # ---- 5. Drag Scroll & Keys Tab (protocol v2 extras) ----
 
@@ -844,26 +1136,28 @@ class CustomFirmwarePanel(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        trig_box = QGroupBox("Drag Scroll Behaviour && Automatic Triggers")
+        trig_box = QGroupBox("Drag scroll: more, and starting by itself")
         tf = QFormLayout(trig_box)
         straighten_row = QWidget()
         sh = QHBoxLayout(straighten_row)
         sh.setContentsMargins(0, 0, 0, 0)
         self.sld_straighten = QSlider(Qt.Orientation.Horizontal)
         self.sld_straighten.setRange(0, 100)
-        self.lbl_straighten = QLabel("Off")
-        self.lbl_straighten.setMinimumWidth(48)
-        self.sld_straighten.valueChanged.connect(
-            lambda val: self.lbl_straighten.setText("Off" if val == 0 else f"{val} %")
-        )
+        self.spn_straighten = QSpinBox()
+        self.spn_straighten.setRange(0, 100)
+        self.spn_straighten.setSuffix(" %")
+        self.spn_straighten.setSpecialValueText("Off")
+        self.sld_straighten.valueChanged.connect(self.spn_straighten.setValue)
+        self.spn_straighten.valueChanged.connect(self.sld_straighten.setValue)
         sh.addWidget(self.sld_straighten, stretch=1)
-        sh.addWidget(self.lbl_straighten)
+        sh.addWidget(self.spn_straighten)
         straighten_row.setToolTip(
             "Ignore the lesser scroll direction while the other clearly dominates. "
             "75 % drops sideways scroll that is under 75 % of the vertical scroll; 100 % is fully one-dimensional."
         )
         self.chk_ds_end_on_key = QCheckBox("End drag scroll when any other button is pressed")
-        self.chk_ds_wiggle = QCheckBox("Wiggle the ball quickly in any direction (about 3 back-and-forths, then stop) to toggle drag scroll")
+        self.chk_ds_wiggle = QCheckBox("Wiggle the ball to turn drag scroll on or off")
+        self.chk_ds_wiggle.setToolTip("Roll it back and forth quickly about 3 times, in any direction, then stop")
         self.cmb_ds_caps = QComboBox()
         self.cmb_ds_num = QComboBox()
         self.cmb_ds_scroll = QComboBox()
@@ -886,7 +1180,7 @@ class CustomFirmwarePanel(QWidget):
         tf.addRow("…or while layer is active:", self.cmb_ds_layer_b)
         v.addWidget(trig_box)
 
-        da_box = QGroupBox("Drag Action (hold PKC_DRAG_ACTION, roll the ball to send keys)")
+        da_box = QGroupBox("Drag action: roll the ball to send keys")
         daf = QFormLayout(da_box)
         self._dragact_edits: List[QLineEdit] = []
         for label in ("Roll up:", "Roll down:", "Roll left:", "Roll right:"):
@@ -927,7 +1221,7 @@ class CustomFirmwarePanel(QWidget):
         v = QVBoxLayout(w)
         intro = QLabel(
             "Eight slots, each with up to four actions. Assign “Tap / Hold → Slot n” to any button "
-            "in the Assign tab. Actions can be anything from the Assign list: mouse buttons, keys, "
+            "on the Buttons page. Actions can be anything from the Assign list: mouse buttons, keys, "
             "macros, layers and Kloopy functions such as gestures or drag scroll. "
             "<b>Hold means: use</b> starts the hold action at once and sends the tap action only if "
             "the hold wasn't used (ball rolled, scroll wheel turned, gesture made or another "
@@ -981,16 +1275,23 @@ class CustomFirmwarePanel(QWidget):
         self.refresh_taphold_presets()
         self.th_preset.activated.connect(self._th_apply_preset)
         g.addWidget(self.th_preset, len(TAPHOLD_ROWS) + 2, 0, 1, 3)
-        clear_all = QPushButton("Clear Slot")
+        clear_all = QPushButton("Clear slot")
         clear_all.clicked.connect(self._th_clear_slot)
         g.addWidget(clear_all, len(TAPHOLD_ROWS) + 2, 3)
         g.setColumnStretch(2, 1)
         row.addWidget(box, stretch=1)
         v.addLayout(row)
         note_row = QHBoxLayout()
-        note = QLabel("Changes take effect with <b>Apply &amp; Save to Trackball EEPROM</b> below.")
+        note = QLabel("The slots are written to the trackball with <b>Done</b>.")
         note_row.addWidget(note, stretch=1)
-        back = QPushButton("← Back to Assign")
+        self.btn_th_cancel = QPushButton("Cancel")
+        self.btn_th_cancel.setToolTip("Drop the changes since the last Done")
+        self.btn_th_cancel.clicked.connect(lambda: self.discard_changes(["taphold"]))
+        self.btn_th_done = QPushButton("Done")
+        self.btn_th_done.clicked.connect(self.tapHoldDone.emit)
+        note_row.addWidget(self.btn_th_cancel)
+        note_row.addWidget(self.btn_th_done)
+        back = QPushButton("← Back to Buttons")
         back.setToolTip("Give the selected button another action")
         back.clicked.connect(self.assignTabRequested.emit)
         note_row.addWidget(back)
@@ -999,10 +1300,7 @@ class CustomFirmwarePanel(QWidget):
         self.th_list.setCurrentRow(0)
         return w
 
-    TAPHOLD_TAB = 5  # index of "6. Tap / Hold" in subtabs
-
     def show_taphold_slot(self, slot: int) -> None:
-        self.subtabs.setCurrentIndex(self.TAPHOLD_TAB)
         if 0 <= slot < self.th_list.count():
             self.th_list.setCurrentRow(slot)
 
@@ -1029,6 +1327,7 @@ class CustomFirmwarePanel(QWidget):
 
     def _th_changed(self) -> None:
         self._th_refresh_list()
+        self._show_taphold_state()
         self._th_slot_selected(self.th_list.currentRow())
         self.tapHoldEdited.emit()
 
@@ -1055,6 +1354,7 @@ class CustomFirmwarePanel(QWidget):
         slot.movement = self.th_rb_move.isChecked()
         slot.term_ms = self.th_term.value()
         self._th_refresh_list()
+        self._show_taphold_state()
         self.tapHoldEdited.emit()
 
     def refresh_taphold_presets(self) -> None:
@@ -1126,7 +1426,7 @@ class CustomFirmwarePanel(QWidget):
             if slot.empty:
                 self.cfg.taphold[i] = queue.pop(0).slot()
                 placed += 1
-        msg = f"Placed {placed} tap/hold presets in empty slots. Apply & Save to use them."
+        msg = f"Placed {placed} tap/hold presets in empty slots. Click Done to use them."
         if queue:
             msg += f" {len(queue)} did not fit (no empty slot left)."
         self.statusMessage.emit(msg)
@@ -1285,7 +1585,7 @@ class CustomFirmwarePanel(QWidget):
         client: Optional[CustomChannelClient],
         is_supported: bool,
         is_offline: bool,
-        uf2_name: str = "ploopyco_aplus_rev2_001_kde_custom.uf2",
+        uf2_name: str = "",
         model_id: str = "",
     ) -> bool:
         """Probe custom firmware channel 0x50 and populate UI. Returns True if supported.
@@ -1295,10 +1595,16 @@ class CustomFirmwarePanel(QWidget):
         self.client = None
         self.telemetry = None
         self._has_leds = False
+        self._sections_on = {key: True for key in self.sections}  # stock firmware reports none
+        self._per_layer = False
         self._set_running_text(None)
+        self._show_variants(model_id if is_supported else "", "")
         self.btn_build_flash.setEnabled(is_supported)
+        self.btn_flash_file.setEnabled(is_supported)
+        self.btn_fw_info.setVisible(is_supported)
+        self.lbl_led_update.hide()
         if not is_supported:
-            self.fw_banner.setText("No KDE custom firmware exists for this model; these settings are unavailable.")
+            self.fw_banner.setText("No Kloopy firmware exists for this model; its settings are unavailable.")
             self._set_controls_enabled(False)
             self.btn_bootloader.setEnabled(False)
             return False
@@ -1306,10 +1612,12 @@ class CustomFirmwarePanel(QWidget):
         self.btn_bootloader.setEnabled(not is_offline)
         telemetry = client.probe_telemetry() if client is not None else None
         if telemetry is None:
-            self.fw_banner.setText(
-                "Stock firmware: these settings need Kloopy's custom firmware. You can browse them; "
-                "use Build & Flash Firmware… to install it."
-            )
+            if client is None:
+                self.fw_banner.setText("No trackball is connected.")
+            else:
+                self.fw_banner.setText("Ploopy's own firmware")
+                self._set_running_text("Buttons and layers work. Choosing gestures, scrolling and the settings kept "
+                                       "on the trackball need Kloopy's firmware.")
             self._set_controls_enabled(False)
             return False
 
@@ -1318,24 +1626,43 @@ class CustomFirmwarePanel(QWidget):
         self._has_leds = telemetry.has(CAP_LEDS)
         self._apply_capabilities(telemetry)
         self.cfg = client.read_all()
-        mode_tag = "Offline Simulation" if is_offline else f"Custom FW v{telemetry.protocol_version} • {telemetry.current_cpi} DPI"
-        self.fw_banner.setText(f"Custom QMK Firmware Active ({mode_tag})")
-        if not is_offline:
-            self._set_running_text(running_firmware_text(model_id, telemetry.recipe_id))
+        self.fw_banner.setText("Kloopy's firmware" + (" (offline preview)" if is_offline else ""))
+        self.btn_fw_info.hide()
+        if not is_offline or telemetry.recipe_id:
+            self._show_running_firmware(model_id, telemetry)
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
         self.mark_saved()
         self.refresh_sysinfo()
         return True
 
+    def _show_running_firmware(self, model_id: str, tel: LiveTelemetry) -> None:
+        from . import firmware_builder
+        from .firmware_variants import variant_for_recipe_id
+
+        self._set_running_text(running_firmware_text(model_id, tel.recipe_id, tel.build_date))
+        v = variant_for_recipe_id(model_id, tel.recipe_id) if tel.recipe_id else None
+        self._show_variants(model_id, v.id if v is not None else "", tel.build_date)
+        details = [f"Protocol v{tel.protocol_version}"]
+        if tel.build_flags is not None:
+            details.append(firmware_builder.describe_build_flags(tel.build_flags, tel.build_layer_count or 0))
+        if tel.recipe_id:
+            details.append(f"recipe {tel.recipe_id:08x}")
+        details.append({"jump": "bootloader: at once", "confirm": "bootloader: after a 2 s hold on the trackball",
+                        "off": "bootloader: only by hand"}[tel.boot_mode])
+        self.lbl_fw_details.setText(" · ".join(details))
+        self.lbl_fw_details.setVisible(self._expert)
+
     def _set_running_text(self, text: Optional[str]) -> None:
-        """The "Running: …" line under the banner; hidden when there is nothing to say."""
+        """The line under the firmware's name; hidden when there is nothing to say."""
         self.lbl_running.setText(text or "")
         self.lbl_running.setVisible(bool(text))
-        self.btn_change_variant.setVisible(bool(text))
+        self.lbl_fw_details.setText("")
+        self.lbl_fw_details.hide()
 
-    # ---- unsaved changes ----
-    def _ui_snapshot(self) -> Dict:
+    # ---- what is stored on the trackball (saving.py decides when) ----
+    def ui_snapshot(self) -> Dict:
+        """The settings as shown, part by part."""
         return copy.deepcopy(self.collect_config_from_ui().to_dict())
 
     def mark_saved(self, part: Optional[str] = None) -> None:
@@ -1343,18 +1670,34 @@ class CustomFirmwarePanel(QWidget):
         partial save."""
         if self.client is None:
             self._saved_snapshot = None
-        elif part is None or getattr(self, "_saved_snapshot", None) is None:
-            self._saved_snapshot = self._ui_snapshot()
+            self.undo_base = None
+        elif part is None or self._saved_snapshot is None:
+            self._saved_snapshot = self.ui_snapshot()
+            self.undo_base = copy.deepcopy(self._saved_snapshot)
         else:
-            self._saved_snapshot[part] = self._ui_snapshot()[part]
-        self.check_unsaved()
+            self._saved_snapshot[part] = self.ui_snapshot()[part]
+            self.undo_base[part] = copy.deepcopy(self._saved_snapshot[part])
+        self._show_taphold_state()
 
-    def commit_wheels(self) -> None:
-        """Store wheel settings already written to the trackball. A commit stores all its
-        current settings, also LED changes only shown so far: those step aside for it."""
-        saved = (getattr(self, "_saved_snapshot", None) or {}).get("leds")
+    def saved_part(self, part: str):
+        return copy.deepcopy(self._saved_snapshot[part])
+
+    def dirty_parts(self) -> List[str]:
+        """The parts that differ from the trackball."""
+        if self.client is None or self._saved_snapshot is None:
+            return []
+        now = self.ui_snapshot()
+        return [p for p in now if now[p] != self._saved_snapshot[p]]
+
+    def is_dirty(self) -> bool:
+        return bool(self.dirty_parts())
+
+    def _commit(self, parts: List[str]) -> None:
+        """Store `parts`, already written to the trackball. A commit stores all its current
+        settings, also LED changes only shown so far: those step aside for it."""
+        saved = (self._saved_snapshot or {}).get("leds")
         live = self.collect_config_from_ui().leds
-        aside = saved is not None and live.to_dict() != saved
+        aside = saved is not None and "leds" not in parts and live.to_dict() != saved
         if aside:
             self.client.write_leds(LedSettings.from_dict(saved))
         try:
@@ -1362,65 +1705,137 @@ class CustomFirmwarePanel(QWidget):
         finally:
             if aside:
                 self.client.write_leds(live)
-        self.mark_saved("wheels")
+        for part in parts:
+            self.mark_saved(part)
 
-    def discard_changes(self) -> None:
-        """Back to what is saved, here and for the LEDs, which show changes at once."""
-        snap = getattr(self, "_saved_snapshot", None)
-        if self.client is None or snap is None:
+    def commit_wheels(self) -> None:
+        """Store wheel settings already written to the trackball."""
+        self._commit(["wheels"])
+
+    def store(self, parts: List[str]) -> None:
+        """Write and store only these parts as shown; the others stay as they are."""
+        if self.client is None or not parts:
             return
-        self.load_config_into_ui(CustomFwConfig.from_dict(copy.deepcopy(snap)))
+        cfg, client = self.collect_config_from_ui(), self.client
+        parts = list(parts)
+        if "wheels" in parts:
+            client.write_wheels(cfg.wheels)
+        if "gestures" in parts:
+            client.write_gestures(cfg.gestures)
+        if "leds" in parts:
+            client.write_leds(cfg.leds)
+        if "hardware" in parts:
+            client.write_hardware(cfg.hardware)
+        if client.has_extras and ("hardware" in parts or "extras" in parts):
+            # carries the full-range angle that the hardware value clamps
+            client.write_extras(cfg.extras, cfg.hardware.sensor_angle_deg)
+        if "taphold" in parts and client.has_taphold:
+            for i, slot in enumerate(cfg.taphold[:TAPHOLD_SLOTS]):
+                client.write_taphold(i, slot)
+        self._commit(parts)
+
+    def show_config(self, cfg: CustomFwConfig) -> None:
+        """Show `cfg` here, and its LEDs on the ring; nothing is stored."""
+        self.load_config_into_ui(cfg)
         if self._has_leds:
             try:
                 self.client.write_leds(self.cfg.leds)
             except Exception:
                 pass  # unplugged: it starts with the saved settings anyway
-        self.check_unsaved()
         self.configEdited.emit()
 
-    def is_dirty(self) -> bool:
-        snap = getattr(self, "_saved_snapshot", None)
-        if self.client is None or snap is None:
-            return False
-        return self._ui_snapshot() != snap
+    def discard_changes(self, parts: Optional[List[str]] = None) -> None:
+        """Back to what is stored: everything, or only these parts."""
+        if self.client is None or self._saved_snapshot is None:
+            return
+        parts = [p for p in self.dirty_parts() if parts is None or p in parts]
+        if not parts:
+            return
+        old = {p: self.saved_part(p) for p in parts}
+        self.show_config(CustomFwConfig.from_dict({**self.ui_snapshot(), **old}))
+        for p in parts:
+            self.undo_base[p] = copy.deepcopy(old[p])
+        self._show_taphold_state()
 
-    def check_unsaved(self) -> bool:
-        """Update the Apply button and tell the window; returns whether anything is unsaved."""
-        dirty = self.is_dirty()
-        if dirty != getattr(self, "_shown_dirty", False):
-            self._shown_dirty = dirty
-            self.btn_apply_eeprom.setText(
-                "Apply && Save to Trackball EEPROM  •  unsaved changes" if dirty
-                else "Apply && Save to Trackball EEPROM"
-            )
-            f = self.btn_apply_eeprom.font()
-            f.setBold(dirty)
-            self.btn_apply_eeprom.setFont(f)
-            self.unsavedChanged.emit(dirty)
-        return dirty
+    def _show_taphold_state(self) -> None:
+        dirty = "taphold" in self.dirty_parts()
+        self.btn_th_done.setText("Done •" if dirty else "Done")
+        self.btn_th_done.setEnabled(dirty)
+        self.btn_th_cancel.setEnabled(dirty)
 
     def _on_pulse_style_changed(self, *_args) -> None:
         on = (self.cmb_led_pulse.currentData() or "off") != "off"
         for chk in self._pulse_checks:
             chk.setEnabled(on)
+        self._update_led_deps()
+
+    def _update_led_deps(self, *_args) -> None:
+        """Two switches do nothing without another one (pk_refresh_leds, pk_trigger_blink)."""
+        if not hasattr(self, "cmb_led_pulse"):
+            return
+        pulse = (self.cmb_led_pulse.currentData() or "off") != "off"
+        own = any(c.currentData() in ("breathe", "laser", "rainbow") for c in getattr(self, "_layer_fx_cmbs", ()))
+        self.cmb_pulse_speed.setEnabled(pulse or own)
+        self.chk_pulse_drag.setEnabled(pulse and self.chk_led_drag.isChecked())
+        self.chk_pulse_drag.setToolTip("" if self.chk_led_drag.isChecked() else
+                                       "Needs the ring's own colour while scrolling.")
+        if hasattr(self, "dir_box"):
+            follows = any(c.currentData() == "motion" for c in self._layer_fx_cmbs)
+            self.dir_box.setVisible(follows and getattr(self, "_dirs_ok", True))
+        self.chk_gest_blink.setEnabled(self.chk_led_blink.isChecked())
+        self.chk_gest_blink.setToolTip("" if self.chk_led_blink.isChecked() else
+                                       "Needs “Blink to confirm a change” on the LED ring page.")
+
+    def _apply_led_theme(self, _index: int) -> None:
+        """Through the controls, like edits by hand: saved and undone the same way."""
+        fields = next((f for n, _w, f in LED_THEMES if n == self.cmb_led_theme.currentData()), None)
+        self.cmb_led_theme.setCurrentIndex(0)
+        if fields is None:
+            return
+        for chk, key in ((self.chk_led_enabled, "enabled"), (self.chk_led_fade, "fade"),
+                         (self.chk_led_drag, "show_drag_scroll_color"), (self.chk_led_blink, "blink_on_change"),
+                         (self.chk_led_sniper, "sniper_color"), (self.chk_led_caps, "caps_color"),
+                         (self.chk_pulse_drag, "pulse_drag_scroll"), (self.chk_pulse_gesture, "pulse_gesture"),
+                         (self.chk_pulse_layers, "pulse_layers"), (self.chk_pulse_sniper, "pulse_sniper"),
+                         (self.chk_led_dim, "idle_dim")):
+            chk.setChecked(fields[key])
+        self.spn_led_idle.setValue(fields["idle_timeout_sec"])
+        for cmb, value in [(self.cmb_led_pulse, fields["pulse_style"]), (self.cmb_pulse_speed, fields["pulse_speed"]),
+                           *zip(self._layer_fx_cmbs, fields["layer_fx"])]:
+            cmb.setCurrentIndex(cmb.findData(value))
+
+    def _set_every_layer_fx(self, _index: int) -> None:
+        fx = self.cmb_fx_all.currentData()
+        if fx is not None:
+            for cmb in self._layer_fx_cmbs:
+                cmb.setCurrentIndex(cmb.findData(fx))
+        self.cmb_fx_all.setCurrentIndex(0)
+
+    def _show_led_idle(self, *_args) -> None:
+        """Basic mode's list, plus the value in use if it isn't one of the usual ones."""
+        now = self.spn_led_idle.value()
+        items = {0: "Never", 60: "After 1 minute", 300: "After 5 minutes",
+                 600: "After 10 minutes", 1800: "After 30 minutes"}
+        items.setdefault(now, f"After {now} seconds")
+        self.cmb_led_idle.clear()
+        for sec, label in sorted(items.items()):
+            self.cmb_led_idle.addItem(label, sec)
+        self.chk_led_dim.setEnabled(now > 0)
+        self.cmb_led_idle.setCurrentIndex(self.cmb_led_idle.findData(now))
 
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
-        """Show only the tabs the firmware reports (protocol v2 feature flags)."""
-        for idx, cap in enumerate(
-            (CAP_WHEELS, CAP_GESTURES, CAP_LEDS, CAP_HARDWARE, CAP_EXTRAS, CAP_TAPHOLD, CAP_SYSINFO)
-        ):
-            self.subtabs.setTabVisible(idx, telemetry.has(cap))
-        self.chk_led_fade.setVisible(telemetry.has_led_fade)
-        self.pulse_box.setVisible(telemetry.has_led_pulse)
-        self.lbl_led_pulse.setVisible(telemetry.has_led_pulse)
+        """Show only the settings the firmware reports (protocol v2 feature flags)."""
+        self._per_layer = telemetry.has_layer_gestures
+        self._sections_on = {key: telemetry.has(cap) for key, cap in (
+            ("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS), ("hardware", CAP_HARDWARE),
+            ("extras", CAP_EXTRAS), ("taphold", CAP_TAPHOLD), ("device", CAP_SYSINFO))}
+        self.set_expert(self._expert)
         per_layer = telemetry.has_layer_gestures
         self._per_layer = per_layer
-        self.lbl_layer_gestures.setVisible(per_layer)
         self.lbl_gest_layer.setVisible(per_layer)
         # the compass shows the current layer's cells (set_layer_gestures); clicking a
         # direction selects that cell for the Assign pane. The global table isn't used.
-        for wdg in (self._gesture_edit_box, self._btn_kde_gest):
-            wdg.setEnabled(not per_layer)
+        self._btn_kde_gest.setEnabled(not per_layer)
         self._refresh_compass()
         # v1 firmware stores the angle as int8 and the UI historically offered ±60°
         limit = 180 if telemetry.has(CAP_EXTRAS) else 60
@@ -1432,14 +1847,89 @@ class CustomFirmwarePanel(QWidget):
         self.spn_sniper_dpi.setRange(sniper_min, min(4000, telemetry.dpi_max))
 
     def _set_controls_enabled(self, enabled: bool) -> None:
-        # Disable only the settings inside each page: the sub-tab bar and the scroll areas
-        # stay usable, so the settings can be browsed on stock firmware too.
-        for i in range(self.subtabs.count()):
-            page = self.subtabs.widget(i)
-            inner = page.widget() if isinstance(page, QScrollArea) else None
-            (inner or page).setEnabled(enabled)
-        self.btn_apply_eeprom.setEnabled(enabled)
+        # Disable only the settings: the pages and their scroll areas stay usable, so the
+        # settings can be browsed on stock firmware too.
+        for section in self.sections.values():
+            section.setEnabled(enabled)
         self.btn_reset_custom.setEnabled(enabled)
+
+    def set_model(self, model) -> None:
+        """The parts this trackball has. On stock firmware nothing reports them."""
+        self._model_wheels, self._model_leds = model.has_wheels, model.has_leds
+
+    def section_on(self, key: str) -> bool:
+        """Whether this trackball has these settings."""
+        return self._sections_on[key] and {"wheels": self._model_wheels, "leds": self._model_leds}.get(key, True)
+
+    def set_expert(self, on: bool) -> None:
+        """Basic mode hides the finer settings; their values stay as they are."""
+        self._expert = on
+        self.own_build_card.setVisible(on)
+        self.btn_reset_custom.setVisible(on)
+        self.lbl_fw_details.setVisible(on and bool(self.lbl_fw_details.text()))
+        for key in ("wheels", "hardware", "extras", "device"):  # basic mode: basic_ui.BasicPointerPage
+            self.sections[key].setVisible(self.section_on(key) and on)
+        tel = self.telemetry
+        self._btn_kde_gest.setVisible(not self._per_layer)
+        self.gest_tiles.setVisible(not on)  # expert mode has the full list there
+        if on:
+            self._gest_left.addWidget(self.gest_options)
+        else:
+            self._gest_side.insertWidget(self._gest_side.count() - 1, self.gest_options)
+        self.lbl_gest_title.setVisible(not on)
+        self.lbl_gest_how.setText("Hold the gesture button and flick the ball. " + (
+            "Each layer has its own gestures. " if self._per_layer else "")
+            + "Drag an action onto a direction, or click the direction and then the action.")
+        self.chk_guide.setVisible(tel is not None and tel.has_events)
+        for w in (self.chk_gest_4way, self.spn_gest_thresh):
+            set_row_visible(w, on)
+        # the LED page is the same in both modes, apart from numbers and a few words
+        set_row_visible(self.chk_gest_blink, self._model_leds)
+        set_row_visible(self.chk_led_fade, tel is None or tel.has_led_fade)
+        set_row_visible(self.pulse_box, tel is None or tel.has_led_pulse)
+        ext = tel is None or tel.has_led_ext
+        for w in (self.chk_led_sniper, self.chk_led_caps):
+            set_row_visible(w, ext)
+        for w in (self.chk_led_dim, self.btn_col_sniper, self.btn_col_caps):
+            w.setVisible(ext)
+        self.cmb_pulse_speed.setVisible(ext)
+        self._layer_fx_ok = tel is None or tel.has_layer_fx
+        self._dirs_ok = tel is None or tel.has_dirs
+        self.fx_all_box.setVisible(self._layer_fx_ok)
+        set_row_visible(self.cmb_led_theme, self._layer_fx_ok)
+        self.lbl_led_update.setVisible(not self._dirs_ok and self._has_leds)
+        self._update_led_deps()
+        self.spn_led_bright.setVisible(on)
+        self.spn_led_idle.setVisible(on)
+        self.cmb_led_idle.setVisible(not on)
+        scroll = "drag scroll is on" if on else "you scroll with the ball"
+        self.chk_led_drag.setText(f"Own colour while {scroll}")
+        self.chk_pulse_drag.setText("Drag scroll" if on else "Scrolling")
+        self._refresh_swatch_titles()
+
+    def set_layer_titles(self, titles: List[str], hidden: Set[int]) -> None:
+        """Basic mode: the colours by the layers' names, only for the layers in use."""
+        if (titles, hidden) != (self._layer_titles, self._hidden_layers):
+            self._layer_titles, self._hidden_layers = list(titles), set(hidden)
+            self._refresh_swatch_titles()
+
+    def _refresh_swatch_titles(self) -> None:
+        for i, btn in enumerate(self._layer_color_btns):
+            hx = qmk_hs_to_hex(*self.cfg.leds.layer_hs[i])
+            self._style_swatch(btn, self._swatch_title(i), hx)
+            btn.setVisible(self._expert or i not in self._hidden_layers)
+            self._layer_fx_cmbs[i].setVisible(not btn.isHidden() and getattr(self, "_layer_fx_ok", True))
+            self._layer_fx_cmbs[i].setAccessibleName(f"Effect of {self._swatch_title(i)}")
+        shown = [i for i, b in enumerate(self._layer_color_btns) if not b.isHidden()]
+        for n, i in enumerate(shown):  # no gaps for the layers left out
+            self._color_grid.addWidget(self._layer_color_btns[i], 2 * (n // 4), n % 4)
+            self._color_grid.addWidget(self._layer_fx_cmbs[i], 2 * (n // 4) + 1, n % 4)
+        self._style_state_swatches()
+
+    def _swatch_title(self, i: int) -> str:
+        if self._expert or i >= len(self._layer_titles):
+            return f"L{i}"
+        return self._layer_titles[i].replace("&", "&&")
 
     def sync_selected_layer(self, layer: int) -> None:
         if 0 <= layer < 8:
@@ -1470,7 +1960,6 @@ class CustomFirmwarePanel(QWidget):
             self.chk_gest_blink.setChecked(g.blink_on_trigger)
             self.spn_gest_thresh.setValue(g.threshold)
             self._refresh_compass()
-            self._populate_selected_gesture_field()
 
             # LEDs
             l = cfg.leds
@@ -1486,6 +1975,14 @@ class CustomFirmwarePanel(QWidget):
             self.chk_pulse_layers.setChecked(l.pulse_layers)
             self.chk_pulse_sniper.setChecked(l.pulse_sniper)
             self.spn_led_idle.setValue(l.idle_timeout_sec)
+            self.chk_led_dim.setChecked(l.idle_dim)
+            self.chk_led_sniper.setChecked(l.sniper_color)
+            self.chk_led_caps.setChecked(l.caps_color)
+            self.cmb_pulse_speed.setCurrentIndex(max(0, self.cmb_pulse_speed.findData(l.pulse_speed)))
+            for cmb, fx in zip(self._layer_fx_cmbs, l.layer_fx):
+                cmb.setCurrentIndex(max(0, cmb.findData(fx)))
+            for cmb, name in zip(self._dir_cmbs, l.dir_colors):
+                cmb.setCurrentIndex(max(0, cmb.findData(name)))
             self._refresh_color_swatches()
 
             # Hardware
@@ -1536,15 +2033,25 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.leds.brightness = self.spn_led_bright.value()
         self.cfg.leds.show_drag_scroll_color = self.chk_led_drag.isChecked()
         self.cfg.leds.blink_on_change = self.chk_led_blink.isChecked()
-        if not self.chk_led_fade.isHidden():  # hidden: the firmware can't fade, keep its bit
+        tel = self.telemetry
+        if tel is not None and tel.has_led_fade:  # else keep its bit
             self.cfg.leds.fade = self.chk_led_fade.isChecked()
-        if not self.pulse_box.isHidden():  # hidden: the firmware has no pulse, keep its value
+        if tel is not None and tel.has_led_pulse:  # else keep its value
             self.cfg.leds.pulse_style = self.cmb_led_pulse.currentData() or "off"
             self.cfg.leds.pulse_drag_scroll = self.chk_pulse_drag.isChecked()
             self.cfg.leds.pulse_gesture = self.chk_pulse_gesture.isChecked()
             self.cfg.leds.pulse_layers = self.chk_pulse_layers.isChecked()
             self.cfg.leds.pulse_sniper = self.chk_pulse_sniper.isChecked()
         self.cfg.leds.idle_timeout_sec = self.spn_led_idle.value()
+        if tel is not None and tel.has_led_ext:  # else keep the values
+            self.cfg.leds.idle_dim = self.chk_led_dim.isChecked()
+            self.cfg.leds.sniper_color = self.chk_led_sniper.isChecked()
+            self.cfg.leds.caps_color = self.chk_led_caps.isChecked()
+            self.cfg.leds.pulse_speed = self.cmb_pulse_speed.currentData() or "normal"
+        if tel is not None and tel.has_layer_fx:
+            self.cfg.leds.layer_fx = [c.currentData() or "auto" for c in self._layer_fx_cmbs]
+        if tel is not None and tel.has_dirs:
+            self.cfg.leds.dir_colors = [c.currentData() or "layer" for c in self._dir_cmbs]
 
         hw = self.cfg.hardware
         hw.dpi_presets = [sp.value() for sp in self._dpi_spins]
@@ -1627,13 +2134,13 @@ class CustomFirmwarePanel(QWidget):
     # ---- Gesture Helpers ----
 
     def set_layer_gestures(self, layer: int, codes: List[int], title: str,
-                           names: Optional[Dict[int, str]] = None) -> None:
+                           names: Optional[Dict[int, str]] = None, trigger: str = "") -> None:
         """Per-layer firmware: the 8 gesture actions in effect on `layer` (transparent cells
         already resolved), shown in the compass instead of the unused global table."""
         self._layer_codes = list(codes[:8])
         self._layer_gesture_names = dict(names or {})
-        self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b> · {title}" if title
-                                    else f"<b>Gestures on layer {layer}</b>")
+        self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b>" + (f" · {html.escape(title)}" if title else "")
+                                    + (f"<br>{html.escape(trigger)}." if trigger else ""))
         self._refresh_compass()
 
     def _compass_codes(self) -> List[int]:
@@ -1646,48 +2153,68 @@ class CustomFirmwarePanel(QWidget):
                                self._selected_gesture_dir,
                                getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {})
 
+        self._show_gesture_choice()
+
+    def _show_gesture_choice(self) -> None:
+        """The selected direction above the tiles, and its action framed."""
+        idx = self._selected_gesture_dir
+        if self.chk_gest_4way.isChecked() and idx & 1:
+            idx = self._selected_gesture_dir = 0  # as the wheel does
+        code = self._compass_codes()[idx]
+        names = getattr(self, "_layer_gesture_names", {}) if self._per_layer else {}
+        self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}: {names.get(idx) or action_label(code)[0]}")
+        self.gest_tiles.set_current(code, True)
+
+    def set_gesture(self, idx: int, code: int) -> None:
+        """Give a direction an action: from the tiles, the list or a drop on the wheel."""
+        problem = gesture_tap_problem(code)
+        if problem:
+            self.statusMessage.emit(f"A gesture only taps its action: {describe_keycode(code)} won't work ({problem}).")
+            return
+        self._selected_gesture_dir = idx
+        if self._per_layer:
+            self.gestureCellAssigned.emit(idx, code)
+            return
+        self.cfg.gestures.keycodes[idx] = code
+        self._refresh_compass()
+
+    def _on_gesture_dropped(self, idx: int, code: int) -> None:
+        self.set_gesture(idx, code)
+
+    def _pick_gesture_action(self) -> None:
+        if self.pick_keycode is None:
+            return
+        idx = self._selected_gesture_dir
+        code = self.pick_keycode(f"Gesture {GESTURE_DIRECTIONS[idx][2]}: action")
+        if code is not None:
+            self.set_gesture(idx, code)
+
     def _on_gesture_dir_selected(self, idx: int) -> None:
         self._selected_gesture_dir = idx
-        if getattr(self, "_per_layer", False):
-            self.gestureCellSelected.emit(idx)
-            return
-        self._populate_selected_gesture_field()
+        self._show_gesture_choice()
+        self.gestureSelected.emit(self._selected_gesture_dir)
 
-    def _populate_selected_gesture_field(self) -> None:
-        idx = self._selected_gesture_dir
-        _, _, full_name = GESTURE_DIRECTIONS[idx]
-        kc = self.cfg.gestures.keycodes[idx]
-        self.lbl_gesture_dir.setText(f"<b>{full_name}</b> — {describe_keycode(kc)}")
-        self.edt_gesture_kc.setText(format_keycode(kc))
+    def select_gesture(self, idx: int) -> int:
+        """Select a direction from outside; returns the one selected (four directions only: no diagonals)."""
+        self._selected_gesture_dir = idx
+        self._refresh_compass()
+        return self._selected_gesture_dir
+
+    @property
+    def selected_gesture(self) -> int:
+        return self._selected_gesture_dir
+
+    def gesture_code(self) -> int:
+        """The action of the selected direction."""
+        return self._compass_codes()[self._selected_gesture_dir]
 
     def refresh_action_names(self) -> None:
         """The user renamed an action: show it on the gesture wheel and the tap/hold slots."""
-        self._populate_selected_gesture_field()
+        self._th_refresh_list()
         self._th_slot_selected(self.th_list.currentRow())
-        self.update()
-        for child in self.findChildren(QWidget):
-            child.update()
-
-    def _on_gesture_kc_edited(self) -> None:
-        if self._syncing:
-            return
-        try:
-            kc = parse_keycode(self.edt_gesture_kc.text())
-        except ValueError as exc:
-            self.statusMessage.emit(f"Invalid gesture shortcut: {exc}")
-            return
-        self.cfg.gestures.keycodes[self._selected_gesture_dir] = kc
-        self._populate_selected_gesture_field()
-        self._refresh_compass()
-
-    def _on_gesture_preset_picked(self, combo_idx: int) -> None:
-        code = self.cmb_gesture_preset.itemData(combo_idx)
-        if code is None:
-            return
-        self.cfg.gestures.keycodes[self._selected_gesture_dir] = int(code)
-        self.cmb_gesture_preset.setCurrentIndex(0)
-        self._populate_selected_gesture_field()
-        self._refresh_compass()
+        # only what shows names: walking all children also met Qt's internal ones, which can be
+        # deleted meanwhile (a rare crash)
+        self.compass.update()
 
     def _on_gesture_opts_changed(self) -> None:
         if self._syncing:
@@ -1698,9 +2225,8 @@ class CustomFirmwarePanel(QWidget):
         """Load the recommended set for this computer (name kept: tests and callers use it)."""
         name, keycodes = recommended_gestures(platform_support.desktop())
         self.cfg.gestures.keycodes = list(keycodes)
-        self._populate_selected_gesture_field()
         self._refresh_compass()
-        self.statusMessage.emit(f"Loaded {name} gesture defaults (click Apply & Save to write).")
+        self.statusMessage.emit(f"Loaded {name} gesture defaults.")
 
     # ---- LED Helpers ----
 
@@ -1709,24 +2235,30 @@ class CustomFirmwarePanel(QWidget):
         for i, btn in enumerate(self._layer_color_btns):
             hx = qmk_hs_to_hex(*self.cfg.leds.layer_hs[i])
             canvas_colors[i] = QColor(hx)
-            self._style_swatch(btn, f"L{i}", hx)
-        self._style_swatch(self.btn_col_drag, "Drag Scroll", qmk_hs_to_hex(*self.cfg.leds.drag_scroll_hs))
-        self._style_swatch(self.btn_col_gest, "Gesture", qmk_hs_to_hex(*self.cfg.leds.gesture_hs))
-        self._style_swatch(self.btn_col_blink, "Blink", qmk_hs_to_hex(*self.cfg.leds.blink_hs))
+            self._style_swatch(btn, self._swatch_title(i), hx)
+        self._style_state_swatches()
         # devices without LEDs keep the canvas's default layer colours
         self.ledColorsChanged.emit(canvas_colors if getattr(self, "_has_leds", False) else {})
 
+    def _style_state_swatches(self) -> None:
+        self._style_swatch(self.btn_col_drag, "Drag Scroll" if self._expert else "Scrolling", qmk_hs_to_hex(*self.cfg.leds.drag_scroll_hs))
+        self._style_swatch(self.btn_col_gest, "Gesture", qmk_hs_to_hex(*self.cfg.leds.gesture_hs))
+        self._style_swatch(self.btn_col_blink, "Blink", qmk_hs_to_hex(*self.cfg.leds.blink_hs))
+        self._style_swatch(self.btn_col_sniper, "Sniper", qmk_hs_to_hex(*self.cfg.leds.sniper_hs))
+        self._style_swatch(self.btn_col_caps, "Caps Lock", qmk_hs_to_hex(*self.cfg.leds.caps_hs))
+
     def _style_swatch(self, btn: QPushButton, title: str, hx: str) -> None:
         c = QColor(hx)
-        fg = "#0f172a" if c.lightness() > 145 else "#f8fafc"
-        btn.setText(f"{title} ({hx})")
+        fg = "#0f172a" if qGray(c.rgb()) > 150 else "#f8fafc"
+        btn.setText(f"{title} ({hx})" if self._expert else title)
         btn.setStyleSheet(
-            f"background-color: {hx}; color: {fg}; font-weight: bold; padding: 6px; border-radius: 5px;"
+            f"background-color: {hx}; color: {fg}; font-weight: bold; padding: 6px; border-radius: 5px; "
+            "border: 1px solid palette(mid);"
         )
 
     def _pick_layer_color(self, layer_idx: int) -> None:
         cur = QColor(qmk_hs_to_hex(*self.cfg.leds.layer_hs[layer_idx]))
-        chosen = QColorDialog.getColor(cur, self, f"Pick Layer {layer_idx} LED Ring Color")
+        chosen = QColorDialog.getColor(cur, self, f"Pick Layer {layer_idx} LED colour")
         if not chosen.isValid():
             return
         self.cfg.leds.layer_hs[layer_idx] = hex_to_qmk_hs(chosen.name())
@@ -1735,7 +2267,7 @@ class CustomFirmwarePanel(QWidget):
 
     def edit_layer_color(self, layer_idx: int, parent: Optional[QWidget] = None) -> bool:
         """Colour window for one layer's LED ring, opened from a click on the ball. The colour
-        shows on the trackball while choosing (RAM only); OK saves it, Cancel restores it."""
+        shows on the trackball while choosing (RAM only); Cancel restores it. True: chosen."""
         if self.client is None or not (0 <= layer_idx < len(self.cfg.leds.layer_hs)):
             return False
         old = tuple(self.cfg.leds.layer_hs[layer_idx])
@@ -1752,13 +2284,6 @@ class CustomFirmwarePanel(QWidget):
         accepted = dlg.exec() == QColorDialog.DialogCode.Accepted
         if accepted and dlg.selectedColor().isValid():
             preview(dlg.selectedColor())
-            try:
-                self.client.write_leds(self.collect_config_from_ui().leds)
-                self.client.commit_eeprom()
-            except Exception as exc:
-                QMessageBox.warning(self, "LED colour not saved", str(exc))
-                return False
-            self.mark_saved("leds")
             return True
         self.cfg.leds.layer_hs[layer_idx] = old
         self._refresh_color_swatches()
@@ -1766,9 +2291,10 @@ class CustomFirmwarePanel(QWidget):
         return False
 
     def _pick_state_color(self, which: str) -> None:
-        attr = {"drag": "drag_scroll_hs", "gesture": "gesture_hs", "blink": "blink_hs"}[which]
+        attr = {"drag": "drag_scroll_hs", "gesture": "gesture_hs", "blink": "blink_hs",
+                "sniper": "sniper_hs", "caps lock": "caps_hs"}[which]
         cur = QColor(qmk_hs_to_hex(*getattr(self.cfg.leds, attr)))
-        chosen = QColorDialog.getColor(cur, self, f"Pick {which.title()} LED Color")
+        chosen = QColorDialog.getColor(cur, self, f"Pick {which.title()} LED colour")
         if not chosen.isValid():
             return
         setattr(self.cfg.leds, attr, hex_to_qmk_hs(chosen.name()))
@@ -1796,7 +2322,7 @@ class CustomFirmwarePanel(QWidget):
             self.client.write_all(cfg, save=True)
             self.mark_saved()
             self.configEdited.emit()
-            self.statusMessage.emit("Saved custom firmware settings to the trackball's EEPROM.")
+            self.statusMessage.emit("Saved the settings on the trackball.")
             return True
         except Exception as exc:
             QMessageBox.warning(self, "Custom Channel Write Error", str(exc))
@@ -1807,16 +2333,18 @@ class CustomFirmwarePanel(QWidget):
             return
         ans = QMessageBox.question(
             self,
-            "Reset Custom Firmware Defaults",
-            "Reset Scroll Wheels, Mouse Gestures, LED colors, and DPI/Drag-Scroll settings back to defaults?",
+            "Reset settings to defaults",
+            "Reset the scroll wheels, gestures, LED ring, DPI, drag scroll and tap/hold slots to defaults?",
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
+        old = copy.deepcopy(self._saved_snapshot)
         try:
             self.client.reset_defaults()
             self.cfg = self.client.read_all()
             self.load_config_into_ui(self.cfg)
             self.mark_saved()
-            self.statusMessage.emit("Reset custom firmware settings to defaults.")
+            self.settingsReset.emit(old)
+            self.statusMessage.emit("Reset the settings to defaults.")
         except Exception as exc:
             QMessageBox.warning(self, "Reset Failed", str(exc))

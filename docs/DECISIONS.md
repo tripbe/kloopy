@@ -64,8 +64,8 @@ APIs (its pip package ships the library for both). Details that matter:
 ## 5. Firmware: built by CI, flashed by any computer
 
 **Decision:** CI builds the firmware for every push; ready-made files for all three
-trackballs are kept in `firmware/prebuilt/`. Kloopy's Build & Flash offers "Flash
-Ready-Made Firmware" and "Choose File…" when the computer can't build.
+trackballs are kept in `firmware/prebuilt/`. Kloopy's firmware window offers them, and any
+`.uf2` file, also when the computer can't build.
 
 **Why:** the firmware runs on the trackball, so one file works whatever computer flashes
 it. Installing the QMK toolchain on Windows (QMK MSYS) or an old Mac (unsupported by
@@ -199,3 +199,28 @@ tap/hold slots, hold-only Ploopy keys) are refused for cells in the Assign pane,
 and noted on import (`keycodes.gesture_tap_problem`). Kloopy draws the A+ and Adept cells in
 a 3×3 panel next to (wide window) or below the device; the Nano 2 keeps them around the ball.
 
+## 12. The user chooses how changes are saved (2026-12)
+
+Until now buttons were written at once, firmware settings with "Apply & Save", macros with their own
+button, and Undo covered only some of it. Now a setting decides for all of them: at once with Undo (the
+default), or waiting for Save. Macros and tap/hold slots keep a "Done" in both, because a half-finished
+one must not run. Settings are stored a moment after the last change, not on every slider step, to spare
+the flash. Names and the computer's own mouse settings aren't on the trackball and are stored directly.
+
+## 13. One set of pages, two modes (2026-12)
+
+Basic mode hides the expert parts of a page or shows its own controls instead (tiles, sliders;
+`basic_ui.py`). Those hold no values: they move the expert controls, so there is one value per setting,
+one undo and one way to the trackball, and switching can't change anything. A hidden setting that does
+something is named in a line on the page. Expert mode has everything. Kloopy asks once, at the first start
+or after the update, which mode to use; without an answer it stays in expert mode and asks again.
+
+## 14. Firmware in three steps, and what "Done" means (2026-12)
+
+Choose, check, flash, instead of everything in one window. The check page replaces the confirmation box; the
+trackball is only asked for the 2 s hold after the click on Flash, because it waits just 10 s, and a run can't
+be left without a question. The backup is read from the trackball at that click, and without it nothing is
+flashed. A bootloader drive that appears while the trackball is still connected may belong to another board, so
+Kloopy asks; with two drives it waits. The file must still have the SHA-256 it had when checked. A run counts as
+done only if the trackball reports the recipe id found in the file (unknown for stock and older files). Files are
+matched to a trackball by the USB id inside the image, no longer by their name.

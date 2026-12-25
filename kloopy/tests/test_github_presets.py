@@ -305,7 +305,7 @@ class ImportConfirmationTests(unittest.TestCase):
         text = asked[0]
         self.assertIn("Layer 7", text)  # every layer, not just the first five
         self.assertIn("Typing text or system shortcuts: Run", text)
-        self.assertIn("Custom firmware settings", text)
+        self.assertIn("Settings (gestures", text)
 
 
 class ImportWindowAndApplyTests(unittest.TestCase):
@@ -475,18 +475,16 @@ class DialogTests(unittest.TestCase):
         dlg.close()
 
     def test_build_dialog_escapes_recipe_name(self):
-        from PyQt6.QtWidgets import QLabel
-
-        from kloopy import build_dialog
+        from kloopy import build_dialog, firmware_manager
         from kloopy.custom_channel import LiveTelemetry
 
         tel = LiveTelemetry(2, 0xFF, 0, False, False, False, False, 0, 800, build_flags=3,
-                            build_layer_count=8)
-        with mock.patch.object(build_dialog.BuildFlashDialog, "_describe_running_recipe",
-                               lambda self, rid: " <i>x</i>"):
+                            build_layer_count=8, recipe_id=0x1234)
+        entry = mock.Mock(built_at="", recipe=mock.Mock())
+        entry.recipe.name = "<i>x</i>"
+        with mock.patch.object(firmware_manager, "find_by_recipe_id", return_value=entry):
             dlg = build_dialog.BuildFlashDialog(MODELS_BY_ID["aplus"], lambda: False, telemetry=tel)
-        texts = [w.text() for w in dlg.findChildren(QLabel) if "Currently flashed" in w.text()]
-        self.assertTrue(texts and "&lt;i&gt;x&lt;/i&gt;" in texts[0])
+        self.assertIn("&lt;i&gt;x&lt;/i&gt;", dlg.lbl_now.text())
         dlg.close()
 
     def test_preview_add_and_import_signal(self):
