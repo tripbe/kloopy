@@ -9,7 +9,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
-from PyQt6.QtGui import QDropEvent, QMouseEvent  # noqa: E402
+from PyQt6.QtGui import QMouseEvent  # noqa: E402
+from tests_support import OwnDrop  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
 
@@ -481,8 +482,8 @@ class PagesTests(unittest.TestCase):
         self.assertTrue(panel.chk_pulse_drag.isEnabled() and panel.chk_gest_blink.isEnabled())
 
     def drop(self, target, pos, md):
-        ev = QDropEvent(QPointF(pos), Qt.DropAction.CopyAction, md, Qt.MouseButton.LeftButton,
-                        Qt.KeyboardModifier.NoModifier)
+        ev = OwnDrop(QPointF(pos), Qt.DropAction.CopyAction, md, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.NoModifier)
         target.dropEvent(ev)
         return ev
 

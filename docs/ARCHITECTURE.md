@@ -209,6 +209,8 @@ capability byte and still jumps at once.
 │  │                      copy, notes, which backups are old       │
 │  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
+│  ├── plain_text.py      Names from files shown as plain text     │
+│  ├── dragged.py         Actions dragged inside Kloopy            │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
 │  ├── macro_editor.py    Macro slot editor (record, reorder)      │

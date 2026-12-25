@@ -3,6 +3,17 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## Unreleased
+
+- **Security:** on computers with several users, only you can reach Kloopy's windows and gesture guide now.
+  Names and notes from imported files are always shown as plain text, so they can't change how a
+  question looks before something is written to the trackball. Only actions dragged inside Kloopy can be
+  dropped on a button.
+- **Start at login** works from folders with special characters in their name (`%`, `$`), and always starts
+  Kloopy itself, also when it was opened from another program's AppImage.
+- Kloopy no longer flashes its ready-made firmware when the checksum list is missing.
+- Reading the button map ignores answers meant for another program.
+
 ## 0.5.0 (2026-12-25)
 
 - **Basic and expert mode**, with one switch at the top right and in Settings. Basic mode has common

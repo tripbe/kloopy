@@ -44,7 +44,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
-    QMessageBox,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -58,6 +57,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox
 from .glyphs import CW, rotation_icon
 from . import platform_support, resources
 from .qt_util import submenu
@@ -497,6 +497,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         stuck_layout = QHBoxLayout(self.stuck_row)
         stuck_layout.setContentsMargins(0, 0, 0, 0)
         self.lbl_stuck = QLabel()
+        self.lbl_stuck.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_stuck.setWordWrap(True)
         self.lbl_stuck.setTextFormat(Qt.TextFormat.PlainText)
         stuck_layout.addWidget(self.lbl_stuck, stretch=1)
@@ -634,6 +635,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         raw_row.addWidget(btn_apply_raw)
         raw_layout.addLayout(raw_row)
         self.raw_preview = QLabel("")
+        self.raw_preview.setTextFormat(Qt.TextFormat.PlainText)
         self.raw_input.textChanged.connect(self._update_raw_preview)
         raw_layout.addWidget(self.raw_preview)
         cv.addWidget(raw_group)
@@ -2184,6 +2186,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             is_right = self.selected_col == 7
             _, turn_detail = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=is_right,
                                                  layer_names=self.layer_action_names)
+            turn_detail = html.escape(turn_detail)
             kde_sf = (
                 f" • KDE Scroll Speed: {self.kde_mouse_settings.scroll_factor:.2f}×"
                 if self.kde_mouse.available
@@ -2194,7 +2197,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
                 f"<b>Pressing it:</b> {html.escape(describe_keycode(kc, own))}<br><b>Turning it:</b> {turn_detail}"
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Press (L{self.current_layer}):</b> {describe_keycode(kc, own)} "
+                f"<b>Press (L{self.current_layer}):</b> {html.escape(describe_keycode(kc, own))} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)<br>"
                 f"<b>Turn (L{self.current_layer}):</b> {turn_detail}{kde_sf}"
             )
@@ -2206,7 +2209,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
                 + self._taphold_detail(kc) + self._macro_detail(kc)
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Layer {self.current_layer}:</b> {describe_keycode(kc, own)} "
+                f"<b>Layer {self.current_layer}:</b> {html.escape(describe_keycode(kc, own))} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
                 + self._taphold_detail(kc)
                 + self._macro_detail(kc)
@@ -2518,7 +2521,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.chk_mod_alt.setChecked(False)
         self.chk_mod_meta.setChecked(False)
         self.builder_preview.setText(
-            f"<b>Assigned:</b> {describe_keycode(kc)} — "
+            f"<b>Assigned:</b> {html.escape(describe_keycode(kc))} — "
             f"<code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
         )
 

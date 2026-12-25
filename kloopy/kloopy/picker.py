@@ -8,6 +8,7 @@ room for extra pages (the shortcut builder lives on one).
 
 from __future__ import annotations
 
+import html
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .dragged import KEYCODE_MIME
+from .plain_text import plain
 from . import platform_support
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
@@ -459,7 +462,7 @@ class _LayerForm(QWidget):
         self.cmb_tap.setVisible(is_lt)
         self.lbl_tap.setVisible(is_lt)
         kc = self.keycode()
-        self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b>"
+        self.preview.setText(f"Result: <b>{html.escape(describe_keycode(kc))}</b>"
                              + (f" &nbsp; [{format_keycode(kc)}]" if self._expert else ""))
 
     def set_expert(self, on: bool) -> None:
@@ -533,12 +536,9 @@ class _ModTapForm(QWidget):
         self.btn_apply.setEnabled(ok)
         if ok:
             kc = self.keycode()
-            self.preview.setText(f"Result: <b>{describe_keycode(kc)}</b> &nbsp; [{format_keycode(kc)}]")
+            self.preview.setText(f"Result: <b>{html.escape(describe_keycode(kc))}</b> &nbsp; [{format_keycode(kc)}]")
         else:
             self.preview.setText("Choose at least one modifier.")
-
-
-KEYCODE_MIME = "application/x-kloopy-keycode"
 
 
 class _ActionList(QListWidget):
@@ -995,7 +995,7 @@ class KeyPickerWidget(QWidget):
         if problem:
             it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled & ~Qt.ItemFlag.ItemIsDragEnabled)
             tip += f"\nNot for gestures: {problem}."
-        it.setToolTip(tip)
+        it.setToolTip(plain(tip))
         self.list.addItem(it)
 
     def _add_note(self, text: str) -> None:

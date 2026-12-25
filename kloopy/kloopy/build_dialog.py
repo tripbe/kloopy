@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QCheckBox,
     QDialog,
     QFormLayout,
@@ -36,6 +35,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox
 from . import file_dialogs
 from . import firmware_builder as fb
 from . import firmware_manager as fm

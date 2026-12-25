@@ -21,7 +21,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QListWidget,
     QProgressBar,
     QPushButton,
@@ -34,8 +33,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox
 from .pages import set_row_visible
-from .basic_ui import MAIN_STYLE, ActionTiles, dropped_code, heading, muted
+from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted
+from .dragged import dropped_code
 from .custom_channel import (
     LED_THEMES,
     CustomFwConfig,
@@ -747,6 +748,7 @@ class CustomFirmwarePanel(QWidget):
         right.addWidget(self.lbl_gest_title)
         right.addWidget(self.lbl_gest_how)
         self.lbl_gest_pick = heading("", 1.05)
+        self.lbl_gest_pick.setTextFormat(Qt.TextFormat.PlainText)
         right.addWidget(self.lbl_gest_pick)
         self.gest_tiles = ActionTiles(gestures=True)
         self.gest_tiles.chosen.connect(lambda code: self.set_gesture(self._selected_gesture_dir, code))

@@ -3257,15 +3257,15 @@ class DragDropAndUnsavedTests(unittest.TestCase):
 
     def _drop(self, canvas, col, code):
         from PyQt6.QtCore import QMimeData, QPointF, Qt
-        from PyQt6.QtGui import QDropEvent
+        from tests_support import OwnDrop
         from kloopy.canvas import KEYCODE_MIME
         canvas.resize(420, 460)
         canvas.grab()  # paints, which records the button shapes
         pos = canvas._hit_shapes[col].boundingRect().center()
         md = QMimeData()
         md.setData(KEYCODE_MIME, str(code).encode("ascii"))
-        ev = QDropEvent(QPointF(pos), Qt.DropAction.CopyAction, md,
-                        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        ev = OwnDrop(QPointF(pos), Qt.DropAction.CopyAction, md,
+                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
         canvas.dropEvent(ev)
 
     def test_drop_assigns_to_that_button(self):

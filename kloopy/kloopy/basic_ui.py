@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .dragged import KEYCODE_MIME
 from . import platform_support
 from .keycodes import describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name
 
@@ -184,20 +185,6 @@ class LockCard(QFrame):
 
 
 # --- Buttons: what a button does ---------------------------------------------------------------
-
-KEYCODE_MIME = "application/x-kloopy-keycode"  # as in canvas.py: an action being dragged
-
-
-def dropped_code(event) -> Optional[int]:
-    """The action a drag brings, or None."""
-    md = event.mimeData()
-    if md is None or not md.hasFormat(KEYCODE_MIME):
-        return None
-    try:
-        return int(bytes(md.data(KEYCODE_MIME)).decode("ascii")) & 0xFFFF
-    except ValueError:
-        return None
-
 
 def desktop_actions() -> Tuple[Tuple[str, int], ...]:
     """What gestures are mostly used for, with this system's shortcuts."""

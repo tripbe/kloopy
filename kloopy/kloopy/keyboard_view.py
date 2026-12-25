@@ -22,9 +22,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .dragged import KEYCODE_MIME
 from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
+from .plain_text import plain
 
-KEYCODE_MIME = "application/x-kloopy-keycode"
 MOD_MASK = 0x1F00  # QMK's modifier bits on a basic keycode (left Ctrl/Shift/Alt/GUI, right flag)
 
 
@@ -243,7 +244,7 @@ class KeyboardView(QWidget):
             self._hover = k
             self.setCursor(Qt.CursorShape.PointingHandCursor if k else Qt.CursorShape.ArrowCursor)
             if k:
-                QToolTip.showText(event.globalPosition().toPoint(), describe_keycode(k.code), self)
+                QToolTip.showText(event.globalPosition().toPoint(), plain(describe_keycode(k.code)), self)
             self.update()
 
     def leaveEvent(self, _event) -> None:  # noqa: N802

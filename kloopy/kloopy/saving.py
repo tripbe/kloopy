@@ -25,10 +25,10 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
 )
 
+from .plain_text import QMessageBox
 from .custom_channel import CustomFwConfig
 
 AT_ONCE = "at_once"

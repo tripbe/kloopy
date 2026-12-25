@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from .plain_text import plain
 from .qt_util import submenu
 
 TRANSPARENT = 0x0001  # KC_TRNS
@@ -114,7 +115,8 @@ class LayerBar(QTabBar):
             elif self.tabText(i) != text:
                 self.setTabText(i, text)
             warn = f"\n⚠ You can get stuck here: {self.stuck[i]}." if i in self.stuck else ""
-            self.setTabToolTip(i, f"{full}{warn}\nDouble-click to rename; right-click to move, copy, save, load or clear")
+            self.setTabToolTip(i, plain(f"{full}{warn}\nDouble-click to rename; right-click to move, copy, save, "
+                                        "load or clear"))
             if i in colors:
                 self.setTabIcon(i, _swatch(colors[i]))
         if 0 <= current < self.count():
@@ -266,6 +268,7 @@ class LayerPickDialog(QDialog):
         self.resize(760, 440)
         v = QVBoxLayout(self)
         lbl = QLabel(intro)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
         lbl.setWordWrap(True)
         v.addWidget(lbl)
         self.tree = QTreeWidget()
@@ -278,7 +281,7 @@ class LayerPickDialog(QDialog):
             it.setText(0, f"{idx} · {layer_short_name(idx, name)}")
             it.setCheckState(0, Qt.CheckState.Checked if idx in checked else Qt.CheckState.Unchecked)
             it.setText(self.tree.columnCount() - 1, summary)
-            it.setToolTip(self.tree.columnCount() - 1, summary)
+            it.setToolTip(self.tree.columnCount() - 1, plain(summary))
             self._items[idx] = it
             if targets is not None:
                 combo = QComboBox()

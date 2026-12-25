@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -26,6 +25,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox
 from .layer_views import layer_short_name
 from .basic_ui import FirmwareInfoDialog, LockCard, ModeQuestionDialog, BasicPointerPage, basic_name
 from .more_pages import ChangesPage, Columns, NoTrackballPage

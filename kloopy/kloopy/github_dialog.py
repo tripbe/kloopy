@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QSplitter,
     QTabWidget,
@@ -32,6 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox, plain
 from . import collection, file_dialogs, profile_library
 from . import github_files as gh
 from . import macro_presets as mp
@@ -161,6 +161,7 @@ class GitHubFilesDialog(QDialog):
         self.preview_view.setOpenExternalLinks(False)
         rv.addWidget(self.preview_view, stretch=1)
         self.lbl_warn = QLabel()
+        self.lbl_warn.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_warn.setWordWrap(True)
         self.lbl_warn.setStyleSheet("color: #e5a50a;")
         rv.addWidget(self.lbl_warn)
@@ -170,6 +171,7 @@ class GitHubFilesDialog(QDialog):
 
         act_row = QHBoxLayout()
         self.lbl_status = QLabel()
+        self.lbl_status.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_status.setWordWrap(True)
         act_row.addWidget(self.lbl_status, stretch=1)
         self.btn_apply = QPushButton("Apply to Trackball…")
@@ -304,7 +306,7 @@ class GitHubFilesDialog(QDialog):
                     self.lst_files.addItem(head)
             it = QListWidgetItem(("    " if r.heading else "") + r.label)
             it.setData(Qt.ItemDataRole.UserRole, i)
-            it.setToolTip(r.tooltip)
+            it.setToolTip(plain(r.tooltip))
             self.lst_files.addItem(it)
         n = len(self._rows)
         more = f" ({hidden} for other trackballs hidden)" if hidden else ""

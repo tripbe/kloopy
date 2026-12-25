@@ -23,9 +23,7 @@ from .glyphs import CW
 from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
 from .keycodes import format_keycode, short_button_label, user_action_name
 from .basic_ui import basic_button_label
-
-
-KEYCODE_MIME = "application/x-kloopy-keycode"  # drag and drop of an action (decimal keycode)
+from .dragged import KEYCODE_MIME, dropped_code  # noqa: F401
 
 
 def wrap_name(text: str, fm: QFontMetricsF, width: float, max_lines: int) -> List[str]:
@@ -1041,18 +1039,8 @@ class TrackballCanvas(QWidget):
             self.update()
 
     # ---- drag and drop from the Assign pane --------------------------------
-    @staticmethod
-    def _dropped_code(event) -> Optional[int]:
-        md = event.mimeData()
-        if md is None or not md.hasFormat(KEYCODE_MIME):
-            return None
-        try:
-            return int(bytes(md.data(KEYCODE_MIME)).decode("ascii")) & 0xFFFF
-        except ValueError:
-            return None
-
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if self._dropped_code(event) is not None:
+        if dropped_code(event) is not None:
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
@@ -1060,7 +1048,7 @@ class TrackballCanvas(QWidget):
         if hit != self._hovered_col:
             self._hovered_col = hit
             self.update()
-        if hit is not None and self._dropped_code(event) is not None:
+        if hit is not None and dropped_code(event) is not None:
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1071,7 +1059,7 @@ class TrackballCanvas(QWidget):
 
     def dropEvent(self, event) -> None:  # noqa: N802
         hit = self._hit_test(event.position())
-        code = self._dropped_code(event)
+        code = dropped_code(event)
         self._hovered_col = None
         if hit is None or code is None:
             event.ignore()

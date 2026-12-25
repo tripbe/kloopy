@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QSpinBox,
@@ -27,6 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox, plain
 from . import macro_presets
 from .qt_util import submenu
 from .keycodes import format_keycode, parse_keycode
@@ -312,7 +312,7 @@ class MacroEditor(QWidget):
 
     def _add_preset_action(self, menu: QMenu, preset: "macro_presets.MacroPreset") -> None:
         act = menu.addAction(preset.name)
-        act.setToolTip(preset.description)
+        act.setToolTip(plain(preset.description))
         act.setStatusTip(preset.description)
         act.triggered.connect(lambda _c=False, p=preset: self.load_preset(p))
         menu.setToolTipsVisible(True)

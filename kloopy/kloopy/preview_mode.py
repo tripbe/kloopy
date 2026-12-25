@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -22,12 +22,12 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QMessageBox,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
 )
 
+from .plain_text import QMessageBox
 from .custom_channel import CustomChannelClient, describe_wheel_turn
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
 from .hid_device import HidDeviceError, MockPloopyDevice
@@ -208,6 +208,7 @@ class PreviewBar(QFrame):
         v.setSpacing(4)
         top = QHBoxLayout()
         self.lbl_title = QLabel()
+        self.lbl_title.setTextFormat(Qt.TextFormat.PlainText)  # a name from a file
         self.lbl_title.setStyleSheet("font-weight: bold;")
         top.addWidget(self.lbl_title)
         self.lbl_target = QLabel("→ put it into")
@@ -228,6 +229,7 @@ class PreviewBar(QFrame):
         v.addLayout(top)
         low = QHBoxLayout()
         self.lbl_changes = QLabel()
+        self.lbl_changes.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_changes.setWordWrap(True)
         low.addWidget(self.lbl_changes, stretch=1)
         group = QButtonGroup(self)
