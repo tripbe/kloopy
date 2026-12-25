@@ -30,6 +30,7 @@ from .custom_channel import (
     CAP2_LED_PULSE,
     CAP2_SET_LAYER,
     CAP2_VALID,
+    CAP3_LAYER_FX,
     CAP3_LED_EXT,
     CAP3_VALID,
     CustomFwConfig,
@@ -816,7 +817,7 @@ class MockPloopyDevice:
             return
         # Seed buffers by writing default CustomFwConfig into our simulated RAM packets
         client = CustomChannelClient(self.xfer)
-        client.has_extras = client.has_led_ext = True
+        client.has_extras = client.has_led_ext = client.has_layer_fx = True
         client.write_all(CustomFwConfig(), save=False)
 
     def xfer(self, cmd: int, *args: int) -> bytes:
@@ -881,7 +882,7 @@ class MockPloopyDevice:
                 pkt[25] = self.boot_state
                 if self.build_date:
                     pkt[26] = CAP3_VALID | (
-                        CAP3_LED_EXT if is_aplus and getattr(self, "led_fade_supported", True) else 0)
+                        CAP3_LED_EXT | CAP3_LAYER_FX if is_aplus and getattr(self, "led_fade_supported", True) else 0)
                     pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:

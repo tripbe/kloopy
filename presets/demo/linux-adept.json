@@ -292,6 +292,16 @@
         "on": false,
         "color": "#e8eb00"
       },
+      "layer_effects": [
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto",
+        "auto"
+      ],
       "layer_colors": [
         "#177beb",
         "#0eeb0e",

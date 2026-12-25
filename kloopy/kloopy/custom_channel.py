@@ -44,7 +44,10 @@ CAP2_SET_LAYER = 0x40     # VAL_RUNTIME can switch the layer (RT_TARGET_LAYER)
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 # third capability byte (VAL_INFO data[26]); data[27..29] is the build date then (BCD)
 CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming, pulse speed
+CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
 CAP3_VALID = 0x80
+LED_EXT_LAYER_FX = 0x20   # VAL_LEDS_EXT flags: the effects are in the packet
+LAYER_FX = ("auto", "breathe", "laser", "steady")  # auto = the pulse for "other layers"
 LED_EXT_SNIPER, LED_EXT_DIM, LED_EXT_CAPS, LED_EXT_SET = 0x01, 0x02, 0x04, 0x80
 PULSE_SPEEDS = ("normal", "slow", "fast")  # VAL_LEDS_EXT flags, bits 3-4
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
@@ -336,6 +339,7 @@ class LedSettings:
     sniper_hs: Tuple[int, int] = (0, 0)          # White
     caps_color: bool = False
     caps_hs: Tuple[int, int] = (43, 255)         # Yellow
+    layer_fx: List[str] = field(default_factory=lambda: ["auto"] * 8)  # LAYER_FX (CAP3_LAYER_FX)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -356,6 +360,7 @@ class LedSettings:
             "idle_dim": self.idle_dim,
             "sniper": {"on": self.sniper_color, "color": qmk_hs_to_hex(*self.sniper_hs)},
             "caps_lock": {"on": self.caps_color, "color": qmk_hs_to_hex(*self.caps_hs)},
+            "layer_effects": list(self.layer_fx[:8]),
             "layer_colors": [qmk_hs_to_hex(h, s) for h, s in self.layer_hs[:8]],
             "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
             "drag_scroll_color": qmk_hs_to_hex(*self.drag_scroll_hs),
@@ -374,7 +379,11 @@ class LedSettings:
         speed = str(pulse.get("speed", "normal"))
         sniper = d.get("sniper") if isinstance(d.get("sniper"), dict) else {}
         caps = d.get("caps_lock") if isinstance(d.get("caps_lock"), dict) else {}
+        fx = d.get("layer_effects")
+        fx = [str(x) for x in fx][:8] if isinstance(fx, list) else []
+        fx = [x if x in LAYER_FX else "auto" for x in fx] + ["auto"] * (8 - len(fx))
         return cls(
+            layer_fx=fx,
             enabled=bool(d.get("enabled", True)),
             brightness=max(0, min(255, int(d.get("brightness", 252)))),
             blink_on_change=bool(d.get("blink_on_change", True)),
@@ -708,6 +717,11 @@ class LiveTelemetry:
     build_date: str = ""
 
     @property
+    def has_layer_fx(self) -> bool:
+        """Each layer can have its own LED effect."""
+        return bool(self.caps3 and self.caps3 & CAP3_LAYER_FX)
+
+    @property
     def has_led_ext(self) -> bool:
         """Sniper and Caps Lock colours, dimming when unused, pulse speed."""
         return bool(self.caps3 and self.caps3 & CAP3_LED_EXT)
@@ -879,7 +893,7 @@ class CustomChannelClient:
         self._xfer = xfer_fn
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
-        self.has_led_ext = False
+        self.has_led_ext = self.has_layer_fx = False
         self.has_taphold = False
         self.has_sysinfo = False
 
@@ -911,6 +925,7 @@ class CustomChannelClient:
             if len(resp) >= 30 and resp[26] & CAP3_VALID:
                 extra.update(caps3=resp[26], build_date=f"20{resp[27]:02x}-{resp[28]:02x}-{resp[29]:02x}")
         self.has_led_ext = bool(extra.get("caps3", 0) & CAP3_LED_EXT)
+        self.has_layer_fx = bool(extra.get("caps3", 0) & CAP3_LAYER_FX)
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
@@ -1169,6 +1184,8 @@ class CustomChannelClient:
             leds.idle_dim = bool(e[3] & LED_EXT_DIM)
             leds.sniper_color, leds.sniper_hs = bool(e[3] & LED_EXT_SNIPER), (e[4], e[5])
             leds.caps_color, leds.caps_hs = bool(e[3] & LED_EXT_CAPS), (e[6], e[7])
+            if self.has_layer_fx:
+                leds.layer_fx = [LAYER_FX[b] if b < len(LAYER_FX) else "auto" for b in e[8:16]]
         return leds
 
     def write_leds(self, l: LedSettings) -> None:
@@ -1199,6 +1216,7 @@ class CustomChannelClient:
         )
         if self.has_led_ext:
             speed = PULSE_SPEEDS.index(l.pulse_speed) if l.pulse_speed in PULSE_SPEEDS else 0
+            fx = [LAYER_FX.index(x) if x in LAYER_FX else 0 for x in l.layer_fx[:8]] if self.has_layer_fx else []
             self._xfer(
                 CMD_CUSTOM_SET_VALUE,
                 PLOOPY_CUSTOM_CHANNEL,
@@ -1207,9 +1225,11 @@ class CustomChannelClient:
                 | (LED_EXT_SNIPER if l.sniper_color else 0)
                 | (LED_EXT_DIM if l.idle_dim else 0)
                 | (LED_EXT_CAPS if l.caps_color else 0)
+                | (LED_EXT_LAYER_FX if fx else 0)
                 | (speed << 3),
                 *l.sniper_hs,
                 *l.caps_hs,
+                *fx,
             )
 
     # ---- Hardware & Sensor ----

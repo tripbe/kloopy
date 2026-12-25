@@ -107,7 +107,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
-| 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed; bit 0x01 of `VAL_INFO` byte 26 |
+| 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02) |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |

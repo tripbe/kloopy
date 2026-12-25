@@ -110,6 +110,9 @@ def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: s
     return text
 
 
+LAYER_FX_LABELS = (("As above", "auto"), ("Breathing", "breathe"), ("Flash", "laser"), ("Steady", "steady"))
+
+
 class GestureCompassWidget(QWidget):
     """Interactive 8-sector compass diagram for editing mouse gestures."""
 
@@ -883,15 +886,24 @@ class CustomFirmwarePanel(QWidget):
         gf.addRow("Off when unused:", self.led_idle_box)
         v.addWidget(gen)
 
-        col_box = QGroupBox("Colours (click one to change it)")
+        col_box = QGroupBox("Colours (click one to change it) and each layer's effect")
         grid = QGridLayout(col_box)
         self._color_grid = grid
         self._layer_color_btns.clear()
+        self._layer_fx_cmbs: List[QComboBox] = []
         for i in range(8):
             btn = QPushButton(f"Layer {i}")
             btn.clicked.connect(lambda _c=False, idx=i: self._pick_layer_color(idx))
             self._layer_color_btns.append(btn)
-            grid.addWidget(btn, i // 4, i % 4)
+            grid.addWidget(btn, 2 * (i // 4), i % 4)
+            cmb = QComboBox()
+            for label, fx in LAYER_FX_LABELS:
+                cmb.addItem(label, fx)
+            cmb.setToolTip("What the ring does while this layer is on.\n"
+                           "“As above”: it pulses only if “Other layers” is ticked above.")
+            cmb.currentIndexChanged.connect(self._update_led_deps)
+            self._layer_fx_cmbs.append(cmb)
+            grid.addWidget(cmb, 2 * (i // 4) + 1, i % 4)
 
         self.btn_col_drag = QPushButton("Drag Scroll Active")
         self.btn_col_drag.clicked.connect(lambda: self._pick_state_color("drag"))
@@ -905,12 +917,25 @@ class CustomFirmwarePanel(QWidget):
         self.btn_col_caps.clicked.connect(lambda: self._pick_state_color("caps lock"))
         for n, btn in enumerate((self.btn_col_drag, self.btn_col_gest, self.btn_col_blink,
                                  self.btn_col_sniper, self.btn_col_caps)):
-            grid.addWidget(btn, 2 + n // 4, n % 4)
+            grid.addWidget(btn, 5 + n // 4, n % 4)
         for col in range(4):
             grid.setColumnStretch(col, 1)
+        self.fx_all_box = QWidget()
+        arow = QHBoxLayout(self.fx_all_box)
+        arow.setContentsMargins(0, 0, 0, 0)
+        self.cmb_fx_all = QComboBox()
+        self.cmb_fx_all.addItem("Choose…", None)
+        for label, fx in LAYER_FX_LABELS:
+            self.cmb_fx_all.addItem(label, fx)
+        self.cmb_fx_all.setAccessibleName("Effect on every layer")
+        self.cmb_fx_all.activated.connect(self._set_every_layer_fx)
+        arow.addWidget(QLabel("Effect on every layer:"))
+        arow.addWidget(self.cmb_fx_all)
+        arow.addStretch(1)
+        grid.addWidget(self.fx_all_box, 4, 0, 1, 4)
         v.addWidget(col_box)
         self.lbl_led_update = QLabel(
-            "Colours for Sniper and Caps Lock, dimming and the pulse speed need newer firmware "
+            "Some LED settings, such as an effect for each layer, need newer firmware "
             "than the trackball has: see the <a href='firmware'>Firmware</a> page.")
         self.lbl_led_update.setWordWrap(True)
         self.lbl_led_update.linkActivated.connect(self.pageRequested.emit)
@@ -1705,13 +1730,21 @@ class CustomFirmwarePanel(QWidget):
         if not hasattr(self, "cmb_led_pulse"):
             return
         pulse = (self.cmb_led_pulse.currentData() or "off") != "off"
-        self.cmb_pulse_speed.setEnabled(pulse)
+        own = any(c.currentData() in ("breathe", "laser") for c in getattr(self, "_layer_fx_cmbs", ()))
+        self.cmb_pulse_speed.setEnabled(pulse or own)
         self.chk_pulse_drag.setEnabled(pulse and self.chk_led_drag.isChecked())
         self.chk_pulse_drag.setToolTip("" if self.chk_led_drag.isChecked() else
                                        "Needs the ring's own colour while scrolling.")
         self.chk_gest_blink.setEnabled(self.chk_led_blink.isChecked())
         self.chk_gest_blink.setToolTip("" if self.chk_led_blink.isChecked() else
                                        "Needs “Blink to confirm a change” on the LED ring page.")
+
+    def _set_every_layer_fx(self, _index: int) -> None:
+        fx = self.cmb_fx_all.currentData()
+        if fx is not None:
+            for cmb in self._layer_fx_cmbs:
+                cmb.setCurrentIndex(cmb.findData(fx))
+        self.cmb_fx_all.setCurrentIndex(0)
 
     def _show_led_idle(self, *_args) -> None:
         """Basic mode's list, plus the value in use if it isn't one of the usual ones."""
@@ -1794,7 +1827,9 @@ class CustomFirmwarePanel(QWidget):
         for w in (self.chk_led_dim, self.btn_col_sniper, self.btn_col_caps):
             w.setVisible(ext)
         self.cmb_pulse_speed.setVisible(ext and on)
-        self.lbl_led_update.setVisible(not ext and self._has_leds)
+        self._layer_fx_ok = tel is None or tel.has_layer_fx
+        self.fx_all_box.setVisible(self._layer_fx_ok)
+        self.lbl_led_update.setVisible(not self._layer_fx_ok and self._has_leds)
         self.spn_led_bright.setVisible(on)
         self.spn_led_idle.setVisible(on)
         self.cmb_led_idle.setVisible(not on)
@@ -1814,9 +1849,12 @@ class CustomFirmwarePanel(QWidget):
             hx = qmk_hs_to_hex(*self.cfg.leds.layer_hs[i])
             self._style_swatch(btn, self._swatch_title(i), hx)
             btn.setVisible(self._expert or i not in self._hidden_layers)
-        shown = [b for b in self._layer_color_btns if not b.isHidden()]
-        for n, btn in enumerate(shown):  # no gaps for the layers left out
-            self._color_grid.addWidget(btn, n // 4, n % 4)
+            self._layer_fx_cmbs[i].setVisible(not btn.isHidden() and getattr(self, "_layer_fx_ok", True))
+            self._layer_fx_cmbs[i].setAccessibleName(f"Effect of {self._swatch_title(i)}")
+        shown = [i for i, b in enumerate(self._layer_color_btns) if not b.isHidden()]
+        for n, i in enumerate(shown):  # no gaps for the layers left out
+            self._color_grid.addWidget(self._layer_color_btns[i], 2 * (n // 4), n % 4)
+            self._color_grid.addWidget(self._layer_fx_cmbs[i], 2 * (n // 4) + 1, n % 4)
         self._style_state_swatches()
 
     def _swatch_title(self, i: int) -> str:
@@ -1873,6 +1911,8 @@ class CustomFirmwarePanel(QWidget):
             self.chk_led_sniper.setChecked(l.sniper_color)
             self.chk_led_caps.setChecked(l.caps_color)
             self.cmb_pulse_speed.setCurrentIndex(max(0, self.cmb_pulse_speed.findData(l.pulse_speed)))
+            for cmb, fx in zip(self._layer_fx_cmbs, l.layer_fx):
+                cmb.setCurrentIndex(max(0, cmb.findData(fx)))
             self._refresh_color_swatches()
 
             # Hardware
@@ -1938,6 +1978,8 @@ class CustomFirmwarePanel(QWidget):
             self.cfg.leds.sniper_color = self.chk_led_sniper.isChecked()
             self.cfg.leds.caps_color = self.chk_led_caps.isChecked()
             self.cfg.leds.pulse_speed = self.cmb_pulse_speed.currentData() or "normal"
+        if tel is not None and tel.has_layer_fx:
+            self.cfg.leds.layer_fx = [c.currentData() or "auto" for c in self._layer_fx_cmbs]
 
         hw = self.cfg.hardware
         hw.dpi_presets = [sp.value() for sp in self._dpi_spins]

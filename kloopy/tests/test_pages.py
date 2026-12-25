@@ -349,7 +349,39 @@ class PagesTests(unittest.TestCase):
         self.assertEqual((back.sniper_color, back.caps_color, back.idle_dim, back.pulse_speed, back.sniper_hs),
                          (True, True, True, "fast", (10, 200)))
         self.assertEqual(LedSettings.from_dict(leds.to_dict()).to_dict(), leds.to_dict())
-        self.assertEqual(win.device._ext_buf[(0x31, 0)][3], 0x80 | 0x01 | 0x02 | 0x04 | (2 << 3))  # LED_EXT_*
+        self.assertEqual(win.device._ext_buf[(0x31, 0)][3], 0x80 | 0x20 | 0x01 | 0x02 | 0x04 | (2 << 3))  # LED_EXT_*
+
+    def test_an_effect_for_each_layer(self):
+        for mode in (BASIC, EXPERT):
+            win = self.window(mode)
+            panel, client = win.custom_fw_panel, CustomChannelClient(win.device.xfer)
+            client.probe_telemetry()
+            self.assertEqual(client.read_leds().layer_fx, ["auto"] * 8)
+            win.show_page("leds")
+            shown = [i for i, c in enumerate(panel._layer_fx_cmbs) if not c.isHidden()]
+            self.assertEqual(shown, [i for i, b in enumerate(panel._layer_color_btns) if not b.isHidden()])
+            self.assertFalse(panel.cmb_pulse_speed.isEnabled())
+            panel.cmb_fx_all.setCurrentIndex(panel.cmb_fx_all.findData("breathe"))
+            panel.cmb_fx_all.activated.emit(panel.cmb_fx_all.currentIndex())
+            panel._layer_fx_cmbs[0].setCurrentIndex(panel._layer_fx_cmbs[0].findData("steady"))
+            self.assertTrue(panel.cmb_pulse_speed.isEnabled())
+            leds = panel.collect_config_from_ui().leds
+            self.assertEqual(leds.layer_fx, ["steady"] + ["breathe"] * 7)
+            client.write_leds(leds)
+            self.assertEqual(list(win.device._ext_buf[(0x31, 0)][8:16]), [3] + [1] * 7)
+            self.assertEqual(client.read_leds().layer_fx, leds.layer_fx)
+        self.assertEqual(LedSettings.from_dict(leds.to_dict()).layer_fx, leds.layer_fx)
+        self.assertEqual(LedSettings.from_dict({"layer_effects": ["laser", "disco"]}).layer_fx,
+                         ["laser"] + ["auto"] * 7)
+
+    def test_firmware_without_layer_effects(self):
+        client = CustomChannelClient(self.window(EXPERT).device.xfer)
+        client.probe_telemetry()
+        client.has_layer_fx = False
+        with mock.patch.object(client, "_xfer", wraps=client._xfer) as xfer:
+            client.write_leds(LedSettings(layer_fx=["laser"] * 8))
+        sent = xfer.call_args_list[-1].args
+        self.assertEqual((sent[2], sent[3] & 0x20, len(sent)), (0x31, 0, 8))
 
     def test_older_firmware_keeps_the_newer_led_settings_away(self):
         win = self.window(BASIC)

@@ -99,7 +99,7 @@ static bool     led_fading      = false;
 static uint32_t led_fade_start  = 0;
 static uint32_t led_fade_step   = 0;
 static uint8_t  led_req_h = 0, led_req_s = 0, led_req_v = 0; /* last colour asked for */
-static bool     led_pulse_on    = false;
+static uint8_t  led_pulse_now   = 0; /* the style running now, 0 = none */
 static bool     led_cur_known   = false; /* first write always reaches the LEDs */
 static bool     led_req_known   = false;
 static uint32_t led_pulse_start = 0;
@@ -279,7 +279,7 @@ static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
         led_to_h   = h;
         led_to_s   = s;
         led_to_v   = v;
-        if (!led_pulse_on) led_put(h, s, v);
+        if (!led_pulse_now) led_put(h, s, v);
         return;
     }
     led_from_h     = led_cur_v ? led_cur_h : h;
@@ -293,14 +293,32 @@ static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
     led_fade_step  = 0;
 }
 
-/* Turn the pulse on or off for what pk_refresh_leds is about to show. */
-static void led_pulse_set(bool want) {
-    if (!(ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) ||
-        (ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) > LED_PULSE_LASER) {
-        want = false;
+/* The pulse (LED_PULSE_BREATHE/LASER, 0 = none) for what pk_refresh_leds is about to show. */
+static void led_pulse_set(uint8_t style) {
+    if (style > LED_PULSE_LASER) style = 0;
+    if (style && style != led_pulse_now) led_pulse_start = timer_read32(); /* laser: flash at once */
+    led_pulse_now = style;
+}
+
+/* The style set for all states, if it is ticked for this one (LED_PULSE_DRAG_SCROLL, ...). */
+static uint8_t led_pulse_for(uint8_t state) {
+    return (ext_cfg.led_pulse & state) ? (ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) : 0;
+}
+
+/* Per-layer effects: 3 bits each in layer_fx, layer 0 lowest. */
+static uint8_t layer_fx_get(uint8_t layer) {
+    uint32_t all = ext_cfg.layer_fx[0] | ((uint32_t)ext_cfg.layer_fx[1] << 8) | ((uint32_t)ext_cfg.layer_fx[2] << 16);
+    return (all >> (3 * layer)) & 0x07;
+}
+
+static void layer_fx_put(const uint8_t fx[8]) {
+    uint32_t all = 0;
+    for (uint8_t i = 0; i < 8; i++) {
+        all |= (uint32_t)(fx[i] <= LAYER_FX_STEADY ? fx[i] : LAYER_FX_AUTO) << (3 * i);
     }
-    if (want && !led_pulse_on) led_pulse_start = timer_read32();  /* laser: flash at once */
-    led_pulse_on = want;
+    ext_cfg.layer_fx[0] = (uint8_t)all;
+    ext_cfg.layer_fx[1] = (uint8_t)(all >> 8);
+    ext_cfg.layer_fx[2] = (uint8_t)(all >> 16);
 }
 
 static uint8_t lerp8(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
@@ -311,7 +329,7 @@ static uint8_t lerp8(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
 /* Called from housekeeping: advance a running fade and pulse. */
 void pk_led_fade_task(void) {
 #ifdef RGBLIGHT_ENABLE
-    if (!led_fading && !led_pulse_on) {
+    if (!led_fading && !led_pulse_now) {
         if (led_cur_h != led_to_h || led_cur_s != led_to_s || led_cur_v != led_to_v) {
             led_put(led_to_h, led_to_s, led_to_v);  /* a pulse just ended */
         }
@@ -338,13 +356,13 @@ void pk_led_fade_task(void) {
         }
     }
 
-    if (led_pulse_on && v) {
+    if (led_pulse_now && v) {
         uint32_t ms = timer_elapsed32(led_pulse_start);
         /* pulse speed: slow stretches time to half, fast doubles it */
         uint8_t speed = (ext_cfg.led_ext & LED_EXT_SPEED_MASK) >> LED_EXT_SPEED_SHIFT;
         if (speed == 1) ms /= 2;
         if (speed == 2) ms *= 2;
-        if ((ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) == LED_PULSE_BREATHE) {
+        if (led_pulse_now == LED_PULSE_BREATHE) {
             /* smooth in and out between a quarter and full brightness */
             uint16_t ph  = (uint16_t)((ms % PK_LED_BREATHE_MS) * 512 / PK_LED_BREATHE_MS); /* 0..511 */
             uint16_t tri = ph < 256 ? 255 - ph : ph - 256;                                   /* 255..0..255 */
@@ -402,13 +420,13 @@ void pk_refresh_leds(void) {
     }
 
     if (gesture_led_active) {
-        led_pulse_set(!idle && (ext_cfg.led_pulse & LED_PULSE_GESTURE));
+        led_pulse_set(idle ? 0 : led_pulse_for(LED_PULSE_GESTURE));
         pk_led_show(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], bright);
         return;
     }
 
     if (custom_drag_scroll_active && (ext_cfg.led_flags & 0x04)) {
-        led_pulse_set(!idle && (ext_cfg.led_pulse & LED_PULSE_DRAG_SCROLL));
+        led_pulse_set(idle ? 0 : led_pulse_for(LED_PULSE_DRAG_SCROLL));
         pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], bright);
         return;
     }
@@ -417,9 +435,16 @@ void pk_refresh_leds(void) {
     if (top_layer > 7) {
         top_layer = 0;
     }
-    led_pulse_set(!idle &&
-                  (((ext_cfg.led_pulse & LED_PULSE_LAYERS) && top_layer != get_highest_layer(default_layer_state)) ||
-                   ((ext_cfg.led_pulse & LED_PULSE_SNIPER) && sniper_active)));
+    uint8_t pulse = sniper_active ? led_pulse_for(LED_PULSE_SNIPER) : 0;
+    if (!pulse) {
+        uint8_t fx = layer_fx_get(top_layer); /* LAYER_FX_BREATHE/LASER are the pulse styles */
+        if (fx != LAYER_FX_AUTO) {
+            pulse = fx == LAYER_FX_STEADY ? 0 : fx;
+        } else if (top_layer != get_highest_layer(default_layer_state)) {
+            pulse = led_pulse_for(LED_PULSE_LAYERS);
+        }
+    }
+    led_pulse_set(idle ? 0 : pulse);
     const uint8_t *hs = ext_cfg.layer_hs[top_layer];
     if (sniper_active && (ext_cfg.led_ext & LED_EXT_SNIPER)) {
         hs = ext_cfg.sniper_hs;
@@ -505,7 +530,8 @@ static void pk_set_ext2_defaults(void) {
 }
 
 static void pk_set_led_ext_defaults(void) {
-    ext_cfg.led_ext      = LED_EXT_SET;
+    ext_cfg.led_ext      = LED_EXT_SET | LED_EXT_LAYER_FX;
+    memset(ext_cfg.layer_fx, 0, sizeof(ext_cfg.layer_fx)); /* LAYER_FX_AUTO */
     ext_cfg.sniper_hs[0] = 0; /* white */
     ext_cfg.sniper_hs[1] = 0;
     ext_cfg.caps_hs[0]   = 43; /* yellow */
@@ -594,6 +620,9 @@ static void pk_load_config(void) {
     if (ext_cfg.led_pulse == 0xFF) ext_cfg.led_pulse = 0; /* never written by older firmware */
     if (!(ext_cfg.led_ext & LED_EXT_SET) || ext_cfg.led_ext == 0xFF) {
         pk_set_led_ext_defaults(); /* neither was this; stored with the next save */
+    } else if (!(ext_cfg.led_ext & LED_EXT_LAYER_FX)) {
+        memset(ext_cfg.layer_fx, 0, sizeof(ext_cfg.layer_fx));
+        ext_cfg.led_ext |= LED_EXT_LAYER_FX;
     }
     if (ext_cfg.magic != PK_CONFIG_MAGIC) {
         pk_set_factory_defaults();
@@ -758,6 +787,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[5] = ext_cfg.sniper_hs[1];
                 data[6] = ext_cfg.caps_hs[0];
                 data[7] = ext_cfg.caps_hs[1];
+                for (uint8_t i = 0; i < 8; i++) data[8 + i] = layer_fx_get(i);
                 break;
             }
 #endif
@@ -870,11 +900,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             case VAL_LEDS_EXT: {
                 /* only the bits this firmware knows: 0xFF would read as "never written" */
                 ext_cfg.led_ext = (data[3] & (LED_EXT_SNIPER | LED_EXT_DIM | LED_EXT_CAPS | LED_EXT_SPEED_MASK)) |
-                                  LED_EXT_SET;
+                                  LED_EXT_SET | LED_EXT_LAYER_FX;
                 ext_cfg.sniper_hs[0] = data[4];
                 ext_cfg.sniper_hs[1] = data[5];
                 ext_cfg.caps_hs[0]   = data[6];
                 ext_cfg.caps_hs[1]   = data[7];
+                /* an app that doesn't know them leaves the bit out: keep them */
+                if (data[3] & LED_EXT_LAYER_FX) layer_fx_put(&data[8]);
                 pk_refresh_leds();
                 break;
             }
