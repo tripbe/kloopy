@@ -19,6 +19,26 @@ per-layer labels; then flash back with the option off and check the restore.
 One app with a basic mode for casual users and an expert mode with everything, plus a consistency
 check of the existing UI. The brief for the design session is [UI-BRIEF.md](UI-BRIEF.md).
 
+## Drop a file onto the window (agreed 2026-12-25, for 0.6)
+
+Drag a file from the desktop or file manager onto Kloopy instead of using the Import button, on
+Linux, Windows and macOS (Qt's file drops, the same code on all three). A drop only opens
+something; nothing is written before the usual question:
+
+- profile, layer file or VIA layout (`.json`): the preview in the main window
+- macro presets (`.json`): the import window, to apply or keep them
+- firmware (`.uf2`): the check step of the firmware window, never a flash by itself
+- anything else: a short message with what Kloopy can open
+
+Rules: one local file, no folders and no web links, with the import's size limit, checked before
+the file is read. "Drop to preview" shows while a file is over the window. An open preview, unsaved
+changes or a running flash are handled as with the buttons: ask first, or refuse. Actions
+(`dragged.py`) stay limited to drags from inside Kloopy; files are a separate path.
+
+To test by hand: KDE and GNOME on Wayland, the AppImage, Windows (no drops when Kloopy runs as
+administrator), macOS. Left for later: files dropped on the Dock or taskbar icon, and opening by
+double-click.
+
 ## Layout-aware text macros (e.g. German QWERTZ)
 
 Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not
