@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 app = QApplication(sys.argv)
 app.setApplicationDisplayName("Kloopy")
+from kloopy.firmware_variants import default_variant  # noqa: E402
 from kloopy.main_window import MainWindow
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.devices import MODEL_APLUS, MODEL_NANO2
@@ -32,7 +33,9 @@ def shot(widget, name):
     widget.grab().save(str(OUT / name))
     print("saved", name)
 
-w = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "a"))
+dev = MockPloopyDevice(model=MODEL_APLUS)
+dev.recipe_id = default_variant("aplus").recipe("aplus").recipe_id  # the Firmware page names it
+w = MainWindow(device=dev, store=ProfileStore(base_dir=tmp / "a"))
 w.resize(1300, 820); w.show()
 w.selected_col = 2
 w.picker.select("list", "KDE Plasma", "Desktops")
@@ -89,9 +92,11 @@ p.fill_empty_taphold_slots()  # this system's demo set, as a user would load it
 w.show_page("taphold")
 p.show_taphold_slot(1)
 shot(w.right_tabs, "fw-taphold.png")
-w.show_page("trackball")
+w.show_page("memory")
 p.refresh_sysinfo()
 shot(w.right_tabs, "fw-device.png")
+w.show_page("firmware")
+shot(w.right_tabs, "fw-firmware.png")
 p.mark_saved()  # the demo set was only for the picture: closing must not ask to save it
 w.close()
 

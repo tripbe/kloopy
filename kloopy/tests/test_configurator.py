@@ -274,8 +274,8 @@ class ProfileStoreTests(unittest.TestCase):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
             try:
                 # 1. On Ploopy A+, 'Custom Firmware' tab is visible and picker has A+-only keycodes
-                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
-                self.assertFalse(win._nav_items["trackball"].isHidden())
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
+                self.assertFalse(win._nav_items["firmware"].isHidden())
                 def mouse_labels() -> str:
                     win.picker.select("list", "Mouse")
                     lw = win.picker.list
@@ -287,12 +287,12 @@ class ProfileStoreTests(unittest.TestCase):
                 self.assertNotIn("[DRAG_SCROLL]", aplus_labels)
 
                 # Activate the Custom Firmware tab, then switch to the Adept
-                win.right_tabs.setCurrentIndex(win.page_index["trackball"])
+                win.right_tabs.setCurrentIndex(win.page_index["firmware"])
                 win.switch_device_model(MODEL_ADEPT, hid_path=None)
 
                 self.assertEqual(win.model, MODEL_ADEPT)
                 # Adept has a KDE custom firmware too; the offline preview simulates it
-                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
                 self.assertTrue(win._has_custom_fw)
                 self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
@@ -312,7 +312,7 @@ class ProfileStoreTests(unittest.TestCase):
 
                 # Switch back to A+: 'Custom Firmware' tab still there
                 win.switch_device_model(MODEL_APLUS, hid_path=None)
-                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
             finally:
                 win.close()
                 app.processEvents()
@@ -882,7 +882,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
             try:
                 self.assertEqual(win.model.model_id, "nano2")
                 self.assertTrue(win._has_custom_fw)
-                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["trackball"]))
+                self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
                 panel = win.custom_fw_panel
                 # tabs: 0 wheels, 1 gestures, 2 LEDs, 3 sensor, 4 extras
                 self.assertEqual(
@@ -2356,7 +2356,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             # memory monitor
             panel.refresh_sysinfo()
             self.assertIn("bytes", panel.sys_bars["ram"].format())
-            self.assertIn("267 of 288", panel.sys_bars["settings"].format())
+            self.assertIn("272 of 288", panel.sys_bars["settings"].format())
             win.close()
             app.processEvents()
 
@@ -3736,7 +3736,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
         std = next(v for v in fv.load_variants() if v.id == "standard")
         self.assertIn("Standard", running_firmware_text("aplus", std.recipe("aplus").recipe_id))
         self.assertIn("custom build", running_firmware_text("aplus", 0x12345678))
-        self.assertIn("unknown", running_firmware_text("aplus", 0))
+        self.assertIn("Unknown", running_firmware_text("aplus", 0))
         exp = next(v for v in fv.load_variants() if v.id == "layer-gestures")
         self.assertIn("experimental", running_firmware_text("nano2", exp.recipe("nano2").recipe_id))
 

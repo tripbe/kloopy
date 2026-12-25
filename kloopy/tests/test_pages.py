@@ -15,11 +15,12 @@ from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy.custom_channel import CustomChannelClient, LedSettings  # noqa: E402
 from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 from kloopy.settings_dialog import SettingsDialog  # noqa: E402
 
-COMMON = {"buttons", "pointer", "gestures", "profiles"}
+COMMON = {"buttons", "pointer", "gestures", "profiles", "firmware"}
 
 
 class PagesTests(unittest.TestCase):
@@ -69,7 +70,7 @@ class PagesTests(unittest.TestCase):
         controls = {name for name, w in vars(panel).items()
                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
         # these two show only in some situations, whatever the mode
-        self.assertLessEqual(controls - seen, {"btn_change_variant", "btn_accel_flat", "cmb_led_idle"})
+        self.assertLessEqual(controls - seen, {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"})
 
     def test_expert_mode_has_a_number_next_to_every_slider(self):
         win = self.window(EXPERT)
@@ -260,6 +261,108 @@ class PagesTests(unittest.TestCase):
         panel.spn_led_idle.setValue(0)
         self.assertEqual(panel.cmb_led_idle.currentText(), "Never")
         self.assertEqual(panel.cmb_led_idle.count(), 5)
+
+    def test_firmware_page_says_what_is_running(self):
+        from kloopy.firmware_variants import load_variants
+
+        variant = next(v for v in load_variants() if v.id == "layer-gestures")
+        for mode in (BASIC, EXPERT):
+            win = self.window(mode)
+            panel = win.custom_fw_panel
+            win.device.recipe_id = variant.recipe("aplus").recipe_id
+            panel.attach_client(CustomChannelClient(win.device.xfer), True, False, model_id="aplus")
+            win._refresh_pages()
+            self.assertTrue(win.show_page("firmware"))
+            self.assertEqual(panel.fw_banner.text(), "Kloopy's firmware")
+            self.assertIn(variant.name, panel.lbl_running.text())
+            self.assertIn("2026-12-25", panel.lbl_running.text())
+            self.assertEqual(panel.chosen_variant(), "layer-gestures")
+            self.assertIn("running now", panel._variant_btns["layer-gestures"].text())
+            for ready, older in (("2026-12-23", True), ("2026-12-25", False)):
+                with mock.patch("kloopy.firmware_builder.prebuilt_date", return_value=ready):
+                    panel._show_running_firmware("aplus", panel.telemetry)
+                texts = [panel.variant_rows.itemAt(i).widget().text() for i in range(panel.variant_rows.count())]
+                self.assertEqual(any("older than" in t for t in texts), older)
+            self.assertEqual(panel.own_build_card.isHidden(), mode == BASIC)
+            self.assertEqual(panel.lbl_fw_details.isHidden(), mode == BASIC)
+            with mock.patch.object(win, "_open_build_flash_dialog") as flash:
+                panel._variant_btns["standard"].setChecked(True)
+                panel.btn_flash_ready.click()
+            flash.assert_called_once_with(variant_id="standard", ready_made=True)
+
+    def test_firmware_page_on_stock_firmware_and_without_a_trackball(self):
+        win = self.window(BASIC, custom=False)
+        panel = win.custom_fw_panel
+        self.assertTrue(win.show_page("firmware"))
+        self.assertEqual(panel.fw_banner.text(), "Ploopy's own firmware")
+        self.assertFalse(panel.btn_fw_info.isHidden())
+        self.assertEqual(panel.chosen_variant(), "standard")
+        panel.attach_client(None, True, True, model_id="aplus")
+        self.assertIn("No trackball", panel.fw_banner.text())
+
+    def test_running_text_knows_a_newer_ready_made_build(self):
+        from kloopy.custom_tabs import running_firmware_text
+        from kloopy.firmware_variants import default_variant
+
+        rid = default_variant("aplus").recipe("aplus").recipe_id
+        for ready, built, newer in (("2027-01-02", "2026-12-30", True), ("2026-12-30", "2026-12-30", False),
+                                    ("2027-01-02", "", True), ("2026-12-23", "", False), ("", "2026-12-30", False)):
+            with mock.patch("kloopy.firmware_builder.prebuilt_date", return_value=ready):
+                self.assertEqual("newer" in running_firmware_text("aplus", rid, built), newer, (ready, built))
+
+    def test_short_flash_window_keeps_every_step(self):
+        from kloopy.build_dialog import BuildFlashDialog
+
+        for short in (True, False):
+            dlg = BuildFlashDialog(MODELS_BY_ID["nano2"], lambda: True, keymap_backup="x.json",
+                                   variant_id="nano-click-gestures", ready_made=short)
+            self.addCleanup(dlg.deleteLater)
+            self.assertEqual(dlg._variant.id, "nano-click-gestures")
+            self.assertEqual(dlg.cmb_variant.currentData(), "nano-click-gestures")
+            for w in (dlg.cmb_variant, dlg.chk_restore, dlg.btn_flash_prebuilt, dlg.btn_cancel, dlg.log):
+                self.assertFalse(w.isHidden())
+            self.assertTrue(dlg.chk_restore.isChecked())
+            self.assertEqual(dlg.btn_start.isHidden(), short)
+            with mock.patch.object(dlg, "flash_file") as flash:
+                dlg.btn_flash_prebuilt.click()
+            self.assertIn("nano-click-gestures", flash.call_args[0][0])
+
+    def test_newer_led_settings(self):
+        win = self.window(EXPERT)
+        panel, client = win.custom_fw_panel, CustomChannelClient(win.device.xfer)
+        client.probe_telemetry()
+        self.assertFalse(client.read_leds().sniper_color)
+        panel.chk_led_sniper.setChecked(True)
+        panel.chk_led_caps.setChecked(True)
+        panel.spn_led_idle.setValue(60)
+        panel.chk_led_dim.setChecked(True)
+        panel.cmb_pulse_speed.setCurrentIndex(panel.cmb_pulse_speed.findData("fast"))
+        panel.cfg.leds.sniper_hs = (10, 200)
+        leds = panel.collect_config_from_ui().leds
+        client.write_leds(leds)
+        back = client.read_leds()
+        self.assertEqual(back.to_dict(), leds.to_dict())
+        self.assertEqual((back.sniper_color, back.caps_color, back.idle_dim, back.pulse_speed, back.sniper_hs),
+                         (True, True, True, "fast", (10, 200)))
+        self.assertEqual(LedSettings.from_dict(leds.to_dict()).to_dict(), leds.to_dict())
+        self.assertEqual(win.device._ext_buf[(0x31, 0)][3], 0x80 | 0x01 | 0x02 | 0x04 | (2 << 3))  # LED_EXT_*
+
+    def test_older_firmware_keeps_the_newer_led_settings_away(self):
+        win = self.window(BASIC)
+        panel = win.custom_fw_panel
+        win.device.build_date = ""  # from before the third capability byte
+        client = CustomChannelClient(win.device.xfer)
+        panel.attach_client(client, True, False, model_id="aplus")
+        win._refresh_pages()
+        self.assertFalse(panel.telemetry.has_led_ext)
+        for w in (panel.chk_led_dim, panel.btn_col_sniper, panel.btn_col_caps, panel.cmb_pulse_speed):
+            self.assertTrue(w.isHidden())
+        self.assertFalse(panel.lbl_led_update.isHidden())
+        with mock.patch.object(client, "_xfer", wraps=client._xfer) as xfer:
+            client.write_leds(panel.cfg.leds)
+        self.assertEqual([c.args[2] for c in xfer.call_args_list], [0x30])
+        panel.lbl_led_update.linkActivated.emit("firmware")
+        self.assertEqual(win.page, "firmware")
 
     def test_led_switches_that_need_another_one(self):
         panel = self.window(BASIC).custom_fw_panel

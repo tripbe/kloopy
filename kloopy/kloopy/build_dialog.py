@@ -159,8 +159,12 @@ class BuildFlashDialog(QDialog):
         after_flash: Optional[Callable[[bool], str]] = None,
         parent: Optional[QWidget] = None,
         boot_state: Optional[Callable[[], Optional[int]]] = None,
+        variant_id: str = "",
+        ready_made: bool = False,
     ) -> None:
-        """after_flash(restore_button_map) reconnects the app and returns a result line."""
+        """after_flash(restore_button_map) reconnects the app and returns a result line.
+        variant_id: the ready-made firmware to choose. ready_made: show only what flashing
+        ready-made firmware needs (if there is any); every step stays the same."""
         super().__init__(parent)
         self.model = model
         self._reboot = reboot_to_bootloader
@@ -198,11 +202,13 @@ class BuildFlashDialog(QDialog):
             if telemetry is not None else None
         )
         self._variant: Optional[fv.Variant] = None
+        self._ready_made = ready_made
         if self._variants:
             self._variant = next(
                 (v for v in self._variants if self._running_variant and v.id == self._running_variant.id),
                 self._variants[0],
             )
+            self._variant = next((v for v in self._variants if v.id == variant_id), self._variant)
         self._prebuilt = fb.prebuilt_uf2(model, self._variant.id) if self._variant else None
         self._library_entry: Optional[fm.LibraryEntry] = None  # what is being flashed, if from the library
         self._build_recipe: Optional[fm.Recipe] = None
@@ -329,6 +335,7 @@ class BuildFlashDialog(QDialog):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(box)
         v.addWidget(scroll, stretch=3)
+        self.lbl_tools: Optional[QLabel] = None
         if self._tools_missing:
             box.setEnabled(False)
             how = (
@@ -342,6 +349,7 @@ class BuildFlashDialog(QDialog):
             )
             note.setWordWrap(True)
             v.addWidget(note)
+            self.lbl_tools = note
         if self._prebuilt:
             vrow = QHBoxLayout()
             vrow.addWidget(QLabel("<b>Ready-made firmware:</b>"))
@@ -445,6 +453,17 @@ class BuildFlashDialog(QDialog):
         v.addWidget(self.status)
         self._reload_recipes()
         self._set_busy(False)
+        if ready_made and self._prebuilt is not None:
+            self.setWindowTitle(f"Flash firmware — {model.short_name}")
+            intro.setText("Your buttons and macros are backed up and put back afterwards; the trackball's settings "
+                          "are kept. Don't unplug the trackball until this window says it's done.")
+            for w in (info, rbox, scroll, self.chk_flash, self.btn_defaults, self.btn_start, self.btn_flash_file):
+                w.hide()
+            if self.lbl_tools is not None:
+                self.lbl_tools.hide()
+            self.btn_start.setDefault(False)
+            self.btn_flash_prebuilt.setDefault(True)
+            self.resize(720, 460)
 
     # ---- options ----
 
@@ -666,6 +685,9 @@ class BuildFlashDialog(QDialog):
         text = self._variant.description
         if self._variant.experimental:
             text = "<b>Experimental.</b> " + text
+        if self._ready_made:
+            origin = fb.prebuilt_date(self.model.model_id, self._variant.id)
+            origin = f"Built on {origin}." if origin else ""
         self.lbl_variant.setText(
             f"{text}<br><small>{self._prebuilt.name}. {origin}</small>"
         )

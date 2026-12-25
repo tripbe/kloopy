@@ -107,6 +107,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
+| 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed; bit 0x01 of `VAL_INFO` byte 26 |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
@@ -136,6 +137,9 @@ active layer's cells. See DECISIONS 11.
 
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).
+
+`VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`); when it is valid,
+bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it).
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer

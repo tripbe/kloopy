@@ -42,6 +42,11 @@ PULSE_STYLES = ("off", "breathe", "laser")  # led_pulse bits 0-1
 PULSE_DRAG_SCROLL, PULSE_GESTURE, PULSE_LAYERS, PULSE_SNIPER = 0x04, 0x08, 0x10, 0x20
 CAP2_SET_LAYER = 0x40     # VAL_RUNTIME can switch the layer (RT_TARGET_LAYER)
 CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
+# third capability byte (VAL_INFO data[26]); data[27..29] is the build date then (BCD)
+CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming, pulse speed
+CAP3_VALID = 0x80
+LED_EXT_SNIPER, LED_EXT_DIM, LED_EXT_CAPS, LED_EXT_SET = 0x01, 0x02, 0x04, 0x80
+PULSE_SPEEDS = ("normal", "slow", "fast")  # VAL_LEDS_EXT flags, bits 3-4
 BOOT_IDLE, BOOT_ARMED, BOOT_HOLDING, BOOT_CONFIRMED, BOOT_TIMED_OUT, BOOT_DISABLED = range(6)
 
 # VAL_INFO device type (data[13], protocol v2+; v1 firmware was A+-only)
@@ -63,6 +68,7 @@ VAL_WHEEL_GLOBAL = 0x10
 VAL_WHEEL_LAYER = 0x11
 VAL_GESTURES = 0x20
 VAL_LEDS_LAYERS = 0x30
+VAL_LEDS_EXT = 0x31
 VAL_HARDWARE = 0x40
 VAL_EXTRAS = 0x50
 VAL_RUNTIME = 0x60  # set only; live state, not saved
@@ -323,6 +329,13 @@ class LedSettings:
     gesture_hs: Tuple[int, int] = (28, 250)      # Yellow
     drag_scroll_hs: Tuple[int, int] = (128, 240) # Cyan
     blink_hs: Tuple[int, int] = (230, 250)       # Magenta
+    # VAL_LEDS_EXT (CAP3_LED_EXT)
+    pulse_speed: str = "normal"  # one of PULSE_SPEEDS
+    idle_dim: bool = False  # when unused: dim instead of off
+    sniper_color: bool = False
+    sniper_hs: Tuple[int, int] = (0, 0)          # White
+    caps_color: bool = False
+    caps_hs: Tuple[int, int] = (43, 255)         # Yellow
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -337,8 +350,12 @@ class LedSettings:
                 "gesture": self.pulse_gesture,
                 "layers": self.pulse_layers,
                 "sniper": self.pulse_sniper,
+                "speed": self.pulse_speed,
             },
             "idle_timeout_sec": self.idle_timeout_sec,
+            "idle_dim": self.idle_dim,
+            "sniper": {"on": self.sniper_color, "color": qmk_hs_to_hex(*self.sniper_hs)},
+            "caps_lock": {"on": self.caps_color, "color": qmk_hs_to_hex(*self.caps_hs)},
             "layer_colors": [qmk_hs_to_hex(h, s) for h, s in self.layer_hs[:8]],
             "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
             "drag_scroll_color": qmk_hs_to_hex(*self.drag_scroll_hs),
@@ -354,6 +371,9 @@ class LedSettings:
             lhs = list(DEFAULT_LAYER_HS)
         pulse = d.get("pulse") if isinstance(d.get("pulse"), dict) else {}
         style = str(pulse.get("style", "off"))
+        speed = str(pulse.get("speed", "normal"))
+        sniper = d.get("sniper") if isinstance(d.get("sniper"), dict) else {}
+        caps = d.get("caps_lock") if isinstance(d.get("caps_lock"), dict) else {}
         return cls(
             enabled=bool(d.get("enabled", True)),
             brightness=max(0, min(255, int(d.get("brightness", 252)))),
@@ -365,6 +385,12 @@ class LedSettings:
             pulse_gesture=bool(pulse.get("gesture", False)),
             pulse_layers=bool(pulse.get("layers", False)),
             pulse_sniper=bool(pulse.get("sniper", True)),
+            pulse_speed=speed if speed in PULSE_SPEEDS else "normal",
+            idle_dim=bool(d.get("idle_dim", False)),
+            sniper_color=bool(sniper.get("on", False)),
+            sniper_hs=hex_to_qmk_hs(str(sniper["color"])) if "color" in sniper else (0, 0),
+            caps_color=bool(caps.get("on", False)),
+            caps_hs=hex_to_qmk_hs(str(caps["color"])) if "color" in caps else (43, 255),
             idle_timeout_sec=max(0, min(2550, int(d.get("idle_timeout_sec", 0)))),
             layer_hs=lhs,
             gesture_hs=(
@@ -677,6 +703,14 @@ class LiveTelemetry:
     # on-device bootloader confirmation (data[25], BOOT_*)
     caps2: Optional[int] = None
     boot_state: int = 0
+    # third capability byte (data[26], CAP3_*) and the build date "2026-12-25" (data[27..29])
+    caps3: Optional[int] = None
+    build_date: str = ""
+
+    @property
+    def has_led_ext(self) -> bool:
+        """Sniper and Caps Lock colours, dimming when unused, pulse speed."""
+        return bool(self.caps3 and self.caps3 & CAP3_LED_EXT)
 
     @property
     def boot_mode(self) -> str:
@@ -845,6 +879,7 @@ class CustomChannelClient:
         self._xfer = xfer_fn
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
+        self.has_led_ext = False
         self.has_taphold = False
         self.has_sysinfo = False
 
@@ -873,6 +908,9 @@ class CustomChannelClient:
                     extra.update(recipe_id=rid)
             if len(resp) >= 26 and resp[24] & CAP2_VALID:
                 extra.update(caps2=resp[24], boot_state=resp[25])
+            if len(resp) >= 30 and resp[26] & CAP3_VALID:
+                extra.update(caps3=resp[26], build_date=f"20{resp[27]:02x}-{resp[28]:02x}-{resp[29]:02x}")
+        self.has_led_ext = bool(extra.get("caps3", 0) & CAP3_LED_EXT)
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
@@ -1107,7 +1145,7 @@ class CustomChannelClient:
         r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LEDS_LAYERS)
         flags = r[4]
         lhs = [(r[6 + i * 2], r[7 + i * 2]) for i in range(8)]
-        return LedSettings(
+        leds = LedSettings(
             brightness=r[3],
             enabled=bool(flags & 0x01),
             blink_on_change=bool(flags & 0x02),
@@ -1124,6 +1162,14 @@ class CustomChannelClient:
             drag_scroll_hs=(r[24], r[25]),
             blink_hs=(r[26], r[27]),
         )
+        if self.has_led_ext:
+            e = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LEDS_EXT)
+            speed = (e[3] >> 3) & 0x03
+            leds.pulse_speed = PULSE_SPEEDS[speed] if speed < 3 else "normal"
+            leds.idle_dim = bool(e[3] & LED_EXT_DIM)
+            leds.sniper_color, leds.sniper_hs = bool(e[3] & LED_EXT_SNIPER), (e[4], e[5])
+            leds.caps_color, leds.caps_hs = bool(e[3] & LED_EXT_CAPS), (e[6], e[7])
+        return leds
 
     def write_leds(self, l: LedSettings) -> None:
         flags = (
@@ -1151,6 +1197,20 @@ class CustomChannelClient:
             l.blink_hs[1] & 0xFF,
             pulse_byte(l),
         )
+        if self.has_led_ext:
+            speed = PULSE_SPEEDS.index(l.pulse_speed) if l.pulse_speed in PULSE_SPEEDS else 0
+            self._xfer(
+                CMD_CUSTOM_SET_VALUE,
+                PLOOPY_CUSTOM_CHANNEL,
+                VAL_LEDS_EXT,
+                LED_EXT_SET
+                | (LED_EXT_SNIPER if l.sniper_color else 0)
+                | (LED_EXT_DIM if l.idle_dim else 0)
+                | (LED_EXT_CAPS if l.caps_color else 0)
+                | (speed << 3),
+                *l.sniper_hs,
+                *l.caps_hs,
+            )
 
     # ---- Hardware & Sensor ----
 

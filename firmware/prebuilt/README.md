@@ -24,7 +24,7 @@ container (`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as 
 guard (flashing from Kloopy asks you to hold a trackball button for 2 s), gesture events for
 the on-screen guide, the recipe marker, on the A+ the LED ring fade and pulse, and gestures that follow the latest movement.
 
-Flash with Kloopy: Custom Firmware tab → **Build & Flash Firmware…** → **Flash a
+Flash with Kloopy: Firmware page (expert mode) → **Build & Flash Firmware…** → **Flash a
 Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
 macros, guides you into the bootloader (on stock firmware: hold the bootloader button
 while plugging the trackball in) and restores them afterwards.

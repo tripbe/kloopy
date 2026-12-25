@@ -13,8 +13,14 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   what you gain, what happens and what to know, before the installer opens.
 - **LED ring in both modes**: blinking, soft changes, pulsing, the colours for scrolling, gestures and blinks,
   and switching off when unused are in basic mode too. Switches that need another one say so.
+- **Firmware page** in both modes: what the trackball runs (variant or own build, and when it was built),
+  and flashing ready-made firmware in a short window. Building your own, stock firmware and files are there
+  in expert mode. The memory report has its own page, Memory.
+- **More for the LED ring** (A+, needs the new firmware): own colours while Sniper or Caps Lock is on,
+  dimming instead of switching off when unused, and the pulse speed. The ring wakes up at once.
+- **Firmware reports its build date**, so Kloopy can say when a ready-made file is newer or older.
 - **Pages by task instead of tabs**, in a list on the left: Buttons, Pointer & Scrolling, Gestures, LED ring,
-  Profiles, and in expert mode Macros, Tap / Hold and Trackball. DPI, drag scroll, acceleration, the
+  Profiles, Firmware, and in expert mode Macros, Tap / Hold and Memory. DPI, drag scroll, acceleration, the
   wheels and this computer's mouse settings are now together on Pointer & Scrolling.
 - **A number field next to every slider** in expert mode, now also for scroll speed and drag scroll
   straightening, and in the gesture guide's settings.

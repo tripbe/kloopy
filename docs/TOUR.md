@@ -10,7 +10,7 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 ![Basic mode](screenshots/basic-buttons.png)
 
 The list on the left holds the pages. **Basic** shows Buttons, Pointer & Scrolling, Gestures, LED ring
-(A+) and Profiles, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Trackball
+(A+), Profiles and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Memory
 (firmware and memory), and every other setting and key code. The switch is at the top right and in
 Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
 settings that are in use. The pictures below show expert mode.
@@ -135,13 +135,20 @@ sends the tap only if nothing happened while it was held, so middle click on tap
 hold (Ctrl + wheel to zoom) don't delay each other. Assign "Tap / Hold → Slot n" to a button;
 clicking that button opens its slot here. Presets and a demo set fill the slots.
 
-### Device
+### Memory
 
-![Device page](screenshots/fw-device.png)
+![Memory page](screenshots/fw-device.png)
 
 What the trackball's RP2040 reports: RAM in use, the peak use of both stacks, settings and
 macro storage, and how long it has been running.
 
+### Firmware
+
+![Firmware page](screenshots/fw-firmware.png)
+
+Which firmware the trackball runs, and when it was built (firmware from before 2026-12-25 can't
+say when). Below it, the ready-made firmware to flash: Kloopy says when a file is newer or older
+than what the trackball runs. Expert mode adds your own builds, stock firmware and .uf2 files.
 
 ## Import and export
 
@@ -248,9 +255,8 @@ files also against their checksums.
 
 Without build tools, **Flash Ready-Made Firmware** flashes a variant that ships with Kloopy:
 Standard, Gestures per layer (experimental), and on the Nano 2 Click / hold for gestures.
-The one the trackball runs now is preselected. The Trackball page shows it as
-"Running: …" (or "custom build" for your own), with a **Change…** button that opens this
-dialog.
+The one the trackball runs now is preselected. The Firmware page has the same choice, and a
+shorter window without the build options.
 
 ![Confirming the bootloader jump on the trackball](screenshots/flash-confirm.png)
 

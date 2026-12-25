@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -480,6 +481,20 @@ def prebuilt_origin(uf2: Path) -> str:
         if para.strip().startswith("Built by"):
             return " ".join(para.split())
     return ""
+
+
+# the first day on which firmware could report its build date (VAL_INFO bytes 26-29)
+REPORTS_DATE_SINCE = "2026-12-25"
+
+
+def prebuilt_date(model_id: str, variant_id: str) -> str:
+    """The day the ready-made firmware was built ("2026-12-23"), or ""."""
+    from .devices import MODELS_BY_ID
+
+    model = MODELS_BY_ID.get(model_id)
+    uf2 = prebuilt_uf2(model, variant_id) if model is not None else None
+    m = re.search(r"\b(20\d\d-\d\d-\d\d)\b", prebuilt_origin(uf2)) if uf2 is not None else None
+    return m.group(1) if m else ""
 
 
 def build_tools_missing() -> Optional[str]:

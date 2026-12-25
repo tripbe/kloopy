@@ -30,6 +30,8 @@ from .custom_channel import (
     CAP2_LED_PULSE,
     CAP2_SET_LAYER,
     CAP2_VALID,
+    CAP3_LED_EXT,
+    CAP3_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
@@ -735,6 +737,7 @@ class MockPloopyDevice:
         # live state switched by VAL_RUNTIME (drag scroll, sniper)
         self._rt_drag_scroll = False
         self._rt_sniper = False
+        self.build_date = "2026-12-25"  # "": firmware from before the third capability byte
         self.can_set_layer = True  # False: firmware from before CAP2_SET_LAYER
         # bootloader guard: jump allowed (build option), state, and whether polling confirms
         self.boot_jump = True
@@ -813,7 +816,7 @@ class MockPloopyDevice:
             return
         # Seed buffers by writing default CustomFwConfig into our simulated RAM packets
         client = CustomChannelClient(self.xfer)
-        client.has_extras = True
+        client.has_extras = client.has_led_ext = True
         client.write_all(CustomFwConfig(), save=False)
 
     def xfer(self, cmd: int, *args: int) -> bytes:
@@ -876,6 +879,10 @@ class MockPloopyDevice:
                 if is_aplus and getattr(self, "led_fade_supported", True):
                     pkt[24] |= CAP2_LED_FADE | CAP2_LED_PULSE
                 pkt[25] = self.boot_state
+                if self.build_date:
+                    pkt[26] = CAP3_VALID | (
+                        CAP3_LED_EXT if is_aplus and getattr(self, "led_fade_supported", True) else 0)
+                    pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
                     self.boot_state += 1
@@ -904,7 +911,7 @@ class MockPloopyDevice:
             if val_id == VAL_SYSINFO:
                 # plausible RP2040 numbers (pk_sysinfo.c)
                 vals = [(3, 270336, 4), (7, 11016, 4), (11, 250608, 4), (15, 1024, 2), (17, 760, 2),
-                        (19, 2048, 2), (21, 1180, 2), (23, 3_725_000, 4), (27, 267, 2), (29, 288, 2)]
+                        (19, 2048, 2), (21, 1180, 2), (23, 3_725_000, 4), (27, 272, 2), (29, 288, 2)]
                 for off, v, n in vals:
                     pkt[off:off + n] = v.to_bytes(n, "big")
                 return bytes(pkt)

@@ -696,7 +696,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.custom_fw_panel.gestureCellSelected.connect(
             lambda d: self._show_gesture_cells(d))
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
-        self.custom_fw_panel.buildFlashRequested.connect(self._open_build_flash_dialog)
+        self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog())
         self._build_pages(kde_mouse_tab)
 
         self.setStatusBar(QStatusBar(self))
@@ -3230,7 +3230,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             10000,
         )
 
-    def _open_build_flash_dialog(self) -> None:
+    def _open_build_flash_dialog(self, variant_id: str = "", ready_made: bool = False) -> None:
+        """variant_id: choose this ready-made firmware. ready_made: the short window, without
+        the options for building."""
         from .build_dialog import BuildFlashDialog
 
         if self._blocked_in_preview("Build & Flash"):
@@ -3258,6 +3260,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
                 snapshot if restore else None, macro_snapshot if restore else None
             ),
             parent=self,
+            variant_id=variant_id,
+            ready_made=ready_made,
         )
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # If the dialog ends without a completed flash (cancelled, or the trackball came back

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
+import html
 import math
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen, qGray
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -34,7 +35,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .pages import set_row_visible
-from .basic_ui import heading, muted
+from .basic_ui import MAIN_STYLE, heading, muted
 from .custom_channel import (
     CustomFwConfig,
     CAP_GESTURES,
@@ -80,18 +81,32 @@ from .keycodes import (
 
 
 
-def running_firmware_text(model_id: str, recipe_id: Optional[int]) -> str:
+def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: str = "") -> str:
     """What the trackball runs, from the recipe fingerprint it reports: a ready-made
     variant by name, a custom build, or unknown (firmware too old to record one)."""
+    from . import firmware_builder, firmware_manager
     from .firmware_variants import variant_for_recipe_id
 
+    built = f" Built on {build_date}." if build_date else ""
     if not recipe_id:
-        return "<b>Running:</b> unknown build (this firmware does not record its build options)"
+        return f"<b>Unknown build</b>: this firmware does not record its build options.{built}"
     v = variant_for_recipe_id(model_id, recipe_id) if model_id else None
     if v is None:
-        return f"<b>Running:</b> custom build (recipe {recipe_id:08x})"
-    tag = " — experimental" if v.experimental else ""
-    return f"<b>Running:</b> {v.name} (ready-made variant{tag})"
+        entry = firmware_manager.find_by_recipe_id(model_id, recipe_id) if model_id else None
+        name = entry.recipe.name if entry is not None and entry.recipe is not None else ""
+        named = f" “{html.escape(name)}”" if name else ""
+        if not built and entry is not None and entry.built_at:
+            built = f" Built on {html.escape(entry.built_at)}."  # from this computer's library
+        return f"<b>Your own build{named}</b> (custom build, recipe {recipe_id:08x}).{built}"
+    tag = "" if "experimental" in v.name or not v.experimental else " (experimental)"
+    text = f"<b>{html.escape(v.name)}</b>{tag}, a ready-made variant.{built}"
+    ready = firmware_builder.prebuilt_date(model_id, v.id)
+    # firmware from before the build date was reported is older than any file made since
+    if ready and ready > (build_date or firmware_builder.REPORTS_DATE_SINCE):
+        text += f"<br><b>Kloopy has a newer one</b>, built on {ready}."
+    elif not build_date:
+        text += " It is too old to say when it was built."
+    return text
 
 
 class GestureCompassWidget(QWidget):
@@ -331,6 +346,9 @@ class CustomFirmwarePanel(QWidget):
     gestureCellsRequested = pyqtSignal()  # "show the gesture cells" (gestures-per-layer firmware)
     gestureCellSelected = pyqtSignal(int)  # a compass direction clicked, per-layer firmware
     buildFlashRequested = pyqtSignal()
+    flashVariantRequested = pyqtSignal(str)  # a ready-made variant's id
+    firmwareInfoRequested = pyqtSignal()
+    pageRequested = pyqtSignal(str)
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
     assignTabRequested = pyqtSignal()  # "← Back to Buttons" on the Tap / Hold page
     flatProfileRequested = pyqtSignal()  # switch KDE's own pointer acceleration off
@@ -356,44 +374,16 @@ class CustomFirmwarePanel(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
 
-        # Firmware status banner + flash button
-        banner_row = QHBoxLayout()
-        self.fw_banner = QLabel("Checking firmware capabilities…")
-        self.fw_banner.setWordWrap(True)
-        self.fw_banner.setStyleSheet("font-weight: bold; padding: 4px;")
-        banner_row.addWidget(self.fw_banner, stretch=1)
+        outer.addWidget(heading("Firmware", 1.2))
+        outer.addWidget(muted("The program inside the trackball."))
+        outer.addWidget(self._build_running_card())
+        self.ready_card = self._build_ready_card()
+        outer.addWidget(self.ready_card)
+        self.own_build_card = self._build_own_card()
+        outer.addWidget(self.own_build_card)
 
-        self.btn_build_flash = QPushButton("Build && Flash Firmware…")
-        self.btn_build_flash.setToolTip(
-            "Choose build-time options (hi-res scrolling, layers, …), build the Kloopy firmware "
-            "and flash it — also the way to install it the first time"
-        )
-        self.btn_build_flash.clicked.connect(self.buildFlashRequested.emit)
-        banner_row.addWidget(self.btn_build_flash)
-
-        self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
-        self.btn_bootloader.setToolTip(
-            "Reboot the trackball into RP2040 UF2 bootloader mode to flash a firmware by hand"
-        )
-        self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
-        banner_row.addWidget(self.btn_bootloader)
-        outer.addLayout(banner_row)
-
-        run_row = QHBoxLayout()
-        self.lbl_running = QLabel("")
-        self.lbl_running.setWordWrap(True)
-        run_row.addWidget(self.lbl_running, stretch=1)
-        self.btn_change_variant = QPushButton("Change…")
-        self.btn_change_variant.setToolTip(
-            "Flash another ready-made variant or build your own (opens Build & Flash)"
-        )
-        self.btn_change_variant.clicked.connect(self.buildFlashRequested.emit)
-        run_row.addWidget(self.btn_change_variant)
-        outer.addLayout(run_row)
-        self._set_running_text(None)
-
-        # The settings by subject. The main window puts them on its pages (pages.py); only the
-        # memory report stays here.
+        # The settings by subject. The main window puts them on its pages (pages.py); this
+        # panel itself is the Firmware page.
         self.sections: Dict[str, QWidget] = {
             "wheels": self._build_wheels_tab(),
             "gestures": self._build_gestures_tab(),
@@ -409,7 +399,7 @@ class CustomFirmwarePanel(QWidget):
         self._per_layer = False
         self._layer_titles: List[str] = []
         self._hidden_layers: Set[int] = set()
-        outer.addWidget(self._wrap_scroll(self.sections["device"]), stretch=1)
+        outer.addStretch(1)
 
         # Save / Reset footer
         footer = QHBoxLayout()
@@ -419,11 +409,88 @@ class CustomFirmwarePanel(QWidget):
         footer.addStretch(1)
         outer.addLayout(footer)
 
-    def _wrap_scroll(self, inner: QWidget) -> QScrollArea:
-        sa = QScrollArea()
-        sa.setWidgetResizable(True)
-        sa.setWidget(inner)
-        return sa
+    def _build_running_card(self) -> QWidget:
+        box = QGroupBox("On the trackball now")
+        v = QVBoxLayout(box)
+        self.fw_banner = heading("Looking for the firmware…", 1.1)
+        self.fw_banner.setWordWrap(True)
+        v.addWidget(self.fw_banner)
+        self.lbl_running = QLabel("")
+        self.lbl_running.setWordWrap(True)
+        v.addWidget(self.lbl_running)
+        self.lbl_fw_details = muted("")  # expert mode: build options, protocol, fingerprint
+        v.addWidget(self.lbl_fw_details)
+        self.btn_fw_info = QPushButton("See what Kloopy's firmware adds…")
+        self.btn_fw_info.clicked.connect(self.firmwareInfoRequested.emit)
+        v.addWidget(self.btn_fw_info, alignment=Qt.AlignmentFlag.AlignLeft)
+        return box
+
+    def _build_ready_card(self) -> QWidget:
+        box = QGroupBox("Flash ready-made firmware")
+        v = QVBoxLayout(box)
+        self.variant_rows = QVBoxLayout()
+        v.addLayout(self.variant_rows)
+        self._variant_btns: Dict[str, QRadioButton] = {}
+        self.btn_flash_ready = QPushButton("Flash it…")
+        self.btn_flash_ready.setStyleSheet(MAIN_STYLE)
+        self.btn_flash_ready.clicked.connect(
+            lambda: self.flashVariantRequested.emit(self.chosen_variant()))
+        v.addWidget(self.btn_flash_ready, alignment=Qt.AlignmentFlag.AlignLeft)
+        v.addWidget(muted("Your buttons and macros are backed up first and put back afterwards. "
+                          "The next window shows each step; nothing happens before you confirm."))
+        return box
+
+    def _build_own_card(self) -> QWidget:
+        box = QGroupBox("Your own build, stock firmware and files")
+        v = QVBoxLayout(box)
+        v.addWidget(muted("Choose build options, recipes and the build method, go back to Ploopy's own "
+                          "firmware, or flash a .uf2 file."))
+        row = QHBoxLayout()
+        self.btn_build_flash = QPushButton("Build && Flash Firmware…")
+        self.btn_build_flash.clicked.connect(self.buildFlashRequested.emit)
+        row.addWidget(self.btn_build_flash)
+        self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
+        self.btn_bootloader.setToolTip(
+            "Reboot the trackball into RP2040 UF2 bootloader mode to flash a firmware by hand"
+        )
+        self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
+        row.addWidget(self.btn_bootloader)
+        row.addStretch(1)
+        v.addLayout(row)
+        return box
+
+    def chosen_variant(self) -> str:
+        return next((vid for vid, b in self._variant_btns.items() if b.isChecked()), "")
+
+    def _show_variants(self, model_id: str, running: str, running_date: str = "") -> None:
+        """The ready-made firmware that has a file here; the running one (or the default) chosen."""
+        from . import firmware_builder, firmware_variants
+        from .devices import MODELS_BY_ID
+
+        while self.variant_rows.count():
+            w = self.variant_rows.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self._variant_btns = {}
+        model = MODELS_BY_ID.get(model_id)
+        found = [] if model is None else [
+            v for v in firmware_variants.variants_for(model_id)
+            if firmware_builder.prebuilt_uf2(model, v.id) is not None]
+        for v in found:
+            btn = QRadioButton(v.name.replace("&", "&&") + ("  (running now)" if v.id == running else ""))
+            btn.setChecked(v.id == running or (v is found[0] and running not in {f.id for f in found}))
+            self.variant_rows.addWidget(btn)
+            ready = firmware_builder.prebuilt_date(model_id, v.id)
+            when = f" Built on {ready}." if ready else ""
+            if ready and running_date and ready < running_date:
+                when += " <b>That is older than what the trackball runs now.</b>"
+            about = muted(html.escape(v.description) + when)
+            about.setContentsMargins(24, 0, 0, 6)
+            self.variant_rows.addWidget(about)
+            self._variant_btns[v.id] = btn
+        self._has_variants = bool(found)
+        self.ready_card.setVisible(bool(found))
 
     # ---- 1. Scroll Wheels Tab ----
 
@@ -698,6 +765,9 @@ class CustomFirmwarePanel(QWidget):
             "Sniper, drag scroll or a wheel. Gestures have their own switch on the Gestures page.")
         for chk in (self.chk_led_blink, self.chk_led_drag):
             chk.toggled.connect(self._update_led_deps)
+        self.chk_led_sniper = QCheckBox("Own colour while Sniper is on")
+        self.chk_led_caps = QCheckBox("Own colour while Caps Lock is on")
+        self.chk_led_caps.setToolTip("Shows the keyboard's Caps Lock, as this computer reports it to the trackball.")
         self.chk_led_fade = QCheckBox("Soft colour changes and blinks")
         self.chk_led_fade.setToolTip(
             "The ring fades between layer, gesture and drag-scroll colours instead of\n"
@@ -707,6 +777,8 @@ class CustomFirmwarePanel(QWidget):
         self.spn_led_idle.setRange(0, 2550)
         self.spn_led_idle.setSingleStep(30)
         self.spn_led_idle.setSuffix(" sec (0 = never sleep)")
+        self.chk_led_dim = QCheckBox("Dim instead of off")
+        self.chk_led_dim.setToolTip("The ring stays on, much darker, so you still see which layer you are on.")
         self.cmb_led_idle = QComboBox()  # basic mode; the value is spn_led_idle's
         self.cmb_led_idle.activated.connect(
             lambda _i: self.spn_led_idle.setValue(self.cmb_led_idle.currentData()))
@@ -717,16 +789,24 @@ class CustomFirmwarePanel(QWidget):
         ih.setContentsMargins(0, 0, 0, 0)
         ih.addWidget(self.spn_led_idle)
         ih.addWidget(self.cmb_led_idle)
+        ih.addWidget(self.chk_led_dim)
+        ih.addStretch(1)
 
         gf.addRow("", self.chk_led_enabled)
         gf.addRow("Brightness:", b_row)
         gf.addRow("", self.chk_led_drag)
+        gf.addRow("", self.chk_led_sniper)
+        gf.addRow("", self.chk_led_caps)
         gf.addRow("", self.chk_led_blink)
         gf.addRow("", self.chk_led_fade)
         self.cmb_led_pulse = QComboBox()
         for label, style in (("Off", "off"), ("Breathing: slowly brighter and darker", "breathe"),
                              ("Flash: a bright flash that fades", "laser")):
             self.cmb_led_pulse.addItem(label, style)
+        self.cmb_pulse_speed = QComboBox()
+        for label, speed in (("Normal speed", "normal"), ("Slow", "slow"), ("Fast", "fast")):
+            self.cmb_pulse_speed.addItem(label, speed)
+        self.cmb_pulse_speed.setAccessibleName("Pulse speed")
         self.chk_pulse_drag = QCheckBox("Drag scroll")
         self.chk_pulse_gesture = QCheckBox("Gestures")
         self.chk_pulse_layers = QCheckBox("Other layers")
@@ -736,7 +816,10 @@ class CustomFirmwarePanel(QWidget):
         self.pulse_box = QWidget()
         pv = QVBoxLayout(self.pulse_box)
         pv.setContentsMargins(0, 0, 0, 0)
-        pv.addWidget(self.cmb_led_pulse)
+        srow = QHBoxLayout()
+        srow.addWidget(self.cmb_led_pulse, stretch=1)
+        srow.addWidget(self.cmb_pulse_speed)
+        pv.addLayout(srow)
         prow = QHBoxLayout()
         prow.addWidget(QLabel("While:"))
         for chk in self._pulse_checks:
@@ -767,10 +850,22 @@ class CustomFirmwarePanel(QWidget):
         self.btn_col_gest.clicked.connect(lambda: self._pick_state_color("gesture"))
         self.btn_col_blink = QPushButton("Confirm Blink")
         self.btn_col_blink.clicked.connect(lambda: self._pick_state_color("blink"))
-        grid.addWidget(self.btn_col_drag, 2, 0, 1, 2)
-        grid.addWidget(self.btn_col_gest, 2, 2)
-        grid.addWidget(self.btn_col_blink, 2, 3)
+        self.btn_col_sniper = QPushButton("Sniper")
+        self.btn_col_sniper.clicked.connect(lambda: self._pick_state_color("sniper"))
+        self.btn_col_caps = QPushButton("Caps Lock")
+        self.btn_col_caps.clicked.connect(lambda: self._pick_state_color("caps lock"))
+        for n, btn in enumerate((self.btn_col_drag, self.btn_col_gest, self.btn_col_blink,
+                                 self.btn_col_sniper, self.btn_col_caps)):
+            grid.addWidget(btn, 2 + n // 4, n % 4)
+        for col in range(4):
+            grid.setColumnStretch(col, 1)
         v.addWidget(col_box)
+        self.lbl_led_update = QLabel(
+            "Colours for Sniper and Caps Lock, dimming and the pulse speed need newer firmware "
+            "than the trackball has: see the <a href='firmware'>Firmware</a> page.")
+        self.lbl_led_update.setWordWrap(True)
+        self.lbl_led_update.linkActivated.connect(self.pageRequested.emit)
+        v.addWidget(self.lbl_led_update)
         v.addStretch(1)
         return w
 
@@ -1386,9 +1481,12 @@ class CustomFirmwarePanel(QWidget):
         self._sections_on = {key: True for key in self.sections}  # stock firmware reports none
         self._per_layer = False
         self._set_running_text(None)
+        self._show_variants(model_id if is_supported else "", "")
         self.btn_build_flash.setEnabled(is_supported)
+        self.btn_fw_info.setVisible(is_supported)
+        self.lbl_led_update.hide()
         if not is_supported:
-            self.fw_banner.setText("No Kloopy firmware exists for this model; these settings are unavailable.")
+            self.fw_banner.setText("No Kloopy firmware exists for this model; its settings are unavailable.")
             self._set_controls_enabled(False)
             self.btn_bootloader.setEnabled(False)
             return False
@@ -1396,10 +1494,12 @@ class CustomFirmwarePanel(QWidget):
         self.btn_bootloader.setEnabled(not is_offline)
         telemetry = client.probe_telemetry() if client is not None else None
         if telemetry is None:
-            self.fw_banner.setText(
-                "Stock firmware: these settings need the Kloopy firmware. You can browse them; "
-                "use Build & Flash Firmware… to install it."
-            )
+            if client is None:
+                self.fw_banner.setText("No trackball is connected.")
+            else:
+                self.fw_banner.setText("Ploopy's own firmware")
+                self._set_running_text("Buttons and layers work. Choosing gestures, scrolling and the settings kept "
+                                       "on the trackball need Kloopy's firmware.")
             self._set_controls_enabled(False)
             return False
 
@@ -1408,21 +1508,39 @@ class CustomFirmwarePanel(QWidget):
         self._has_leds = telemetry.has(CAP_LEDS)
         self._apply_capabilities(telemetry)
         self.cfg = client.read_all()
-        mode_tag = "offline preview" if is_offline else f"v{telemetry.protocol_version} • {telemetry.current_cpi} DPI"
-        self.fw_banner.setText(f"Kloopy firmware ({mode_tag})")
-        if not is_offline:
-            self._set_running_text(running_firmware_text(model_id, telemetry.recipe_id))
+        self.fw_banner.setText("Kloopy's firmware" + (" (offline preview)" if is_offline else ""))
+        self.btn_fw_info.hide()
+        if not is_offline or telemetry.recipe_id:
+            self._show_running_firmware(model_id, telemetry)
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
         self.mark_saved()
         self.refresh_sysinfo()
         return True
 
+    def _show_running_firmware(self, model_id: str, tel: LiveTelemetry) -> None:
+        from . import firmware_builder
+        from .firmware_variants import variant_for_recipe_id
+
+        self._set_running_text(running_firmware_text(model_id, tel.recipe_id, tel.build_date))
+        v = variant_for_recipe_id(model_id, tel.recipe_id) if tel.recipe_id else None
+        self._show_variants(model_id, v.id if v is not None else "", tel.build_date)
+        details = [f"Protocol v{tel.protocol_version}"]
+        if tel.build_flags is not None:
+            details.append(firmware_builder.describe_build_flags(tel.build_flags, tel.build_layer_count or 0))
+        if tel.recipe_id:
+            details.append(f"recipe {tel.recipe_id:08x}")
+        details.append({"jump": "bootloader: at once", "confirm": "bootloader: after a 2 s hold on the trackball",
+                        "off": "bootloader: only by hand"}[tel.boot_mode])
+        self.lbl_fw_details.setText(" · ".join(details))
+        self.lbl_fw_details.setVisible(self._expert)
+
     def _set_running_text(self, text: Optional[str]) -> None:
-        """The "Running: …" line under the banner; hidden when there is nothing to say."""
+        """The line under the firmware's name; hidden when there is nothing to say."""
         self.lbl_running.setText(text or "")
         self.lbl_running.setVisible(bool(text))
-        self.btn_change_variant.setVisible(bool(text))
+        self.lbl_fw_details.setText("")
+        self.lbl_fw_details.hide()
 
     # ---- what is stored on the trackball (saving.py decides when) ----
     def ui_snapshot(self) -> Dict:
@@ -1538,6 +1656,7 @@ class CustomFirmwarePanel(QWidget):
         if not hasattr(self, "cmb_led_pulse"):
             return
         pulse = (self.cmb_led_pulse.currentData() or "off") != "off"
+        self.cmb_pulse_speed.setEnabled(pulse)
         self.chk_pulse_drag.setEnabled(pulse and self.chk_led_drag.isChecked())
         self.chk_pulse_drag.setToolTip("" if self.chk_led_drag.isChecked() else
                                        "Needs the ring's own colour while scrolling.")
@@ -1554,6 +1673,7 @@ class CustomFirmwarePanel(QWidget):
         self.cmb_led_idle.clear()
         for sec, label in sorted(items.items()):
             self.cmb_led_idle.addItem(label, sec)
+        self.chk_led_dim.setEnabled(now > 0)
         self.cmb_led_idle.setCurrentIndex(self.cmb_led_idle.findData(now))
 
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
@@ -1598,6 +1718,9 @@ class CustomFirmwarePanel(QWidget):
     def set_expert(self, on: bool) -> None:
         """Basic mode hides the finer settings; their values stay as they are."""
         self._expert = on
+        self.own_build_card.setVisible(on)
+        self.btn_reset_custom.setVisible(on)
+        self.lbl_fw_details.setVisible(on and bool(self.lbl_fw_details.text()))
         for key in ("wheels", "hardware", "extras", "device"):  # basic mode: basic_ui.BasicPointerPage
             self.sections[key].setVisible(self.section_on(key) and on)
         tel = self.telemetry
@@ -1617,6 +1740,13 @@ class CustomFirmwarePanel(QWidget):
         set_row_visible(self.chk_gest_blink, self._model_leds)
         set_row_visible(self.chk_led_fade, tel is None or tel.has_led_fade)
         set_row_visible(self.pulse_box, tel is None or tel.has_led_pulse)
+        ext = tel is None or tel.has_led_ext
+        for w in (self.chk_led_sniper, self.chk_led_caps):
+            set_row_visible(w, ext)
+        for w in (self.chk_led_dim, self.btn_col_sniper, self.btn_col_caps):
+            w.setVisible(ext)
+        self.cmb_pulse_speed.setVisible(ext and on)
+        self.lbl_led_update.setVisible(not ext and self._has_leds)
         self.spn_led_bright.setVisible(on)
         self.spn_led_idle.setVisible(on)
         self.cmb_led_idle.setVisible(not on)
@@ -1691,6 +1821,10 @@ class CustomFirmwarePanel(QWidget):
             self.chk_pulse_layers.setChecked(l.pulse_layers)
             self.chk_pulse_sniper.setChecked(l.pulse_sniper)
             self.spn_led_idle.setValue(l.idle_timeout_sec)
+            self.chk_led_dim.setChecked(l.idle_dim)
+            self.chk_led_sniper.setChecked(l.sniper_color)
+            self.chk_led_caps.setChecked(l.caps_color)
+            self.cmb_pulse_speed.setCurrentIndex(max(0, self.cmb_pulse_speed.findData(l.pulse_speed)))
             self._refresh_color_swatches()
 
             # Hardware
@@ -1751,6 +1885,11 @@ class CustomFirmwarePanel(QWidget):
             self.cfg.leds.pulse_layers = self.chk_pulse_layers.isChecked()
             self.cfg.leds.pulse_sniper = self.chk_pulse_sniper.isChecked()
         self.cfg.leds.idle_timeout_sec = self.spn_led_idle.value()
+        if tel is not None and tel.has_led_ext:  # else keep the values
+            self.cfg.leds.idle_dim = self.chk_led_dim.isChecked()
+            self.cfg.leds.sniper_color = self.chk_led_sniper.isChecked()
+            self.cfg.leds.caps_color = self.chk_led_caps.isChecked()
+            self.cfg.leds.pulse_speed = self.cmb_pulse_speed.currentData() or "normal"
 
         hw = self.cfg.hardware
         hw.dpi_presets = [sp.value() for sp in self._dpi_spins]
@@ -1925,13 +2064,16 @@ class CustomFirmwarePanel(QWidget):
         self._style_swatch(self.btn_col_drag, "Drag Scroll" if self._expert else "Scrolling", qmk_hs_to_hex(*self.cfg.leds.drag_scroll_hs))
         self._style_swatch(self.btn_col_gest, "Gesture", qmk_hs_to_hex(*self.cfg.leds.gesture_hs))
         self._style_swatch(self.btn_col_blink, "Blink", qmk_hs_to_hex(*self.cfg.leds.blink_hs))
+        self._style_swatch(self.btn_col_sniper, "Sniper", qmk_hs_to_hex(*self.cfg.leds.sniper_hs))
+        self._style_swatch(self.btn_col_caps, "Caps Lock", qmk_hs_to_hex(*self.cfg.leds.caps_hs))
 
     def _style_swatch(self, btn: QPushButton, title: str, hx: str) -> None:
         c = QColor(hx)
-        fg = "#0f172a" if c.lightness() > 145 else "#f8fafc"
+        fg = "#0f172a" if qGray(c.rgb()) > 150 else "#f8fafc"
         btn.setText(f"{title} ({hx})" if self._expert else title)
         btn.setStyleSheet(
-            f"background-color: {hx}; color: {fg}; font-weight: bold; padding: 6px; border-radius: 5px;"
+            f"background-color: {hx}; color: {fg}; font-weight: bold; padding: 6px; border-radius: 5px; "
+            "border: 1px solid palette(mid);"
         )
 
     def _pick_layer_color(self, layer_idx: int) -> None:
@@ -1969,7 +2111,8 @@ class CustomFirmwarePanel(QWidget):
         return False
 
     def _pick_state_color(self, which: str) -> None:
-        attr = {"drag": "drag_scroll_hs", "gesture": "gesture_hs", "blink": "blink_hs"}[which]
+        attr = {"drag": "drag_scroll_hs", "gesture": "gesture_hs", "blink": "blink_hs",
+                "sniper": "sniper_hs", "caps lock": "caps_hs"}[which]
         cur = QColor(qmk_hs_to_hex(*getattr(self.cfg.leds, attr)))
         chosen = QColorDialog.getColor(cur, self, f"Pick {which.title()} LED colour")
         if not chosen.isValid():

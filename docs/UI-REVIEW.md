@@ -88,7 +88,8 @@ change needs a test in both.
 | LED ring (A+) | On/off, brightness, layer colours | Blink, fade, pulse, timeout, state colours |
 | Profiles | Save, preview, go back to a backup | Notes, tidy up, export by layer |
 | Macros, Tap / Hold | Shown by name where used | Own pages |
-| Trackball | The unlock page | Firmware builds, bootloader, memory, log, button test |
+| Firmware | What runs, ready-made firmware, the unlock page | Own builds, stock firmware, files, bootloader |
+| Memory | | The memory report |
 
 **Rule (decided on 2026-12-25): expert mode has every option.** "Merge" below means one place instead of
 two, and "Remove" only means a button that lost its purpose; no setting disappears. Sketches 6 and 16 to 21
@@ -184,7 +185,7 @@ and the lists inside drop-downs included. Alike controls share a row. **K** = ne
 | Status text (VIA v…, 8L) | Connection and firmware | | Basic: "Connected"; details expert |
 | Import… | Collection, profiles, backups, GitHub | | Basic |
 | Export… | Save as Kloopy or VIA file | | Expert (basic: on Profiles) |
-| Live Matrix Test | Highlights pressed buttons | | Expert, Trackball page |
+| Live Matrix Test | Highlights pressed buttons | | Expert |
 | Quick Setup: KDE… | Fills a KDE layer | | Merge into Import |
 | Undo | Takes back a change | | Basic |
 | Rescan / Read | Looks for trackballs, reads again | | Expert; basic only when none is found |
@@ -302,7 +303,7 @@ and the lists inside drop-downs included. Alike controls share a row. **K** = ne
 | Task switcher: modifier, key, time | | K | Expert |
 | Tap / Hold: slots, four actions, clear, hold means, timing, presets | | K | Expert |
 | Tap / Hold: ← Back to Assign | | K | Not needed: own page |
-| Device: report, Refresh, every 2 seconds | | K | Expert, Trackball page |
+| Device: report, Refresh, every 2 seconds | | K | Expert |
 
 ### Import window
 

@@ -11,6 +11,7 @@
 #include <string.h>
 #include "via.h"
 #include "dynamic_keymap.h"
+#include "version.h" /* QMK_BUILDDATE, reported in VAL_INFO */
 
 #include "pk_gestures.h"
 #include "pk_events.h"
@@ -339,6 +340,10 @@ void pk_led_fade_task(void) {
 
     if (led_pulse_on && v) {
         uint32_t ms = timer_elapsed32(led_pulse_start);
+        /* pulse speed: slow stretches time to half, fast doubles it */
+        uint8_t speed = (ext_cfg.led_ext & LED_EXT_SPEED_MASK) >> LED_EXT_SPEED_SHIFT;
+        if (speed == 1) ms /= 2;
+        if (speed == 2) ms *= 2;
         if ((ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) == LED_PULSE_BREATHE) {
             /* smooth in and out between a quarter and full brightness */
             uint16_t ph  = (uint16_t)((ms % PK_LED_BREATHE_MS) * 512 / PK_LED_BREATHE_MS); /* 0..511 */
@@ -360,6 +365,13 @@ void pk_led_fade_task(void) {
 #endif
 }
 
+#ifdef RGBLIGHT_ENABLE
+static bool led_idle_now(void) {
+    return ext_cfg.led_idle_timeout_div10 > 0 &&
+           timer_elapsed32(last_activity_timer) >= (uint32_t)ext_cfg.led_idle_timeout_div10 * 10000UL;
+}
+#endif
+
 void pk_refresh_leds(void) {
 #ifdef RGBLIGHT_ENABLE
     if (!(ext_cfg.led_flags & 0x01) || ext_cfg.led_brightness == 0) {
@@ -368,13 +380,15 @@ void pk_refresh_leds(void) {
         return;
     }
 
-    if (ext_cfg.led_idle_timeout_div10 > 0) {
-        uint32_t timeout_ms = (uint32_t)ext_cfg.led_idle_timeout_div10 * 10000UL;
-        if (timer_elapsed32(last_activity_timer) >= timeout_ms) {
+    bool    idle   = led_idle_now();
+    uint8_t bright = ext_cfg.led_brightness;
+    if (idle) {
+        if (!(ext_cfg.led_ext & LED_EXT_DIM)) {
             led_pulse_set(false);
             pk_led_show(0, 0, 0);
             return;
         }
+        bright = bright >= 16 ? bright / 8 : 1; /* the colours stay, without a pulse */
     }
 
     if (blink_toggles_remaining > 0) {
@@ -388,14 +402,14 @@ void pk_refresh_leds(void) {
     }
 
     if (gesture_led_active) {
-        led_pulse_set(ext_cfg.led_pulse & LED_PULSE_GESTURE);
-        pk_led_show(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], ext_cfg.led_brightness);
+        led_pulse_set(!idle && (ext_cfg.led_pulse & LED_PULSE_GESTURE));
+        pk_led_show(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], bright);
         return;
     }
 
     if (custom_drag_scroll_active && (ext_cfg.led_flags & 0x04)) {
-        led_pulse_set(ext_cfg.led_pulse & LED_PULSE_DRAG_SCROLL);
-        pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], ext_cfg.led_brightness);
+        led_pulse_set(!idle && (ext_cfg.led_pulse & LED_PULSE_DRAG_SCROLL));
+        pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], bright);
         return;
     }
 
@@ -403,9 +417,16 @@ void pk_refresh_leds(void) {
     if (top_layer > 7) {
         top_layer = 0;
     }
-    led_pulse_set(((ext_cfg.led_pulse & LED_PULSE_LAYERS) && top_layer != get_highest_layer(default_layer_state)) ||
-                  ((ext_cfg.led_pulse & LED_PULSE_SNIPER) && sniper_active));
-    pk_led_show(ext_cfg.layer_hs[top_layer][0], ext_cfg.layer_hs[top_layer][1], ext_cfg.led_brightness);
+    led_pulse_set(!idle &&
+                  (((ext_cfg.led_pulse & LED_PULSE_LAYERS) && top_layer != get_highest_layer(default_layer_state)) ||
+                   ((ext_cfg.led_pulse & LED_PULSE_SNIPER) && sniper_active)));
+    const uint8_t *hs = ext_cfg.layer_hs[top_layer];
+    if (sniper_active && (ext_cfg.led_ext & LED_EXT_SNIPER)) {
+        hs = ext_cfg.sniper_hs;
+    } else if ((ext_cfg.led_ext & LED_EXT_CAPS) && host_keyboard_led_state().caps_lock) {
+        hs = ext_cfg.caps_hs;
+    }
+    pk_led_show(hs[0], hs[1], bright);
 #endif
 }
 
@@ -483,6 +504,14 @@ static void pk_set_ext2_defaults(void) {
     ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg;
 }
 
+static void pk_set_led_ext_defaults(void) {
+    ext_cfg.led_ext      = LED_EXT_SET;
+    ext_cfg.sniper_hs[0] = 0; /* white */
+    ext_cfg.sniper_hs[1] = 0;
+    ext_cfg.caps_hs[0]   = 43; /* yellow */
+    ext_cfg.caps_hs[1]   = 255;
+}
+
 static void pk_set_factory_defaults(void) {
     memset(&ext_cfg, 0, sizeof(ext_cfg));
     ext_cfg.magic = PK_CONFIG_MAGIC;
@@ -529,6 +558,8 @@ static void pk_set_factory_defaults(void) {
     ext_cfg.blink_hs[0]       = 230;
     ext_cfg.blink_hs[1]       = 250;
 
+    pk_set_led_ext_defaults();
+
     /* Hardware & Sensor */
     ext_cfg.hw_flags              = HW_FLAG_DRAG_TOGGLE | HW_FLAG_DRAG_INV_V;
     ext_cfg.drag_scroll_div_v_x10 = 3;  /* 0.3 */
@@ -561,6 +592,9 @@ void pk_save_config(void) {
 static void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     if (ext_cfg.led_pulse == 0xFF) ext_cfg.led_pulse = 0; /* never written by older firmware */
+    if (!(ext_cfg.led_ext & LED_EXT_SET) || ext_cfg.led_ext == 0xFF) {
+        pk_set_led_ext_defaults(); /* neither was this; stored with the next save */
+    }
     if (ext_cfg.magic != PK_CONFIG_MAGIC) {
         pk_set_factory_defaults();
         pk_save_config();
@@ -663,6 +697,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
                 data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT | PK_CAP2_LED_FADE_IF_BUILT | PK_CAP2_SET_LAYER;
                 data[25] = pk_bootguard_state();
+                data[26] = PK_CAP3;
+                {
+                    const char *p = QMK_BUILDDATE; /* "2019-11-05-11:29:54", as VIA reads it */
+                    data[27]      = ((p[2] & 0x0F) << 4) | (p[3] & 0x0F);
+                    data[28]      = ((p[5] & 0x0F) << 4) | (p[6] & 0x0F);
+                    data[29]      = ((p[8] & 0x0F) << 4) | (p[9] & 0x0F);
+                }
                 break;
             }
             case VAL_WHEEL_GLOBAL: {
@@ -710,6 +751,16 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[28] = ext_cfg.led_pulse;
                 break;
             }
+#ifdef RGBLIGHT_ENABLE
+            case VAL_LEDS_EXT: {
+                data[3] = ext_cfg.led_ext;
+                data[4] = ext_cfg.sniper_hs[0];
+                data[5] = ext_cfg.sniper_hs[1];
+                data[6] = ext_cfg.caps_hs[0];
+                data[7] = ext_cfg.caps_hs[1];
+                break;
+            }
+#endif
             case VAL_HARDWARE: {
                 data[3] = ext_cfg.hw_flags;
                 data[4] = ext_cfg.drag_scroll_div_v_x10;
@@ -815,6 +866,19 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 pk_refresh_leds();
                 break;
             }
+#ifdef RGBLIGHT_ENABLE
+            case VAL_LEDS_EXT: {
+                /* only the bits this firmware knows: 0xFF would read as "never written" */
+                ext_cfg.led_ext = (data[3] & (LED_EXT_SNIPER | LED_EXT_DIM | LED_EXT_CAPS | LED_EXT_SPEED_MASK)) |
+                                  LED_EXT_SET;
+                ext_cfg.sniper_hs[0] = data[4];
+                ext_cfg.sniper_hs[1] = data[5];
+                ext_cfg.caps_hs[0]   = data[6];
+                ext_cfg.caps_hs[1]   = data[7];
+                pk_refresh_leds();
+                break;
+            }
+#endif
             case VAL_HARDWARE: {
                 ext_cfg.hw_flags              = data[3];
                 ext_cfg.drag_scroll_div_v_x10 = data[4] >= 1 ? data[4] : 1;
@@ -958,6 +1022,7 @@ layer_state_t layer_state_set_user(layer_state_t state) {
 bool led_update_user(led_t led_state) {
     pk_update_lock_trigger(led_state);
     pk_update_drag_scroll();
+    leds_dirty = true; /* the Caps Lock colour */
     return true;
 }
 
@@ -1008,6 +1073,15 @@ void housekeeping_task_user(void) {
         tap_code16(MS_BTN1);
     }
 
+#ifdef RGBLIGHT_ENABLE
+    /* unused for the set time, or in use again: show it at once */
+    static bool was_idle = false;
+    bool        idle     = led_idle_now();
+    if (idle != was_idle) {
+        was_idle   = idle;
+        leds_dirty = true;
+    }
+#endif
     if (leds_dirty) {
         leds_dirty = false;
         pk_refresh_leds();
@@ -1021,12 +1095,6 @@ void housekeeping_task_user(void) {
         blink_toggles_remaining--;
         blink_phase_on = !blink_phase_on;
         pk_refresh_leds();
-    } else if (ext_cfg.led_idle_timeout_div10 > 0) {
-        static uint32_t last_idle_check = 0;
-        if (timer_elapsed32(last_idle_check) > 1000) {
-            last_idle_check = timer_read32();
-            pk_refresh_leds();
-        }
     }
 }
 

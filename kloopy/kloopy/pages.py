@@ -39,9 +39,10 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("gestures", "Gestures", False),
     ("leds", "LED ring", False),
     ("profiles", "Profiles", False),
+    ("firmware", "Firmware", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
-    ("trackball", "Trackball", True),
+    ("memory", "Memory", True),
 )
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
 PICTURE_PAGES = {"buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
@@ -124,7 +125,8 @@ class PagesMixin:
             "profiles": self.profiles_tab,
             "macros": self.macro_editor,
             "taphold": self._scroll(s["taphold"]),
-            "trackball": panel,
+            "firmware": self._scroll(panel),
+            "memory": self._scroll(s["device"]),
         }
         self.page_index: Dict[str, int] = {}
         self._nav_items: Dict[str, QListWidgetItem] = {}
@@ -132,7 +134,7 @@ class PagesMixin:
         self._lock_sides: Dict[str, Tuple[QWidget, QWidget]] = {}
         for key, title, _expert in PAGES:
             body = bodies[key]
-            if key in ("pointer", "gestures", "leds", "taphold"):
+            if key in ("pointer", "gestures", "leds", "taphold", "memory"):
                 body = self._with_lock_bar(key, body)
             if key == "macros":  # a line before the expert pages
                 line = self._nav_line = QListWidgetItem("")
@@ -153,6 +155,10 @@ class PagesMixin:
         self.right_tabs.currentChanged.connect(self._on_page_changed)
         self.nav.setCurrentRow(0)
         self.custom_fw_panel.chk_guide.clicked.connect(self._set_guide)
+        self.custom_fw_panel.pageRequested.connect(self.show_page)
+        self.custom_fw_panel.firmwareInfoRequested.connect(self._show_firmware_info)
+        self.custom_fw_panel.flashVariantRequested.connect(
+            lambda vid: self._open_build_flash_dialog(variant_id=vid, ready_made=True))
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -174,7 +180,7 @@ class PagesMixin:
         lbl.setWordWrap(True)
         row.addWidget(lbl, stretch=1)
         btn = QPushButton("Install it…")
-        btn.clicked.connect(self._open_build_flash_dialog)
+        btn.clicked.connect(lambda: self._open_build_flash_dialog())
         row.addWidget(btn)
         bar.hide()
         self._lock_bars.append(bar)
@@ -261,8 +267,10 @@ class PagesMixin:
             return custom and panel.section_on(key)
         if key == "leds":
             return custom and self.model.has_leds and panel.section_on(key)
-        if key == "trackball":
+        if key == "firmware":
             return custom
+        if key == "memory":
+            return custom and panel.section_on("device")
         return True
 
     def _refresh_pages(self) -> None:
@@ -428,7 +436,7 @@ class PagesMixin:
     def _show_firmware_info(self) -> None:
         dlg = FirmwareInfoDialog(self.model, self)
         if dlg.exec():
-            self._open_build_flash_dialog()
+            self._open_build_flash_dialog(ready_made=self.ui_mode == BASIC)
 
     def _expert_in_use(self) -> List[str]:
         """Settings of this page that basic mode hides and that do something."""
@@ -451,6 +459,8 @@ class PagesMixin:
                     out.append("straightened drag scroll")
         elif self.page == "gestures" and cfg.gestures.four_way_only:
             out.append("only four directions")
+        elif self.page == "leds" and cfg.leds.pulse_style != "off" and cfg.leds.pulse_speed != "normal":
+            out.append(f"{cfg.leds.pulse_speed} pulse")
         return out
 
     def _update_expert_note(self) -> None:

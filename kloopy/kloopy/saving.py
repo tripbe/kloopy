@@ -3,7 +3,7 @@
 The user chooses in the Settings window. Either way there is one path per kind of change:
 
 * buttons and gestures go through MainWindow._write_single_keycode / _write_full_keymap;
-* the firmware's settings are edited in the Custom Firmware tab and picked up by
+* the firmware's settings are edited on their pages and picked up by
   _settings_tick() once they have been left alone for a moment;
 * macros and tap/hold slots are drafts until their own "Done", in both modes: half a macro
   must not land on the trackball.
