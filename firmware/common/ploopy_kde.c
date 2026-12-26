@@ -133,6 +133,11 @@ static bool leds_dirty = false;
 
 /* Drag action: ball movement becomes key taps while PKC_DRAG_ACTION is held */
 static bool    dragact_active = false;
+
+/* Zoom: while PKC_ZOOM(_CMD) is held, rolling up and down scrolls with this modifier. It is
+ * pressed with the first movement, so a short press sends nothing. */
+static uint8_t zoom_mod      = 0; /* 0 = not zooming */
+static bool    zoom_mod_down = false;
 static int16_t dragact_acc_x  = 0;
 static int16_t dragact_acc_y  = 0;
 
@@ -1041,6 +1046,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     /* only this layer, on top of the base layer for the handedness */
                     layer_clear();
                     pk_device_apply_runtime();
+                    pk_gesture_auto_off(); /* the way back to a pointer, too */
                     if (data[4] > 0) {
                         layer_on(data[4]);
                     }
@@ -1114,6 +1120,27 @@ uint8_t pk_gesture_layer(void) {
 
 uint8_t pk_gesture_flags(void) {
     return ext_cfg.gesture_flags;
+}
+
+/* The LED shows gestures while a gesture button is held or the ball makes them by itself. */
+static bool gesture_key_down = false;
+
+static void pk_gesture_led_sync(void) {
+    bool on = gesture_key_down || pk_gesture_auto_get() != PK_GESTURE_AUTO_OFF;
+    if (on != gesture_led_active) {
+        gesture_led_active = on;
+        leds_dirty         = true;
+    }
+}
+
+static void pk_zoom_set(uint8_t mod) {
+    if (zoom_mod_down) {
+        unregister_mods(zoom_mod);
+        zoom_mod_down = false;
+    }
+    zoom_mod            = mod;
+    custom_scroll_acc_h = 0.0f;
+    custom_scroll_acc_v = 0.0f;
 }
 
 bool pk_gesture_fire(uint8_t direction) {
@@ -1199,6 +1226,10 @@ void keyboard_post_init_user(void) {
 }
 
 void housekeeping_task_user(void) {
+    if (!(ext_cfg.gesture_flags & 0x01)) {
+        pk_gesture_auto_off(); /* gestures were switched off meanwhile */
+    }
+    pk_gesture_led_sync();
     taskswitch_housekeeping();
     pk_taphold_housekeeping();
 
@@ -1286,7 +1317,27 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
 
+    /* "Next flick is a gesture": another button means the user changed their mind */
+    if (record->event.pressed && keycode != PKC_GESTURE_ONCE && pk_gesture_auto_get() == PK_GESTURE_AUTO_ONCE) {
+        pk_gesture_auto_off();
+    }
+
     switch (keycode) {
+        case PKC_GESTURE_LOCK:
+        case PKC_GESTURE_ONCE:
+            if (record->event.pressed) {
+                pk_gesture_auto_t want = keycode == PKC_GESTURE_LOCK ? PK_GESTURE_AUTO_ON : PK_GESTURE_AUTO_ONCE;
+                bool              on   = pk_gesture_auto_get() != want && (ext_cfg.gesture_flags & 0x01);
+                pk_gesture_auto_set(on ? want : PK_GESTURE_AUTO_OFF);
+                pk_gesture_led_sync();
+            }
+            return false;
+
+        case PKC_ZOOM:
+        case PKC_ZOOM_CMD:
+            pk_zoom_set(!record->event.pressed ? 0 : keycode == PKC_ZOOM ? MOD_BIT(KC_LCTL) : MOD_BIT(KC_LGUI));
+            return false;
+
         case PKC_TGL_DRAG_SCRL:
             if (record->event.pressed) {
                 ext_cfg.hw_flags ^= HW_FLAG_DRAG_TOGGLE;
@@ -1303,13 +1354,13 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             if (record->event.pressed) {
                 if (ext_cfg.gesture_flags & 0x01) {
                     pk_gesture_start();
-                    gesture_led_active = true;
-                    pk_refresh_leds();
+                    gesture_key_down = true;
+                    pk_gesture_led_sync();
                 }
-            } else if (gesture_led_active) {
+            } else if (gesture_key_down) {
                 pk_gesture_end();
-                gesture_led_active = false;
-                pk_refresh_leds();
+                gesture_key_down = false;
+                pk_gesture_led_sync();
             }
             return false;
 
@@ -1362,16 +1413,16 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     register_code16(MS_BTN1); /* gestures off: click and drag as usual */
                 } else {
                     pk_gesture_start();
-                    gesture_led_active = true;
-                    pk_refresh_leds();
+                    gesture_key_down = true;
+                    pk_gesture_led_sync();
                 }
             } else if (click_gesture_plain) {
                 unregister_code16(MS_BTN1);
                 click_gesture_plain = false;
             } else {
                 pk_gesture_end();
-                gesture_led_active    = false;
-                pk_refresh_leds();
+                gesture_key_down = false;
+                pk_gesture_led_sync();
                 click_gesture_pending = true;
                 click_gesture_release = timer_read32();
             }
@@ -1574,10 +1625,18 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             mouse_report.y = 0;
         }
 
-        /* 3. Runtime-tunable Drag Scroll */
-        else if (custom_drag_scroll_active) {
-            /* optional straightening: drop the lesser axis while one clearly dominates */
-            pointing_device_task_dragscroll_straighten(mouse_report);
+        /* 3. Runtime-tunable Drag Scroll; zoom is the same, up and down only, with a modifier */
+        else if (custom_drag_scroll_active || zoom_mod) {
+            if (zoom_mod) {
+                mouse_report.x = 0;
+                if (!zoom_mod_down && mouse_report.y != 0) {
+                    zoom_mod_down = true;
+                    register_mods(zoom_mod);
+                }
+            } else {
+                /* optional straightening: drop the lesser axis while one clearly dominates */
+                pointing_device_task_dragscroll_straighten(mouse_report);
+            }
 
             float div_h = (float)ext_cfg.drag_scroll_div_h_x10 / 10.0f;
             float div_v = (float)ext_cfg.drag_scroll_div_v_x10 / 10.0f;
@@ -1592,11 +1651,11 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             custom_scroll_acc_h -= (float)out_h;
             custom_scroll_acc_v -= (float)out_v;
 
-            if (drgstraight_cancel_x) {
+            if (drgstraight_cancel_x && !zoom_mod) {
                 out_h               = 0;
                 custom_scroll_acc_h = 0.0f;
             }
-            if (drgstraight_cancel_y) {
+            if (drgstraight_cancel_y && !zoom_mod) {
                 out_v               = 0;
                 custom_scroll_acc_v = 0.0f;
             }

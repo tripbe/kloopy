@@ -17,6 +17,7 @@ STUB_PLOOPY = """#pragma once
 #define PKC_DRAG_SCROLL 0x7E45
 #define PKC_TH_0 0x7E4F
 #define PKC_TH_7 0x7E56
+#define PKC_LAST 0x7E5A
 void pk_trigger_blink(uint8_t count);
 """
 
@@ -87,6 +88,17 @@ class FirmwareEventsTests(unittest.TestCase):
             self.assertEqual(build.returncode, 0, build.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+            # gestures without a held button (Gestures on/off, Next flick is a gesture)
+            shutil.copy(HERE / "firmware" / "test_auto.c", t / "test_auto.c")
+            exe_auto = t / "test_auto"
+            build = subprocess.run(
+                [CC, "-std=c11", "-Wall", "-Werror", "-DPK_OPT_GESTURE_EVENTS=0", "-I", str(t),
+                 "-o", str(exe_auto), str(t / "test_auto.c"), str(t / "pk_gestures.c"), "-lm"],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            auto = subprocess.run([str(exe_auto)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(auto.returncode, 0, auto.stdout + auto.stderr)
 
             # built without the option (PK_OPT_GESTURE_EVENTS 0): gestures only, no reports
             shutil.copy(HERE / "firmware" / "test_events_off.c", t / "test_events_off.c")

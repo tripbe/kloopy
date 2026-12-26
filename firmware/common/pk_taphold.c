@@ -83,7 +83,7 @@ static void th_action(uint16_t kc, bool pressed) {
     if (kc == DRAG_SCROLL) {
         kc = PKC_DRAG_SCROLL;
     }
-    if ((kc >= SAFE_RANGE && kc < PKC_TH_0) || kc == DPI_CONFIG) {
+    if ((kc >= SAFE_RANGE && kc < PKC_TH_0) || (kc > PKC_TH_7 && kc <= PKC_LAST) || kc == DPI_CONFIG) {
         keyrecord_t rec = {.event = {.pressed = pressed, .time = timer_read()}};
         th_dispatching = true; /* not "another button" for the slot sending it */
         process_record_user(kc, &rec);

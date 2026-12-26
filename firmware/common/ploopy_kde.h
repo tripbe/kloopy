@@ -262,7 +262,13 @@ enum my_keycodes {
     PKC_TH_4,
     PKC_TH_5,
     PKC_TH_6,
-    PKC_TH_7
+    PKC_TH_7,
+    /* PK_CAP3_BALL_KEYS */
+    PKC_GESTURE_LOCK,   /* 0x7E57: the ball makes gestures until pressed again */
+    PKC_GESTURE_ONCE,   /* 0x7E58: the next flick is a gesture */
+    PKC_ZOOM,           /* 0x7E59: hold, rolling up and down is Ctrl + scroll */
+    PKC_ZOOM_CMD,       /* 0x7E5A: the same with Cmd (GUI), for macOS */
+    PKC_LAST = PKC_ZOOM_CMD
 };
 
 /* ---- Core API used by device keymaps ----------------------------------- */
@@ -290,11 +296,12 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP3_LED_EXT 0x01 /* VAL_LEDS_EXT */
 #define PK_CAP3_LAYER_FX 0x02 /* VAL_LEDS_EXT has the effect of each layer */
 #define PK_CAP3_DIRS     0x04 /* ... and the colour for each way the ball rolls */
+#define PK_CAP3_BALL_KEYS 0x08 /* PKC_GESTURE_LOCK, PKC_GESTURE_ONCE, PKC_ZOOM, PKC_ZOOM_CMD */
 #define PK_CAP3_VALID   0x80
 #ifdef RGBLIGHT_ENABLE
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
 #else
-#    define PK_CAP3 PK_CAP3_VALID
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS)
 #endif
 #ifdef RGBLIGHT_ENABLE
 #    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)
