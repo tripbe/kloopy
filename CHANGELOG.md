@@ -14,7 +14,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Add to My Profiles** in the import window keeps a layout for later without previewing it first.
 - What reading a file left out is listed in the import window and in the preview.
 - **Gestures without holding a button** (firmware): the key "Gestures on / off" lets the ball make gestures, one
-  after the other, until you press it again. "Next flick is a gesture" does it for one flick.
+  after the other, until you press it again. "Next flick is a gesture" does it for one flick. The gesture
+  guide stays open meanwhile, and turns faint when the ball rests.
+- **Learn gestures** (firmware): a new entry in the gesture guide's tray menu keeps the guide open while you try
+  your gestures. A setting decides whether their actions are carried out. Any trackball button ends it.
 - **Zoom with the ball** (firmware): hold the key and roll. It sends Ctrl + scroll; there is one with Cmd for macOS.
 - **More settings memory** (firmware, experimental): a build option that takes 224 bytes from the macros for a second
   Drag action set, a pause after each Drag action, and layers where the ball makes gestures. The new
