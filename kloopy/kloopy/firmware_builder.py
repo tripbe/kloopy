@@ -458,6 +458,7 @@ class FirmwareFile:
     recipe_id: Optional[int]  # None: not Kloopy firmware, or from before 2026-12-20
     fits: bool  # it names this trackball's USB id; False: it names none
     chip_known: bool
+    built: str = ""  # "2026-12-26 23:43"; "": the file doesn't say
 
 
 def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
@@ -466,7 +467,7 @@ def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
     import hashlib
 
     from .devices import MODELS_BY_ID
-    from .firmware_variants import uf2_payload, uf2_recipe_id
+    from .firmware_variants import uf2_built, uf2_payload, uf2_recipe_id
 
     path = Path(path)
     data = path.read_bytes()
@@ -478,7 +479,7 @@ def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
         raise ValueError(f"{path.name} is firmware for {other}, not for the {model.short_name}.")
     return FirmwareFile(
         path, f"{path.name}: RP2040 UF2, {len(data) // 512} blocks ({len(data) // 1024} KiB)",
-        hashlib.sha256(data).hexdigest(), uf2_recipe_id(data), bool(products), family is not None)
+        hashlib.sha256(data).hexdigest(), uf2_recipe_id(data), bool(products), family is not None, uf2_built(data))
 
 
 PREBUILT_DIR_NAME = "prebuilt"

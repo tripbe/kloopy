@@ -809,6 +809,7 @@ class LiveTelemetry:
     # third capability byte (data[26], CAP3_*) and the build date "2026-12-25" (data[27..29])
     caps3: Optional[int] = None
     build_date: str = ""
+    build_time: str = ""  # "23:43" on the building computer's clock; "" before 0.6
 
     @property
     def has_layer_fx(self) -> bool:
@@ -1056,6 +1057,8 @@ class CustomChannelClient:
                 extra.update(caps2=resp[24], boot_state=resp[25])
             if len(resp) >= 30 and resp[26] & CAP3_VALID:
                 extra.update(caps3=resp[26], build_date=f"20{resp[27]:02x}-{resp[28]:02x}-{resp[29]:02x}")
+                if len(resp) >= 32 and resp[30] & 0x80:
+                    extra.update(build_time=f"{resp[30] & 0x7F:02x}:{resp[31]:02x}")
         self.has_led_ext = bool(extra.get("caps3", 0) & CAP3_LED_EXT)
         self.has_layer_fx = bool(extra.get("caps3", 0) & CAP3_LAYER_FX)
         self.has_dirs = bool(extra.get("caps3", 0) & CAP3_DIRS)

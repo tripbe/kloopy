@@ -150,7 +150,9 @@ Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`, 0x08 the ball keys:
 gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`; 0x20 layer up / down,
 `VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels); when it is valid,
-bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it).
+bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it), bytes 30–31 the build
+time (hour with bit 0x80 set, minute; 0 before 0.6). The firmware file has the same after the marker `KLBD`,
+so `firmware_log.py` can tell whether the trackball still runs the file Kloopy flashed.
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
@@ -249,6 +251,7 @@ capability byte and still jumps at once.
 │  Firmware build & flash                                          │
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
+│  ├── firmware_log.py    What was flashed to which trackball      │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │
 │  │                      prebuilt/<id>/ + per-folder SHA256SUMS  │

@@ -113,6 +113,24 @@ Flash gets the variant choice anyway; about half a day with tests.
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
 
+## Firmware manager: one list for all firmware (0.7, agreed 2026-12-26)
+
+0.6 records what was flashed to each trackball (`firmware_log.py`) and keeps files from disk in the library
+(`firmware_manager.add_file_to_library`). Next, on the Firmware page instead of the small library window:
+
+- **One list**: ready-made variants, own builds and files from disk, with name, date, source, and marks for
+  "installed" and "newer available". Flash, rename or add a note, show in folder, export, delete.
+  "Add file…" and dropping a `.uf2` keep a copy without flashing; "Build new…" opens the recipe and build steps.
+- **Go back to the previous firmware** in one click, from the flash record.
+- **Pin** an entry: the library keeps the last 10 builds and 10 files and deletes older ones without asking.
+- **Compare** with what is installed before flashing: options that differ, and whether macros or layers would no
+  longer fit. Today that is only said after the flash.
+
+After that:
+
+- **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
+- **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
+
 ## macOS: two trackballs of the same model after a flash (agreed 2026-12-22)
 
 macOS gives a trackball a new hidapi path (`DevSrvsID:<RegistryEntryID>`) every time it
@@ -122,8 +140,8 @@ reconnects; the ID is assigned when the device's registry entry is attached (xnu
 (`hid_device._moved_device`, issue #20). With two of the same model it doesn't guess, so the
 reconnect after a flash still fails there.
 
-- Record the USB serial number in `DiscoveredDevice` (hidapi's enumerate has it; an RP2040
-  reports its unique flash ID, e.g. `E66130F0C720372B…`) and remember it on connect.
+- `DiscoveredDevice.serial` has the USB serial number since 0.6 (an RP2040 reports its unique flash ID, e.g.
+  `E66130F0C720372B…`); remember it on connect.
 - `_moved_device`: match the serial first, then fall back to "the only one of that model".
 - Test with fake enumerations: two A+s, the path of one changes.
 

@@ -36,6 +36,7 @@ RECIPE_SCHEMA = "kloopy-recipe-v1"
 BUILD_SCHEMA = "kloopy-build-v1"
 KIND_KLOOPY = "kloopy"
 KIND_STOCK = "stock"
+FROM_FILE = "file"  # LibraryEntry source: a file from disk
 LIBRARY_KEEP = 10  # builds kept per product (flashed ones count too)
 
 # pinned by digest (qmk_cli:latest on 2026-12-19); update together with .github/workflows
@@ -190,7 +191,20 @@ class LibraryEntry:
     def flashed_at(self) -> List[str]:
         return list(self.meta.get("flashed_at") or [])
 
+    @property
+    def from_file(self) -> bool:
+        """A file from disk, not built by Kloopy on this computer."""
+        return self.meta.get("source") == FROM_FILE
+
+    @property
+    def name(self) -> str:
+        """The name the file had when it was added or built."""
+        return str(self.meta.get("original_name") or self.uf2.name)
+
     def summary(self) -> str:
+        if self.from_file:
+            built = f", built {self.built_at}" if self.built_at else ""
+            return f"{self.name} — a file from disk{built}, kept since {self.meta.get('added_at', '?')}"
         r = self.recipe
         what = describe_recipe(r) if r else "unknown recipe"
         name = f"“{r.name}”, " if r and r.name else ""
@@ -267,6 +281,37 @@ def add_to_library(
     return LibraryEntry(target, meta)
 
 
+def add_file_to_library(found: "fb.FirmwareFile", model_id: str, base: Optional[Path] = None,
+                        now: Optional[_dt.datetime] = None) -> LibraryEntry:
+    """Keep a copy of a firmware file from disk (checked by firmware_builder.check_firmware_file), so
+    that it can be flashed again when the original is gone. The same file is not stored twice."""
+    for e in list_library(model_id, base):
+        if e.meta.get("uf2_sha256") == found.sha256:
+            return e
+    data = Path(found.path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != found.sha256:
+        raise ValueError(f"{Path(found.path).name} has changed since it was checked.")
+    now = now or _dt.datetime.now()
+    d = library_dir(model_id, base)
+    d.mkdir(parents=True, exist_ok=True)
+    target = d / f"{now:%Y%m%d-%H%M%S}-file-{found.sha256[:8]}.uf2"
+    target.write_bytes(data)
+    meta = {
+        "schema": BUILD_SCHEMA,
+        "model_id": model_id,
+        "recipe_id": found.recipe_id or 0,
+        "built_at": found.built,
+        "added_at": f"{now:%Y-%m-%d %H:%M}",
+        "source": FROM_FILE,
+        "uf2_sha256": found.sha256,
+        "original_name": Path(found.path).name,
+        "flashed_at": [],
+    }
+    target.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
+    prune_library(model_id, base=base)
+    return LibraryEntry(target, meta)
+
+
 def list_library(model_id: str, base: Optional[Path] = None) -> List[LibraryEntry]:
     """Newest first."""
     d = library_dir(model_id, base)
@@ -290,13 +335,14 @@ def delete_from_library(entry: LibraryEntry) -> None:
 
 
 def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] = None) -> None:
-    """Keep the newest `keep` builds, plus the one flashed most recently."""
+    """Keep the newest `keep` builds and as many files from disk, plus the one flashed most recently."""
     entries = list_library(model_id, base)
     flashed = [e for e in entries if e.flashed_at]
     last_flashed = max(flashed, key=lambda e: e.flashed_at[-1]) if flashed else None
-    for e in entries[keep:]:
-        if e is not last_flashed:
-            delete_from_library(e)
+    for group in ([e for e in entries if not e.from_file], [e for e in entries if e.from_file]):
+        for e in group[keep:]:
+            if e is not last_flashed:
+                delete_from_library(e)
 
 
 def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> None:
@@ -306,10 +352,9 @@ def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> Non
 
 
 def find_by_recipe_id(model_id: str, recipe_id: int, base: Optional[Path] = None) -> Optional[LibraryEntry]:
-    for e in list_library(model_id, base):
-        if e.meta.get("recipe_id") == recipe_id:
-            return e
-    return None
+    """The newest build with these options; a file from disk only if no own build has them."""
+    same = [e for e in list_library(model_id, base) if e.meta.get("recipe_id") == recipe_id]
+    return next((e for e in same if not e.from_file), same[0] if same else None)
 
 
 # ---------------------------------------------------------------------------

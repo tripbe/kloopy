@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -144,6 +145,16 @@ def uf2_recipe_id(data: bytes) -> Optional[int]:
 # ---------------------------------------------------------------------------
 # Building and checking the set (CI)
 # ---------------------------------------------------------------------------
+
+
+BUILD_MARKER = b"KLBD"  # firmware pk_build_marker: the marker, then "2026-12-26-23:43:10"
+
+
+def uf2_built(data: bytes) -> str:
+    """When a firmware file was built ("2026-12-26 23:43"); "" if it doesn't say (stock, or Kloopy
+    firmware before 0.6)."""
+    m = re.search(BUILD_MARKER + rb"(\d{4}-\d\d-\d\d)-(\d\d:\d\d):\d\d", uf2_payload(data))
+    return f"{m.group(1).decode()} {m.group(2).decode()}" if m else ""
 
 
 def write_sums(folder: Path) -> Path:

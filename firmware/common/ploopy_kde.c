@@ -768,6 +768,8 @@ void pointing_device_config_read(pointing_device_accel_config_t *config) {
  * (kloopy firmware_variants.uf2_recipe_id). VAL_INFO reads it from here; volatile, so the
  * compiler can't fold the constant into the code and the linker keeps the array. */
 const volatile uint32_t pk_recipe_marker[2] __attribute__((used)) = {0x49524C4BUL, (uint32_t)(PK_OPT_RECIPE_ID)};
+/* When it was built, the same way (kloopy firmware_variants.uf2_built): tells two builds of one recipe apart. */
+const volatile char pk_build_marker[] __attribute__((used)) = "KLBD" QMK_BUILDDATE;
 
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     (void)length;
@@ -850,10 +852,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[25] = pk_bootguard_state();
                 data[26] = PK_CAP3;
                 {
-                    const char *p = QMK_BUILDDATE; /* "2019-11-05-11:29:54", as VIA reads it */
+                    const volatile char *p = &pk_build_marker[4]; /* "2019-11-05-11:29:54", as VIA reads it */
                     data[27]      = ((p[2] & 0x0F) << 4) | (p[3] & 0x0F);
                     data[28]      = ((p[5] & 0x0F) << 4) | (p[6] & 0x0F);
                     data[29]      = ((p[8] & 0x0F) << 4) | (p[9] & 0x0F);
+                    data[30]      = 0x80 | ((p[11] & 0x0F) << 4) | (p[12] & 0x0F); /* 0x80: the time is there */
+                    data[31]      = ((p[14] & 0x0F) << 4) | (p[15] & 0x0F);
                 }
                 break;
             }

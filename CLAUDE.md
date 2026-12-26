@@ -68,7 +68,7 @@ Experimental products stay `"status":
   button map) / 0x10 LED fade (`led_flags` bit 3) / 0x20 LED pulse
   (`led_pulse`, `VAL_LEDS_LAYERS` byte 28) / 0x40 layer switch (`RT_TARGET_LAYER`), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11;
   byte 26 third capabilities 0x80 valid / 0x01 `VAL_LEDS_EXT` / 0x08 ball keys / 0x10 `VAL_MORE` / 0x20 layer up/down keys and the gesture rest
-  (`gesture_flags` bits 3–7: seconds, 0 = 3, 31 = never), bytes 27–29 build date in BCD),
+  (`gesture_flags` bits 3–7: seconds, 0 = 3, 31 = never), bytes 27–29 build date in BCD, 30–31 build time (hour | 0x80, minute)),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

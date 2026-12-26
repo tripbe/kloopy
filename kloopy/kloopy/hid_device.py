@@ -168,6 +168,7 @@ class DiscoveredDevice:
     hid_name: str
     vid: int
     pid: int
+    serial: str = ""  # unique per trackball (the RP2040's flash ID); stays on this computer
 
 
 @dataclass(frozen=True)
@@ -221,6 +222,7 @@ def _list_hidraw() -> List[DiscoveredDevice]:
         if b"\x06\x60\xff" in desc and b"\x09\x61" in desc:
             name_m = _HID_NAME_RE.search(uevent)
             hid_name = name_m.group(1).strip() if name_m else model.name
+            uniq_m = re.search(r"^HID_UNIQ=(.+)$", uevent, re.M)
             found.append(
                 DiscoveredDevice(
                     path=os.path.join("/dev", os.path.basename(sys_dir)),
@@ -228,6 +230,7 @@ def _list_hidraw() -> List[DiscoveredDevice]:
                     hid_name=hid_name,
                     vid=vid,
                     pid=pid,
+                    serial=uniq_m.group(1).strip() if uniq_m else "",
                 )
             )
     return found
@@ -304,6 +307,7 @@ def _list_hidapi() -> List[DiscoveredDevice]:
                 hid_name=(d.get("product_string") or model.name).strip(),
                 vid=vid,
                 pid=pid,
+                serial=(d.get("serial_number") or "").strip(),
             )
         )
     found.sort(key=lambda x: (x.model.model_id, x.path))
@@ -755,6 +759,7 @@ class MockPloopyDevice:
         self._rt_drag_scroll = False
         self._rt_sniper = False
         self.build_date = "2026-12-25"  # "": firmware from before the third capability byte
+        self.build_time = ""  # "23:43"; "": firmware from before 0.6
         self.can_set_layer = True  # False: firmware from before CAP2_SET_LAYER
         # bootloader guard: jump allowed (build option), state, and whether polling confirms
         self.boot_jump = True
@@ -906,6 +911,9 @@ class MockPloopyDevice:
                     pkt[26] = CAP3_VALID | CAP3_BALL_KEYS | CAP3_LAYER_STEP | (CAP3_MORE if self.more_settings else 0) | (
                         CAP3_LED_EXT | CAP3_LAYER_FX | CAP3_DIRS if leds else 0)
                     pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
+                    if self.build_time:
+                        hours, minutes = bytes.fromhex(self.build_time.replace(":", ""))
+                        pkt[30], pkt[31] = 0x80 | hours, minutes
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
                     self.boot_state += 1
