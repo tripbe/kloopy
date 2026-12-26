@@ -1775,9 +1775,64 @@ def instance_name() -> str:
     return f"kloopy-hud-{user}"
 
 
+QUIT_MESSAGE = b"quit\n"
+MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
+GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
+
+
+class GuideListener(QObject):
+    """Answers on the guide's single-instance name. Connecting and disconnecting (another
+    guide starting, Kloopy's guide_running) does nothing; the exact message "quit\n" asks the
+    guide to quit, as its tray entry does. Anything else, or more than that, is dropped. Never
+    waits on a client: it reads what has arrived and drops a silent one after a while."""
+
+    quitRequested = pyqtSignal()
+
+    def __init__(self, server) -> None:
+        super().__init__(server)
+        self._server = server
+        self._clients: Dict[object, bytearray] = {}
+        server.newConnection.connect(self._accept)
+
+    def _accept(self) -> None:
+        while (sock := self._server.nextPendingConnection()) is not None:
+            if len(self._clients) >= MAX_GUIDE_CLIENTS:
+                sock.abort()
+                sock.deleteLater()
+                continue
+            sock.setReadBufferSize(len(QUIT_MESSAGE) + 1)
+            self._clients[sock] = bytearray()
+            sock.readyRead.connect(lambda s=sock: self._read(s))
+            sock.disconnected.connect(lambda s=sock: self._drop(s))
+            QTimer.singleShot(GUIDE_CLIENT_MS, lambda s=sock: self._drop(s))
+            if sock.bytesAvailable():
+                self._read(sock)
+
+    def _read(self, sock) -> None:
+        buf = self._clients.get(sock)
+        if buf is None:
+            return
+        buf += bytes(sock.read(len(QUIT_MESSAGE) + 1 - len(buf)))
+        if bytes(buf) == QUIT_MESSAGE:
+            log.info("Asked to quit by Kloopy")
+            self._drop(sock)
+            self.quitRequested.emit()
+        elif not QUIT_MESSAGE.startswith(bytes(buf)):
+            self._drop(sock)  # not the message, or too long
+
+    def _drop(self, sock) -> None:
+        if self._clients.pop(sock, None) is None:
+            return
+        try:
+            sock.abort()
+            sock.deleteLater()
+        except RuntimeError:  # already deleted with the server
+            pass
+
+
 def _single_instance(app: QApplication) -> Optional[QObject]:
     """One guide per user: returns the server that holds the name, or None if another
-    guide already runs."""
+    guide already runs. Its `listener` (GuideListener) says when Kloopy asks it to quit."""
     from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
     from .single_window import local_server
@@ -1791,7 +1846,37 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
     QLocalServer.removeServer(name)  # stale socket after a crash
     server = local_server(app)
     server.listen(name)
+    server.listener = GuideListener(server)
     return server
+
+
+def quit_running_guide(timeout_ms: int = 1500) -> bool:
+    """Ask the running guide to quit, for Kloopy quitting too; waits until it has gone.
+    True when no guide runs any more, False when it is still there after `timeout_ms` (a
+    guide older than this command ignores it). Only this run ends: hud.json and the start at
+    login stay as they are. Never kills a process."""
+    from PyQt6.QtNetwork import QLocalSocket
+
+    name = platform_support.socket_name(instance_name())
+    deadline = time.monotonic() + timeout_ms / 1000
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if not sock.waitForConnected(min(200, timeout_ms)):
+        return True  # none runs
+    sock.write(QUIT_MESSAGE)
+    sock.waitForBytesWritten(200)
+    sock.waitForDisconnected(max(0, int((deadline - time.monotonic()) * 1000)))
+    sock.abort()
+    while True:  # the guide drops us first, then releases the trackballs, then the name
+        probe = QLocalSocket()
+        probe.connectToServer(name)
+        if not probe.waitForConnected(100):
+            return True
+        probe.abort()
+        if time.monotonic() >= deadline:
+            log.info("The running gesture guide did not quit (older than this Kloopy?)")
+            return False
+        time.sleep(0.1)
 
 
 def _wake_python_on_signals(app: QApplication) -> None:
@@ -1923,6 +2008,12 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     app.aboutToQuit.connect(lambda: ctl.stop(wait=True))
     if isinstance(cursor, KWinCursor):
         app.aboutToQuit.connect(cursor.stop)
+    if tray is not None:
+        app.aboutToQuit.connect(tray.icon.hide)
+    # Kloopy's "quit" works like the tray's Quit; the name goes last, so once it is free
+    # the trackballs are released and the event lease has ended
+    server.listener.quitRequested.connect(app.quit)
+    app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
     return app
