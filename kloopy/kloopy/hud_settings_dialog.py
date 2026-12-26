@@ -145,6 +145,24 @@ class HudSettingsDialog(QDialog):
         self.spin_delay.setToolTip("Quick gestures finish before this and show no guide")
         form.addRow("Show after holding:", self.spin_delay)
 
+        self.chk_message = QCheckBox("Show the action's name after a quick gesture")
+        self.chk_message.setChecked(s.action_message)
+        self.chk_message.setToolTip("When a gesture is done before the guide appears, show "
+                                    "\u201c\u2192 Next Desktop\u201d briefly where the guide would be")
+        self.spin_message = QSpinBox()
+        self.spin_message.setRange(300, 3000)
+        self.spin_message.setSingleStep(100)
+        self.spin_message.setSuffix(" ms")
+        self.spin_message.setValue(s.action_message_ms)
+        self.spin_message.setToolTip("How long the action's name stays")
+        self.spin_message.setEnabled(s.action_message)
+        self.chk_message.toggled.connect(self.spin_message.setEnabled)
+        message_row = QHBoxLayout()
+        message_row.addWidget(self.chk_message)
+        message_row.addWidget(self.spin_message)
+        message_row.addStretch(1)
+        form.addRow(message_row)
+
         self.sld_size = QSlider(Qt.Orientation.Horizontal)
         self.sld_size.setRange(200, 800)
         self.sld_size.setSingleStep(20)
@@ -328,6 +346,8 @@ class HudSettingsDialog(QDialog):
             offset=self.cmb_offset.currentData(),
             tray_layer=self.chk_tray_layer.isChecked(),
             learn_carry_out=self.chk_learn_carry.isChecked(),
+            action_message=self.chk_message.isChecked(),
+            action_message_ms=self.spin_message.value(),
             theme=self.cmb_theme.currentData(),
             **self._colors,
         )

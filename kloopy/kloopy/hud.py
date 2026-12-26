@@ -117,6 +117,8 @@ class HudSettings:
     color_text: str = "#ebebf0"
     color_accent: str = "#3daee9"
     learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
+    action_message: bool = False   # after a quick gesture (ring not shown): "→ Next Desktop" briefly
+    action_message_ms: int = 800   # ... for this long (300-3000)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -129,7 +131,7 @@ class HudSettings:
             s.buttons = d["buttons"]
         if isinstance(d.get("debug"), bool):
             s.debug = d["debug"]
-        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out"):
+        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message"):
             if isinstance(d.get(key), bool):
                 setattr(s, key, d[key])
         if d.get("style") in STYLES:
@@ -149,6 +151,10 @@ class HudSettings:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
             s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
+        except (TypeError, ValueError):
+            pass
+        try:
+            s.action_message_ms = max(300, min(3000, int(d.get("action_message_ms", s.action_message_ms))))
         except (TypeError, ValueError):
             pass
         if d.get("position") in ("pointer", "center"):
@@ -933,6 +939,19 @@ class GestureRing(QWidget):
         self.fired, self.hot = direction, direction
         self.update()
 
+    def show_message(self, text: str, center: Optional[QPoint]) -> None:
+        """Only `text` in a small pill where the ring would be (after a quick gesture)."""
+        self.message = text
+        self.show_at(center)
+
+    def clear_message(self) -> None:
+        """Gone at once (a new gesture replaces it)."""
+        if getattr(self, "message", ""):
+            self.message = ""
+            self._fade.stop()
+            self.opacity = 0.0
+            self.hide()
+
     def set_hint(self, lines: Tuple[str, ...] = ()) -> None:
         """Short lines inside the ring, under its centre ("Learning: …"); () for none."""
         lines = tuple(lines)
@@ -1004,6 +1023,7 @@ class GestureRing(QWidget):
     def _fade_done(self) -> None:
         if self.opacity <= 0.01:
             self.hide()
+            self.message = ""
 
     # -- painting --
 
@@ -1015,6 +1035,9 @@ class GestureRing(QWidget):
             return
         started = time.perf_counter()
         try:
+            if getattr(self, "message", ""):
+                self._paint_message(QPainter(self))
+                return
             self._paint(QPainter(self))
             if getattr(self, "hint", ()):
                 self._paint_hint(QPainter(self))
@@ -1185,6 +1208,28 @@ class GestureRing(QWidget):
 
     def _layer_text_color(self, t: RingTheme) -> QColor:
         return t.readable(self.border_color) if self.border_color is not None else t.soft
+
+    def _paint_message(self, p: QPainter) -> None:
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        font = QFont(self.font())
+        font.setPointSizeF(max(10.0, size / 26) * self.text_scale)
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        text = fm.elidedText(self.message, Qt.TextElideMode.ElideRight, size * 0.95)
+        w, h = fm.horizontalAdvance(text) + fm.height() * 1.4, fm.height() * 1.8
+        box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+        p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
+                 else (QPen(t.edge, 1.5) if t.edge else Qt.PenStyle.NoPen))
+        p.setBrush(t.fill())
+        p.drawRoundedRect(box, h / 2, h / 2)
+        p.setPen(t.text)
+        p.setFont(font)
+        p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+        p.end()
 
     def _paint_hint(self, p: QPainter) -> None:
         t = self.theme()
@@ -1599,6 +1644,7 @@ class HudController(QObject):
         self._auto_seen: Dict[str, tuple] = {}  # last EVT_GESTURE_AUTO per trackball (repeats)
         self._auto_mode: Dict[str, int] = {}    # its AUTO_* now
         self._idle = _timer(self, HELD_IDLE_MS, self._held_idle, single=True)
+        self._message = _timer(self, self.settings.action_message_ms, self.ring.fade_out, single=True)
 
     def start(self) -> None:
         if not self.settings.enabled:  # paused: no trackball opened, no events asked for
@@ -1611,7 +1657,7 @@ class HudController(QObject):
         """Release every trackball. Reader threads close their device themselves (within
         HIDAPI_WAIT_MAX_S on hidapi); with `wait` (quitting) this waits for them."""
         self._running = False
-        for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle):
+        for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
             t.stop()
         self._held = self._active = None
         self._auto_seen.clear()
@@ -1790,6 +1836,8 @@ class HudController(QObject):
     def _begin(self, link: DeviceLink, ev: GestureEvent) -> None:
         if not self.settings.enabled:
             return
+        self._message.stop()
+        self.ring.clear_message()  # a new gesture replaces the message at once
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
@@ -1828,13 +1876,15 @@ class HudController(QObject):
 
     def _end(self, ev: GestureEvent) -> None:
         self._delay.stop()
-        was_active = self._active is not None
+        link, was_active = self._active, self._active is not None
         self._active = None
         self._poll.setInterval(IDLE_POLL_MS)
         if was_active:
             self._log_gesture(ev)
-        if not self._shown:
-            return  # quick gesture: the ring never appeared
+        if not self._shown:  # quick gesture: the ring never appeared
+            if link is not None:
+                self._show_action_message(link, ev)
+            return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
             self.ring.flash(ev.direction)
             self._flash.start()
@@ -1859,7 +1909,22 @@ class HudController(QObject):
                  ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
                  getattr(self.ring, "paints", 0), getattr(self.ring, "paint_max", 0.0) * 1000)
 
+    def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
+        something; the same labels and names as the ring."""
+        if not (self.settings.action_message and ev.sent and 0 <= ev.direction < 8):
+            return
+        labels = link.labels_for(getattr(self, "_active_layer", 0))
+        name = labels[ev.direction][0] if ev.direction < len(labels) else ""
+        if not name:
+            return
+        self.ring.set_layer_color(link.layer_color(self._active_layer) if self.settings.layer_border else None)
+        self.ring.show_message(f"{GESTURE_ARROWS[ev.direction]} {name}", self._pos if self._pos_ready else None)
+        self._message.start(self.settings.action_message_ms)
+
     def _cancel(self) -> None:
+        self._message.stop()
+        self.ring.clear_message()
         self._delay.stop()
         self._idle.stop()
         self._active = self._held = None
@@ -1955,6 +2020,8 @@ class HudController(QObject):
             return
         self._delay.stop()
         self._flash.stop()
+        self._message.stop()
+        self.ring.clear_message()
         self._held, self._held_layer, self._active = link, layer, None
         self._show_layer(link, layer)
         self.ring.begin(threshold or self.ring.threshold)
