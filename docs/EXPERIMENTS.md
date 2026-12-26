@@ -21,6 +21,7 @@ reason, so it isn't worked out twice.
 | [One flick after a tap](#one-flick-after-a-tap) | 2026-12-26 | to review, after the on/off key |
 | [Gesture layer: the ball makes gestures](#gesture-layer-the-ball-makes-gestures) | 2026-12-26 | to review, only if the key isn't enough |
 | [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the others look better |
+| [Second drag action set, with a pause](#second-drag-action-set-with-a-pause) | 2026-12-26 | to review |
 
 For a new entry, copy this:
 
@@ -226,6 +227,10 @@ pointer stays still. Press it again and the pointer is back.
 - *When a gesture fires:* today on release of the gesture button. Here there is no release, so it
   fires when the ball stops briefly after passing the flick distance. This part is new, and the next
   two ideas need it too.
+- *Simpler alternative:* fire as soon as the flick distance is reached, then ignore the ball for
+  about 300 ms, as [gorlix/my-adept](https://github.com/gorlix/my-adept) does for switching desktops.
+  Faster, and the pause may absorb the roll-back, but the direction is decided earlier, so diagonals
+  could be less accurate. Compare both with the recording below.
 - *Reused:* directions, the 4-way option, the gestures of the layer you're on and the gesture
   guide's events (`pk_gestures.c`, `pk_events.c`).
 - *Storage:* none.
@@ -312,3 +317,23 @@ ideas above avoid that guess.
 would have fired; more than once or twice is too much.
 
 **Review when:** the on/off key and the single flick are not enough.
+
+## Second drag action set, with a pause
+
+**Idea:** a second "Drag action" key with its own four keys, and an optional pause after each key.
+
+**Why:** volume on one button and desktops on another. The pause keeps one long roll from skipping
+several desktops. gorlix/my-adept has both.
+
+**Known so far** (from the code, nothing built):
+
+- There is one set today: `dragact_keys[4]` and `dragact_step` in `pk_config_t`, 9 bytes. A second set
+  doesn't fit into the 2 bytes that are left there; the pause alone (1 byte) would.
+- Gestures already switch exactly one desktop per flick.
+
+**Against it:** the second set needs the bigger settings block (TODO.md, "More room for settings"),
+and the pause alone would use up half of what is left.
+
+**Cheapest test:** none needed for the set; try a fixed pause in a test build.
+
+**Review when:** the settings block is enlarged.

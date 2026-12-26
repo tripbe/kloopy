@@ -59,6 +59,23 @@ Some of these come from Kando (github.com/kando-menu/kando, MIT; reviewed 2026-1
 from it needs its MIT notice in the file and in THIRD_PARTY_NOTICES.md. Ideas for other Linux
 desktops are in [EXPERIMENTS.md](EXPERIMENTS.md#gesture-guide-at-the-pointer-on-other-linux-desktops).
 
+## Zoom with the ball (agreed 2026-12-26, for 0.6 or later)
+
+Hold a button and roll the ball: Ctrl + scroll, the usual zoom shortcut. Most useful on the Adept and
+the Nano 2, which have no scroll wheels. The idea is from
+[gorlix/my-adept](https://github.com/gorlix/my-adept); no license was found there, so no code from it.
+
+- A new key in the firmware, also usable as an action of a tap/hold key, so that a short press can
+  stay a middle click. Needs a flash and a capability bit.
+- Reuse drag scroll's speed and direction settings; vertical movement only.
+- Send Ctrl alone (my-adept sends Ctrl + Shift). To check: macOS, where many apps zoom with Cmd.
+- Release Ctrl whenever the key ends, also when the layer changes meanwhile.
+
+## Preset: media playback (agreed 2026-12-26, for 0.6 or later)
+
+A preset for the collection (`presets/`): play/pause, back and forward on the buttons of a layer, plus
+a way back to layer 0. Also an idea from gorlix/my-adept. No firmware change.
+
 ## Other firmware: a curated list with downloads (after 0.3.0, agreed 2026-12-20)
 
 Offer other projects' Ploopy firmware in Build & Flash ("Other firmware", filtered to the
