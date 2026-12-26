@@ -70,6 +70,7 @@ from .custom_channel import (
     WHEEL_MODE_INHERIT,
     WHEEL_MODE_LABELS,
     describe_wheel_turn,
+    wheel_turn,
 )
 from .help_window import open_help, report_text
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
@@ -98,6 +99,8 @@ from .keycodes import (
     BUILDER_KEYS,
     QK_TO,
     gesture_tap_problem,
+    LAYER_DOWN,
+    LAYER_UP,
     layer_of_key,
     QK_LALT,
     QK_LCTL,
@@ -2003,7 +2006,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         above = m.addAction("Same on the layers above (transparent)…", lambda: self._clear_above(col))
         # a transparent gesture takes layer 0's action, not the one of the layer below
         above.setEnabled(layer + 1 < len(self.keymap) and code != 0x0001 and not (gesture and layer > 0))
-        m.addAction("Copy to other layers…", lambda: self._copy_to_layers(col)).setEnabled(code != 0x0001)
+        m.addAction("Copy to other layers…", lambda: self._copy_to_layers(col)).setEnabled(
+            code != 0x0001 or bool(self._wheel_side(col)))
         m.addSeparator()
         self._add_copy_actions(m, col, label)
         m.addSeparator()
@@ -2034,13 +2038,27 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                 swap.addAction(act)
         swap.setEnabled(bool(swap.actions()))
 
-    def _pick_layers_for(self, col: int, title: str, intro: str, layers: List[int], new: int) -> List[int]:
-        """Tick the layers whose button `col` becomes `new`; those that may hurt start unticked."""
+    def _wheel_side(self, col: int) -> str:
+        """"left" or "right" for a wheel whose turning can be set, else ""."""
+        if not (self._has_custom_fw and self.model.has_wheels):
+            return ""
+        return {6: "left", 7: "right"}.get(col, "")
+
+    def _wheel_now(self, cfg, col: int, layer: int) -> str:
+        """Pressing and turning, for a list of layers."""
+        turn, _detail = describe_wheel_turn(cfg, layer, is_right_wheel=col == 7, layer_names=self.layer_action_names)
+        return f"{self._overview_label(self.keymap[layer][col], layer)}  ·  turning: {turn}"
+
+    def _pick_layers_for(self, col: int, title: str, intro: str, layers: List[int],
+                         now: Optional[Dict[int, str]] = None, lost: Optional[Dict[int, List[int]]] = None) -> List[int]:
+        """Tick the layers on which button `col` changes; those that may hurt start unticked.
+        now: what to show for each layer; lost: the actions that go there. Default: the button's."""
         rows, ticked = [], []
         for i in layers:
             old = self.keymap[i][col]
-            text = self._overview_label(old, i)
-            if layer_of_key(old) is not None:
+            text = self._overview_label(old, i) if now is None else now[i]
+            if any(layer_of_key(c) is not None or c in (LAYER_UP, LAYER_DOWN)
+                   for c in ([old] if lost is None else lost[i])):
                 text += "   ⚠ changes layers: maybe your way back from here"
             elif i in self.layer_bar.fixed:
                 text += "   ⚠ the base layer for left-handed use" if i else "   ⚠ the base layer"
@@ -2058,7 +2076,92 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             self._write_full_keymap(
                 new, status_msg=f"{self._cell_name(col)}: changed on layer(s) {', '.join(map(str, layers))}.")
 
+    def _change_wheel_on_layers(self, col: int, layers: List[int], presses: Dict[int, int],
+                                turns: Dict[int, Tuple[int, int, int]], label: str) -> None:
+        """Pressing and turning of one wheel on these layers: one backup, one Undo step."""
+        side, new = self._wheel_side(col), self._snapshot()
+        for i in layers:
+            if i in presses:
+                new.profile.keymap[i][col] = presses[i]
+            if i in turns:
+                wl = new.profile.custom_config.wheels.layers[i]
+                for attr, value in zip(("mode", "cw", "ccw"), turns[i]):
+                    setattr(wl, f"{side}_{attr}", value)
+        self._write_layers(new, label, f"The {side} wheel: changed on layer(s) {', '.join(map(str, layers))}")
+
+    def _wheel_changes(self, col: int, above: bool):
+        """(config, presses, turns): what "Copy to other layers", or with `above` "Same on the layers
+        above", would change, by layer. Nothing is listed that is the same already."""
+        layer, side = self.current_layer, self._wheel_side(col)
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        base, code = base_layer(self.model, cfg), self.keymap[layer][col]
+        here = wheel_turn(cfg, layer, side, base)
+        own = cfg.wheels.layers
+        others = [i for i in range(layer + 1 if above else 0, len(self.keymap)) if i != layer]
+        if above:
+            presses = {i: 0x0001 for i in others if self.keymap[i][col] != 0x0001}
+            turns = {}
+            if here == wheel_turn(cfg, base, side, base):  # else "same as base" wouldn't be "same as here"
+                turns = {i: (WHEEL_MODE_INHERIT, getattr(own[i], f"{side}_cw"), getattr(own[i], f"{side}_ccw"))
+                         for i in others if i != base and getattr(own[i], f"{side}_mode") != WHEEL_MODE_INHERIT}
+            return cfg, presses, turns
+        # a transparent press is no action to copy: the presses stay as they are
+        presses = {} if code == 0x0001 else {i: code for i in others if self.keymap[i][col] != code}
+        mine = tuple(getattr(own[layer], f"{side}_{a}") for a in ("mode", "cw", "ccw"))
+        # the base layer can't be "same as base", but then it does the same already
+        turns = {i: mine for i in others if wheel_turn(cfg, i, side, base) != here}
+        return cfg, presses, turns
+
+    def _copy_wheel(self, col: int, above: bool = False) -> None:
+        title = "Same on the layers above" if above else "Copy to other layers"
+        side, layer = self._wheel_side(col), self.current_layer
+
+        def changes():
+            cfg, presses, turns = self._wheel_changes(col, above)
+            if not presses and not turns:
+                self._report(f"The {side} wheel is the same on every layer{' above' if above else ''}.", 5000)
+            return cfg, presses, turns
+        cfg, presses, turns = changes()
+        if not presses and not turns:
+            return
+        # first, because the answer may drop the edits that would be copied
+        if not self._confirm_unsaved("changing the wheel on other layers"):
+            return
+        cfg, presses, turns = changes()
+        layers = sorted({*presses, *turns})
+        if not layers:
+            return
+        press = self._overview_label(self.keymap[layer][col], layer)
+        turn, _detail = describe_wheel_turn(cfg, layer, is_right_wheel=col == 7, layer_names=self.layer_action_names)
+        base = base_layer(self.model, cfg)
+        same_as_base = wheel_turn(cfg, layer, side, base) == wheel_turn(cfg, base, side, base)
+        if above:
+            intro = (f"Pressing the {side} wheel becomes transparent (▽) on the ticked layers, so it does there what "
+                     f"it does here: {press}.")
+            if layer > 0:
+                intro += (f"\nThat works while layer {layer} is on too; otherwise it does what it does on the next "
+                          "layer below that is on, usually layer 0.")
+            intro += (f"\nTurning it becomes “Same as base”: {turn}." if same_as_base else
+                      "\nTurning it stays as it is: a layer can only take over the base layer's turning. "
+                      "“Copy to other layers…” copies it.")
+        else:
+            intro = f"The {side} wheel does on the ticked layers what it does here.\n"
+            intro += ("Pressing: transparent here, so pressing it stays as it is on every layer.\n"
+                      if self.keymap[layer][col] == 0x0001 else f"Pressing: {press}\n")
+            intro += f"Turning: {turn}"
+        intro += "\nScroll speed, tick size, dead zone and Invert are the same on all layers anyway."
+        lost = {i: ([self.keymap[i][col]] if i in presses else [])
+                + (list(wheel_turn(cfg, i, side, base)[1:]) if i in turns else [])
+                for i in layers}
+        chosen = self._pick_layers_for(col, title, intro, layers,
+                                       now={i: self._wheel_now(cfg, col, i) for i in layers}, lost=lost)
+        if chosen:
+            self._change_wheel_on_layers(col, chosen, presses, turns, f"{side}_wheel_on_layers")
+
     def _clear_above(self, col: int) -> None:
+        if self._wheel_side(col):
+            self._copy_wheel(col, above=True)
+            return
         layer = self.current_layer
         layers = [i for i in range(layer + 1, len(self.keymap)) if self.keymap[i][col] != 0x0001]
         if not layers:
@@ -2070,9 +2173,12 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             intro += (f"\nThat works while layer {layer} is on too; otherwise the button does what it does on "
                       "the next layer below that is on, usually layer 0.")
         self._set_on_layers(col, self._pick_layers_for(
-            col, "Same on the layers above", intro, layers, 0x0001), 0x0001)
+            col, "Same on the layers above", intro, layers), 0x0001)
 
     def _copy_to_layers(self, col: int) -> None:
+        if self._wheel_side(col):
+            self._copy_wheel(col)
+            return
         code = self.keymap[self.current_layer][col]
         layers = [i for i, row in enumerate(self.keymap) if i != self.current_layer and row[col] != code]
         if not layers:
@@ -2081,7 +2187,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         self._set_on_layers(col, self._pick_layers_for(
             col, "Copy to other layers",
             f"{self._cell_name(col)} becomes {self._overview_label(code, self.current_layer)} on the ticked layers.",
-            layers, code), code)
+            layers), code)
 
     def _swap_buttons(self, a: int, b: int) -> None:
         new = [list(r) for r in self.keymap]

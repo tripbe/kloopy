@@ -922,6 +922,17 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
     return None
 
 
+def wheel_turn(cfg: CustomFwConfig, layer: int, side: str, base: int) -> Tuple[int, int, int]:
+    """What turning the "left" or "right" wheel does on `layer`: mode, cw, ccw. "Same as base" is
+    looked up, and the keys are 0 unless the mode uses them, so that equal turning compares equal."""
+    wl = cfg.wheels.layers[layer]
+    if getattr(wl, f"{side}_mode") == WHEEL_MODE_INHERIT:
+        wl = cfg.wheels.layers[base]
+    mode = getattr(wl, f"{side}_mode")
+    keys = mode == WHEEL_MODE_CUSTOM_KEYS
+    return mode, getattr(wl, f"{side}_cw") if keys else 0, getattr(wl, f"{side}_ccw") if keys else 0
+
+
 def describe_wheel_turn(
     cfg: Optional[CustomFwConfig],
     layer: int,
