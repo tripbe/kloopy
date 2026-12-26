@@ -436,7 +436,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         # the wizard fills a layer with KDE Plasma shortcuts: meaningless on other desktops
         self._kde_desktop = platform_support.desktop() == "kde"
 
-        self.btn_reconnect = QPushButton("Read again")
+        self.btn_reconnect = QPushButton("Find trackballs")
+        self.btn_reconnect.setToolTip("Look for connected trackballs, and read the settings of the selected one "
+                                      "again. Asks first if you have unsaved changes.")
         self.btn_reconnect.clicked.connect(self._rescan)
         top_bar.addWidget(self.btn_reconnect)
 
@@ -1278,7 +1280,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
 
     def refresh_device_list(self, connect_initial: bool = True) -> None:
         """Scan for connected Ploopy devices and populate the Trackball list."""
-        if self._blocked_in_preview("Reading again"):
+        if self._blocked_in_preview("Finding trackballs"):
             return
         self._syncing_device_combo = True
         try:
@@ -3455,7 +3457,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         """
         self.reconnect_device()
         if not self.device.connected:
-            raise HidDeviceError("the app could not reconnect to the trackball (try Read again)")
+            raise HidDeviceError("the app could not reconnect to the trackball (try “Find trackballs”)")
         def restore_macros() -> str:
             # after the button map, so a macro problem can't stop the map restore
             if macros is None or not self._macro_count:

@@ -92,7 +92,7 @@ class NoTrackballTests(Base):
                 self.assertEqual(win.model.model_id, "nano2")
                 self.assertFalse(win.no_trackball._timer.isActive())
                 self.assertFalse(win.btn_import.isHidden())
-                self.plugged = []  # unplugged, then "Read again"
+                self.plugged = []  # unplugged, then "Find trackballs"
                 win.refresh_device_list()
             self.assertTrue(self.on_page(win) and win.no_trackball._timer.isActive())
             win.hide()
@@ -105,7 +105,7 @@ class NoTrackballTests(Base):
         win.no_trackball.previewRequested.emit("adept")
         self.assertFalse(self.on_page(win))
         self.assertEqual(win.model.model_id, "adept")
-        win.refresh_device_list()  # "Read again" keeps what the user is looking at
+        win.refresh_device_list()  # "Find trackballs" keeps what the user is looking at
         self.assertEqual((win.model.model_id, self.on_page(win)), ("adept", False))
         self.assertTrue(self.on_page(self.window()))  # the next start looks for a trackball again
 
