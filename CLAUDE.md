@@ -53,8 +53,9 @@ Experimental products stay `"status":
 ## Do not break
 
 - **Settings stored on the trackballs** (EEPROM user datablock, `EECONFIG_USER_DATA_SIZE`
-  288 in every keymap's config.h): bytes 0–191 `pk_config_t` (`ploopy_kde.h`), 192–287 the
-  tap/hold slots (`pk_taphold.h`, own magic). Never move either or shrink the block; growing
+  288 in every keymap's config.h, 512 with `PK_OPT_MORE_SETTINGS`): bytes 0–191 `pk_config_t` (`ploopy_kde.h`), 192–287 the
+  tap/hold slots (`pk_taphold.h`, own magic), 288–511 `pk_more_t` (`pk_more.h`, own magic, only with that option).
+  `EECONFIG_USER_DATA_VERSION` stays 288, or QMK drops all settings. Never move either or shrink the block; growing
   it moves VIA's area, which VIA then resets like a firmware date change. In `pk_config_t`
   never reorder, resize or remove fields. Only append, keep the
   `_Static_assert` on the size, and give new fields a safe meaning for the zero bytes old
@@ -66,7 +67,7 @@ Experimental products stay `"status":
   jump / 0x02 needs the 2 s hold / 0x04 gesture events / 0x08 gestures per layer (wider
   button map) / 0x10 LED fade (`led_flags` bit 3) / 0x20 LED pulse
   (`led_pulse`, `VAL_LEDS_LAYERS` byte 28) / 0x40 layer switch (`RT_TARGET_LAYER`), byte 25 its state, see `pk_bootguard.h` and DECISIONS 9–11;
-  byte 26 third capabilities 0x80 valid / 0x01 `VAL_LEDS_EXT`, bytes 27–29 build date in BCD),
+  byte 26 third capabilities 0x80 valid / 0x01 `VAL_LEDS_EXT` / 0x08 ball keys / 0x10 `VAL_MORE`, bytes 27–29 build date in BCD),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

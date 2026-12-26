@@ -224,3 +224,20 @@ flashed. A bootloader drive that appears while the trackball is still connected 
 Kloopy asks; with two drives it waits. The file must still have the SHA-256 it had when checked. A run counts as
 done only if the trackball reports the recipe id found in the file (unknown for stock and older files). Files are
 matched to a trackball by the USB id inside the image, no longer by their name.
+
+## 15. More settings memory as a trial option (2026-12)
+
+`pk_config_t` has 2 free bytes left, while macros have about 3.6 KB. So the settings block can grow from 288 to
+512 bytes, first as a build option (`PK_OPT_MORE_SETTINGS`), to be tried on real trackballs before it becomes
+the only layout. Everything up to byte 287 stays where it is. For that, `EECONFIG_USER_DATA_VERSION` is fixed at
+288: QMK's default is the size, and a changed version makes QMK read all settings as zero. The new part has its
+own magic, because after the change it holds leftovers of VIA's old area. VIA only notices a changed build
+date, so the firmware itself resets the button map and macros when the size changes, and Kloopy restores them.
+
+## 16. Gestures without a held button (2026-12)
+
+With "Gestures on / off" there is no release that ends a gesture. It fires when the ball pauses after passing the
+gesture distance, or when a long roll goes on, and then ignores the ball until it has come to rest, so that rolling
+back isn't a second gesture. Firing as soon as the distance is reached would be quicker, but decides the direction
+earlier. The mode is never stored: after plugging in it is off. A layer can switch it on ("More settings
+memory"), but never the base layer, where the pointer would be gone from the start.

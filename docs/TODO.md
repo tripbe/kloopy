@@ -42,21 +42,11 @@ is in place (generic button picture). Needs someone with the device to flash it 
 button order, the scroll wheel direction and notch size, and the bootmagic key. Then set
 `"status": "tested"` in `firmware/targets.json`.
 
-## usevia.app files: complete import (agreed 2026-12-19, extended 2026-12-25 for 0.6)
+## usevia.app files: check with the real app (built for 0.6)
 
-Kloopy reads and writes VIA `.layout.json` button maps, but no file has been through usevia.app
-yet. A dropped VIA file (see "Drop a file onto the window") takes the same way as an imported one.
-
-- **Macros:** read VIA's own text format, with the usual warning for macros that type text or press
-  system shortcuts. Today they are left out without a message.
-- **Another keyboard's file:** warn when `vendorProductId` is there but isn't the trackball's. Today a
-  file with 8 keys per layer passes as an A+ layout, one with 6 as an Adept layout
-  (`_infer_base_model` in `profiles.py`).
-- **Say what was left out:** macros that don't fit, unknown keycodes, layers the file doesn't have
-  (they become transparent). A VIA definition file (no `layers`) gets its own explanation.
-- **Round trip:** export from Kloopy, load in usevia.app, export there, import back; fix keycode names
-  if they differ (QMK renamed some, e.g. `KC_BTN1` → `MS_BTN1`). Needs a file saved in usevia.app
-  from an A+ with at least one macro; keep a copy without personal macros as test data.
+Macros, key names, and the list of what was left out are done, checked against usevia.app's source code.
+Still open: export from Kloopy, load in usevia.app, export there, import back. Needs a file saved in
+usevia.app from an A+ with at least one macro; keep a copy without personal macros as test data.
 
 Layouts for the shared collection (`presets/`) are added by hand: converted to Kloopy's format,
 tested, and only with their author's consent.
@@ -77,22 +67,13 @@ Some of these come from Kando (github.com/kando-menu/kando, MIT; reviewed 2026-1
 from it needs its MIT notice in the file and in THIRD_PARTY_NOTICES.md. Ideas for other Linux
 desktops are in [EXPERIMENTS.md](EXPERIMENTS.md#gesture-guide-at-the-pointer-on-other-linux-desktops).
 
-## Zoom with the ball (agreed 2026-12-26, for 0.6 or later)
+## New ball keys: tests on real trackballs (built for 0.6)
 
-Hold a button and roll the ball: Ctrl + scroll, the usual zoom shortcut. Most useful on the Adept and
-the Nano 2, which have no scroll wheels. The idea is from
-[gorlix/my-adept](https://github.com/gorlix/my-adept); no license was found there, so no code from it.
+Gestures on/off, next flick is a gesture, zoom with the ball. The logic has tests on the computer; still open:
 
-- A new key in the firmware, also usable as an action of a tap/hold key, so that a short press can
-  stay a middle click. Needs a flash and a capability bit.
-- Reuse drag scroll's speed and direction settings; vertical movement only.
-- Send Ctrl alone (my-adept sends Ctrl + Shift). To check: macOS, where many apps zoom with Cmd.
-- Release Ctrl whenever the key ends, also when the layer changes meanwhile.
-
-## Preset: media playback (agreed 2026-12-26, for 0.6 or later)
-
-A preset for the collection (`presets/`): play/pause, back and forward on the buttons of a layer, plus
-a way back to layer 0. Also an idea from gorlix/my-adept. No firmware change.
+- Do pauses separate flicks reliably, and is the roll-back after a flick ignored? The times are at the top of
+  `firmware/common/pk_gestures.c`.
+- macOS: zoom with Cmd in the usual apps.
 
 ## Other firmware: a curated list with downloads (after 0.3.0, agreed 2026-12-20)
 
@@ -135,54 +116,17 @@ reconnect after a flash still fails there.
 - `_moved_device`: match the serial first, then fall back to "the only one of that model".
 - Test with fake enumerations: two A+s, the path of one changes.
 
-## More room for settings: grow the user block 288 → 512 bytes (planned 2026-12-23, not started)
+## More room for settings: end the trial (built for 0.6 as an option)
 
-First as a trial (agreed 2026-12-26), then for everyone. `pk_config_t` has 2 free bytes left (190 of
-192). Measured on the A+ build: the settings memory is 4 KB (8 KB flash backing, mirrored in RAM). Our block
-is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
+The build option "More settings memory (experimental)" and the variant "All features (experimental)" grow
+the settings block from 288 to 512 bytes; the layout is in [DECISIONS.md](DECISIONS.md). Left to do:
 
-**Trial first:**
-
-- **Build option "More settings memory (experimental)"**, on or off, for own builds. No adjustable
-  size: Kloopy would have to back up and restore every size.
-- **Ready-made variant "All features (experimental)"** in `firmware/variants.json`: this option plus
-  gestures per layer, for the A+, Nano 2 and Adept.
-- **It needs something to show:** the second drag action set or the gesture layer
-  ([EXPERIMENTS.md](EXPERIMENTS.md)). Features that need no extra storage, such as "Zoom with the
-  ball", go into every firmware instead.
-- **Changing between the two layouts moves VIA's area.** VIA resets only when the build date changes,
-  so the firmware must notice it itself: a further bit in `PK_KEYMAP_SHAPE` (as 0x40 for gestures
-  per layer), which clears the button map and macros. Kloopy restores them.
-- **Going back to 288 bytes** loses the settings in the new block. Say so before flashing and save
-  them in the profile and the backup first.
-- **The end of the trial:** if it works on real trackballs, 512 becomes the default in one release and
-  the option goes away. Two layouts are not kept for good.
-
-**Plan (option A: grow inside the 4 KB):** steps 1 and 5 depend on the option during the trial.
-
-1. **Firmware, all three keymaps together:** `EECONFIG_USER_DATA_SIZE` 288 → 512 in
-   `firmware/{aplus_kde,nano2_kde,adept_kde}/config.h`.
-2. **Keep bytes 0–287 where they are:** `pk_config_t` stays at 0–191 and the tap/hold
-   slots stay at 192–287, so the settings and slots survive the update.
-3. **New block at 288–511** (`pk_ext.h` or similar):
-   - Its own magic and version, like `pk_taphold.h`.
-   - After the update these bytes hold leftovers of the old VIA area, not zeros. A wrong
-     magic means the firmware writes defaults; it never trusts the bytes.
-   - A `_Static_assert` that it fits in 512.
-4. **Tell the app:** a capability bit (byte 24 is full since `PK_CAP2_SET_LAYER`: start a third byte at 26). New
-   settings go into new value ids in `custom_channel.py`. Firmware without the bit keeps
-   working as before.
-5. **The one-time reset:** VIA's area moves, so VIA resets the button map and macros
-   once at the flash. Build & Flash already backs them up and offers the restore. Its
-   message should say why this time ("settings storage grew").
-6. **Macros shrink by 224 bytes.** Before the restore, warn if the backed-up macros no
-   longer fit (`macro_buffer_size` from the device).
-7. **Docs:** in CLAUDE.md "Do not break", ARCHITECTURE.md (user datablock 288) and
-   DECISIONS.md: a new entry with the layout and why it's 512.
-8. **Tests:** a mock device with the new size; restore when the macros are too big; the
-   app against old firmware (288, no bit).
-9. **Hardware check:** flash A+, Nano 2 and Adept from 0.3.x. Settings and tap/hold slots
-   are kept, the button map and macros come back from the restore, and the new block
-   starts from defaults.
+1. **Test on hardware:** flash the A+, Nano 2 and Adept from the standard firmware and back. Settings and
+   tap/hold slots must stay, the button map and macros must come back from the restore, and the new part
+   must start from its defaults.
+2. **Macros that no longer fit** (224 bytes less): warn before flashing. Today the restore says afterwards that they
+   were not restored, and the backup has them.
+3. **If it works,** 512 becomes the default in one release and the option goes away. Two layouts are not
+   kept for good.
 
 Making the whole storage bigger is a separate idea: [EXPERIMENTS.md](EXPERIMENTS.md#8-kb-of-settings-storage).
