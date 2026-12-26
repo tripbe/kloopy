@@ -5,6 +5,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.6.0 (2026-12-27)
 
+- **Help → Troubleshooting**: what to do when the trackball isn't found, flashing stops, buttons are gone, or
+  the pointer doesn't move. It works offline, and problems in Kloopy link to the right topic.
 - **Drop a file onto the window**: a profile, layer file or VIA layout opens as a preview, macro presets open
   the import window, and firmware (`.uf2`) opens the check page. Nothing is written or flashed by the drop.
 - **Add to My Profiles** in the import window keeps a layout for later without previewing it first.

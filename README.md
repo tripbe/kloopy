@@ -218,51 +218,23 @@ button map are ignored. Details: [DECISIONS.md](docs/DECISIONS.md) #9.
 
 ## Troubleshooting
 
-**Windows: the trackball doesn't come back after flashing**
-Windows sets the trackball up again after a flash, which can take a minute when the new
-firmware has different USB interfaces. Kloopy waits up to 90 s, then asks you to replug
-it and click "I've Replugged It — Check Again"; the firmware check and the button-map
-restore still run. Windows may also show "device removed" at the end of the copy or later
-offer to "scan and fix" the RPI-RP2 drive: both are harmless, dismiss them.
+In Kloopy: **Help → Troubleshooting**. The same text is in
+[troubleshooting.md](kloopy/kloopy/data/help/troubleshooting.md): trackball not found, flashing, buttons or
+macros gone, stuck in a layer, gestures, the gesture guide, and going back to Ploopy's firmware.
+
+Only when you run Kloopy from source or build firmware:
 
 **macOS 11: the app doesn't start**
 Qt officially supports macOS 11 only up to 6.7:
 `python -m pip install "PyQt6<6.8" "PyQt6-Qt6<6.8"`.
 
 **"Permission denied opening /dev/hidraw…"** (Linux)
-The udev rule is missing or the trackball was plugged in before it was installed. Install
-`udev/70-ploopy.rules` (see Setup), then unplug and replug the trackball. Right after a
-flash the message can appear briefly while udev catches up; Kloopy retries on its own.
+Install `udev/70-ploopy.rules` (see Setup), then unplug and replug the trackball.
 
 **Build fails before compiling**
 `build-firmware.sh` names the missing tool, branch, submodule or module and prints the
 command that fixes it (see Requirements). A message about `keyboards/ploopyco/...` means
 the QMK tree is not on Ploopy's `ploopyco/a+` branch.
-
-**No RPI-RP2 drive appears when flashing**
-Trackballs running the custom firmware reboot into the bootloader from Kloopy. On stock
-firmware, or if that fails, do it by hand:
-
-| Model | Bootloader |
-|---|---|
-| A+ | Unplug, hold Button #1 (lower-left, not a wheel), plug back in |
-| Nano 2 | Unplug, hold its button (or bridge the two gold BOOT pads), plug back in |
-| Adept | Unplug, hold the bottom-left button (left click), plug back in |
-
-On Linux, if the drive shows up in Dolphin but is not mounted, click it, or let Kloopy
-mount it (needs `udisksctl`). Windows and macOS mount it by themselves (a drive letter,
-or `/Volumes/RPI-RP2`). If a bootloader drive is *already* mounted when you start, Kloopy and
-`flash-firmware.sh` ask first: it may belong to another device, and firmware for the wrong
-board can damage it.
-
-**Button map or macros look reset after flashing**
-VIA resets them when the new firmware was built on a different day, and the custom
-firmware resets them when the number of layers changed. Kloopy puts them back if
-"Restore my current button map and macros" is ticked. Otherwise import the backup that
-was saved just before the flash, from the `backups` folder in Kloopy's settings folder
-(`~/.config/kloopy/`, `%APPDATA%\kloopy` or `~/Library/Application Support/kloopy`;
-Profiles → Import
-Layout JSON, or `kloopy --import-json <file>`).
 
 **The button test, or button presses in the log, show nothing**
 The firmware was built without "Live Matrix Test support". Turn it on in Build & Flash and
