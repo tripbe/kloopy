@@ -278,9 +278,9 @@ class OnSaveTests(Base):
         self.win._wheel_preset_buttons["Volume"].click()
         self.answers = [QMessageBox.StandardButton.Yes]
         before = self.dev.get_keymap()
-        self.win._clear_layer(1)
+        self.win._clear_layer(2)
         self.assertEqual((self.dev.get_keymap(), len(self.stored)), (before, 1))
-        self.assertIn("buttons on layer 1", self.win.pending_bar.lbl.text())
+        self.assertIn("buttons on layer 2", self.win.pending_bar.lbl.text())
 
     def test_done_does_not_store_a_waiting_led_change(self):
         self.panel.spn_led_bright.setValue(33)

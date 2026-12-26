@@ -359,6 +359,7 @@
     },
     "hardware": {
       "left_handed": false,
+      "mirrored": false,
       "drag_scroll_toggle": true,
       "drag_scroll_invert_v": true,
       "drag_scroll_invert_h": false,

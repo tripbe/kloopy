@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from kloopy.custom_channel import CustomChannelClient, GestureSettings
+from kloopy.custom_channel import CustomFwConfig  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.keycodes import LAYER_DOWN, LAYER_UP, format_keycode, gesture_tap_problem, parse_keycode
@@ -51,9 +52,12 @@ class LayerStepTests(unittest.TestCase):
         km = self._keymap(MODEL_ADEPT, L0_0=LAYER_UP, L3_0=5)
         self.assertEqual(set(stuck_layers(km, MODEL_ADEPT)), {3})
 
-    def test_left_hand_layer_is_no_stop(self):
-        km = self._keymap(MODEL_APLUS, L0_0=LAYER_UP, L1_0=5)  # layer 1 would cover the key
-        self.assertEqual(stuck_layers(km, MODEL_APLUS), {})
+    def test_layer_1_is_a_stop_unless_it_is_the_base(self):
+        cfg = CustomFwConfig()
+        km = self._keymap(MODEL_APLUS, L0_0=LAYER_UP, L1_0=5)  # layer 1 covers the key
+        self.assertEqual(set(stuck_layers(km, MODEL_APLUS, cfg)), {1})
+        cfg.hardware.left_handed = True  # the older way for the left hand
+        self.assertNotIn(1, stuck_layers(km, MODEL_APLUS, cfg))
 
     def test_names(self):
         for code in (LAYER_UP, LAYER_DOWN):

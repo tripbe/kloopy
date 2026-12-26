@@ -447,6 +447,7 @@ class GesturePanelTests(unittest.TestCase):
             c.deleteLater()
 
     def test_trigger_text(self):
+        from kloopy.keycodes import STOCK_LEFT_LAYER
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
         with tempfile.TemporaryDirectory() as tmp:
@@ -455,7 +456,9 @@ class GesturePanelTests(unittest.TestCase):
             try:
                 self.assertIn("#7", win._gesture_trigger_text(0))   # left wheel press
                 self.assertIn("#7", win._gesture_trigger_text(3))   # transparent: falls through
-                self.assertIn("#8", win._gesture_trigger_text(1))   # left-handed layer
+                self.assertIn("#7", win._gesture_trigger_text(1))   # empty, too
+                win.keymap[1][:8] = STOCK_LEFT_LAYER
+                self.assertIn("#8", win._gesture_trigger_text(1))   # the older left-handed layer
                 self.assertTrue(win._gesture_trigger_text(2).startswith("No gesture button"))
                 self.assertIn(win._gesture_trigger_text(win.current_layer), win.custom_fw_panel.lbl_gest_layer.text())
             finally:

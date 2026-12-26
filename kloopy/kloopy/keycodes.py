@@ -1091,8 +1091,8 @@ APLUS_BUTTONS: Tuple[ButtonSpec, ...] = (
 )
 
 DEFAULT_LAYER_NAMES: Tuple[str, ...] = (
-    "L0: Base (Right)",
-    "L1: Base (Left)",
+    "L0: Base",
+    "L1: Custom 1",
     "L2: Control",
     "L3: KDE Linux",
     "L4: Custom 4",
@@ -1103,15 +1103,20 @@ DEFAULT_LAYER_NAMES: Tuple[str, ...] = (
 
 # Stock Ploopy A+ factory keymap (8 layers x 8 cols, ordered col 0..7)
 FACTORY_KEYMAP: List[List[int]] = [
-    [0x00D1, 0x00D4, 0x00D5, 0x7E45, 0x00D2, 0x00D3, 0x7E44, 0x5262],  # L0 RH
-    [0x00D3, 0x00D2, 0x7E45, 0x00D4, 0x00D5, 0x00D1, 0x5262, 0x7E44],  # L1 LH
-    [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],  # L2 Ctrl
+    [0x00D1, 0x00D4, 0x00D5, 0x7E45, 0x00D2, 0x00D3, 0x7E44, 0x5262],  # L0
+    [0x0001] * 8,
+    [0x0000, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],  # L2 Ctrl
     [0x0001] * 8,
     [0x0001] * 8,
     [0x0001] * 8,
     [0x0001] * 8,
     [0x0001] * 8,
 ]
+
+# What layer 1 (the left-handed base layer) and the first key of layer 2 are in stock firmware and
+# in Kloopy's before 0.6
+STOCK_LEFT_LAYER: List[int] = [0x00D3, 0x00D2, 0x7E45, 0x00D4, 0x00D5, 0x00D1, 0x5262, 0x7E44]
+MIRROR_KEY = 0x7E40
 
 # Recommended Layer 3 keymap for KDE Plasma 6 (col 0..7)
 # col 0 (Lower-L): KDE Overview (Meta+W)

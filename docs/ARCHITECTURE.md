@@ -116,7 +116,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
 | 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02), 16-17 the colour for each direction of the ball (bit 0x04) |
-| 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
+| 0x40 | `VAL_HARDWARE` | get/set | Handedness (flag 0x40: Kloopy mirrored the layout, only remembered; 0x01: the older layer 1 way), drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
@@ -211,6 +211,7 @@ capability byte and still jumps at once.
 │  ├── preview_mode.py    A file shown in the window before writing│
 │  ├── follow_layer.py    The window follows the active layer      │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
+│  ├── handedness.py      Left hand: mirrored layout; defaults     │
 │  ├── help_window.py     Troubleshooting (data/help), report text │
 │  ├── saving.py          At once or on Save; undo                 │
 │  ├── settings_dialog.py Kloopy's own settings                    │

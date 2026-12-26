@@ -194,7 +194,7 @@ def remap_wheel(wheel: WheelLayerConfig, moves: Dict[int, int]) -> WheelLayerCon
 
 def swap_layers(profile, a: int, b: int) -> None:
     """Exchange two layers of a full profile, in place, with everything that belongs to them
-    (buttons, gestures, wheel turning, LED colour, names) and everything that points at them
+    (buttons, gestures, wheel turning, LED colour and effect, names) and everything that points at them
     (layer keys on any layer, wheel, gesture, drag action or tap/hold slot; drag scroll layers)."""
     moves = {a: b, b: a}
 
@@ -210,6 +210,9 @@ def swap_layers(profile, a: int, b: int) -> None:
         return
     cfg.wheels.layers = swapped(remap_wheel(w, moves) for w in cfg.wheels.layers)
     cfg.leds.layer_hs = swapped(cfg.leds.layer_hs)
+    cfg.leds.layer_fx = swapped(cfg.leds.layer_fx)
+    if cfg.more is not None:  # where the ball makes gestures
+        cfg.more.gesture_layers = sorted(moves.get(i, i) for i in cfg.more.gesture_layers)
     cfg.gestures.keycodes = [remap_layer_key(kc, moves) for kc in cfg.gestures.keycodes]
     cfg.extras.drag_action_keys = [remap_layer_key(kc, moves) for kc in cfg.extras.drag_action_keys]
     cfg.extras.layer_a = moves.get(cfg.extras.layer_a, cfg.extras.layer_a)

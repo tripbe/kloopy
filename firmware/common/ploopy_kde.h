@@ -142,7 +142,7 @@ typedef struct __attribute__((packed)) {
     uint8_t           drag_scroll_hs[2];
     uint8_t           blink_hs[2];
     /* Hardware & Sensor */
-    uint8_t           hw_flags; /* bit0:left_handed, bit1:drag_toggle, bit2:drag_inv_v, bit3:drag_inv_h, bit4:drag_v_only, bit5:accel_en */
+    uint8_t           hw_flags; /* bit0:left_handed, bit1:drag_toggle, bit2:drag_inv_v, bit3:drag_inv_h, bit4:drag_v_only, bit5:accel_en, bit6: HW_FLAG_MIRRORED */
     uint8_t           drag_scroll_div_v_x10;
     uint8_t           drag_scroll_div_h_x10;
     uint8_t           active_dpi_index;
@@ -232,6 +232,9 @@ _Static_assert(sizeof(pk_config_t) <= 192, "pk_config_t must stay below the tap/
 #define HW_FLAG_DRAG_INV_H  0x08
 #define HW_FLAG_DRAG_V_ONLY 0x10
 #define HW_FLAG_ACCEL       0x20
+/* Kloopy mirrored the button map and the wheels for the left hand. Only remembered here, the firmware
+ * does nothing with it. HW_FLAG_LEFT_HANDED is the older way: layer 1 as the base layer. */
+#define HW_FLAG_MIRRORED    0x40
 
 extern pk_config_t ext_cfg;
 

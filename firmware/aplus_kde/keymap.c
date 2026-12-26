@@ -47,15 +47,12 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         PKC_GESTURE, TG(LAYER_CONTROL),
         PK_GESTURE_CELLS_DEFAULT
     ),
-    [LAYER_NAV_LEFT_HANDED] = PK_KEYS(
-        MS_BTN2, PKC_DRAG_SCROLL, MS_BTN4, MS_BTN5,
-        MS_BTN3, MS_BTN1,
-        TG(LAYER_CONTROL), PKC_GESTURE,
-        PK_GESTURE_CELLS_TRNS
-    ),
+    /* a normal, empty layer; the base layer only with the older HW_FLAG_LEFT_HANDED. For the left
+     * hand, Kloopy mirrors the button map instead. */
+    [LAYER_NAV_LEFT_HANDED] = PK_KEYS(_______, _______, _______, _______, _______, _______, _______, _______, PK_GESTURE_CELLS_TRNS),
     [LAYER_CONTROL] = PK_KEYS(
         PKC_BLINKY_DPI_CONFIG, PKC_ADJUST_LED_BRIGHTNESS, PKC_TGL_VERT_SCRL, PKC_TGL_HORIZ_SCRL,
-        PKC_TGL_MIRROR, PKC_TGL_DRAG_SCRL,
+        XXXXXXX, PKC_TGL_DRAG_SCRL,
         TG(LAYER_CONTROL), TG(LAYER_CONTROL),
         PK_GESTURE_CELLS_TRNS
     ),
@@ -101,8 +98,8 @@ void pk_device_set_defaults(pk_config_t *cfg) {
 
     cfg->wheel_layers[0].left_mode  = WHEEL_MODE_VERT_SCROLL;
     cfg->wheel_layers[0].right_mode = WHEEL_MODE_HORIZ_SCROLL;
-    cfg->wheel_layers[1].left_mode  = WHEEL_MODE_HORIZ_SCROLL;
-    cfg->wheel_layers[1].right_mode = WHEEL_MODE_VERT_SCROLL;
+    cfg->wheel_layers[1].left_mode  = WHEEL_MODE_INHERIT;
+    cfg->wheel_layers[1].right_mode = WHEEL_MODE_INHERIT;
     cfg->wheel_layers[2].left_mode  = WHEEL_MODE_VOLUME;
     cfg->wheel_layers[2].right_mode = WHEEL_MODE_VOLUME;
     for (uint8_t i = 3; i < 8; i++) {
@@ -112,7 +109,7 @@ void pk_device_set_defaults(pk_config_t *cfg) {
 }
 
 uint8_t pk_device_first_layer(void) {
-    return LAYER_NAV_LEFT_HANDED + 1;
+    return (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) ? LAYER_NAV_LEFT_HANDED + 1 : 1;
 }
 
 /* Sync handedness base layer */

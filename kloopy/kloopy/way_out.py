@@ -47,7 +47,7 @@ class _Walk:
         self.buttons = range(model.real_cols)
         self.gesture_layers = set(getattr(getattr(cfg, "more", None), "gesture_layers", ())) - {0}
         self.base = base_layer(model, cfg)
-        self.first = 2 if model.model_id == "aplus" else 1  # 1 is the A+'s base layer for the left hand
+        self.first = self.base + 1  # as pk_device_first_layer(); base is 1 only with the older left-hand setting
         self.used = {i for i, row in enumerate(keymap) if any(c not in (0, TRANSPARENT) for c in row)}
         first = model.gesture_cells_col
         self.cells: List[int] = []

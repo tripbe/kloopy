@@ -254,5 +254,17 @@ ends it, and so do 3 minutes without movement and a guide that no longer asks fo
 Two keys (`pk_layers.h`) step through the layers, for buttons, gestures and wheels. They skip layers without any key of
 their own, which would look like the base layer, and go round through the base layer instead of stopping at the last
 one, so stepping on always leads back. Only one layer is on at a time, as with "Switch to". On the A+ layer 1 is
-skipped: it is the base layer for the left hand. A layer that has nothing but its own wheel settings counts as empty.
+skipped only while it is the base layer for the left hand (the older setting, see 18). A layer that has nothing but its own wheel settings counts as empty.
 `way_out.py` follows the same rule in the app; a test compares the two.
+
+## 18. Left-hand mode mirrors the layout, layer 1 is a normal layer (2026-12)
+
+Ploopy's firmware keeps layer 1 of the A+ for a fixed left-handed layout, which a setting or a key on layer 2 switches
+on. That took a layer away from everybody, couldn't move, and ignored what the user had set up. Kloopy now mirrors the
+user's own layout on every layer, buttons and wheels (`handedness.py`); Back/Forward and other left/right pairs keep
+their order. The base layer is always 0. `HW_FLAG_MIRRORED` in the trackball's settings remembers the hand; the
+firmware does nothing with it, so this works with older Kloopy firmware too.
+
+The older `HW_FLAG_LEFT_HANDED` stays in the firmware and keeps working, so that nobody's buttons change sides after a
+flash; the app offers to turn it into a mirrored layout. The key for it (`PKC_TGL_MIRROR`) still works where it is set,
+but is no longer on layer 2 by default: the trackball can't mirror a layout by itself.

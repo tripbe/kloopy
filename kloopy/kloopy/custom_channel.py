@@ -243,7 +243,7 @@ class WheelLayerConfig:
 def _default_wheel_layers() -> List[WheelLayerConfig]:
     return [
         WheelLayerConfig(left_mode=WHEEL_MODE_VERT_SCROLL, right_mode=WHEEL_MODE_HORIZ_SCROLL),
-        WheelLayerConfig(left_mode=WHEEL_MODE_HORIZ_SCROLL, right_mode=WHEEL_MODE_VERT_SCROLL),
+        WheelLayerConfig(),
         WheelLayerConfig(left_mode=WHEEL_MODE_VOLUME, right_mode=WHEEL_MODE_VOLUME),
         *[WheelLayerConfig() for _ in range(5)],
     ]
@@ -487,7 +487,8 @@ def pulse_byte(l: "LedSettings") -> int:
 
 @dataclass
 class HardwareSettings:
-    left_handed: bool = False
+    left_handed: bool = False  # the older way: layer 1 is the base layer (handedness.py)
+    mirrored: bool = False  # button map and wheels are mirrored for the left hand; the firmware only keeps it
     drag_scroll_toggle: bool = True
     drag_scroll_invert_v: bool = True
     drag_scroll_invert_h: bool = False
@@ -507,6 +508,7 @@ class HardwareSettings:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "left_handed": self.left_handed,
+            "mirrored": self.mirrored,
             "drag_scroll_toggle": self.drag_scroll_toggle,
             "drag_scroll_invert_v": self.drag_scroll_invert_v,
             "drag_scroll_invert_h": self.drag_scroll_invert_h,
@@ -533,6 +535,7 @@ class HardwareSettings:
             dpis = [600, 900, 1200, 1600, 2400]
         return cls(
             left_handed=bool(d.get("left_handed", False)),
+            mirrored=bool(d.get("mirrored", False)),
             drag_scroll_toggle=bool(d.get("drag_scroll_toggle", True)),
             drag_scroll_invert_v=bool(d.get("drag_scroll_invert_v", True)),
             drag_scroll_invert_h=bool(d.get("drag_scroll_invert_h", False)),
@@ -1412,6 +1415,7 @@ class CustomChannelClient:
             drag_scroll_invert_h=bool(flags & 0x08),
             drag_scroll_vertical_only=bool(flags & 0x10),
             accel_enabled=bool(flags & 0x20),
+            mirrored=bool(flags & 0x40),
             drag_scroll_div_v=max(1, r[4]) / 10.0,
             drag_scroll_div_h=max(1, r[5]) / 10.0,
             active_dpi_index=min(4, r[6]),
@@ -1432,6 +1436,7 @@ class CustomChannelClient:
             | (0x08 if hw.drag_scroll_invert_h else 0)
             | (0x10 if hw.drag_scroll_vertical_only else 0)
             | (0x20 if hw.accel_enabled else 0)
+            | (0x40 if hw.mirrored else 0)
         )
         dpi_bytes: List[int] = []
         for d in hw.dpi_presets[:5]:

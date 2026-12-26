@@ -956,7 +956,7 @@ class LayerNameDefaultTests(unittest.TestCase):
     def test_defaults_fill_the_gaps(self):
         from kloopy.devices import MODELS_BY_ID
         names = hud.layer_names_with_defaults(MODELS_BY_ID["aplus"], {4: "Browsing", 5: ""})
-        self.assertEqual(names[1], "Base (Left)")
+        self.assertEqual(names[1], "Custom 1")
         self.assertEqual(names[2], "Control")
         self.assertEqual(names[4], "Browsing")
         self.assertEqual(names[5], "Custom 5")
