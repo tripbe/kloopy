@@ -41,6 +41,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   A scroll wheel's settings are now on the right, above the actions, so nothing covers the picture any more.
 - **Copy to other layers…** on a scroll wheel now copies what turning it does, too, not only pressing it.
   Layers whose turning changes layers start unticked, as that may be your way back.
+- **Swapping and copying a wheel's turning**: "Swap with" between the two wheels swaps pressing and turning, and a
+  wheel's right-click menu has **Copy turning** and **Paste turning**, for the other wheel or another layer.
 - **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
   files are read with theirs.
 - **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
