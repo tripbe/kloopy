@@ -17,9 +17,10 @@ reason, so it isn't worked out twice.
 | [Gesture guide: reduce motion](#gesture-guide-reduce-motion) | 2026-12-20 | to review |
 | [8 KB of settings storage](#8-kb-of-settings-storage) | 2026-12-23 | to review |
 | [Names for scrolling wheels](#names-for-scrolling-wheels) | 2026-12-24 | to review |
-| [Gesture layer: the ball makes gestures](#gesture-layer-the-ball-makes-gestures) | 2026-12-26 | to review; first choice of the three |
-| [One flick after a tap](#one-flick-after-a-tap) | 2026-12-26 | to review, after the gesture layer |
-| [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the other two look better |
+| [Gestures on/off key](#gestures-onoff-key) | 2026-12-26 | to review; first choice of these four |
+| [One flick after a tap](#one-flick-after-a-tap) | 2026-12-26 | to review, after the on/off key |
+| [Gesture layer: the ball makes gestures](#gesture-layer-the-ball-makes-gestures) | 2026-12-26 | to review, only if the key isn't enough |
+| [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the others look better |
 
 For a new entry, copy this:
 
@@ -211,29 +212,28 @@ own place in the stored names, profiles and layer files.
 
 **Review when:** it is missed in an app preset.
 
-## Gesture layer: the ball makes gestures
+## Gestures on/off key
 
-**Idea:** mark a layer as "Ball makes gestures". While it is on top, the pointer stays still and
-every flick fires that layer's gesture, several in a row.
+**Idea:** a key "Gestures on/off". Press it and the ball makes gestures, several in a row, while the
+pointer stays still. Press it again and the pointer is back.
 
 **Why:** today each gesture is hold, flick, release. "Volume up" three times takes three rounds.
 
 **Plan** (from the code, nothing built):
 
-- *Switching on:* like drag scroll on a layer (`pk_update_layer_trigger`). The layer is reached with
-  the usual layer keys, held or switched, or with a tap/hold key. Its buttons keep their actions.
+- *The key:* one new key, on a button or as an action of the eight tap/hold keys (`pk_taphold.c`),
+  for example on a double tap. The other buttons keep their actions.
 - *When a gesture fires:* today on release of the gesture button. Here there is no release, so it
-  fires when the ball stops briefly after passing the flick distance. This part is new.
-- *Reused:* directions, the 4-way option, actions per layer and the gesture guide's events
-  (`pk_gestures.c`, `pk_events.c`).
-- *Storage:* one byte, a bit per layer, appended to `pk_config_t`. That structure has 190 of its 192
-  bytes in use, so it fits and leaves one. 0 means off; 0xFF is read as 0.
-- *App:* a checkbox per layer in expert mode, shown when a new capability bit says that the firmware
-  has it. Also in profiles, layer files and the preview.
-- *Way out:* never on layer 0. Kloopy warns when neither a button nor a gesture leaves the layer,
-  and offers "Switch to Layer 0" as a gesture. The tray icon can switch layers too.
+  fires when the ball stops briefly after passing the flick distance. This part is new, and the next
+  two ideas need it too.
+- *Reused:* directions, the 4-way option, the gestures of the layer you're on and the gesture
+  guide's events (`pk_gestures.c`, `pk_events.c`).
+- *Storage:* none.
+- *App:* the key in the action list, shown when a new capability bit says that the firmware has it.
+- *Way out:* the same key, and it is always off after plugging in. The LED and the gesture guide show
+  that it is on. It could also end by itself after some seconds without a flick.
 
-**Against it:** without a pointer, being stuck on such a layer is worse than with drag scroll. The
+**Against it:** no pointer while it is on, which is confusing if it was switched on by accident. The
 ball often rolls back a little after a flick, and that must not count as a second one; the pause
 and the distance have to be tuned on real trackballs.
 
@@ -251,17 +251,42 @@ then the pointer is back.
 
 **Plan** (nothing built):
 
-- One new key, usable on a button or as an action of the eight tap/hold keys (`pk_taphold.c`).
-- It ends after the gesture, after about a second without a flick, or when another button is pressed.
-- It needs the same "ball has stopped" detection as the gesture layer, so it is small once that
-  exists. Probably no settings storage.
+- The on/off key, but it ends after one gesture, after about a second without a flick, or when
+  another button is pressed. Small once the on/off key exists. No settings storage.
 
 **Against it:** a tap/hold key with a double tap sends its single tap only after the tapping term
 (200 ms by default), so it doesn't suit the left click.
 
-**Cheapest test:** the same recording as for the gesture layer.
+**Cheapest test:** the same recording as for the on/off key.
 
-**Review when:** the gesture layer is built and a single gesture without a layer is still missed.
+**Review when:** the on/off key is built.
+
+## Gesture layer: the ball makes gestures
+
+**Idea:** mark a layer as "Ball makes gestures": the on/off key's behaviour while that layer is on
+top.
+
+**Why:** one press changes the gestures and the other buttons together, for example for a video
+editor. With the key alone that is two steps: switch to the layer, then press the key.
+
+**Plan** (from the code, nothing built):
+
+- *Switching on:* like drag scroll on a layer (`pk_update_layer_trigger`), with the usual layer keys,
+  held or switched, or a tap/hold key.
+- *Storage:* one byte, a bit per layer, appended to `pk_config_t`. That structure has 190 of its 192
+  bytes in use, so it fits and leaves one. 0 means off; 0xFF is read as 0.
+- *App:* a checkbox per layer in expert mode, with its own capability bit; also in profiles, layer
+  files and the preview.
+- *Way out:* never on layer 0. Kloopy warns when neither a button nor a gesture leaves the layer,
+  and offers "Switch to Layer 0" as a gesture. The tray icon can switch layers too.
+
+**Against it:** its own set of gestures needs the "gestures per layer" firmware; with the others all
+layers share one set, and only the buttons differ. It uses up a layer and one of the last two free
+settings bytes.
+
+**Cheapest test:** use the on/off key on such a layer for a while.
+
+**Review when:** the key is in daily use and the second step is a nuisance.
 
 ## Flicks without a button
 
@@ -280,10 +305,10 @@ Back and Forward).
 - As an option it would be off by default, left and right only, with the gesture actions already
   set, and off during drag scroll and sniper.
 
-**Against it:** a normal quick movement can look like a flick and send you back a page. The two ideas
-above avoid that guess.
+**Against it:** a normal quick movement can look like a flick and send you back a page. The three
+ideas above avoid that guess.
 
 **Cheapest test:** no new firmware. Record normal pointer movement for a day and count how often it
 would have fired; more than once or twice is too much.
 
-**Review when:** the gesture layer and the single flick are not enough.
+**Review when:** the on/off key and the single flick are not enough.
