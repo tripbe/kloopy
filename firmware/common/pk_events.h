@@ -23,6 +23,7 @@
  *                         off, or the layer changed while on; also after every VAL_EVENTS
  *                         request, so a guide that starts later knows
  *                         [4] pk_gesture_auto_t  [6] gesture flags  [7] active layer
+ *                         [8..9] threshold (BE)
  *
  * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
  * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.

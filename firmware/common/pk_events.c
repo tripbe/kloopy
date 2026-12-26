@@ -105,7 +105,8 @@ void pk_events_housekeeping(void) {
     auto_due   = false;
     auto_sent  = mode;
     auto_layer = layer;
-    uint8_t p[4] = {mode, 0, pk_gesture_flags(), layer};
+    uint16_t threshold = pk_gesture_get_threshold();
+    uint8_t  p[6]      = {mode, 0, pk_gesture_flags(), layer, (uint8_t)(threshold >> 8), (uint8_t)threshold};
     send_event(PK_EVT_GESTURE_AUTO, p, sizeof(p));
 }
 
