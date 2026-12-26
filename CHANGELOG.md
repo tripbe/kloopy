@@ -24,6 +24,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   your gestures. A setting decides whether their actions are carried out. Any trackball button ends it.
 - **The action's name after a quick gesture**: the gesture guide can show it for a moment when the ring didn't
   appear. Off by default; switch it on in the guide's settings.
+- **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
+  it, too. Off by default. A line under a tab always marks the layer the trackball is on.
 - **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the
   layer's colour. In the guide's settings, choose Off, wheels only or every layer change, and for how long.
 - **Zoom with the ball** (firmware): hold the key and roll. It sends Ctrl + scroll; there is one with Cmd for macOS.

@@ -78,6 +78,10 @@ that button and layer and opens where its action is set up (keyboard, Layers pag
 the tap/hold slot, or the wheel's turn settings). Actions can also be dragged from the Assign pane (lists
 or keyboard) onto a button in the picture.
 
+The line under a tab marks the layer the trackball itself is on. With **Follow trackball** beside the tabs, the
+window goes to that layer whenever it changes on the trackball. It waits while a window or menu is open or you
+are typing, and it only changes what you see. It needs the Kloopy firmware.
+
 **Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
 right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
 click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
