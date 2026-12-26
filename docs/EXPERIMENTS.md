@@ -243,7 +243,8 @@ would have fired; more than once or twice is too much.
    the buttons stay on their layer, and closing the ring goes back.
 2. "Open gesture page…" as an action: the direction shows another page in the ring, and one flick
    there returns to the first page.
-3. "Next / previous layer" as an action for the wheels, skipping empty layers.
+
+The third part, "Layer up / Layer down" for wheels, buttons and gestures, is in 0.6.
 
 **Why:** 8 layers already hold 64 gestures (firmware with gestures per layer), but there is no quick
 way through them.
@@ -252,7 +253,6 @@ way through them.
 
 - With gestures per layer, a gesture can already switch the layer (`TO`, `TG`), and with "Gestures
   on / off" the guide's open ring then shows the new layer's gestures. The buttons change layer too.
-- A wheel's own keys go through `tap_code16`, so layer keys don't work there; needs firmware.
 - Pages 1 and 2 need no storage when they are the existing layers, but a page and a layer then
   share their gestures.
 - One more set of 8 on every layer is 128 bytes. The bigger settings block has 208 free, so one

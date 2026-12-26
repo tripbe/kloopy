@@ -7,16 +7,18 @@
 uint32_t fake_now = 1000;
 static bool     matrix[MATRIX_COLS];
 static int      resets, failures;
-static uint16_t last_unreg;
+static uint16_t last_unreg, last_tap;
+static int      moved_to = -1, own_keys;
 
 bool matrix_is_on(uint8_t row, uint8_t col) { (void)row; return matrix[col]; }
 void reset_keyboard(void) { resets++; }
 void register_code16(uint16_t kc) { (void)kc; }
+void tap_code16(uint16_t kc) { last_tap = kc; }
 void unregister_code16(uint16_t kc) { last_unreg = kc; }
 void layer_on(uint8_t l) { (void)l; }
 void layer_off(uint8_t l) { (void)l; }
 void layer_invert(uint8_t l) { (void)l; }
-void layer_move(uint8_t l) { (void)l; }
+void layer_move(uint8_t l) { moved_to = l; }
 void dynamic_keymap_macro_send(uint8_t id) { (void)id; }
 void eeconfig_read_user_datablock(void *d, uint8_t o, uint8_t s) { (void)o; memset(d, 0, s); }
 void eeconfig_update_user_datablock(const void *d, uint8_t o, uint8_t s) { (void)d; (void)o; (void)s; }
@@ -26,6 +28,7 @@ void pk_trigger_blink(uint8_t n) { (void)n; }
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (!pk_bootguard_process(keycode, record)) return false;
     if (!pk_taphold_process(keycode, record)) return false;
+    if (record->event.pressed && record->event.key.col >= MATRIX_COLS) own_keys++;
     return true;
 }
 
@@ -122,6 +125,20 @@ int main(void) {
     keyrecord_t r = {.event = {.key = {0, 1}, .pressed = true}};
     CHECK(!pk_bootguard_process(QK_BOOTLOADER, &r) && !pk_bootguard_process(QK_REBOOT, &r) &&
           !pk_bootguard_process(QK_CLEAR_EEPROM, &r), "QK_BOOT & co. swallowed");
+
+    /* (h) what a wheel or a gesture sends: any action, and never a button press for the guard */
+    reset_all();
+    pk_tap_action(KC_LCTL);
+    CHECK(last_tap == KC_LCTL, "a key is tapped as before");
+    pk_tap_action(QK_TO | 3);
+    CHECK(moved_to == 3, "a layer key works");
+    pk_bootguard_request();
+    own_keys = 0;
+    pk_tap_action(PKC_LAST);
+    CHECK(own_keys == 1, "Kloopy's own keys work, from outside the matrix");
+    CHECK(pk_bootguard_state() == PK_BOOT_ARMED, "and don't count as holding a button");
+    run(PK_BOOT_HOLD_MS + 100);
+    CHECK(resets == 0, "so they never reboot");
 
     /* (g) the real confirmation still works */
     reset_all();

@@ -129,7 +129,8 @@ typedef struct __attribute__((packed)) {
     uint8_t           wheel_flags; /* bit0:inv_L, bit1:inv_R, bit2:suppress_pressed, bits3-4:hires_mode (0 auto, 1 smooth, 2 stepped = one notch per tick) */
     wheel_layer_cfg_t wheel_layers[8];
     /* Gestures */
-    uint8_t           gesture_flags; /* bit0:enabled, bit1:blink, bit2:four_way_only */
+    uint8_t           gesture_flags; /* bit0:enabled, bit1:blink, bit2:four_way_only, bits3-7: "Gestures
+                                      * on / off" ends after this many seconds at rest (0 = the default 3, 31 = never) */
     uint8_t           gesture_threshold;
     uint16_t          gesture_keycodes[8];
     /* LEDs */
@@ -274,7 +275,10 @@ enum my_keycodes {
     PKC_ZOOM,           /* 0x7E59: hold, rolling up and down is Ctrl + scroll */
     PKC_ZOOM_CMD,       /* 0x7E5A: the same with Cmd (GUI), for macOS */
     PKC_DRAG_ACTION_2,  /* 0x7E5B: the second drag action set (PK_CAP3_MORE builds) */
-    PKC_LAST = PKC_DRAG_ACTION_2
+    /* PK_CAP3_LAYER_STEP */
+    PKC_LAYER_UP,       /* 0x7E5C: the next layer that has something on it, round to the base layer */
+    PKC_LAYER_DOWN,     /* 0x7E5D: the previous one */
+    PKC_LAST = PKC_LAYER_DOWN
 };
 
 /* ---- Core API used by device keymaps ----------------------------------- */
@@ -303,11 +307,12 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP3_LAYER_FX 0x02 /* VAL_LEDS_EXT has the effect of each layer */
 #define PK_CAP3_DIRS     0x04 /* ... and the colour for each way the ball rolls */
 #define PK_CAP3_BALL_KEYS 0x08 /* PKC_GESTURE_LOCK, PKC_GESTURE_ONCE, PKC_ZOOM, PKC_ZOOM_CMD */
+#define PK_CAP3_LAYER_STEP 0x20 /* PKC_LAYER_UP/DOWN, gesture_flags bits 3-7, any key on the wheels */
 #define PK_CAP3_VALID   0x80
 #ifdef RGBLIGHT_ENABLE
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_MORE_IF_BUILT | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MORE_IF_BUILT | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
 #else
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_MORE_IF_BUILT)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MORE_IF_BUILT)
 #endif
 #ifdef RGBLIGHT_ENABLE
 #    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)
@@ -338,6 +343,9 @@ void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ softwa
 void pk_device_set_defaults(pk_config_t *cfg);
 /* Called at the end of pk_apply_runtime_config(), e.g. to sync a handedness layer. */
 void pk_device_apply_runtime(void);
+/* The first layer PKC_LAYER_UP/DOWN may stop at besides the base layer: 1, on the A+ 2 (its
+ * layer 1 is the base layer for the left hand). */
+uint8_t pk_device_first_layer(void);
 /* Called from keyboard_post_init_user() before the settings are loaded. */
 void pk_device_post_init(void);
 /* Device keycodes; return false if handled. Runs after the core's handlers. */

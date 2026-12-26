@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set
 
 from .keycodes import (
+    LAYER_DOWN, LAYER_UP,
     QK_LAYER_MOD_MAX, QK_LAYER_MOD_MIN, QK_LAYER_TAP_MAX, QK_LAYER_TAP_MIN, QK_MO, QK_TG, QK_TO, QK_TT,
     layer_of_key,
 )
@@ -28,11 +29,25 @@ def base_layer(model, cfg) -> int:
     return 1 if model.model_id == "aplus" and cfg is not None and cfg.hardware.left_handed else 0
 
 
+def next_layer(now: int, first: int, count: int, used: Set[int], up: bool) -> int:
+    """Where layer up / down go (firmware pk_layers.h): the base layer, as 0, and the layers from
+    `first` up that have a key of their own; after the last one it goes round."""
+    stops = [0] + [i for i in range(first, count) if i in used]
+    if now < first:
+        now = 0
+    if up:
+        return next((s for s in stops if s > now), 0)
+    return next((s for s in reversed(stops) if s < now), 0 if now else stops[-1])
+
+
 class _Walk:
     def __init__(self, keymap: Sequence[Sequence[int]], model, cfg) -> None:
         self.keymap, self.model, self.cfg = keymap, model, cfg
         self.buttons = range(model.real_cols)
         self.gesture_layers = set(getattr(getattr(cfg, "more", None), "gesture_layers", ())) - {0}
+        self.base = base_layer(model, cfg)
+        self.first = 2 if model.model_id == "aplus" else 1  # 1 is the A+'s base layer for the left hand
+        self.used = {i for i, row in enumerate(keymap) if any(c not in (0, TRANSPARENT) for c in row)}
         first = model.gesture_cells_col
         self.cells: List[int] = []
         # older firmware taps its one gesture table as plain keys: layer keys do nothing there
@@ -52,7 +67,7 @@ class _Walk:
                     s = self.cfg.taphold[slot]
                     # slots only run these layer keys (firmware th_action)
                     out += [c for c in (s.tap, s.hold, s.double_tap, s.tap_hold)
-                            if c in GESTURE_KEYS or any(b <= c < b + 0x20 for b in (QK_MO, QK_TG, QK_TO))]
+                            if c in GESTURE_KEYS or c in (LAYER_UP, LAYER_DOWN) or any(b <= c < b + 0x20 for b in (QK_MO, QK_TG, QK_TO))]
             else:
                 out.append(code)
         return out
@@ -72,6 +87,11 @@ class _Walk:
         """The states one press leads to; with a layer key held, one press while it is held."""
         out: Set[State] = set()
         for code in self.pressable(state if held is None else state | {held}):
+            if code in (LAYER_UP, LAYER_DOWN):
+                now = max(state if held is None else state | {held}, default=0)
+                to = next_layer(now, self.first, len(self.keymap), self.used, code == LAYER_UP)
+                out.add(frozenset({self.base, to} - {0}))
+                continue
             layer = layer_of_key(code)
             if layer is None or layer >= len(self.keymap):
                 continue

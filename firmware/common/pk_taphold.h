@@ -49,6 +49,9 @@ void pk_taphold_motion(int16_t x, int16_t y);
 void pk_taphold_gesture_fired(void);
 /* The held action was used (another button, a scroll wheel): no tap on release */
 void pk_taphold_used(void);
+/* Press and release an action nobody holds a button for (a wheel, a gesture): keys, and what the
+ * slots can do besides (layers, macros, Kloopy's own keys). */
+void pk_tap_action(uint16_t kc);
 /* VIA custom channel: data[3] = slot, data[4..15] = slot fields */
 void pk_taphold_get(uint8_t *data);
 void pk_taphold_set(uint8_t *data);

@@ -56,6 +56,8 @@ static bool              auto_stroke     = false; /* the gesture in progress was
 static bool              auto_wait_still = false; /* after a gesture: the ball doesn't count yet */
 static uint32_t          auto_since      = 0;     /* mode switched on, stroke begun, or last gesture */
 static uint32_t          auto_last_move  = 0;
+static uint32_t          auto_idle_ms    = 0;     /* PK_GESTURE_AUTO_ON ends after this long a rest; 0 = never */
+static bool              auto_keep       = false; /* ... but not when a layer switched it on */
 
 static bool     gesture_started  = false;
 static bool     gesture_actioned = true;
@@ -80,6 +82,7 @@ void pk_gesture_start(void) {
 
 void pk_gesture_end(void) {
     gesture_started = false;
+    auto_last_move  = timer_read32(); /* a gesture made with the button isn't a rest */
 }
 
 void pk_gesture_cancel(void) {
@@ -133,9 +136,19 @@ void pk_gesture_auto_set(pk_gesture_auto_t mode) {
         pk_gesture_cancel();
     }
     auto_mode       = mode;
+    auto_keep       = false;
     auto_wait_still = false;
     auto_since      = timer_read32();
     auto_last_move  = auto_since;
+}
+
+void pk_gesture_auto_keep_on(void) {
+    pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    auto_keep = true;
+}
+
+void pk_gesture_set_idle(uint8_t seconds) {
+    auto_idle_ms = (uint32_t)seconds * 1000;
 }
 
 void pk_gesture_auto_off(void) {
@@ -170,6 +183,9 @@ static void auto_task(report_mouse_t *mouse_report) {
             auto_last_move = timer_read32();
             auto_since     = auto_last_move;
         } else if (auto_mode == PK_GESTURE_AUTO_ONCE && timer_elapsed32(auto_since) >= PK_GESTURE_ONCE_MS) {
+            auto_mode = PK_GESTURE_AUTO_OFF;
+        } else if (auto_mode == PK_GESTURE_AUTO_ON && !auto_keep && auto_idle_ms != 0 &&
+                   timer_elapsed32(auto_last_move) >= auto_idle_ms) {
             auto_mode = PK_GESTURE_AUTO_OFF;
         } else if (auto_mode >= PK_GESTURE_AUTO_LEARN && timer_elapsed32(auto_last_move) >= PK_GESTURE_LEARN_MS) {
             auto_mode = PK_GESTURE_AUTO_OFF;

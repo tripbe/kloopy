@@ -17,7 +17,7 @@ STUB_PLOOPY = """#pragma once
 #define PKC_DRAG_SCROLL 0x7E45
 #define PKC_TH_0 0x7E4F
 #define PKC_TH_7 0x7E56
-#define PKC_LAST 0x7E5B
+#define PKC_LAST 0x7E5D
 void pk_trigger_blink(uint8_t count);
 """
 

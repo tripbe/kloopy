@@ -147,7 +147,8 @@ Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).
 
 `VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`, 0x08 the ball keys:
-gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`); when it is valid,
+gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`; 0x20 layer up / down,
+`VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels); when it is valid,
 bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it).
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.

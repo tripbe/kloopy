@@ -84,7 +84,8 @@ static void th_action(uint16_t kc, bool pressed) {
         kc = PKC_DRAG_SCROLL;
     }
     if ((kc >= SAFE_RANGE && kc < PKC_TH_0) || (kc > PKC_TH_7 && kc <= PKC_LAST) || kc == DPI_CONFIG) {
-        keyrecord_t rec = {.event = {.pressed = pressed, .time = timer_read()}};
+        /* no real button: outside the matrix */
+        keyrecord_t rec = {.event = {.key = {.col = 0xFE, .row = 0}, .pressed = pressed, .time = timer_read()}};
         th_dispatching = true; /* not "another button" for the slot sending it */
         process_record_user(kc, &rec);
         th_dispatching = false;
@@ -122,6 +123,15 @@ static void th_action(uint16_t kc, bool pressed) {
     } else {
         unregister_code16(kc);
     }
+}
+
+void pk_tap_action(uint16_t kc) {
+    if (kc <= 0x1FFF) { /* keys, with modifiers or not */
+        tap_code16(kc);
+        return;
+    }
+    th_action(kc, true);
+    th_action(kc, false);
 }
 
 static void th_tap(uint16_t kc) {

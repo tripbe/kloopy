@@ -110,6 +110,10 @@ void pk_device_set_defaults(pk_config_t *cfg) {
     }
 }
 
+uint8_t pk_device_first_layer(void) {
+    return LAYER_NAV_LEFT_HANDED + 1;
+}
+
 /* Sync handedness base layer */
 void pk_device_apply_runtime(void) {
     if (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) {
@@ -327,9 +331,9 @@ static void execute_wheel_action(
         case WHEEL_MODE_CUSTOM_KEYS: {
             int8_t dir = tick_step(delta, ext_cfg.keycode_tick_size, tick_acc);
             if (dir > 0) {
-                if (cw_kc != KC_NO) tap_code16(cw_kc);
+                if (cw_kc != KC_NO) pk_tap_action(cw_kc);
             } else if (dir < 0) {
-                if (ccw_kc != KC_NO) tap_code16(ccw_kc);
+                if (ccw_kc != KC_NO) pk_tap_action(ccw_kc);
             }
             break;
         }

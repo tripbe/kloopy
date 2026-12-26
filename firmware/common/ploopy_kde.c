@@ -16,6 +16,7 @@
 #include "pk_gestures.h"
 #include "pk_events.h"
 #include "pk_taphold.h"
+#include "pk_layers.h"
 #include "pk_bootguard.h"
 #include "pointing_device_accel.h"
 #include "dragscroll_straighten.h"
@@ -157,6 +158,9 @@ __attribute__((weak)) void pk_device_set_defaults(pk_config_t *cfg) {
     (void)cfg;
 }
 __attribute__((weak)) void pk_device_apply_runtime(void) {}
+__attribute__((weak)) uint8_t pk_device_first_layer(void) {
+    return 1;
+}
 __attribute__((weak)) void pk_device_post_init(void) {}
 __attribute__((weak)) bool pk_device_process_record(uint16_t keycode, keyrecord_t *record) {
     (void)keycode;
@@ -566,6 +570,11 @@ void pk_trigger_blink(uint8_t count) {
 #endif
 }
 
+static uint8_t gesture_idle_seconds(void) {
+    uint8_t n = ext_cfg.gesture_flags >> 3;
+    return n == 0 ? 3 : n == 31 ? 0 : n;
+}
+
 void pk_apply_runtime_config(void) {
     /* Sync 5 DPI presets + active CPI */
     for (uint8_t i = 0; i < 5; i++) {
@@ -586,6 +595,7 @@ void pk_apply_runtime_config(void) {
 
     /* Sync gesture threshold */
     pk_gesture_set_threshold(ext_cfg.gesture_threshold >= 10 ? ext_cfg.gesture_threshold : 40);
+    pk_gesture_set_idle(gesture_idle_seconds());
 
     /* Sync pointer acceleration module */
     g_pointing_device_accel_config.enabled     = (ext_cfg.hw_flags & HW_FLAG_ACCEL) != 0;
@@ -995,6 +1005,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     ext_cfg.gesture_keycodes[i] = read_u16_be(&data[5 + i * 2]);
                 }
                 pk_gesture_set_threshold(ext_cfg.gesture_threshold);
+                pk_gesture_set_idle(gesture_idle_seconds());
                 break;
             }
             case VAL_LEDS_LAYERS: {
@@ -1178,7 +1189,7 @@ static void pk_gesture_layer_task(void) {
     bool        on     = layer > base && layer < 8 && (pk_more.gesture_layers & (1 << layer)) &&
               (ext_cfg.gesture_flags & 0x01);
     if (on && !was_on) {
-        pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+        pk_gesture_auto_keep_on();
     } else if (!on && was_on) {
         pk_gesture_auto_off();
     }
@@ -1218,7 +1229,7 @@ bool pk_gesture_fire(uint8_t direction) {
 #else
     uint16_t kc = ext_cfg.gesture_keycodes[direction];
     if (kc != KC_NO) {
-        tap_code16(kc);
+        pk_tap_action(kc);
     }
 #endif
     if (ext_cfg.gesture_flags & 0x02) {
@@ -1360,6 +1371,35 @@ bool via_command_kb(uint8_t *data, uint8_t length) {
     return false; /* VIA handles the command as usual */
 }
 
+/* Whether a layer has any key of its own; an empty one would look like the base layer. */
+static bool layer_in_use(uint8_t layer) {
+    for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
+        for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+            uint16_t kc = keymap_key_to_keycode(layer, MAKE_KEYPOS(row, col));
+            if (kc != KC_TRNS && kc != KC_NO) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* PKC_LAYER_UP/DOWN: from the highest active layer to the next one in use, round through the
+ * base layer. Only that layer is on then, on top of the base layer for the handedness. */
+static void layer_step(bool up) {
+    uint32_t used = 0;
+    for (uint8_t i = 0; i < DYNAMIC_KEYMAP_LAYER_COUNT; i++) {
+        used |= layer_in_use(i) ? 1UL << i : 0;
+    }
+    uint8_t layer = pk_layer_next(get_highest_layer(layer_state), pk_device_first_layer(),
+                                  DYNAMIC_KEYMAP_LAYER_COUNT, used, up);
+    layer_clear();
+    pk_device_apply_runtime();
+    if (layer > 0) {
+        layer_on(layer);
+    }
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     last_activity_timer = timer_read32();
 
@@ -1379,7 +1419,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 #if PK_OPT_LAYER_GESTURES
     bool real_button = record->event.key.col < PK_GESTURE_CELL_COL;
 #else
-    bool real_button = true;
+    bool real_button = record->event.key.col < MATRIX_COLS; /* not pk_tap_action() */
 #endif
     if (real_button && record->event.pressed && pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN) {
         learn_ended_by = record->event.key.col;
@@ -1408,6 +1448,13 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 bool              on   = pk_gesture_auto_get() != want && (ext_cfg.gesture_flags & 0x01);
                 pk_gesture_auto_set(on ? want : PK_GESTURE_AUTO_OFF);
                 pk_gesture_led_sync();
+            }
+            return false;
+
+        case PKC_LAYER_UP:
+        case PKC_LAYER_DOWN:
+            if (record->event.pressed) {
+                layer_step(keycode == PKC_LAYER_UP);
             }
             return false;
 

@@ -242,6 +242,17 @@ back isn't a second gesture. Firing as soon as the distance is reached would be 
 earlier. The mode is never stored: after plugging in it is off. A layer can switch it on ("More settings
 memory"), but never the base layer, where the pointer would be gone from the start.
 
+It also ends after a rest, 3 seconds unless set otherwise, because a pointer that doesn't move looks broken to
+someone who forgot the mode. A layer that switches the mode on has no such rest: there it belongs to the layer.
+
 The gesture guide can start the same mode for learning, with or without carrying the actions out
 (`RT_TARGET_GESTURES`). Because the pointer stands still, that must not depend on the guide: any trackball button
 ends it, and so do 3 minutes without movement and a guide that no longer asks for events.
+
+## 17. Layer up and layer down (2026-12)
+
+Two keys (`pk_layers.h`) step through the layers, for buttons, gestures and wheels. They skip layers without any key of
+their own, which would look like the base layer, and go round through the base layer instead of stopping at the last
+one, so stepping on always leads back. Only one layer is on at a time, as with "Switch to". On the A+ layer 1 is
+skipped: it is the base layer for the left hand. A layer that has nothing but its own wheel settings counts as empty.
+`way_out.py` follows the same rule in the app; a test compares the two.

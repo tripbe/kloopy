@@ -88,7 +88,7 @@ So that it doesn't happen again:
 
 - **Layers:** a layer that you switch to needs a button or a gesture that leads back, for example "Switch to Layer 0". Kloopy warns you when there is none.
 - **Drag scroll:** it can be locked with a double tap, by shaking the ball, by a layer, or by Caps Lock, Num Lock or Scroll Lock. Look at the drag scroll settings on the **Pointer & Scrolling** page.
-- **Gestures on / off:** press the same button again to get the pointer back.
+- **Gestures on / off:** press the same button again to get the pointer back, or don't touch the ball for 3 seconds.
 
 <!-- id: gesture-wrong -->
 ## A gesture does nothing, or the wrong thing

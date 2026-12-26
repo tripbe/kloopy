@@ -112,6 +112,28 @@ int main(void) {
     pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
     pk_gesture_set_threshold(60);
     CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON, "threshold change keeps the mode");
+    still(20000);
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON, "no idle time set: stays on");
+
+    /* on: ends after a rest, counted from the last movement; a layer's own mode doesn't */
+    pk_gesture_set_threshold(40);
+    pk_gesture_set_idle(3);
+    pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    still(2500);
+    roll(5, 0, 30); still(2500);
+    expect(1, 0, "a flick before the rest is over");
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON, "the flick starts the rest again");
+    pk_gesture_start(); still(5000); pk_gesture_end(); step(0, 0);
+    still(2500);
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON, "a held button isn't a rest");
+    still(1000);
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF, "off after the rest");
+    r = step(3, 0);
+    CHECK(r.x == 3, "pointer back after the rest");
+    pk_gesture_auto_keep_on();
+    still(20000);
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON, "a gesture layer has no rest");
+    pk_gesture_auto_off();
     expect(0, -1, "end");
     printf("%d failures\n", failures);
     return failures != 0;

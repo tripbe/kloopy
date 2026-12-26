@@ -153,6 +153,8 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E59: ("PKC_ZOOM", "Zoom with the Ball (Ctrl)"),
     0x7E5A: ("PKC_ZOOM_CMD", "Zoom with the Ball (Cmd)"),
     0x7E5B: ("PKC_DRAG_ACTION_2", "Drag Action 2 (ball sends keys)"),
+    0x7E5C: ("PKC_LAYER_UP", "Layer Up (next layer in use)"),
+    0x7E5D: ("PKC_LAYER_DOWN", "Layer Down (previous layer in use)"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -704,6 +706,8 @@ def short_button_label(code: int, names: LayerNames = None) -> str:
         0x7E59: "Zoom\nBall",
         0x7E5A: "Zoom\nCmd",
         0x7E5B: "Drag\nAction 2",
+        0x7E5C: "Layer\nUp",
+        0x7E5D: "Layer\nDown",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -1223,6 +1227,12 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
     ],
 }
 
+
+LAYER_UP, LAYER_DOWN = 0x7E5C, 0x7E5D
+LAYER_STEP_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_LAYER_STEP (0.6)
+    ("Layer up: next layer in use", LAYER_UP),
+    ("Layer down: previous layer in use", LAYER_DOWN),
+)
 
 BALL_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_BALL_KEYS (0.6)
     ("Gestures On/Off: the ball makes gestures until pressed again", 0x7E57),

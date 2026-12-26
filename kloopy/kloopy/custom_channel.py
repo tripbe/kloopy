@@ -46,6 +46,7 @@ CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming, pulse speed
 CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
 CAP3_BALL_KEYS = 0x08     # Gestures on/off, next flick is a gesture, zoom with the ball (0x7E57-0x7E5A)
+CAP3_LAYER_STEP = 0x20    # layer up/down (0x7E5C, 0x7E5D), "Gestures on/off" ends at rest, any key on the wheels
 CAP3_MORE = 0x10          # VAL_MORE: build option "More settings memory"
 CAP3_VALID = 0x80
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
@@ -302,6 +303,7 @@ class GestureSettings:
     four_way_only: bool = False
     threshold: int = 40
     keycodes: List[int] = field(default_factory=lambda: list(DEFAULT_KDE_GESTURES))
+    auto_off_s: int = 3  # "Gestures on / off" ends after this many seconds at rest, 0 = never (CAP3_LAYER_STEP)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -310,6 +312,7 @@ class GestureSettings:
             "four_way_only": self.four_way_only,
             "threshold": self.threshold,
             "keycodes": [format_keycode(k) for k in self.keycodes[:8]],
+            "auto_off_s": self.auto_off_s,
         }
 
     @classmethod
@@ -325,6 +328,7 @@ class GestureSettings:
             four_way_only=bool(d.get("four_way_only", False)),
             threshold=max(10, min(240, int(d.get("threshold", 40)))),
             keycodes=kcs,
+            auto_off_s=max(0, min(30, int(d.get("auto_off_s", 3)))),
         )
 
 
@@ -818,6 +822,11 @@ class LiveTelemetry:
         return bool(self.caps3 and self.caps3 & CAP3_MORE)
 
     @property
+    def has_layer_step(self) -> bool:
+        """Layer up / layer down, "Gestures on / off" ends at rest, layer keys on the wheels."""
+        return bool(self.caps3 and self.caps3 & CAP3_LAYER_STEP)
+
+    @property
     def has_ball_keys(self) -> bool:
         """Gestures on/off, next flick is a gesture, zoom with the ball."""
         return bool(self.caps3 and self.caps3 & CAP3_BALL_KEYS)
@@ -1265,6 +1274,7 @@ class CustomChannelClient:
             four_way_only=bool(flags & 0x04),
             threshold=r[4],
             keycodes=kcs,
+            auto_off_s={0: 3, 31: 0}.get(flags >> 3, flags >> 3),  # 0 = settings from before this one
         )
 
     def write_gestures(self, g: GestureSettings) -> None:
@@ -1272,6 +1282,7 @@ class CustomChannelClient:
             (0x01 if g.enabled else 0)
             | (0x02 if g.blink_on_trigger else 0)
             | (0x04 if g.four_way_only else 0)
+            | (max(1, min(30, g.auto_off_s)) if g.auto_off_s else 31) << 3
         )
         kc_bytes: List[int] = []
         for kc in g.keycodes[:8]:

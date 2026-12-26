@@ -16,6 +16,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gestures without holding a button** (firmware): the key "Gestures on / off" lets the ball make gestures, one
   after the other, until you press it again. "Next flick is a gesture" does it for one flick. The gesture
   guide stays open meanwhile, and turns faint when the ball rests.
+  It switches itself off after 3 seconds without movement; the time can be set, or "never".
+- **Layer up / Layer down** (firmware): two keys for buttons, gestures and scroll wheels that go to the next or
+  previous layer. They skip empty layers and go round through the normal one, so there is always a way back.
+- **Scroll wheels can do more** (firmware): switch layers, play macros and use Kloopy's own keys, not only send keys.
 - **Learn gestures** (firmware): a new entry in the gesture guide's tray menu keeps the guide open while you try
   your gestures. A setting decides whether their actions are carried out. Any trackball button ends it.
 - **The action's name after a quick gesture**: the gesture guide can show it for a moment when the ring didn't

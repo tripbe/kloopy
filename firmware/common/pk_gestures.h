@@ -44,6 +44,10 @@ typedef enum {
 
 void              pk_gesture_auto_set(pk_gesture_auto_t mode);
 pk_gesture_auto_t pk_gesture_auto_get(void);
+/* As ON, but without the switch-off after a rest: for layers where the ball makes gestures. */
+void              pk_gesture_auto_keep_on(void);
+/* PK_GESTURE_AUTO_ON ends after this many seconds without movement; 0 = never. */
+void              pk_gesture_set_idle(uint8_t seconds);
 void              pk_gesture_auto_off(void); /* does nothing when it is off already */
 
 /* Direction slice 0..7 of a movement, or PK_GESTURE_NONE below the threshold. */
