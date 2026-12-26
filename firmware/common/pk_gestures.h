@@ -36,6 +36,10 @@ typedef enum {
     PK_GESTURE_AUTO_OFF = 0,
     PK_GESTURE_AUTO_ON,   /* until switched off */
     PK_GESTURE_AUTO_ONCE, /* one flick, or PK_GESTURE_ONCE_MS without one */
+    /* started by the on-screen guide (RT_TARGET_GESTURES): like ON, but any button ends it, and
+     * so do PK_GESTURE_LEARN_MS without movement and a guide that is gone */
+    PK_GESTURE_AUTO_LEARN,
+    PK_GESTURE_AUTO_PRACTICE, /* the same, and gestures are only reported, not carried out */
 } pk_gesture_auto_t;
 
 void              pk_gesture_auto_set(pk_gesture_auto_t mode);

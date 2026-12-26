@@ -53,6 +53,7 @@ from .custom_channel import (
     RT_ACTION_ON,
     RT_ACTION_TOGGLE,
     RT_TARGET_DRAG_SCROLL,
+    RT_TARGET_GESTURES,
     RT_TARGET_LAYER,
     RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
@@ -152,6 +153,10 @@ _HID_NAME_RE = re.compile(r"HID_NAME=(.+)")
 
 class HidDeviceError(RuntimeError):
     """Raised when communication with a Ploopy trackball fails."""
+
+
+class DeviceRejected(HidDeviceError):
+    """The trackball answered that it doesn't know or accept this command."""
 
 
 @dataclass(frozen=True)
@@ -581,7 +586,7 @@ class PloopyDevice:
             if verdict == REPLY_OK:
                 return resp
             if verdict == REPLY_REJECTED:
-                raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
+                raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
 
     def xfer(self, cmd: int, *args: int) -> bytes:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
@@ -837,7 +842,7 @@ class MockPloopyDevice:
 
         if not self.simulate_custom_firmware or pkt[1] != PLOOPY_CUSTOM_CHANNEL:
             pkt[0] = 0xFF
-            raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
+            raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
 
         val_id = pkt[2]
         if cmd == CMD_CUSTOM_SAVE:
@@ -855,10 +860,13 @@ class MockPloopyDevice:
             if target == RT_TARGET_LAYER and self.can_set_layer and action < len(self._keymap):
                 self.active_layer = action
                 return bytes(pkt)
+            if target == RT_TARGET_GESTURES and (action == 0 or (action in (3, 4) and self.events_active())):
+                self.simulate_auto_gestures(action)
+                return bytes(pkt)
             attr = {RT_TARGET_DRAG_SCROLL: "_rt_drag_scroll", RT_TARGET_SNIPER: "_rt_sniper"}.get(target)
             if attr is None:
                 pkt[0] = 0xFF
-                raise HidDeviceError("Device rejected VIA command 0x07")
+                raise DeviceRejected("Device rejected VIA command 0x07")
             cur = getattr(self, attr)
             setattr(self, attr, (not cur) if action == RT_ACTION_TOGGLE else action == RT_ACTION_ON)
             return bytes(pkt)

@@ -51,6 +51,8 @@ enum aplus_custom_value_id {
 /* VAL_RUNTIME: data[3] target, data[4] action */
 #define RT_TARGET_DRAG_SCROLL 0x01
 #define RT_TARGET_SNIPER      0x02
+#define RT_TARGET_GESTURES    0x04 /* data[4] = 0 off, 3 learn, 4 practice (pk_gesture_auto_t); needs a VAL_EVENTS
+                                    * lease (PK_CAP3_BALL_KEYS) */
 #define RT_TARGET_LAYER       0x03 /* data[4] = layer to switch to, like TO(n) (PK_CAP2_SET_LAYER) */
 #define RT_ACTION_OFF         0x00
 #define RT_ACTION_ON          0x01

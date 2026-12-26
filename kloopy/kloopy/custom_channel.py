@@ -97,7 +97,9 @@ EVT_GESTURE_START = 0x01  # [4..5] threshold, [6] gesture flags
 EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [8] direction or 0xFF
 EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent
 EVT_GESTURE_AUTO = 0x04   # [4] AUTO_*, [6] gesture flags, [7] active layer; on a change and after each lease
-AUTO_OFF, AUTO_ON, AUTO_ONCE = 0, 1, 2  # gestures without a held button: off, until switched off, next flick
+# gestures without a held button: off, until switched off, next flick; and started by the guide
+# (RT_TARGET_GESTURES): learn carries the gestures out, practice only reports them
+AUTO_OFF, AUTO_ON, AUTO_ONCE, AUTO_LEARN, AUTO_PRACTICE = range(5)
 GESTURE_NONE = 0xFF       # moved less than the threshold
 
 TAPHOLD_SLOTS = 8
@@ -107,6 +109,7 @@ TAPHOLD_KEY_BASE = 0x7E4F  # PKC_TH_0; slot n = TAPHOLD_KEY_BASE + n
 RT_TARGET_DRAG_SCROLL = 0x01
 RT_TARGET_SNIPER = 0x02
 RT_TARGET_LAYER = 0x03  # the "action" is the layer (CAP2_SET_LAYER)
+RT_TARGET_GESTURES = 0x04  # the "action" is AUTO_OFF, AUTO_LEARN or AUTO_PRACTICE (CAP3_BALL_KEYS)
 RT_ACTION_OFF = 0x00
 RT_ACTION_ON = 0x01
 RT_ACTION_TOGGLE = 0x02
@@ -1157,6 +1160,21 @@ class CustomChannelClient:
         if not tel.can_set_layer:
             return False
         self.set_runtime(RT_TARGET_LAYER, layer)
+        return True
+
+    def set_learning(self, mode: int) -> bool:
+        """The ball makes gestures until AUTO_OFF, any trackball button, or 3 minutes of rest:
+        AUTO_LEARN or AUTO_PRACTICE. Only while somebody holds a VAL_EVENTS lease (the gesture
+        guide). False: the firmware can't (too old, no lease, or gestures are switched off)."""
+        from .hid_device import DeviceRejected  # it imports this module
+
+        tel = self.probe_telemetry()
+        if tel is None or not tel.has_ball_keys:
+            return False
+        try:
+            self.set_runtime(RT_TARGET_GESTURES, mode)
+        except DeviceRejected:
+            return False
         return True
 
     def commit_eeprom(self) -> None:

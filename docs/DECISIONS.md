@@ -241,3 +241,7 @@ gesture distance, or when a long roll goes on, and then ignores the ball until i
 back isn't a second gesture. Firing as soon as the distance is reached would be quicker, but decides the direction
 earlier. The mode is never stored: after plugging in it is off. A layer can switch it on ("More settings
 memory"), but never the base layer, where the pointer would be gone from the start.
+
+The gesture guide can start the same mode for learning, with or without carrying the actions out
+(`RT_TARGET_GESTURES`). Because the pointer stands still, that must not depend on the guide: any trackball button
+ends it, and so do 3 minutes without movement and a guide that no longer asks for events.

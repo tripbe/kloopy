@@ -1069,6 +1069,17 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     }
                     break;
                 }
+                if (data[3] == RT_TARGET_GESTURES) {
+                    if (data[4] == PK_GESTURE_AUTO_OFF) {
+                        pk_gesture_auto_off();
+                    } else if ((data[4] == PK_GESTURE_AUTO_LEARN || data[4] == PK_GESTURE_AUTO_PRACTICE) &&
+                               pk_events_active() && (ext_cfg.gesture_flags & 0x01)) {
+                        pk_gesture_auto_set((pk_gesture_auto_t)data[4]);
+                    } else {
+                        data[0] = id_unhandled;
+                    }
+                    break;
+                }
                 if (data[3] == RT_TARGET_DRAG_SCROLL) {
                     on = data[4] == RT_ACTION_TOGGLE ? !ds_key_active : data[4] == RT_ACTION_ON;
                     pk_ds_key_set(on);
@@ -1274,6 +1285,9 @@ void housekeeping_task_user(void) {
         pk_gesture_auto_off(); /* gestures were switched off meanwhile */
     }
     pk_gesture_layer_task();
+    if (pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN && !pk_events_active()) {
+        pk_gesture_auto_off(); /* the guide that started it is gone */
+    }
     pk_events_housekeeping(); /* after everything that switches the mode or the layer */
     pk_gesture_led_sync();
     taskswitch_housekeeping();
@@ -1356,6 +1370,24 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     }
 
     if (!pk_bootguard_process(keycode, record)) {
+        return false;
+    }
+
+    /* Learning gestures (started by the guide): any real button gives the pointer back, and does
+     * nothing else. The gesture cells are pressed by the gestures themselves. */
+    static uint8_t learn_ended_by = 0xFF; /* its release is swallowed too */
+#if PK_OPT_LAYER_GESTURES
+    bool real_button = record->event.key.col < PK_GESTURE_CELL_COL;
+#else
+    bool real_button = true;
+#endif
+    if (real_button && record->event.pressed && pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN) {
+        learn_ended_by = record->event.key.col;
+        pk_gesture_auto_off();
+        return false;
+    }
+    if (!record->event.pressed && record->event.key.col == learn_ended_by) {
+        learn_ended_by = 0xFF;
         return false;
     }
 

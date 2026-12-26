@@ -47,6 +47,10 @@
 #    define PK_GESTURE_ONCE_MS 2000 /* PK_GESTURE_AUTO_ONCE gives up after this long without a flick */
 #endif
 
+#ifndef PK_GESTURE_LEARN_MS
+#    define PK_GESTURE_LEARN_MS 180000 /* learning ends after this long without movement */
+#endif
+
 static pk_gesture_auto_t auto_mode       = PK_GESTURE_AUTO_OFF;
 static bool              auto_stroke     = false; /* the gesture in progress was started by the ball */
 static bool              auto_wait_still = false; /* after a gesture: the ball doesn't count yet */
@@ -167,6 +171,8 @@ static void auto_task(report_mouse_t *mouse_report) {
             auto_since     = auto_last_move;
         } else if (auto_mode == PK_GESTURE_AUTO_ONCE && timer_elapsed32(auto_since) >= PK_GESTURE_ONCE_MS) {
             auto_mode = PK_GESTURE_AUTO_OFF;
+        } else if (auto_mode >= PK_GESTURE_AUTO_LEARN && timer_elapsed32(auto_last_move) >= PK_GESTURE_LEARN_MS) {
+            auto_mode = PK_GESTURE_AUTO_OFF;
         }
         return;
     }
@@ -221,6 +227,7 @@ report_mouse_t pk_gesture_task(report_mouse_t mouse_report) {
         gesture_actioned = true;
         uint8_t direction = pk_gesture_direction(start_position_x, start_position_y);
         bool    sent      = false;
+        bool    practice  = auto_mode == PK_GESTURE_AUTO_PRACTICE;
         if (auto_mode != PK_GESTURE_AUTO_OFF) {
             /* before firing: the action itself may switch the mode */
             auto_stroke     = false;
@@ -231,7 +238,7 @@ report_mouse_t pk_gesture_task(report_mouse_t mouse_report) {
                 auto_mode = PK_GESTURE_AUTO_OFF;
             }
         }
-        if (direction != PK_GESTURE_NONE) {
+        if (direction != PK_GESTURE_NONE && !practice) {
             sent = pk_gesture_fire(direction);
         }
         pk_events_gesture_end(direction, sent);

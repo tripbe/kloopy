@@ -1,4 +1,5 @@
 """Build option "More settings memory": protocol, profiles, and the actions it adds."""
+import re
 import unittest
 from pathlib import Path
 
@@ -51,12 +52,25 @@ class MoreSettingsTests(unittest.TestCase):
         _c, tel = client(model=MODEL_ADEPT)
         self.assertTrue(tel.has_ball_keys)
 
+    def test_learning(self):
+        c, _tel = client()
+        self.assertFalse(c.set_learning(cc.AUTO_LEARN))  # no guide is listening
+        c.request_events(10)
+        self.assertTrue(c.set_learning(cc.AUTO_PRACTICE))
+        self.assertTrue(c.set_learning(cc.AUTO_OFF))
+        self.assertFalse(c.set_learning(cc.AUTO_ON))  # only the button does that
+
     def test_numbers_match_the_firmware(self):
         core = (HEADERS / "ploopy_kde.h").read_text(encoding="utf-8")
         more = (HEADERS / "pk_more.h").read_text(encoding="utf-8")
         self.assertIn("#define PK_CAP3_BALL_KEYS 0x%02X" % cc.CAP3_BALL_KEYS, core)
         self.assertIn("#define PK_CAP3_MORE 0x%02X" % cc.CAP3_MORE, more)
         self.assertIn("VAL_MORE         = 0x%02X" % cc.VAL_MORE, core)
+        self.assertIn("#define RT_TARGET_GESTURES    0x%02X" % cc.RT_TARGET_GESTURES, core)
+        modes = (HEADERS / "pk_gestures.h").read_text(encoding="utf-8").split("typedef enum {")[1].split("}")[0]
+        self.assertEqual(re.findall(r"PK_GESTURE_(AUTO_[A-Z]+)", modes),
+                         ["AUTO_OFF", "AUTO_ON", "AUTO_ONCE", "AUTO_LEARN", "AUTO_PRACTICE"])
+        self.assertEqual((cc.AUTO_LEARN, cc.AUTO_PRACTICE), (3, 4))
         for name, code in (("PKC_GESTURE_LOCK", 0x7E57), ("PKC_ZOOM_CMD", 0x7E5A), ("PKC_DRAG_ACTION_2", 0x7E5B)):
             self.assertRegex(core, rf"{name}, +/\* 0x{code:04X}")
 

@@ -93,6 +93,21 @@ int main(void) {
     r = step(3, 0);
     CHECK(r.x == 3, "once: pointer back after the timeout");
 
+    /* learning: like on; practice only reports; both end after a long rest */
+    pk_gesture_auto_set(PK_GESTURE_AUTO_LEARN);
+    roll(5, 0, 30); still(400);
+    expect(1, 0, "learning carries the gesture out");
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_LEARN, "learning goes on");
+    pk_gesture_auto_set(PK_GESTURE_AUTO_PRACTICE);
+    roll(5, 0, 30); still(400);
+    expect(0, -1, "practice doesn't");
+    still(170000);
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_PRACTICE, "still practising");
+    still(11000);
+    CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF, "ends after a long rest");
+    r = step(3, 0);
+    CHECK(r.x == 3, "pointer back after practice");
+
     /* changing the threshold keeps the mode */
     pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
     pk_gesture_set_threshold(60);
