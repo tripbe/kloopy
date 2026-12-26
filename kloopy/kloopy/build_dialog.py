@@ -39,10 +39,11 @@ from PyQt6.QtWidgets import (
 from .plain_text import QMessageBox
 from . import file_dialogs
 from . import firmware_builder as fb
+from . import firmware_log
 from . import firmware_manager as fm
 from . import firmware_variants as fv
 from . import platform_support, resources
-from .basic_ui import MAIN_STYLE, heading, muted
+from .basic_ui import MAIN_STYLE, heading, muted, short_file_name
 from .help_window import FLASH_STUCK, MAP_GONE, open_help
 from .custom_channel import BOOT_CONFIRMED, BOOT_HOLDING, BOOT_TIMED_OUT, CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
@@ -81,7 +82,7 @@ kill_process_tree = platform_support.kill_process_tree
 
 
 class FirmwareLibraryDialog(QDialog):
-    """Earlier builds for one product: pick one to flash again, or delete it."""
+    """Earlier builds and flashed files for one product: pick one to flash again, or delete it."""
 
     def __init__(self, model: DeviceModel, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -91,8 +92,8 @@ class FirmwareLibraryDialog(QDialog):
         self.resize(760, 420)
         v = QVBoxLayout(self)
         info = QLabel(
-            "Every firmware built here is kept (the newest "
-            f"{fm.LIBRARY_KEEP}, plus the one flashed last). Flash one again to go back to it."
+            "Kloopy keeps the firmware built here and the files from disk that it flashed (the newest "
+            f"{fm.LIBRARY_KEEP} of each, plus the one flashed last). Flash one again to go back to it."
         )
         info.setWordWrap(True)
         v.addWidget(info)
@@ -125,7 +126,7 @@ class FirmwareLibraryDialog(QDialog):
         if self.list.count():
             self.list.setCurrentRow(0)
         else:
-            self.list.addItem(QListWidgetItem("No builds yet."))
+            self.list.addItem(QListWidgetItem("Nothing kept yet."))
         has = self._selected() is not None
         self.btn_flash.setEnabled(has)
         self.btn_delete.setEnabled(has)
@@ -144,7 +145,7 @@ class FirmwareLibraryDialog(QDialog):
         e = self._selected()
         if e is None:
             return
-        ans = QMessageBox.question(self, "Delete Build", f"Delete this build?\n\n{e.summary()}")
+        ans = QMessageBox.question(self, "Delete Firmware", f"Delete this firmware from the library?\n\n{e.summary()}")
         if ans == QMessageBox.StandardButton.Yes:
             fm.delete_from_library(e)
             self._reload()
@@ -245,6 +246,7 @@ class BuildFlashDialog(QDialog):
         self._library_entry: Optional[fm.LibraryEntry] = None  # what is being flashed, if from the library
         self._build_recipe: Optional[fm.Recipe] = None
         self._build_method = ""
+        self._built = ""  # when the file being flashed says it was built: "2026-12-26 23:43"
         self._expect_stock = False  # the firmware being flashed is Ploopy's stock firmware
 
         # a window title shows "&" as is; only button and menu texts need "&&"
@@ -308,7 +310,7 @@ class BuildFlashDialog(QDialog):
         panels = {READY: self._ready_panel, FILE: self._file_panel, LIBRARY: self._library_panel,
                   BUILD: self._build_panel}
         for key, title in ((READY, "Ready-made by Kloopy"), (FILE, "A firmware file (.uf2) on this computer"),
-                           (LIBRARY, "One of your earlier builds"),
+                           (LIBRARY, "An earlier build or file"),
                            (BUILD, "Build your own, or Ploopy's original firmware")):
             btn = QRadioButton(title)
             self._sources[key] = btn
@@ -321,7 +323,7 @@ class BuildFlashDialog(QDialog):
         builds = bool(fm.list_library(self.model.model_id))
         self._sources[LIBRARY].setVisible(builds or not basic)
         self._sources[LIBRARY].setEnabled(builds)
-        self._sources[LIBRARY].setToolTip("" if builds else "No builds on this computer yet")
+        self._sources[LIBRARY].setToolTip("" if builds else "Nothing kept on this computer yet")
         self._sources[BUILD].setVisible(not basic)
         self._sources[BUILD].setEnabled(not basic and not self._tools_missing)
         self.lbl_tools: Optional[QLabel] = None
@@ -360,7 +362,8 @@ class BuildFlashDialog(QDialog):
             "and shows what it finds before anything is flashed.")
 
     def _library_panel(self) -> QWidget:
-        return self._text_panel("Kloopy keeps the firmware built on this computer. Flash one again to go back to it.")
+        return self._text_panel("Kloopy keeps the firmware built on this computer and the files from disk that it flashed. "
+                                "Flash one again to go back to it.")
 
     def _ready_panel(self) -> QWidget:
         w = QWidget()
@@ -490,7 +493,8 @@ class BuildFlashDialog(QDialog):
         now = QGroupBox("On the trackball now")
         nl = QVBoxLayout(now)
         if telemetry is not None:
-            text = running_firmware_text(self.model.model_id, telemetry.recipe_id, telemetry.build_date or "")
+            text = running_firmware_text(self.model.model_id, telemetry.recipe_id, telemetry.build_date or "",
+                                         telemetry.build_time or "")
             if telemetry.build_flags is not None:
                 flags = fb.describe_build_flags(telemetry.build_flags, telemetry.build_layer_count or 0)
                 text += f"<br><small>{html.escape(flags)}</small>"
@@ -604,7 +608,7 @@ class BuildFlashDialog(QDialog):
         self.btn_close.setText("Close" if page == PAGE_FLASH else "Cancel")
         self.btn_next.setVisible(page != PAGE_FLASH)
         if page == PAGE_CHOOSE:
-            self.btn_next.setText({FILE: "Choose a File…", LIBRARY: "Choose a Build…"}.get(self.source(), "Next"))
+            self.btn_next.setText({FILE: "Choose a File…", LIBRARY: "Choose…"}.get(self.source(), "Next"))
         else:
             self.btn_next.setText("Flash" if not building else
                                   "Build && Flash" if self.chk_flash.isChecked() else "Build")
@@ -806,6 +810,7 @@ class BuildFlashDialog(QDialog):
         self._file_mode = False
         self._start_run("build")
         self._library_entry = None
+        self._built = ""
         recipe = self.current_recipe()
         method = self.cmb_method.currentData() or fm.METHOD_LOCAL
         self._build_recipe, self._build_method = recipe, method
@@ -838,7 +843,7 @@ class BuildFlashDialog(QDialog):
         uf2 = self._uf2
         try:  # local, container and cloud builds get the same check as a chosen file
             found = fb.check_firmware_file(uf2, self.model)
-            self._sha, self._want_recipe = found.sha256, found.recipe_id or 0
+            self._sha, self._want_recipe, self._built = found.sha256, found.recipe_id or 0, found.built
             self._say(f"Build OK: {found.about}")
         except (OSError, ValueError) as exc:
             self._fail(f"The build didn't produce usable firmware: {exc}", "")
@@ -852,7 +857,7 @@ class BuildFlashDialog(QDialog):
             except OSError as exc:
                 self._say(f"Could not add the build to the firmware library: {exc}")
         if not self.chk_flash.isChecked():
-            self._finish("✔ Built and kept in the library. Flash it later from “One of your earlier builds”.")
+            self._finish("✔ Built and kept in the library. Flash it later from “An earlier build or file”.")
             return
         self._begin_flash()
 
@@ -906,7 +911,9 @@ class BuildFlashDialog(QDialog):
             built = fb.prebuilt_date(self.model.model_id, self._variant.id)
             when = f", built on {built}" if built else ""
             return f"<b>{html.escape(self._variant.name)}</b>, ready-made by Kloopy{when}.{small}"
-        if entry is not None:
+        if entry is not None and entry.from_file:
+            small = f"<br><small>{html.escape(entry.summary())}</small>{small}"
+        elif entry is not None:
             return f"<b>Your earlier build:</b> {html.escape(entry.summary())}{small}"
         rid = found.recipe_id
         if rid is None:
@@ -938,7 +945,8 @@ class BuildFlashDialog(QDialog):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Not Usable Firmware", str(exc))
             return
-        own = entry is not None or uf2 == self._prebuilt  # built here, or shipped with Kloopy
+        # built here, or shipped with Kloopy; a file from disk stays somebody's file when it is kept
+        own = uf2 == self._prebuilt or (entry is not None and not entry.from_file)
         stock = bool(entry and entry.recipe and entry.recipe.stock)
         warnings = [html.escape(n) for n in note.split("\n\n") if n]
         if stock or (found.recipe_id is None and not own):
@@ -956,6 +964,7 @@ class BuildFlashDialog(QDialog):
         self._expect_stock = stock
         self._uf2 = uf2
         self._sha = found.sha256
+        self._built = found.built
         self._want_recipe = found.recipe_id or int((entry.meta.get("recipe_id") if entry else 0) or 0)
         if stock:
             self._want_recipe = 0
@@ -965,7 +974,7 @@ class BuildFlashDialog(QDialog):
     def _flash_checked(self) -> None:
         """Flash the file shown on the check page."""
         self._start_run("backup" if self._can_backup() else "wait_rp2")
-        self._say(f"Flashing {self._uf2.name}")
+        self._say(f"Flashing {short_file_name(self._uf2.name)}")
         self._begin_flash()
 
     def _backup_now(self) -> bool:
@@ -1152,7 +1161,7 @@ class BuildFlashDialog(QDialog):
                 self._timer.stop()
                 if not self._copy_firmware(mnt):
                     return
-                self._say(f"Flashed {self._uf2.name} to {mnt}. Waiting for the trackball…")
+                self._say(f"Flashed {short_file_name(self._uf2.name)} to {mnt}. Waiting for the trackball…")
                 self._start_device_wait()
             elif self._stage == "wait_rp2" and time.monotonic() > self._deadline:
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
@@ -1220,7 +1229,9 @@ class BuildFlashDialog(QDialog):
                 problem = ("The trackball is back, but with different firmware than the file "
                            f"(recipe {has} instead of {self._want_recipe:08x}).")
             else:
-                problem = self._still_old_build(tel.build_date)
+                problem = self._still_old_build(tel.build_date, tel.build_time)
+        if not problem:
+            self._remember_flash(tel)  # before the window reconnects and shows it
         restore = self.chk_restore.isChecked()
         result = ""
         self._set_step("restore")
@@ -1239,11 +1250,6 @@ class BuildFlashDialog(QDialog):
             self._set_step("wait_device", "⚠")
             self._finish(f"⚠ {problem} The new firmware may not have been written. Start again to retry.", FLASH_STUCK)
             return True
-        if self._library_entry is not None:
-            try:
-                fm.mark_flashed(self._library_entry)
-            except OSError:
-                pass
         self._succeeded = True
         if "NOT restored" in result:
             self._set_step("restore", "⚠")
@@ -1254,18 +1260,62 @@ class BuildFlashDialog(QDialog):
         self.flashed.emit()
         return True
 
+    def _remember_flash(self, tel: Optional[LiveTelemetry]) -> None:
+        """After a flash that worked: note what was flashed, and keep a file from disk. The flash stays
+        good when this fails, whatever the reason."""
+        entry, name, file = self._library_entry, "", self._uf2.name
+        if self._file_mode and entry is None and self._uf2 == self._prebuilt:
+            source, name = firmware_log.READY, self._variant.name if self._variant is not None else ""
+        elif entry is None and self._file_mode:
+            source = firmware_log.FILE
+        elif entry is not None and entry.from_file:
+            source, file = firmware_log.FILE, entry.name
+        else:
+            source = firmware_log.LIBRARY
+            recipe = entry.recipe if entry is not None else self._build_recipe
+            name = recipe.name if recipe is not None else ""
+            file = entry.name if entry is not None else file
+        try:
+            here = self._target_present()
+            if len(here) == 1:
+                firmware_log.record(self.model.model_id, here[0].serial, file, self._sha, source, tel, name)
+            else:
+                self._append("  not noted which trackball got this file: more than one is connected\n")
+        except Exception as exc:
+            self._log_only(f"Could not note what was flashed: {exc}")
+        try:
+            if source == firmware_log.FILE and entry is None:
+                entry = fm.add_file_to_library(fb.check_firmware_file(self._uf2, self.model), self.model.model_id)
+                self._append(f"  kept in the firmware library: {entry.name}\n")
+            if entry is not None:
+                fm.mark_flashed(entry)
+        except Exception as exc:
+            self._log_only(f"Could not keep the file in the firmware library: {exc}")
+
+    def _log_only(self, text: str) -> None:
+        self._append(f"  {text}\n")
+        get_logger().warning(f"Firmware: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
+
     def _file_date(self) -> str:
         """The day the firmware being flashed was built ("2026-12-25"), "" when nothing says so."""
+        if self._built:
+            return self._built[:10]
         if self._library_entry is not None:
             return self._library_entry.built_at[:10]
         if self._variant is not None and self._prebuilt is not None and self._uf2 == self._prebuilt:
             return fb.prebuilt_date(self.model.model_id, self._variant.id)
         return ""
 
-    def _still_old_build(self, date: str) -> str:
-        """The same recipe can be an older build. `date`: what the trackball reports now. A problem
+    def _still_old_build(self, date: str, clock: str = "") -> str:
+        """The same recipe can be an older build. `date`, `clock`: what the trackball reports now. If it
+        and the file both say when they were built, to the minute, that settles it. Otherwise a problem
         only when it is sure: the trackball reports the date it had before, and the file is from
         another day (a day's difference can be the time zone of the computer that built it)."""
+        if self._built and date and clock:
+            if f"{date} {clock}" == self._built:
+                return ""
+            return (f"The trackball is back, but it runs the build from {date} {clock}, "
+                    f"not the one from {self._built}.")
         want = self._file_date()
         try:
             file_day = datetime.date.fromisoformat(want)

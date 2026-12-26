@@ -480,7 +480,7 @@ class DialogTests(unittest.TestCase):
 
         tel = LiveTelemetry(2, 0xFF, 0, False, False, False, False, 0, 800, build_flags=3,
                             build_layer_count=8, recipe_id=0x1234)
-        entry = mock.Mock(built_at="", recipe=mock.Mock())
+        entry = mock.Mock(built_at="", recipe=mock.Mock(), from_file=False)
         entry.recipe.name = "<i>x</i>"
         with mock.patch.object(firmware_manager, "find_by_recipe_id", return_value=entry):
             dlg = build_dialog.BuildFlashDialog(MODELS_BY_ID["aplus"], lambda: False, telemetry=tel)

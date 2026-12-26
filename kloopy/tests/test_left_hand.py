@@ -236,6 +236,18 @@ class OfferTests(HandCase):
         self.assertTrue(win.custom_fw_panel.chk_hw_lefty.isChecked())
         self.assertEqual(self.state(win), before)
 
+    def test_each_trackball_is_asked_for_itself(self):
+        win = self.connect(old_left)
+        self.ask.return_value = False
+        for serial, asked in (("E6614103E7", 1), ("E6614103E7", 1), ("E6614103E8", 2), ("", 3), ("", 3)):
+            with mock.patch.object(win, "_look_up_serial", return_value=serial):
+                win.reconnect_device()
+            win._offer_tick()
+            self.assertEqual(self.ask.call_count, asked)
+        kept = "".join(p.read_text() for p in self.store.base_dir.rglob("*.json"))
+        self.assertIn("model:aplus:convert", kept)
+        self.assertNotIn("E6614103", kept)  # only a hash
+
     def test_clears_the_unused_left_layer(self):
         win = self.connect(old_right)
         before = self.state(win)

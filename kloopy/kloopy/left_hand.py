@@ -7,6 +7,7 @@ show what is on the trackball, and a click on one comes here.
 from __future__ import annotations
 
 import copy
+import hashlib
 import time
 from types import SimpleNamespace
 from typing import List, Optional, Set
@@ -23,7 +24,7 @@ from .layer_transfer import layer_is_left
 from .layer_views import layer_short_name
 from .plain_text import QMessageBox
 
-OFFERS_KEY = "hand_offers"  # what was offered already, as "model:offer"
+OFFERS_KEY = "hand_offers"  # what was offered already, as "trackball:offer" (see _offer_id)
 OFFER_MS = 700
 # what layers 0 and 1 of the A+ were called before 0.6: not names a user gave
 OLD_DEFAULT_NAMES = {0: "Base (Right)", 1: "Base (Left)"}
@@ -168,6 +169,12 @@ class LeftHandMixin:
         if self._offer_due:
             self._offer_timer.start()
 
+    def _offer_id(self, kind: str) -> str:
+        """Each trackball is asked for itself. Its serial number is kept only as a short hash."""
+        serial = getattr(self, "_serial", None)
+        which = hashlib.sha256(serial.encode()).hexdigest()[:12] if serial else f"model:{self.model.model_id}"
+        return f"{which}:{kind}"
+
     def _hand_offer(self) -> str:
         """What to offer: "convert", "clear" or ""."""
         hw = self._hardware()
@@ -176,7 +183,7 @@ class LeftHandMixin:
         kind = "convert" if hw.left_handed else "clear" if is_old_left_layer(
             SimpleNamespace(custom_config=self.custom_fw_panel.cfg, keymap=self.keymap)) else ""
         asked = self.profile_store.load_ui_state().get(OFFERS_KEY)
-        return "" if isinstance(asked, list) and f"{self.model.model_id}:{kind}" in asked else kind
+        return "" if isinstance(asked, list) and self._offer_id(kind) in asked else kind
 
     def _offer_tick(self) -> None:
         if not self._offer_due or self._preview is not None:  # leaving a preview connects again
@@ -192,7 +199,7 @@ class LeftHandMixin:
             return
         asked = self.profile_store.load_ui_state().get(OFFERS_KEY)
         self.profile_store.update_ui_state(**{
-            OFFERS_KEY: (asked if isinstance(asked, list) else []) + [f"{self.model.model_id}:{kind}"]})
+            OFFERS_KEY: (asked if isinstance(asked, list) else []) + [self._offer_id(kind)]})
         self._convert_left_layer() if kind == "convert" else self._clear_old_left_layer()
 
     # ---- one layer back to its defaults ------------------------------------

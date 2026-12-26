@@ -1478,6 +1478,16 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.profile_store.update_ui_state(last_device={"kind": "hid", "model_id": data[1], "path": new_path})
         self._log(f"The trackball reconnected under a new address: {new_path}")
 
+    def _look_up_serial(self) -> Optional[str]:
+        """The connected trackball's serial number, "" if it has none; None in a preview. Never shown or logged."""
+        path = getattr(self.device, "device_path", None)
+        if isinstance(self.device, MockPloopyDevice) or not path:
+            return None
+        try:
+            return next((d.serial for d in self._find_trackballs() if d.path == path), None)
+        except Exception:  # enumeration trouble: only the note about the last flash is missing
+            return None
+
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
@@ -1494,12 +1504,14 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self._load_macros(info)
             is_mock = isinstance(self.device, MockPloopyDevice)
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
+            self._serial = self._look_up_serial()
             self._has_custom_fw = self.custom_fw_panel.attach_client(
                 client,
                 is_supported=self.model.supports_custom_fw,
                 is_offline=is_mock,
                 uf2_name=custom_uf2_name(self.model),
                 model_id=self.model.model_id,
+                serial=self._serial,
             )
             if not self._has_custom_fw:
                 self.canvas.set_custom_ring_colors({})

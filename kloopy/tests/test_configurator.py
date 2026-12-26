@@ -1832,7 +1832,7 @@ def setUpModule():
     _no_hardware.start()
     # Firmware manager: only the (patched) local build counts, and recipes / the library
     # live in a temporary settings folder, never the real one
-    from kloopy import firmware_manager
+    from kloopy import firmware_log, firmware_manager
 
     global _fm_tmp
     _fm_tmp = tempfile.TemporaryDirectory()
@@ -1840,6 +1840,7 @@ def setUpModule():
         mock.patch.object(firmware_manager, "container_runtime", lambda: None),
         mock.patch.object(firmware_manager, "github_repo", lambda repo_dir=None: None),
         mock.patch.object(firmware_manager, "default_config_dir", lambda: Path(_fm_tmp.name)),
+        mock.patch.object(firmware_log, "default_config_dir", lambda: Path(_fm_tmp.name)),
         mock.patch.object(firmware_manager, "git_commit", lambda repo_dir=None: "test"),
     ):
         p.start()

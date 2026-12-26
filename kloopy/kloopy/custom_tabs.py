@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import html
 import math
 from pathlib import Path
@@ -33,9 +34,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .plain_text import QMessageBox
+from .plain_text import QMessageBox, plain
 from .pages import set_row_visible
-from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted
+from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted, short_file_name
 from .devices import MODELS_BY_ID
 from .handedness import can_mirror, mirror_wheel, mirror_wheels
 from .dragged import dropped_code
@@ -75,7 +76,7 @@ from .custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from . import macro_presets, platform_support
+from . import firmware_log, macro_presets, platform_support
 from .layer_views import layer_short_name
 from .keycodes import (
     PICKER_CATEGORIES,
@@ -90,13 +91,14 @@ from .keycodes import (
 
 
 
-def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: str = "") -> str:
+def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: str = "",
+                          build_time: str = "") -> str:
     """What the trackball runs, from the recipe fingerprint it reports: a ready-made
     variant by name, a custom build, or unknown (firmware too old to record one)."""
     from . import firmware_builder, firmware_manager
     from .firmware_variants import variant_for_recipe_id
 
-    built = f" Built on {build_date}." if build_date else ""
+    built = f" Built on {f'{build_date} {build_time}'.strip()}." if build_date else ""
     if not recipe_id:
         return f"<b>Unknown build</b>: this firmware does not record its build options.{built}"
     v = variant_for_recipe_id(model_id, recipe_id) if model_id else None
@@ -104,6 +106,8 @@ def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: s
         entry = firmware_manager.find_by_recipe_id(model_id, recipe_id) if model_id else None
         name = entry.recipe.name if entry is not None and entry.recipe is not None else ""
         named = f" “{html.escape(name)}”" if name else ""
+        if entry is not None and entry.from_file:  # somebody else's, as far as Kloopy knows
+            return f"<b>A custom build</b> (recipe {recipe_id:08x}).{built}"
         if not built and entry is not None and entry.built_at:
             built = f" Built on {html.escape(entry.built_at)}."  # from this computer's library
         return f"<b>Your own build{named}</b> (custom build, recipe {recipe_id:08x}).{built}"
@@ -116,6 +120,31 @@ def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: s
     elif not build_date:
         text += " It is too old to say when it was built."
     return text
+
+
+def flashed_when(when: str, today: Optional[datetime.date] = None) -> str:
+    """"2026-12-26 23:50" as "today at 23:50", "yesterday at 23:50" or "on 2026-12-26 at 23:50"."""
+    day, _, clock = when.partition(" ")
+    today = today or datetime.date.today()
+    named = {today.isoformat(): "today", (today - datetime.timedelta(days=1)).isoformat(): "yesterday"}
+    return named.get(day, f"on {day}") + (f" at {clock}" if clock else "")
+
+
+def flashed_text(found: firmware_log.Installed, expert: bool = False,
+                 today: Optional[datetime.date] = None) -> Tuple[str, str]:
+    """(text, tooltip) about what Kloopy flashed last, both plain text; ("", "") when it never did."""
+    last = found.flashed
+    if last is None or found.status == firmware_log.UNKNOWN:
+        return "", ""
+    when = flashed_when(last.when, today)
+    if found.status == firmware_log.OTHER:
+        return (f"Kloopy last flashed this trackball {when}. "
+                "Flashed with another program or on another computer since then."), ""
+    what = short_file_name(last.file)
+    if last.name and last.source != firmware_log.FILE:
+        what = f"“{short_file_name(last.name)}”" + (f" ({what})" if expert else "")
+    start = "Flashed" if found.status == firmware_log.SURE else "Last flashed by Kloopy"
+    return f"{start} {when} from {what}.", last.file
 
 
 LAYER_FX_LABELS = (("As above", "auto"), ("Breathing", "breathe"), ("Flash", "laser"),
@@ -503,6 +532,11 @@ class CustomFirmwarePanel(QWidget):
         self.lbl_running = QLabel("")
         self.lbl_running.setWordWrap(True)
         v.addWidget(self.lbl_running)
+        self.lbl_flashed = QLabel("")  # which file it was flashed from, if Kloopy here did it
+        self.lbl_flashed.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_flashed.setWordWrap(True)
+        self._installed = firmware_log.Installed(firmware_log.UNKNOWN)
+        v.addWidget(self.lbl_flashed)
         self.lbl_fw_details = muted("")  # expert mode: build options, protocol, fingerprint
         v.addWidget(self.lbl_fw_details)
         self.btn_fw_info = QPushButton("See what Kloopy's firmware adds…")
@@ -1691,10 +1725,12 @@ class CustomFirmwarePanel(QWidget):
         is_offline: bool,
         uf2_name: str = "",
         model_id: str = "",
+        serial: Optional[str] = None,
     ) -> bool:
         """Probe custom firmware channel 0x50 and populate UI. Returns True if supported.
 
         is_supported: the selected model has a KDE custom firmware (DeviceModel.supports_custom_fw).
+        serial: the trackball's, "" if it has none; None: a preview, so nothing was ever flashed to it.
         """
         self.client = None
         self.telemetry = None
@@ -1703,6 +1739,8 @@ class CustomFirmwarePanel(QWidget):
         self._per_layer = False
         self.chk_hw_lefty.hide()
         self._set_running_text(None)
+        self._installed = firmware_log.Installed(firmware_log.UNKNOWN)
+        self._show_flashed()
         self._show_variants(model_id if is_supported else "", "")
         self.btn_build_flash.setEnabled(is_supported)
         self.btn_flash_file.setEnabled(is_supported)
@@ -1716,6 +1754,9 @@ class CustomFirmwarePanel(QWidget):
 
         self.btn_bootloader.setEnabled(not is_offline)
         telemetry = client.probe_telemetry() if client is not None else None
+        if client is not None and serial is not None:
+            self._installed = firmware_log.installed(model_id, serial, telemetry)
+            self._show_flashed()
         if telemetry is None:
             if client is None:
                 self.fw_banner.setText("No trackball is connected.")
@@ -1746,7 +1787,7 @@ class CustomFirmwarePanel(QWidget):
         from . import firmware_builder
         from .firmware_variants import variant_for_recipe_id
 
-        self._set_running_text(running_firmware_text(model_id, tel.recipe_id, tel.build_date))
+        self._set_running_text(running_firmware_text(model_id, tel.recipe_id, tel.build_date, tel.build_time))
         v = variant_for_recipe_id(model_id, tel.recipe_id) if tel.recipe_id else None
         self._show_variants(model_id, v.id if v is not None else "", tel.build_date)
         details = [f"Protocol v{tel.protocol_version}"]
@@ -1758,6 +1799,12 @@ class CustomFirmwarePanel(QWidget):
                         "off": "bootloader: only by hand"}[tel.boot_mode])
         self.lbl_fw_details.setText(" · ".join(details))
         self.lbl_fw_details.setVisible(self._expert)
+
+    def _show_flashed(self) -> None:
+        text, tip = flashed_text(self._installed, self._expert)
+        self.lbl_flashed.setText(text)
+        self.lbl_flashed.setToolTip(plain(tip) if tip else "")
+        self.lbl_flashed.setVisible(bool(text))
 
     def _set_running_text(self, text: Optional[str]) -> None:
         """The line under the firmware's name; hidden when there is nothing to say."""
@@ -1980,6 +2027,7 @@ class CustomFirmwarePanel(QWidget):
         self.own_build_card.setVisible(on)
         self.btn_reset_custom.setVisible(on)
         self.lbl_fw_details.setVisible(on and bool(self.lbl_fw_details.text()))
+        self._show_flashed()
         for key in ("wheels", "hardware", "extras", "device"):  # basic mode: basic_ui.BasicPointerPage
             self.sections[key].setVisible(self.section_on(key) and on)
         tel = self.telemetry

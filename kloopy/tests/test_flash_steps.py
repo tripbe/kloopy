@@ -15,20 +15,26 @@ from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import firmware_builder as fb  # noqa: E402
+from kloopy import firmware_log, firmware_manager  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
+from kloopy.firmware_variants import BUILD_MARKER  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 
 RP2040 = 0xE48BFF56
 
 
-def uf2(pid=None, recipe=None, blocks=3, total=None, families=(RP2040,), base=0x10000000, skip=None, vid=0x5043):
+def uf2(pid=None, recipe=None, blocks=3, total=None, families=(RP2040,), base=0x10000000, skip=None, vid=0x5043,
+        built=""):
     """A made-up firmware file: blocks of 256 bytes with a USB descriptor and a recipe marker."""
     image = bytearray(256 * blocks)
     if pid is not None:
         image[20:38] = bytes((18, 1)) + bytes(6) + struct.pack("<HH", vid, pid) + bytes(6)
     if recipe is not None:
         image[64:72] = b"KLRI" + struct.pack("<I", recipe)
+    if built:  # "2026-12-26 23:43"
+        text = BUILD_MARKER + built.replace(" ", "-").encode() + b":07"
+        image[128:128 + len(text)] = text
     out = b""
     for i in range(blocks):
         fam = families[i % len(families)]
@@ -47,6 +53,11 @@ class Base(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.drive = self.tmp / "RPI-RP2"
         self.drive.mkdir()
+        self.settings = self.tmp / "settings"
+        for module in (firmware_log, firmware_manager):  # never the real settings folder
+            p = mock.patch.object(module, "default_config_dir", lambda: self.settings)
+            p.start()
+            self.addCleanup(p.stop)
 
     def file(self, name="mine.uf2", **kw):
         p = self.tmp / name
@@ -90,12 +101,13 @@ class FirmwareFileTests(Base):
         self.assertTrue(n)
 
 
-class FlashGuardTests(Base):
+class FlashCase(Base):
     """One run, driven by hand: `here` is whether the trackball is on USB, `drives` what is mounted."""
 
     def setUp(self):
         super().setUp()
         self.here, self.drives, self.answers, self.asked = True, [], [], 0
+        self.built = ("2026-12-25", "")  # the date and time it reports then
         self.recipe = None  # what the trackball reports when it is back; "stock": not Kloopy's
         self.backups, self.restored = [], []
 
@@ -103,7 +115,7 @@ class FlashGuardTests(Base):
             self.asked += 1
             return self.answers.pop(0)
 
-        dev = mock.Mock(model=MODEL_APLUS, path="x")
+        self.dev = dev = mock.Mock(model=MODEL_APLUS, path="x", serial="E1")
         probe = CustomChannelClient.probe_telemetry
 
         def telemetry(client):
@@ -112,7 +124,7 @@ class FlashGuardTests(Base):
 
         for p in (
             mock.patch.object(bd, "list_connected_ploopy_devices", lambda: [dev] if self.here else []),
-            mock.patch.object(bd, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])),
+            mock.patch.object(bd, "PloopyDevice", self.returned),
             mock.patch.object(CustomChannelClient, "probe_telemetry", telemetry),
             mock.patch.object(fb, "find_rp2_mounts", lambda: list(self.drives)),
             mock.patch.object(fb, "find_rp2_mount", lambda: next(iter(self.drives), None)),
@@ -121,6 +133,11 @@ class FlashGuardTests(Base):
         ):
             p.start()
             self.addCleanup(p.stop)
+
+    def returned(self, **kw):
+        dev = MockPloopyDevice(model=kw["model"])
+        dev.build_date, dev.build_time = self.built
+        return dev
 
     def run_to_flash(self, path, backup=None, **kw):
         dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: "confirm",
@@ -149,6 +166,8 @@ class FlashGuardTests(Base):
     def copied(self):
         return sorted(p.name for p in self.drive.iterdir())
 
+
+class FlashGuardTests(FlashCase):
     def test_a_good_run(self):
         self.recipe = 0x1234
         dlg = self.run_to_flash(self.file(pid=0x81DB, recipe=0x1234))

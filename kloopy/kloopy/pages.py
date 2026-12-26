@@ -273,6 +273,7 @@ class PagesMixin:
     def _on_nav_changed(self, item, _old=None) -> None:
         if item is not None and hasattr(self, "page_index"):
             self.right_tabs.setCurrentIndex(self.page_index[item.data(Qt.ItemDataRole.UserRole)])
+            self.custom_fw_panel._show_flashed()  # "today" may be yesterday by now
 
     def _on_page_changed(self, _index: int) -> None:
         self.nav.blockSignals(True)

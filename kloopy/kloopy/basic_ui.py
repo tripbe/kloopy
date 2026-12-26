@@ -131,6 +131,11 @@ class WrappedLabel(QLabel):
         self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
 
 
+def short_file_name(name: str, most: int = 40) -> str:
+    """A label can't break a long name, so it would widen the window: the middle is left out."""
+    return name if len(name) <= most else f"{name[:most - 16]}…{name[-15:]}"
+
+
 def muted(text: str) -> QLabel:
     lbl = QLabel(text)
     lbl.setWordWrap(True)
