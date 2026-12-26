@@ -65,6 +65,7 @@ from .canvas import TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
     CustomChannelClient,
+    MoreSettings,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_LABELS,
     describe_wheel_turn,
@@ -1560,6 +1561,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self.layer_bar.set_layers(self.layer_names, self._layer_colors(), self.current_layer)
             self._show_used_layers()
             self._refresh_stuck_row()
+            self.custom_fw_panel.show_gesture_layers(
+                self.layer_names, self.layer_bar.stuck, base_layer(self.model, self._layer_key_cfg()))
 
     def _layer_key_cfg(self):
         return self.custom_fw_panel.cfg if self._has_custom_fw else None
@@ -2902,6 +2905,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
                 self.custom_fw_panel.load_config_into_ui(copy.deepcopy(profile.custom_config))
                 if not self.custom_fw_panel.push_to_device_and_save():
                     left_out.append("settings")
+                elif profile.custom_config.more not in (None, MoreSettings()) and not self._fw_has("has_more"):
+                    left_out.append("second drag action, pauses and gesture layers "
+                                    "(they need the firmware with more settings memory)")
             else:
                 left_out.append("settings (they need the Kloopy firmware)")
         return left_out

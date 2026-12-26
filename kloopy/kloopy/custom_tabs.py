@@ -6,7 +6,7 @@ import copy
 import html
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
@@ -64,6 +64,7 @@ from .custom_channel import (
     HardwareSettings,
     DIR_COLORS,
     LedSettings,
+    MoreSettings,
     dir_color_hex,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_LABELS,
@@ -73,6 +74,7 @@ from .custom_channel import (
     qmk_hs_to_hex,
 )
 from . import macro_presets, platform_support
+from .layer_views import layer_short_name
 from .keycodes import (
     PICKER_CATEGORIES,
     action_label,
@@ -790,12 +792,61 @@ class CustomFirmwarePanel(QWidget):
         self.chk_guide = QCheckBox("Show the gestures on the screen")
         self.chk_guide.setToolTip("The gesture guide: they appear at the pointer while the gesture button is held")
         opts.addWidget(self.chk_guide)
+        opts.addWidget(self._build_gesture_layers_box())
         right.addWidget(self.gest_options)
         right.addStretch(0)
 
         top.addWidget(self.gest_right, stretch=1)
         v.addLayout(top)
         return w
+
+    def _build_gesture_layers_box(self) -> QWidget:
+        """Layers on which the ball makes gestures by itself (firmware with more settings memory)."""
+        self.gest_layers_box = QGroupBox("Ball makes gestures on these layers")
+        v = QVBoxLayout(self.gest_layers_box)
+        v.addWidget(muted("No gesture button needed: while such a layer is the top one, flicks of the ball are "
+                          "gestures and the pointer stays where it is."))
+        grid = QGridLayout()
+        self._gest_layer_chks: Dict[int, QCheckBox] = {}
+        for i in range(1, 8):
+            chk = self._gest_layer_chks[i] = QCheckBox(f"Layer {i}")
+            chk.toggled.connect(self._on_gesture_layer_toggled)
+            grid.addWidget(chk, (i - 1) // 2, (i - 1) % 2)
+        v.addLayout(grid)
+        self.lbl_gest_layers_warn = QLabel()
+        self.lbl_gest_layers_warn.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_gest_layers_warn.setWordWrap(True)
+        self.lbl_gest_layers_warn.hide()
+        v.addWidget(self.lbl_gest_layers_warn)
+        return self.gest_layers_box
+
+    def _on_gesture_layer_toggled(self) -> None:
+        if self._syncing or not self._has_more:
+            return
+        self.cfg.more.gesture_layers = self._checked_gesture_layers()
+        self.configEdited.emit()  # what a layer can do has changed: is there still a way back?
+
+    def _checked_gesture_layers(self) -> List[int]:
+        return [i for i, chk in self._gest_layer_chks.items() if chk.isChecked()]
+
+    def show_gesture_layers(self, names: List[str], stuck: Dict[int, str], base: int) -> None:
+        """Names for the check boxes, and a warning for the layers you couldn't leave."""
+        warn = []
+        for i, chk in self._gest_layer_chks.items():
+            chk.setVisible(i < len(names))
+            if i >= len(names):
+                continue
+            chk.setText(f"{i} · {layer_short_name(i, names[i])}".replace("&", "&&"))
+            # the base layer of a left-handed A+: the pointer would never move
+            chk.setEnabled(i != base or chk.isChecked())
+            chk.setToolTip("The trackball starts on this layer, so the pointer would not move at all."
+                           if i == base else "")
+            if chk.isChecked() and i == base:
+                warn.append(f"⚠ The trackball starts on layer {i}: the pointer doesn't move there.")
+            elif chk.isChecked() and i in stuck:
+                warn.append(f"⚠ You can get stuck on layer {i}: {stuck[i]}.")
+        self.lbl_gest_layers_warn.setText("\n".join(warn))
+        self.lbl_gest_layers_warn.setVisible(bool(warn))
 
     # ---- 3. LED Ring Tab ----
 
@@ -1184,17 +1235,13 @@ class CustomFirmwarePanel(QWidget):
 
         da_box = QGroupBox("Drag action: roll the ball to send keys")
         daf = QFormLayout(da_box)
-        self._dragact_edits: List[QLineEdit] = []
-        for label in ("Roll up:", "Roll down:", "Roll left:", "Roll right:"):
-            edt = QLineEdit()
-            self._dragact_edits.append(edt)
-            daf.addRow(label, self._with_preset_picker(edt, on_pick=lambda: None))
-        self.spn_dragact_step = QSpinBox()
-        self.spn_dragact_step.setRange(5, 255)
-        self.spn_dragact_step.setSuffix(" counts per key")
-        self.spn_dragact_step.setToolTip("Ball movement (sensor counts) per key tap. Higher = more rolling per tap.")
-        daf.addRow("Step size:", self.spn_dragact_step)
+        self._dragact_edits, self.spn_dragact_step, self.spn_dragact_pause = self._drag_action_rows(daf)
         v.addWidget(da_box)
+        # firmware with more settings memory only (MoreSettings)
+        self.dragact2_box = QGroupBox("Second drag action: another button, other keys")
+        self._dragact2_edits, self.spn_dragact2_step, self.spn_dragact2_pause = self._drag_action_rows(
+            QFormLayout(self.dragact2_box))
+        v.addWidget(self.dragact2_box)
 
         ts_box = QGroupBox("Task Switcher (PKC_TASK_NEXT / PKC_TASK_PREV)")
         tsf = QFormLayout(ts_box)
@@ -1215,6 +1262,28 @@ class CustomFirmwarePanel(QWidget):
 
         v.addStretch(1)
         return w
+
+    def _drag_action_rows(self, form: QFormLayout) -> Tuple[List[QLineEdit], QSpinBox, QSpinBox]:
+        """The four keys, the step and the pause of one drag action."""
+        edits: List[QLineEdit] = []
+        for label in ("Roll up:", "Roll down:", "Roll left:", "Roll right:"):
+            edt = QLineEdit()
+            edits.append(edt)
+            form.addRow(label, self._with_preset_picker(edt, on_pick=lambda: None))
+        step = QSpinBox()
+        step.setRange(5, 255)
+        step.setSuffix(" counts per key")
+        step.setToolTip("Ball movement (sensor counts) per key tap. Higher = more rolling per tap.")
+        form.addRow("Step size:", step)
+        pause = QSpinBox()
+        pause.setRange(0, 2550)
+        pause.setSingleStep(10)
+        pause.setSuffix(" ms")
+        pause.setSpecialValueText("None")
+        pause.setToolTip("After a key, the ball sends nothing for this long, so that one long roll doesn't "
+                         "skip several desktops. About 300 ms suits switching desktops; none suits volume.")
+        form.addRow("Pause after a key:", pause)
+        return edits, step, pause
 
     # ---- Tap / Hold ----
 
@@ -1545,6 +1614,15 @@ class CustomFirmwarePanel(QWidget):
         for edt, kc in zip(self._dragact_edits, e.drag_action_keys):
             edt.setText(format_keycode(kc))
         self.spn_dragact_step.setValue(e.drag_action_step)
+        if self._has_more:
+            m = self.cfg.more
+            for edt, kc in zip(self._dragact2_edits, m.dragact2_keys):
+                edt.setText(format_keycode(kc))
+            self.spn_dragact2_step.setValue(m.dragact2_step)
+            self.spn_dragact_pause.setValue(m.dragact_pause_ms)
+            self.spn_dragact2_pause.setValue(m.dragact2_pause_ms)
+            for i, chk in self._gest_layer_chks.items():
+                chk.setChecked(i in m.gesture_layers)
         idx = self.cmb_ts_mods.findData(e.taskswitch_mods)
         if idx < 0:
             self.cmb_ts_mods.addItem(f"Custom mods 0x{e.taskswitch_mods:02X}", e.taskswitch_mods)
@@ -1563,20 +1641,31 @@ class CustomFirmwarePanel(QWidget):
         e.scroll_trigger = self.cmb_ds_scroll.currentIndex()
         e.layer_a = int(self.cmb_ds_layer_a.currentData())
         e.layer_b = int(self.cmb_ds_layer_b.currentData())
-        keys = list(e.drag_action_keys)
-        for i, edt in enumerate(self._dragact_edits):
-            try:
-                keys[i] = parse_keycode(edt.text())
-            except ValueError:
-                pass  # keep the previous value for an unparsable entry
-        e.drag_action_keys = keys
+        e.drag_action_keys = self._keys_from(self._dragact_edits, e.drag_action_keys)
         e.drag_action_step = self.spn_dragact_step.value()
+        if self._has_more:  # else keep the values
+            m = self.cfg.more
+            m.dragact2_keys = self._keys_from(self._dragact2_edits, m.dragact2_keys)
+            m.dragact2_step = self.spn_dragact2_step.value()
+            m.dragact_pause_ms = round(self.spn_dragact_pause.value(), -1)  # stored in steps of 10
+            m.dragact2_pause_ms = round(self.spn_dragact2_pause.value(), -1)
+            m.gesture_layers = self._checked_gesture_layers()
         e.taskswitch_mods = int(self.cmb_ts_mods.currentData())
         try:
             e.taskswitch_key = (parse_keycode(self.edt_ts_key.text()) & 0xFF) or 0x002B
         except ValueError:
             pass
         e.taskswitch_hold_ms = self.spn_ts_hold.value()
+
+    @staticmethod
+    def _keys_from(edits: List[QLineEdit], old: List[int]) -> List[int]:
+        keys = list(old)
+        for i, edt in enumerate(edits):
+            try:
+                keys[i] = parse_keycode(edt.text())
+            except ValueError:
+                pass  # keep the previous value for an unparsable entry
+        return keys
 
     # ------------------------------------------------------------------
     # Binding & Live Sync
@@ -1689,7 +1778,12 @@ class CustomFirmwarePanel(QWidget):
         if self.client is None or self._saved_snapshot is None:
             return []
         now = self.ui_snapshot()
-        return [p for p in now if now[p] != self._saved_snapshot[p]]
+        return [p for p in now if now[p] != self._saved_snapshot.get(p)]
+
+    @property
+    def _has_more(self) -> bool:
+        """The firmware has the bigger settings memory (build option, experimental)."""
+        return bool(getattr(getattr(self, "client", None), "has_more", False))
 
     def is_dirty(self) -> bool:
         return bool(self.dirty_parts())
@@ -1731,6 +1825,8 @@ class CustomFirmwarePanel(QWidget):
         if client.has_extras and ("hardware" in parts or "extras" in parts):
             # carries the full-range angle that the hardware value clamps
             client.write_extras(cfg.extras, cfg.hardware.sensor_angle_deg)
+        if "more" in parts and client.has_more:
+            client.write_more(cfg.more)
         if "taphold" in parts and client.has_taphold:
             for i, slot in enumerate(cfg.taphold[:TAPHOLD_SLOTS]):
                 client.write_taphold(i, slot)
@@ -1883,6 +1979,9 @@ class CustomFirmwarePanel(QWidget):
             "Each layer has its own gestures. " if self._per_layer else "")
             + "Drag an action onto a direction, or click the direction and then the action.")
         self.chk_guide.setVisible(tel is not None and tel.has_events)
+        self.gest_layers_box.setVisible(on and self._has_more)
+        self.dragact2_box.setVisible(self._has_more)
+        set_row_visible(self.spn_dragact_pause, self._has_more)
         for w in (self.chk_gest_4way, self.spn_gest_thresh):
             set_row_visible(w, on)
         # the LED page is the same in both modes, apart from numbers and a few words
@@ -1941,6 +2040,10 @@ class CustomFirmwarePanel(QWidget):
     def load_config_into_ui(self, cfg: CustomFwConfig) -> None:
         self._syncing = True
         try:
+            if not self._has_more:
+                cfg.more = None  # no place for them on the trackball
+            elif cfg.more is None:  # a file that says nothing about them
+                cfg.more = copy.deepcopy(self.cfg.more) or MoreSettings()
             self.cfg = cfg
             # Wheels global
             w = cfg.wheels

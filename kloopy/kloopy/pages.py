@@ -501,7 +501,8 @@ class PagesMixin:
                 + self._taphold_detail(code) + self._macro_detail(code))
         self.picker.tiles.set_trackball(self.model.real_cols == 1 and not self.model.is_gesture_cell(col),
                                         self._has_custom_fw, self.model.model_id,
-                                        self.custom_fw_panel.cmb_drag_mode.currentIndex() == 1)
+                                        self.custom_fw_panel.cmb_drag_mode.currentIndex() == 1,
+                                        self._fw_has("has_ball_keys"))
         self.picker.tiles.set_current(code, self.model.is_gesture_cell(col))
         self.picker.set_selection((layer, col, target), title, note)
 

@@ -9,16 +9,6 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   the import window, and firmware (`.uf2`) opens the check page. Nothing is written or flashed by the drop.
 - **Add to My Profiles** in the import window keeps a layout for later without previewing it first.
 - What reading a file left out is listed in the import window and in the preview.
-- **Gestures without holding a button** (firmware): the key "Gestures on / off" lets the ball make gestures, one
-  after the other, until you press it again. "Next flick is a gesture" does it for one flick.
-- **Zoom with the ball** (firmware): hold the key and roll. It sends Ctrl + scroll; there is one with Cmd for macOS.
-- **More settings memory** (firmware, experimental): a build option that takes 224 bytes from the macros for a second
-  Drag action set, a pause after each Drag action, and layers where the ball makes gestures. The new
-  ready-made variant "All features (experimental)" has it together with gestures per layer.
-- **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
-  files are read with theirs.
-- **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
-- **Fixed: the Calculator action** sent the key for the file manager. Assign it again if you use it.
 - **After flashing**, Kloopy also compares the build date, so "Done" isn't shown when the trackball still runs
   an older build of the same firmware.
 - **Security:** on computers with several users, only you can reach Kloopy's windows and gesture guide now.

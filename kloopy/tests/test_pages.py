@@ -61,7 +61,7 @@ class PagesTests(unittest.TestCase):
             self.assertEqual(self.shown(other), everything - {"leds"}, model)
 
     def test_every_setting_can_be_reached_in_expert_mode(self):
-        win = self.window(EXPERT)
+        win = self.window(EXPERT, more_settings=True)
         win.resize(1400, 900)
         win.show()
         panel = win.custom_fw_panel

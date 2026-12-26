@@ -89,15 +89,12 @@ report which variant a trackball runs.
 ### Settings storage (EEPROM)
 
 ```
-EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes, or 512 with "More settings memory")
+EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes)
 ├── bytes 0–191:   pk_config_t (ploopy_kde.h)     ← magic, wheels, gestures, LEDs,
 │                                             DPI, drag scroll, extras (v2)
 ├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic "PTH1", 8-byte header +
 │                                             8 slots × 10 bytes (88 bytes used)
-├── bytes 288–511: pk_more_t (pk_more.h)          ← only with PK_OPT_MORE_SETTINGS; own magic
-│                                             "PKM1", 16 bytes used, the rest zero
-└── (VIA's area follows; changing the size moves it, and the firmware resets it:
-     bit 0x20 of PK_KEYMAP_SHAPE)
+└── (VIA's area follows; growing the block moves it and VIA resets)
 ```
 
 **Invariants:** never reorder/resize/remove `pk_config_t` fields (only append, with a safe
@@ -146,8 +143,7 @@ active layer's cells. See DECISIONS 11.
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).
 
-`VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`, 0x08 the ball keys:
-gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`); when it is valid,
+`VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`); when it is valid,
 bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it).
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
@@ -250,7 +246,6 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
-│  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
 │  ├── github_files.py    Fetch files from GitHub (allowlist, caps)│

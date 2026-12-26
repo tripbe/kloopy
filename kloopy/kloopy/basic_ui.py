@@ -271,7 +271,10 @@ class ActionTiles(QWidget):
         cv = QVBoxLayout(self.common)
         cv.setContentsMargins(0, 0, 0, 0)
         self.btn_scroll = self._tile("Scroll with the ball", 0x7E45)
-        mouse = [self._tile(BASIC_NAMES[c], c) for c in (0xD1, 0xD2, 0xD3, 0xD4, 0xD5)] + [self.btn_scroll]
+        zoom = 0x7E5A if platform_support.IS_MACOS else 0x7E59
+        self.ball_tiles = [self._tile("Zoom with the ball", zoom), self._tile(BASIC_NAMES[0x7E57], 0x7E57)]
+        mouse = ([self._tile(BASIC_NAMES[c], c) for c in (0xD1, 0xD2, 0xD3, 0xD4, 0xD5)] + [self.btn_scroll]
+                 + self.ball_tiles)
         self.btn_shortcut = QPushButton("A keyboard shortcut…")
         self.btn_shortcut.clicked.connect(self.shortcutRequested.emit)
         self.btn_layer = QPushButton("Go to a layer…")
@@ -320,7 +323,10 @@ class ActionTiles(QWidget):
         self.one.setVisible(self._one_button and not self._more)
         self.common.setVisible(not self.one.isVisibleTo(self))
 
-    def set_trackball(self, one_button: bool, custom_fw: bool, model_id: str, scroll_toggles: bool = False) -> None:
+    def set_trackball(self, one_button: bool, custom_fw: bool, model_id: str, scroll_toggles: bool = False,
+                      ball_keys: bool = False) -> None:
+        for b in self.ball_tiles:
+            b.setVisible(ball_keys)
         self.tiles[0][0].setText("Scroll\n" + (
             "Press it and roll the ball to scroll; press it again to stop." if scroll_toggles
             else "Hold it and roll the ball to scroll."))

@@ -32,6 +32,7 @@ class _Walk:
     def __init__(self, keymap: Sequence[Sequence[int]], model, cfg) -> None:
         self.keymap, self.model, self.cfg = keymap, model, cfg
         self.buttons = range(model.real_cols)
+        self.gesture_layers = set(getattr(getattr(cfg, "more", None), "gesture_layers", ())) - {0}
         first = model.gesture_cells_col
         self.cells: List[int] = []
         # older firmware taps its one gesture table as plain keys: layer keys do nothing there
@@ -56,12 +57,14 @@ class _Walk:
                 out.append(code)
         return out
 
-    def has_gesture_button(self, on: Iterable[int]) -> bool:
-        return any(c in GESTURE_KEYS for c in self.codes(on, self.buttons))
+    def makes_gestures(self, on: Iterable[int]) -> bool:
+        """With a gesture button, or because the ball makes gestures on the top layer by itself."""
+        return max(on, default=0) in self.gesture_layers or any(
+            c in GESTURE_KEYS for c in self.codes(on, self.buttons))
 
     def pressable(self, on: Iterable[int]) -> List[int]:
         codes = self.codes(on, self.buttons)
-        if self.cells and any(c in GESTURE_KEYS for c in codes):
+        if self.cells and self.makes_gestures(on):
             codes += self.codes(on, self.cells)
         return codes
 
@@ -109,7 +112,7 @@ def stuck_layers(keymap: Sequence[Sequence[int]], model, cfg=None) -> Dict[int, 
     out: Dict[int, str] = {}
     for state in sorted((s for s in after if s not in free), key=sorted):
         why = "no button or gesture there leads back"
-        if walk.cells and not walk.has_gesture_button(state) and any(
+        if walk.cells and not walk.makes_gestures(state) and any(
                 QK_TO <= c < QK_TO + 0x20 or QK_TG <= c < QK_TG + 0x20 for c in walk.codes(state, walk.cells)):
             why = "a gesture leads on from there, but no button there starts gestures"
         out.setdefault(max(state), why)
@@ -119,7 +122,7 @@ def stuck_layers(keymap: Sequence[Sequence[int]], model, cfg=None) -> Dict[int, 
 def gesture_button_on(keymap, model, cfg, layer: int) -> bool:
     """Whether gestures can be made with `layer` on."""
     walk = _Walk(keymap, model, cfg)
-    return bool(walk.cells) and walk.has_gesture_button({layer, base_layer(model, cfg)})
+    return bool(walk.cells) and walk.makes_gestures({layer, base_layer(model, cfg)})
 
 
 def usable_gesture_cells(keymap, model, cfg) -> List[int]:

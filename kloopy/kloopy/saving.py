@@ -43,6 +43,7 @@ PART_NAMES = {
     "leds": "LED ring",
     "hardware": "pointer and drag scroll",
     "extras": "drag scroll and drag actions",
+    "more": "second drag action, pauses and gesture layers",
     "taphold": "tap/hold slots",
 }
 DRAFT = "taphold"  # written with "Done", like the macros

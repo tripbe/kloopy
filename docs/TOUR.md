@@ -125,6 +125,9 @@ With the Kloopy firmware, these settings change over USB, without flashing.
   trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
   burkfers and Wimads.
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
+  Firmware with "More settings memory" (the ready-made "All features" variant, experimental) adds a second
+  drag action for another button, a pause after each key so that one long roll doesn't skip several
+  desktops, and, on the Gestures page, layers on which the ball makes gestures without a gesture button.
 - **Task switcher** gives Alt+Tab on a button.
 
 ### Tap / Hold slots
@@ -254,7 +257,7 @@ Flashing, the live test and switching the trackball wait until the preview is cl
 
 New firmware takes three steps:
 
-1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, All features, and on the Nano 2 Click / hold for
+1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, and on the Nano 2 Click / hold for
    gestures), a `.uf2` file from this computer, one of your earlier builds, or, in expert mode, your own
    build or Ploopy's original firmware.
 2. **Check** it: what the trackball runs now, what the new firmware is, and anything to know first. Kloopy
@@ -283,10 +286,6 @@ direction copies, swaps or clears it. A gesture taps its action, so
 actions that need a held button are greyed out there. A *Switch to Layer*
 gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so on, with a
 gesture on each layer that goes back (`presets/layers/gesture-layers-nano2.json`).
-
-Two keys make gestures without holding a button: **Gestures on / off** (the ball makes one gesture after the
-other until you press it again) and **Next flick is a gesture**. A third, **Zoom with the ball**, sends
-Ctrl + scroll while held. They need Kloopy's firmware from 0.6 or later.
 
 | Nano 2: the gesture wheel | The gesture guide (`kloopy --hud`) |
 |---|---|

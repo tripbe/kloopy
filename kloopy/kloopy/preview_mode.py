@@ -389,9 +389,12 @@ class PreviewMixin:
 
         custom = snap.profile.custom_config is not None or (
             not st.live.connected and st.profile.custom_config is not None)
+        # like the real one; without a trackball, like the file
+        like = snap.profile.custom_config or (None if st.live.connected else st.profile.custom_config)
         dev = MockPloopyDevice(
             model=MODELS_BY_ID.get(model.model_id, model), initial_keymap=snap.profile.keymap,
-            simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0)
+            simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0,
+            more_settings=like is not None and like.more is not None)
         info = getattr(st.live.device, "info", None)
         if info is not None and st.live.connected:
             dev.info = replace(dev.info, macro_count=info.macro_count, macro_buffer_size=info.macro_buffer_size)
