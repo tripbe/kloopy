@@ -27,7 +27,7 @@ def setUpModule():
     unittest.addModuleCleanup(p.stop)
 
 
-class HeldRingTests(unittest.TestCase):
+class _HeldBase:
     def setUp(self):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
         self.ring = hud.GestureRing("window", 300)
@@ -63,6 +63,7 @@ class HeldRingTests(unittest.TestCase):
             self.dev._events.pop()
         self.deliver()
 
+class HeldRingTests(_HeldBase, unittest.TestCase):
     def test_on_shows_at_once_and_stays(self):
         self.auto(cc.AUTO_ON)
         self.assertTrue(self.ring.isVisible())
@@ -70,6 +71,18 @@ class HeldRingTests(unittest.TestCase):
         self.assertEqual(self.ring.opacity, 1.0)
         spin(hud.FLASH_MS + hud.FADE_MS + 200)
         self.assertTrue(self.ring.isVisible())
+
+    def test_first_circle_uses_the_events_threshold(self):
+        self.ring.threshold = 40
+        self.dev._emit(cc.EVT_GESTURE_AUTO, bytes([cc.AUTO_ON, 0, 0x03, 0, 0, 90]))
+        self.deliver()
+        self.assertEqual(self.ring.threshold, 90)
+
+    def test_threshold_zero_keeps_the_last(self):
+        self.ring.threshold = 55
+        self.dev._emit(cc.EVT_GESTURE_AUTO, bytes([cc.AUTO_ON, 0, 0x03, 0, 0, 0]))
+        self.deliver()
+        self.assertEqual(self.ring.threshold, 55)
 
     def test_once_shows_too(self):
         self.auto(cc.AUTO_ONCE)
@@ -182,3 +195,90 @@ class HeldRingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class LearnModeTests(_HeldBase, unittest.TestCase):
+    """The tray's "Learn gestures": set_learning over the link, the mode back via the event."""
+
+    def results(self):
+        got = []
+        self.ctl.learning_result.connect(lambda ok, text: got.append((ok, text)))
+        return got
+
+    def test_start_learning_carries_out(self):
+        got = self.results()
+        self.ctl.set_learning(self.link, True)
+        self.assertTrue(got and got[0][0], got)
+        self.deliver()  # the firmware answers with EVT_GESTURE_AUTO
+        self.assertIs(self.ctl._held, self.link)
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ctl._auto_mode["mock"], cc.AUTO_LEARN)
+        self.assertEqual(self.ring.hint, hud.LEARN_HINTS[cc.AUTO_LEARN])
+        self.assertTrue(self.ctl.learning)
+
+    def test_practice_when_not_carried_out(self):
+        self.ctl.settings.learn_carry_out = False
+        self.ctl.set_learning(self.link, True)
+        self.deliver()
+        self.assertEqual(self.ctl._auto_mode["mock"], cc.AUTO_PRACTICE)
+        self.assertIn("nothing is carried out", " ".join(self.ring.hint))
+        # practice: END says not sent, but the recognised direction still flashes
+        self.gesture([(80, 0, 0)], fired=0, sent=False)
+        self.assertEqual(self.ring.fired, 0)
+
+    def test_tick_follows_the_events(self):
+        changes = []
+        self.ctl.learning_changed.connect(changes.append)
+        self.ctl.set_learning(self.link, True)
+        self.assertEqual(changes, [])  # not from the click
+        self.deliver()
+        self.assertEqual(changes, [True])
+        self.auto(cc.AUTO_OFF)  # the firmware ended it (a button, 3 minutes, …)
+        self.assertEqual(changes, [True, False])
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), hud.FADE_MS + 2000))
+        self.assertEqual(self.ring.hint, hud.LEARN_HINTS[cc.AUTO_LEARN])  # fades with it
+        self.auto(cc.AUTO_ON)
+        self.assertEqual(self.ring.hint, ())  # plain "on": no learning line
+
+    def test_end_learning(self):
+        self.ctl.set_learning(self.link, True)
+        self.deliver()
+        self.ctl.set_learning(self.link, False)
+        self.deliver()
+        self.assertFalse(self.ctl.learning)
+        self.assertIsNone(self.ctl._held)
+
+    def test_refused_says_so(self):
+        got = self.results()
+        with mock.patch.object(self.link.client, "set_learning", return_value=False):
+            self.ctl.set_learning(self.link, True)
+        self.assertEqual(got[0][0], False)
+        self.assertIn("can't start learning", got[0][1])
+        self.assertFalse(self.ctl.learning)
+
+    def test_unplugged_ends_learning(self):
+        changes = []
+        self.ctl.learning_changed.connect(changes.append)
+        self.ctl.set_learning(self.link, True)
+        self.deliver()
+        self.ctl._drop("mock", Exception("unplugged"))
+        self.assertEqual(changes, [True, False])
+
+    def test_settings_default_and_old_files(self):
+        self.assertTrue(hud.HudSettings.from_dict({}).learn_carry_out)
+        self.assertFalse(hud.HudSettings.from_dict({"learn_carry_out": False}).learn_carry_out)
+        self.assertTrue(hud.HudSettings.from_dict({"learn_carry_out": "no"}).learn_carry_out)
+
+    def test_tray_entry(self):
+        import tempfile
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as tmp:
+            tray = hud.HudTray(self.ctl, P(tmp) / "hud.json", app)
+            self.addCleanup(tray.icon.hide)
+            tray.act_learn.trigger()  # click: asks, but the tick waits for the event
+            self.assertFalse(tray.act_learn.isChecked())
+            self.deliver()
+            self.assertTrue(tray.act_learn.isChecked())
+            self.ring.grab()  # the hint paints
+

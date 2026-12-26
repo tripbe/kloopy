@@ -230,6 +230,12 @@ class HudSettingsDialog(QDialog):
         self.cmb_buttons.setToolTip("The active layer's button actions, next to the gestures")
         form.addRow("Button actions:", self.cmb_buttons)
 
+        self.chk_learn_carry = QCheckBox("Carry out the actions while learning")
+        self.chk_learn_carry.setChecked(s.learn_carry_out)
+        self.chk_learn_carry.setToolTip("For \u201cLearn gestures\u201d in the guide's tray menu. "
+                                        "Off: the gestures are only shown, nothing happens.")
+        form.addRow(self.chk_learn_carry)
+
         self.chk_debug = QCheckBox("Write a debug log (hud.log in Kloopy's settings folder)")
         self.chk_debug.setChecked(s.debug)
         self.chk_debug.setToolTip("Every gesture and what the guide did with it, for finding out "
@@ -321,6 +327,7 @@ class HudSettingsDialog(QDialog):
             text_size=self.sld_text.value(),
             offset=self.cmb_offset.currentData(),
             tray_layer=self.chk_tray_layer.isChecked(),
+            learn_carry_out=self.chk_learn_carry.isChecked(),
             theme=self.cmb_theme.currentData(),
             **self._colors,
         )

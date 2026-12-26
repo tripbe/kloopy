@@ -51,7 +51,9 @@ from . import platform_support
 from .custom_channel import (
     CAP_LEDS,
     CAP_WHEELS,
+    AUTO_LEARN,
     AUTO_OFF,
+    AUTO_PRACTICE,
     EVT_GESTURE_AUTO,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
@@ -77,6 +79,10 @@ FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
 HELD_FAINT = 0.25    # ... to this share of its opacity
+LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
+    AUTO_LEARN: ("Learning: press any trackball button to stop",),
+    AUTO_PRACTICE: ("Learning: press any trackball button to stop", "Practice: nothing is carried out"),
+}
 SETTINGS_FILE = "hud.json"
 
 
@@ -110,6 +116,7 @@ class HudSettings:
     color_back: str = "#16181c"    # the three colours of the theme "custom"
     color_text: str = "#ebebf0"
     color_accent: str = "#3daee9"
+    learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -122,7 +129,7 @@ class HudSettings:
             s.buttons = d["buttons"]
         if isinstance(d.get("debug"), bool):
             s.debug = d["debug"]
-        for key in ("layer_border", "show_keys", "tray_layer"):
+        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out"):
             if isinstance(d.get(key), bool):
                 setattr(s, key, d[key])
         if d.get("style") in STYLES:
@@ -926,6 +933,13 @@ class GestureRing(QWidget):
         self.fired, self.hot = direction, direction
         self.update()
 
+    def set_hint(self, lines: Tuple[str, ...] = ()) -> None:
+        """Short lines inside the ring, under its centre ("Learning: …"); () for none."""
+        lines = tuple(lines)
+        if lines != getattr(self, "hint", ()):
+            self.hint = lines
+            self.update()
+
     def rest(self) -> None:
         """Back to rest between gestures, for a ring that stays open: no path, nothing lit."""
         self.vector, self.hot, self.fired = (0, 0), GESTURE_NONE, GESTURE_NONE
@@ -1002,6 +1016,8 @@ class GestureRing(QWidget):
         started = time.perf_counter()
         try:
             self._paint(QPainter(self))
+            if getattr(self, "hint", ()):
+                self._paint_hint(QPainter(self))
         finally:
             took = time.perf_counter() - started
             self.paints = getattr(self, "paints", 0) + 1
@@ -1169,6 +1185,31 @@ class GestureRing(QWidget):
 
     def _layer_text_color(self, t: RingTheme) -> QColor:
         return t.readable(self.border_color) if self.border_color is not None else t.soft
+
+    def _paint_hint(self, p: QPainter) -> None:
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        radius = size / 2 - 2
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        font = QFont(self.font())
+        font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
+        fm = QFontMetricsF(font)
+        y = c.y() + radius * 0.34
+        for line in self.hint:
+            text = fm.elidedText(line, Qt.TextElideMode.ElideRight, radius * 1.25)
+            path = QPainterPath()
+            path.addText(c.x() - fm.horizontalAdvance(text) / 2, y + fm.ascent(), font, text)
+            p.setPen(QPen(t.back, max(2.5, size / 130), Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)  # outlined, like the layer name: readable on anything
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(t.accent)
+            p.drawPath(path)
+            y += fm.height()
+        p.end()
 
     def _paint_layer_badge(self, p: QPainter, c: QPointF, size: int, radius: float, t: RingTheme) -> None:
         scale = min(self.text_scale, 1.1) if self.style == "pie" else self.text_scale  # stays in the middle
@@ -1340,6 +1381,11 @@ class HudTray(QObject):
         self.act_show.toggled.connect(self._toggle_shown)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
         menu.addSeparator()
+        self.act_learn = menu.addAction("Learn gestures")
+        self.act_learn.setCheckable(True)
+        self.act_learn.triggered.connect(self._learn_clicked)
+        ctl.learning_changed.connect(self._learning_changed)
+        ctl.learning_result.connect(self._learning_result)
         menu.addAction("Back to layer 0 (drag scroll off)").triggered.connect(lambda: self.go_to_layer(0))
         self._layers_menu = QMenu("Go to layer", menu)
         menu.addMenu(self._layers_menu)
@@ -1401,6 +1447,20 @@ class HudTray(QObject):
             self.layer_result.emit(*res)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _learn_clicked(self, checked: bool) -> None:
+        """The tick follows the firmware's events, not the click: it ends the mode itself too."""
+        self._learning_changed(self._ctl.learning)
+        self._ctl.set_learning(self._menu_link(), checked)
+
+    def _learning_changed(self, on: bool) -> None:
+        self.act_learn.blockSignals(True)
+        self.act_learn.setChecked(on)
+        self.act_learn.blockSignals(False)
+
+    def _learning_result(self, ok: bool, text: str) -> None:
+        if not ok:
+            self.icon.showMessage("Kloopy gesture guide", text, QSystemTrayIcon.MessageIcon.Warning, 10000)
 
     def _layer_switched(self, ok: bool, text: str) -> None:
         if not ok:
@@ -1503,6 +1563,8 @@ class HudController(QObject):
     status = pyqtSignal(str)
     settings_applied = pyqtSignal(object)  # HudSettings, for the tray icon
     layer_changed = pyqtSignal(object)     # DeviceLink whose active layer changed (tray)
+    learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
+    learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
 
     def __init__(
         self,
@@ -1535,6 +1597,7 @@ class HudController(QObject):
         self._held: Optional[DeviceLink] = None
         self._held_layer = 0
         self._auto_seen: Dict[str, tuple] = {}  # last EVT_GESTURE_AUTO per trackball (repeats)
+        self._auto_mode: Dict[str, int] = {}    # its AUTO_* now
         self._idle = _timer(self, HELD_IDLE_MS, self._held_idle, single=True)
 
     def start(self) -> None:
@@ -1552,6 +1615,7 @@ class HudController(QObject):
             t.stop()
         self._held = self._active = None
         self._auto_seen.clear()
+        self._set_auto_mode(None, AUTO_OFF)
         readers, self.readers = self.readers, {}
         for reader in readers.values():
             reader.request_stop()
@@ -1671,6 +1735,8 @@ class HudController(QObject):
         log.info("Trackball %s gone: %s", key, exc)
         link = self.links.pop(key, None)
         self._auto_seen.pop(key, None)
+        if self._auto_mode.pop(key, AUTO_OFF) in LEARN_HINTS:
+            self.learning_changed.emit(self.learning)
         if link is not None:
             try:
                 link.device.close()
@@ -1819,6 +1885,7 @@ class HudController(QObject):
         if self._auto_seen.get(link.key) == seen:
             return
         self._auto_seen[link.key] = seen
+        self._set_auto_mode(link.key, ev.auto)
         if ev.layer != link.active_layer:
             link.active_layer = ev.layer
             self.layer_changed.emit(link)
@@ -1829,18 +1896,68 @@ class HudController(QObject):
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
                 self._show_layer(link, ev.layer)
+            self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
         elif self._held is None:
-            self.open_held(link, ev.layer)
+            self.open_held(link, ev.layer, ev.threshold)
+            self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
 
-    def open_held(self, link: DeviceLink, layer: int) -> None:
-        """Show the ring now (no delay) and keep it open until close_held."""
+    # -- learn mode (the tray's "Learn gestures") --
+
+    @property
+    def learning(self) -> bool:
+        return any(m in LEARN_HINTS for m in self._auto_mode.values())
+
+    def _set_auto_mode(self, key: Optional[str], mode: int) -> None:
+        before = self.learning
+        if key is None:
+            self._auto_mode.clear()
+        else:
+            self._auto_mode[key] = mode
+        if self.learning != before:
+            self.learning_changed.emit(self.learning)
+
+    def set_learning(self, link: Optional[DeviceLink], on: bool) -> None:
+        """Ask `link` to start (AUTO_LEARN, or AUTO_PRACTICE when the actions aren't to be
+        carried out) or end learning. The answer comes as learning_result; the mode itself
+        as EVT_GESTURE_AUTO, since the firmware also ends it on its own. A trackball with a
+        reader thread gets an own short connection (the thread owns the link's), like
+        live_layer.go_to_layer; it works while the guide's event lease runs."""
+        if link is None or self.links.get(link.key) is not link:
+            self.learning_result.emit(False, "No trackball with gesture events found.")
+            return
+        mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings.learn_carry_out else AUTO_PRACTICE)
+        name = link.device.model.short_name
+        if link.key not in self.readers:
+            try:
+                ok = link.client.set_learning(mode)
+            except Exception as exc:
+                self.learning_result.emit(False, f"{name}: {exc}")
+                return
+            self.learning_result.emit(ok, learning_text(ok, name, on))
+            return
+        from . import live_layer
+
+        path = getattr(link.device, "device_path", None)
+
+        def work():
+            try:
+                res = live_layer.set_learning(mode, path=path)
+            except Exception as exc:
+                res = (False, f"{name}: {exc}")
+            self.learning_result.emit(*res)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
+        """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
+        flick distance for the circle; 0 keeps the last one known."""
         if not self.settings.enabled:
             return
         self._delay.stop()
         self._flash.stop()
         self._held, self._held_layer, self._active = link, layer, None
         self._show_layer(link, layer)
-        self.ring.begin(self.ring.threshold)
+        self.ring.begin(threshold or self.ring.threshold)
         self._shown = False
         if self.settings.position == "pointer":  # the pointer stands still in this mode
             self.cursor.request(self._held_pos)
@@ -1898,6 +2015,15 @@ class HudController(QObject):
         """No movement for a while: faint, so it doesn't hide what's under it."""
         if self._held is not None and not self._flash.isActive():
             self.ring.dim(HELD_FAINT)
+
+
+def learning_text(ok: bool, name: str, on: bool) -> str:
+    if ok:
+        return f"{name}: learning {'started' if on else 'ended'}"
+    if not on:
+        return f"{name}: learning could not be ended; press any trackball button."
+    return (f"{name} can't start learning: its firmware is older than this guide (flash the current "
+            "one in Kloopy's Build & Flash), or its gestures are switched off.")
 
 
 def _present_paths() -> set:

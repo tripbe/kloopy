@@ -49,6 +49,13 @@ class HudSettingsDialogTests(unittest.TestCase):
         self.assertAlmostEqual(s.opacity, 0.7)
         self.assertEqual(self.started, [True])
 
+    def test_learn_carry_out_saved(self):
+        d = self._dialog(running=True)
+        self.assertTrue(d.chk_learn_carry.isChecked())  # default on
+        d.chk_learn_carry.setChecked(False)
+        d.accept()
+        self.assertFalse(hud.load_settings(self.path).learn_carry_out)
+
     def test_theme_preview_and_own_colours(self):
         from PyQt6.QtGui import QColor
         d = self._dialog(running=True)

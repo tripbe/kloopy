@@ -102,6 +102,9 @@ class LiveLayerTests(unittest.TestCase):
             settings_applied = hud.pyqtSignal(object)
             status = hud.pyqtSignal(str)
             layer_changed = hud.pyqtSignal(object)
+            learning_changed = hud.pyqtSignal(bool)
+            learning_result = hud.pyqtSignal(bool, str)
+            learning = False
             settings = hud.HudSettings()
             links = {"k": link, "other": None}
             live_count = 1
