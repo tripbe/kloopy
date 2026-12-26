@@ -2098,9 +2098,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         text = taphold_summary(slots[i]) or "empty: set it up on the Tap / Hold page"
         return f"<br><b>Slot {i + 1}:</b> {html.escape(text)}"
 
-    def _has_ball_keys(self) -> bool:
+    def _fw_has(self, feature: str) -> bool:
+        """A capability the connected firmware reports, by its LiveTelemetry property."""
         tel = getattr(self.custom_fw_panel, "telemetry", None) if self._has_custom_fw else None
-        return bool(tel is not None and tel.has_ball_keys)
+        return bool(tel is not None and getattr(tel, feature))
 
     def _update_picker_context(self) -> None:
         names = {i: taphold_summary(s) for i, s in enumerate(self._taphold_slots()) if not s.empty}
@@ -2108,7 +2109,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self.model,
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
-            has_ball_keys=self._has_ball_keys(),
+            has_ball_keys=self._fw_has("has_ball_keys"),
+            has_more=self._fw_has("has_more"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
             taphold_names=names,
@@ -2130,7 +2132,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self.model,
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
-            has_ball_keys=self._has_ball_keys(),
+            has_ball_keys=self._fw_has("has_ball_keys"),
+            has_more=self._fw_has("has_more"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
         )

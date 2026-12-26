@@ -17,6 +17,7 @@
 #pragma once
 
 #include QMK_KEYBOARD_H
+#include "pk_more.h"
 
 /* ---- Protocol ---------------------------------------------------------- */
 
@@ -40,6 +41,7 @@ enum aplus_custom_value_id {
     VAL_LEDS_EXT     = 0x31, /* Sniper and Caps Lock colours, dimming, pulse speed (PK_CAP3_LED_EXT) */
     VAL_HARDWARE     = 0x40,
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
+    VAL_MORE         = 0x51, /* second drag action set, pauses, gesture layers (pk_more.h, PK_CAP3_MORE) */
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
@@ -162,7 +164,8 @@ typedef struct __attribute__((packed)) {
     uint8_t           ts_hold_x10ms;     /* modifier hold after release, x10 ms */
     int16_t           sensor_angle_full; /* -180..180; supersedes sensor_angle_deg */
     /* VIA keymap layer count of the firmware that last ran (0 / 0xFF = unknown), plus
-     * 0x40 for the wider button map of the "gestures per layer" build (PK_KEYMAP_SHAPE).
+     * 0x40 for the wider button map of the "gestures per layer" build and 0x20 for "more
+     * settings memory", which moves the button map (PK_KEYMAP_SHAPE).
      * The macro storage starts right after the layers, so a firmware with a different
      * layer count or width must clear the old button map and macros (VIA itself only
      * resets when the build date changes). */
@@ -268,7 +271,8 @@ enum my_keycodes {
     PKC_GESTURE_ONCE,   /* 0x7E58: the next flick is a gesture */
     PKC_ZOOM,           /* 0x7E59: hold, rolling up and down is Ctrl + scroll */
     PKC_ZOOM_CMD,       /* 0x7E5A: the same with Cmd (GUI), for macOS */
-    PKC_LAST = PKC_ZOOM_CMD
+    PKC_DRAG_ACTION_2,  /* 0x7E5B: the second drag action set (PK_CAP3_MORE builds) */
+    PKC_LAST = PKC_DRAG_ACTION_2
 };
 
 /* ---- Core API used by device keymaps ----------------------------------- */
@@ -299,9 +303,9 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP3_BALL_KEYS 0x08 /* PKC_GESTURE_LOCK, PKC_GESTURE_ONCE, PKC_ZOOM, PKC_ZOOM_CMD */
 #define PK_CAP3_VALID   0x80
 #ifdef RGBLIGHT_ENABLE
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_MORE_IF_BUILT | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
 #else
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_MORE_IF_BUILT)
 #endif
 #ifdef RGBLIGHT_ENABLE
 #    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)

@@ -35,6 +35,7 @@ from .custom_channel import (
     CAP3_DIRS,
     CAP3_LAYER_FX,
     CAP3_LED_EXT,
+    CAP3_MORE,
     CAP3_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
@@ -62,6 +63,7 @@ from .custom_channel import (
     VAL_LEDS_LAYERS,
     VAL_RUNTIME,
     VAL_SYSINFO,
+    VAL_MORE,
     VAL_TAPHOLD,
     VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
@@ -731,7 +733,9 @@ class MockPloopyDevice:
         initial_keymap: Optional[List[List[int]]] = None,
         simulate_custom_firmware: bool = True,
         layer_gestures: bool = False,
+        more_settings: bool = False,
     ) -> None:
+        self.more_settings = more_settings and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
         # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
         self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
         if self.layer_gestures:
@@ -888,7 +892,7 @@ class MockPloopyDevice:
                     pkt[24] |= CAP2_LED_FADE | CAP2_LED_PULSE
                 pkt[25] = self.boot_state
                 if self.build_date:
-                    pkt[26] = CAP3_VALID | CAP3_BALL_KEYS | (
+                    pkt[26] = CAP3_VALID | CAP3_BALL_KEYS | (CAP3_MORE if self.more_settings else 0) | (
                         CAP3_LED_EXT | CAP3_LAYER_FX | CAP3_DIRS if leds else 0)
                     pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
                 # the user "holds a button" on the next poll and the hold completes on the one after
@@ -926,6 +930,10 @@ class MockPloopyDevice:
             stored = self._ext_buf.get((val_id, sub_idx))
             if stored is None and val_id == VAL_TAPHOLD and sub_idx < 8:
                 return bytes(pkt[:4]) + bytes(len(pkt) - 4)  # empty slot
+            if val_id == VAL_MORE and not self.more_settings:
+                stored = None
+            elif stored is None and val_id == VAL_MORE:  # firmware defaults (pk_more_reset)
+                return bytes(pkt[:3]) + bytes.fromhex("3c000000 00bd 00be 00ac 00ab").ljust(len(pkt) - 3, b"\0")
             if stored is None:
                 pkt[0] = 0xFF
                 raise HidDeviceError(f"Unknown custom value 0x{val_id:02X}")

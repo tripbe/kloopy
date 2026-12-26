@@ -152,6 +152,7 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E58: ("PKC_GESTURE_ONCE", "Next Flick Is a Gesture"),
     0x7E59: ("PKC_ZOOM", "Zoom with the Ball (Ctrl)"),
     0x7E5A: ("PKC_ZOOM_CMD", "Zoom with the Ball (Cmd)"),
+    0x7E5B: ("PKC_DRAG_ACTION_2", "Drag Action 2 (ball sends keys)"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -306,6 +307,7 @@ _HOLD_ONLY_PLOOPY = {
     0x7E4E: "gestures need the button held",
     0x7E59: "zoom works while held",
     0x7E5A: "zoom works while held",
+    0x7E5B: "drag action works while held",
 }
 
 
@@ -701,6 +703,7 @@ def short_button_label(code: int, names: LayerNames = None) -> str:
         0x7E58: "Next\nGesture",
         0x7E59: "Zoom\nBall",
         0x7E5A: "Zoom\nCmd",
+        0x7E5B: "Drag\nAction 2",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -1230,7 +1233,7 @@ BALL_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_BALL_KEYS (0.6)
 
 
 def ploopy_mouse_items_for_model(
-    model_id: str, has_custom_fw: bool = False, has_ball_keys: bool = False
+    model_id: str, has_custom_fw: bool = False, has_ball_keys: bool = False, has_more: bool = False
 ) -> List[Tuple[str, int]]:
     """Return model-specific Ploopy & Mouse keycode options for the active device."""
     common_mouse: List[Tuple[str, int]] = [
@@ -1301,6 +1304,8 @@ def ploopy_mouse_items_for_model(
     ]
     if has_custom_fw and has_ball_keys:
         model_specific += BALL_KEYS
+    if has_custom_fw and has_more:
+        model_specific.append(("Drag Action 2: Ball Sends Keys (second set)", 0x7E5B))
     return common_mouse + model_specific + tail
 
 

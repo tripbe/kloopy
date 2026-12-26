@@ -136,6 +136,16 @@ BUILD_OPTIONS: List[BuildOption] = [
         models=("nano2", "aplus", "adept"),
     ),
     BuildOption(
+        "more_settings", "More settings memory (experimental)", False,
+        "Takes 224 bytes from the macros for more settings: a second Drag action set, a pause "
+        "after each Drag action, and layers where the ball makes gestures. Changing this option "
+        "moves the button map and macros: Kloopy backs them up before flashing and restores "
+        "them. Going back to firmware without it loses the extra settings; a saved profile "
+        "keeps them.",
+        macro="PK_OPT_MORE_SETTINGS",
+        models=("nano2", "aplus", "adept"),
+    ),
+    BuildOption(
         "console", "Debug console", False,
         "QMK debug output (qmk console / hid_listen). Adds code and a USB interface.",
         make_var="CONSOLE_ENABLE",

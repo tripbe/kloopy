@@ -32,6 +32,16 @@
       "default": false,
       "experimental": false,
       "changes_layout": false
+    },
+    {
+      "id": "all-features",
+      "name": "All features (experimental)",
+      "description": "Gestures per layer and more settings memory: a second Drag action set, a pause after each Drag action, and layers where the ball makes gestures. Kloopy backs up the button map and macros before flashing and restores them. Going back to other firmware loses the extra settings; a saved profile keeps them.",
+      "products": ["aplus", "nano2", "adept"],
+      "options": {"layer_gestures": true, "more_settings": true},
+      "default": false,
+      "experimental": true,
+      "changes_layout": true
     }
   ]
 }

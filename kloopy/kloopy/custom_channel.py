@@ -46,6 +46,7 @@ CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming, pulse speed
 CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
 CAP3_BALL_KEYS = 0x08     # Gestures on/off, next flick is a gesture, zoom with the ball (0x7E57-0x7E5A)
+CAP3_MORE = 0x10          # VAL_MORE: build option "More settings memory"
 CAP3_VALID = 0x80
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
@@ -81,6 +82,7 @@ VAL_LEDS_LAYERS = 0x30
 VAL_LEDS_EXT = 0x31
 VAL_HARDWARE = 0x40
 VAL_EXTRAS = 0x50
+VAL_MORE = 0x51  # second drag action set, pauses, gesture layers (CAP3_MORE)
 VAL_RUNTIME = 0x60  # set only; live state, not saved
 VAL_TAPHOLD = 0x70  # data[3] = slot 0..7
 VAL_SYSINFO = 0x71  # get only
@@ -697,6 +699,40 @@ class SysInfo:
 
 
 @dataclass
+class MoreSettings:
+    """Build option "More settings memory" (firmware pk_more.h)."""
+
+    dragact2_keys: List[int] = field(default_factory=lambda: [0x00BD, 0x00BE, 0x00AC, 0x00AB])  # up, down, left, right
+    dragact2_step: int = 60  # sensor counts per key
+    dragact_pause_ms: int = 0  # after a key of the first / second set, in steps of 10, up to 2550
+    dragact2_pause_ms: int = 0
+    gesture_layers: List[int] = field(default_factory=list)  # 1-7: the ball makes gestures there
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "dragact2_keys": [format_keycode(k) for k in self.dragact2_keys],
+            "dragact2_step": self.dragact2_step,
+            "dragact_pause_ms": self.dragact_pause_ms,
+            "dragact2_pause_ms": self.dragact2_pause_ms,
+            "gesture_layers": sorted(self.gesture_layers),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "MoreSettings":
+        new = cls()
+        keys = d.get("dragact2_keys")
+        if isinstance(keys, list) and len(keys) == 4:
+            new.dragact2_keys = [parse_keycode(str(k)) for k in keys]
+        new.dragact2_step = max(5, min(255, int(d.get("dragact2_step", 60))))
+        new.dragact_pause_ms = max(0, min(2550, int(d.get("dragact_pause_ms", 0))))
+        new.dragact2_pause_ms = max(0, min(2550, int(d.get("dragact2_pause_ms", 0))))
+        layers = d.get("gesture_layers")
+        if isinstance(layers, list):
+            new.gesture_layers = sorted({n for n in layers if isinstance(n, int) and 1 <= n <= 7})
+        return new
+
+
+@dataclass
 class CustomFwConfig:
     wheels: WheelSettings = field(default_factory=WheelSettings)
     gestures: GestureSettings = field(default_factory=GestureSettings)
@@ -704,6 +740,8 @@ class CustomFwConfig:
     hardware: HardwareSettings = field(default_factory=HardwareSettings)
     extras: ExtrasSettings = field(default_factory=ExtrasSettings)
     taphold: List[TapHoldSlot] = field(default_factory=_default_taphold)
+    # None: the firmware (or the file) doesn't have them, and writing leaves them alone
+    more: Optional[MoreSettings] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -713,6 +751,7 @@ class CustomFwConfig:
             "hardware": self.hardware.to_dict(),
             "extras": self.extras.to_dict(),
             "taphold": [s.to_dict() for s in self.taphold],
+            **({"more": self.more.to_dict()} if self.more is not None else {}),
         }
 
     @classmethod
@@ -727,6 +766,7 @@ class CustomFwConfig:
                 [TapHoldSlot.from_dict(x if isinstance(x, dict) else {}) for x in (d.get("taphold") or [])]
                 + _default_taphold()
             )[:TAPHOLD_SLOTS],
+            more=MoreSettings.from_dict(d["more"]) if isinstance(d.get("more"), dict) else None,
         )
 
 
@@ -766,6 +806,11 @@ class LiveTelemetry:
     def has_dirs(self) -> bool:
         """"Follows the ball" can show a colour for each direction."""
         return bool(self.caps3 and self.caps3 & CAP3_DIRS)
+
+    @property
+    def has_more(self) -> bool:
+        """Built with "More settings memory": the second Drag action set, pauses, gesture layers."""
+        return bool(self.caps3 and self.caps3 & CAP3_MORE)
 
     @property
     def has_ball_keys(self) -> bool:
@@ -944,7 +989,7 @@ class CustomChannelClient:
         self._xfer = xfer_fn
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
-        self.has_led_ext = self.has_layer_fx = self.has_dirs = False
+        self.has_led_ext = self.has_layer_fx = self.has_dirs = self.has_more = False
         self.has_taphold = False
         self.has_sysinfo = False
 
@@ -978,6 +1023,7 @@ class CustomChannelClient:
         self.has_led_ext = bool(extra.get("caps3", 0) & CAP3_LED_EXT)
         self.has_layer_fx = bool(extra.get("caps3", 0) & CAP3_LAYER_FX)
         self.has_dirs = bool(extra.get("caps3", 0) & CAP3_DIRS)
+        self.has_more = bool(extra.get("caps3", 0) & CAP3_MORE)
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
@@ -1014,6 +1060,8 @@ class CustomChannelClient:
             cfg.hardware.sensor_angle_deg = angle
         if self.has_taphold:
             cfg.taphold = [self.read_taphold(i) for i in range(TAPHOLD_SLOTS)]
+        if self.has_more:
+            cfg.more = self.read_more()
         return cfg
 
     def write_all(self, cfg: CustomFwConfig, save: bool = True) -> None:
@@ -1027,6 +1075,8 @@ class CustomChannelClient:
         if self.has_taphold:
             for i, slot in enumerate(cfg.taphold[:TAPHOLD_SLOTS]):
                 self.write_taphold(i, slot)
+        if self.has_more and cfg.more is not None:
+            self.write_more(cfg.more)
         if save:
             self.commit_eeprom()
 
@@ -1355,6 +1405,27 @@ class CustomChannelClient:
         )
 
     # ---- Extras (protocol v2) ----
+
+    def read_more(self) -> MoreSettings:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MORE)
+        return MoreSettings(
+            dragact2_keys=[_u16_be(r[7 + i * 2], r[8 + i * 2]) for i in range(4)],
+            dragact2_step=max(5, r[3]),
+            dragact_pause_ms=r[4] * 10,
+            dragact2_pause_ms=r[5] * 10,
+            gesture_layers=[n for n in range(1, 8) if r[6] >> n & 1],
+        )
+
+    def write_more(self, m: MoreSettings) -> None:
+        keys = [b for kc in (list(m.dragact2_keys) + [0] * 4)[:4] for b in _put_u16_be(kc)]
+        self._xfer(
+            CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MORE,
+            max(5, min(255, m.dragact2_step)),
+            max(0, min(255, m.dragact_pause_ms // 10)),
+            max(0, min(255, m.dragact2_pause_ms // 10)),
+            sum(1 << n for n in set(m.gesture_layers) if 1 <= n <= 7),
+            *keys,
+        )
 
     def read_extras(self) -> Tuple[ExtrasSettings, int]:
         """Returns (extras, full-range sensor angle in degrees)."""

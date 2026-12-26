@@ -132,7 +132,10 @@ static bool     ds_td_have_tap       = false;
 static bool leds_dirty = false;
 
 /* Drag action: ball movement becomes key taps while PKC_DRAG_ACTION is held */
-static bool    dragact_active = false;
+static bool     dragact_active      = false;
+static uint8_t  dragact_set         = 0; /* 1: the second set (pk_more.h) */
+static uint32_t dragact_pause_until = 0; /* with dragact_paused */
+static bool     dragact_paused      = false;
 
 /* Zoom: while PKC_ZOOM(_CMD) is held, rolling up and down scrolls with this modifier. It is
  * pressed with the first movement, so a short press sends nothing. */
@@ -704,6 +707,9 @@ static void pk_set_factory_defaults(void) {
 
 void pk_save_config(void) {
     pk_taphold_save();
+#if PK_OPT_MORE_SETTINGS
+    pk_more_save();
+#endif
     ext_cfg.magic = PK_CONFIG_MAGIC;
     eeconfig_update_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     keyboard_config.dpi_config = ext_cfg.active_dpi_index;
@@ -768,6 +774,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         if (value_id == SAVE_OP_RESET_DEFAULTS) {
             pk_set_factory_defaults();
             pk_taphold_reset();
+#if PK_OPT_MORE_SETTINGS
+            pk_more_reset();
+#endif
             pk_save_config();
             pk_apply_runtime_config();
         } else if (value_id == SAVE_OP_BOOTLOADER) {
@@ -777,6 +786,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         } else if (value_id == SAVE_OP_RELOAD) {
             pk_load_config();
             pk_taphold_load();
+#if PK_OPT_MORE_SETTINGS
+            pk_more_load();
+#endif
         } else {
             pk_save_config();
         }
@@ -923,6 +935,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             case VAL_SYSINFO:
                 pk_sysinfo_get(data);
                 break;
+#if PK_OPT_MORE_SETTINGS
+            case VAL_MORE:
+                pk_more_get(data);
+                break;
+#endif
             case VAL_EXTRAS: {
                 data[3] = ext_cfg.ds2_flags;
                 data[4] = ext_cfg.ds_straighten_pct;
@@ -1069,6 +1086,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             case VAL_TAPHOLD:
                 pk_taphold_set(data);
                 break;
+#if PK_OPT_MORE_SETTINGS
+            case VAL_MORE:
+                pk_more_set(data);
+                break;
+#endif
             case VAL_EXTRAS: {
                 ext_cfg.ds2_flags         = data[3];
                 ext_cfg.ds_straighten_pct = data[4] > 100 ? 100 : data[4];
@@ -1133,6 +1155,26 @@ static void pk_gesture_led_sync(void) {
     }
 }
 
+/* Layers where the ball makes gestures (pk_more.h): switched on when the layer comes on top,
+ * off when it leaves. The keys still work meanwhile, e.g. to get the pointer back. */
+static void pk_gesture_layer_task(void) {
+#if PK_OPT_MORE_SETTINGS
+    static bool was_on = false;
+    uint8_t     layer  = pk_gesture_layer();
+    /* never the base layer: 1 on an A+ set up for the left hand, whose pointer would be dead
+     * from the start */
+    uint8_t     base   = (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) ? 1 : 0;
+    bool        on     = layer > base && layer < 8 && (pk_more.gesture_layers & (1 << layer)) &&
+              (ext_cfg.gesture_flags & 0x01);
+    if (on && !was_on) {
+        pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    } else if (!on && was_on) {
+        pk_gesture_auto_off();
+    }
+    was_on = on;
+#endif
+}
+
 static void pk_zoom_set(uint8_t mod) {
     if (zoom_mod_down) {
         unregister_mods(zoom_mod);
@@ -1188,13 +1230,12 @@ bool led_update_user(led_t led_state) {
 }
 
 /* The button map's shape as pk_config_t.keymap_layers records it: the layer count, plus
- * 0x40 when every layer has the 8 gesture cells (the usual firmware stores the plain
+ * 0x40 when every layer has the 8 gesture cells and 0x20 when the bigger settings block
+ * (pk_more.h) moves it (the usual firmware stores the plain
  * count, as before). */
-#if PK_OPT_LAYER_GESTURES
-#    define PK_KEYMAP_SHAPE (DYNAMIC_KEYMAP_LAYER_COUNT | 0x40)
-#else
-#    define PK_KEYMAP_SHAPE DYNAMIC_KEYMAP_LAYER_COUNT
-#endif
+#define PK_KEYMAP_SHAPE \
+    (DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))
+_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT < 0x20, "the layer count must leave room for the shape bits");
 
 /* After a flash that changed the layer count or the button map's width, the stored button
  * map and macros are shifted garbage: reset both to the firmware defaults. Kloopy restores
@@ -1222,6 +1263,9 @@ void keyboard_post_init_user(void) {
     last_activity_timer = timer_read32();
     pk_load_config();
     pk_taphold_load();
+#if PK_OPT_MORE_SETTINGS
+    pk_more_load();
+#endif
     pk_check_layer_count();
 }
 
@@ -1229,6 +1273,7 @@ void housekeeping_task_user(void) {
     if (!(ext_cfg.gesture_flags & 0x01)) {
         pk_gesture_auto_off(); /* gestures were switched off meanwhile */
     }
+    pk_gesture_layer_task();
     pk_gesture_led_sync();
     taskswitch_housekeeping();
     pk_taphold_housekeeping();
@@ -1428,8 +1473,13 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             }
             return false;
 
+#if PK_OPT_MORE_SETTINGS
+        case PKC_DRAG_ACTION_2:
+#endif
         case PKC_DRAG_ACTION:
             dragact_active = record->event.pressed;
+            dragact_set    = keycode == PKC_DRAG_ACTION ? 0 : 1;
+            dragact_paused = false;
             dragact_acc_x  = 0;
             dragact_acc_y  = 0;
             return false;
@@ -1604,22 +1654,46 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
 
         /* 2. Drag action: movement becomes key taps (takes precedence over drag scroll) */
         if (dragact_active) {
-            uint8_t step = ext_cfg.dragact_step >= 5 ? ext_cfg.dragact_step : 5;
-            dragact_acc_x += mouse_report.x;
-            dragact_acc_y += mouse_report.y;
+            uint16_t        keys[4]; /* the stored structures are packed: no pointers into them */
+            memcpy(keys, ext_cfg.dragact_keys, sizeof(keys));
+            uint8_t         step     = ext_cfg.dragact_step >= 5 ? ext_cfg.dragact_step : 5;
+            uint16_t        pause_ms = 0;
+#if PK_OPT_MORE_SETTINGS
+            if (dragact_set) {
+                memcpy(keys, pk_more.dragact2_keys, sizeof(keys));
+                step = pk_more.dragact2_step >= 5 ? pk_more.dragact2_step : 5;
+            }
+            pause_ms = (uint16_t)pk_more.dragact_pause[dragact_set] * 10;
+#endif
+            if (dragact_paused && timer_expired32(timer_read32(), dragact_pause_until)) {
+                dragact_paused = false;
+            }
+            if (!dragact_paused) {
+                dragact_acc_x += mouse_report.x;
+                dragact_acc_y += mouse_report.y;
+            }
+            uint16_t kc = KC_NO;
+            (void)dragact_set;
             /* dominant axis only, so diagonal rolls don't fire both */
             if (abs(dragact_acc_y) >= abs(dragact_acc_x)) {
                 if (dragact_acc_y <= -step || dragact_acc_y >= step) {
-                    uint16_t kc = ext_cfg.dragact_keys[dragact_acc_y < 0 ? 0 : 1];
-                    if (kc != KC_NO) tap_code16(kc);
+                    kc = keys[dragact_acc_y < 0 ? 0 : 1];
                     dragact_acc_y += dragact_acc_y < 0 ? step : -step;
                     dragact_acc_x = 0;
                 }
             } else if (dragact_acc_x <= -step || dragact_acc_x >= step) {
-                uint16_t kc = ext_cfg.dragact_keys[dragact_acc_x < 0 ? 2 : 3];
-                if (kc != KC_NO) tap_code16(kc);
+                kc = keys[dragact_acc_x < 0 ? 2 : 3];
                 dragact_acc_x += dragact_acc_x < 0 ? step : -step;
                 dragact_acc_y = 0;
+            }
+            if (kc != KC_NO) {
+                tap_code16(kc);
+                if (pause_ms) {
+                    dragact_acc_x       = 0;
+                    dragact_acc_y       = 0;
+                    dragact_paused      = true;
+                    dragact_pause_until = timer_read32() + pause_ms;
+                }
             }
             mouse_report.x = 0;
             mouse_report.y = 0;
