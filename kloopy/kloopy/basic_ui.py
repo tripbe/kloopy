@@ -31,7 +31,10 @@ from PyQt6.QtWidgets import (
 
 from .dragged import KEYCODE_MIME
 from . import platform_support
-from .keycodes import describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name
+from .keycodes import (
+    LAYER_DOWN, LAYER_UP, describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name,
+    wheel_turn_problem,
+)
 
 SCROLL_KEYS = {0x7E01, 0x7E45}
 BASIC_NAMES = {
@@ -55,6 +58,8 @@ BASIC_NAMES = {
     0x7E58: "Next flick is a gesture",
     0x7E59: "Zoom with the ball",
     0x7E5A: "Zoom with the ball (Cmd)",
+    LAYER_UP: "Layer up",
+    LAYER_DOWN: "Layer down",
 }
 
 
@@ -222,6 +227,9 @@ def desktop_actions() -> Tuple[Tuple[str, int], ...]:
             ("Show desktop", show), ("Back", 0xD4), ("Forward", 0xD5))
 
 
+LAYER_STEP_TIP = "Goes to the next or previous layer that has actions of its own, and round again"
+
+
 class ActionTile(QPushButton):
     """An action: click it, or drag it onto a button or a gesture."""
 
@@ -269,6 +277,8 @@ class ActionTiles(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         self._code: Optional[int] = None
         self._tap_only = False
+        self._wheel_turn = False
+        self._layer_step = False
         self._more = False  # one-button trackball: "Something else…" was chosen
         self._one_button = False
         self.tiles: List[Tuple[QPushButton, int]] = []
@@ -300,24 +310,32 @@ class ActionTiles(QWidget):
         self.btn_layer = QPushButton("Go to a layer…")
         self.btn_layer.clicked.connect(self.layerRequested.emit)
         first = ("Mouse", mouse)
+        more = [self.btn_shortcut, self.btn_layer]
         if gestures:
             self.btn_layer.hide()
+            more = [self.btn_shortcut]
             self.btn_shortcut.setText("Another action…")
             for b in mouse:
                 b.hide()
             self.tiles.clear()
             first = ("Desktop", [self._tile(t, c) for t, c in desktop_actions()])
+        self.step_tiles = [self._tile(BASIC_NAMES[c], c) for c in (LAYER_UP, LAYER_DOWN)]
+        more.append(self._tile("Nothing", 0))
+        while len(more) % 3:
+            more.append(None)  # layer up / down in a row of their own: older firmware lacks them
         for title, buttons in (
             first,
             ("Everyday", [self._tile(t, c) for t, c in everyday_actions()]),
-            ("More", [self.btn_shortcut] + ([] if gestures else [self.btn_layer]) + [self._tile("Nothing", 0)]),
+            ("More", more + self.step_tiles),
         ):
             cv.addWidget(heading(title, 1.0))
             grid = QGridLayout()
             for i, b in enumerate(buttons):
-                grid.addWidget(b, i // 3, i % 3)
+                if b is not None:
+                    grid.addWidget(b, i // 3, i % 3)
                 grid.setColumnStretch(i % 3, 1)
             cv.addLayout(grid)
+        self.set_layer_step(False)
         v.addWidget(self.common)
         v.addStretch(1)
         self._show_part()
@@ -356,21 +374,30 @@ class ActionTiles(QWidget):
         self._show_part()
         self._mark()
 
+    def set_layer_step(self, on: bool) -> None:
+        """Firmware with layer up / layer down, which also runs any action on the wheels."""
+        self._layer_step = on
+        for b in self.step_tiles:
+            b.setVisible(on)
+        self._mark()
+
     def home(self) -> None:
         self._more = False
         self._show_part()
 
-    def set_current(self, code: Optional[int], tap_only: bool) -> None:
-        self._code, self._tap_only = code, tap_only
+    def set_current(self, code: Optional[int], tap_only: bool, wheel_turn: bool = False) -> None:
+        self._code, self._tap_only, self._wheel_turn = code, tap_only, wheel_turn
         self._mark()
 
     def _mark(self) -> None:
         for b, _c in self.tiles:
             code = int(b.property("code"))
             b.setChecked(code == self._code or {code, self._code} == SCROLL_KEYS)  # two codes, one action
-            problem = gesture_tap_problem(code) if self._tap_only else None
+            problem = (wheel_turn_problem(code, self._layer_step) if self._wheel_turn else
+                       gesture_tap_problem(code) if self._tap_only else None)
             b.setEnabled(problem is None)
-            b.setToolTip(f"Not for gestures: {problem}" if problem else "")
+            b.setToolTip(f"Not for {'turning a wheel' if self._wheel_turn else 'gestures'}: {problem}" if problem else
+                         LAYER_STEP_TIP if b in self.step_tiles else "")
 
 
 # --- Pointer & Scrolling -----------------------------------------------------------------------

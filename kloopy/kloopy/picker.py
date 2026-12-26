@@ -46,7 +46,9 @@ from .keycodes import (
     builtin_description,
     can_name,
     clean_action_name,
+    LAYER_STEP_KEYS,
     gesture_tap_problem,
+    wheel_turn_problem,
     user_action_name,
     mac_shortcut,
     BASIC_KEYCODES,
@@ -237,9 +239,10 @@ def _mouse_actions(model: DeviceModel, has_custom_fw: bool, has_ball_keys: bool 
     return out
 
 
-def _layer_actions(layer_names: Sequence[str]) -> List[KeyAction]:
+def _layer_actions(layer_names: Sequence[str], layer_step: bool = False) -> List[KeyAction]:
     """Searchable layer entries; browsing them uses the Layers form instead."""
-    out: List[KeyAction] = []
+    out = [KeyAction(label, code, (LAYERS_CATEGORY, "Up / down"), "cycle next previous")
+           for label, code in (LAYER_STEP_KEYS if layer_step else ())]
     for verb, fn, base in LAYER_KINDS_SIMPLE:
         for i, name in enumerate(layer_names):
             out.append(KeyAction(f"{verb} {name} — {fn}({i})", base | i, (LAYERS_CATEGORY, verb), "layer"))
@@ -315,6 +318,7 @@ def build_catalog(
     layer_action_names: Optional[Dict[int, Dict[int, str]]] = None,
     has_ball_keys: bool = False,
     has_more: bool = False,
+    has_layer_step: bool = False,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -361,7 +365,7 @@ def build_catalog(
         + _mouse_actions(model, has_custom_fw, has_ball_keys, has_more)
         + _for_system(_editing_actions() + _browsing_actions(), mac)
         + _media_actions()
-        + _layer_actions(layer_names)
+        + _layer_actions(layer_names, has_custom_fw and has_layer_step)
         + taphold
         + macros
         + _keyboard_actions()
@@ -428,7 +432,8 @@ class _LayerForm(QWidget):
         for label, code in BUILDER_KEYS:
             self.cmb_tap.addItem(label, code)
         form.addRow("Action:", self.cmb_kind)
-        form.addRow("Layer:", self.cmb_layer)
+        self.lbl_layer = QLabel("Layer:")
+        form.addRow(self.lbl_layer, self.cmb_layer)
         self.lbl_tap = QLabel("Tap key:")
         form.addRow(self.lbl_tap, self.cmb_tap)
         v.addLayout(form)
@@ -443,6 +448,18 @@ class _LayerForm(QWidget):
             c.currentIndexChanged.connect(self._update)
         self._update()
 
+    def set_layer_step(self, on: bool) -> None:
+        """Offer layer up / layer down, which need no layer number."""
+        first = len(LAYER_FORM_KINDS)
+        if on == (self.cmb_kind.count() > first):
+            return
+        if on:
+            for label, code in LAYER_STEP_KEYS:
+                self.cmb_kind.addItem(label, code)
+            return
+        while self.cmb_kind.count() > first:
+            self.cmb_kind.removeItem(first)
+
     def set_layer_names(self, names: Sequence[str]) -> None:
         cur = self.cmb_layer.currentIndex()
         self.cmb_layer.blockSignals(True)
@@ -454,6 +471,9 @@ class _LayerForm(QWidget):
         self._update()
 
     def keycode(self) -> int:
+        kind = self.cmb_kind.currentData()
+        if isinstance(kind, int):  # layer up / down
+            return kind
         return layer_keycode(
             str(self.cmb_kind.currentData()),
             int(self.cmb_layer.currentData() or 0),
@@ -464,6 +484,8 @@ class _LayerForm(QWidget):
         is_lt = self.cmb_kind.currentData() == "LT"
         self.cmb_tap.setVisible(is_lt)
         self.lbl_tap.setVisible(is_lt)
+        for w in (self.lbl_layer, self.cmb_layer):
+            w.setVisible(not isinstance(self.cmb_kind.currentData(), int))
         kc = self.keycode()
         self.preview.setText(f"Result: <b>{html.escape(describe_keycode(kc))}</b>"
                              + (f" &nbsp; [{format_keycode(kc)}]" if self._expert else ""))
@@ -472,7 +494,7 @@ class _LayerForm(QWidget):
         """Basic mode: only the three common kinds of layer key."""
         self._expert = on
         view = self.cmb_kind.view()
-        for i in range(self.cmb_kind.count()):
+        for i in range(len(LAYER_FORM_KINDS)):
             hide = not on and self.cmb_kind.itemData(i) not in ("MO", "TG", "TO")
             view.setRowHidden(i, hide)
             if hide and i == self.cmb_kind.currentIndex():
@@ -593,6 +615,8 @@ class KeyPickerWidget(QWidget):
         self._current_key: Tuple = ("recent",)
         self._only, self._only_hint = only, only_hint
         self._tap_only = False  # a gesture cell is selected
+        self._wheel_turn = False  # turning a wheel is selected
+        self._layer_step = False  # the firmware has layer up / down, and runs any action on the wheels
         self._expert = True
 
         v = QVBoxLayout(self)
@@ -756,15 +780,20 @@ class KeyPickerWidget(QWidget):
         layer_action_names: Optional[Dict[int, Dict[int, str]]] = None,
         has_ball_keys: bool = False,
         has_more: bool = False,
+        has_layer_step: bool = False,
     ) -> None:
         self._layer_names = layer_action_names or {}
         self._catalog = build_catalog(
             model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names,
             layer_action_names=self._layer_names, has_ball_keys=has_ball_keys, has_more=has_more,
+            has_layer_step=has_layer_step,
         )
         if self._only is not None:
             self._catalog = [a for a in self._catalog if self._only(a.code) is None]
+        self._layer_step = has_custom_fw and has_layer_step
+        self.layer_form.set_layer_step(self._layer_step)
         self.layer_form.set_layer_names(layer_names)
+        self.tiles.set_layer_step(self._layer_step)
         self._rebuild_tree()
 
     def add_page(self, title: str, widget: QWidget) -> None:
@@ -978,6 +1007,8 @@ class KeyPickerWidget(QWidget):
         self.hint.setText(self._only_hint if self._only is not None else
                           "Click an action for the selected direction, or drag it onto the wheel. Greyed-out "
                           "actions need a hold, and a gesture only taps." if self._tap_only else
+                          "Click an action for this turning direction. Greyed-out actions don't work with a "
+                          "wheel." if self._wheel_turn else
                           "Click an action to assign it to the selected button, or drag it onto a button.")
         self.hint.setVisible(self.tiles.isHidden())
         self.list.clear()
@@ -1032,10 +1063,10 @@ class KeyPickerWidget(QWidget):
         tip = f"{describe_keycode(code)}\nQMK: {format_keycode(code)}  (0x{code:04X})"
         if human:
             tip += f"\nShortcut: {human}"
-        problem = gesture_tap_problem(code) if self._tap_only else None
+        problem = self._misfit(code)
         if problem:
             it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled & ~Qt.ItemFlag.ItemIsDragEnabled)
-            tip += f"\nNot for gestures: {problem}."
+            tip += f"\nNot for {'turning a wheel' if self._wheel_turn else 'gestures'}: {problem}."
         it.setToolTip(plain(tip))
         self.list.addItem(it)
 
@@ -1074,17 +1105,25 @@ class KeyPickerWidget(QWidget):
                 self._choose(int(code))
                 return
 
-    def set_tap_only(self, on: bool) -> None:
-        """A gesture cell is selected: actions that need a hold are greyed out and refused."""
-        if on == self._tap_only:
+    def set_tap_only(self, on: bool, wheel_turn: bool = False) -> None:
+        """A gesture cell or a wheel's turning direction is selected: actions that need a hold, or
+        that the firmware can't do there, are greyed out and refused."""
+        if (on, wheel_turn) == (self._tap_only, self._wheel_turn):
             return
-        self._tap_only = on
+        self._tap_only, self._wheel_turn = on, wheel_turn
         self._refresh_list()
 
+    def _misfit(self, code: int) -> Optional[str]:
+        if self._wheel_turn:
+            return wheel_turn_problem(code, self._layer_step)
+        return gesture_tap_problem(code) if self._tap_only else None
+
     def _choose(self, code: int) -> None:
-        problem = gesture_tap_problem(code) if self._tap_only else None
+        problem = self._misfit(code)
         if problem:
-            self.hint.setText(f"A gesture only taps its action: {describe_keycode(code)} won't work there ({problem}).")
+            self.hint.setText(
+                f"{describe_keycode(code)} doesn't work when a wheel turns: {problem}." if self._wheel_turn else
+                f"A gesture only taps its action: {describe_keycode(code)} won't work there ({problem}).")
             self.hint.show()
             return
         problem = self._only(code) if self._only is not None else None

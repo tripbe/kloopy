@@ -3,7 +3,7 @@ layer on for good, and nothing reachable from there switches it off again.
 
 It plays through the layer switching like the firmware does, so detours count (a layer that
 leads to another one with a way back), as do held layers, transparent buttons that fall through
-to a lower layer, and gestures, if a gesture button works on that layer. Default-layer keys (DF)
+to a lower layer, the A+'s wheels, and gestures, if a gesture button works on that layer. Default-layer keys (DF)
 and one-shot layers don't switch a layer for good and are left out.
 """
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set
 
+from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_INHERIT
 from .keycodes import (
     LAYER_DOWN, LAYER_UP,
     QK_LAYER_MOD_MAX, QK_LAYER_MOD_MIN, QK_LAYER_TAP_MAX, QK_LAYER_TAP_MIN, QK_MO, QK_TG, QK_TO, QK_TT,
@@ -72,13 +73,26 @@ class _Walk:
                 out.append(code)
         return out
 
+    def wheel_codes(self, on: Iterable[int]) -> List[int]:
+        """What turning the wheels sends: the top layer's setting, or the base layer's."""
+        if self.cfg is None or not self.model.has_wheels:
+            return []
+        layers = self.cfg.wheels.layers
+        top, base = layers[max(on, default=0)], layers[self.base]
+        out: List[int] = []
+        for side in ("left", "right"):
+            wl = base if getattr(top, f"{side}_mode") == WHEEL_MODE_INHERIT else top
+            if getattr(wl, f"{side}_mode") == WHEEL_MODE_CUSTOM_KEYS:
+                out += [getattr(wl, f"{side}_cw"), getattr(wl, f"{side}_ccw")]
+        return out
+
     def makes_gestures(self, on: Iterable[int]) -> bool:
         """With a gesture button, or because the ball makes gestures on the top layer by itself."""
         return max(on, default=0) in self.gesture_layers or any(
             c in GESTURE_KEYS for c in self.codes(on, self.buttons))
 
     def pressable(self, on: Iterable[int]) -> List[int]:
-        codes = self.codes(on, self.buttons)
+        codes = self.codes(on, self.buttons) + self.wheel_codes(on)
         if self.cells and self.makes_gestures(on):
             codes += self.codes(on, self.cells)
         return codes
@@ -135,6 +149,8 @@ def stuck_layers(keymap: Sequence[Sequence[int]], model, cfg=None) -> Dict[int, 
         if walk.cells and not walk.makes_gestures(state) and any(
                 QK_TO <= c < QK_TO + 0x20 or QK_TG <= c < QK_TG + 0x20 for c in walk.codes(state, walk.cells)):
             why = "a gesture leads on from there, but no button there starts gestures"
+        elif {LAYER_UP, LAYER_DOWN} & set(walk.wheel_codes(start)) - set(walk.wheel_codes(state)):
+            why = "the wheel that changes layers does something else there"
         out.setdefault(max(state), why)
     return out
 
@@ -143,6 +159,19 @@ def gesture_button_on(keymap, model, cfg, layer: int) -> bool:
     """Whether gestures can be made with `layer` on."""
     walk = _Walk(keymap, model, cfg)
     return bool(walk.cells) and walk.makes_gestures({layer, base_layer(model, cfg)})
+
+
+def wheels_with_layer_keys(model, cfg, layer: int) -> List[str]:
+    """The wheels ("left", "right") that change layers on the base layer, but not on this one."""
+    if cfg is None or not model.has_wheels:
+        return []
+    top, base = cfg.wheels.layers[layer], cfg.wheels.layers[base_layer(model, cfg)]
+    return [s for s in ("left", "right")
+            if getattr(base, f"{s}_mode") == WHEEL_MODE_CUSTOM_KEYS
+            and {getattr(base, f"{s}_cw"), getattr(base, f"{s}_ccw")} & {LAYER_UP, LAYER_DOWN}
+            and getattr(top, f"{s}_mode") != WHEEL_MODE_INHERIT
+            and not (getattr(top, f"{s}_mode") == WHEEL_MODE_CUSTOM_KEYS
+                     and {getattr(top, f"{s}_cw"), getattr(top, f"{s}_ccw")} & {LAYER_UP, LAYER_DOWN})]
 
 
 def usable_gesture_cells(keymap, model, cfg) -> List[int]:

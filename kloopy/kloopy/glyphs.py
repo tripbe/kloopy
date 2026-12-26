@@ -38,8 +38,8 @@ def rotation_icon(clockwise: bool, size: int = 16, color=None):
     p.setPen(QPen(color, w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     m = w + 1.5
     rect = QRectF(m, m, size - 2 * m, size - 2 * m)
-    # 300° arc with the gap at the top; the arrowhead sits at the end of the sweep
-    start, span = (120, -300) if clockwise else (60, 300)
+    # 300° arc like ↻ and ↺: the arrowhead at the end of the sweep is at the top right or top left
+    start, span = (0, -300) if clockwise else (180, 300)
     path = QPainterPath()
     path.arcMoveTo(rect, start)
     path.arcTo(rect, start, span)

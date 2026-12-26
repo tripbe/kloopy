@@ -80,6 +80,7 @@ from .keycodes import (
     action_label,
     describe_keycode,
     gesture_tap_problem,
+    wheel_turn_problem,
     format_keycode,
     parse_keycode,
     short_button_label,
@@ -774,13 +775,21 @@ class CustomFirmwarePanel(QWidget):
 
         for chk in (self.chk_gest_enabled, self.chk_gest_4way, self.chk_gest_blink):
             chk.toggled.connect(self._on_gesture_opts_changed)
-        self.spn_gest_thresh.valueChanged.connect(self._on_gesture_opts_changed)
+        self.spn_gest_off = QSpinBox()
+        self.spn_gest_off.setRange(0, 30)
+        self.spn_gest_off.setSpecialValueText("never")
+        self.spn_gest_off.setSuffix(" s without movement")
+        self.spn_gest_off.setToolTip("“Gestures on / off” switches itself off when the ball rests this long.\n"
+                                     "Layers where the ball always makes gestures don't use it.")
+        for spn in (self.spn_gest_thresh, self.spn_gest_off):
+            spn.valueChanged.connect(self._on_gesture_opts_changed)
 
         # full-width rows: an empty label column next to them made the tab wider than needed
         of.addRow(self.chk_gest_enabled)
         of.addRow(self.chk_gest_4way)
         of.addRow(self.chk_gest_blink)
         of.addRow("Flick distance:", self.spn_gest_thresh)
+        of.addRow("“Gestures on / off” ends after:", self.spn_gest_off)
         opts.addWidget(opt_box)
 
         # the set for this computer's desktop (Windows 11 or KDE Plasma 6); app-side only
@@ -805,7 +814,7 @@ class CustomFirmwarePanel(QWidget):
         self.gest_layers_box = QGroupBox("Ball makes gestures on these layers")
         v = QVBoxLayout(self.gest_layers_box)
         v.addWidget(muted("No gesture button needed: while such a layer is the top one, flicks of the ball are "
-                          "gestures and the pointer stays where it is."))
+                          "gestures and the pointer stays where it is. They don't end at rest."))
         grid = QGridLayout()
         self._gest_layer_chks: Dict[int, QCheckBox] = {}
         for i in range(1, 8):
@@ -1984,6 +1993,9 @@ class CustomFirmwarePanel(QWidget):
         set_row_visible(self.spn_dragact_pause, self._has_more)
         for w in (self.chk_gest_4way, self.spn_gest_thresh):
             set_row_visible(w, on)
+        step = tel is not None and tel.has_layer_step
+        set_row_visible(self.spn_gest_off, step)
+        self.gest_tiles.set_layer_step(step)
         # the LED page is the same in both modes, apart from numbers and a few words
         set_row_visible(self.chk_gest_blink, self._model_leds)
         set_row_visible(self.chk_led_fade, tel is None or tel.has_led_fade)
@@ -2064,6 +2076,7 @@ class CustomFirmwarePanel(QWidget):
             self.chk_gest_4way.setChecked(g.four_way_only)
             self.chk_gest_blink.setChecked(g.blink_on_trigger)
             self.spn_gest_thresh.setValue(g.threshold)
+            self.spn_gest_off.setValue(g.auto_off_s)
             self._refresh_compass()
 
             # LEDs
@@ -2133,6 +2146,8 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.gestures.four_way_only = self.chk_gest_4way.isChecked()
         self.cfg.gestures.blink_on_trigger = self.chk_gest_blink.isChecked()
         self.cfg.gestures.threshold = self.spn_gest_thresh.value()
+        if self.telemetry is not None and self.telemetry.has_layer_step:  # else keep the value
+            self.cfg.gestures.auto_off_s = self.spn_gest_off.value()
 
         self.cfg.leds.enabled = self.chk_led_enabled.isChecked()
         self.cfg.leds.brightness = self.spn_led_bright.value()
@@ -2206,7 +2221,7 @@ class CustomFirmwarePanel(QWidget):
         self.edt_right_cw.parentWidget().setEnabled(r_custom)
         self.edt_right_ccw.parentWidget().setEnabled(r_custom)
 
-    def _save_current_wheel_layer_fields(self) -> None:
+    def _save_current_wheel_layer_fields(self, tell: bool = False) -> None:
         idx = self.wheel_layer_combo.currentIndex()
         if not (0 <= idx < 8):
             return
@@ -2219,10 +2234,21 @@ class CustomFirmwarePanel(QWidget):
             ("right_cw", self.edt_right_cw),
             ("right_ccw", self.edt_right_ccw),
         ):
-            try:
-                setattr(wl, attr, parse_keycode(edt.text()))
-            except ValueError:
-                pass
+            self.take_wheel_key(wl, attr, edt.text(), tell)
+
+    def take_wheel_key(self, wl, attr: str, text: str, tell: bool = False) -> None:
+        """A typed keycode for a wheel; what can't be read or doesn't work there changes nothing."""
+        try:
+            code = parse_keycode(text)
+        except ValueError:
+            return
+        tel = self.telemetry
+        problem = wheel_turn_problem(code, tel is not None and tel.has_layer_step)
+        if problem is None:
+            setattr(wl, attr, code)
+        elif tell and code != getattr(wl, attr):
+            QMessageBox.information(self, "Not Possible",
+                                    f"{describe_keycode(code)} doesn't work when a wheel turns: {problem}.")
 
     def _on_wheel_layer_switched(self, idx: int) -> None:
         if self._syncing:
@@ -2233,7 +2259,8 @@ class CustomFirmwarePanel(QWidget):
         if self._syncing:
             return
         self._update_wheel_custom_key_enables()
-        self._save_current_wheel_layer_fields()
+        self._save_current_wheel_layer_fields(tell=True)
+        self._populate_wheel_layer_fields(self.wheel_layer_combo.currentIndex())  # what was refused goes
         self.configEdited.emit()
 
     # ---- Gesture Helpers ----

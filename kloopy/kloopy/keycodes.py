@@ -332,6 +332,23 @@ def gesture_tap_problem(code: int) -> Optional[str]:
     return reason
 
 
+def wheel_turn_problem(code: int, any_action: bool) -> Optional[str]:
+    """Why turning a wheel can't do `code`, or None. any_action: firmware with CAP3_LAYER_STEP,
+    which runs more than plain keys there (firmware pk_tap_action)."""
+    code &= 0xFFFF
+    if code <= 0x1FFF:
+        return None
+    problem = gesture_tap_problem(code)
+    if problem:
+        return problem
+    if not any_action:
+        return "on the wheels it needs the firmware from Kloopy 0.6 or newer"
+    if (code in (0x7E00, 0x7E01) or 0x7E40 <= code <= LAYER_DOWN or QK_MACRO <= code < QK_MACRO + 128
+            or QK_TO <= code < QK_TO + 0x20 or QK_TG <= code < QK_TG + 0x20):
+        return None
+    return "the firmware can't do it when a wheel turns"
+
+
 LAYER_BASES: Dict[str, int] = {
     "TO": QK_TO,
     "MO": QK_MO,

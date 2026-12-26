@@ -503,7 +503,7 @@ class PagesMixin:
                                         self._has_custom_fw, self.model.model_id,
                                         self.custom_fw_panel.cmb_drag_mode.currentIndex() == 1,
                                         self._fw_has("has_ball_keys"))
-        self.picker.tiles.set_current(code, self.model.is_gesture_cell(col))
+        self.picker.tiles.set_current(code, self.model.is_gesture_cell(col), wheel_turn=target != "press")
         self.picker.set_selection((layer, col, target), title, note)
 
     def _set_guide(self, on: bool) -> None:

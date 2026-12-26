@@ -67,6 +67,7 @@ from .custom_channel import (
     CustomChannelClient,
     MoreSettings,
     WHEEL_MODE_CUSTOM_KEYS,
+    WHEEL_MODE_INHERIT,
     WHEEL_MODE_LABELS,
     describe_wheel_turn,
 )
@@ -111,6 +112,7 @@ from .keycodes import (
     builtin_description,
     clean_action_name,
     describe_keycode,
+    wheel_turn_problem,
     format_human_shortcut,
     format_keycode,
     parse_keycode,
@@ -144,7 +146,7 @@ from . import file_dialogs
 from . import profile_library
 from .live_layer import result_text
 from .profiles_tab import ProfilesTab
-from .way_out import base_layer, gesture_button_on, stuck_layers, usable_gesture_cells
+from .way_out import base_layer, gesture_button_on, stuck_layers, usable_gesture_cells, wheels_with_layer_keys
 from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profiles import (
     Profile,
@@ -889,20 +891,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         if is_right:
             wl.right_mode = mode
             cfg.wheels.invert_right = self.chk_ctx_wheel_invert.isChecked()
-            try:
-                wl.right_cw = parse_keycode(self.edt_ctx_wheel_cw.text())
-                wl.right_ccw = parse_keycode(self.edt_ctx_wheel_ccw.text())
-            except ValueError:
-                pass
         else:
             wl.left_mode = mode
             cfg.wheels.invert_left = self.chk_ctx_wheel_invert.isChecked()
-            try:
-                wl.left_cw = parse_keycode(self.edt_ctx_wheel_cw.text())
-                wl.left_ccw = parse_keycode(self.edt_ctx_wheel_ccw.text())
-            except ValueError:
-                pass
 
+        side = "right" if is_right else "left"
+        for attr, edt in ((f"{side}_cw", self.edt_ctx_wheel_cw), (f"{side}_ccw", self.edt_ctx_wheel_ccw)):
+            self.custom_fw_panel.take_wheel_key(wl, attr, edt.text(), tell=True)
         self._store_wheel_config(cfg)
 
     def _toggle_wheel_advanced(self, on: bool) -> None:
@@ -962,7 +957,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                 w.deleteLater()
         base = 1 if (self._has_custom_fw and self.custom_fw_panel.cfg.hardware.left_handed) else 0
         presets = wheel_presets(system_for_this_computer(), kde=platform_support.desktop() == "kde",
-                                base_layer=self.current_layer == base)
+                                base_layer=self.current_layer == base,
+                                layer_step=self._fw_has("has_layer_step"))
         self._wheel_preset_buttons = {}
         side = "right" if self.selected_col == 7 else "left"
         wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
@@ -1632,8 +1628,16 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             fill("A gesture, on every layer that doesn't use it otherwise", cells, everywhere=True)
         elif cells:
             m.addAction("A gesture (no button on this layer starts gestures)").setEnabled(False)
+        for side in wheels_with_layer_keys(self.model, cfg, layer):
+            m.addAction(f"Turning the {side} wheel, as on layer {base}",
+                        lambda s=side: self._wheel_as_on_base(layer, s))
         fill("A button, on this layer", range(self.model.real_cols))
         return m
+
+    def _wheel_as_on_base(self, layer: int, side: str) -> None:
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        setattr(cfg.wheels.layers[layer], f"{side}_mode", WHEEL_MODE_INHERIT)
+        self._store_wheel_config(cfg)
 
     def _add_way_back(self, layer: int, col: int, everywhere: bool = False) -> None:
         base = base_layer(self.model, self._layer_key_cfg())
@@ -2133,6 +2137,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             layer_names=self.layer_names,
             has_ball_keys=self._fw_has("has_ball_keys"),
             has_more=self._fw_has("has_more"),
+            has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
             taphold_names=names,
@@ -2156,6 +2161,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             layer_names=self.layer_names,
             has_ball_keys=self._fw_has("has_ball_keys"),
             has_more=self._fw_has("has_more"),
+            has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
         )
@@ -2198,7 +2204,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         layer_names = self.layer_action_names.get(self.current_layer, {})
         self.canvas.set_button_names({c: layer_names[k] for c, k in enumerate(row) if k in layer_names})
         self.canvas.set_selected_col(self.selected_col)
-        self.picker.set_tap_only(self.page == "gestures")
+        self.picker.set_tap_only(self.page == "gestures",
+                                 wheel_turn=self.page != "gestures" and self.wheel_target() != "press")
         if self.model.gesture_cells_col >= 0:
             self._show_layer_gestures(self.keymap, self.layer_action_names)
         target = self.wheel_target()
@@ -2510,6 +2517,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             return
         target = self.wheel_target()
         if target in ("cw", "ccw"):
+            problem = wheel_turn_problem(kc, self._fw_has("has_layer_step"))
+            if problem:  # from a field for key codes; the list doesn't offer it
+                self._report(f"Not changed: {describe_keycode(kc)} doesn't work when a wheel turns ({problem}).")
+                return
             self._set_wheel_turn(WHEEL_MODE_CUSTOM_KEYS, **{target: kc})
             self.picker.note_recent(kc)
             return
