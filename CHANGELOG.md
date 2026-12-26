@@ -36,7 +36,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Fixed in macros**: typing 5 as a key added B, and editing a text step lost its line ends. On macOS, recorded
   shortcuts had Cmd and Control swapped.
 - **Fixed on the Buttons page**: Enter in the empty search field could assign an action you didn't choose.
-  With a scroll wheel selected, the text no longer covers the picture, and the window fits smaller screens.
+  A scroll wheel's settings are now on the right, above the actions, so nothing covers the picture any more.
 - **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
   files are read with theirs.
 - **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
