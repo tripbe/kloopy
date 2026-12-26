@@ -119,11 +119,28 @@ reconnect after a flash still fails there.
 
 ## More room for settings: grow the user block 288 → 512 bytes (planned 2026-12-23, not started)
 
-On hold: do it when the 21 free bytes at the end of `pk_config_t` run out. Measured on
-the A+ build: the settings memory is 4 KB (8 KB flash backing, mirrored in RAM). Our block
+First as a trial (agreed 2026-12-26), then for everyone. `pk_config_t` has 2 free bytes left (190 of
+192). Measured on the A+ build: the settings memory is 4 KB (8 KB flash backing, mirrored in RAM). Our block
 is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
 
-**Plan (option A: grow inside the 4 KB):**
+**Trial first:**
+
+- **Build option "More settings memory (experimental)"**, on or off, for own builds. No adjustable
+  size: Kloopy would have to back up and restore every size.
+- **Ready-made variant "All features (experimental)"** in `firmware/variants.json`: this option plus
+  gestures per layer, for the A+, Nano 2 and Adept.
+- **It needs something to show:** the second drag action set or the gesture layer
+  ([EXPERIMENTS.md](EXPERIMENTS.md)). Features that need no extra storage, such as "Zoom with the
+  ball", go into every firmware instead.
+- **Changing between the two layouts moves VIA's area.** VIA resets only when the build date changes,
+  so the firmware must notice it itself: a further bit in `PK_KEYMAP_SHAPE` (as 0x40 for gestures
+  per layer), which clears the button map and macros. Kloopy restores them.
+- **Going back to 288 bytes** loses the settings in the new block. Say so before flashing and save
+  them in the profile and the backup first.
+- **The end of the trial:** if it works on real trackballs, 512 becomes the default in one release and
+  the option goes away. Two layouts are not kept for good.
+
+**Plan (option A: grow inside the 4 KB):** steps 1 and 5 depend on the option during the trial.
 
 1. **Firmware, all three keymaps together:** `EECONFIG_USER_DATA_SIZE` 288 → 512 in
    `firmware/{aplus_kde,nano2_kde,adept_kde}/config.h`.
