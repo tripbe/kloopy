@@ -326,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--tray",
         action="store_true",
-        help="Start minimized in the KDE system tray",
+        help="Start minimized in the system tray (macOS: menu bar)",
     )
     # Unknown options are left for Qt (e.g. -style fusion, -platform offscreen)
     args, qt_args = parser.parse_known_args(argv)

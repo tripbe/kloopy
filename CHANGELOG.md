@@ -23,6 +23,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   files are read with theirs.
 - **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
 - **Fixed: the Calculator action** sent the key for the file manager. Assign it again if you use it.
+- **Quitting Kloopy** asks whether the gesture guide should keep running or quit too, and can remember the answer
+  (Settings). It doesn't ask when the guide starts at login. Quitting from the menu or tray during a flash now
+  asks first, as closing the window did.
 - "Read again" next to the trackball list is now called **Find trackballs**, because it also looks for them.
 - **After flashing**, Kloopy also compares the build date, so "Done" isn't shown when the trackball still runs
   an older build of the same firmware.

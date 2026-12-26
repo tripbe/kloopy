@@ -207,6 +207,8 @@ capability byte and still jumps at once.
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
+│  ├── help_window.py     Troubleshooting (data/help), report text │
 │  ├── saving.py          At once or on Save; undo                 │
 │  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
