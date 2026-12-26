@@ -94,6 +94,39 @@ class DialogTests(Base):
         dlg.picker.keyboard.view.keyClicked.emit(0x06)
         self.assertEqual(dlg.got, [0x0106])
 
+    def click(self, dlg, code):
+        view = dlg.picker.keyboard.view
+        key = next(k for k in view.keys() if k.code == code)
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=view._rect(key).center().toPoint())
+
+    def test_modifiers_on_the_keyboard_wait_for_the_key(self):
+        dlg = self.dialog()
+        page = dlg.picker.keyboard
+        self.click(dlg, 0xE2)  # Alt
+        self.assertEqual(dlg.got, [])
+        self.assertTrue(page.mod_buttons[0x0400].isChecked())
+        self.assertIn("Alt", page.lbl_held.text())
+        self.click(dlg, 0x3B)  # F2
+        self.assertEqual(dlg.got, [0x043B])
+        self.assertEqual((page.mods(), page.lbl_held.isHidden(), page.btn_only.isHidden()), (0, True, True))
+        self.click(dlg, 0xE0)
+        self.click(dlg, 0xE1)
+        self.click(dlg, 0x17)  # Ctrl+Shift+T
+        self.click(dlg, 0xE2)
+        self.click(dlg, 0xE2)  # let go again
+        self.click(dlg, 0x3B)
+        self.click(dlg, 0xE6)
+        self.click(dlg, 0x08)  # right Alt (AltGr) + E
+        self.click(dlg, 0xE6)
+        self.assertEqual(page.btn_only.text(), f"Only Right {page.mod_buttons[0x0400].text()}")
+        page.btn_only.click()
+        self.assertEqual(dlg.got, [0x043B, 0x0317, 0x3B, 0x1408, 0xE6])
+
+    def test_a_modifier_for_a_press_step(self):
+        dlg = self.dialog(current=0xE0, single=True)
+        self.click(dlg, 0xE2)
+        self.assertEqual(dlg.chosen, 0xE2)
+
     def test_changing_a_key(self):
         dlg = self.dialog(current=0x04)
         self.type(dlg, "b")

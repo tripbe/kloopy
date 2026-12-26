@@ -6,7 +6,7 @@ keyboard (Ctrl + C gives LCTL(KC_C)). The key on the selected button is highligh
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QMouseEvent, QPainter, QPen
@@ -107,6 +107,9 @@ def _layout(mac: bool, gui: str = "") -> Tuple[List[Key], List[Key]]:
     return keys, pad
 
 
+MOD_KEYS = {QK_LCTL: 0xE0, QK_LSFT: 0xE1, QK_LALT: 0xE2, QK_LGUI: 0xE3}  # the right-hand keys: + 4
+
+
 class KeyboardView(QWidget):
     """The drawn keyboard. keyClicked(code) carries the plain key; the page adds modifiers."""
 
@@ -122,6 +125,7 @@ class KeyboardView(QWidget):
         self._current_mods = 0
         self._hover: Optional[Key] = None
         self._press: Optional[Tuple[Key, QPointF]] = None
+        self._held: Set[int] = set()
         self.draggable = True
         self.combine = lambda code: code  # the page adds its modifier switches
         self.setMouseTracking(True)
@@ -145,6 +149,11 @@ class KeyboardView(QWidget):
         if (key, mods) != (self._current_key, self._current_mods):
             self._current_key, self._current_mods = key, mods
             self.update()
+
+    def set_held(self, codes: Set[int]) -> None:
+        """Modifier keys waiting for the key they go with."""
+        self._held = set(codes)
+        self.update()
 
     def keys(self) -> List[Key]:
         return self._main + (self._pad if self._numpad else [])
@@ -203,16 +212,17 @@ class KeyboardView(QWidget):
         for k in self.keys():
             r = self._rect(k)
             fill = face
-            if k.code == self._current_key:
+            marked = k.code in self._held if self._held else k.code == self._current_key
+            if marked:
                 fill = accent
-            elif self._current_mods and mod_codes.get(k.code, 0) & self._current_mods:
+            elif not self._held and self._current_mods and mod_codes.get(k.code, 0) & self._current_mods:
                 fill = mod_tint
             elif self._hover is k:
                 fill = face.lighter(115) if dark else face.darker(108)
             p.setPen(QPen(edge, 1.0))
             p.setBrush(fill)
             p.drawRoundedRect(r, u * 0.12, u * 0.12)
-            p.setPen(pal.highlightedText().color() if k.code == self._current_key else text)
+            p.setPen(pal.highlightedText().color() if marked else text)
             avail = r.width() - 3
             width = fm.horizontalAdvance(k.label)
             if width > avail:  # long names (PrtSc, Home): smaller text rather than "Ho…"
@@ -268,7 +278,10 @@ class KeyboardView(QWidget):
 
 
 class KeyboardPage(QWidget):
-    """Keyboard plus "hold with it" modifier switches; emits keycodeChosen(code)."""
+    """Keyboard plus "hold with it" modifier switches; emits keycodeChosen(code).
+
+    A modifier on the keyboard works like its switch: it stays held for the next key, so that
+    Alt, F2 gives Alt+F2. "Only Alt" chooses the modifier by itself."""
 
     keycodeChosen = pyqtSignal(int)
 
@@ -290,8 +303,14 @@ class KeyboardPage(QWidget):
             b = QPushButton(title)
             b.setCheckable(True)
             b.setToolTip(f"Switch on, then click a key: gives {title}+key")
+            b.toggled.connect(lambda on, bit=bit: self._on_mod(bit, on))
             self.mod_buttons[bit] = b
             row.addWidget(b)
+        self._held: Dict[int, int] = {}  # modifier bit → the key that is held for it
+        self.btn_only = QPushButton()
+        self.btn_only.clicked.connect(lambda: self._choose(next(iter(self._held.values()))))
+        self.btn_only.hide()
+        row.addWidget(self.btn_only)
         row.addStretch(1)
         self.chk_numpad = QCheckBox("Numpad")
         self.chk_numpad.toggled.connect(self.view.set_numpad)
@@ -302,10 +321,31 @@ class KeyboardPage(QWidget):
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray;")
         v.addWidget(hint)
+        self.lbl_held = QLabel()
+        self.lbl_held.setWordWrap(True)
+        self.lbl_held.hide()
+        v.addWidget(self.lbl_held)
         v.addStretch(1)
 
     def mods(self) -> int:
-        return sum(bit for bit, b in self.mod_buttons.items() if b.isChecked())
+        """The held modifiers as keycode bits; QMK can only mark all of them as right-hand keys."""
+        right = bool(self._held) and all(code >= 0xE4 for code in self._held.values())
+        return sum(self._held) | (0x1000 if right else 0)
+
+    def _on_mod(self, bit: int, on: bool) -> None:
+        if on:
+            self._held.setdefault(bit, MOD_KEYS[bit])
+        else:
+            self._held.pop(bit, None)
+        self.view.set_held(set(self._held.values()))
+        names = [("Right " if code >= 0xE4 else "") + self.mod_buttons[b].text() for b, code in self._held.items()]
+        self.btn_only.setVisible(len(names) == 1)
+        self.hint.setVisible(not names)
+        self.lbl_held.setVisible(bool(names))
+        if names:
+            self.btn_only.setText(f"Only {names[0]}")
+            self.lbl_held.setText(f"<b>{'+'.join(names)}</b> is held: now click the key that goes with it"
+                                  + (f", or “Only {names[0]}”." if len(names) == 1 else "."))
 
     def set_current(self, code: Optional[int]) -> None:
         self.view.set_current(code)
@@ -317,7 +357,17 @@ class KeyboardPage(QWidget):
         return code
 
     def _on_key(self, code: int) -> None:
-        code = self._combine(code)
+        bit = next((b for b, key in MOD_KEYS.items() if code in (key, key + 4)), None)
+        if bit is not None and self.mod_buttons[bit].isEnabled():
+            on = self._held.get(bit) != code  # the same key again lets it go
+            self.mod_buttons[bit].setChecked(False)
+            if on:
+                self._held[bit] = code
+                self.mod_buttons[bit].setChecked(True)
+            return
+        self._choose(self._combine(code))
+
+    def _choose(self, code: int) -> None:
         for b in self.mod_buttons.values():
             b.setChecked(False)  # one combination per click, like the Shortcut page
         self.keycodeChosen.emit(code)
