@@ -2,6 +2,8 @@
 
 Two things help surprisingly often: unplug the trackball and plug it back in, then start Kloopy again. Unplugging deletes nothing; your settings are stored on the trackball.
 
+If nothing here helps, please [report it on GitHub](https://github.com/tripbe/kloopy/issues). Say what you did and what you saw. In Kloopy, click **Copy Details for a Report…** below and paste the text into the report.
+
 <!-- id: not-found -->
 ## Kloopy doesn't find my trackball
 
@@ -129,5 +131,3 @@ You can go back at any time.
 3. On the **Firmware** page, click **Load a Firmware File…**, pick the `.uf2` file and follow the steps. In expert mode you can also build Ploopy's firmware there.
 
 Gestures, LED colours and pointer settings don't work with the original firmware. If you flash Kloopy's firmware again later, load your saved profile to get everything back.
-
-If something here didn't help, please [report it on GitHub](https://github.com/tripbe/kloopy/issues). Say which trackball, which system and which Kloopy version you use, and what you saw.
