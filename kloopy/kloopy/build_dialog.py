@@ -43,6 +43,7 @@ from . import firmware_manager as fm
 from . import firmware_variants as fv
 from . import platform_support, resources
 from .basic_ui import MAIN_STYLE, heading, muted
+from .help_window import FLASH_STUCK, MAP_GONE, open_help
 from .custom_channel import BOOT_CONFIRMED, BOOT_HOLDING, BOOT_TIMED_OUT, CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
 from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
@@ -271,12 +272,18 @@ class BuildFlashDialog(QDialog):
         self.btn_ask_again.setToolTip("Start another 10 s window to confirm on the trackball")
         self.btn_ask_again.clicked.connect(self._ask_boot_again)
         self.btn_ask_again.setVisible(False)
+        self._help_topic = ""
+        self.btn_help = QPushButton("Help")
+        self.btn_help.setToolTip("What to do now")
+        self.btn_help.clicked.connect(lambda: open_help(self._help_topic, self))
+        self.btn_help.hide()
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.clicked.connect(self._on_cancel)
         self.btn_close = QPushButton("Close")
         self.btn_close.clicked.connect(self.close)
         row = QHBoxLayout()
         row.addWidget(self.btn_back)
+        row.addWidget(self.btn_help)
         row.addStretch(1)
         for b in (self.btn_retry, self.btn_ask_again, self.btn_cancel, self.btn_close, self.btn_next):
             row.addWidget(b)
@@ -789,6 +796,7 @@ class BuildFlashDialog(QDialog):
         self.log.clear()
         self.lbl_result.hide()
         self._succeeded = False
+        self._offer_help("")
         self._go(PAGE_FLASH)
         self._stage = stage
         self._set_step(stage)
@@ -825,7 +833,7 @@ class BuildFlashDialog(QDialog):
         if self._stage != "build":
             return
         if code != 0:
-            self._fail(f"Build failed (exit {code}). See the log above.")
+            self._fail(f"Build failed (exit {code}). See the log above.", "")
             return
         uf2 = self._uf2
         try:  # local, container and cloud builds get the same check as a chosen file
@@ -833,7 +841,7 @@ class BuildFlashDialog(QDialog):
             self._sha, self._want_recipe = found.sha256, found.recipe_id or 0
             self._say(f"Build OK: {found.about}")
         except (OSError, ValueError) as exc:
-            self._fail(f"The build didn't produce usable firmware: {exc}")
+            self._fail(f"The build didn't produce usable firmware: {exc}", "")
             return
         if self._build_recipe is not None:
             try:
@@ -981,7 +989,7 @@ class BuildFlashDialog(QDialog):
             self._fail(f"Your buttons and macros couldn't be backed up, so nothing was flashed: {exc}")
             return False
         if path is None:
-            self._fail("Cancelled. Nothing was flashed.")
+            self._fail("Cancelled. Nothing was flashed.", "")
             return False
         self._append(f"  backup: {path}\n")
         return True
@@ -1223,13 +1231,13 @@ class BuildFlashDialog(QDialog):
                 result = self._after_flash(restore)
                 self._say(result)
             except Exception as exc:  # report, don't leave the dialog hanging
-                self._fail(f"Reconnecting after the flash failed: {exc}")
+                self._fail(f"Reconnecting after the flash failed: {exc}", MAP_GONE)
                 return True
         self.lbl_result.setText(html.escape(result))
         self.lbl_result.setVisible(bool(result))
         if problem:
             self._set_step("wait_device", "⚠")
-            self._finish(f"⚠ {problem} The new firmware may not have been written. Start again to retry.")
+            self._finish(f"⚠ {problem} The new firmware may not have been written. Start again to retry.", FLASH_STUCK)
             return True
         if self._library_entry is not None:
             try:
@@ -1239,7 +1247,7 @@ class BuildFlashDialog(QDialog):
         self._succeeded = True
         if "NOT restored" in result:
             self._set_step("restore", "⚠")
-            self._finish("⚠ The firmware is flashed, but not everything was put back.")
+            self._finish("⚠ The firmware is flashed, but not everything was put back.", MAP_GONE)
         else:
             self._set_step("done")
             self._finish("✔ Done. You can close this window.")
@@ -1282,21 +1290,29 @@ class BuildFlashDialog(QDialog):
         self.btn_ask_again.setVisible(False)
         self._timer.start()
 
+    def _offer_help(self, topic: str) -> None:
+        """The Help button on the last page, for this topic; "" hides it."""
+        self._help_topic = topic
+        self.btn_help.setVisible(bool(topic))
+
     def _stall(self, msg: str) -> None:
         """Waiting gave up, but the job isn't lost: let the user replug and continue."""
         self._timer.stop()
         self._stage = "stalled"
         self._say("⚠ " + msg)
+        self._offer_help(FLASH_STUCK)
         self.btn_retry.setVisible(True)
         self.btn_retry.setDefault(True)
 
     def _retry_wait(self) -> None:
         self._say("Looking for the trackball again…")
+        self._offer_help("")
         self._device_gone = True  # it was replugged: whatever appears now is the new firmware
         self._start_device_wait()
 
-    def _finish(self, msg: str) -> None:
+    def _finish(self, msg: str, help_topic: str = "") -> None:
         self._stage = "done"
+        self._offer_help(help_topic)
         self._timer.stop()
         self.btn_retry.setVisible(False)
         self.btn_ask_again.setVisible(False)
@@ -1305,8 +1321,9 @@ class BuildFlashDialog(QDialog):
             self._set_step("backup")
         self._show_buttons()
 
-    def _fail(self, msg: str) -> None:
+    def _fail(self, msg: str, help_topic: str = FLASH_STUCK) -> None:
         self._stage = "done"
+        self._offer_help(help_topic)
         self._timer.stop()
         self.btn_retry.setVisible(False)
         self.btn_ask_again.setVisible(False)
@@ -1321,9 +1338,10 @@ class BuildFlashDialog(QDialog):
             self._proc.kill()
             self._proc.waitForFinished(3000)
         if self._stage in ("wait_device", "stalled"):
+            restore = self._can_restore and self.chk_restore.isChecked()
             self._fail("Cancelled. The new firmware is already on the trackball, but Kloopy didn't check it"
                        + (" or put your buttons and macros back. They are kept under backups/ in the settings folder."
-                          if self._can_restore and self.chk_restore.isChecked() else "."))
+                          if restore else "."), MAP_GONE if restore else FLASH_STUCK)
         elif self._stage == "wait_rp2" and self._device_gone:
             self._fail(f"Cancelled. Nothing was flashed. {REPLUG_NOTE}")
         else:
@@ -1333,7 +1351,7 @@ class BuildFlashDialog(QDialog):
                 except Exception as exc:  # it gives up by itself after 10 s
                     self._append(f"  the trackball may still wait for the hold for a few seconds: {exc}\n")
             self._boot_confirming = False
-            self._fail("Cancelled. Nothing was flashed.")
+            self._fail("Cancelled. Nothing was flashed.", "")
 
     def _on_cancel(self) -> None:
         """Before anything is written: at once. Afterwards it asks, like closing the window."""

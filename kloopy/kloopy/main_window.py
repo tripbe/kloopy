@@ -70,6 +70,7 @@ from .custom_channel import (
     WHEEL_MODE_LABELS,
     describe_wheel_turn,
 )
+from .help_window import open_help, report_text
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, layer_gesture_codes, names_in_effect
@@ -1144,6 +1145,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.view_menu.addAction(act_hud)
         self.view_menu.addSeparator()
         help_menu = submenu(self.menuBar(), "&Help")
+        act_help = QAction("&Troubleshooting", self)
+        act_help.setShortcut(QKeySequence("F1"))
+        act_help.triggered.connect(lambda: open_help(parent=self))
+        help_menu.addAction(act_help)
+        help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu
         act_about.triggered.connect(self._show_about)
@@ -1188,6 +1194,16 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         from .about_dialog import AboutDialog
 
         AboutDialog(self).exec()
+
+    def report_details(self) -> str:
+        """For the help window's "Copy Details for a Report"."""
+        if self._no_trackball:
+            found = bool(self._find_trackballs())
+            return report_text(self.model if found else None,
+                               state="plugged in, but it can't be opened" if found else "not found")
+        mock = isinstance(self.device, MockPloopyDevice)
+        return report_text(self.model, self.custom_fw_panel.telemetry, len(self.keymap),
+                           "simulated" if mock else "connected" if self.device.connected else "disconnected")
 
     def _build_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None
