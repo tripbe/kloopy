@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 from .plain_text import QMessageBox, plain
 from . import macro_presets, platform_support
 from .qt_util import submenu
+from .help_window import MACRO_WRONG, open_help
 from .key_dialog import KeyDialog
 from .keycodes import format_keycode
 from .macro_recorder import MacroRecorderButton
@@ -163,6 +164,10 @@ class MacroEditor(QWidget):
         self.lbl_rec_notice.setWordWrap(True)
         self.lbl_rec_notice.hide()
         rbv.addWidget(self.lbl_rec_notice)
+        self.btn_rec_help = QPushButton("Help")
+        self.btn_rec_help.clicked.connect(lambda: open_help(MACRO_WRONG, self))
+        self.btn_rec_help.hide()
+        rbv.addWidget(self.btn_rec_help, alignment=Qt.AlignmentFlag.AlignLeft)
         opt_row = QHBoxLayout()
         self.chk_delays = QCheckBox("Record pauses longer than")
         self.chk_delays.setChecked(True)
@@ -599,6 +604,7 @@ class MacroEditor(QWidget):
             text = "\n".join(filter(None, (self.lbl_rec_notice.text(), text)))
         self.lbl_rec_notice.setText(text)
         self.lbl_rec_notice.setVisible(bool(text))
+        self.btn_rec_help.setVisible(bool(text))
 
     def _on_keyboard_lost(self) -> None:
         self._show_rec_notice(

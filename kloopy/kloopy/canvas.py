@@ -67,6 +67,7 @@ class TrackballCanvas(QWidget):
     ) -> None:
         super().__init__(parent)
         self._show_codes = True
+        self._compact = False
         self.setMinimumSize(400, 440)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
@@ -140,11 +141,23 @@ class TrackballCanvas(QWidget):
         self._show_codes = on
         self.update()
 
-    def set_model(self, model: DeviceModel) -> None:
-        self._model = model
+    def _codes_fit(self) -> bool:
+        return self._show_codes and self.height() >= 340  # else they run into the names
+
+    def set_compact(self, on: bool) -> None:
+        """Something else needs room below the picture: it may get smaller then."""
+        self._compact = on
+        self._set_minimum()
+
+    def _set_minimum(self) -> None:
+        model = self._model
         # room for the gesture panel below the device when the window is narrow
         panel = model.gesture_cells_col >= 0 and model.model_id != "nano2"
-        self.setMinimumSize(400, 600 if panel else 440)
+        self.setMinimumSize(400, 280 if self._compact else 600 if panel else 440)
+
+    def set_model(self, model: DeviceModel) -> None:
+        self._model = model
+        self._set_minimum()
         self._keycodes = [0x0001] * model.cols
         self._pressed_cols = [False] * model.cols
         self._selected_col = min(self._selected_col, model.cols - 1)
@@ -927,7 +940,7 @@ class TrackballCanvas(QWidget):
                 painter.drawText(
                     label_rect,
                     Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                    short_button_label(kc) if self._show_codes else basic_button_label(kc),
+                    short_button_label(kc) if self._codes_fit() else basic_button_label(kc),
                 )
 
             # On Ploopy A+ scroll wheels (#7 and #8), show configured wheel turning mode too
@@ -952,7 +965,7 @@ class TrackballCanvas(QWidget):
                     turn_text = fm.elidedText(turn_text, Qt.TextElideMode.ElideRight, turn_rect.width())
                 painter.drawText(turn_rect, Qt.AlignmentFlag.AlignCenter, turn_text)
 
-            if not self._show_codes:
+            if not self._codes_fit():
                 continue
             # Small QMK keycode footer
             code_font = QFont("monospace")

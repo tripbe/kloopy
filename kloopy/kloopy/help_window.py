@@ -41,7 +41,8 @@ HELP_FILE = resources.DATA_DIR / "help" / "troubleshooting.md"
 NOT_FOUND = "not-found"
 FLASH_STUCK = "flash-stuck"
 MAP_GONE = "map-gone"
-LINKED_TOPICS = (NOT_FOUND, FLASH_STUCK, MAP_GONE)
+MACRO_WRONG = "macro-wrong"
+LINKED_TOPICS = (NOT_FOUND, FLASH_STUCK, MAP_GONE, MACRO_WRONG)
 
 _ID = re.compile(r"<!--\s*id:\s*([\w-]+)\s*-->")
 

@@ -12,6 +12,7 @@ from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from tests_support import OwnDrop  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtCore import QSize  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
 
 from kloopy import app as app_module  # noqa: E402
@@ -76,6 +77,32 @@ class PagesTests(unittest.TestCase):
                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
         # these two show only in some situations, whatever the mode
         self.assertLessEqual(controls - seen, {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"})
+
+    def test_nothing_covers_the_picture(self):
+        """The wheel's card needs room below the picture, also in the smallest window."""
+        for mode in (EXPERT, BASIC):
+            win = self.window(mode)
+            win.show_page("buttons")
+            win.show()
+            for col, advanced in ((7, False), (7, True), (6, False), (2, False)):
+                win._on_button_selected(col)
+                win.btn_wheel_advanced.setChecked(advanced)
+                for size in (win.minimumSizeHint(), QSize(1300, 820)):
+                    with self.subTest(mode=mode, col=col, advanced=advanced, size=(size.width(), size.height())):
+                        for _ in range(4):  # wrapped text settles its height in steps
+                            win.resize(size)
+                            self.app.processEvents()
+                        text, card = win.selection_summary, win.wheel_context_box
+                        self.assertEqual(card.isVisible(), col >= 6)
+                        below = [w for w in (text, card) if w.isVisible()]
+                        for upper, lower in zip([win.canvas, *below], below):
+                            self.assertLess(upper.geometry().bottom(), lower.geometry().top())
+                        if text.isVisible():
+                            self.assertGreaterEqual(text.height(), text.heightForWidth(text.width()))
+                        if card.isVisible():
+                            info = win.lbl_wheel_ctx_info
+                            self.assertGreaterEqual(info.height(), info.heightForWidth(info.width()))
+                        self.assertLessEqual(win.minimumSizeHint().height(), 760)
 
     def test_expert_mode_has_a_number_next_to_every_slider(self):
         win = self.window(EXPERT)

@@ -420,13 +420,13 @@ class ProfileStoreTests(unittest.TestCase):
 
                 win._on_button_selected(6)  # #7 Left Wheel -> visible with Vert Scroll!
                 self.assertFalse(win.wheel_context_box.isHidden())
-                self.assertIn("Smooth Vertical Scroll", win.selection_summary.text())
+                self.assertIn("Smooth Vertical Scroll", win.lbl_wheel_ctx_info.text())
 
                 # Edit #8 Right Wheel on Layer 3 directly from the contextual card
                 win._on_layer_changed(3)
                 win._on_button_selected(7)
                 self.assertFalse(win.wheel_context_box.isHidden())
-                self.assertIn("LCG(KC_RGHT)", win.selection_summary.text())
+                self.assertIn("LCG(KC_RGHT)", win.lbl_wheel_ctx_info.text())
                 win.chk_ctx_wheel_invert.setChecked(True)  # saved on the trackball at once
                 self.assertTrue(client.read_wheels().invert_right)
 

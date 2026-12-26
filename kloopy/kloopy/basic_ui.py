@@ -106,6 +106,26 @@ def heading(text: str, size: float = 1.2) -> QLabel:
     return lbl
 
 
+class WrappedLabel(QLabel):
+    """Wrapped text that reserves the height it needs at its width. A layout's smallest size doesn't
+    count wrapped lines, so in a low window other things would cover them."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        self._reserve()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._reserve()
+
+    def _reserve(self) -> None:
+        self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+
+
 def muted(text: str) -> QLabel:
     lbl = QLabel(text)
     lbl.setWordWrap(True)

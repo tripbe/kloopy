@@ -156,6 +156,9 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.slot(), [("down", ALT), ("tap", F2), ("up", ALT)])  # nothing stays held
         self.assertFalse(self.ed.lbl_rec_notice.isHidden())
         self.assertIn("Another window took the keyboard", self.ed.lbl_rec_notice.text())
+        with mock.patch.object(me, "open_help") as opened:
+            self.ed.btn_rec_help.click()
+        self.assertEqual(opened.call_args.args[0], "macro-wrong")
         rec.setChecked(True)  # the next recording starts clean
         self.assertTrue(self.ed.lbl_rec_notice.isHidden())
         rec.setChecked(False)

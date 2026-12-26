@@ -155,7 +155,7 @@ from .profiles import (
     save_layout_json,
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
-from .basic_ui import ModeToggle, basic_name
+from .basic_ui import ModeToggle, WrappedLabel, basic_name
 from .guide_on_quit import GuideOnQuitMixin
 from .saving import TICK_MS, SavingMixin
 
@@ -536,8 +536,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         self.canvas.menuRequested.connect(self._popup_button_menu)
         left_layout.addWidget(self.canvas, stretch=1)
 
-        self.selection_summary = QLabel()
-        self.selection_summary.setWordWrap(True)
+        self.selection_summary = WrappedLabel()
         self.selection_summary.setStyleSheet("padding: 6px;")
         left_layout.addWidget(self.selection_summary)
 
@@ -766,8 +765,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         v.setContentsMargins(8, 6, 8, 6)
         v.setSpacing(4)
 
-        self.lbl_wheel_ctx_info = QLabel("")
-        self.lbl_wheel_ctx_info.setWordWrap(True)
+        self.lbl_wheel_ctx_info = WrappedLabel()
         v.addWidget(self.lbl_wheel_ctx_info)
 
         # Custom FW inline editor row
@@ -2230,14 +2228,14 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             )
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br>"
-                f"<b>Pressing it:</b> {html.escape(describe_keycode(kc, own))}<br><b>Turning it:</b> {turn_detail}"
+                f"<b>Pressing it:</b> {html.escape(describe_keycode(kc, own))}"
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
                 f"<b>Press (L{self.current_layer}):</b> {html.escape(describe_keycode(kc, own))} "
-                f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)<br>"
-                f"<b>Turn (L{self.current_layer}):</b> {turn_detail}{kde_sf}"
+                f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
             )
-            self._populate_wheel_context_box(is_right, turn_detail)
+            self._populate_wheel_context_box(is_right, turn_detail, kde_sf if self.ui_mode == EXPERT else "")
+            self.canvas.set_compact(True)
             self.wheel_context_box.setVisible(True)
         else:
             self.selection_summary.setText(
@@ -2251,11 +2249,12 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                 + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
+            self.canvas.set_compact(False)
         self._refresh_preview()
 
         self._sync_all_shortcut_fields_from_keycode(kc)
 
-    def _populate_wheel_context_box(self, is_right: bool, turn_detail: str) -> None:
+    def _populate_wheel_context_box(self, is_right: bool, turn_detail: str, speed: str = "") -> None:
         wheel_title = "#8 Right Scroll Wheel" if is_right else "#7 Left Scroll Wheel"
         self.wheel_context_box.setTitle(f"{wheel_title} — Turning (Layer {self.current_layer})")
 
@@ -2274,7 +2273,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                 f"Horiz divisor {cfg.wheels.horiz_speed_div} • "
                 f"Tick {cfg.wheels.keycode_tick_size}"
             )
-            self.lbl_wheel_ctx_info.setText(f"Active: <b>{turn_detail}</b><br><small>{div_info}</small>")
+            self.lbl_wheel_ctx_info.setText(f"Active: <b>{turn_detail}</b><br><small>{div_info}{speed}</small>")
 
             self._syncing_wheel_ctx = True
             try:
