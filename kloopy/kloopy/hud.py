@@ -1949,8 +1949,8 @@ class HudController(QObject):
             return
         if self._held is not None or self._active is not None or self.ring.showing_ring():
             return  # a ring open, held or on its way wins: no message over it
-        color = link.layer_color(ev.layer) if self.settings.layer_border else None
-        self._show_message(link.layer_title(ev.layer), color, self.settings.layer_message_ms)
+        # always in its colour: `layer_border` is about the ring's edge, this is about the layer
+        self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), self.settings.layer_message_ms)
 
     def _show_message(self, text: str, color: Optional[str], ms: int) -> None:
         """One message at a time: the newer replaces it in place and its time restarts.

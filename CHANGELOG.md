@@ -24,6 +24,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   your gestures. A setting decides whether their actions are carried out. Any trackball button ends it.
 - **The action's name after a quick gesture**: the gesture guide can show it for a moment when the ring didn't
   appear. Off by default; switch it on in the guide's settings.
+- **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the
+  layer's colour. In the guide's settings, choose Off, wheels only or every layer change, and for how long.
 - **Zoom with the ball** (firmware): hold the key and roll. It sends Ctrl + scroll; there is one with Cmd for macOS.
 - **More settings memory** (firmware, experimental): a build option that takes 224 bytes from the macros for a second
   Drag action set, a pause after each Drag action, and layers where the ball makes gestures. The new

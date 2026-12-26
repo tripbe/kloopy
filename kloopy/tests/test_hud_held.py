@@ -265,6 +265,11 @@ class LayerMessageTests(_HeldBase, unittest.TestCase):
         self.assertEqual(self.ring.border_color.name(), self.link.layer_color(1))
         self.assertTrue(spin_until(lambda: not self.ring.isVisible(), 300 + hud.FADE_MS + 2000))
 
+    def test_in_its_colour_without_the_ring_edge(self):
+        self.ctl.settings.layer_border = False  # about the ring, not about this message
+        self.layer(1)
+        self.assertEqual(self.ring.border_color.name(), self.link.layer_color(1))
+
     def test_tray_and_active_layer_at_once(self):
         changed = []
         self.ctl.layer_changed.connect(lambda l: changed.append(l.active_layer))
