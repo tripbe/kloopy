@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.5.1 (2026-12-27)
+## 0.6.0 (2026-12-27)
 
 - **Security:** on computers with several users, only you can reach Kloopy's windows and gesture guide now.
   Names and notes from imported files are always shown as plain text, so they can't change how a
