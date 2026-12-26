@@ -273,7 +273,7 @@ Flashing, the live test and switching the trackball wait until the preview is cl
 New firmware takes three steps:
 
 1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, All features, and on the Nano 2 Click / hold for
-   gestures), a `.uf2` file from this computer, one of your earlier builds, or, in expert mode, your own
+   gestures), a `.uf2` file from this computer, an earlier build or file, or, in expert mode, your own
    build or Ploopy's original firmware.
 2. **Check** it: what the trackball runs now, what the new firmware is, and anything to know first. Kloopy
    refuses damaged files and files for another chip or another Ploopy. If a file doesn't say which trackball

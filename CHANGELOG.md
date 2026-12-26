@@ -31,6 +31,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   changed the hand is no longer there by default.
 - **Restore this layer's defaults…** in the right-click menu of every layer tab.
 - **Moving and swapping layers** takes the LED effect and "the ball makes gestures here" along.
+- **Which firmware file is on the trackball**: the Firmware page says when Kloopy flashed it and from which file, and
+  whether it was flashed some other way since. New firmware also reports the time it was built, so two builds from
+  one day can be told apart (firmware). Files from disk that you flash are kept, so you can go back to them.
 - **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
   it, too. Off by default. A line under a tab always marks the layer the trackball is on.
 - **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the

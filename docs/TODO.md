@@ -113,6 +113,12 @@ Flash gets the variant choice anyway; about half a day with tests.
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
 
+## Flashing with two trackballs of the same model plugged in
+
+After copying, the window waits for the trackball to disappear (`_target_present()`), which never happens while the
+second one is there, so it reports a failure although the flash worked (read in the code, not tried). Compare the
+serial numbers before and after instead. It touches the flashing safety checks: test with two real trackballs.
+
 ## Firmware manager: one list for all firmware (0.7, agreed 2026-12-26)
 
 0.6 records what was flashed to each trackball (`firmware_log.py`) and keeps files from disk in the library

@@ -179,9 +179,11 @@ The same window is also the firmware manager:
   write access there: fork this repo (`gh repo fork tripbe/kloopy --clone`), enable
   workflows in your fork's Actions tab (GitHub turns them off in new forks), and start
   Kloopy from your fork.
-- **Firmware Library…:** every build is kept (the newest 10 per product, plus the one
-  flashed last) with its recipe, date, build method and git commit. Flash any of them
-  again to go back.
+- **Firmware Library…:** every build is kept with its recipe, date, build method and git commit, and
+  every file from disk that Kloopy flashed (the newest 10 of each per product, plus the one flashed last).
+  Flash any of them again to go back.
+- **What is installed:** the Firmware page says when Kloopy flashed the trackball and from which file, and
+  tells you if it was flashed some other way since.
 
 **Button map and flashing:** VIA resets the button map and macros whenever the new
 firmware was built on a different day than the one on the trackball. Trackball settings
