@@ -292,8 +292,12 @@ gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so 
 gesture on each layer that goes back (`presets/layers/gesture-layers-nano2.json`).
 
 Two keys make gestures without holding a button: **Gestures on / off** (the ball makes one gesture after the
-other until you press it again) and **Next flick is a gesture**. A third, **Zoom with the ball**, sends
-Ctrl + scroll while held. They need Kloopy's firmware from 0.6 or later.
+other until you press it again, or don't move the ball for 3 seconds; the time can be set) and **Next flick is a
+gesture**. A third, **Zoom with the ball**, sends Ctrl + scroll while held. They need Kloopy's firmware from 0.6 or later.
+
+**Layer up** and **Layer down** go to the next or previous layer that has something on it, and round through the
+normal layer. They work on buttons, gestures and, with the choice **Layers**, on the A+'s scroll wheels (firmware
+from 0.6 or later).
 
 | Nano 2: the gesture wheel | The gesture guide (`kloopy --hud`) |
 |---|---|
