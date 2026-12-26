@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from . import platform_support
 from .custom_channel import TapHoldSlot
 from .keycodes import parse_keycode
-from .macros import MacroSlot, MacroStep, steps_for_keycode
+from .macros import MacroSlot, MacroStep, steps_for_keycode, validate_step
 
 PRESETS_FILE = Path(__file__).resolve().parent / "data" / "presets.json"
 PRESETS_SCHEMA = "kloopy-presets-v1"
@@ -167,6 +167,25 @@ def system_for_this_computer() -> str:
     if platform_support.IS_MACOS:
         return "macOS"
     return "KDE / Linux"
+
+
+# How each system starts a program by name: what to call that, the shortcut, and how long it takes to open
+LAUNCHERS = {
+    "KDE / Linux": ("Alt+F2", "LALT(KC_F2)", 400),
+    "Windows": ("Win+R", "LGUI(KC_R)", 500),
+    "macOS": ("Cmd+Space", "LGUI(KC_SPC)", 500),
+}
+
+
+def launch_steps(program: str, system: Optional[str] = None) -> List[MacroStep]:
+    """Open the system's launcher, type the program's name, wait for its results, press Enter."""
+    _label, keys, wait = LAUNCHERS[system or system_for_this_computer()]
+    steps = steps_for_keycode(parse_keycode(keys)) + [
+        MacroStep("delay", wait), MacroStep("text", program.strip()), MacroStep("delay", 300),
+        MacroStep("tap", 0x28)]
+    for step in steps:
+        validate_step(step)
+    return steps
 
 
 def all_presets() -> Sequence[MacroPreset]:

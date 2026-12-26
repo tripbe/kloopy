@@ -6,7 +6,6 @@ import copy
 from typing import Dict, List, Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -27,98 +26,29 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox, plain
-from . import macro_presets
+from . import macro_presets, platform_support
 from .qt_util import submenu
 from .keycodes import format_keycode, parse_keycode
+from .macro_recorder import MacroRecorderButton
 from .macros import (
     macro_title,
     MacroError,
     MacroSlot,
     MacroStep,
     encode_buffer,
-    simplify_presses,
     steps_for_keycode,
     summarize,
     validate_step,
 )
-from .qt_keys import qmk_for_qt_key
 
 
-class MacroRecorderButton(QPushButton):
-    """Checkable button: while checked it grabs the keyboard and records presses/releases."""
-
-    recorded = pyqtSignal(list)  # List[MacroStep]
-
-    IDLE_TEXT = "● Record Keys"
-    REC_TEXT = "■ Recording… type now, click here to stop"
-
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(self.IDLE_TEXT, parent)
-        self.setCheckable(True)
-        self.record_delays = True
-        self.min_delay_ms = 50
-        self.combine_taps = True
-        self._events: List[tuple] = []  # (kind, keycode, timestamp_ms)
-        self._held: List[int] = []
-        self.toggled.connect(self._on_toggled)
-
-    def _on_toggled(self, on: bool) -> None:
-        if on:
-            self._events = []
-            self._held = []
-            self.setText(self.REC_TEXT)
-            self.grabKeyboard()
-        else:
-            self.releaseKeyboard()
-            self.setText(self.IDLE_TEXT)
-            steps = self.steps_from_events(self._events)
-            # keys still held when recording stopped get released at the end
-            steps += [MacroStep("up", kc) for kc in reversed(self._held)]
-            if steps:
-                self.recorded.emit(steps)
-
-    def feed(self, kind: str, qt_key: int, timestamp_ms: int) -> None:
-        """Record one key event (also used by tests)."""
-        kc = qmk_for_qt_key(qt_key)
-        if kc is None:
-            return
-        if kind == "down":
-            if kc in self._held:
-                return  # auto-repeat
-            self._held.append(kc)
-        else:
-            if kc not in self._held:
-                return
-            self._held.remove(kc)
-        self._events.append((kind, kc, timestamp_ms))
-
-    def steps_from_events(self, events: List[tuple]) -> List[MacroStep]:
-        steps: List[MacroStep] = []
-        last_t: Optional[int] = None
-        for kind, kc, t in events:
-            if self.record_delays and last_t is not None:
-                gap = t - last_t
-                if gap >= self.min_delay_ms:
-                    steps.append(MacroStep("delay", min(gap, 60000)))
-            last_t = t
-            steps.append(MacroStep(kind, kc))
-        return simplify_presses(steps) if self.combine_taps else steps
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
-        if not self.isChecked():
-            super().keyPressEvent(event)
-            return
-        if not event.isAutoRepeat():
-            self.feed("down", event.key(), event.timestamp())
-        event.accept()
-
-    def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802
-        if not self.isChecked():
-            super().keyReleaseEvent(event)
-            return
-        if not event.isAutoRepeat():
-            self.feed("up", event.key(), event.timestamp())
-        event.accept()
+def recording_hint(desktop: str) -> str:
+    """What the recorder can't catch, with this system's examples."""
+    taken = {"windows": "Win+R or Alt+Tab", "macos": "Cmd+Space or Cmd+Tab",
+             "kde": "Alt+F2 or most with Meta"}.get(desktop, "Alt+F2 or most with Super")
+    return (f"Records the keys you type while this window is in front. It can't record mouse clicks, what you type "
+            f"in other windows, and shortcuts your system uses itself, such as {taken}. "
+            "Add those with the buttons above.")
 
 
 class MacroEditor(QWidget):
@@ -128,6 +58,8 @@ class MacroEditor(QWidget):
     macrosReplaced = pyqtSignal(object)  # the slots as they were before saving, for Undo
     macrosSaved = pyqtSignal()
     statusMessage = pyqtSignal(str)
+    TEXT_LABEL = "Text to type. A new line here is the Enter key there."
+
     githubRequested = pyqtSignal()  # "Import Presets…" in the presets menu (the Import window)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -162,7 +94,7 @@ class MacroEditor(QWidget):
         name_row = QHBoxLayout()
         name_row.addWidget(QLabel("Name:"))
         self.edt_name = QLineEdit()
-        self.edt_name.setPlaceholderText("e.g. Signature, Paste plain text…")
+        self.edt_name.setPlaceholderText("for example Signature")
         self.edt_name.textEdited.connect(self._on_name_edited)
         name_row.addWidget(self.edt_name, stretch=1)
         rv.addLayout(name_row)
@@ -171,6 +103,7 @@ class MacroEditor(QWidget):
         self.step_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.step_list.model().rowsMoved.connect(self._sync_steps_from_list)
         self.step_list.itemDoubleClicked.connect(self._edit_step)
+        self.step_list.currentRowChanged.connect(lambda _row: self._update_step_buttons())
         rv.addWidget(self.step_list, stretch=1)
 
         add_row = QHBoxLayout()
@@ -180,23 +113,39 @@ class MacroEditor(QWidget):
         self.btn_add_text.clicked.connect(self._add_text)
         self.btn_add_delay = QPushButton("+ Wait…")
         self.btn_add_delay.clicked.connect(self._add_delay)
-        self.btn_presets = QPushButton("Presets ▾")
+        self.btn_launch = QPushButton("+ Start a Program…")
+        self.btn_launch.setToolTip("Adds the steps that open a program by its name")
+        self.btn_launch.clicked.connect(self._add_launch)
+        self.btn_presets = QPushButton("Presets")
         self.btn_presets.setToolTip("Ready-made macros for KDE / Linux, Windows and macOS, and test macros")
         self.btn_presets.setMenu(self._build_preset_menu())
-        for b in (self.btn_add_key, self.btn_add_text, self.btn_add_delay, self.btn_presets):
+        for b in (self.btn_add_key, self.btn_add_text, self.btn_add_delay):
             add_row.addWidget(b)
         rv.addLayout(add_row)
+        more_row = QHBoxLayout()
+        more_row.addWidget(self.btn_launch)
+        more_row.addWidget(self.btn_presets)
+        rv.addLayout(more_row)
 
         edit_row = QHBoxLayout()
+        self.btn_edit = QPushButton("Edit Step…")
+        self.btn_edit.setToolTip("Change the selected step. A double click on it does the same.")
+        self.btn_edit.clicked.connect(lambda: self._edit_step(self.step_list.currentItem()))
         self.btn_up = QPushButton("↑")
+        self.btn_up.setAccessibleName("Move step up")
+        self.btn_up.setToolTip("Move the selected step up. You can also drag it.")
         self.btn_up.clicked.connect(lambda: self._move_step(-1))
         self.btn_down = QPushButton("↓")
+        self.btn_down.setAccessibleName("Move step down")
+        self.btn_down.setToolTip("Move the selected step down. You can also drag it.")
         self.btn_down.clicked.connect(lambda: self._move_step(1))
         self.btn_del = QPushButton("Delete Step")
         self.btn_del.clicked.connect(self._delete_step)
         self.btn_clear = QPushButton("Clear Macro")
         self.btn_clear.clicked.connect(self._clear_macro)
-        for b in (self.btn_up, self.btn_down, self.btn_del, self.btn_clear):
+        for b in (self.btn_up, self.btn_down):
+            b.setMaximumWidth(44)
+        for b in (self.btn_edit, self.btn_up, self.btn_down, self.btn_del, self.btn_clear):
             edit_row.addWidget(b)
         rv.addLayout(edit_row)
 
@@ -204,7 +153,15 @@ class MacroEditor(QWidget):
         rbv = QVBoxLayout(rec_box)
         self.recorder = MacroRecorderButton()
         self.recorder.recorded.connect(self._on_recorded)
+        self.recorder.started.connect(lambda: self._show_rec_notice(""))
+        self.recorder.lostKeyboard.connect(self._on_keyboard_lost)
+        self.recorder.unknownKeys.connect(self._on_unknown_keys)
         rbv.addWidget(self.recorder)
+        self.lbl_rec_notice = QLabel()
+        self.lbl_rec_notice.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_rec_notice.setWordWrap(True)
+        self.lbl_rec_notice.hide()
+        rbv.addWidget(self.lbl_rec_notice)
         opt_row = QHBoxLayout()
         self.chk_delays = QCheckBox("Record pauses longer than")
         self.chk_delays.setChecked(True)
@@ -212,17 +169,19 @@ class MacroEditor(QWidget):
         self.spn_min_delay.setRange(10, 5000)
         self.spn_min_delay.setValue(50)
         self.spn_min_delay.setSuffix(" ms")
-        self.chk_taps = QCheckBox("Join press + release into taps")
+        self.chk_taps = QCheckBox("One step for pressing and releasing a key")
         self.chk_taps.setChecked(True)
+        self.chk_text = QCheckBox("One text step for typed words")
+        self.chk_text.setToolTip("Letters, digits and spaces. Pauses under a second between them are left out.\n"
+                                 "Off: one step for each key.")
+        self.chk_text.setChecked(True)
         for w in (self.chk_delays, self.spn_min_delay):
             opt_row.addWidget(w)
         opt_row.addStretch(1)
         rbv.addLayout(opt_row)
         rbv.addWidget(self.chk_taps)
-        rec_hint = QLabel(
-            "KDE global shortcuts (Meta+…) are caught by Plasma before the app sees them; "
-            "add those with “+ Key / Shortcut…”."
-        )
+        rbv.addWidget(self.chk_text)
+        rec_hint = QLabel(recording_hint(platform_support.desktop()))
         rec_hint.setWordWrap(True)
         rec_hint.setStyleSheet("color: gray;")
         rbv.addWidget(rec_hint)
@@ -230,17 +189,21 @@ class MacroEditor(QWidget):
         self.chk_delays.toggled.connect(self._sync_recorder_options)
         self.spn_min_delay.valueChanged.connect(self._sync_recorder_options)
         self.chk_taps.toggled.connect(self._sync_recorder_options)
+        self.chk_text.toggled.connect(self._sync_recorder_options)
         self._sync_recorder_options()
         split.addWidget(right)
         split.setSizes([220, 360])
         v.addWidget(split, stretch=1)
 
-        note = QLabel("Text is typed as on a US keyboard layout.")
+        note = QLabel("Text is typed as on a US keyboard. If your computer is set to another layout, some "
+                      "characters come out different, for example y and z on a German one.")
+        note.setWordWrap(True)
         note.setStyleSheet("color: gray;")
         v.addWidget(note)
 
         bottom = QHBoxLayout()
         self.btn_assign = QPushButton("Set on selected button")
+        self.btn_assign.setToolTip("Give this macro to the button that is selected in the picture")
         self.btn_assign.clicked.connect(self._assign)
         self.btn_revert = QPushButton("Cancel")
         self.btn_revert.setToolTip("Drop the changes since the last Done")
@@ -365,6 +328,8 @@ class MacroEditor(QWidget):
     # ---- public API -------------------------------------------------------
     def set_slots(self, device, slots: List[MacroSlot], buffer_size: int) -> None:
         """Show the macros read from `device` (None: nothing to edit)."""
+        self.recorder.cancel()  # its steps belong to the macros shown before
+        self._show_rec_notice("")
         self._device = device
         self._buffer_size = buffer_size
         self._saved = copy.deepcopy(slots)
@@ -378,8 +343,9 @@ class MacroEditor(QWidget):
             self.lbl_state.setText("Connect a trackball to edit its macros.")
         else:
             self.lbl_state.setText(
-                f"{len(slots)} macro slots. Assign a macro to a button on the Buttons page "
-                "(Macros) or with the button below."
+                "A macro plays keys, text and waits, one after the other. Choose one of the "
+                f"{len(slots)} slots, add steps and click Done. Then give the macro to a button: "
+                "with the button below, or on the Buttons page under Macros."
             )
         self._rebuild_slot_list(select=max(0, self._current))
         self._update_dirty()
@@ -408,6 +374,7 @@ class MacroEditor(QWidget):
     def save_to_device(self) -> bool:
         if self._device is None:
             return False
+        self.recorder.stop()
         try:
             data = encode_buffer([s.steps for s in self._slots], self._buffer_size)
             self._device.write_macro_buffer(data)
@@ -505,6 +472,7 @@ class MacroEditor(QWidget):
             used = len(encode_buffer([s.steps for s in self._slots], 1 << 30))
         except MacroError:
             used = 0
+        self._update_step_buttons()
         size = max(self._buffer_size, 1)
         self.usage.setRange(0, size)
         self.usage.setValue(min(used, size))
@@ -515,6 +483,30 @@ class MacroEditor(QWidget):
         self.btn_save.setText("Done •" if dirty else "Done")
         if too_big:
             self.statusMessage.emit(f"Macros need {used} bytes; the trackball has {self._buffer_size}.")
+
+    def _update_step_buttons(self) -> None:
+        row, count = self.step_list.currentRow(), self.step_list.count()
+        for b, on in ((self.btn_edit, row >= 0), (self.btn_del, row >= 0), (self.btn_up, row > 0),
+                      (self.btn_down, 0 <= row < count - 1), (self.btn_clear, count > 0)):
+            b.setEnabled(self._device is not None and on)
+
+    def _add_launch(self) -> None:
+        label = macro_presets.LAUNCHERS[macro_presets.system_for_this_computer()][0]
+        name, ok = QInputDialog.getText(
+            self, "Start a Program",
+            f"The program's name, as you would type it after {label}, for example vlc:")
+        if not ok or not name.strip():
+            return
+        try:
+            steps = macro_presets.launch_steps(name)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Added", str(exc))
+            return
+        slot = self._slots[self._current]
+        if not slot.steps and not slot.name:
+            slot.name = f"Start {name.strip()}"
+            self.edt_name.setText(slot.name)
+        self.append_steps(steps)
 
     def _add_key(self) -> None:
         text, ok = QInputDialog.getText(
@@ -532,7 +524,7 @@ class MacroEditor(QWidget):
         self.append_steps(steps)
 
     def _add_text(self) -> None:
-        text, ok = QInputDialog.getText(self, "Add Text", "Text to type (US keyboard characters):")
+        text, ok = QInputDialog.getMultiLineText(self, "Add Text", self.TEXT_LABEL)
         if not ok or not text:
             return
         step = MacroStep("text", text)
@@ -544,19 +536,21 @@ class MacroEditor(QWidget):
         self.append_steps([step])
 
     def _add_delay(self) -> None:
-        ms, ok = QInputDialog.getInt(self, "Add Wait", "Wait (ms):", 100, 0, 60000, 10)
+        ms, ok = QInputDialog.getInt(self, "Add Wait", "Wait in milliseconds (1000 = 1 second):", 100, 0, 60000, 10)
         if ok:
             self.append_steps([MacroStep("delay", ms)])
 
-    def _edit_step(self, item: QListWidgetItem) -> None:
+    def _edit_step(self, item: Optional[QListWidgetItem]) -> None:
+        if item is None:
+            return
         step: MacroStep = item.data(Qt.ItemDataRole.UserRole)
         if step.kind == "delay":
-            ms, ok = QInputDialog.getInt(self, "Edit Wait", "Wait (ms):", int(step.value), 0, 60000, 10)
+            ms, ok = QInputDialog.getInt(self, "Edit Wait", "Wait in milliseconds (1000 = 1 second):", int(step.value), 0, 60000, 10)
             if not ok:
                 return
             new = MacroStep("delay", ms)
         elif step.kind == "text":
-            text, ok = QInputDialog.getText(self, "Edit Text", "Text to type:", text=str(step.value))
+            text, ok = QInputDialog.getMultiLineText(self, "Edit Text", self.TEXT_LABEL, str(step.value))
             if not ok or not text:
                 return
             new = MacroStep("text", text)
@@ -605,6 +599,21 @@ class MacroEditor(QWidget):
         self.append_steps(steps)
         self.statusMessage.emit(f"Recorded {len(steps)} steps into M{self._current}.")
 
+    def _show_rec_notice(self, text: str) -> None:
+        """Under the Record button until the next recording; one can add to another. "" clears it."""
+        if text:
+            text = "\n".join(filter(None, (self.lbl_rec_notice.text(), text)))
+        self.lbl_rec_notice.setText(text)
+        self.lbl_rec_notice.setVisible(bool(text))
+
+    def _on_keyboard_lost(self) -> None:
+        self._show_rec_notice(
+            "⚠ Another window took the keyboard, so recording stopped. What you typed there is not in the macro: "
+            "add it with “+ Text…” and “+ Key / Shortcut…”. To open a program, use “+ Start a Program…”.")
+
+    def _on_unknown_keys(self, keys: List[str]) -> None:
+        self._show_rec_notice(f"⚠ Left out, because a macro can't type it: {'  '.join(keys)}")
+
     def _assign(self) -> None:
         if 0 <= self._current < len(self._slots):
             if self.is_dirty():
@@ -615,3 +624,5 @@ class MacroEditor(QWidget):
         self.recorder.record_delays = self.chk_delays.isChecked()
         self.recorder.min_delay_ms = self.spn_min_delay.value()
         self.recorder.combine_taps = self.chk_taps.isChecked()
+        self.recorder.join_text = self.chk_text.isChecked()
+        self.chk_text.setEnabled(self.chk_taps.isChecked())  # single presses and releases, or words

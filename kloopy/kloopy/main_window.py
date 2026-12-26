@@ -211,14 +211,15 @@ class ShortcutRecorderButton(QPushButton):
             return
 
         qmk_mod = 0
+        mac = platform_support.IS_MACOS  # Qt calls Cmd "Control" there, and Control "Meta"
         if mods & Qt.KeyboardModifier.ControlModifier:
-            qmk_mod |= QK_LCTL
+            qmk_mod |= QK_LGUI if mac else QK_LCTL
         if mods & Qt.KeyboardModifier.ShiftModifier:
             qmk_mod |= QK_LSFT
         if mods & Qt.KeyboardModifier.AltModifier:
             qmk_mod |= QK_LALT
         if mods & Qt.KeyboardModifier.MetaModifier:
-            qmk_mod |= QK_LGUI
+            qmk_mod |= QK_LCTL if mac else QK_LGUI
 
         code = qmk_mod | basic
         self.setChecked(False)

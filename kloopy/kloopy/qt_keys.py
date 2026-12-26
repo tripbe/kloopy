@@ -93,8 +93,11 @@ _SHIFTED = {
 }
 
 
-def qmk_for_qt_key(key: int) -> Optional[int]:
-    """Basic QMK keycode for a Qt key (modifiers included), or None if unknown."""
+def qmk_for_qt_key(key: int, mac: bool = False) -> Optional[int]:
+    """Basic QMK keycode for a Qt key (modifiers included), or None if unknown. mac: Qt calls the
+    Cmd key Control there, and the Control key Meta."""
+    if mac and key in (Qt.Key.Key_Control, Qt.Key.Key_Meta):
+        return 0x00E3 if key == Qt.Key.Key_Control else 0x00E0
     if key in QT_MODIFIER_TO_QMK:
         return QT_MODIFIER_TO_QMK[key]
     if key in QT_KEY_TO_QMK:

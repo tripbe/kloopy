@@ -307,6 +307,7 @@ class SavingMixin:
     def _confirm_unsaved(self, what: str) -> bool:
         """Before `what`: nothing may be left waiting. Asks only if something is. True: go on."""
         self._settle_settings()
+        self.macro_editor.recorder.stop()  # what was recorded so far counts as unsaved too
         items = (self.pending_items() or part_names(self._pending_parts())) + self._drafts()
         if not items:
             return True
