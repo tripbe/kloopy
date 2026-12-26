@@ -24,6 +24,14 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **More settings memory** (firmware, experimental): a build option that takes 224 bytes from the macros for a second
   Drag action set, a pause after each Drag action, and layers where the ball makes gestures. The new
   ready-made variant "All features (experimental)" has it together with gestures per layer.
+- **Macros page**: "+ Start a Program…" adds the steps that open a program by its name. Keys are chosen from the
+  same picker as on the Buttons page, "Edit Step…" changes the selected step, and the texts are clearer.
+- **Recording macros**: recording stops and says so when another window takes the keyboard (for example after
+  Alt+F2), instead of silently missing the rest. Typed words become one text step. Characters a macro can't
+  hold, such as ü, are named instead of dropped.
+- **Fixed in macros**: typing 5 as a key added B, and editing a text step lost its line ends. On macOS, recorded
+  shortcuts had Cmd and Control swapped.
+- **Fixed on the Buttons page**: Enter in the empty search field could assign an action you didn't choose.
 - **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
   files are read with theirs.
 - **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.

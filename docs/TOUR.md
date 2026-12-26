@@ -99,9 +99,16 @@ Wheels.
 ![Macros page](screenshots/macros.png)
 
 There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
-shortcuts, text (typed as on a US layout), waits and mouse buttons. You can record key
-presses, reorder steps by dragging, and assign a macro to a button. Kloopy keeps macro
-names, and profiles and backups include macros.
+shortcuts, text (typed as on a US layout), waits and mouse buttons. "+ Key / Shortcut…" opens
+the same picker as on the Buttons page, and "Edit Step…" or a double click changes a step. Drag
+steps to reorder them, and assign the macro to a button when it is done. Kloopy keeps macro names,
+and profiles and backups include macros.
+
+"+ Start a Program…" adds all the steps that open a program by its name: Alt+F2 on Linux, Win+R on
+Windows, Cmd+Space on macOS, then the name and Enter. If the program doesn't start, make the waits longer.
+
+"Record Keys" records what you type while Kloopy's window is in front, and turns typed words into one
+text step. When a shortcut opens another window, recording stops and the page says so.
 
 ## Custom firmware settings
 

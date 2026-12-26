@@ -220,7 +220,9 @@ capability byte and still jumps at once.
 │  ├── file_drop.py       Files dropped onto the window            │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
-│  ├── macro_editor.py    Macro slot editor (record, reorder)      │
+│  ├── macro_editor.py    Macro slot editor (steps, reorder)       │
+│  ├── macro_recorder.py  Typed keys → macro steps                 │
+│  ├── key_dialog.py      The picker, for the keys of a macro      │
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│

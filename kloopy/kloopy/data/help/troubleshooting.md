@@ -113,6 +113,13 @@ The guide is the ring that shows your gestures while you hold the gesture button
 
 On some Linux desktops, such as GNOME with Wayland, the ring can appear in another place than the pointer. Programs aren't allowed to choose the place there.
 
+<!-- id: macro-wrong -->
+## A macro misses keys or types the wrong text
+
+- **The recording stopped early:** Kloopy can only record what you type while its own window is in front. Alt+F2, for example, opens another window. To open a program, use **+ Start a Program…** on the **Macros** page. Add other missing parts with **+ Text…** and **+ Key / Shortcut…**.
+- **The program doesn't start, or letters are missing:** the macro is faster than the computer. Select the wait before the text, click **Edit Step…** and make it longer.
+- **Some characters are wrong:** macros type as on a US keyboard. If your computer is set to another layout, some characters come out different, for example y and z on a German one.
+
 <!-- id: setting-missing -->
 ## I can't find a setting
 
