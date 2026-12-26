@@ -39,6 +39,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   such a key by itself, click it and then "Only Alt"; one click used to be enough.
 - **Fixed on the Buttons page**: Enter in the empty search field could assign an action you didn't choose.
   A scroll wheel's settings are now on the right, above the actions, so nothing covers the picture any more.
+- **Copy to other layers…** on a scroll wheel now copies what turning it does, too, not only pressing it.
+  Layers whose turning changes layers start unticked, as that may be your way back.
 - **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
   files are read with theirs.
 - **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
