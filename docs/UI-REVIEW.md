@@ -110,7 +110,8 @@ show the expert pages in full.
 | Set (an action on a button) | Apply, Assign to Selected Button |
 | Put on trackball (a preview) | Apply to Trackball, Put on Trackball |
 | Done (macro, slot) | Save to Trackball, Apply & Save to Trackball EEPROM |
-| Read again | Rescan / Read, Refresh, Refresh from KDE |
+| Find trackballs (searches, then reads) | Rescan / Read, Read again (until 0.5) |
+| Read again (only reads) | Refresh, Refresh from KDE |
 | Reset … to defaults | Restore Factory Defaults, Reset … Defaults |
 | Clear (a slot or macro) | Delete, for the same thing |
 | Preview | Preview on My Trackball, Preview on my trackball |

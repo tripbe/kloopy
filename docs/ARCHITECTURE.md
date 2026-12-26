@@ -360,7 +360,7 @@ A profile or layer file is shown in the normal main window before it is on the t
 - **"Put on trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
   meanwhile), asks once, makes a full backup and writes only what differs. Undo is one step. If the
   trackball is gone, the preview stays open or is saved to the backups folder.
-- **Off during a preview** (`_blocked_in_preview`): Read again, switching the trackball, moving a layer,
+- **Off during a preview** (`_blocked_in_preview`): Find trackballs, switching the trackball, moving a layer,
   the button test, the bootloader and Build & Flash.
 - The mock must keep matching the firmware: whether it has custom firmware and gesture cells is
   copied from the real trackball.
