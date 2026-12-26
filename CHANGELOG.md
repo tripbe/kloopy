@@ -35,6 +35,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   hold, such as ü, are named instead of dropped.
 - **Fixed in macros**: typing 5 as a key added B, and editing a text step lost its line ends. On macOS, recorded
   shortcuts had Cmd and Control swapped.
+- **Shortcuts on the drawn keyboard**: click Ctrl, Shift, Alt or Meta, then a key, for example Alt and F2. To choose
+  such a key by itself, click it and then "Only Alt"; one click used to be enough.
 - **Fixed on the Buttons page**: Enter in the empty search field could assign an action you didn't choose.
   A scroll wheel's settings are now on the right, above the actions, so nothing covers the picture any more.
 - **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
