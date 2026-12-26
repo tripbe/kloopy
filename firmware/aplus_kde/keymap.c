@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include "ploopy_kde.h"
 #include "pk_taphold.h"
+#include "pk_events.h"
 #include "tmag5273wheel.h" /* keyboards/ploopyco/common, on VPATH via aplus/post_rules.mk */
 
 /* L0 right-handed, L1 left-handed mirror and L2 control layer are required */
@@ -330,6 +331,7 @@ static void execute_wheel_action(
 
         case WHEEL_MODE_CUSTOM_KEYS: {
             int8_t dir = tick_step(delta, ext_cfg.keycode_tick_size, tick_acc);
+            if (dir != 0) pk_events_wheel(); /* so a layer change can be told apart */
             if (dir > 0) {
                 if (cw_kc != KC_NO) pk_tap_action(cw_kc);
             } else if (dir < 0) {

@@ -24,6 +24,8 @@
  *                         request, so a guide that starts later knows
  *                         [4] pk_gesture_auto_t  [6] gesture flags  [7] active layer
  *                         [8..9] threshold (BE)
+ *   PK_EVT_LAYER:         the active layer changed, by whatever means
+ *                         [4] active layer (highest)  [5] 1 if turning a scroll wheel did it
  *
  * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
  * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.
@@ -54,6 +56,7 @@ enum pk_event_type {
     PK_EVT_GESTURE_MOVE  = 0x02,
     PK_EVT_GESTURE_END   = 0x03,
     PK_EVT_GESTURE_AUTO  = 0x04,
+    PK_EVT_LAYER         = 0x05,
 };
 
 #if PK_OPT_GESTURE_EVENTS
@@ -67,6 +70,8 @@ void pk_events_gesture_start(uint16_t threshold);
 void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction);
 void pk_events_gesture_end(uint8_t direction, bool sent);
 void pk_events_housekeeping(void); /* reports the mode when it changed */
+void pk_events_wheel(void);        /* a wheel is about to run its action */
+void pk_events_layer_task(void);   /* reports the active layer when it changed */
 #else
 #    define PK_CAP2_EVENTS_IF_BUILT 0
 
@@ -86,5 +91,9 @@ static inline void pk_events_gesture_end(uint8_t direction, bool sent) {
     (void)sent;
 }
 static inline void pk_events_housekeeping(void) {
+}
+static inline void pk_events_wheel(void) {
+}
+static inline void pk_events_layer_task(void) {
 }
 #endif

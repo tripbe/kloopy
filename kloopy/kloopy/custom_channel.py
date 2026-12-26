@@ -98,6 +98,7 @@ EVT_GESTURE_START = 0x01  # [4..5] threshold, [6] gesture flags
 EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [8] direction or 0xFF
 EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent
 EVT_GESTURE_AUTO = 0x04   # [4] AUTO_*, [6] gesture flags, [7] active layer, [8..9] threshold; on a change and after each lease
+EVT_LAYER = 0x05          # [4] active layer, [5] 1 = by turning a scroll wheel; on a change only
 # gestures without a held button: off, until switched off, next flick; and started by the guide
 # (RT_TARGET_GESTURES): learn carries the gestures out, practice only reports them
 AUTO_OFF, AUTO_ON, AUTO_ONCE, AUTO_LEARN, AUTO_PRACTICE = range(5)
@@ -889,8 +890,9 @@ class GestureEvent:
     y: int = 0
     direction: int = GESTURE_NONE
     sent: bool = False
-    layer: int = 0  # START: the active layer (older firmware sends 0); AUTO too
+    layer: int = 0  # START: the active layer (older firmware sends 0); AUTO and LAYER too
     auto: int = 0  # AUTO: the ball makes gestures without a held button (AUTO_*)
+    by_wheel: bool = False  # LAYER: turning a scroll wheel changed it
 
 
 def is_event_report(report: bytes) -> bool:
@@ -919,6 +921,8 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
     if kind == EVT_GESTURE_AUTO:
         return GestureEvent(kind, seq, auto=report[4], flags=report[6], layer=report[7],
                             threshold=_u16_be(report[8], report[9]))
+    if kind == EVT_LAYER:
+        return GestureEvent(kind, seq, layer=report[4], by_wheel=bool(report[5]))
     return None
 
 

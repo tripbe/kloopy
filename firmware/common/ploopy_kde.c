@@ -1300,6 +1300,7 @@ void housekeeping_task_user(void) {
         pk_gesture_auto_off(); /* the guide that started it is gone */
     }
     pk_events_housekeeping(); /* after everything that switches the mode or the layer */
+    pk_events_layer_task();
     pk_gesture_led_sync();
     taskswitch_housekeeping();
     pk_taphold_housekeeping();

@@ -131,7 +131,8 @@ and hidapi on Windows and macOS), so `PloopyDevice._xfer` takes only the reply t
 its own request (`reply_verdict`: command byte plus the leading argument bytes the firmware
 leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
 `--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
-Gesture start carries the active layer (byte 7). The gesture guide gives each trackball a
+Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
+whether turning a scroll wheel did it, so the guide can show it. The gesture guide gives each trackball a
 reader thread that owns its device: it blocks in `PloopyDevice.wait_event` until a report
 comes, renews the lease every 4 s and reads the labels when a gesture starts, so the guide
 costs almost nothing while waiting (measurements in [hud-performance.md](hud-performance.md)).

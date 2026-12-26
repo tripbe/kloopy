@@ -47,6 +47,7 @@ from .custom_channel import (
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    EVT_LAYER,
     EVT_MARKER,
     EVT_MAX_LEASE_S,
     GESTURE_NONE,
@@ -980,6 +981,12 @@ class MockPloopyDevice:
         """Gestures without a held button switched on or off (custom_channel.AUTO_*)."""
         self._emit(EVT_GESTURE_AUTO, bytes([mode, 0, flags, self.active_layer & 0xFF,
                                              (threshold >> 8) & 0xFF, threshold & 0xFF]))
+
+    def simulate_layer(self, layer: int, by_wheel: bool = False) -> None:
+        """The active layer changes on the trackball, by a button or by turning a wheel."""
+        if layer != self.active_layer:
+            self.active_layer = layer
+            self._emit(EVT_LAYER, bytes([layer & 0xFF, 1 if by_wheel else 0]))
 
     def read_event(self) -> Optional[bytes]:
         """Next queued event report, or None."""

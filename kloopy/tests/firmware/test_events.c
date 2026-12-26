@@ -154,6 +154,34 @@ int main(void) {
     pk_gesture_cancel();
     lease(0);
 
+    /* the active layer: told on a change only, with whether a wheel did it */
+    printf("GESTURE layer\n");
+    lease(10);
+    before = sent_count;
+    pk_events_layer_task();
+    CHECK(sent_count == before, "the layer it starts on is no news");
+    layer = 5;
+    pk_events_wheel();
+    lease(10); /* a renewal in between doesn't swallow the change */
+    pk_events_layer_task();
+    pk_events_layer_task();
+    CHECK(sent_count == before + 1 && last_report[2] == PK_EVT_LAYER && last_report[4] == 5 && last_report[5] == 1,
+          "by the wheel, once");
+    pk_events_wheel(); /* a wheel action that changes no layer */
+    pk_events_layer_task();
+    layer = 2;
+    pk_events_layer_task();
+    CHECK(sent_count == before + 2 && last_report[4] == 2 && last_report[5] == 0, "by a button");
+    lease(0);
+    layer = 6;
+    pk_events_layer_task();
+    CHECK(sent_count == before + 2, "nobody asked: no layer sent");
+    lease(10);
+    pk_events_layer_task();
+    CHECK(sent_count == before + 2, "nor told later");
+    lease(0);
+    layer = 2;
+
     /* the mode without a held button: told on a change, on a layer change, and after a request */
     printf("GESTURE auto\n");
     lease(10);

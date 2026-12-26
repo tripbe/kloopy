@@ -20,9 +20,14 @@ static uint8_t  last_dir    = PK_GESTURE_NONE;
 static bool     auto_due    = false; /* tell the mode even if it is the same */
 static uint8_t  auto_sent   = PK_GESTURE_AUTO_OFF;
 static uint8_t  auto_layer  = 0;
+static uint8_t  layer_sent  = 0;
+static bool     wheel_acted = false;
 
 void pk_events_request(uint8_t *data) {
     uint8_t secs = data[3] > PK_EVT_MAX_LEASE_S ? PK_EVT_MAX_LEASE_S : data[3];
+    if (!pk_events_active()) {
+        layer_sent = pk_gesture_layer(); /* only changes from here on are news */
+    }
     lease_ms     = (uint32_t)secs * 1000;
     lease_start  = timer_read32();
     auto_due     = true;
@@ -108,6 +113,22 @@ void pk_events_housekeeping(void) {
     uint16_t threshold = pk_gesture_get_threshold();
     uint8_t  p[6]      = {mode, 0, pk_gesture_flags(), layer, (uint8_t)(threshold >> 8), (uint8_t)threshold};
     send_event(PK_EVT_GESTURE_AUTO, p, sizeof(p));
+}
+
+void pk_events_wheel(void) {
+    wheel_acted = true;
+}
+
+void pk_events_layer_task(void) {
+    bool by_wheel = wheel_acted;
+    wheel_acted   = false; /* it counts for this round only, layer changed or not */
+    uint8_t layer = pk_gesture_layer();
+    if (!pk_events_active() || layer == layer_sent) {
+        return;
+    }
+    layer_sent   = layer;
+    uint8_t p[2] = {layer, by_wheel ? 1 : 0};
+    send_event(PK_EVT_LAYER, p, sizeof(p));
 }
 
 #endif /* PK_OPT_GESTURE_EVENTS */
