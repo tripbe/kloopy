@@ -78,6 +78,13 @@ that button and layer and opens where its action is set up (keyboard, Layers pag
 the tap/hold slot, or the wheel's turn settings). Actions can also be dragged from the Assign pane (lists
 or keyboard) onto a button in the picture.
 
+**Restore this layer's defaults…** in the same menu puts a layer back to how the firmware ships it: buttons, wheel
+turning, LED colour and name, or only some of these.
+
+**Left-handed** (A+, on the Pointer & Scrolling page) mirrors your own layout: the buttons and both wheels change
+sides on every layer, while Back and Forward keep their order. Click it again to change back. Layer 1 is a normal
+layer; older firmware kept it for a fixed left-handed layout, and Kloopy offers to convert or clear that.
+
 The line under a tab marks the layer the trackball itself is on. With **Follow trackball** beside the tabs, the
 window goes to that layer whenever it changes on the trackball. It waits while a window or menu is open or you
 are typing, and it only changes what you see. It needs the Kloopy firmware.

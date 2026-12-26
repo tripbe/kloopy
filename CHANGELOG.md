@@ -24,6 +24,13 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   your gestures. A setting decides whether their actions are carried out. Any trackball button ends it.
 - **The action's name after a quick gesture**: the gesture guide can show it for a moment when the ring didn't
   appear. Off by default; switch it on in the guide's settings.
+- **Left-handed** on the A+ now mirrors your own layout, buttons and both wheels, on every layer. It used to switch to a
+  fixed layout on layer 1. If you use that older setting, Kloopy offers to convert it; until then it keeps working.
+- **Layer 1 of the A+ is a normal layer** (firmware): you can move, swap and clear it, and it is empty by default. If it
+  still has the old left-handed layout and you don't use it, Kloopy offers to clear it. The key on layer 2 that
+  changed the hand is no longer there by default.
+- **Restore this layer's defaults…** in the right-click menu of every layer tab.
+- **Moving and swapping layers** takes the LED effect and "the ball makes gestures here" along.
 - **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
   it, too. Off by default. A line under a tab always marks the layer the trackball is on.
 - **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the
