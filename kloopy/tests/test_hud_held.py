@@ -193,6 +193,59 @@ class HeldRingTests(_HeldBase, unittest.TestCase):
         self.assertFalse(self.ring.isVisible())  # waits for the delay as before
 
 
+class ActionMessageTests(_HeldBase, unittest.TestCase):
+    """After a quick gesture whose ring wasn't shown: "→ Next Desktop" for a moment."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctl.settings.action_message = True
+        self.ctl.settings.action_message_ms = 300
+
+    def test_quick_gesture_shows_the_name(self):
+        self.gesture([(80, 0, 0)], fired=0)  # delay 5000: the ring never appeared
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ring.message, "\u2192 Next Desktop")
+        self.ring.grab()  # paints
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), 300 + hud.FADE_MS + 2000))
+        self.assertEqual(self.ring.message, "")
+
+    def test_off_by_default(self):
+        self.assertFalse(hud.HudSettings().action_message)
+        self.assertEqual(hud.HudSettings.from_dict({}).action_message_ms, 800)
+        self.assertEqual(hud.HudSettings.from_dict({"action_message_ms": 99999}).action_message_ms, 3000)
+        self.ctl.settings.action_message = False
+        self.gesture([(80, 0, 0)], fired=0)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_nothing_sent_no_message(self):
+        self.gesture([(80, 0, 0)], fired=0, sent=False)
+        self.assertFalse(self.ring.isVisible())
+        self.gesture([(5, 5, GESTURE_NONE)])  # no direction
+        self.assertFalse(self.ring.isVisible())
+
+    def test_not_when_the_ring_was_shown(self):
+        self.ctl.settings.delay_ms = 0
+        self.gesture([(80, 0, 0)], fired=0, end=False)
+        spin(30)
+        self.assertTrue(self.ring.isVisible())
+        self.dev._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
+        self.deliver()
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+        self.assertEqual(self.ring.fired, 0)  # the usual flash instead
+
+    def test_not_in_the_open_ring(self):
+        self.auto(cc.AUTO_ON)
+        self.gesture([(80, 0, 0)], fired=0)
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+
+    def test_new_gesture_replaces_it_at_once(self):
+        self.gesture([(80, 0, 0)], fired=0)
+        self.assertTrue(self.ring.isVisible())
+        self.gesture([(10, 0, GESTURE_NONE)], end=False)  # a new START
+        self.assertFalse(self.ring.isVisible())
+        self.assertEqual(self.ring.message, "")
+
+
 if __name__ == "__main__":
     unittest.main()
 

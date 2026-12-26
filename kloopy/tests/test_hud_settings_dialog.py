@@ -56,6 +56,17 @@ class HudSettingsDialogTests(unittest.TestCase):
         d.accept()
         self.assertFalse(hud.load_settings(self.path).learn_carry_out)
 
+    def test_action_message_saved(self):
+        d = self._dialog(running=True)
+        self.assertFalse(d.chk_message.isChecked())  # default off
+        self.assertFalse(d.spin_message.isEnabled())
+        d.chk_message.setChecked(True)
+        self.assertTrue(d.spin_message.isEnabled())
+        d.spin_message.setValue(1200)
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.action_message, s.action_message_ms), (True, 1200))
+
     def test_theme_preview_and_own_colours(self):
         from PyQt6.QtGui import QColor
         d = self._dialog(running=True)
