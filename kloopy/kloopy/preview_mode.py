@@ -416,7 +416,8 @@ class PreviewMixin:
             self._apply_whole_profile(st.profile, "preview", f"Preview of '{st.profile.name}'")
         else:
             self._apply_layer_import(st.profile, st.mapping, st.path)
-        st.notes = list(self._import_notes)
+        # what reading the file left out, then what didn't fit this trackball
+        st.notes = [*getattr(st.profile, "import_notes", ()), *self._import_notes]
         self._undo_stack = []
         self.btn_undo.setEnabled(False)
         st.applied = self._snapshot().key()

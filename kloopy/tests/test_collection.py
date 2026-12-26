@@ -118,6 +118,46 @@ class ImportListTests(unittest.TestCase):
         self.dlg.lst_files.itemActivated.emit(item)
         self.assertEqual(got, ["vlc-linux-aplus.json"])
 
+    def test_add_to_my_profiles(self):
+        via = {"name": "From VIA", "layers": [["MS_BTN1"] * 8]}
+        own = json.loads((PRESETS / "demo" / "kde-aplus.json").read_text(encoding="utf-8"))
+        added, label = [], []
+        self.dlg.profileAdded.connect(added.append)
+        self.assertTrue(self.dlg.btn_add_profile.isHidden())
+        names = iter([("From VIA", True), ("Mine", True), ("Mine", True), ("Other", True), ("", False)])
+
+        def ask(_parent, _title, shown, text=""):
+            label.append(shown)
+            return next(names)
+
+        with mock.patch.object(gd.QInputDialog, "getText", ask):
+            for data in (via, own, own):
+                self.dlg.show_file("file.json", json.dumps(data).encode())
+                self.assertFalse(self.dlg.btn_add_profile.isHidden())
+                self.dlg.btn_add_profile.click()
+            self.dlg.btn_add_profile.click()  # cancelled
+        self.assertEqual([p.stem for p in added], ["From_VIA", "Mine", "Other"])
+        self.assertIn("already a profile", label[3])  # "Mine" was taken
+        self.assertEqual(self.store.load_profile(added[0]).keymap[0][:8], [0x00D1] * 8)
+        self.assertEqual(json.loads(added[1].read_text(encoding="utf-8")), {**own, "name": "Mine"})
+        self.show(gd.MY_PROFILES)
+        self.pick("Mine")
+        self.assertTrue(self.dlg.btn_add_profile.isHidden())  # it is there already
+
+    def test_shows_what_a_file_left_out(self):
+        from kloopy import preset_preview as pp
+
+        real = pp.load_layout_json
+
+        def load(*a, **kw):
+            p = real(*a, **kw)
+            p.import_notes = ["2 macros <b>left out</b>"]
+            return p
+
+        with mock.patch.object(pp, "load_layout_json", load):
+            self.dlg.show_file("via.json", json.dumps({"layers": [["MS_BTN1"] * 8]}).encode())
+        self.assertIn("2 macros <b>left out</b>", self.dlg.lbl_warn.text())
+
     def test_own_profiles_and_backups(self):
         prof = load_layout_json(PRESETS / "demo" / "kde-aplus.json", expected_model=APLUS)
         self.store.save_profile(prof)

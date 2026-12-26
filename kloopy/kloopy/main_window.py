@@ -72,8 +72,10 @@ from .custom_channel import (
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, layer_gesture_codes, names_in_effect
-from .github_dialog import GitHubFilesDialog
-from .preset_preview import PreviewContext, detect_us_layout
+from .file_drop import FileDrop
+from .github_dialog import GitHubFilesDialog, read_capped
+from .github_files import GitHubError
+from .preset_preview import KIND_PRESETS, PreviewContext, detect_kind, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
     HidDeviceError,
@@ -369,6 +371,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self._poll_timer.timeout.connect(self._poll_matrix)
 
         self._build_ui()
+        self._file_drop = FileDrop(self)
         self._build_tray()
         self.refresh_device_list(connect_initial=True)
 
@@ -2953,14 +2956,47 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             us_layout=detect_us_layout(),
         )
 
-    def _open_import_dialog(self) -> None:
-        """The one Import window: a file or a GitHub folder, always previewed first."""
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._file_drop.watch()
+
+    def open_dropped_file(self, path: Path) -> None:
+        """A file dropped onto the window (file_drop.py): opens it, writes nothing."""
+        if path.suffix.lower() == ".uf2":
+            if not self.model.supports_custom_fw:
+                self._report(f"Kloopy can't flash firmware to the {self.model.short_name}.", 6000)
+                return
+            self._open_build_flash_dialog(file=path)
+            return
+        try:
+            data = read_capped(path)
+            kind = detect_kind(data)
+        except (OSError, ValueError, GitHubError) as exc:
+            self._warn("Can't Open This", f"{path.name}: {exc}")
+            return
+        if kind == KIND_PRESETS:
+            if not self._blocked_in_preview("Applying presets"):
+                self._open_import_dialog(file=(path.name, data))
+        else:
+            self._import_layout_bytes(path.name, data)
+
+    def _open_import_dialog(self, _checked: bool = False, file: Optional[Tuple[str, bytes]] = None) -> None:
+        """The one Import window: a file or a GitHub folder, always previewed first. file: name
+        and contents to show at once."""
         dlg = GitHubFilesDialog(self._github_preview_context, parent=self, store=self.profile_store)
         dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
         # the preview is the main window itself, so this window makes room for it
         dlg.importProfile.connect(lambda name, data: self._import_layout_bytes(name, data) and dlg.accept())
         dlg.applyPresets.connect(lambda pf: self.apply_preset_file(pf, parent=dlg))
+        dlg.profileAdded.connect(self._profile_added)
+        if file is not None:
+            dlg.show_file(*file)
         dlg.exec()
+
+    def _profile_added(self, path: Path) -> None:
+        """The import window put a file among the saved profiles."""
+        self.profiles_tab.refresh(path)
+        self._rebuild_tray_menu()
 
     def apply_preset_file(self, pf, parent=None, confirm: bool = True) -> bool:
         """Put a presets file's entries for this computer (its demo set if it has one) into
@@ -3298,10 +3334,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             10000,
         )
 
-    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "") -> None:
+    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None) -> None:
         """variant_id: go straight to the check of this ready-made firmware. source: what to
-        choose first (build_dialog.READY, FILE, LIBRARY or BUILD)."""
-        from .build_dialog import BuildFlashDialog
+        choose first (build_dialog.READY, FILE, LIBRARY or BUILD). file: go straight to the check
+        of this file."""
+        from .build_dialog import FILE, BuildFlashDialog
 
         if self._blocked_in_preview("Build & Flash"):
             return
@@ -3311,7 +3348,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         if busy is not None:  # one flash at a time
             busy.raise_()
             busy.activateWindow()
+            if file is not None:
+                self._report("A flash is running: drop the file again when it is done.", 6000)
             return
+        if file is not None:
+            self._close_flash_dialog()  # an idle one is still at another file
         if not self._confirm_unsaved("opening the firmware window"):
             return
         kept: Dict[str, Any] = {"keymap": None, "macros": None}
@@ -3348,7 +3389,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             parent=self,
             variant_id=variant_id,
             basic=self.ui_mode == BASIC,
-            source=source,
+            source=FILE if file is not None else source,
         )
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # If the dialog ends without a completed flash (cancelled, or the trackball came back
@@ -3358,7 +3399,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
-        if variant_id:
+        if file is not None:
+            dlg.check_file(str(file))
+        elif variant_id:
             dlg.next()
 
     def _rescan_after_flash_dialog(self) -> None:
@@ -3498,6 +3541,14 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         if self.tray_icon:
             self.tray_icon.hide()
         QApplication.quit()
+
+    def _close_flash_dialog(self) -> None:
+        dlg = getattr(self, "_build_flash_dialog", None)
+        try:
+            if dlg is not None and dlg.isVisible():
+                dlg.close()
+        except RuntimeError:  # already deleted (WA_DeleteOnClose)
+            pass
 
     def _flash_dialog_busy(self) -> Optional["BuildFlashDialog"]:
         dlg = getattr(self, "_build_flash_dialog", None)

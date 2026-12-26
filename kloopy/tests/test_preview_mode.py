@@ -255,6 +255,20 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(closed.called)
         self.assertEqual(self.win._preview.target, 5)
 
+    def test_the_preview_says_what_the_file_left_out(self):
+        from kloopy import main_window as mw
+
+        real = mw.load_layout_json
+
+        def load(*a, **kw):
+            p = real(*a, **kw)
+            p.import_notes = ["One macro was left out."]
+            return p
+
+        with mock.patch.object(mw, "load_layout_json", load):
+            self.open(layer_file())
+        self.assertIn("One macro was left out.", self.win.preview_bar.lbl_changes.text())
+
     def test_closing_the_window_asks(self):
         self.open(layer_file())
         self.answers = [CANCEL]

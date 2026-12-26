@@ -164,10 +164,11 @@ than what the trackball runs. Expert mode adds your own builds, stock firmware a
   flash or Undo, newest first. Open one to look at it or to go back to it.
 - **GitHub folder…**: the JSON files of any public repository.
 
-"Open File…" takes a file on this computer. Every file shows what is in it, with every macro
+"Open File…" takes a file on this computer, or drop the file onto Kloopy's window. Every file shows what is in it, with every macro
 step and warnings for macros that type text or press system shortcuts. Presets can be applied
 to the empty slots right away or kept under "My Presets"; layouts open as a preview in the main
-window (button or double-click). **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
+window (button or double-click), or go to the Profiles page with "Add to My Profiles…". A dropped layout
+opens as a preview at once, and dropped firmware (`.uf2`) opens the check page of the firmware window. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they

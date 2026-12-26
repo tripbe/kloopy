@@ -5,6 +5,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.6.0 (2026-12-27)
 
+- **Drop a file onto the window**: a profile, layer file or VIA layout opens as a preview, macro presets open
+  the import window, and firmware (`.uf2`) opens the check page. Nothing is written or flashed by the drop.
+- **Add to My Profiles** in the import window keeps a layout for later without previewing it first.
+- What reading a file left out is listed in the import window and in the preview.
+- **After flashing**, Kloopy also compares the build date, so "Done" isn't shown when the trackball still runs
+  an older build of the same firmware.
 - **Security:** on computers with several users, only you can reach Kloopy's windows and gesture guide now.
   Names and notes from imported files are always shown as plain text, so they can't change how a
   question looks before something is written to the trackball. Only actions dragged inside Kloopy can be
