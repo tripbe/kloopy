@@ -17,6 +17,9 @@ reason, so it isn't worked out twice.
 | [Gesture guide: reduce motion](#gesture-guide-reduce-motion) | 2026-12-20 | to review |
 | [8 KB of settings storage](#8-kb-of-settings-storage) | 2026-12-23 | to review |
 | [Names for scrolling wheels](#names-for-scrolling-wheels) | 2026-12-24 | to review |
+| [Gesture layer: the ball makes gestures](#gesture-layer-the-ball-makes-gestures) | 2026-12-26 | to review; first choice of the three |
+| [One flick after a tap](#one-flick-after-a-tap) | 2026-12-26 | to review, after the gesture layer |
+| [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the other two look better |
 
 For a new entry, copy this:
 
@@ -207,3 +210,80 @@ own place in the stored names, profiles and layer files.
 **Cheapest test:** none.
 
 **Review when:** it is missed in an app preset.
+
+## Gesture layer: the ball makes gestures
+
+**Idea:** mark a layer as "Ball makes gestures". While it is on top, the pointer stays still and
+every flick fires that layer's gesture, several in a row.
+
+**Why:** today each gesture is hold, flick, release. "Volume up" three times takes three rounds.
+
+**Plan** (from the code, nothing built):
+
+- *Switching on:* like drag scroll on a layer (`pk_update_layer_trigger`). The layer is reached with
+  the usual layer keys, held or switched, or with a tap/hold key. Its buttons keep their actions.
+- *When a gesture fires:* today on release of the gesture button. Here there is no release, so it
+  fires when the ball stops briefly after passing the flick distance. This part is new.
+- *Reused:* directions, the 4-way option, actions per layer and the gesture guide's events
+  (`pk_gestures.c`, `pk_events.c`).
+- *Storage:* one byte, a bit per layer, appended to `pk_config_t`. That structure has 190 of its 192
+  bytes in use, so it fits and leaves one. 0 means off; 0xFF is read as 0.
+- *App:* a checkbox per layer in expert mode, shown when a new capability bit says that the firmware
+  has it. Also in profiles, layer files and the preview.
+- *Way out:* never on layer 0. Kloopy warns when neither a button nor a gesture leaves the layer,
+  and offers "Switch to Layer 0" as a gesture. The tray icon can switch layers too.
+
+**Against it:** without a pointer, being stuck on such a layer is worse than with drag scroll. The
+ball often rolls back a little after a flick, and that must not count as a second one; the pause
+and the distance have to be tuned on real trackballs.
+
+**Cheapest test:** no new firmware. Record the ball's movement during real flicks and see whether
+pauses separate them and how far the ball rolls back.
+
+**Review when:** the next firmware change is planned.
+
+## One flick after a tap
+
+**Idea:** a key "Gesture: next flick". Tap it and let go: the next ball movement is one gesture,
+then the pointer is back.
+
+**Why:** a gesture without holding a button, for example on the double tap of a tap/hold key.
+
+**Plan** (nothing built):
+
+- One new key, usable on a button or as an action of the eight tap/hold keys (`pk_taphold.c`).
+- It ends after the gesture, after about a second without a flick, or when another button is pressed.
+- It needs the same "ball has stopped" detection as the gesture layer, so it is small once that
+  exists. Probably no settings storage.
+
+**Against it:** a tap/hold key with a double tap sends its single tap only after the tapping term
+(200 ms by default), so it doesn't suit the left click.
+
+**Cheapest test:** the same recording as for the gesture layer.
+
+**Review when:** the gesture layer is built and a single gesture without a layer is still missed.
+
+## Flicks without a button
+
+**Idea:** a fast flick left or right fires an action at any time, with no button and no layer. From
+[michielz/ploopy_adept_mouse_flick](https://github.com/michielz/ploopy_adept_mouse_flick) (Adept,
+Back and Forward).
+
+**Why:** the quickest possible gesture.
+
+**Known so far** (that project's code was read, not run):
+
+- It looks for a fast sideways movement of at least 80 counts within 150 ms. While it checks, and for
+  500 ms after a flick, the pointer doesn't move; movement that turns out not to be a flick is lost.
+- No license was found in the repository on 2026-12-26, so its code can't be copied without the
+  author's permission. Kloopy would need its own detection.
+- As an option it would be off by default, left and right only, with the gesture actions already
+  set, and off during drag scroll and sniper.
+
+**Against it:** a normal quick movement can look like a flick and send you back a page. The two ideas
+above avoid that guess.
+
+**Cheapest test:** no new firmware. Record normal pointer movement for a day and count how often it
+would have fired; more than once or twice is too much.
+
+**Review when:** the gesture layer and the single flick are not enough.
