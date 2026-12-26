@@ -17,7 +17,7 @@ from .keycodes import (
 )
 
 TRANSPARENT = 0x0001
-GESTURE_KEYS = (0x7E44, 0x7E4E)  # PKC_GESTURE, PKC_CLICK_GESTURE
+GESTURE_KEYS = (0x7E44, 0x7E4E, 0x7E57, 0x7E58)  # PKC_GESTURE, _CLICK_GESTURE, _GESTURE_LOCK, _GESTURE_ONCE
 TAPHOLD_FIRST = 0x7E4F
 
 State = FrozenSet[int]  # the layers that are on, without layer 0, which always is

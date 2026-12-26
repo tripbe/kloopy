@@ -45,6 +45,7 @@ CAP2_VALID = 0x80         # byte present (older firmware leaves it 0)
 # third capability byte (VAL_INFO data[26]); data[27..29] is the build date then (BCD)
 CAP3_LED_EXT = 0x01       # VAL_LEDS_EXT: Sniper and Caps Lock colours, dimming, pulse speed
 CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
+CAP3_BALL_KEYS = 0x08     # Gestures on/off, next flick is a gesture, zoom with the ball (0x7E57-0x7E5A)
 CAP3_VALID = 0x80
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
@@ -765,6 +766,11 @@ class LiveTelemetry:
     def has_dirs(self) -> bool:
         """"Follows the ball" can show a colour for each direction."""
         return bool(self.caps3 and self.caps3 & CAP3_DIRS)
+
+    @property
+    def has_ball_keys(self) -> bool:
+        """Gestures on/off, next flick is a gesture, zoom with the ball."""
+        return bool(self.caps3 and self.caps3 & CAP3_BALL_KEYS)
 
     @property
     def has_led_ext(self) -> bool:

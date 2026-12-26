@@ -31,6 +31,7 @@ from .custom_channel import (
     CAP2_LED_PULSE,
     CAP2_SET_LAYER,
     CAP2_VALID,
+    CAP3_BALL_KEYS,
     CAP3_DIRS,
     CAP3_LAYER_FX,
     CAP3_LED_EXT,
@@ -887,7 +888,7 @@ class MockPloopyDevice:
                     pkt[24] |= CAP2_LED_FADE | CAP2_LED_PULSE
                 pkt[25] = self.boot_state
                 if self.build_date:
-                    pkt[26] = CAP3_VALID | (
+                    pkt[26] = CAP3_VALID | CAP3_BALL_KEYS | (
                         CAP3_LED_EXT | CAP3_LAYER_FX | CAP3_DIRS if leds else 0)
                     pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
                 # the user "holds a button" on the next poll and the hold completes on the one after

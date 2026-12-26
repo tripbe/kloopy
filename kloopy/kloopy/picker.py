@@ -215,15 +215,15 @@ def _media_actions() -> List[KeyAction]:
     )
     items.insert(3, KeyAction("Stop", 0x00AD, (cat, "Playback")))
     items += [
-        KeyAction("Calculator", 0x00B3, (cat, "System")),
+        KeyAction("Calculator", 0x00B2, (cat, "System")),
         KeyAction("Sleep", 0x00A6, (cat, "System"), "suspend"),
     ]
     return items
 
 
-def _mouse_actions(model: DeviceModel, has_custom_fw: bool) -> List[KeyAction]:
+def _mouse_actions(model: DeviceModel, has_custom_fw: bool, has_ball_keys: bool = False) -> List[KeyAction]:
     out: List[KeyAction] = []
-    for label, code in ploopy_mouse_items_for_model(model.model_id, has_custom_fw=has_custom_fw):
+    for label, code in ploopy_mouse_items_for_model(model.model_id, has_custom_fw, has_ball_keys):
         if code in (0x0000, 0x0001):
             continue  # listed under Special
         if 0x00D1 <= code <= 0x00D8:
@@ -312,6 +312,7 @@ def build_catalog(
     taphold_names: Optional[Dict[int, str]] = None,
     mac: Optional[bool] = None,
     layer_action_names: Optional[Dict[int, Dict[int, str]]] = None,
+    has_ball_keys: bool = False,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -355,7 +356,7 @@ def build_catalog(
     return (
         mine
         + (_kde_actions() if include_kde else [])
-        + _mouse_actions(model, has_custom_fw)
+        + _mouse_actions(model, has_custom_fw, has_ball_keys)
         + _for_system(_editing_actions() + _browsing_actions(), mac)
         + _media_actions()
         + _layer_actions(layer_names)
@@ -727,11 +728,12 @@ class KeyPickerWidget(QWidget):
         macro_names: Optional[Dict[int, str]] = None,
         taphold_names: Optional[Dict[int, str]] = None,
         layer_action_names: Optional[Dict[int, Dict[int, str]]] = None,
+        has_ball_keys: bool = False,
     ) -> None:
         self._layer_names = layer_action_names or {}
         self._catalog = build_catalog(
             model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names,
-            layer_action_names=self._layer_names,
+            layer_action_names=self._layer_names, has_ball_keys=has_ball_keys,
         )
         self.layer_form.set_layer_names(layer_names)
         self._rebuild_tree()

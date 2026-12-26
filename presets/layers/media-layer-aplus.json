@@ -1,0 +1,62 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "aplus",
+  "name": "Media playback (Ploopy A+ Trackball)",
+  "notes": "Plays, pauses and jumps in videos and music, for the Ploopy A+ Trackball. Lower Left: Play / Pause; Top Left: Previous track; Top Mid-Left: Back a few seconds; Top Mid-Right: Forward a few seconds; Top Right: Next track; Lower Right: back to layer 0; Left Wheel Press: Mute. The other buttons keep their layer 0 action. Back and forward send the arrow keys, which jump 5 to 10 seconds in most players, YouTube included; the player's window has to be in front. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot. The left wheel changes the volume, the right wheel sends arrow left and right.",
+  "created_at": "2026-12-26T12:00:00",
+  "columns": [
+    "Lower Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Lower Right",
+    "Left Wheel Press",
+    "Right Wheel Press"
+  ],
+  "layers": [
+    {
+      "layer": 5,
+      "name": "L5: Media",
+      "keys": [
+        "KC_MPLY",
+        "KC_MPRV",
+        "KC_LEFT",
+        "KC_RGHT",
+        "KC_MNXT",
+        "TO(0)",
+        "KC_MUTE",
+        "KC_TRNS"
+      ],
+      "hex": [
+        "0x00AE",
+        "0x00AC",
+        "0x0050",
+        "0x004F",
+        "0x00AB",
+        "0x5200",
+        "0x00A8",
+        "0x0001"
+      ],
+      "action_names": {
+        "0x004F": "Forward a few seconds",
+        "0x0050": "Back a few seconds",
+        "0x00A8": "Mute",
+        "0x00AB": "Next track",
+        "0x00AC": "Previous track",
+        "0x00AE": "Play / Pause"
+      }
+    }
+  ],
+  "scope": "layers",
+  "wheels": {
+    "5": {
+      "left_mode": 5,
+      "left_cw": "KC_NO",
+      "left_ccw": "KC_NO",
+      "right_mode": 4,
+      "right_cw": "KC_NO",
+      "right_ccw": "KC_NO"
+    }
+  }
+}

@@ -16,6 +16,7 @@ A shortcut such as Ctrl+C is stored as press Ctrl, tap C, release Ctrl.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
@@ -218,6 +219,67 @@ def decode_buffer(data: bytes, count: int) -> List[List[MacroStep]]:
     while len(macros) < count:
         macros.append([])
     return macros
+
+
+def to_via_expression(steps: Sequence[MacroStep]) -> str:
+    """A macro as usevia.app writes it: text, {KC_A} tap, {+KC_A} press, {-KC_A} release, {100} wait."""
+    from .via_names import format_via
+
+    out = ""
+    for st in steps:
+        if st.kind == "text":
+            for c in str(st.value):
+                # a backslash would escape a { after it, so it is sent as a key
+                out += {"{": "\\{", "\\": "{KC_BSLS}", "\n": "{KC_ENT}", "\t": "{KC_TAB}"}.get(c, c)
+        elif st.kind == "delay":
+            ms = int(st.value)
+            while ms > 9999:  # its longest wait
+                out, ms = out + "{9999}", ms - 9999
+            out += f"{{{ms}}}"
+        else:
+            out += "{%s%s}" % ({"tap": "", "down": "+", "up": "-"}[st.kind], format_via(int(st.value)))
+    return out
+
+
+def from_via_expression(text: str) -> List[MacroStep]:
+    """The steps of a macro in a usevia.app layout file. MacroError if a part can't be read."""
+    from .via_names import parse_via
+
+    steps: List[MacroStep] = []
+
+    def key(kind: str, name: str) -> MacroStep:
+        try:
+            step = MacroStep(kind, parse_via(name))
+        except ValueError as e:
+            raise MacroError(str(e)) from None
+        validate_step(step)
+        return step
+
+    for part in re.split(r"(?<!\\)(\{.*?\})", text):
+        if not part:
+            continue
+        if not (part.startswith("{") and part.endswith("}")):
+            step = MacroStep("text", part.replace("\\{", "{"))
+            validate_step(step)
+            steps.append(step)
+            continue
+        body = re.sub(r"\s+", "", part[1:-1])
+        if body.isdigit():
+            step = MacroStep("delay", int(body))
+            validate_step(step)
+            steps.append(step)
+        elif body[:1] in ("+", "-"):
+            steps.append(key("down" if body[0] == "+" else "up", body[1:]))
+        else:
+            names = [n for n in body.split(",") if n]
+            if not names:
+                raise MacroError("Empty {} in a macro")
+            if len(names) == 1:
+                steps.append(key("tap", names[0]))
+            else:  # {KC_LCTL,KC_C}: press all, release all in reverse; the last one is a tap
+                steps += [key("down", n) for n in names[:-1]] + [key("tap", names[-1])]
+                steps += [key("up", n) for n in reversed(names[:-1])]
+    return steps
 
 
 def macro_size(steps: Sequence[MacroStep]) -> int:

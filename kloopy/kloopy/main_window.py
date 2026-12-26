@@ -2098,12 +2098,17 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         text = taphold_summary(slots[i]) or "empty: set it up on the Tap / Hold page"
         return f"<br><b>Slot {i + 1}:</b> {html.escape(text)}"
 
+    def _has_ball_keys(self) -> bool:
+        tel = getattr(self.custom_fw_panel, "telemetry", None) if self._has_custom_fw else None
+        return bool(tel is not None and tel.has_ball_keys)
+
     def _update_picker_context(self) -> None:
         names = {i: taphold_summary(s) for i, s in enumerate(self._taphold_slots()) if not s.empty}
         self.picker.set_context(
             self.model,
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
+            has_ball_keys=self._has_ball_keys(),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
             taphold_names=names,
@@ -2125,6 +2130,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             self.model,
             has_custom_fw=self._has_custom_fw,
             layer_names=self.layer_names,
+            has_ball_keys=self._has_ball_keys(),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
         )
@@ -2330,7 +2336,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self._watch_timer.setInterval(self.WATCH_TICK_MS)
         self._watch_timer.start()
 
-    GESTURE_KEYS = (0x7E44, 0x7E4E)  # PKC_GESTURE, PKC_CLICK_GESTURE
+    GESTURE_KEYS = (0x7E44, 0x7E4E, 0x7E57, 0x7E58)  # hold, click or hold, on/off, next flick
 
     def _gesture_trigger_text(self, layer: int) -> str:
         """Which buttons start gestures with `layer` on top, for the gesture panel."""
@@ -2344,6 +2350,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         if not cols:
             return "No gesture button on this layer: assign Mouse Gestures to a button"
         names = ", ".join(f"#{c + 1} {self.model.buttons[c].name}" for c in cols)
+        if all(key(c) in (0x7E57, 0x7E58) for c in cols):  # on/off, next flick
+            return f"Press {names}, then flick the ball"
         return f"Hold {names} and move the ball"
 
     def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
@@ -2871,7 +2879,12 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         if profile.macros is not None:
             if self._macro_count:
                 try:
-                    self._write_macros(copy.deepcopy(profile.macros))
+                    slots = copy.deepcopy(profile.macros)
+                    # a usevia.app file has no macro names: a macro that stays the same keeps yours
+                    for new, old in zip(slots, self.macro_editor.saved_slots()):
+                        if not new.name and new.steps == old.steps:
+                            new.name = old.name
+                    self._write_macros(slots)
                 except (HidDeviceError, ValueError) as exc:
                     left_out.append("macros")
                     self._warn("Macros Not Applied", str(exc))

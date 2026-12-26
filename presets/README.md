@@ -56,7 +56,8 @@ headings:
 - [`layers/`](layers/): `kde-layer-aplus.json` (layer 3 = KDE Plasma shortcuts),
   `windows-layer-aplus.json` (layer 3 = Windows 11 shortcuts), `vim-layer-aplus.json` (a layer
   file, `"scope": "layers"`, made with Export → some layers: importing it changes only layer 4
-  and brings its wheel turning and macro along), and the layer pickers for the experimental
+  and brings its wheel turning and macro along), `media-layer-{aplus,adept,nano2}.json` (layer 5 =
+  play, pause and jump; the Nano 2's needs gestures per layer), and the layer pickers for the experimental
   "gestures per layer" firmware (`gesture-layers-nano2.json`, `gesture-layers-windows-aplus.json`).
 - [`demo/`](demo/): demo profiles for KDE Plasma, Linux (GNOME), Windows 11 and macOS, for
   each trackball (see its README).

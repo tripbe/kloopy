@@ -14,7 +14,8 @@ from .custom_channel import CustomFwConfig, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import clean_action_names, format_keycode, parse_keycode
-from .macros import MacroSlot
+from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression
+from .via_names import VIA_CUSTOM_BASE, format_via, parse_via
 
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
 
@@ -100,6 +101,9 @@ class Profile:
     action_names: Dict[int, str] = field(default_factory=dict)
     # Names that count on one layer only: layer → keycode → name
     layer_action_names: Dict[int, Dict[int, str]] = field(default_factory=dict)
+    # What the imported file held that isn't in this profile, or needs attention: plain
+    # sentences for the user, never saved
+    import_notes: List[str] = field(default_factory=list)
 
     @property
     def model(self) -> DeviceModel:
@@ -195,22 +199,14 @@ class Profile:
     def to_via_layout_dict(self) -> Dict:
         """Serialize to usevia.app compatible .layout.json format."""
         model = self.model
-        base = model.custom_keycode_base
-        via_layers: List[List[str]] = []
-        for row in self.keymap:
-            via_row: List[str] = []
-            for kc in row[: model.cols]:
-                if base <= kc < base + 32:
-                    via_row.append(f"CUSTOM({kc - base})")
-                else:
-                    via_row.append(format_keycode(kc))
-            via_layers.append(via_row)
-        return {
-            "name": self.name or model.name,
-            "vendorProductId": model.via_vendor_product_id,
-            "macros": [],
-            "layers": via_layers,
-        }
+        out: Dict = {"name": self.name or model.name, "vendorProductId": model.via_vendor_product_id}
+        # usevia.app refuses a file whose macro count isn't the trackball's, so none at all
+        # when the profile has none (an empty list counts as a wrong count)
+        if self.macros:
+            out["macros"] = [to_via_expression(m.steps) for m in self.macros]
+        out["layers"] = [[format_via(kc) for kc in row[: model.cols]] for row in self.keymap]
+        out["encoders"] = []  # also marks CUSTOM(n) as counted usevia.app's way, see _read_via_row
+        return out
 
     @classmethod
     def from_dict(
@@ -228,6 +224,17 @@ class Profile:
             return cls._layers_from_dict(data, model, fallback_name)
         keymap: List[List[int]] = []
         layer_names: List[str] = []
+        notes: List[str] = []
+        unknown: List[str] = []
+        is_via = isinstance(data["layers"][0], list)
+        if is_via:
+            vpid = data.get("vendorProductId")
+            if isinstance(vpid, int) and vpid and model_for_usb((vpid >> 16) & 0xFFFF, vpid & 0xFFFF) is None:
+                notes.append(f"This file is for another keyboard ({data.get('name') or 'no name'}), not for a "
+                             "Ploopy trackball. Its buttons are read in order and may make no sense here.")
+            if len(data["layers"]) < model.default_layer_count:
+                notes.append(f"The file has {len(data['layers'])} layers. The others are transparent: they do "
+                             "what the layer below does.")
 
         for idx, entry in enumerate(data["layers"]):
             default_layer_name = (
@@ -252,8 +259,7 @@ class Profile:
                         f"{model.cols} for {model.short_name}"
                     )
                 layer_names.append(default_layer_name)
-                parsed_row = model.fit_row(
-                    [_parse_key_for_model(str(k), model) for k in entry[: model.cols]], idx)
+                parsed_row = model.fit_row(_read_via_row(entry[: model.cols], data, model, idx, unknown), idx)
             else:
                 raise ValueError(f"Unsupported layer {idx} format in JSON")
             keymap.append(parsed_row)
@@ -276,11 +282,24 @@ class Profile:
         if isinstance(raw_custom, dict):
             custom_cfg = CustomFwConfig.from_dict(raw_custom)
 
-        # native profiles store macros as [{"name", "steps"}]; VIA's string macros are not read
+        # native profiles store macros as [{"name", "steps"}], VIA as text
         macros: Optional[List[MacroSlot]] = None
         raw_macros = data.get("macros")
         if isinstance(raw_macros, list) and all(isinstance(m, dict) for m in raw_macros) and raw_macros:
             macros = [MacroSlot.from_dict(m) for m in raw_macros]
+        elif is_via and isinstance(raw_macros, list) and any(raw_macros):
+            macros = []
+            for i, text in enumerate(raw_macros):
+                try:
+                    macros.append(MacroSlot("", from_via_expression(str(text or ""))))
+                except MacroError as e:
+                    macros.append(MacroSlot())
+                    notes.append(f"Macro {i} was left out: {e}")
+        if unknown:
+            more = f" and {len(unknown) - 8} more" if len(unknown) > 8 else ""
+            notes.append(f"Unknown keys were left out, these buttons do nothing: {', '.join(unknown[:8])}{more}.")
+        if is_via and any(_flat(data.get("encoders"))):
+            notes.append("Encoder settings were left out: Kloopy sets the wheels in its own way.")
 
         return cls(
             name=str(data.get("name") or fallback_name),
@@ -294,7 +313,28 @@ class Profile:
             macros=macros,
             action_names=_action_names_from_dict(data),
             layer_action_names=_layer_action_names(enumerate(data["layers"])),
+            import_notes=notes,
         )
+
+
+def _flat(value) -> List:
+    return [x for v in value for x in _flat(v)] if isinstance(value, list) else [value]
+
+
+def _read_via_row(entry: List, data: Dict, model: DeviceModel, layer: int, unknown: List[str]) -> List[int]:
+    """One layer of a VIA file; keys Kloopy doesn't know become "nothing" and are listed in
+    `unknown`. CUSTOM(n) counts from 0x7E00 in files usevia.app wrote (they have "encoders");
+    Kloopy before 0.6 counted from the model's own first key."""
+    base = VIA_CUSTOM_BASE if "encoders" in data else model.custom_keycode_base
+    row: List[int] = []
+    for col, key in enumerate(entry):
+        try:
+            row.append(parse_via(str(key), base))
+        except ValueError:
+            row.append(0x0000)
+            unknown.append(f"{str(key)[:40] or 'no name'} (layer {layer}, "
+                           f"{model.buttons[col].name if col < len(model.buttons) else col})")
+    return row
 
 
 def _action_names_to_dict(names: Dict[int, str]) -> Dict[str, str]:

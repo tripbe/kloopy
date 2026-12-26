@@ -51,6 +51,10 @@ BASIC_NAMES = {
     0x7E49: "Sniper on / off",
     0x7E4A: "Scroll with the ball, double tap locks",
     0x7E4E: "Click, and gestures while held",
+    0x7E57: "Gestures on / off",
+    0x7E58: "Next flick is a gesture",
+    0x7E59: "Zoom with the ball",
+    0x7E5A: "Zoom with the ball (Cmd)",
 }
 
 

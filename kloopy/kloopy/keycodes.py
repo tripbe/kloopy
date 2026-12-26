@@ -80,7 +80,8 @@ BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x00AD: ("KC_MSTP", "Media Stop"),
     0x00AE: ("KC_MPLY", "Play / Pause"),
     0x00AF: ("KC_MSEL", "Media Select"),
-    0x00B3: ("KC_CALC", "Calculator"),
+    0x00B2: ("KC_CALC", "Calculator"),
+    0x00B3: ("KC_MYCM", "My Computer / Files"),
     0x00B6: ("KC_WBAK", "Browser Back"),
     0x00B7: ("KC_WFWD", "Browser Forward"),
     0x00B9: ("KC_WREF", "Browser Refresh"),
@@ -147,6 +148,10 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E4D: ("PKC_TASK_PREV", "Task Switch Previous"),
     0x7E4E: ("PKC_CLICK_GESTURE", "Click / Hold for Gestures"),
     **{0x7E4F + i: (f"PKC_TH_{i}", f"Tap/Hold Slot {i + 1}") for i in range(8)},
+    0x7E57: ("PKC_GESTURE_LOCK", "Gestures On/Off (ball makes gestures)"),
+    0x7E58: ("PKC_GESTURE_ONCE", "Next Flick Is a Gesture"),
+    0x7E59: ("PKC_ZOOM", "Zoom with the Ball (Ctrl)"),
+    0x7E5A: ("PKC_ZOOM_CMD", "Zoom with the Ball (Cmd)"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -299,6 +304,8 @@ _HOLD_ONLY_PLOOPY = {
     0x7E4A: "it tells hold from double tap",
     0x7E4B: "drag action works while held",
     0x7E4E: "gestures need the button held",
+    0x7E59: "zoom works while held",
+    0x7E5A: "zoom works while held",
 }
 
 
@@ -690,6 +697,10 @@ def short_button_label(code: int, names: LayerNames = None) -> str:
         0x7E4D: "Task\nPrev",
         0x7E4E: "Click /\nGesture",
         **{0x7E4F + i: f"Tap/Hold\n{i + 1}" for i in range(8)},
+        0x7E57: "Gestures\nOn/Off",
+        0x7E58: "Next\nGesture",
+        0x7E59: "Zoom\nBall",
+        0x7E5A: "Zoom\nCmd",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -1210,7 +1221,17 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
 }
 
 
-def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> List[Tuple[str, int]]:
+BALL_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_BALL_KEYS (0.6)
+    ("Gestures On/Off: the ball makes gestures until pressed again", 0x7E57),
+    ("Next Flick Is a Gesture (press and let go, then flick)", 0x7E58),
+    ("Zoom with the Ball: hold and roll (Ctrl + scroll)", 0x7E59),
+    ("Zoom with the Ball: hold and roll (Cmd + scroll, macOS)", 0x7E5A),
+)
+
+
+def ploopy_mouse_items_for_model(
+    model_id: str, has_custom_fw: bool = False, has_ball_keys: bool = False
+) -> List[Tuple[str, int]]:
     """Return model-specific Ploopy & Mouse keycode options for the active device."""
     common_mouse: List[Tuple[str, int]] = [
         ("Left Click (MS_BTN1)", 0x00D1),
@@ -1278,6 +1299,8 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
         ("Transparent (KC_TRNS)", 0x0001),
         ("Disabled (KC_NO)", 0x0000),
     ]
+    if has_custom_fw and has_ball_keys:
+        model_specific += BALL_KEYS
     return common_mouse + model_specific + tail
 
 
