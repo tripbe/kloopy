@@ -1274,6 +1274,7 @@ void housekeeping_task_user(void) {
         pk_gesture_auto_off(); /* gestures were switched off meanwhile */
     }
     pk_gesture_layer_task();
+    pk_events_housekeeping(); /* after everything that switches the mode or the layer */
     pk_gesture_led_sync();
     taskswitch_housekeeping();
     pk_taphold_housekeeping();

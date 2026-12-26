@@ -96,6 +96,8 @@ EVT_MAX_LEASE_S = 30
 EVT_GESTURE_START = 0x01  # [4..5] threshold, [6] gesture flags
 EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [8] direction or 0xFF
 EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent
+EVT_GESTURE_AUTO = 0x04   # [4] AUTO_*, [6] gesture flags, [7] active layer; on a change and after each lease
+AUTO_OFF, AUTO_ON, AUTO_ONCE = 0, 1, 2  # gestures without a held button: off, until switched off, next flick
 GESTURE_NONE = 0xFF       # moved less than the threshold
 
 TAPHOLD_SLOTS = 8
@@ -875,7 +877,8 @@ class GestureEvent:
     y: int = 0
     direction: int = GESTURE_NONE
     sent: bool = False
-    layer: int = 0  # START: the active layer (older firmware sends 0)
+    layer: int = 0  # START: the active layer (older firmware sends 0); AUTO too
+    auto: int = 0  # AUTO: the ball makes gestures without a held button (AUTO_*)
 
 
 def is_event_report(report: bytes) -> bool:
@@ -901,6 +904,8 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
                             direction=report[8])
     if kind == EVT_GESTURE_END:
         return GestureEvent(kind, seq, direction=report[4], sent=bool(report[5]))
+    if kind == EVT_GESTURE_AUTO:
+        return GestureEvent(kind, seq, auto=report[4], flags=report[6], layer=report[7])
     return None
 
 

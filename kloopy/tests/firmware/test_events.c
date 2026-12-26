@@ -21,7 +21,8 @@ void raw_hid_send(uint8_t *data, uint8_t length) {
     printf("\n");
 }
 uint8_t pk_gesture_flags(void) { return 0x03; }
-uint8_t pk_gesture_layer(void) { return 2; }
+static uint8_t layer = 2;
+uint8_t pk_gesture_layer(void) { return layer; }
 bool pk_gesture_fire(uint8_t direction) { fired = direction; return fire_result; }
 
 #define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL %s (line %d)\n", msg, __LINE__); failures++; } } while (0)
@@ -152,6 +153,35 @@ int main(void) {
     }
     pk_gesture_cancel();
     lease(0);
+
+    /* the mode without a held button: told on a change, on a layer change, and after a request */
+    printf("GESTURE auto\n");
+    lease(10);
+    pk_events_housekeeping();
+    CHECK(last_report[2] == PK_EVT_GESTURE_AUTO && last_report[4] == PK_GESTURE_AUTO_OFF, "told after a request");
+    before = sent_count;
+    pk_events_housekeeping();
+    layer = 3;
+    pk_events_housekeeping();
+    CHECK(sent_count == before, "nothing new to tell while off");
+    pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    pk_events_housekeeping();
+    pk_events_housekeeping();
+    CHECK(sent_count == before + 1 && last_report[4] == PK_GESTURE_AUTO_ON && last_report[7] == 3, "on, once");
+    layer = 4;
+    pk_events_housekeeping();
+    CHECK(sent_count == before + 2 && last_report[7] == 4, "the layer changed while on");
+    lease(10);
+    pk_events_housekeeping();
+    CHECK(sent_count == before + 3 && last_report[4] == PK_GESTURE_AUTO_ON, "a guide that starts later knows");
+    pk_gesture_auto_off();
+    pk_events_housekeeping();
+    CHECK(sent_count == before + 4 && last_report[4] == PK_GESTURE_AUTO_OFF, "off");
+    lease(0);
+    pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    pk_events_housekeeping();
+    CHECK(sent_count == before + 4, "nobody asked: nothing sent");
+    pk_gesture_auto_off();
 
     if (failures) {
         printf("%d failure(s)\n", failures);

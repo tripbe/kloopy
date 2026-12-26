@@ -42,6 +42,7 @@ from .custom_channel import (
     CMD_CUSTOM_SAVE,
     CMD_CUSTOM_SET_VALUE,
     CUSTOM_MAGIC,
+    EVT_GESTURE_AUTO,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
@@ -965,6 +966,10 @@ class MockPloopyDevice:
         for x, y, d in moves:
             self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d]))
         self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0]))
+
+    def simulate_auto_gestures(self, mode: int, flags: int = 0x03) -> None:
+        """Gestures without a held button switched on or off (custom_channel.AUTO_*)."""
+        self._emit(EVT_GESTURE_AUTO, bytes([mode, 0, flags, self.active_layer & 0xFF]))
 
     def read_event(self) -> Optional[bytes]:
         """Next queued event report, or None."""

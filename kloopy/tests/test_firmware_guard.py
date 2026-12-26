@@ -153,6 +153,11 @@ class FirmwareEventsTests(unittest.TestCase):
 
         # decode the east gesture with the app's parser
         lines = out.stdout.splitlines()
+        auto = [cc.parse_event(bytes.fromhex(line.split()[1]))
+                for line in lines[lines.index("GESTURE auto") + 1:] if line.startswith("EVT")]
+        self.assertEqual([(e.kind, e.auto, e.layer) for e in auto],
+                         [(cc.EVT_GESTURE_AUTO, a, n) for a, n in (
+                             (cc.AUTO_OFF, 2), (cc.AUTO_ON, 3), (cc.AUTO_ON, 4), (cc.AUTO_ON, 4), (cc.AUTO_OFF, 4))])
         east = lines[lines.index("GESTURE east") + 1: lines.index("GESTURE north-west filtered")]
         events = [cc.parse_event(bytes.fromhex(line.split()[1])) for line in east]
         self.assertTrue(all(events))

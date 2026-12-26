@@ -17,11 +17,15 @@ static uint32_t lease_ms    = 0; /* 0 = nobody asked */
 static uint8_t  seq         = 0;
 static uint32_t last_move   = 0;
 static uint8_t  last_dir    = PK_GESTURE_NONE;
+static bool     auto_due    = false; /* tell the mode even if it is the same */
+static uint8_t  auto_sent   = PK_GESTURE_AUTO_OFF;
+static uint8_t  auto_layer  = 0;
 
 void pk_events_request(uint8_t *data) {
     uint8_t secs = data[3] > PK_EVT_MAX_LEASE_S ? PK_EVT_MAX_LEASE_S : data[3];
     lease_ms     = (uint32_t)secs * 1000;
     lease_start  = timer_read32();
+    auto_due     = true;
     data[3]      = secs;
     data[4]      = PK_EVT_VERSION;
 }
@@ -87,6 +91,22 @@ void pk_events_gesture_end(uint8_t direction, bool sent) {
     }
     uint8_t p[2] = {direction, sent ? 1 : 0};
     send_event(PK_EVT_GESTURE_END, p, sizeof(p));
+}
+
+void pk_events_housekeeping(void) {
+    if (!pk_events_active()) {
+        return;
+    }
+    uint8_t mode  = pk_gesture_auto_get();
+    uint8_t layer = pk_gesture_layer();
+    if (!auto_due && mode == auto_sent && (mode == PK_GESTURE_AUTO_OFF || layer == auto_layer)) {
+        return;
+    }
+    auto_due   = false;
+    auto_sent  = mode;
+    auto_layer = layer;
+    uint8_t p[4] = {mode, 0, pk_gesture_flags(), layer};
+    send_event(PK_EVT_GESTURE_AUTO, p, sizeof(p));
 }
 
 #endif /* PK_OPT_GESTURE_EVENTS */
