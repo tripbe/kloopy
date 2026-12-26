@@ -18,6 +18,7 @@ reason, so it isn't worked out twice.
 | [8 KB of settings storage](#8-kb-of-settings-storage) | 2026-12-23 | to review |
 | [Names for scrolling wheels](#names-for-scrolling-wheels) | 2026-12-24 | to review |
 | [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the keys in 0.6 look better |
+| [Gesture pages and submenus](#gesture-pages-and-submenus) | 2026-12-26 | trying submenus with what 0.6 has |
 
 For a new entry, copy this:
 
@@ -233,3 +234,35 @@ Back and Forward).
 would have fired; more than once or twice is too much.
 
 **Review when:** those two keys are not enough.
+
+## Gesture pages and submenus
+
+**Idea:** leaf through several sets of gestures while the ring is open, a bit like Kando's submenus:
+
+1. Turning a scroll wheel shows the next or previous layer's gestures. Only the ring changes page;
+   the buttons stay on their layer, and closing the ring goes back.
+2. "Open gesture page…" as an action: the direction shows another page in the ring, and one flick
+   there returns to the first page.
+3. "Next / previous layer" as an action for the wheels, skipping empty layers.
+
+**Why:** 8 layers already hold 64 gestures (firmware with gestures per layer), but there is no quick
+way through them.
+
+**Known so far** (from the code, nothing built or tried):
+
+- With gestures per layer, a gesture can already switch the layer (`TO`, `TG`), and with "Gestures
+  on / off" the guide's open ring then shows the new layer's gestures. The buttons change layer too.
+- A wheel's own keys go through `tap_code16`, so layer keys don't work there; needs firmware.
+- Pages 1 and 2 need no storage when they are the existing layers, but a page and a layer then
+  share their gestures.
+- One more set of 8 on every layer is 128 bytes. The bigger settings block has 208 free, so one
+  set fits and two don't.
+- The Adept and the Nano 2 have no wheels: only submenus work there.
+
+**Against it:** turning a wheel can nudge the ball, so the ball has to be ignored for a moment. More
+pages are harder to remember, and without the guide on the screen they can't be seen.
+
+**Cheapest test:** no new firmware. Put a layer key on a gesture, fill that layer's gestures, and use
+it with "Gestures on / off" for a few days.
+
+**Review when:** that test shows whether submenus feel right; after 0.6.0.
