@@ -371,6 +371,7 @@ class GuideModeAndStartTests(unittest.TestCase):
              mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
              mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
+            win.set_guide_on_quit("keep")  # closing it must not ask here
             try:
                 self.assertEqual(started, [])  # offline preview: never
                 with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \

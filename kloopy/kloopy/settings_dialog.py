@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QRadioButton,
@@ -15,6 +17,7 @@ from PyQt6.QtWidgets import (
 
 from .pages import EXPERT
 from .basic_ui import ModeToggle
+from .guide_on_quit import CHOICES
 from .saving import AT_ONCE, ON_SAVE
 
 
@@ -69,12 +72,25 @@ class SettingsDialog(QDialog):
         self.btn_guide = QPushButton("Gesture guide settings…")
         self.btn_guide.clicked.connect(win._open_hud_settings)
         g.addWidget(self.btn_guide)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("When I quit Kloopy, the gesture guide:"))
+        self.cmb_guide = QComboBox()
+        self.cmb_guide.setAccessibleName("When I quit Kloopy, the gesture guide")
+        for value, text in CHOICES:
+            self.cmb_guide.addItem(text, value)
+        self.cmb_guide.setCurrentIndex(self.cmb_guide.findData(win.guide_on_quit))
+        self.cmb_guide.setToolTip("With “Ask”, a guide that starts at login keeps running without a question.")
+        self.cmb_guide.activated.connect(lambda _i: win.set_guide_on_quit(self.cmb_guide.currentData()))
+        row.addWidget(self.cmb_guide, stretch=1)
+        g.addLayout(row)
         v.addWidget(guide)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         v.addWidget(buttons)
         self.setMinimumWidth(460)
+        # the notes wrap, which the usual size hint doesn't count: they would be cut off
+        self.setMinimumHeight(v.heightForWidth(460))
 
     @staticmethod
     def _note(text: str) -> QLabel:

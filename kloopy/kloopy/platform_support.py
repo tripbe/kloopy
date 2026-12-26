@@ -454,6 +454,37 @@ def has_screen() -> bool:
     return QGuiApplication.platformName() not in ("offscreen", "minimal")
 
 
+def session_ending() -> bool:
+    """The computer is logging out or shutting down, as far as the system tells: nothing should hold
+    it up then. Asking must not start a service, so only running ones are asked."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+        except (AttributeError, OSError):
+            return False
+    if IS_MACOS or desktop() != "kde":
+        return False
+    # Plasma on Wayland closes the windows without the session signal Qt has for this
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusMessage
+
+        bus = QDBusConnection.sessionBus()
+        names = bus.interface()
+        if names is None:
+            return False
+        if names.isServiceRegistered("org.kde.Shutdown").value():  # runs only during a logout
+            return True
+        if not names.isServiceRegistered("org.kde.ksmserver").value():
+            return False
+        ask = QDBusMessage.createMethodCall("org.kde.ksmserver", "/KSMServer",
+                                            "org.kde.KSMServerInterface", "isShuttingDown")
+        return bus.call(ask, timeout=500).arguments() == [True]
+    except (ImportError, RuntimeError):
+        return False
+
+
 def start_detached(cmd: List[str]) -> None:
     """Start a program that keeps running after Kloopy exits."""
     kwargs = {}

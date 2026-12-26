@@ -156,6 +156,7 @@ from .profiles import (
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, basic_name
+from .guide_on_quit import GuideOnQuitMixin
 from .saving import TICK_MS, SavingMixin
 
 
@@ -315,7 +316,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
-class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
+class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -363,6 +364,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self._saved_keymap = [list(r) for r in self.keymap]  # what the trackball has (saving.py)
         self._load_saving_mode()
         self._load_ui_mode()
+        self._init_guide_on_quit()
         self._close_to_tray: bool = self.profile_store.load_ui_state().get("close_to_tray") is True
         self._has_custom_fw: bool = False
         self._macro_count: int = 0
@@ -3573,8 +3575,21 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def _may_quit(self) -> bool:
+        """Everything to ask before Kloopy really quits; False: stay."""
+        return (self.close_preview("closing Kloopy") and self._confirm_unsaved("closing Kloopy")
+                and self._settle_guide())
+
+    def _may_stop_flash(self) -> bool:
+        busy = self._flash_dialog_busy()
+        if busy is None:
+            return True
+        busy.raise_()
+        busy.activateWindow()
+        return busy.confirm_stop()
+
     def _quit_app(self) -> None:
-        if not (self.close_preview("closing Kloopy") and self._confirm_unsaved("closing Kloopy")):
+        if not (self._may_stop_flash() and self._may_quit()):
             return
         self._poll_timer.stop()
         self.device.close()
@@ -3598,22 +3613,18 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, QMainWindow):
             return None
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        busy = self._flash_dialog_busy()
-        if busy is not None:
-            busy.raise_()
-            busy.activateWindow()
-            if not busy.confirm_stop():
-                event.ignore()
-                return
+        if not self._may_stop_flash():
+            event.ignore()
+            return
         to_tray = self._close_to_tray and self.tray_icon is not None and self.tray_icon.isVisible()
-        if not to_tray and not (self.close_preview("closing Kloopy") and self._confirm_unsaved("closing Kloopy")):
+        if not to_tray and not self._may_quit():
             event.ignore()
             return
         if to_tray:
             self.hide()
             self.tray_icon.showMessage(
                 "Kloopy",
-                "Still running in the KDE system tray.",
+                "Still running in the " + ("menu bar." if platform_support.IS_MACOS else "system tray."),
                 QSystemTrayIcon.MessageIcon.Information,
                 2000,
             )
