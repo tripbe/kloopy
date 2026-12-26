@@ -25,6 +25,17 @@ The code is in `file_drop.py`. To test by hand: KDE and GNOME on Wayland, the Ap
 drops when Kloopy runs as administrator), macOS. Left for later: files dropped on the Dock or taskbar
 icon, and opening by double-click.
 
+## One tray icon instead of two (agreed 2026-12-26, after 0.6)
+
+Kloopy and the gesture guide each have an icon with almost the same menu. The guide's stays, because it is the
+part that runs all the time.
+
+- The guide's menu also gets "Open Kloopy" and "Switch Profile". Switching writes to the trackball, so it needs
+  the same backup and checks as in Kloopy.
+- Kloopy shows its own icon only when the guide isn't running or its icon is hidden, or when "Keep running in the
+  system tray when closed" is on.
+- The help text names both icons; change it too.
+
 ## Layout-aware text macros (e.g. German QWERTZ)
 
 Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not
