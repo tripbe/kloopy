@@ -51,6 +51,8 @@ from . import platform_support
 from .custom_channel import (
     CAP_LEDS,
     CAP_WHEELS,
+    AUTO_OFF,
+    EVT_GESTURE_AUTO,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
@@ -73,6 +75,8 @@ IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5
 SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
+HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
+HELD_FAINT = 0.25    # ... to this share of its opacity
 SETTINGS_FILE = "hud.json"
 
 
@@ -922,6 +926,27 @@ class GestureRing(QWidget):
         self.fired, self.hot = direction, direction
         self.update()
 
+    def rest(self) -> None:
+        """Back to rest between gestures, for a ring that stays open: no path, nothing lit."""
+        self.vector, self.hot, self.fired = (0, 0), GESTURE_NONE, GESTURE_NONE
+        self.update()
+
+    def dim(self, level: float) -> None:
+        """Fade to `level` and stay visible (a ring held open that isn't in use)."""
+        if not self.isVisible():
+            return
+        self._fade.stop()
+        self._fade.setStartValue(self.opacity)
+        self._fade.setEndValue(level)
+        self._fade.start()
+
+    def undim(self) -> None:
+        """Full strength again at once."""
+        if self.isVisible() and self.opacity < 1.0:
+            self._fade.stop()
+            self.opacity = 1.0
+            self.update()
+
     # -- showing --
 
     def show_at(self, center: Optional[QPoint]) -> None:
@@ -1505,7 +1530,12 @@ class HudController(QObject):
         self._renew = _timer(self, RENEW_MS, self.renew)
         self._scan = _timer(self, SCAN_MS, self.scan)
         self._delay = _timer(self, self.settings.delay_ms, self._delay_elapsed, single=True)
-        self._flash = _timer(self, FLASH_MS, self.ring.fade_out, single=True)
+        self._flash = _timer(self, FLASH_MS, self._flash_done, single=True)
+        # a ring held open (gestures without a held button): from open_held to close_held
+        self._held: Optional[DeviceLink] = None
+        self._held_layer = 0
+        self._auto_seen: Dict[str, tuple] = {}  # last EVT_GESTURE_AUTO per trackball (repeats)
+        self._idle = _timer(self, HELD_IDLE_MS, self._held_idle, single=True)
 
     def start(self) -> None:
         if not self.settings.enabled:  # paused: no trackball opened, no events asked for
@@ -1518,8 +1548,10 @@ class HudController(QObject):
         """Release every trackball. Reader threads close their device themselves (within
         HIDAPI_WAIT_MAX_S on hidapi); with `wait` (quitting) this waits for them."""
         self._running = False
-        for t in (self._poll, self._renew, self._scan, self._delay, self._flash):
+        for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle):
             t.stop()
+        self._held = self._active = None
+        self._auto_seen.clear()
         readers, self.readers = self.readers, {}
         for reader in readers.values():
             reader.request_stop()
@@ -1605,9 +1637,13 @@ class HudController(QObject):
     def _on_reader_labels(self, key: str) -> None:
         """Fresh labels for the trackball whose gesture is open: show them."""
         link = self.links.get(key)
-        if link is None or link is not self._active:
+        if link is None or (link is not self._active and link is not self._held):
             return
-        layer = getattr(self, "_active_layer", 0)
+        self._show_layer(link, getattr(self, "_active_layer", 0))
+
+    def _show_layer(self, link: DeviceLink, layer: int) -> None:
+        """The ring's labels, colour, name and panel for `layer` of `link`."""
+        self._active_layer = layer
         self.ring.set_labels(link.labels_for(layer), link.four_way, link.title_for(layer))
         self.ring.set_layer_color(link.layer_color(layer) if self.settings.layer_border else None)
         self.ring.set_layer(layer, link.layer_names.get(layer, ""), link.layer_color(layer))
@@ -1634,12 +1670,13 @@ class HudController(QObject):
     def _drop(self, key: str, exc: Exception) -> None:
         log.info("Trackball %s gone: %s", key, exc)
         link = self.links.pop(key, None)
+        self._auto_seen.pop(key, None)
         if link is not None:
             try:
                 link.device.close()
             except Exception:
                 pass
-            if link is self._active:
+            if link is self._active or link is self._held:
                 self._cancel()
 
     def renew(self) -> None:
@@ -1667,6 +1704,13 @@ class HudController(QObject):
     # -- gestures --
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if ev.kind == EVT_GESTURE_AUTO:
+            self._on_auto(link, ev)
+            return
+        if self._held is not None:
+            if link is self._held:
+                self._held_event(link, ev)
+            return  # while one trackball holds the ring open, the others wait
         if ev.kind == EVT_GESTURE_START:
             self._begin(link, ev)
         elif link is not self._active:
@@ -1691,10 +1735,7 @@ class HudController(QObject):
             self.layer_changed.emit(link)
         self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
-        self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
-        self.ring.set_layer_color(link.layer_color(ev.layer) if self.settings.layer_border else None)
-        self.ring.set_layer(ev.layer, link.layer_names.get(ev.layer, ""), link.layer_color(ev.layer))
-        self._set_panel(link, ev.layer)
+        self._show_layer(link, ev.layer)
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
@@ -1754,9 +1795,109 @@ class HudController(QObject):
 
     def _cancel(self) -> None:
         self._delay.stop()
-        self._active = None
+        self._idle.stop()
+        self._active = self._held = None
         self._poll.setInterval(IDLE_POLL_MS)
         self.ring.fade_out()
+
+    def _flash_done(self) -> None:
+        """The fired direction has been lit long enough: back to rest in a ring held open,
+        else (and after close_held during the flash) fade out."""
+        if self._held is not None:
+            self.ring.rest()
+        else:
+            self.ring.fade_out()
+
+    # -- the ring held open --
+    # open_held/close_held don't care what holds the ring open: today the firmware's
+    # gestures without a held button (EVT_GESTURE_AUTO); a practice mode could reuse them.
+
+    def _on_auto(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The firmware's gestures without a held button: on (until off, or for one flick),
+        off, or the layer while on. It repeats after every lease: same content, nothing to do."""
+        seen = (ev.auto, ev.layer, ev.flags)
+        if self._auto_seen.get(link.key) == seen:
+            return
+        self._auto_seen[link.key] = seen
+        if ev.layer != link.active_layer:
+            link.active_layer = ev.layer
+            self.layer_changed.emit(link)
+        if ev.auto == AUTO_OFF:
+            if self._held is link:
+                self.close_held()
+        elif self._held is link:
+            if ev.layer != self._held_layer:
+                self._held_layer = ev.layer
+                self._show_layer(link, ev.layer)
+        elif self._held is None:
+            self.open_held(link, ev.layer)
+
+    def open_held(self, link: DeviceLink, layer: int) -> None:
+        """Show the ring now (no delay) and keep it open until close_held."""
+        if not self.settings.enabled:
+            return
+        self._delay.stop()
+        self._flash.stop()
+        self._held, self._held_layer, self._active = link, layer, None
+        self._show_layer(link, layer)
+        self.ring.begin(self.ring.threshold)
+        self._shown = False
+        if self.settings.position == "pointer":  # the pointer stands still in this mode
+            self.cursor.request(self._held_pos)
+        else:
+            self._held_pos(None)
+        self._idle.start()
+
+    def _held_pos(self, pos: Optional[QPoint]) -> None:
+        if self._held is None or self._shown:
+            return
+        self._shown = True
+        self.ring.show_at(pos)
+
+    def close_held(self) -> None:
+        """Fade the ring held open; a flash still running finishes first."""
+        self._held = self._active = None
+        self._idle.stop()
+        self._poll.setInterval(IDLE_POLL_MS)
+        if not self._flash.isActive():
+            self.ring.fade_out()
+
+    def _held_event(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """A gesture inside the ring held open: light it up, flash, back to rest. The ring
+        stays where it is; no delay, no fade-out between gestures."""
+        self._idle.start()
+        self.ring.undim()
+        if ev.kind == EVT_GESTURE_START:
+            self._flash.stop()
+            self._active = link
+            self._stats = {}
+            self._began_at = time.monotonic()
+            self._poll.setInterval(POLL_MS)
+            if ev.layer != self._held_layer:
+                self._held_layer = ev.layer
+                if ev.layer != link.active_layer:
+                    link.active_layer = ev.layer
+                    self.layer_changed.emit(link)
+                self._show_layer(link, ev.layer)
+            self.ring.begin(ev.threshold)
+        elif ev.kind == EVT_GESTURE_MOVE:
+            self._stats["moves"] = self._stats.get("moves", 0) + 1
+            self.ring.move_to(ev.x, ev.y, ev.direction)
+        elif ev.kind == EVT_GESTURE_END:
+            was_active, self._active = self._active is not None, None
+            self._poll.setInterval(IDLE_POLL_MS)
+            if was_active:
+                self._log_gesture(ev)
+            if ev.direction != GESTURE_NONE and ev.direction < 8:
+                self.ring.flash(ev.direction)
+                self._flash.start()
+            else:
+                self.ring.rest()
+
+    def _held_idle(self) -> None:
+        """No movement for a while: faint, so it doesn't hide what's under it."""
+        if self._held is not None and not self._flash.isActive():
+            self.ring.dim(HELD_FAINT)
 
 
 def _present_paths() -> set:
