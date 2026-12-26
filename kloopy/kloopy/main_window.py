@@ -542,9 +542,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         self.selection_summary.setStyleSheet("padding: 6px;")
         left_layout.addWidget(self.selection_summary)
 
-        # Contextual Scroll Wheel Turning Card (shown when A+ #7 or #8 wheel is selected)
+        # What turning a wheel does, shown while #7 or #8 of an A+ is selected. It stands above the
+        # actions (pages.py), so that the picture keeps its size.
         self.wheel_context_box = self._build_wheel_context_box()
-        left_layout.addWidget(self.wheel_context_box)
 
         splitter.addWidget(left_panel)
 
@@ -971,7 +971,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             b.setChecked(active)  # shows which use is set now
             b.setProperty("active", active)
             b.clicked.connect(lambda _c=False, p=pr: self.apply_wheel_preset(p))
-            grid.addWidget(b, i // 4, i % 4)
+            grid.addWidget(b, i // 6, i % 6)
             self._wheel_preset_buttons[pr.label] = b
 
     def _build_kde_mouse_tab(self) -> QWidget:
@@ -2242,7 +2242,6 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
             )
             self._populate_wheel_context_box(is_right, turn_detail, kde_sf if self.ui_mode == EXPERT else "")
-            self.canvas.set_compact(True)
             self.wheel_context_box.setVisible(True)
         else:
             self.selection_summary.setText(
@@ -2256,7 +2255,6 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                 + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
-            self.canvas.set_compact(False)
         self._refresh_preview()
 
         self._sync_all_shortcut_fields_from_keycode(kc)
@@ -2265,6 +2263,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         wheel_title = "#8 Right Scroll Wheel" if is_right else "#7 Left Scroll Wheel"
         self.wheel_context_box.setTitle(f"{wheel_title} — Turning (Layer {self.current_layer})")
 
+        # basic mode: no key codes; the picture says what the wheel does, and the choice is marked
+        self.lbl_wheel_ctx_info.setVisible(self.ui_mode == EXPERT or not self._has_custom_fw)
         if self._has_custom_fw:
             self.wheel_ctx_custom_widget.setVisible(True)
             self.wheel_ctx_stock_widget.setVisible(False)

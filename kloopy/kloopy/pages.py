@@ -131,6 +131,7 @@ class PagesMixin:
         buttons = QWidget()
         self._buttons_slot = QVBoxLayout(buttons)
         self._buttons_slot.setContentsMargins(0, 0, 0, 0)
+        self._buttons_slot.addWidget(self.wheel_context_box)
         self._buttons_slot.addWidget(self.picker)
         bodies = {
             "changes": self.changes_page,

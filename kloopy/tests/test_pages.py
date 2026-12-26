@@ -78,31 +78,35 @@ class PagesTests(unittest.TestCase):
         # these two show only in some situations, whatever the mode
         self.assertLessEqual(controls - seen, {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"})
 
-    def test_nothing_covers_the_picture(self):
-        """The wheel's card needs room below the picture, also in the smallest window."""
+    def test_the_picture_keeps_its_size(self):
+        """Nothing covers it, and selecting a wheel, which shows the wheel's card, doesn't shrink it."""
         for mode in (EXPERT, BASIC):
             win = self.window(mode)
             win.show_page("buttons")
             win.show()
-            for col, advanced in ((7, False), (7, True), (6, False), (2, False)):
+            sizes = {}
+            for col, advanced in ((2, False), (7, False), (7, True), (6, False)):
+                if advanced and mode == BASIC:
+                    continue  # only expert mode has it
                 win._on_button_selected(col)
                 win.btn_wheel_advanced.setChecked(advanced)
-                for size in (win.minimumSizeHint(), QSize(1300, 820)):
+                for size in (QSize(1244, 740), QSize(1300, 820)):
                     with self.subTest(mode=mode, col=col, advanced=advanced, size=(size.width(), size.height())):
                         for _ in range(4):  # wrapped text settles its height in steps
                             win.resize(size)
                             self.app.processEvents()
                         text, card = win.selection_summary, win.wheel_context_box
                         self.assertEqual(card.isVisible(), col >= 6)
-                        below = [w for w in (text, card) if w.isVisible()]
-                        for upper, lower in zip([win.canvas, *below], below):
-                            self.assertLess(upper.geometry().bottom(), lower.geometry().top())
+                        scale = round(win.canvas._compute_geometry()[0], 2)
+                        self.assertEqual(sizes.setdefault(size.width(), scale), scale)
                         if text.isVisible():
+                            self.assertLess(win.canvas.geometry().bottom(), text.geometry().top())
                             self.assertGreaterEqual(text.height(), text.heightForWidth(text.width()))
-                        if card.isVisible():
-                            info = win.lbl_wheel_ctx_info
+                        info = win.lbl_wheel_ctx_info
+                        self.assertEqual(info.isVisible(), mode == EXPERT and col >= 6)
+                        if info.isVisible():
                             self.assertGreaterEqual(info.height(), info.heightForWidth(info.width()))
-                        self.assertLessEqual(win.minimumSizeHint().height(), 760)
+                        self.assertLessEqual(win.minimumSizeHint().height(), 740)
 
     def test_expert_mode_has_a_number_next_to_every_slider(self):
         win = self.window(EXPERT)
