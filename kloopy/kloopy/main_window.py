@@ -69,6 +69,7 @@ from .custom_channel import (
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_INHERIT,
     WHEEL_MODE_LABELS,
+    CustomFwConfig,
     describe_wheel_turn,
     wheel_turn,
 )
@@ -364,6 +365,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         self.current_layer: int = 0
         self.selected_col: int = min(self.model.kde_trigger_col, self.model.cols - 1)
         self._copied_action: Optional[int] = None  # button menu: Copy action / Paste
+        self._copied_turning: Optional[Tuple[int, int, int]] = None  # mode, cw, ccw
         self._import_into: Optional[int] = None  # "Load a layer into this one…"
         # a button map, a snapshot (imports), or a function that takes one change back
         self._undo_stack: List[Union[List[List[int]], TrackballSnapshot, Callable[[], object]]] = []
@@ -919,11 +921,12 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
     def _on_wheel_target_changed(self) -> None:
         self._refresh_canvas_and_summary()
 
-    def _store_wheel_config(self, cfg) -> None:
-        """Show `cfg` and take it over without waiting for the settings timer."""
+    def _store_wheel_config(self, cfg) -> bool:
+        """Show `cfg` and take it over without waiting for the settings timer. False: not stored."""
         self.custom_fw_panel.load_config_into_ui(cfg)
-        self._settle_settings()
+        ok = self._settle_settings()
         self._refresh_canvas_and_summary()
+        return ok
 
     def _set_wheel_turn(self, mode: int, cw: Optional[int] = None, ccw: Optional[int] = None) -> None:
         if self.selected_col not in (6, 7) or not self._has_custom_fw:
@@ -2030,13 +2033,85 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
                             else f"Paste action: {label(self._copied_action)}",
                             lambda: self._write_single_keycode(layer, col, self._copied_action))
         paste.setEnabled(self._copied_action is not None)
+        side = self._wheel_side(col)
+        if side:
+            self._add_turning_actions(m, col)
         swap = submenu(m, "Swap with")
         for other in range(self.model.cols):
             if other != col and self.model.is_gesture_cell(other) == gesture:
-                act = QAction(f"{self._cell_name(other)}: {label(self.keymap[layer][other])}", swap)
+                both = "  (pressing and turning)" if side and self._wheel_side(other) else ""
+                act = QAction(f"{self._cell_name(other)}: {label(self.keymap[layer][other])}{both}", swap)
                 act.triggered.connect(lambda _c=False, o=other: self._swap_buttons(col, o))
                 swap.addAction(act)
         swap.setEnabled(bool(swap.actions()))
+
+    def _add_turning_actions(self, m: QMenu, col: int) -> None:
+        layer, cfg = self.current_layer, self.custom_fw_panel.collect_config_from_ui()
+        turn = wheel_turn(cfg, layer, self._wheel_side(col), base_layer(self.model, cfg))
+        m.addAction("Copy turning", lambda: setattr(self, "_copied_turning", turn)).setEnabled(
+            turn[0] != WHEEL_MODE_INHERIT)
+        copied = self._copied_turning
+        paste = m.addAction("Paste turning" if copied is None else
+                            f"Paste turning: {self._turning_text(copied)}".replace("&", "&&"),
+                            lambda: self._paste_turning(col))
+        # copied from a trackball with newer firmware, it may not work on this one
+        paste.setEnabled(copied is not None and not any(
+            wheel_turn_problem(code, self._fw_has("has_layer_step")) for code in copied[1:]))
+
+    def _turning_text(self, turn: Tuple[int, int, int]) -> str:
+        cfg = CustomFwConfig()
+        wl = cfg.wheels.layers[0]
+        wl.left_mode, wl.left_cw, wl.left_ccw = turn
+        return describe_wheel_turn(cfg, 0, is_right_wheel=False,
+                                   layer_names={0: self.layer_action_names.get(self.current_layer, {})})[0]
+
+    def _invert_note(self, cfg) -> str:
+        """For turning that goes from one wheel to the other."""
+        return ("" if cfg.wheels.invert_left == cfg.wheels.invert_right else
+                " “Invert” stays with each wheel, so the direction may be reversed.")
+
+    def _paste_turning(self, col: int) -> None:
+        """One setting on one layer: like any other edit, it waits for Save if that is set."""
+        side, layer = self._wheel_side(col), self.current_layer
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        text = self._turning_text(self._copied_turning)
+        if wheel_turn(cfg, layer, side, base_layer(self.model, cfg)) == self._copied_turning:
+            self._report(f"Turning the {side} wheel does that already: {text}.", 5000)
+            return
+        wl = cfg.wheels.layers[layer]
+        for attr, value in zip(("mode", "cw", "ccw"), self._copied_turning):
+            setattr(wl, f"{side}_{attr}", value)
+        if not self._store_wheel_config(cfg):
+            return  # it has said why
+        self._report(f"Turning the {side} wheel on layer {layer}: {text}."
+                     + (" “Invert” is on for this wheel." if getattr(cfg.wheels, f"invert_{side}") else ""), 8000)
+
+    def _swap_wheels(self) -> None:
+        """Pressing and turning of the two wheels on the current layer."""
+        if not self._confirm_unsaved("swapping the wheels"):
+            return
+        layer, new = self.current_layer, self._snapshot()
+        cfg, row = new.profile.custom_config, new.profile.keymap[layer]
+        base = base_layer(self.model, cfg)
+        old, wl = copy.deepcopy(cfg.wheels.layers[layer]), cfg.wheels.layers[layer]
+        does = {s: wheel_turn(cfg, layer, s, base) for s in ("left", "right")}
+        if row[6] == row[7] and does["left"] == does["right"]:
+            self._report("The two wheels do the same on this layer.", 5000)
+            return
+        row[6], row[7] = row[7], row[6]
+        for side, other in (("left", "right"), ("right", "left")):
+            turn = does[other]
+            if getattr(old, f"{other}_mode") == WHEEL_MODE_INHERIT and turn == wheel_turn(cfg, base, side, base):
+                setattr(wl, f"{side}_mode", WHEEL_MODE_INHERIT)  # this wheel's base turning is the same: follow it
+                continue
+            for attr, value in zip(("mode", "cw", "ccw"), turn):
+                setattr(wl, f"{side}_{attr}", value)
+        done = f"Swapped the two wheels on layer {layer}, pressing and turning."
+        follow = [str(i) for i, w in enumerate(cfg.wheels.layers[:len(self.keymap)])
+                  if i != base and WHEEL_MODE_INHERIT in (w.left_mode, w.right_mode)]
+        if layer == base and follow and does["left"] != does["right"]:
+            done += f" Turning changes on layers {', '.join(follow)} too: they are set to “Same as base”."
+        self._write_layers(new, f"swap_wheels_layer_{layer}", done + self._invert_note(cfg))
 
     def _wheel_side(self, col: int) -> str:
         """"left" or "right" for a wheel whose turning can be set, else ""."""
@@ -2190,6 +2265,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             layers), code)
 
     def _swap_buttons(self, a: int, b: int) -> None:
+        if self._wheel_side(a) and self._wheel_side(b):
+            self._swap_wheels()
+            return
         new = [list(r) for r in self.keymap]
         row = new[self.current_layer]
         row[a], row[b] = row[b], row[a]

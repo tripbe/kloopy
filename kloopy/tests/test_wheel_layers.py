@@ -15,13 +15,14 @@ from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox  # noqa: 
 
 from kloopy.custom_channel import (  # noqa: E402
     WHEEL_MODE_CUSTOM_KEYS as KEYS, WHEEL_MODE_HORIZ_SCROLL as HORIZ, WHEEL_MODE_INHERIT as INHERIT,
-    WHEEL_MODE_VERT_SCROLL as VERT, WHEEL_MODE_VOLUME as VOLUME,
+    WHEEL_MODE_VERT_SCROLL as VERT, WHEEL_MODE_VOLUME as VOLUME, wheel_turn,
 )
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.keycodes import LAYER_DOWN, LAYER_UP  # noqa: E402
 from kloopy.layer_views import LayerPickDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy.pages import BASIC, EXPERT  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 
 COPY, ABOVE = "Copy to other layers…", "Same on the layers above (transparent)…"
@@ -156,7 +157,7 @@ class WheelLayerTests(unittest.TestCase):
         real, before = win.device, self.state(win)
         profile = copy.deepcopy(win._snapshot().profile)
         profile.keymap[6][0] = 0x20
-        win.open_preview(profile, "Test")
+        win.open_preview(profile, Path("Test"))
         self.assertIsNotNone(win._preview)
         self.pick(win, COPY, layer=3, check=[2])
         cfg = win.custom_fw_panel.cfg
@@ -164,6 +165,165 @@ class WheelLayerTests(unittest.TestCase):
         self.assertEqual([r[7] for r in real.get_keymap()], before[0])  # the trackball itself is untouched
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
             win.close_preview("testing")
+
+    # ---- swapping, and copying the turning alone ---------------------------
+    def wheels(self, win, layers):
+        """layers: {layer: (left turning, right turning)}"""
+        cfg = win.custom_fw_panel.collect_config_from_ui()
+        for i, (left, right) in layers.items():
+            wl = cfg.wheels.layers[i]
+            wl.left_mode, wl.left_cw, wl.left_ccw = left
+            wl.right_mode, wl.right_cw, wl.right_ccw = right
+        win._store_wheel_config(cfg)
+        win._undo_stack.clear()
+
+    def does(self, win, layer):
+        cfg = win.custom_fw_panel.collect_config_from_ui()
+        base = 1 if cfg.hardware.left_handed else 0
+        return tuple(wheel_turn(cfg, layer, s, base) for s in ("left", "right"))
+
+    def entry(self, win, col, start, layer=0):
+        win.layer_combo.setCurrentIndex(layer)
+        return next(a for a in win.build_button_menu(col).actions() if a.text().startswith(start))
+
+    def swap(self, win, layer, col=7, other="#7 "):
+        acts = self.entry(win, col, "Swap with", layer).menu().actions()
+        act = next(a for a in acts if a.text().startswith(other))
+        act.trigger()
+        return act.text()
+
+    def test_swap_the_wheels(self):
+        zoom = (KEYS, 0x012E, 0x012D)
+        win = self.window(press={3: 0x10})
+        self.wheels(win, {3: ((VOLUME, 0, 0), zoom)})
+        before = self.state(win)
+        self.assertIn("pressing and turning", self.swap(win, 3))
+        self.assertEqual(self.does(win, 3), (zoom, (VOLUME, 0, 0)))
+        self.assertEqual(win.device.get_keymap()[3][6:8], [0x10, T])
+        self.assertEqual([t for i, t in enumerate(self.state(win)[1]) if i != 3],
+                         [t for i, t in enumerate(before[1]) if i != 3])
+        self.assertEqual(len(win._undo_stack), 1)
+        win._undo()
+        self.assertEqual(self.state(win), before)
+
+    def test_swap_with_same_as_base(self):
+        same = (INHERIT, 0, 0)
+        win = self.window()  # the base layer: left vertical, right horizontal
+        self.wheels(win, {2: (same, same), 3: (same, (VOLUME, 0, 0))})
+        for layer in (2, 3):
+            left, right = self.does(win, layer)
+            self.swap(win, layer)
+            self.assertEqual(self.does(win, layer), (right, left))
+        # with the same turning on both wheels of the base layer, "same as base" can stay
+        win = self.window(press={2: 0x10})
+        self.wheels(win, {0: ((VERT, 0, 0), (VERT, 0, 0)), 2: (same, (VOLUME, 0, 0))})
+        self.swap(win, 2)
+        self.assertEqual((self.state(win)[2][2][0], self.state(win)[1][2][0]), (VOLUME, INHERIT))
+
+    def test_swap_on_the_base_layer(self):
+        for lefty in (False, True):
+            with self.subTest(left_handed=lefty):
+                win = self.window(press={1: 0x10})
+                base = int(lefty)
+                self.wheels(win, {0: ((VERT, 0, 0), (HORIZ, 0, 0)), 1: ((VOLUME, 0, 0), (HORIZ, 0, 0)),
+                                  4: ((VOLUME, 0, 0), (VOLUME, 0, 0))})
+                cfg = win.custom_fw_panel.collect_config_from_ui()
+                cfg.hardware.left_handed = lefty
+                win._store_wheel_config(cfg)
+                left, right = self.does(win, base)
+                self.swap(win, base)
+                self.assertEqual(self.does(win, base), (right, left))
+                wl = win.custom_fw_panel.cfg.wheels.layers[base]
+                self.assertNotIn(INHERIT, (wl.left_mode, wl.right_mode))
+                self.assertEqual(self.does(win, 2), (right, left))  # follows
+                said = win.statusBar().currentMessage()
+                self.assertIn("on layers 2, 3, 5, 6, 7 too", said)
+
+    def test_invert_stays_and_is_mentioned(self):
+        win = self.window()
+        cfg = win.custom_fw_panel.collect_config_from_ui()
+        cfg.wheels.invert_left = True
+        win._store_wheel_config(cfg)
+        self.swap(win, 0)
+        w = win.custom_fw_panel.client.read_wheels()
+        self.assertEqual((w.invert_left, w.invert_right), (True, False))
+        self.assertIn("Invert", win.statusBar().currentMessage())
+
+    def test_swap_a_wheel_with_a_button(self):
+        win = self.window()
+        before = self.state(win)
+        self.assertNotIn("turning", self.swap(win, 0, other="#1 "))
+        self.assertEqual(win.device.get_keymap()[0][0], 0x0B)
+        self.assertEqual(self.state(win)[1:], before[1:])
+
+    def test_swap_asks_about_unsaved_edits(self):
+        win = self.window()
+        before = self.state(win)
+        with mock.patch.object(win, "pending_items", return_value=["buttons"]), \
+             mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel) as asked:
+            self.swap(win, 0)
+        self.assertEqual((asked.call_count, self.state(win)), (1, before))
+
+    def test_copy_and_paste_turning(self):
+        for mode in (EXPERT, BASIC):
+            with self.subTest(mode=mode):
+                win = self.window(turns={3: (KEYS, 0x012E, 0x012D)})
+                win.set_ui_mode(mode)
+                before = self.state(win)
+                self.assertFalse(self.entry(win, 7, "Paste turning").isEnabled())
+                self.entry(win, 7, "Copy turning", 3).trigger()
+                paste = self.entry(win, 6, "Paste turning", 5)
+                self.assertIn("Zoom", paste.text())
+                paste.trigger()
+                press, right, left = self.state(win)
+                self.assertEqual(left[5], (KEYS, 0x012E, 0x012D))
+                self.assertEqual((press, right), before[:2])
+                win._undo()
+                self.assertEqual([t[0] for t in self.state(win)[2]], [t[0] for t in before[2]])
+                # "same as base" is copied as what it does: the other wheel's base turning differs
+                self.entry(win, 6, "Copy turning", 2).trigger()
+                self.entry(win, 7, "Paste turning", 2).trigger()
+                self.assertEqual(self.does(win, 2)[1], (VERT, 0, 0))
+
+    def test_paste_says_when_it_was_not_saved(self):
+        win = self.window(turns={3: (VOLUME, 0, 0)})
+        self.entry(win, 7, "Copy turning", 3).trigger()
+        with mock.patch.object(win.custom_fw_panel, "store", side_effect=OSError("gone")):
+            self.entry(win, 7, "Paste turning", 4).trigger()
+            self.assertIn("Not saved", win.statusBar().currentMessage())
+
+    def test_paste_turning_onto_older_firmware(self):
+        win = self.window(turns={0: (KEYS, LAYER_UP, LAYER_DOWN)})
+        self.entry(win, 7, "Copy turning").trigger()
+        self.assertTrue(self.entry(win, 6, "Paste turning").isEnabled())
+        with mock.patch.object(win, "_fw_has", return_value=False):
+            self.assertFalse(self.entry(win, 6, "Paste turning").isEnabled())
+
+    def test_swap_and_paste_in_the_preview(self):
+        win = self.window(turns={3: (VOLUME, 0, 0)}, press={3: 0x10})
+        real = win.device
+        profile = copy.deepcopy(win._snapshot().profile)
+        profile.keymap[6][0] = 0x20
+        win.open_preview(profile, Path("Test"))
+        before = real.get_keymap()
+        self.swap(win, 3)
+        self.assertEqual(win.keymap[3][6:8], [0x10, T])
+        self.assertEqual(self.does(win, 3), ((VOLUME, 0, 0), (VERT, 0, 0)))
+        self.entry(win, 6, "Copy turning", 3).trigger()
+        self.entry(win, 7, "Paste turning", 4).trigger()
+        self.assertEqual(self.does(win, 4)[1], (VOLUME, 0, 0))
+        self.assertEqual(real.get_keymap(), before)
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
+            win.close_preview("testing")
+        self.assertEqual(self.does(win, 3)[1], (VOLUME, 0, 0))
+
+    def test_no_turning_entries_without_the_firmware(self):
+        win = self.window(custom=False)
+        texts = [a.text() for a in win.build_button_menu(7).actions()]
+        self.assertFalse([t for t in texts if "turning" in t])
+        self.assertNotIn("turning", self.swap(win, 0))
+        self.assertEqual(win.device.get_keymap()[0][6:8], [0x0B, 0x0A])
+        self.assertFalse([a for a in self.window().build_button_menu(2).actions() if "turning" in a.text()])
 
     def test_stock_firmware_and_other_buttons(self):
         win = self.window(custom=False, press={3: 0x10})
