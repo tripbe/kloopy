@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .dragged import KEYCODE_MIME
+from .dragged import KEYCODE_MIME, run_drag
 from . import platform_support
 from .keycodes import (
     LAYER_DOWN, LAYER_UP, describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name,
@@ -257,7 +257,7 @@ class ActionTile(QPushButton):
             drag.setMimeData(self.drag_data())
             drag.setPixmap(self.grab())
             drag.setHotSpot(start.toPoint())
-            drag.exec(Qt.DropAction.CopyAction)
+            run_drag(drag)
             return
         super().mouseMoveEvent(event)
 

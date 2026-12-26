@@ -4,7 +4,25 @@ from __future__ import annotations
 
 from typing import Optional
 
+from PyQt6.QtCore import Qt
+
 KEYCODE_MIME = "application/x-kloopy-keycode"  # the keycode, as a decimal number
+
+_dragging = False
+
+
+def run_drag(drag) -> None:
+    """Drag until the button is released; other things in the window go on meanwhile."""
+    global _dragging
+    _dragging = True
+    try:
+        drag.exec(Qt.DropAction.CopyAction)
+    finally:
+        _dragging = False
+
+
+def dragging() -> bool:
+    return _dragging
 
 
 def dropped_code(event) -> Optional[int]:

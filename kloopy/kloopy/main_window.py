@@ -162,6 +162,7 @@ from .profiles import (
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
+from .follow_layer import FollowLayerMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .saving import TICK_MS, SavingMixin
 
@@ -323,7 +324,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
-class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainWindow):
+class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -496,6 +497,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         self.btn_add_layer.clicked.connect(self._add_layer)
         layer_row.addWidget(self.btn_add_layer)
         layer_row.addStretch(1)
+        layer_row.addWidget(self._build_follow_layer())
         self.btn_overview = QToolButton()
         self.btn_overview.setText("▦ All layers")
         self.btn_overview.setCheckable(True)
@@ -1443,6 +1445,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         """Update visible tabs and keycode options to match the currently selected Ploopy model."""
         # 1. The pages this trackball and firmware have
         self._refresh_pages()
+        self._refresh_follow_layer()
 
         # 2. Assign pane: this model's actions, layer names and macro slots
         self._update_picker_context()
@@ -2619,7 +2622,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
         btn_name = self.model.buttons[col].name
         if self._holding():
             self._report(f"L{layer} #{col + 1} {btn_name}: {describe_keycode(kc)} waits for Save.", 4000)
-        elif self.device.connected:
+        elif self.device.connected or isinstance(self.device, PloopyDevice):
             try:
                 self.device.set_keycode(layer, col, kc)
                 self._saved_keymap[layer][col] = kc & 0xFFFF
@@ -2661,7 +2664,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             return True
         if changed:
             self._log(f"Writing the button map: {changed} button(s) changed.")
-        if self.device.connected:
+        if self.device.connected or isinstance(self.device, PloopyDevice):  # gone: say so
             try:
                 self.device.set_keymap(self.keymap)
             except HidDeviceError as exc:
@@ -3827,6 +3830,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, QMainW
             return
         self._poll_timer.stop()
         self._watch_timer.stop()
+        self._follow_timer.stop()
         self.log_pane.detach()
         self.device.close()
         if self.tray_icon:

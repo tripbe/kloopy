@@ -77,6 +77,23 @@ class LayerBar(QTabBar):
         self.stuck: Dict[int, str] = {}  # layers without a way back → why (way_out.py)
         self._names: List[str] = []
         self._basic = False
+        self._active: Optional[int] = None
+
+    def set_active(self, layer: Optional[int]) -> None:
+        """Mark the layer the trackball is on; None: not known."""
+        if layer != self._active:
+            self._active = layer
+            self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        i = self._active
+        if i is None or i >= self.count() or not self.isTabVisible(i):
+            return
+        r = self.tabRect(i)
+        p = QPainter(self)
+        p.fillRect(r.left() + 8, r.bottom() - 2, r.width() - 16, 2, self.palette().windowText())
+        p.end()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         """Room for every tab: Qt's own hint is capped when the scroll arrows are allowed."""

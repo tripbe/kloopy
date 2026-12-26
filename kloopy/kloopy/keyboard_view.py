@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .dragged import KEYCODE_MIME
+from .dragged import KEYCODE_MIME, run_drag
 from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
 from .plain_text import plain
 
@@ -248,7 +248,7 @@ class KeyboardView(QWidget):
                 md.setText(describe_keycode(code))
                 drag = QDrag(self)
                 drag.setMimeData(md)
-                drag.exec(Qt.DropAction.CopyAction)
+                run_drag(drag)
                 return
         k = self.key_at(event.position())
         if k is not self._hover:
