@@ -97,6 +97,7 @@ class Profile:
     # A layer file: layer → how many cells the file really had, when that differs from the
     # model (a file from the firmware with or without gesture cells); its rows are fitted.
     layer_cols: Dict[int, int] = field(default_factory=dict)
+    hand: str = ""  # a layer file: "left" or "right" when it is known (A+); a full profile has the setting
     # The user's own names for the actions the profile uses (keycode → name)
     action_names: Dict[int, str] = field(default_factory=dict)
     # Names that count on one layer only: layer → keycode → name
@@ -156,6 +157,8 @@ class Profile:
             payload["action_names"] = _action_names_to_dict(names)
         if self.layer_indices is not None:
             payload["scope"] = "layers"
+            if self.hand:
+                payload["hand"] = self.hand
             if self.layer_wheels:
                 payload["wheels"] = {str(i): w.to_dict() for i, w in sorted(self.layer_wheels.items())}
             if self.layer_macros:
@@ -397,6 +400,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
         layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
+        hand=data["hand"] if data.get("hand") in ("left", "right") else "",
         action_names=_action_names_from_dict(data),
         layer_action_names=_layer_action_names((e["layer"], e) for e in data["layers"]),
     )

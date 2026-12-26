@@ -36,6 +36,8 @@ from PyQt6.QtWidgets import (
 from .plain_text import QMessageBox
 from .pages import set_row_visible
 from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted
+from .devices import MODELS_BY_ID
+from .handedness import can_mirror, mirror_wheel, mirror_wheels
 from .dragged import dropped_code
 from .custom_channel import (
     LED_THEMES,
@@ -416,6 +418,7 @@ class CustomFirmwarePanel(QWidget):
     """Live editor for the KDE custom QMK firmware (Channel 0x50) on A+, Nano 2 and Adept."""
 
     ledColorsChanged = pyqtSignal(dict)  # Dict[int, QColor] for TrackballCanvas
+    handRequested = pyqtSignal()  # change between left and right hand (left_hand.py)
     settingsReset = pyqtSignal(dict)  # everything set to defaults; carries the old settings
     tapHoldDone = pyqtSignal()  # write the tap/hold slots
     configEdited = pyqtSignal()
@@ -557,7 +560,6 @@ class CustomFirmwarePanel(QWidget):
     def _show_variants(self, model_id: str, running: str, running_date: str = "") -> None:
         """The ready-made firmware that has a file here; the running one (or the default) chosen."""
         from . import firmware_builder, firmware_variants
-        from .devices import MODELS_BY_ID
 
         while self.variant_rows.count():
             w = self.variant_rows.takeAt(0).widget()
@@ -1078,7 +1080,9 @@ class CustomFirmwarePanel(QWidget):
         self.spn_sensor_angle = QSpinBox()
         self.spn_sensor_angle.setRange(-60, 60)
         self.spn_sensor_angle.setSuffix("°")
-        self.chk_hw_lefty = QCheckBox("Left-handed (starts on layer 1)")
+        self.chk_hw_lefty = QCheckBox("Left-handed")
+        self.chk_hw_lefty.setToolTip("Mirrors the buttons and wheels on every layer")
+        self.chk_hw_lefty.clicked.connect(self._on_lefty_clicked)
 
         df.addRow("Speed:", self.cmb_active_dpi)
         df.addRow("Sniper (slow, precise) DPI:", self.spn_sniper_dpi)
@@ -1697,6 +1701,7 @@ class CustomFirmwarePanel(QWidget):
         self._has_leds = False
         self._sections_on = {key: True for key in self.sections}  # stock firmware reports none
         self._per_layer = False
+        self.chk_hw_lefty.hide()
         self._set_running_text(None)
         self._show_variants(model_id if is_supported else "", "")
         self.btn_build_flash.setEnabled(is_supported)
@@ -1723,6 +1728,7 @@ class CustomFirmwarePanel(QWidget):
 
         self.client = client
         self.telemetry = telemetry
+        self.chk_hw_lefty.setVisible(model_id in MODELS_BY_ID and can_mirror(MODELS_BY_ID[model_id]))
         self._has_leds = telemetry.has(CAP_LEDS)
         self._apply_capabilities(telemetry)
         self.cfg = client.read_all()
@@ -2110,7 +2116,7 @@ class CustomFirmwarePanel(QWidget):
             self.cmb_active_dpi.setCurrentIndex(hw.active_dpi_index)
             self.spn_sniper_dpi.setValue(hw.sniper_dpi)
             self.spn_sensor_angle.setValue(hw.sensor_angle_deg)
-            self.chk_hw_lefty.setChecked(hw.left_handed)
+            self.chk_hw_lefty.setChecked(hw.left_handed or hw.mirrored)
             self.cmb_drag_mode.setCurrentIndex(1 if hw.drag_scroll_toggle else 0)
             self.spn_drag_v.setValue(hw.drag_scroll_div_v)
             self.spn_drag_h.setValue(hw.drag_scroll_div_h)
@@ -2178,7 +2184,6 @@ class CustomFirmwarePanel(QWidget):
         hw.active_dpi_index = self.cmb_active_dpi.currentIndex()
         hw.sniper_dpi = self.spn_sniper_dpi.value()
         hw.sensor_angle_deg = self.spn_sensor_angle.value()
-        hw.left_handed = self.chk_hw_lefty.isChecked()
         hw.drag_scroll_toggle = self.cmb_drag_mode.currentIndex() == 1
         hw.drag_scroll_div_v = self.spn_drag_v.value()
         hw.drag_scroll_div_h = self.spn_drag_h.value()
@@ -2446,6 +2451,12 @@ class CustomFirmwarePanel(QWidget):
 
     # ---- Device Commit / Reset ----
 
+    def _on_lefty_clicked(self) -> None:
+        """The box shows the hand; the layout has to change for it, not only this setting."""
+        hw = self.cfg.hardware
+        self.chk_hw_lefty.setChecked(hw.left_handed or hw.mirrored)
+        self.handRequested.emit()
+
     def push_to_device_and_save(self) -> bool:
         if self.client is None:
             return False
@@ -2466,14 +2477,22 @@ class CustomFirmwarePanel(QWidget):
         ans = QMessageBox.question(
             self,
             "Reset settings to defaults",
-            "Reset the scroll wheels, gestures, LED ring, DPI, drag scroll and tap/hold slots to defaults?",
+            "Reset the scroll wheels, gestures, LED ring, DPI, drag scroll and tap/hold slots to defaults?"
+            + (" It stays set up for the left hand." if self.chk_hw_lefty.isChecked() else ""),
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        old = copy.deepcopy(self._saved_snapshot)
+        old, hw = copy.deepcopy(self._saved_snapshot), self.cfg.hardware
         try:
             self.client.reset_defaults()
             self.cfg = self.client.read_all()
+            if hw.mirrored or hw.left_handed:  # the button map stays, so the hand and its wheels do too
+                self.cfg.hardware.mirrored, self.cfg.hardware.left_handed = hw.mirrored, hw.left_handed
+                if hw.mirrored:
+                    mirror_wheels(self.cfg.wheels)
+                else:
+                    self.cfg.wheels.layers[1] = mirror_wheel(self.cfg.wheels.layers[0])
+                self.client.write_all(self.cfg, save=True)
             self.load_config_into_ui(self.cfg)
             self.mark_saved()
             self.settingsReset.emit(old)

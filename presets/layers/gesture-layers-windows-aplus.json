@@ -224,5 +224,6 @@
       ]
     }
   ],
-  "scope": "layers"
+  "scope": "layers",
+  "hand": "right"
 }

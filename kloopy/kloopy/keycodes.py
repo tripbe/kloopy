@@ -1320,6 +1320,8 @@ def ploopy_mouse_items_for_model(
             ("Horiz Wheel: Scroll/Arrows (A+)", 0x7E42),
         ]
         if has_custom_fw:
+            # Kloopy mirrors the layout itself (left_hand.py); the key still works where it is set
+            model_specific = [item for item in model_specific if item[1] != MIRROR_KEY]
             model_specific.insert(3, ("Sniper / Precision DPI Hold (Custom FW)", 0x7E48))
             model_specific[4:4] = [
                 ("Sniper DPI Toggle (Custom FW v2)", 0x7E49),

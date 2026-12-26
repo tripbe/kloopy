@@ -523,7 +523,7 @@ class PagesMixin:
         hand."""
         named = self.layer_names_store.get(self.model.model_id)
         out = {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
-        if self.model.model_id == "aplus":
+        if 1 in self._fixed_layers():
             out.add(1 - base_layer(self.model, self._layer_key_cfg()))
         return out - {self.current_layer}
 

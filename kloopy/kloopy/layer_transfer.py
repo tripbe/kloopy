@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import WheelLayerConfig
+from .handedness import can_mirror
 from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, remap_layer_key
 from .macros import MacroSlot
 
@@ -50,6 +51,16 @@ def file_layers(profile) -> List[FileLayer]:
     return out
 
 
+def layer_is_left(profile, layer: int) -> Optional[bool]:
+    """Is this layer laid out for the left hand? None: the file doesn't say."""
+    cfg = profile.custom_config
+    if cfg is None:
+        return {"left": True, "right": False}.get(profile.hand)
+    if cfg.hardware.left_handed:  # the older way: only layer 0 was for the right hand
+        return layer != 0
+    return cfg.hardware.mirrored
+
+
 def file_macros(profile) -> Dict[int, MacroSlot]:
     """Macro steps the file carries, by their slot number in the file."""
     if profile.layer_macros:
@@ -75,7 +86,9 @@ def make_layer_profile(full, indices: Sequence[int]):
                 wheels[i] = copy.deepcopy(full.custom_config.wheels.layers[i])
     macros = {s: copy.deepcopy(full.macros[s]) for s in used_macros(layers)
               if full.macros and s < len(full.macros) and full.macros[s].steps}
+    hands = {layer_is_left(full, i) for i in indices} if can_mirror(full.model) else set()
     return Profile(
+        hand={True: "left", False: "right"}.get(hands.pop(), "") if len(hands) == 1 else "",
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
         action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use

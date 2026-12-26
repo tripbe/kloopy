@@ -111,6 +111,8 @@ class LayerMoveTests(unittest.TestCase):
     def test_start_layers_stay_and_no_means_no(self):
         before = self.dev.get_keymap()
         self.win._move_layer(0, 5)
+        self.win.custom_fw_panel.cfg.hardware.left_handed = True  # the older way: it starts on layer 1
+        self.win._refresh_layer_bar()
         self.win._move_layer(4, 1)
         self.ask.assert_not_called()
         self.ask.return_value = NO
@@ -179,7 +181,7 @@ class LayerMoveTests(unittest.TestCase):
         self.assertTrue(any(t.startswith("Move this layer to") for t in moves))
         for text in ("Save layer to My Profiles…", "Export layer to a file…", "Load a layer into this one…"):
             self.assertIn(text, moves)
-        base = next(a for a in self.win.layer_bar.build_menu(1).actions() if a.text().startswith("Move"))
+        base = next(a for a in self.win.layer_bar.build_menu(0).actions() if a.text().startswith("Move"))
         self.assertFalse(base.menu().isEnabled())
 
     def test_move_and_swap_are_separate_entries(self):
@@ -187,8 +189,8 @@ class LayerMoveTests(unittest.TestCase):
             menu = self.win.layer_bar.build_menu(layer)
             return {m.title(): [a.text()[:1] for a in m.actions()] for m in menu.findChildren(QMenu)}
         got = targets(4)
-        used = [str(i) for i, r in enumerate(self.dev.get_keymap()) if i > 1 and i != 4 and any(k != 1 for k in r)]
-        free = [str(i) for i in range(2, 8) if i != 4 and str(i) not in used]
+        used = [str(i) for i, r in enumerate(self.dev.get_keymap()) if i > 0 and i != 4 and any(k != 1 for k in r)]
+        free = [str(i) for i in range(1, 8) if i != 4 and str(i) not in used]
         self.assertTrue(used and free)
         self.assertEqual((got["Move this layer to"], got["Swap this layer with"]), (free, used))
         self.assertIn("Swap this layer (not possible: the trackball starts on it)", targets(0))

@@ -163,6 +163,8 @@ from .profiles import (
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
 from .follow_layer import FollowLayerMixin
+from .handedness import mirror_row
+from .left_hand import LeftHandMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .saving import TICK_MS, SavingMixin
 
@@ -238,11 +240,17 @@ class ShortcutRecorderButton(QPushButton):
 class KdeLayer3Dialog(QDialog):
     """Quick setup dialog to configure a KDE Plasma 6 layer for the active Ploopy model."""
 
-    def __init__(self, model: DeviceModel = MODEL_APLUS, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, model: DeviceModel = MODEL_APLUS, parent: Optional[QWidget] = None,
+                 left: bool = False, base: int = 0) -> None:
+        """left: mirrored for the left hand; base: the layer that gets the button to it."""
         super().__init__(parent)
         self.model = model
+        self.preset, self.trigger_col = list(model.kde_layer_preset), model.kde_trigger_col
+        if left:
+            self.preset = mirror_row(model, self.preset)
+            self.trigger_col = model.mirror_cols.index(self.trigger_col)
         layer_idx = model.kde_layer_index
-        trig_btn = model.buttons[model.kde_trigger_col]
+        trig_btn = model.buttons[self.trigger_col]
 
         self.setWindowTitle(f"Quick Setup: KDE Plasma 6 Layer {layer_idx} ({model.short_name})")
         self.setMinimumWidth(460)
@@ -250,7 +258,7 @@ class KdeLayer3Dialog(QDialog):
         layout = QVBoxLayout(self)
 
         intro = QLabel(
-            f"Configure <b>#{trig_btn.col + 1} {trig_btn.name}</b> on Layer 0 to activate "
+            f"Configure <b>#{trig_btn.col + 1} {trig_btn.name}</b> on Layer {base} to activate "
             f"<b>Layer {layer_idx}</b> with a ready-to-use <b>KDE Plasma 6</b> button map for "
             f"<b>{model.name}</b>.\n"
             "Your current button map will be backed up automatically first."
@@ -258,7 +266,7 @@ class KdeLayer3Dialog(QDialog):
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
-        mode_box = QGroupBox(f"#{trig_btn.col + 1} {trig_btn.name} activation mode (Layer 0)")
+        mode_box = QGroupBox(f"#{trig_btn.col + 1} {trig_btn.name} activation mode (Layer {base})")
         mode_layout = QVBoxLayout(mode_box)
         self.rb_toggle = QRadioButton(
             f"Toggle Layer {layer_idx} — TG({layer_idx})  (tap once to enter, tap again to exit)"
@@ -277,10 +285,9 @@ class KdeLayer3Dialog(QDialog):
 
         preview_box = QGroupBox(f"Layer {layer_idx} button map to apply")
         preview_layout = QFormLayout(preview_box)
-        for btn in model.buttons:
-            kc = model.kde_layer_preset[btn.col]
+        for btn, kc in zip(model.buttons, self.preset):
             lbl = describe_keycode(kc)
-            if btn.col == model.kde_trigger_col:
+            if btn.col == self.trigger_col:
                 lbl = f"Transparent (stays Layer {layer_idx} toggle/hold)"
             preview_layout.addRow(
                 f"#{btn.col + 1} {btn.name}:", QLabel(f"{lbl}  [{format_keycode(kc)}]")
@@ -324,7 +331,8 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return labels
 
 
-class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, QMainWindow):
+class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+                 QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -490,6 +498,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.layer_bar.saveRequested.connect(self._save_layer)
         self.layer_bar.exportRequested.connect(self._export_layer)
         self.layer_bar.loadRequested.connect(self._load_layer)
+        self.layer_bar.restoreRequested.connect(self._restore_layer)
         self.layer_bar.activateRequested.connect(self._activate_layer)
         layer_row.addWidget(self.layer_bar)
         self.btn_add_layer = QPushButton("+ Layer")
@@ -705,6 +714,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.canvas.keycodeDropped.connect(self._on_keycode_dropped)
         self.custom_fw_panel.flatProfileRequested.connect(self._set_flat_profile)
         self.custom_fw_panel.chk_accel_en.toggled.connect(lambda _on: self._update_accel_hints())
+        self._init_left_hand()
         self.custom_fw_panel.settingsReset.connect(self._on_settings_reset)
         self.custom_fw_panel.tapHoldDone.connect(self._save_taphold)
         self._settings_timer = QTimer(self)
@@ -1392,15 +1402,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.reconnect_device()
         self.refresh_kde_mouse()
 
+    def _names_of_layers(self, count: int) -> List[str]:
+        stored = self.layer_names_store.get(self.model.model_id)
+        return [f"L{i}: {stored[i]}" if i in stored else self._default_layer_name(i) for i in range(count)]
+
     def _sync_layer_combo(self, layer_count: int) -> None:
         self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
-        stored = self.layer_names_store.get(self.model.model_id)
-        names = [
-            f"L{i}: {stored[i]}" if i in stored
-            else (self.model.layer_names[i] if i < len(self.model.layer_names) else f"L{i}: Layer {i}")
-            for i in range(layer_count)
-        ]
-        self.layer_names = names
+        self.layer_names = self._names_of_layers(layer_count)
         self.layer_combo.blockSignals(True)
         self.layer_combo.clear()
         for name in self.layer_names:
@@ -1527,6 +1535,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         if not self._no_trackball:
             self.no_trackball.stop()
         self._refresh_model_specific_ui()
+        self._queue_hand_offer()
         self.selected_col = min(self.selected_col, self.model.cols - 1)
         self._refresh_canvas_and_summary()
 
@@ -1576,8 +1585,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
     def _refresh_layer_bar(self) -> None:
         if hasattr(self, "layer_bar"):
-            # layer 1 of the A+ is the base layer for left-handed use
-            self.layer_bar.fixed = {0, 1} if self.model.model_id == "aplus" else {0}
+            self.layer_bar.fixed = self._fixed_layers()
+            names = self._names_of_layers(len(self.layer_names))
+            if names != self.layer_names:  # a default name depends on the firmware and the hand
+                self.layer_names = names
+                for i, name in enumerate(names):
+                    self.layer_combo.setItemText(i, name)
+                self._update_picker_context()
             if getattr(self, "_tray_layers", None) != self.layer_names:
                 self._rebuild_tray_menu()
             self.layer_bar.empty = {i for i, row in enumerate(self.keymap) if all(kc == 0x0001 for kc in row)}
@@ -1778,7 +1792,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def _set_layer_name(self, idx: int, name: str) -> None:
         name = name.strip()
         stored = self.layer_names_store.get(self.model.model_id)
-        default = self.model.layer_names[idx] if idx < len(self.model.layer_names) else f"L{idx}: Layer {idx}"
+        default = self._default_layer_name(idx)
         if name and name != layer_short_name(idx, default):
             stored[idx] = name
         else:
@@ -1899,7 +1913,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             short = layer_short_name(old, shown[old])
             if re.fullmatch(r"(Custom|Layer) \d+", short):
                 short = re.sub(r"\d+", str(target), short)
-            default = self.model.layer_names[target] if target < len(self.model.layer_names) else f"Layer {target}"
+            default = self._default_layer_name(target)
             if short != layer_short_name(target, default):
                 names[target] = short
         new.layer_names = names
@@ -2881,20 +2895,21 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self._toggle_live_test(False)
 
     def _run_kde_layer3_wizard(self) -> None:
-        dlg = KdeLayer3Dialog(model=self.model, parent=self)
+        base = base_layer(self.model, self._layer_key_cfg())
+        dlg = KdeLayer3Dialog(model=self.model, parent=self, left=self._is_left(), base=base)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         trig_kc = dlg.selected_trigger_keycode()
         layer_idx = self.model.kde_layer_index
-        trig_col = self.model.kde_trigger_col
+        trig_col = dlg.trigger_col
         backup_path = self.store.save_backup(
             self.keymap, label=f"pre_kde_layer{layer_idx}", model=self.model
         )
 
         updated = [list(r) for r in self.keymap]
-        updated[0][trig_col] = trig_kc
+        updated[base][trig_col] = trig_kc
         if layer_idx < len(updated):
-            updated[layer_idx] = list(self.model.kde_layer_preset)
+            updated[layer_idx][:len(dlg.preset)] = dlg.preset
 
         self._write_full_keymap(
             updated,
@@ -3132,13 +3147,14 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
     def _apply_whole_profile(self, profile, backup_label: str, done: str) -> bool:
         """Back up everything, then write the button map, macros, settings and names."""
-        self._import_notes: List[str] = []
+        note = self._hand_note(profile)
+        self._import_notes: List[str] = [note] if note else []
         backup = self._backup_and_push_undo(backup_label)
         if not self._write_full_keymap(profile.keymap, record_undo=False, status_msg=done):
             return False
         left_out = self._write_profile_parts(profile)
         if left_out:
-            self._import_notes = [f"Left out: {', '.join(left_out)}."]
+            self._import_notes.append(f"Left out: {', '.join(left_out)}.")
         self._take_layer_names(profile)
         self._import_action_names(profile.action_names)
         if profile.layer_action_names:  # a file without any leaves yours alone
@@ -3146,7 +3162,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 {i: profile.layer_action_names.get(i, {}) for i in range(len(self.keymap))})
         self._refresh_canvas_and_summary()
         self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
-                     + f" (backup: {backup.name})", 8000)
+                     + f" (backup: {backup.name})" + (f". {note}" if note else ""), 8000)
         return True
 
     def _take_layer_names(self, profile) -> None:
@@ -3154,9 +3170,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         names (VIA layouts, older backups) says nothing about names, so yours stay."""
         names = {}
         for i, name in enumerate(profile.layer_names[: len(self.keymap)]):
-            default = self.model.layer_names[i] if i < len(self.model.layer_names) else f"Layer {i}"
             short = layer_short_name(i, name).strip()
-            if short and short not in (layer_short_name(i, default), f"Layer {i}"):
+            if not self._is_default_name(i, short):
                 names[i] = short
         if names:
             self.layer_names_store.set(self.model.model_id, names)
@@ -3387,6 +3402,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         """Write only the chosen layers, their wheel turning and the macros they use."""
         current = self.macro_editor.saved_slots() if self._macro_count else []
         plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
+        plan.notes += self._match_hand(plan, profile, mapping)
         backup = self._backup_and_push_undo(f"pre_import_{path.stem}")
         if plan.macros:
             slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]
@@ -3399,7 +3415,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                                     f"(backup: {backup.name})",
         )
         for dst, name in plan.names.items():
-            self._set_layer_name(dst, name)
+            self._set_layer_name(dst, "" if self._is_default_name(dst, name) else name)
         self._import_action_names(plan.action_names)
         self._save_layer_action_names(plan.layer_action_names)
         notes = list(plan.notes)
@@ -3673,6 +3689,12 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 return f" Macros NOT restored ({exc}); import the pre_flash backup to get them back."
             return " Restored your macros."
 
+        if keymap is None and self._is_left() and not self._starts_on_layer_1() \
+                and self.keymap == self.model.factory_keymap_list(len(self.keymap)):
+            # the settings survive a flash: the new firmware's right-handed buttons don't fit them
+            self._write_full_keymap([self._layer_defaults(i).keys for i in range(len(self.keymap))], hold=False,
+                                    status_msg="Mirrored the default button map for the left hand.")
+            return "Reconnected. The button map has its defaults, for the left hand." + restore_macros()
         if keymap is None:
             return "Reconnected. Button map left as the new firmware set it." + restore_macros()
         n = len(self.keymap)  # the new firmware's layer count
@@ -3747,7 +3769,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self.keymap, label="pre_factory_reset", model=self.model, macros=self._current_macros()
         )
         self._write_full_keymap(
-            self.model.factory_keymap_list(len(self.keymap)),
+            [self._layer_defaults(i).keys for i in range(len(self.keymap))],
             record_undo=True,
             hold=False,  # it asked
             status_msg=f"Reset the button map. Backup saved to {backup.name}",

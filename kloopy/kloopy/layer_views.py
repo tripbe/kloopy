@@ -58,6 +58,7 @@ class LayerBar(QTabBar):
     saveRequested = pyqtSignal(int)  # into My profiles
     exportRequested = pyqtSignal(int)  # into a file
     loadRequested = pyqtSignal(int)
+    restoreRequested = pyqtSignal(int)  # back to the defaults
     activateRequested = pyqtSignal(int)  # switch the trackball itself to this layer
 
     def __init__(self, parent=None) -> None:
@@ -147,6 +148,7 @@ class LayerBar(QTabBar):
         m.addSeparator()
         m.addAction("Rename…", lambda: self.renameRequested.emit(idx))
         if self._basic:
+            m.addAction("Restore this layer's defaults…", lambda: self.restoreRequested.emit(idx))
             clear = m.addAction("Clear layer", lambda: self.clearRequested.emit(idx))
             clear.setEnabled(idx != 0)
             return m
@@ -176,6 +178,7 @@ class LayerBar(QTabBar):
         m.addAction("Export layer to a file…", lambda: self.exportRequested.emit(idx))
         m.addAction("Load a layer into this one…", lambda: self.loadRequested.emit(idx))
         m.addSeparator()
+        m.addAction("Restore this layer's defaults…", lambda: self.restoreRequested.emit(idx))
         clear = m.addAction("Clear layer (all buttons transparent)", lambda: self.clearRequested.emit(idx))
         if idx == 0:
             clear.setEnabled(False)

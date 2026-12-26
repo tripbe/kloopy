@@ -49,6 +49,7 @@
     }
   ],
   "scope": "layers",
+  "hand": "right",
   "wheels": {
     "5": {
       "left_mode": 5,

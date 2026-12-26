@@ -254,10 +254,10 @@ class PagesTests(unittest.TestCase):
         win = self.window(BASIC)
         bar = win.layer_bar
         shown = [bar.tabText(i) for i in range(bar.count()) if bar.isTabVisible(i)]
-        self.assertNotIn("Base (Left)", shown)
+        self.assertNotIn("Custom 1", shown)
         self.assertIn("Control", shown)
         free = win._free_layer()
-        self.assertGreater(free, 1)
+        self.assertEqual(free, 1)
         with mock.patch("kloopy.pages.QInputDialog.getText", return_value=("Video", True)):
             win.btn_add_layer.click()
         self.assertEqual((win.current_layer, bar.tabText(free)), (free, "Video"))

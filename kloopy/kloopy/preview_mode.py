@@ -654,6 +654,9 @@ class PreviewMixin:
             risky = [macros[i].name or f"Macro {i}" for i in filled if risky_steps(macros[i].steps)]
             if risky:
                 lines.append(f"⚠ Typing text or system shortcuts: {', '.join(risky)}")
+        old_hw, new_hw = (s.profile.custom_config and s.profile.custom_config.hardware for s in (st.baseline, new))
+        if old_hw and new_hw and (old_hw.mirrored or old_hw.left_handed) != (new_hw.mirrored or new_hw.left_handed):
+            lines.append(f"Set up for the {'left' if new_hw.mirrored or new_hw.left_handed else 'right'} hand")
         if ch.settings:
             lines.append("Settings (gestures, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
         if ch.names:

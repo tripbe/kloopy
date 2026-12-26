@@ -486,7 +486,9 @@ class BasicPointerPage(QWidget):
         self.chk_ball = self._mirror("Reverse the ball's scroll direction", p.chk_drag_inv_v)
         self.chk_left_wheel = self._mirror("Reverse the left wheel", p.chk_inv_left)
         self.chk_right_wheel = self._mirror("Reverse the right wheel", p.chk_inv_right)
-        self.chk_lefty = self._mirror("I use the trackball with my left hand", p.chk_hw_lefty)
+        self.chk_lefty = QCheckBox("I use the trackball with my left hand")
+        self._mirrors.append((self.chk_lefty, p.chk_hw_lefty))
+        self.chk_lefty.clicked.connect(self._on_lefty_clicked)
         for c in (self.chk_ball, self.chk_left_wheel, self.chk_right_wheel, self.chk_lefty):
             t.addWidget(c)
         v.addWidget(self.on_trackball)
@@ -526,6 +528,10 @@ class BasicPointerPage(QWidget):
         box.clicked.connect(source.setChecked)
         self._mirrors.append((box, source))
         return box
+
+    def _on_lefty_clicked(self) -> None:
+        self.chk_lefty.setChecked(self._panel.chk_hw_lefty.isChecked())  # until it is done
+        self._panel.handRequested.emit()
 
     # positions ↔ the expert controls
     def _dpi_spin(self):
@@ -581,6 +587,7 @@ class BasicPointerPage(QWidget):
         has_wheels = self._panel.section_on("wheels")
         for w in (self.wheels, self.chk_left_wheel, self.chk_right_wheel):
             w.setVisible(has_wheels)
+        self.chk_lefty.setVisible(not self._panel.chk_hw_lefty.isHidden())
         if custom:
             for row in (self.pointer, self.sniper, self.ball, self.wheels):
                 row.refresh()

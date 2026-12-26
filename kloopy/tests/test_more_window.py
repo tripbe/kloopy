@@ -124,8 +124,7 @@ class PageTests(unittest.TestCase):
         self.assertTrue(warn.isHidden())
 
     def test_the_base_layer_keeps_its_pointer(self):
-        self.panel.chk_hw_lefty.setChecked(True)
-        self.panel.collect_config_from_ui()
+        self.panel.cfg.hardware.left_handed = True  # the older way: it starts on layer 1
         self.win._refresh_canvas_and_summary()
         self.assertFalse(self.panel._gest_layer_chks[1].isEnabled())
         self.assertTrue(self.panel._gest_layer_chks[2].isEnabled())
