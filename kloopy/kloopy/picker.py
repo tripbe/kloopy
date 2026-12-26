@@ -12,7 +12,7 @@ import html
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -547,10 +547,18 @@ class _ModTapForm(QWidget):
 class _ActionList(QListWidget):
     """The action list; items can be dragged onto a button in the trackball picture."""
 
+    enterPressed = pyqtSignal(QListWidgetItem)
+
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setDragEnabled(True)
         self.setDragDropMode(QListWidget.DragDropMode.DragOnly)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentItem() is not None:
+            self.enterPressed.emit(self.currentItem())
+            return
+        super().keyPressEvent(event)
 
     def mimeData(self, items):  # noqa: N802
         md = super().mimeData(items)
@@ -568,8 +576,11 @@ class KeyPickerWidget(QWidget):
     nameChanged = pyqtSignal(int, str, int)  # keycode, the user's name ("" = remove), layer (-1 = all)
 
     def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
-                 naming: bool = False) -> None:
-        """naming: offer the Name field and the list's right-click menu (nameChanged)."""
+                 naming: bool = False, only: Optional[Callable[[int], Optional[str]]] = None,
+                 only_hint: str = "") -> None:
+        """naming: offer the Name field and the list's right-click menu (nameChanged).
+        only: for other uses than a button; says why a keycode doesn't fit there, None = it does.
+        What doesn't fit is not offered. only_hint: what a click does then."""
         super().__init__(parent)
         self._naming = naming
         self._name_code: Optional[int] = None  # the keycode the Name field is for
@@ -580,6 +591,7 @@ class KeyPickerWidget(QWidget):
         self._catalog: List[KeyAction] = []
         self._pages: List[Tuple[str, QWidget]] = []
         self._current_key: Tuple = ("recent",)
+        self._only, self._only_hint = only, only_hint
         self._tap_only = False  # a gesture cell is selected
         self._expert = True
 
@@ -616,7 +628,9 @@ class KeyPickerWidget(QWidget):
         self.stack = QStackedWidget()
         self.list = _ActionList()
         self.list.itemClicked.connect(self._on_item_activated)
-        self.list.itemActivated.connect(self._on_item_activated)
+        # not itemActivated: where one click opens things, it comes with the click, and a key
+        # would be added to a macro twice
+        self.list.enterPressed.connect(self._on_item_activated)
         self.stack.addWidget(self.list)  # index 0
         self.layer_form = _LayerForm()
         self.layer_form.keycodeChosen.connect(self._choose)
@@ -675,7 +689,17 @@ class KeyPickerWidget(QWidget):
 
         self.modtap_form = _ModTapForm()
         self.modtap_form.keycodeChosen.connect(self._choose)
-        self.add_page("Mod-Tap…", self.modtap_form)
+        if only is None:
+            self.add_page("Mod-Tap…", self.modtap_form)
+        else:
+            self.modtap_form.setParent(None)
+            self.list.setDragEnabled(False)  # no picture to drag to
+            self.keyboard.view.draggable = False
+            self.keyboard.hint.setText(f"{only_hint} Media keys, mouse buttons, F13–F24 and more: the lists on "
+                                       "the left or the search.")
+            if only(QK_LCTL | 0x04):
+                for b in self.keyboard.mod_buttons.values():
+                    b.setEnabled(False)
 
     # ---- public API -------------------------------------------------------
     def set_expert(self, on: bool) -> None:
@@ -738,6 +762,8 @@ class KeyPickerWidget(QWidget):
             model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names,
             layer_action_names=self._layer_names, has_ball_keys=has_ball_keys, has_more=has_more,
         )
+        if self._only is not None:
+            self._catalog = [a for a in self._catalog if self._only(a.code) is None]
         self.layer_form.set_layer_names(layer_names)
         self._rebuild_tree()
 
@@ -843,6 +869,11 @@ class KeyPickerWidget(QWidget):
         if self._current_key == ("recent",) and not self.search.text().strip():
             self._refresh_list()
 
+    def set_recent(self, codes: Sequence[int]) -> None:
+        self._recent = [c for c in codes if self._only is None or self._only(c) is None]
+        if self._current_key == ("recent",):
+            self._refresh_list()
+
     def catalog(self) -> List[KeyAction]:
         return list(self._catalog)
 
@@ -944,7 +975,8 @@ class KeyPickerWidget(QWidget):
             self.hint.hide()
             return
         self.stack.setCurrentIndex(0)
-        self.hint.setText("Click an action for the selected direction, or drag it onto the wheel. Greyed-out "
+        self.hint.setText(self._only_hint if self._only is not None else
+                          "Click an action for the selected direction, or drag it onto the wheel. Greyed-out "
                           "actions need a hold, and a gesture only taps." if self._tap_only else
                           "Click an action to assign it to the selected button, or drag it onto a button.")
         self.hint.setVisible(self.tiles.isHidden())
@@ -957,19 +989,23 @@ class KeyPickerWidget(QWidget):
             matches = [a for a in matches if a.code not in mine or a.path[0] == MY_NAMES_CATEGORY]
             for act in matches:
                 self._add_item(act.label, act.code, " › ".join(p for p in act.path if p), act.layer)
-            try:
-                code = parse_keycode(text)
-            except ValueError:
-                code = None
+            code = self._typed_code(text)
             if code is not None and all(a.code != code for a in matches):
-                self._add_item(f"Use “{text}”: {describe_keycode(code)}", code, "typed keycode")
+                problem = self._only(code) if self._only is not None else None
+                if problem:
+                    self._add_note(problem)
+                else:
+                    self._add_item(f"Use “{text}”: {describe_keycode(code)}", code, "typed keycode")
             if self.list.count() == 0:
-                self._add_note("No matching action. Try the Shortcut… page for key combinations.")
+                self._add_note("No matching action. Try the Shortcut… page for key combinations."
+                               if self._only is None else
+                               "Nothing found. You can also type a shortcut such as ctrl+shift+t.")
             return
 
         if key[0] == "recent":
             if not self._recent:
-                self._add_note("Actions you assign will appear here.")
+                self._add_note("Actions you assign will appear here." if self._only is None else
+                               "Keys you choose will appear here.")
             by_code = {}
             for act in self._catalog:
                 if act.layer is None:
@@ -1013,7 +1049,24 @@ class KeyPickerWidget(QWidget):
         if code is not None:
             self._choose(int(code))
 
+    def _typed_code(self, text: str) -> Optional[int]:
+        """The keycode the search text names, as in ctrl+c, KC_VOLU or 0x0106."""
+        if self._only is not None and len(text) == 1 and text.isdigit():
+            text = f"KC_{text}"  # the key 5, not the keycode 5 (which is B)
+        try:
+            return parse_keycode(text)
+        except ValueError:
+            return None
+
     def _apply_first_match(self) -> None:
+        text = self.search.text().strip()
+        if not text:
+            return  # the list may hold what an earlier search left
+        if self._only is not None:  # "a" is the key A, not the first action with an a in it
+            code = self._typed_code(text)
+            if code is not None:
+                self._choose(code)
+                return
         for i in range(self.list.count()):
             item = self.list.item(i)
             code = item.data(Qt.ItemDataRole.UserRole)
@@ -1032,6 +1085,11 @@ class KeyPickerWidget(QWidget):
         problem = gesture_tap_problem(code) if self._tap_only else None
         if problem:
             self.hint.setText(f"A gesture only taps its action: {describe_keycode(code)} won't work there ({problem}).")
+            self.hint.show()
+            return
+        problem = self._only(code) if self._only is not None else None
+        if problem:
+            self.hint.setText(problem)
             self.hint.show()
             return
         self.keycodeChosen.emit(code)

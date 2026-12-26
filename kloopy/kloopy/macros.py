@@ -145,6 +145,19 @@ def steps_for_keycode(code: int) -> List[MacroStep]:
     )
 
 
+def macro_key_problem(code: int, single: bool = False) -> Optional[str]:
+    """Why a macro can't hold this keycode, or None. single: a shortcut won't do."""
+    try:
+        steps = steps_for_keycode(code)
+        for step in steps:
+            validate_step(step)
+    except MacroError as exc:
+        return str(exc)
+    if single and len(steps) > 1:
+        return "This step holds one key only, not a shortcut."
+    return None
+
+
 def encode_macro(steps: Sequence[MacroStep]) -> bytes:
     """One macro's bytes, without the terminating 0x00."""
     out = bytearray()

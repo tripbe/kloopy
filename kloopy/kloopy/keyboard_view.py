@@ -122,6 +122,7 @@ class KeyboardView(QWidget):
         self._current_mods = 0
         self._hover: Optional[Key] = None
         self._press: Optional[Tuple[Key, QPointF]] = None
+        self.draggable = True
         self.combine = lambda code: code  # the page adds its modifier switches
         self.setMouseTracking(True)
         sp = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -227,7 +228,7 @@ class KeyboardView(QWidget):
 
     # ---- mouse -------------------------------------------------------------
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
+        if self.draggable and self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
             key, start = self._press
             if (event.position() - start).manhattanLength() >= QApplication.startDragDistance():
                 self._press = None
@@ -288,7 +289,7 @@ class KeyboardPage(QWidget):
         for title, bit in (("Ctrl", QK_LCTL), ("Shift", QK_LSFT), (alt, QK_LALT), (gui, QK_LGUI)):
             b = QPushButton(title)
             b.setCheckable(True)
-            b.setToolTip(f"Switch on, then click a key: assigns {title}+key")
+            b.setToolTip(f"Switch on, then click a key: gives {title}+key")
             self.mod_buttons[bit] = b
             row.addWidget(b)
         row.addStretch(1)
@@ -296,8 +297,8 @@ class KeyboardPage(QWidget):
         self.chk_numpad.toggled.connect(self.view.set_numpad)
         row.addWidget(self.chk_numpad)
         v.addLayout(row)
-        hint = QLabel("Click a key to assign it to the selected button, or drag it onto a button. "
-                      "Media, F13–F24 and more: the lists on the left or the search.")
+        hint = self.hint = QLabel("Click a key to assign it to the selected button, or drag it onto a button. "
+                                  "Media, F13–F24 and more: the lists on the left or the search.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray;")
         v.addWidget(hint)

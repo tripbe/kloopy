@@ -28,7 +28,8 @@ from PyQt6.QtWidgets import (
 from .plain_text import QMessageBox, plain
 from . import macro_presets, platform_support
 from .qt_util import submenu
-from .keycodes import format_keycode, parse_keycode
+from .key_dialog import KeyDialog
+from .keycodes import format_keycode
 from .macro_recorder import MacroRecorderButton
 from .macros import (
     macro_title,
@@ -509,19 +510,10 @@ class MacroEditor(QWidget):
         self.append_steps(steps)
 
     def _add_key(self) -> None:
-        text, ok = QInputDialog.getText(
-            self,
-            "Add Key or Shortcut",
-            "Key or shortcut, e.g. ctrl+c, enter, F5, KC_VOLU, MS_BTN1:",
-        )
-        if not ok or not text.strip():
-            return
-        try:
-            steps = steps_for_keycode(parse_keycode(text))
-        except (ValueError, MacroError) as exc:
-            QMessageBox.warning(self, "Not Added", str(exc))
-            return
-        self.append_steps(steps)
+        dlg = KeyDialog(self)
+        dlg.keyChosen.connect(lambda code: self.append_steps(steps_for_keycode(code)))
+        dlg.exec()
+        dlg.deleteLater()
 
     def _add_text(self) -> None:
         text, ok = QInputDialog.getMultiLineText(self, "Add Text", self.TEXT_LABEL)
@@ -555,16 +547,18 @@ class MacroEditor(QWidget):
                 return
             new = MacroStep("text", text)
         else:
-            text, ok = QInputDialog.getText(
-                self, "Edit Key", "Key (e.g. KC_A, enter, MS_BTN1):", text=format_keycode(int(step.value))
-            )
-            if not ok or not text.strip():
+            row = self.step_list.row(item)
+            tap = step.kind == "tap"
+            dlg = KeyDialog(self, current=int(step.value), single=not tap)
+            dlg.exec()
+            dlg.deleteLater()
+            if dlg.chosen is None:
                 return
-            try:
-                new = MacroStep(step.kind, parse_keycode(text))
-            except ValueError as exc:
-                QMessageBox.warning(self, "Not Changed", str(exc))
-                return
+            # a shortcut in place of a tap takes several steps
+            steps = steps_for_keycode(dlg.chosen) if tap else [MacroStep(step.kind, dlg.chosen)]
+            self._slots[self._current].steps[row:row + 1] = steps
+            self._refresh_steps(select=row + len(steps) - 1)
+            return
         try:
             validate_step(new)
         except MacroError as exc:
