@@ -58,6 +58,7 @@ from .custom_channel import (
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    EVT_LAYER,
     GESTURE_NONE,
     CustomChannelClient,
     GestureEvent,
@@ -96,6 +97,9 @@ STYLES = ("disc", "pie", "labels", "minimal")
 THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
 
 
+LAYER_MESSAGES = ("off", "wheel", "all")
+
+
 @dataclass
 class HudSettings:
     enabled: bool = True
@@ -119,6 +123,8 @@ class HudSettings:
     learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
     action_message: bool = False   # after a quick gesture (ring not shown): "→ Next Desktop" briefly
     action_message_ms: int = 800   # ... for this long (300-3000)
+    layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
+    layer_message_ms: int = 800    # ... for this long (300-3000)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -157,6 +163,12 @@ class HudSettings:
             s.action_message_ms = max(300, min(3000, int(d.get("action_message_ms", s.action_message_ms))))
         except (TypeError, ValueError):
             pass
+        try:
+            s.layer_message_ms = max(300, min(3000, int(d.get("layer_message_ms", s.layer_message_ms))))
+        except (TypeError, ValueError):
+            pass
+        if d.get("layer_message") in LAYER_MESSAGES:
+            s.layer_message = d["layer_message"]
         if d.get("position") in ("pointer", "center"):
             s.position = d["position"]
         return s
@@ -940,9 +952,20 @@ class GestureRing(QWidget):
         self.update()
 
     def show_message(self, text: str, center: Optional[QPoint]) -> None:
-        """Only `text` in a small pill where the ring would be (after a quick gesture)."""
+        """Only `text` in a small pill where the ring would be (after a quick gesture, or a
+        layer change). A message already showing is replaced in place: no move, no flicker."""
+        if self.isVisible() and getattr(self, "message", ""):
+            self.message = text
+            self._fade.stop()
+            self.opacity = 1.0
+            self.update()
+            return
         self.message = text
         self.show_at(center)
+
+    def showing_ring(self) -> bool:
+        """The ring itself is on screen (open, flashing or fading), not just a message."""
+        return self.isVisible() and not getattr(self, "message", "")
 
     def clear_message(self) -> None:
         """Gone at once (a new gesture replaces it)."""
@@ -1816,6 +1839,9 @@ class HudController(QObject):
     # -- gestures --
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if ev.kind == EVT_LAYER:  # before everything: it may come during any gesture
+            self._on_layer_event(link, ev)
+            return
         if ev.kind == EVT_GESTURE_AUTO:
             self._on_auto(link, ev)
             return
@@ -1909,6 +1935,38 @@ class HudController(QObject):
                  ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
                  getattr(self.ring, "paints", 0), getattr(self.ring, "paint_max", 0.0) * 1000)
 
+    def _on_layer_event(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The trackball's layer changed (firmware with EVT_LAYER): the tray at once, the
+        open ring's labels, and the layer's name briefly if the settings want it."""
+        if ev.layer != link.active_layer:
+            link.active_layer = ev.layer
+            self.layer_changed.emit(link)
+        if self._held is link and ev.layer != self._held_layer:
+            self._held_layer = ev.layer
+            self._show_layer(link, ev.layer)
+        mode = self.settings.layer_message
+        if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled:
+            return
+        if self._held is not None or self._active is not None or self.ring.showing_ring():
+            return  # a ring open, held or on its way wins: no message over it
+        color = link.layer_color(ev.layer) if self.settings.layer_border else None
+        self._show_message(link.layer_title(ev.layer), color, self.settings.layer_message_ms)
+
+    def _show_message(self, text: str, color: Optional[str], ms: int) -> None:
+        """One message at a time: the newer replaces it in place and its time restarts.
+        Shown where the ring would be: at the pointer (asked for if not shown yet) or centred."""
+        def show(pos: Optional[QPoint]) -> None:
+            if self._held is not None or self._active is not None or self.ring.showing_ring():
+                return  # something started while the pointer was asked for
+            self.ring.set_layer_color(color)
+            self.ring.show_message(text, pos)
+            self._message.start(ms)
+
+        if self.ring.isVisible() or self.settings.position != "pointer":
+            show(None)  # in place (or centred): no position needed
+        else:
+            self.cursor.request(show)
+
     def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
         something; the same labels and names as the ring."""
@@ -1918,7 +1976,8 @@ class HudController(QObject):
         name = labels[ev.direction][0] if ev.direction < len(labels) else ""
         if not name:
             return
-        self.ring.set_layer_color(link.layer_color(self._active_layer) if self.settings.layer_border else None)
+        color = link.layer_color(self._active_layer) if self.settings.layer_border else None
+        self.ring.set_layer_color(color)
         self.ring.show_message(f"{GESTURE_ARROWS[ev.direction]} {name}", self._pos if self._pos_ready else None)
         self._message.start(self.settings.action_message_ms)
 

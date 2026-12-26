@@ -246,6 +246,112 @@ class ActionMessageTests(_HeldBase, unittest.TestCase):
         self.assertEqual(self.ring.message, "")
 
 
+class LayerMessageTests(_HeldBase, unittest.TestCase):
+    """EVT_LAYER: the new layer's name briefly, as the settings want it."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctl.settings.layer_message_ms = 300
+        self.link.layer_names = {1: "Browsing", 2: "Desktops", 3: "Media"}
+
+    def layer(self, n, by_wheel=True):
+        self.dev.simulate_layer(n, by_wheel=by_wheel)
+        self.deliver()
+
+    def test_wheel_switch_shows_the_name(self):
+        self.layer(1)
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ring.message, "Browsing")
+        self.assertEqual(self.ring.border_color.name(), self.link.layer_color(1))
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), 300 + hud.FADE_MS + 2000))
+
+    def test_tray_and_active_layer_at_once(self):
+        changed = []
+        self.ctl.layer_changed.connect(lambda l: changed.append(l.active_layer))
+        self.layer(2, by_wheel=False)
+        self.assertEqual(self.link.active_layer, 2)
+        self.assertEqual(changed, [2])
+
+    def test_modes(self):
+        self.layer(1, by_wheel=False)  # default "wheel": a button doesn't show it
+        self.assertFalse(self.ring.isVisible())
+        self.ctl.settings.layer_message = "all"
+        self.layer(2, by_wheel=False)
+        self.assertEqual(self.ring.message, "Desktops")
+        self.ring.clear_message()
+        self.ctl.settings.layer_message = "off"
+        self.layer(3)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_fast_turning_updates_in_place(self):
+        self.layer(1)
+        pos = self.ring.pos()
+        with mock.patch.object(self.ring, "show_at") as show:
+            spin(150)
+            self.layer(2)
+            self.layer(3)
+            show.assert_not_called()  # no move, no new window
+        self.assertEqual(self.ring.message, "Media")
+        self.assertEqual(self.ring.pos(), pos)
+        self.assertEqual(self.ring.opacity, 1.0)
+        spin(200)  # 350 ms after the first: its time restarted with the last one
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.cursor.requests, 1)
+
+    def test_open_ring_wins(self):
+        self.auto(cc.AUTO_ON)
+        with mock.patch.object(self.ring, "show_message") as msg:
+            self.layer(2)
+            msg.assert_not_called()
+        self.assertTrue(self.ring.showing_ring())
+        self.assertEqual(self.ring.shown_layer, 2)  # the open ring shows the new layer
+        self.auto(cc.AUTO_ON)  # the AUTO repeat for the same change: nothing more
+
+    def test_gesture_in_progress_wins(self):
+        self.gesture([(10, 0, GESTURE_NONE)], end=False)
+        self.layer(1)
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+
+    def test_ring_fading_is_not_covered(self):
+        self.ctl.settings.delay_ms = 0
+        self.gesture([(80, 0, 0)], fired=0, end=False)
+        spin(30)
+        self.dev._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
+        self.deliver()  # flashing, then fading
+        self.assertTrue(self.ring.showing_ring())
+        self.layer(1)
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+
+    def test_gesture_replaces_it(self):
+        self.layer(1)
+        self.gesture([(10, 0, GESTURE_NONE)], end=False)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_newer_wins_with_action_message(self):
+        self.ctl.settings.action_message = True
+        self.ctl.settings.action_message_ms = 300
+        self.layer(1)
+        self.gesture([(80, 0, 0)], fired=0)  # quick gesture: the action message replaces it
+        self.assertTrue(self.ring.message.startswith("\u2192 "))
+        self.layer(2)  # and a layer change replaces that, in place
+        self.assertEqual(self.ring.message, "Desktops")
+
+    def test_old_firmware_sends_nothing(self):
+        self.gesture([(80, 0, 0)], fired=0)
+        self.assertFalse(self.ring.isVisible())
+
+    def test_settings_defaults(self):
+        s = hud.HudSettings.from_dict({})
+        self.assertEqual((s.layer_message, s.layer_message_ms), ("wheel", 800))
+        s = hud.HudSettings.from_dict({"layer_message": "sometimes", "layer_message_ms": 5})
+        self.assertEqual((s.layer_message, s.layer_message_ms), ("wheel", 300))
+
+    def test_picture(self):
+        self.layer(1)
+        img = self.ring.grab().toImage()  # paints; the pill sits in the middle, the rest is clear
+        self.assertNotEqual(img.pixelColor(img.width() // 2, img.height() // 2).alpha(), 0)
+        self.assertEqual(img.pixelColor(2, 2).alpha(), 0)
+
 if __name__ == "__main__":
     unittest.main()
 

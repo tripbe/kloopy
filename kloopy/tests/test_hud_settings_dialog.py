@@ -67,6 +67,18 @@ class HudSettingsDialogTests(unittest.TestCase):
         s = hud.load_settings(self.path)
         self.assertEqual((s.action_message, s.action_message_ms), (True, 1200))
 
+    def test_layer_message_saved(self):
+        d = self._dialog(running=True)
+        self.assertEqual(d.cmb_layer_message.currentData(), "wheel")  # default
+        d.cmb_layer_message.setCurrentIndex(d.cmb_layer_message.findData("off"))
+        self.assertFalse(d.spin_layer_message.isEnabled())
+        d.cmb_layer_message.setCurrentIndex(d.cmb_layer_message.findData("all"))
+        self.assertTrue(d.spin_layer_message.isEnabled())
+        d.spin_layer_message.setValue(1500)
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.layer_message, s.layer_message_ms), ("all", 1500))
+
     def test_theme_preview_and_own_colours(self):
         from PyQt6.QtGui import QColor
         d = self._dialog(running=True)

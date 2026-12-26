@@ -163,6 +163,29 @@ class HudSettingsDialog(QDialog):
         message_row.addStretch(1)
         form.addRow(message_row)
 
+        self.cmb_layer_message = QComboBox()
+        self.cmb_layer_message.addItem("Off", "off")
+        self.cmb_layer_message.addItem("When a wheel switches layers", "wheel")
+        self.cmb_layer_message.addItem("On every layer change", "all")
+        self.cmb_layer_message.setCurrentIndex(max(0, self.cmb_layer_message.findData(s.layer_message)))
+        self.cmb_layer_message.setToolTip(
+            "Show the new layer's name briefly, in its colour. \u201cEvery change\u201d includes "
+            "layers held only briefly with a button. Needs the current firmware.")
+        self.spin_layer_message = QSpinBox()
+        self.spin_layer_message.setRange(300, 3000)
+        self.spin_layer_message.setSingleStep(100)
+        self.spin_layer_message.setSuffix(" ms")
+        self.spin_layer_message.setValue(s.layer_message_ms)
+        self.spin_layer_message.setToolTip("How long the layer's name stays")
+        self.spin_layer_message.setEnabled(s.layer_message != "off")
+        self.cmb_layer_message.currentIndexChanged.connect(
+            lambda _i: self.spin_layer_message.setEnabled(self.cmb_layer_message.currentData() != "off"))
+        layer_row = QHBoxLayout()
+        layer_row.addWidget(self.cmb_layer_message)
+        layer_row.addWidget(self.spin_layer_message)
+        layer_row.addStretch(1)
+        form.addRow("Layer name:", layer_row)
+
         self.sld_size = QSlider(Qt.Orientation.Horizontal)
         self.sld_size.setRange(200, 800)
         self.sld_size.setSingleStep(20)
@@ -348,6 +371,8 @@ class HudSettingsDialog(QDialog):
             learn_carry_out=self.chk_learn_carry.isChecked(),
             action_message=self.chk_message.isChecked(),
             action_message_ms=self.spin_message.value(),
+            layer_message=self.cmb_layer_message.currentData(),
+            layer_message_ms=self.spin_layer_message.value(),
             theme=self.cmb_theme.currentData(),
             **self._colors,
         )
