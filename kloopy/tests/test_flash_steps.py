@@ -309,6 +309,36 @@ class OlderFirmwareTests(Base):
             self.assertEqual("older than" in dlg.lbl_warn.text(), older)
 
 
+class StillTheOldBuildTests(Base):
+    def test_only_when_it_is_sure(self):
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: False)
+        self.addCleanup(dlg.deleteLater)
+        for file, before, now, old in (
+            ("2026-12-27", "2026-12-25", "2026-12-25", True),
+            ("2026-12-27", "2026-12-25", "2026-12-27", False),
+            ("2026-12-27", "2026-12-25", "2026-12-24", False),  # it changed, whatever the README says
+            ("2026-12-26", "2026-12-25", "2026-12-25", False),  # may be the time zone
+            ("2026-12-25", "2026-12-25", "2026-12-25", False),  # the same one again
+            ("2026-12-27 10:00"[:10], "", "", True),  # the new one would report its date
+            ("2026-12-20", "", "", False),
+            ("", "2026-12-25", "2026-12-25", False),
+        ):
+            dlg._running_date = before
+            with mock.patch.object(dlg, "_file_date", return_value=file):
+                self.assertEqual(bool(dlg._still_old_build(now)), old, (file, before, now))
+
+    def test_knows_the_date_of_what_it_flashes(self):
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: False)
+        self.addCleanup(dlg.deleteLater)
+        dlg.check_file(str(self.file(pid=0x81DB)))
+        self.assertEqual(dlg._file_date(), "")
+        dlg.check_file(str(dlg._prebuilt))
+        self.assertEqual(dlg._file_date(), fb.prebuilt_date("aplus", dlg._variant.id))
+        self.assertRegex(dlg._file_date(), r"^20\d\d-\d\d-\d\d$")
+        dlg._library_entry = mock.Mock(built_at="2026-12-20 11:30")
+        self.assertEqual(dlg._file_date(), "2026-12-20")
+
+
 class BackupFromTheTrackballTests(Base):
     def test_the_backup_is_taken_at_the_flash(self):
         from kloopy import main_window as mw

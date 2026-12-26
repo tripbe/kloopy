@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import html
 import logging
@@ -1210,6 +1211,8 @@ class BuildFlashDialog(QDialog):
                 has = f"{tel.recipe_id:08x}" if tel.recipe_id else "none"
                 problem = ("The trackball is back, but with different firmware than the file "
                            f"(recipe {has} instead of {self._want_recipe:08x}).")
+            else:
+                problem = self._still_old_build(tel.build_date)
         restore = self.chk_restore.isChecked()
         result = ""
         self._set_step("restore")
@@ -1242,6 +1245,33 @@ class BuildFlashDialog(QDialog):
             self._finish("✔ Done. You can close this window.")
         self.flashed.emit()
         return True
+
+    def _file_date(self) -> str:
+        """The day the firmware being flashed was built ("2026-12-25"), "" when nothing says so."""
+        if self._library_entry is not None:
+            return self._library_entry.built_at[:10]
+        if self._variant is not None and self._prebuilt is not None and self._uf2 == self._prebuilt:
+            return fb.prebuilt_date(self.model.model_id, self._variant.id)
+        return ""
+
+    def _still_old_build(self, date: str) -> str:
+        """The same recipe can be an older build. `date`: what the trackball reports now. A problem
+        only when it is sure: the trackball reports the date it had before, and the file is from
+        another day (a day's difference can be the time zone of the computer that built it)."""
+        want = self._file_date()
+        try:
+            file_day = datetime.date.fromisoformat(want)
+            if not date:  # firmware since then reports its date
+                old = file_day > datetime.date.fromisoformat(fb.REPORTS_DATE_SINCE)
+            else:
+                old = (date == self._running_date
+                       and abs((file_day - datetime.date.fromisoformat(date)).days) > 1)
+        except ValueError:  # no date to compare
+            return ""
+        if not old:
+            return ""
+        runs = f"the build from {date}" if date else "a build that is too old to report its date"
+        return f"The trackball is back, but it still runs {runs}, not the one from {want}."
 
     def _start_device_wait(self) -> None:
         self._stage = "wait_device"

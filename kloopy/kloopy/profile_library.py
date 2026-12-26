@@ -125,14 +125,18 @@ def rename(store: ProfileStore, path: Path, name: str) -> Path:
 
 def copy_to_profiles(store: ProfileStore, path: Path, name: str) -> Path:
     """A copy among the saved profiles (of a profile, or of a backup worth keeping)."""
+    return add(store, name, _load(path))
+
+
+def add(store: ProfileStore, name: str, data: dict) -> Path:
+    """A new saved profile from a profile file's contents. FileExistsError if the name is taken."""
     name = " ".join(name.split())
     if not name:
         raise ValueError("A profile needs a name.")
     new = store.profile_path(name)
     if new.exists():
         raise FileExistsError(f"There is already a profile called '{name}'.")
-    data = {**_load(path), "name": name}
-    _write(new, data)
+    _write(new, {**data, "name": name})
     return new
 
 
