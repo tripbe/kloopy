@@ -63,7 +63,7 @@ Kloopy says so when the trackball reports an older build than the file. Unplug i
 <!-- id: map-gone -->
 ## My buttons or macros are gone after flashing
 
-New firmware can empty the button map and the macros. Kloopy saves them before every flash and puts them back afterwards, if **Restore my current button map and macros after flashing** is ticked.
+New firmware can empty the button map and the macros. Kloopy saves them before every flash and puts them back afterwards, if **Put my buttons, macros and settings back after flashing** is ticked.
 
 If they are still missing:
 
@@ -80,7 +80,7 @@ Kloopy also makes a backup before every import and before every profile switch. 
 
 The trackball has one small memory for everything: settings, button map and macros. "All features (experimental)" makes the part for settings bigger, by 224 bytes, and takes that from the macros. The extra gestures for each layer need a little of that room too.
 
-- **While flashing:** the button map and macros move to another place, so the firmware starts with empty ones. Kloopy saves them before and puts them back afterwards. Leave **Restore my current button map and macros after flashing** ticked.
+- **While flashing:** the button map and macros move to another place, so the firmware starts with empty ones. Kloopy saves them before and puts them back afterwards. Leave **Put my buttons, macros and settings back after flashing** ticked.
 - **Macros:** there is less room. If yours no longer fit, Kloopy says so and leaves them in the backup.
 - **Your other settings** stay: pointer speed, scrolling, LEDs and Tap / Hold.
 - **Going back** to "Standard" or "Gestures per layer" loses the extra settings: the second Drag action set, the pauses, and the layers where the ball makes gestures. Export a profile first. When you flash "All features" again, import it to get them back.

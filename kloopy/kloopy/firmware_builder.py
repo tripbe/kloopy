@@ -67,7 +67,7 @@ BUILD_OPTIONS: List[BuildOption] = [
         "bootloader_jump", "Bootloader jump from the app (confirm on the trackball)", True,
         "Kloopy can switch the trackball into flashing mode; you confirm by holding any "
         "trackball button for 2 seconds. Off = only by holding a button while plugging it "
-        "in, so no program on the PC can start a firmware change. Bootloader keys in the "
+        "in (which also resets the trackball), so no program on the PC can start a firmware change. Bootloader keys in the "
         "button map are always ignored.",
         macro="PK_OPT_BOOTLOADER_JUMP",
     ),

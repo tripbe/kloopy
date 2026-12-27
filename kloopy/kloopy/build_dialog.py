@@ -71,10 +71,15 @@ MANUAL_BOOT_STEPS: Dict[str, str] = {
 }
 
 
+# Bootmagic declares the whole memory empty before it starts the bootloader
+BOOT_RESETS = ("\n\nHolding the button while plugging in also resets the trackball: its buttons, macros and settings "
+               "go back to defaults. Save a profile first (Profiles page), so you can put them back.")
+
 REPLUG_NOTE = "Unplug the trackball and plug it back in to start its current firmware again."
 NOT_KLOOPY_NOTE = (
     "With firmware that isn't Kloopy's you can't choose your own gestures or LED colours, the on-screen guide "
-    "stays off, and Kloopy can't start flashing by itself: you hold a button while plugging the trackball in."
+    "stays off, and Kloopy can't start flashing by itself: you hold a button while plugging the trackball in, "
+    "which also resets its buttons, macros and settings."
 )
 
 _children = platform_support.child_pids
@@ -202,6 +207,7 @@ class BuildFlashDialog(QDialog):
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)
         self._timer.timeout.connect(self._poll)
+        self._backup_file = ""  # the last one made here
         self._stage = "idle"  # idle | build | wait_rp2 | wait_device | stalled | done
         self._deadline = 0.0
         self._mount_tried = False
@@ -267,7 +273,7 @@ class BuildFlashDialog(QDialog):
                                     "color: palette(placeholder-text); border-color: palette(mid); }")
         self.btn_next.clicked.connect(self.next)
         self.btn_retry = QPushButton("I've Replugged It — Check Again")
-        self.btn_retry.setToolTip("Look for the trackball again, then check its firmware and restore the button map")
+        self.btn_retry.setToolTip("Look for the trackball again, then check its firmware and put your buttons, macros and settings back")
         self.btn_retry.clicked.connect(self._retry_wait)
         self.btn_retry.setVisible(False)
         self.btn_ask_again = QPushButton("Ask the Trackball Again")
@@ -530,18 +536,25 @@ class BuildFlashDialog(QDialog):
         self.chk_flash.setChecked(True)
         self.chk_flash.toggled.connect(lambda _on: self._show_buttons())
         v.addWidget(self.chk_flash)
-        self.chk_restore = QCheckBox("Restore my current button map and macros after flashing")
+        self.chk_restore = QCheckBox("Put my buttons, macros and settings back after flashing")
         self._can_restore = self._can_backup()
         self.chk_restore.setChecked(self._can_restore)
         self.chk_restore.setEnabled(self._can_restore)
         self.chk_restore.setToolTip(
             "Kloopy backs them up right before flashing" if self._can_restore
-            else "No trackball connected, so there is no button map to restore")
+            else "No trackball connected, so there is nothing to back up")
         v.addWidget(self.chk_restore)
-        v.addWidget(muted("The trackball's settings (pointer speed, gestures, LEDs, …) stay when you go from one "
-                          "Kloopy firmware to another. Settings that the new firmware doesn't have are lost; "
-                          "export a profile first to keep them. If the trackball asks you to confirm, hold one of its "
-                          "buttons for 2 seconds. Don't unplug it until Kloopy says it's done."))
+        self.lbl_no_backup = QLabel(
+            "<b>No trackball is connected, so nothing can be backed up.</b> To flash it now you hold a button while "
+            "plugging it in, and that resets it: its buttons, macros and settings will be lost. To keep them, plug "
+            "it in normally before you go on.")
+        self.lbl_no_backup.setWordWrap(True)
+        self.lbl_no_backup.setVisible(not self._can_restore)
+        v.addWidget(self.lbl_no_backup)
+        v.addWidget(muted("Kloopy backs up the trackball right before flashing and puts back what the flash has "
+                          "reset. Settings that the new firmware doesn't have stay in the backup. If the trackball "
+                          "asks you to confirm, hold one of its buttons for 2 seconds. Don't unplug it until Kloopy "
+                          "says it's done."))
         v.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -549,10 +562,10 @@ class BuildFlashDialog(QDialog):
         scroll.setWidget(body)
         return scroll
 
-    _STEPS = (("build", "Build the firmware"), ("backup", "Back up your buttons and macros"),
+    _STEPS = (("build", "Build the firmware"), ("backup", "Back up your buttons, macros and settings"),
               ("wait_rp2", "Restart the trackball for flashing and copy the firmware"),
               ("wait_device", "Wait for the trackball and check its firmware"),
-              ("restore", "Put your buttons and macros back"))
+              ("restore", "Put your buttons, macros and settings back"))
 
     def _flash_page(self, basic: bool) -> QWidget:
         page = QWidget()
@@ -900,8 +913,8 @@ class BuildFlashDialog(QDialog):
         if layout_change:
             notes.append(
                 "This changes the size of the button map, so the firmware starts with an empty one. "
-                "Kloopy backs up your button map and macros first and restores them afterwards "
-                "(keep “Restore my current button map and macros” ticked)."
+                "Kloopy backs up your buttons, macros and settings first and puts them back afterwards "
+                "(keep “Put my buttons, macros and settings back” ticked)."
             )
         return "\n\n".join(notes)
 
@@ -982,7 +995,7 @@ class BuildFlashDialog(QDialog):
         """Keep the buttons and macros as they are now, not as they were when the window opened."""
         if not self._can_backup():
             if self._can_restore:
-                self._fail("The trackball is no longer connected, so your buttons can't be backed up. Nothing was "
+                self._fail("The trackball is no longer connected, so it can't be backed up. Nothing was "
                            "flashed. Plug it in normally and start again; or to flash without a backup, close "
                            "this window and open it again.")
                 return False
@@ -991,16 +1004,18 @@ class BuildFlashDialog(QDialog):
             self._can_restore = True
             self.chk_restore.setEnabled(True)
             self.chk_restore.setChecked(True)
+            self.lbl_no_backup.hide()
         self._stage = "backup"
         self._set_step("backup")
         try:
             path = self._backup() if self._backup is not None else None
         except Exception as exc:  # whatever went wrong: no backup, no flash
-            self._fail(f"Your buttons and macros couldn't be backed up, so nothing was flashed: {exc}")
+            self._fail(f"The trackball couldn't be backed up, so nothing was flashed: {exc}")
             return False
         if path is None:
             self._fail("Cancelled. Nothing was flashed.", "")
             return False
+        self._backup_file = path
         self._append(f"  backup: {path}\n")
         return True
 
@@ -1075,7 +1090,14 @@ class BuildFlashDialog(QDialog):
         return True
 
     def _manual_boot_steps(self) -> str:
-        return MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+        steps = MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+        if not self._backup_file:
+            after = "There is no backup, so its buttons, macros and settings will be lost."
+        elif self.chk_restore.isChecked():
+            after = "Kloopy puts your buttons, macros and settings back afterwards."
+        else:
+            after = "You chose not to put your buttons, macros and settings back; they stay in the backup."
+        return f"{steps} Holding the button while plugging in also resets the trackball. {after}"
 
     def _request_boot(self) -> None:
         result = self._reboot()
@@ -1191,7 +1213,7 @@ class BuildFlashDialog(QDialog):
                 self._stall(
                     "The firmware was copied, but the trackball hasn't come back yet. Unplug it, plug "
                     "it back in, then click \"I've Replugged It — Check Again\": the firmware check "
-                    "and the button-map restore still run. If it never appears, flash the factory firmware."
+                    "and putting your settings back still run. If it never appears, flash the factory firmware."
                 )
 
     def _report_new_firmware(self, path: str, final: bool = False) -> bool:
@@ -1238,7 +1260,7 @@ class BuildFlashDialog(QDialog):
         self._set_step("restore")
         if self._after_flash is not None:
             if restore:
-                self._say("Restoring your button map and macros…")
+                self._say("Putting back what the flash has reset…")
             try:
                 result = self._after_flash(restore)
                 self._say(result)
@@ -1391,10 +1413,12 @@ class BuildFlashDialog(QDialog):
         if self._stage in ("wait_device", "stalled"):
             restore = self._can_restore and self.chk_restore.isChecked()
             self._fail("Cancelled. The new firmware is already on the trackball, but Kloopy didn't check it"
-                       + (" or put your buttons and macros back. They are kept under backups/ in the settings folder."
+                       + (" or put your buttons, macros and settings back. They are kept under backups/ in the settings folder."
                           if restore else "."), MAP_GONE if restore else FLASH_STUCK)
         elif self._stage == "wait_rp2" and self._device_gone:
-            self._fail(f"Cancelled. Nothing was flashed. {REPLUG_NOTE}")
+            self._fail(f"Cancelled. Nothing was flashed. {REPLUG_NOTE}"
+                       + (f" If its buttons or settings are gone then, import the backup {Path(self._backup_file).name} "
+                          "before you flash again (Profiles page, Backups)." if self._backup_file else ""))
         else:
             if self._stage == "wait_rp2" and self._boot_confirming and self._withdraw is not None:
                 try:
@@ -1424,7 +1448,7 @@ class BuildFlashDialog(QDialog):
         if self._stage == "build":
             what = "The firmware is still being built. Nothing has been written to the trackball yet."
         elif self._stage == "backup":
-            what = "Kloopy is backing up your buttons. Nothing has been written to the trackball yet."
+            what = "Kloopy is backing up the trackball. Nothing has been written to the trackball yet."
         elif self._stage == "wait_rp2":
             what = (
                 "Kloopy is waiting for the trackball's bootloader drive (RPI-RP2). If you stop now and "
@@ -1433,7 +1457,7 @@ class BuildFlashDialog(QDialog):
             )
         else:
             restore = (
-                " and put your button map and macros back (the backup is kept in the settings "
+                " and put your buttons, macros and settings back (the backup is kept in the settings "
                 "folder under backups/)"
                 if self.chk_restore.isChecked()
                 else ""

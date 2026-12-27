@@ -164,6 +164,7 @@ from .profiles import (
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
+from .flash_settings import KeptSettings, no_place_for, put_back
 from .fitting import PictureSplitter, TopBar, fits_screen
 from .follow_layer import FollowLayerMixin
 from .handedness import mirror_row
@@ -3550,7 +3551,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         return out
 
     def _enter_bootloader_dialog(self) -> None:
-        from .build_dialog import MANUAL_BOOT_STEPS
+        from .build_dialog import BOOT_RESETS, MANUAL_BOOT_STEPS
 
         if self._blocked_in_preview("The bootloader"):
             return
@@ -3561,7 +3562,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 self,
                 "Bootloader Jump Unavailable",
                 "Rebooting into the bootloader from the app needs the Kloopy firmware.\n\n"
-                "Instead: unplug the trackball, hold Button #1 (lower-left) and plug it back in.",
+                "Instead: " + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+                + BOOT_RESETS,
             )
             return
         if not self._confirm_unsaved("restarting the trackball"):
@@ -3585,7 +3587,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 "Bootloader Jump Switched Off",
                 "This firmware was built without the bootloader jump (Build & Flash option), so "
                 "no program can switch it into flashing mode.\n\nInstead: "
-                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in."),
+                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+                + BOOT_RESETS,
             )
             return
         if not mode:
@@ -3594,7 +3597,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 "Bootloader Jump Failed",
                 "The trackball did not accept the bootloader command. This needs the custom "
                 "KDE firmware; on stock firmware: "
-                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in."),
+                + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
+                + BOOT_RESETS,
             )
             return
         if mode == "confirm":
@@ -3633,14 +3637,15 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self._close_flash_dialog()  # an idle one is still at another file
         if not self._confirm_unsaved("opening the firmware window"):
             return
-        kept: Dict[str, Any] = {"keymap": None, "macros": None}
+        kept: Dict[str, Any] = {"keymap": None, "macros": None, "settings": None}
 
         def connected() -> bool:
             return isinstance(self.device, PloopyDevice) and self.device.connected
 
         def backup() -> Optional[str]:
-            # VIA resets the button map when the firmware's build date changes: keep a copy of
-            # what the trackball holds now, not when the window opened
+            # VIA resets the button map when the firmware's build date changes, and holding a button
+            # while plugging in resets everything: keep what the trackball holds now, not when the
+            # window opened
             if not self._confirm_unsaved("flashing"):
                 return None
             keymap = [list(r) for r in self.device.get_keymap()]
@@ -3649,8 +3654,17 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 names = self.macro_names_store.get(self.model.model_id)
                 slots = read_slots(self.device, self._macro_count, names)
                 macros = slots if any(m.steps or m.name for m in slots) else None
-            path = self.store.save_backup(keymap, label="pre_flash", model=self.model, macros=macros)
-            kept.update(keymap=keymap, macros=macros)
+            settings = None
+            if self._has_custom_fw:  # can't be read: no backup, so no flash
+                client = CustomChannelClient(self.device.xfer)
+                tel = client.probe_telemetry()
+                if tel is None:
+                    raise HidDeviceError("the trackball's settings can't be read")
+                settings = KeptSettings(client.read_all(), tel)
+            path = self.store.save_full_backup(
+                replace(self._full_profile("pre_flash"), keymap=keymap, macros=macros,
+                        custom_config=copy.deepcopy(settings.config) if settings else None), "pre_flash")
+            kept.update(keymap=keymap, macros=macros, settings=settings)
             return str(path)
 
         dlg = BuildFlashDialog(
@@ -3662,7 +3676,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             backup=backup,
             can_backup=connected,
             after_flash=lambda restore: self._after_flash(
-                kept["keymap"] if restore else None, kept["macros"] if restore else None
+                kept["keymap"] if restore else None, kept["macros"] if restore else None,
+                kept["settings"] if restore else None,
             ),
             parent=self,
             variant_id=variant_id,
@@ -3687,15 +3702,41 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.refresh_device_list()
 
     def _after_flash(
-        self, keymap: Optional[List[List[int]]], macros: Optional[List[MacroSlot]] = None
+        self, keymap: Optional[List[List[int]]], macros: Optional[List[MacroSlot]] = None,
+        settings: Optional[KeptSettings] = None,
     ) -> str:
-        """Reconnect after Build & Flash and optionally write the saved button map back.
+        """Reconnect after Build & Flash and optionally write back what the flash reset.
 
         Returns a one-line result for the Build & Flash log.
         """
         self.reconnect_device()
         if not self.device.connected:
             raise HidDeviceError("the app could not reconnect to the trackball (try “Find trackballs”)")
+        # first, because a problem with them never stops the button map
+        settings_said = self._settings_after_flash(settings) if settings is not None else ""
+        return self._map_after_flash(keymap, macros) + settings_said
+
+    def _settings_after_flash(self, kept: KeptSettings) -> str:
+        panel = self.custom_fw_panel
+        if not self._has_custom_fw or panel.client is None:
+            return " Kloopy's settings have no place in this firmware; they are in the pre_flash backup."
+        said, tel = "", panel.telemetry
+        try:
+            written, failed = put_back(kept, panel.client, tel)
+            if written:
+                panel.load_config_into_ui(panel.client.read_all())
+                panel.mark_saved()
+                panel.configEdited.emit()
+                said = " Restored your settings."
+            if failed:
+                said = f" Settings NOT restored: {failed}; import the pre_flash backup to try again."
+        except Exception as exc:
+            self._log(f"Restoring settings failed: {exc}", logging.WARNING)
+            said = f" Settings NOT restored ({exc}); import the pre_flash backup to get them back."
+        gone = no_place_for(kept, tel)
+        return said + (f" This firmware has no place for: {gone}. They are in the pre_flash backup." if gone else "")
+
+    def _map_after_flash(self, keymap: Optional[List[List[int]]], macros: Optional[List[MacroSlot]]) -> str:
         def restore_macros() -> str:
             # after the button map, so a macro problem can't stop the map restore
             if macros is None or not self._macro_count:

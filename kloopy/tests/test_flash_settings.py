@@ -1,0 +1,181 @@
+"""What a flash resets comes back: the settings too, not only the button map and macros."""
+
+import copy
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+
+from kloopy import build_dialog as bd  # noqa: E402
+from kloopy import main_window as mw  # noqa: E402
+from kloopy.custom_channel import CustomChannelClient, TapHoldSlot  # noqa: E402
+from kloopy.devices import MODEL_APLUS  # noqa: E402
+from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
+from kloopy.macros import MacroSlot, MacroStep  # noqa: E402
+from kloopy.profiles import ProfileStore  # noqa: E402
+
+
+class FlashSettingsTests(unittest.TestCase):
+    def setUp(self):
+        self.app = qt_app()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.dev = MockPloopyDevice(model=MODEL_APLUS, more_settings=True)
+        client = CustomChannelClient(self.dev.xfer)
+        client.probe_telemetry()
+        cfg = client.read_all()
+        cfg.hardware.sniper_dpi, cfg.hardware.sensor_angle_deg = 450, 170
+        cfg.leds.brightness, cfg.leds.caps_color, cfg.leds.pulse_style = 90, True, "laser"
+        cfg.wheels.vert_speed_div = 7
+        cfg.gestures.auto_off_s = 9
+        cfg.extras.straighten_pct = 40
+        cfg.taphold[2] = TapHoldSlot(tap=4, hold=5, term_ms=200)
+        cfg.more.gesture_layers, cfg.more.dragact2_step = [3], 33
+        client.write_all(cfg)
+        self.mine = client.read_all()
+        self.dev.set_keycode(0, 0, 0x0005)
+        self.win = mw.MainWindow(device=self.dev, store=ProfileStore(base_dir=self.tmp / "store"))
+        self.addCleanup(self.win.close)
+        self.win._write_macros([MacroSlot("Hi", [MacroStep("text", "hi")])])
+
+    def window_args(self):
+        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+                mock.patch.object(bd, "BuildFlashDialog") as made:
+            self.win._open_build_flash_dialog()
+        return made.call_args[1]
+
+    def backup(self):
+        """The callbacks of the firmware window, with the backup made."""
+        args = self.window_args()
+        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice):
+            self.file = Path(args["backup"]())
+        return args
+
+    def bootmagic(self):
+        self.dev._init_mock_custom_channel()
+        self.dev.reset_keymap()
+        self.dev.write_macro_buffer(bytes(len(self.dev.read_macro_buffer())))
+
+    def on_the_trackball(self):
+        client = CustomChannelClient(self.dev.xfer)
+        client.probe_telemetry()
+        return client.read_all()
+
+    def test_the_backup_holds_everything(self):
+        self.backup()
+        kept = self.win.profile_store.load_profile(self.file, expected_model=MODEL_APLUS)
+        self.assertEqual(kept.custom_config.to_dict(), self.mine.to_dict())
+        self.assertEqual((kept.keymap[0][0], kept.macros[0].name), (0x0005, "Hi"))
+
+    def test_settings_reset_by_the_flash_come_back(self):
+        args = self.backup()
+        self.bootmagic()
+        self.assertNotEqual(self.on_the_trackball(), self.mine)
+        said = args["after_flash"](True)
+        self.assertEqual(self.on_the_trackball(), self.mine)
+        self.assertEqual(self.win.custom_fw_panel.collect_config_from_ui().to_dict(), self.mine.to_dict())
+        self.assertFalse(self.win.custom_fw_panel.is_dirty())
+        self.assertEqual(self.dev.get_keymap()[0][0], 0x0005)
+        for words in ("Restored your button map", "Restored your macros", "Restored your settings"):
+            self.assertIn(words, said)
+        self.assertNotIn("NOT restored", said)
+
+    def test_settings_that_stayed_are_not_written(self):
+        args = self.backup()
+        with mock.patch.object(CustomChannelClient, "write_all") as write:
+            said = args["after_flash"](True)
+        write.assert_not_called()
+        self.assertNotIn("settings", said)
+
+    def test_not_wanted_means_not_written(self):
+        args = self.backup()
+        self.bootmagic()
+        reset = self.on_the_trackball()
+        args["after_flash"](False)
+        self.assertEqual(self.on_the_trackball(), reset)
+
+    def test_back_to_firmware_without_the_extra_settings(self):
+        args = self.backup()
+        self.dev.more_settings = False
+        with mock.patch.object(CustomChannelClient, "write_all") as write:  # the rest stayed
+            said = args["after_flash"](True)
+        write.assert_not_called()
+        self.assertIn("no place for: second drag action, pauses and gesture layers.", said)
+        self.bootmagic()
+        said = args["after_flash"](True)
+        want = copy.deepcopy(self.mine)
+        want.more = None
+        self.assertEqual(self.on_the_trackball(), want)
+        self.assertIn("Restored your settings.", said)
+        self.assertNotIn("NOT restored", said)
+
+    def test_older_firmware_and_stock_firmware(self):
+        args = self.backup()
+        self.dev.build_date = ""  # no third capability byte
+        self.dev.more_settings = False
+        self.bootmagic()
+        said = args["after_flash"](True)
+        self.assertEqual(self.on_the_trackball().hardware, self.mine.hardware)
+        self.assertIn("LED colours for Sniper and Caps Lock", said)
+        self.dev.simulate_custom_firmware = False
+        self.assertIn("have no place in this firmware", args["after_flash"](True))
+
+    def test_a_new_setting_keeps_the_firmware_default(self):
+        self.dev.more_settings = False
+        self.win.reconnect_device()
+        args = self.backup()
+        self.dev.more_settings = True  # the new firmware has more than the old one had
+        self.bootmagic()
+        before = self.on_the_trackball().more
+        said = args["after_flash"](True)
+        self.assertEqual(self.on_the_trackball().more, before)
+        self.assertNotIn("no place", said)
+
+    def test_a_failure_is_said_and_the_buttons_still_come_back(self):
+        args = self.backup()
+        self.bootmagic()
+        with mock.patch.object(CustomChannelClient, "write_all", side_effect=HidDeviceError("gone")):
+            said = args["after_flash"](True)
+        self.assertIn("Settings NOT restored (gone)", said)
+        self.assertEqual(self.dev.get_keymap()[0][0], 0x0005)
+        self.bootmagic()
+        with mock.patch.object(CustomChannelClient, "write_leds"):  # taken, but not kept
+            self.assertIn("Settings NOT restored: LED", args["after_flash"](True))
+
+    def test_settings_that_cannot_be_read_stop_the_flash(self):
+        args = self.window_args()
+        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+                mock.patch.object(CustomChannelClient, "read_all", side_effect=HidDeviceError("no")):
+            with self.assertRaises(HidDeviceError):
+                args["backup"]()
+
+    def dialog(self, connected):
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: "off", backup=lambda: "kept.json",
+                                  can_backup=lambda: connected)
+        self.addCleanup(dlg.deleteLater)
+        return dlg
+
+    def test_the_window_says_what_holding_a_button_does(self):
+        dlg = self.dialog(True)
+        self.assertTrue(dlg.lbl_no_backup.isHidden())
+        self.assertTrue(dlg._backup_now())
+        self.assertIn("Kloopy puts your buttons, macros and settings back", dlg._manual_boot_steps())
+        dlg.chk_restore.setChecked(False)
+        self.assertIn("they stay in the backup", dlg._manual_boot_steps())
+        dlg = self.dialog(False)
+        self.assertFalse(dlg.lbl_no_backup.isHidden())
+        self.assertFalse(dlg.chk_restore.isChecked())
+        self.assertTrue(dlg._backup_now())
+        self.assertIn("settings will be lost", dlg._manual_boot_steps())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,106 @@
+"""Kloopy's settings across a flash: what to put back, and what the new firmware has no place for.
+
+Starting flashing mode by holding a button while plugging in makes QMK's bootmagic declare the whole
+memory empty: button map, macros and all settings. The 2-second hold on a running trackball doesn't.
+Only settings that both firmwares have are compared, so what the old one never stored isn't invented.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, fields
+from typing import Dict, List, Optional, Set, Tuple
+
+from .custom_channel import (
+    CAP_EXTRAS,
+    CAP_GESTURES,
+    CAP_HARDWARE,
+    CAP_LEDS,
+    CAP_TAPHOLD,
+    CAP_WHEELS,
+    CustomChannelClient,
+    CustomFwConfig,
+    LiveTelemetry,
+    MoreSettings,
+)
+
+Field = Tuple[str, str]  # (part of CustomFwConfig, its field; "" = the part as a whole)
+
+_PARTS = (("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS), ("hardware", CAP_HARDWARE),
+          ("extras", CAP_EXTRAS))
+# settings that came later than their part, with the capability that says they are there
+_LATER: Dict[Field, str] = {
+    ("gestures", "auto_off_s"): "has_layer_step",
+    ("leds", "fade"): "has_led_fade",
+    **{("leds", f): "has_led_pulse" for f in
+       ("pulse_style", "pulse_drag_scroll", "pulse_gesture", "pulse_layers", "pulse_sniper")},
+    **{("leds", f): "has_led_ext" for f in
+       ("pulse_speed", "idle_dim", "sniper_color", "sniper_hs", "caps_color", "caps_hs")},
+    ("leds", "layer_fx"): "has_layer_fx",
+    ("leds", "dir_colors"): "has_dirs",
+}
+_PART_NAMES = {"wheels": "scroll wheels", "gestures": "gestures", "leds": "LED ring", "hardware": "pointer and drag scroll",
+               "extras": "extra drag scroll settings and task switcher", "taphold": "tap/hold slots",
+               "more": "second drag action, pauses and gesture layers"}
+_LATER_NAMES = {"has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
+                "has_led_pulse": "LED pulse", "has_led_ext": "LED colours for Sniper and Caps Lock, dimming and pulse speed",
+                "has_layer_fx": "LED effects per layer", "has_dirs": "LED colours for each direction"}
+
+
+@dataclass
+class KeptSettings:
+    """The settings right before a flash, and what that firmware could store."""
+
+    config: CustomFwConfig
+    telemetry: LiveTelemetry
+
+
+def stored_fields(tel: LiveTelemetry) -> Set[Field]:
+    """The settings this firmware has a place for."""
+    default, out = CustomFwConfig(), set()
+    for part, cap in _PARTS:
+        if tel.has(cap):
+            out |= {(part, f.name) for f in fields(getattr(default, part))}
+    if tel.has(CAP_TAPHOLD):
+        out.add(("taphold", ""))
+    if tel.has_more:
+        out.add(("more", ""))
+    return {f for f in out if f not in _LATER or getattr(tel, _LATER[f])}
+
+
+def _get(cfg: CustomFwConfig, field: Field):
+    part = getattr(cfg, field[0])
+    return getattr(part, field[1]) if field[1] else part
+
+
+def _names(found: Set[Field]) -> str:
+    names: List[str] = []
+    for f in sorted(found, key=lambda f: (list(_PART_NAMES).index(f[0]), f[1])):
+        name = _LATER_NAMES[_LATER[f]] if f in _LATER else _PART_NAMES[f[0]]
+        if name not in names:
+            names.append(name)
+    return ", ".join(names)
+
+
+def no_place_for(kept: KeptSettings, new: Optional[LiveTelemetry]) -> str:
+    """The settings in use that the new firmware can't store, in words; "" if there are none."""
+    default = CustomFwConfig(more=MoreSettings())
+    gone = stored_fields(kept.telemetry) - (stored_fields(new) if new is not None else set())
+    return _names({f for f in gone if _get(kept.config, f) != _get(default, f)})
+
+
+def put_back(kept: KeptSettings, client: CustomChannelClient, new: LiveTelemetry) -> Tuple[bool, str]:
+    """Compare, and write only if something was reset. Returns (written, what didn't stick)."""
+    both = stored_fields(kept.telemetry) & stored_fields(new)
+    now = client.read_all()
+    if all(_get(now, f) == _get(kept.config, f) for f in both):
+        return False, ""
+    for part, name in both:
+        value = copy.deepcopy(_get(kept.config, (part, name)))
+        if name:
+            setattr(getattr(now, part), name, value)
+        else:
+            setattr(now, part, value)
+    client.write_all(now, save=True)
+    after = client.read_all()
+    return True, _names({f for f in both if _get(after, f) != _get(kept.config, f)})
