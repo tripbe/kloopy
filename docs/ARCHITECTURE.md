@@ -214,7 +214,8 @@ capability byte and still jumps at once.
 │  ├── follow_layer.py    The window follows the active layer      │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
 │  ├── handedness.py      Left hand: mirrored layout; defaults     │
-│  ├── help_window.py     Troubleshooting (data/help), report text │
+│  ├── explain.py         The "?" beside a setting, its window     │
+│  ├── help_window.py     Help window (data/help), report text     │
 │  ├── reconnect.py       Same trackball back: keep the edits      │
 │  ├── saving.py          At once or on Save; undo                 │
 │  ├── settings_dialog.py Kloopy's own settings                    │

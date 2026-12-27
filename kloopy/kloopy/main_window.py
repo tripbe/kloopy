@@ -1163,7 +1163,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.view_menu.addAction(act_hud)
         self.view_menu.addSeparator()
         help_menu = submenu(self.menuBar(), "&Help")
-        act_help = QAction("&Troubleshooting", self)
+        act_help = QAction("Kloopy &Help", self)
         act_help.setShortcut(QKeySequence("F1"))
         act_help.triggered.connect(lambda: open_help(parent=self))
         help_menu.addAction(act_help)

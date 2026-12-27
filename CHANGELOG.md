@@ -5,7 +5,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.6.0 (2026-12-27)
 
-- **Help → Troubleshooting**: what to do when the trackball isn't found, flashing stops, buttons are gone, or
+- **A "?" beside Pointer acceleration** opens a small window that says what it is for and what to try first, with a
+  curve that follows your values while you change them.
+- **Help → Kloopy Help** (F1): what to do when the trackball isn't found, flashing stops, buttons are gone, or
   the pointer doesn't move. It works offline, and a Help button opens the right topic when no trackball is
   found, a flash fails, or your buttons couldn't be put back. **Copy Details for a Report** collects the
   versions for a bug report, without personal data, and shows them first.

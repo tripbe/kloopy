@@ -220,7 +220,7 @@ button map are ignored. Details: [DECISIONS.md](docs/DECISIONS.md) #9.
 
 ## Troubleshooting
 
-In Kloopy: **Help → Troubleshooting**. The same text is in
+In Kloopy: **Help → Kloopy Help** (F1). The same text is in
 [troubleshooting.md](kloopy/kloopy/data/help/troubleshooting.md): trackball not found, flashing, buttons or
 macros gone, stuck in a layer, gestures, the gesture guide, and going back to Ploopy's firmware.
 

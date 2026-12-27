@@ -1,4 +1,4 @@
-"""Help > Troubleshooting: the text, the window, the links into it and the report."""
+"""Help > Kloopy Help: the text, the window, the links into it and the report."""
 
 import os
 import re
