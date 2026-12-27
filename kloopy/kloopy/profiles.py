@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import re
 from typing import Dict, List, Optional
@@ -463,6 +464,11 @@ class ProfileStore:
         self.backups_dir = self.base_dir / "backups"
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
         self.backups_dir.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":  # macros can hold private text: only for this user
+            try:
+                self.base_dir.chmod(0o700)
+            except OSError:
+                pass  # someone else's folder, or a file system without permissions
 
     # ---- small UI state that survives a restart (last selected device, …) ----
 

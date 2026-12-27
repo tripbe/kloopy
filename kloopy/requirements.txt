@@ -1,5 +1,8 @@
 # Linux talks to the trackball through /dev/hidraw directly; Windows and macOS use hidapi.
 PyQt6>=6.5
 hidapi>=0.14; sys_platform != "linux"
+# Firmware backup: reads the trackball in flashing mode. Not on Windows, where it needs a driver.
+pyusb>=1.2; sys_platform != "win32"
+libusb-package>=1.0.26; sys_platform != "win32"
 # Trusted certificates for the GitHub import (the packaged apps and python.org's macOS Python need it).
 certifi>=2024.2.2

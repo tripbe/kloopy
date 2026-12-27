@@ -1,6 +1,7 @@
 """A trackball's flash as a file in the firmware library."""
 
 import datetime as dt
+import os
 import struct
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from kloopy import firmware_manager as fm
 from kloopy import flash_backup as bk
 from kloopy import picoboot as pb
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS
+from kloopy.profiles import ProfileStore
 
 SIZE = 64 * 1024
 
@@ -67,6 +69,12 @@ class FlashBackupTests(unittest.TestCase):
         b = bk.keep(self.flash(b"\xbf\x00\xbe\x00"), MODEL_APLUS, self.base)
         self.assertFalse(b.settings)
         self.assertIn("firmware only", b.entry.summary())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_the_settings_folder_is_private(self):
+        folder = self.base / "kloopy"
+        ProfileStore(base_dir=folder)
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
 
     def test_never_pruned(self):
         b = bk.keep(self.flash(), MODEL_APLUS, self.base, dt.datetime(2020, 1, 1))

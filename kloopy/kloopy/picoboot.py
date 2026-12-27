@@ -8,6 +8,8 @@ read and reboot. There is no command that erases or writes, and there must not b
 from __future__ import annotations
 
 import struct
+import sys
+from pathlib import Path
 from typing import Callable, List, Optional
 
 VID, PID = 0x2E8A, 0x0003  # RP2040 in flashing mode
@@ -130,12 +132,32 @@ class _PyUsb:
         self._util.dispose_resources(self._dev)
 
 
+def _backend():
+    """libusb from the libusb-package wheel. The packaged apps bring it along and use only that one,
+    never one that happens to be on the computer. None: from source without the wheel, the system's."""
+    if getattr(sys, "frozen", False):
+        import usb.backend.libusb1
+
+        name = "libusb-1.0.dylib" if sys.platform == "darwin" else "libusb-1.0.so"
+        own = Path(getattr(sys, "_MEIPASS", "")) / name
+        backend = usb.backend.libusb1.get_backend(find_library=lambda _name: str(own)) if own.is_file() else None
+        if backend is None:
+            raise PicobootError(f"{name} is missing from the app")
+        return backend
+    try:
+        import libusb_package
+
+        return libusb_package.get_libusb1_backend()
+    except ImportError:
+        return None
+
+
 def find() -> List:
     """Every RP2040 in flashing mode (pyusb devices). Raises PicobootError without libusb."""
     try:
         import usb.core
 
-        return list(usb.core.find(find_all=True, idVendor=VID, idProduct=PID))
+        return list(usb.core.find(find_all=True, idVendor=VID, idProduct=PID, backend=_backend()))
     except ImportError as exc:
         raise PicobootError("pyusb is not installed") from exc
     except Exception as exc:  # usb.core.NoBackendError is a ValueError
