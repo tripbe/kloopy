@@ -101,8 +101,9 @@ the trackball, and closing Kloopy or switching the trackball asks about anything
 
 Select a wheel to choose what the Assign pane changes: **Press**, **Turn ↻** or **Turn ↺**.
 One click sets a ready-made use for both directions (scroll, volume, arrows, zoom, tabs,
-undo/redo, virtual desktops on KDE, brightness, off). The picture shows both directions, and
-the change is saved like any other. Speed sliders are on the Pointer & Scrolling page, under Scroll
+undo/redo, virtual desktops on KDE, layers, brightness, off). The picture shows both directions, and
+the change is saved like any other. With a right-click, **Swap with** exchanges the two wheels, and **Copy turning**
+and **Paste turning** take what turning does to the other wheel or another layer. Speed sliders are on the Pointer & Scrolling page, under Scroll
 Wheels.
 
 ## Macros
@@ -355,6 +356,10 @@ settings or quits it; its tooltip says how many trackballs send gesture events. 
 new tray icons start in the hidden area (^), and on GNOME without the AppIndicator extension
 there is no tray: the settings in Kloopy still work there. More screenshots, why it exists
 and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
+
+**Learn gestures** in the tray menu keeps the guide open while you try your gestures; any trackball button ends it. A
+setting decides whether their actions are carried out meanwhile. The guide can also show the name of the action after a
+quick gesture, and the layer's name when a wheel switches layers, each for a moment; both are in its settings.
 
 **Several trackballs:** the guide listens to all of them, each with its own gestures and layers. There is one ring; it
 shows the trackball whose gesture started last. The tray menu says which one its entries are for, with a number for

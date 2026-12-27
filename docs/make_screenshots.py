@@ -152,11 +152,12 @@ g.next()
 shot(g, "flash-check.png")
 g._file_mode = True
 g._start_run("wait_rp2")
+g._backup_file = "pre_flash.json"  # as if the backup had been made
 g._say("Flashing kloopy-aplus-standard.uf2")
 g._deadline = 1e12
 g._request_boot()
 import kloopy.build_dialog as _bd  # noqa: E402
-_bd.list_connected_ploopy_devices = lambda: [type("D", (), {"model": MODEL_APLUS})()]
+_bd.list_connected_ploopy_devices = lambda: [type("D", (), {"model": MODEL_APLUS, "serial": "", "path": "x"})()]
 for _ in range(4):
     g._poll()
 g._timer.stop(); g._stage = "idle"

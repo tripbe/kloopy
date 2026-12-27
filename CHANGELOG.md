@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.6.0 (2026-12-27)
+## 0.6.0 (2026-12-28)
 
 - **A "?" beside eleven settings**, from pointer acceleration to the LED ring, opens a small window that says what the setting
   is for and what to try first. It stays open while you change things. The one for acceleration draws a curve that
