@@ -225,6 +225,9 @@ def run_hud_settings(qt_args) -> int:
     from .single_window import bring_to_front, claim
 
     app = QApplication([sys.argv[0], *qt_args])
+    from . import wheel_guard
+
+    wheel_guard.install(app)
     app.setApplicationName("kloopy")
     app.setDesktopFileName("kloopy")
     single = claim(instance_name() + "-settings")
@@ -385,6 +388,9 @@ def main(argv: list[str] | None = None) -> int:
     get_logger().info(f"Kloopy started (log file: {log_path})")
 
     app = QApplication([sys.argv[0], *qt_args])
+    from . import wheel_guard
+
+    wheel_guard.install(app)
     app.setApplicationName("kloopy")
     app.setApplicationDisplayName("Kloopy")
     app.setDesktopFileName("kloopy")

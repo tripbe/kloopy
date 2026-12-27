@@ -263,6 +263,7 @@ capability byte and still jumps at once.
 │  ├── flash_window.py    One flash window; the main window waits  │
 │  ├── picoboot.py        Reads the flash in flashing mode         │
 │  ├── trackball_copy.py  One trackball's setup to another         │
+│  ├── wheel_guard.py     Scrolling a page changes no field on it  │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │
 │  │                      prebuilt/<id>/ + per-folder SHA256SUMS  │
