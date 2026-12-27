@@ -354,6 +354,7 @@ class StillTheOldBuildTests(Base):
         dlg.check_file(str(dlg._prebuilt))
         self.assertEqual(dlg._file_date(), fb.prebuilt_date("aplus", dlg._variant.id))
         self.assertRegex(dlg._file_date(), r"^20\d\d-\d\d-\d\d$")
+        dlg._built = ""  # firmware from before 0.6 doesn't carry its date
         dlg._library_entry = mock.Mock(built_at="2026-12-20 11:30")
         self.assertEqual(dlg._file_date(), "2026-12-20")
 
