@@ -1606,6 +1606,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             is_mock = isinstance(self.device, MockPloopyDevice)
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
             self._serial = self._look_up_serial()
+            self._was_connected = self.device
             self._own_name = trackball_names.get(self._serial)
             self._has_custom_fw = self.custom_fw_panel.attach_client(
                 client,

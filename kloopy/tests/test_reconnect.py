@@ -87,6 +87,15 @@ class ReconnectTest(Case):
         self.assertEqual(self.client.read_all().leds.brightness, 33)
         self.warning.assert_not_called()
 
+    def test_nothing_is_lost_before_the_first_connection(self):
+        """A slow start: the window's timer runs before Kloopy has connected."""
+        self.unplug()
+        self.dev.plugged = True
+        self.win._was_connected = None
+        del self.win._serial
+        self.tick()
+        self.assertFalse(self.dev.connected or self.win._lost_trackball())
+
     def test_save_reconnects(self):
         self.win._write_single_keycode(0, 4, KC_A)
         self.unplug()
