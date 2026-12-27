@@ -336,6 +336,10 @@ new tray icons start in the hidden area (^), and on GNOME without the AppIndicat
 there is no tray: the settings in Kloopy still work there. More screenshots, why it exists
 and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
 
+**Several trackballs:** the guide listens to all of them, each with its own gestures and layers. There is one ring; it
+shows the trackball whose gesture started last. The tray menu says which one its entries are for, with a number for
+two of the same model. Layer names and your own action names are kept per model, so two of the same model share them.
+
 ## Log and live watch
 
 ![Nano 2 with the log pane](screenshots/nano2-log.png)
