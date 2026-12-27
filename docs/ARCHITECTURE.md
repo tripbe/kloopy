@@ -173,7 +173,8 @@ PK_BOOT_HOLDING ── window + hold time over, or a VIA write ──► PK_BOOT
    │
    │ held 2 s with the ball still
    ▼
-PK_BOOT_CONFIRMED ── 50 ms (reply sent) ──► reset_keyboard() ──► UF2 bootloader
+PK_BOOT_CONFIRMED ── every button let go for 100 ms ──► reset_keyboard() ──► UF2 bootloader
+                  └─ still held after 10 s, or keymap/macros/slots written ──► PK_BOOT_TIMED_OUT
 ```
 
 The app polls the state in `VAL_INFO` data[25] and shows "keep holding…", or offers "Ask
