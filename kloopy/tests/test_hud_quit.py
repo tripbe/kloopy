@@ -171,19 +171,18 @@ class GuideQuitTests(unittest.TestCase):
 
 
 class RealGuideGuardTests(unittest.TestCase):
-    """No test may reach the user's own guide: its real name is refused under unittest."""
+    """No test may reach the user's own guide: under unittest the name is the run's own."""
 
-    def test_real_name_refused_in_tests(self):
+    def test_own_name_in_tests(self):
         if not hud._running_unittest():
             self.skipTest("only under python -m unittest")
-        with self.assertRaises(RuntimeError):
-            hud.instance_name()
-        from kloopy.hud_settings_dialog import guide_running
-        with self.assertRaises(RuntimeError):
-            guide_running()
+        name = hud.instance_name()  # not patched here
+        self.assertNotEqual(name, hud._real_instance_name())
+        self.assertIn(str(os.getpid()), name)
 
     def test_real_name_outside_tests(self):
         with mock.patch.object(hud, "_running_unittest", return_value=False):
+            self.assertEqual(hud.instance_name(), hud._real_instance_name())
             self.assertTrue(hud.instance_name().startswith("kloopy-hud-"))
 
 
@@ -207,7 +206,8 @@ class WindowsPipeTests(unittest.TestCase):
         with mock.patch.object(platform_support, "IS_WINDOWS", True), \
              mock.patch("os.listdir", side_effect=OSError):
             self.assertIsNone(platform_support.windows_pipe_exists("x"))
-        self.assertIsNone(platform_support.windows_pipe_exists("x"))  # not Windows
+        with mock.patch.object(platform_support, "IS_WINDOWS", False):
+            self.assertIsNone(platform_support.windows_pipe_exists("x"))  # not Windows
 
 
 if __name__ == "__main__":

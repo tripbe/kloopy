@@ -22,6 +22,8 @@ from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spi
 
 def setUpModule():
     _hud_setup()
+    from tests import test_hud
+    unittest.addModuleCleanup(test_hud.tearDownModule)  # its patches are started again by the next module
     p = mock.patch.object(hud, "load_macro_names", lambda model_id: {})
     p.start()
     unittest.addModuleCleanup(p.stop)
