@@ -32,6 +32,8 @@ class Step:
     done: Optional[bool]  # None: can't tell before the steps above it are done
     command: str = ""  # to run in a terminal
     link: str = ""
+    asks_repo: bool = False  # the user says here where their fork is (save_repo)
+    suggest: str = ""  # its likely name
 
 
 def system(os_release: Path = Path("/etc/os-release")) -> str:
@@ -148,7 +150,8 @@ def _cloud() -> List[Step]:
         f"Builds run in {repo}." if writable else
         "Builds only start where you may write. A fork is your own copy; tell Kloopy its name afterwards"
         + (f" (usually {login}/kloopy)." if login else "."),
-        writable if login else None, f"gh repo fork {resources.DEFAULT_GITHUB_REPO} --clone=false"))
+        writable if login else None, f"gh repo fork {resources.DEFAULT_GITHUB_REPO} --clone=false",
+        asks_repo=True, suggest=f"{login}/kloopy" if login else ""))
     state = _run("gh", "api", f"repos/{repo}/actions/workflows/{WORKFLOW}", "--jq", ".state")[1] if writable else ""
     out.append(Step(
         "Allow builds there", "GitHub turns them off in new forks. Open the Actions page and enable them.",

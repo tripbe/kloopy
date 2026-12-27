@@ -3722,8 +3722,7 @@ class CloudBuildNoAccessTests(unittest.TestCase):
         from kloopy import cloud_build as cb
         hint = cb.no_access_hint("tripbe/kloopy", self.MSG_403)
         self.assertIn("no write access", hint)
-        self.assertIn("gh repo fork tripbe/kloopy --clone", hint)
-        self.assertIn("Actions tab", hint)
+        self.assertIn("Set Up Building…", hint)
 
     def test_no_hint_for_other_errors(self):
         from kloopy import cloud_build as cb
@@ -3751,7 +3750,7 @@ class CloudBuildNoAccessTests(unittest.TestCase):
                 cb.build("tripbe/kloopy", json.dumps(recipe.to_json()), Path(tmp), "main")
         text = str(ctx.exception)
         self.assertIn("HTTP 403", text)
-        self.assertIn("gh repo fork tripbe/kloopy --clone", text)
+        self.assertIn("Set Up Building…", text)
 
 
 

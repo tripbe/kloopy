@@ -53,12 +53,9 @@ def no_access_hint(repo: str, message: str) -> str:
         return ""
     return (
         f"You can't start builds in {repo}: your GitHub account has no write access there.\n"
-        "To build in the cloud anyway:\n"
-        f"  1. Fork it: gh repo fork {repo} --clone\n"
-        "  2. In your fork on GitHub, open the Actions tab and enable workflows\n"
-        "     (GitHub turns them off in new forks).\n"
-        "  3. Start Kloopy from your fork's folder and build again; it then builds in your fork.\n"
-        "Or use Flash Ready-Made, or build locally."
+        "Builds need your own copy (fork) of it. Kloopy shows how, step by step: in the firmware window\n"
+        "choose “Build your own”, then “Set Up Building…”.\n"
+        "Or use the ready-made firmware, which needs none of this."
     )
 
 

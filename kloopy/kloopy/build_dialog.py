@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 from .followed import Followed
 from .flash_settings import KeptSettings, gestures_lost, no_place_for, no_place_in_build
 from .plain_text import QMessageBox
+from .setup_dialog import BuildSetupDialog
 from . import file_dialogs
 from . import firmware_builder as fb
 from . import flash_backup
@@ -282,17 +283,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._drive_seen = 0  # polls in a row
         self._back_in_bootloader = False  # after the copy: the button was still held
         self._own_settings_lost = False  # ... which erased what came with a backup
-        self._methods = fm.available_methods()
-        # building is possible with any of the methods (local QMK, container, cloud)
-        if self._methods:
-            self._tools_missing = None
-        elif resources.FROZEN:
-            # the installed app can only build in the cloud
-            self._tools_missing = f"{fm.method_missing(fm.METHOD_CLOUD)}, for building with GitHub Actions"
-        else:
-            self._tools_missing = (
-                f"QMK tools ({fb.build_tools_missing()}), Docker or Podman, or the GitHub CLI"
-            )
+        self._basic = basic
+        self._setup: Optional[BuildSetupDialog] = None
         # ready-made variants that have a file here, the running one (or the default) first
         self._variants = [
             v for v in fv.variants_for(model.model_id) if fb.prebuilt_uf2(model, v.id) is not None
@@ -392,12 +384,15 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._sources[LIBRARY].setEnabled(builds)
         self._sources[LIBRARY].setToolTip("" if builds else "Nothing kept on this computer yet")
         self._sources[BUILD].setVisible(not basic)
-        self._sources[BUILD].setEnabled(not basic and not self._tools_missing)
-        self.lbl_tools: Optional[QLabel] = None
-        if self._tools_missing and not basic:
-            self.lbl_tools = muted(f"This computer can't build firmware (missing: {self._tools_missing}).")
-            self.lbl_tools.setContentsMargins(24, 0, 0, 0)
-            v.addWidget(self.lbl_tools)
+        self.no_tools = QWidget()
+        nt = QHBoxLayout(self.no_tools)
+        nt.setContentsMargins(24, 0, 0, 0)
+        nt.addWidget(muted("Building isn't set up on this computer. The ready-made firmware doesn't need it."), stretch=1)
+        self.btn_setup_first = QPushButton("Set Up Building…")
+        self.btn_setup_first.clicked.connect(lambda: self._open_setup())
+        nt.addWidget(self.btn_setup_first)
+        v.addWidget(self.no_tools)
+        self._show_build_possible()
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         v.addWidget(line)
@@ -532,18 +527,20 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.cmb_kind.currentIndexChanged.connect(lambda _i: self._show_kind())
         rform.addRow("Firmware:", self.cmb_kind)
         self.cmb_method = QComboBox()
-        for m in (fm.METHOD_LOCAL, fm.METHOD_CONTAINER, fm.METHOD_CLOUD):
-            missing = fm.method_missing(m)
-            self.cmb_method.addItem(fm.METHOD_LABELS[m] + (f" — needs {missing}" if missing else ""), m)
-            item = self.cmb_method.model().item(self.cmb_method.count() - 1)  # type: ignore[union-attr]
-            if missing:
-                item.setEnabled(False)
-            note = fm.platform_note(m)
-            if note:
-                item.setToolTip(note)
-        if self._methods:
-            self.cmb_method.setCurrentIndex(self.cmb_method.findData(self._methods[0]))
-        rform.addRow("Build with:", self.cmb_method)
+        # what a method needs can be long; it must not make the page wider than the window
+        self.cmb_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_method.setMinimumContentsLength(20)
+        self.cmb_method.currentIndexChanged.connect(lambda _i: self._show_method_note())
+        self.btn_setup = QPushButton("Set Up Building…")
+        self.btn_setup.setToolTip("What each way of building needs, step by step")
+        self.btn_setup.clicked.connect(lambda: self._open_setup(self.cmb_method.currentData() or ""))
+        mrow = QHBoxLayout()
+        mrow.addWidget(self.cmb_method, stretch=1)
+        mrow.addWidget(self.btn_setup)
+        rform.addRow("Build with:", mrow)
+        self.lbl_method = muted("")
+        rform.addRow("", self.lbl_method)
+        self._fill_methods()
         v.addLayout(rform)
 
         self.options_box = QGroupBox("Options that are fixed when the firmware is built")
@@ -590,6 +587,68 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(body)
         return scroll
+
+    # ---- the ways to build ----
+
+    def _fill_methods(self, select: str = "") -> None:
+        """What can build here now: any of local QMK, a container or the cloud."""
+        self._methods = fm.available_methods()
+        self.cmb_method.blockSignals(True)
+        self.cmb_method.clear()
+        for m in (fm.METHOD_LOCAL, fm.METHOD_CONTAINER, fm.METHOD_CLOUD):
+            missing = fm.method_missing(m)
+            self.cmb_method.addItem(fm.METHOD_LABELS[m] + (f" — needs {missing}" if missing else ""), m)
+            item = self.cmb_method.model().item(self.cmb_method.count() - 1)  # type: ignore[union-attr]
+            if missing:
+                item.setEnabled(False)
+            note = fm.platform_note(m)
+            if note:
+                item.setToolTip(note)
+        if self._methods:
+            method = select if select in self._methods else self._methods[0]
+            self.cmb_method.setCurrentIndex(self.cmb_method.findData(method))
+        self.cmb_method.blockSignals(False)
+        self._show_method_note()
+
+    def _show_method_note(self) -> None:
+        """Where a cloud build runs: having the GitHub CLI says nothing about being allowed to start one."""
+        repo = fm.github_repo() if self._methods and self.cmb_method.currentData() == fm.METHOD_CLOUD else ""
+        text = f"Builds run in {repo} on GitHub." if repo else ""
+        if repo == resources.DEFAULT_GITHUB_REPO:
+            text += " Only its owner can start them there. Everybody else needs their own copy: “Set Up Building…”."
+        self.lbl_method.setText(text)
+        self.lbl_method.setVisible(bool(text))
+
+    def _show_build_possible(self) -> None:
+        self._sources[BUILD].setEnabled(not self._basic and bool(self._methods))
+        self.no_tools.setVisible(not self._basic and not self._methods)
+
+    def _open_setup(self, method: str = "") -> None:
+        dlg = self._setup = BuildSetupDialog(self, method)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.finished.connect(lambda _r: self._setup_closed())
+        dlg.chosen.connect(self._use_method)
+        dlg.open()
+
+    def _close_setup(self) -> None:
+        if self._setup is not None:
+            self._setup.close()
+
+    def _setup_closed(self) -> None:
+        """Programs may have been installed, or another fork chosen."""
+        self._setup = None
+        if not self.is_busy():
+            self._fill_methods(self.cmb_method.currentData() or "")
+            self._show_build_possible()
+
+    def _use_method(self, method: str) -> None:
+        if self.is_busy():
+            return
+        self._fill_methods(method)
+        self._show_build_possible()
+        if self._sources[BUILD].isEnabled():
+            self._go(PAGE_CHOOSE)  # the check page would still show the choice before
+            self._sources[BUILD].setChecked(True)
 
     def _check_page(self, telemetry: Optional[LiveTelemetry]) -> QWidget:
         from .custom_tabs import running_firmware_text
@@ -1712,10 +1771,12 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         if not self.confirm_stop():
             event.ignore()
             return
+        self._close_setup()
         super().closeEvent(event)
 
     def reject(self) -> None:
         """Esc: same question as closing, never a silent hide while the flash runs on."""
         if not self.confirm_stop():
             return
+        self._close_setup()
         super().reject()
