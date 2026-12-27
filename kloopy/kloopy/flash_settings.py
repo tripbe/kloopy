@@ -95,6 +95,17 @@ def stored_fields(tel: LiveTelemetry) -> Set[Field]:
     return {f for f in out if f not in _LATER or getattr(tel, _LATER[f])}
 
 
+def changed_parts(old: Optional[CustomFwConfig], new: Optional[CustomFwConfig]) -> str:
+    """The parts of the settings that differ, in words. The wheels' turning per layer is left
+    out: a preview lists it with its layer."""
+    if old is None or new is None:
+        return ""
+    a, b = old.to_dict(), new.to_dict()
+    for d in (a, b):
+        d["wheels"] = {k: v for k, v in d.get("wheels", {}).items() if k != "layers"}
+    return ", ".join(name for part, name in _PART_NAMES.items() if a.get(part) != b.get(part))
+
+
 def _get(cfg: CustomFwConfig, field: Field):
     part = getattr(cfg, field[0])
     return getattr(part, field[1]) if field[1] else part

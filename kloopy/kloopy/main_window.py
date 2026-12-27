@@ -734,6 +734,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.show_page("buttons"))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
+        self.custom_fw_panel.shows_preview = lambda: self._preview is not None
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)

@@ -473,6 +473,7 @@ class CustomFirmwarePanel(QWidget):
     settingsReset = pyqtSignal(dict)  # everything set to defaults; carries the old settings
     tapHoldDone = pyqtSignal()  # write the tap/hold slots
     configEdited = pyqtSignal()
+    shows_preview = staticmethod(lambda: False)  # set by the window: nothing goes to the trackball
     statusMessage = pyqtSignal(str)
     bootloaderRequested = pyqtSignal()
     gestureSelected = pyqtSignal(int)  # a direction of the wheel clicked
@@ -2564,7 +2565,8 @@ class CustomFirmwarePanel(QWidget):
             self.client.write_all(cfg, save=True)
             self.mark_saved()
             self.configEdited.emit()
-            self.statusMessage.emit("Saved the settings on the trackball.")
+            self.statusMessage.emit("Showing the settings." if self.shows_preview() else
+                                    "Saved the settings on the trackball.")
             return True
         except Exception as exc:
             QMessageBox.warning(self, "Custom Channel Write Error", str(exc))
