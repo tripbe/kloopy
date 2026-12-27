@@ -124,14 +124,23 @@ class GuideQuitTests(unittest.TestCase):
     def test_too_many_clients_are_dropped(self):
         _server, asked = self.listener()
         socks = [self.client(close=False) for _ in range(hud.MAX_GUIDE_CLIENTS + 4)]
-        self.spin(200)
-        held = [s for s in socks if s.state() == QLocalSocket.LocalSocketState.ConnectedState]
-        self.assertEqual(len(held), hud.MAX_GUIDE_CLIENTS)
+
+        def held():
+            return [s for s in socks if s.state() == QLocalSocket.LocalSocketState.ConnectedState]
+
+        # until the guide has taken them all and dropped the extra ones (slow under load)
+        end = time.monotonic() + 5
+        while len(held()) > hud.MAX_GUIDE_CLIENTS and time.monotonic() < end:
+            self.spin(50)
+        self.spin(100)  # nothing more is dropped after that
+        self.assertEqual(len(held()), hud.MAX_GUIDE_CLIENTS)
         for s in socks:
             s.abort()
-        self.spin(100)
+        self.spin(200)
         self.client(hud.QUIT_MESSAGE)  # once they are gone, Kloopy gets through again
-        self.spin()
+        end = time.monotonic() + 5
+        while not asked and time.monotonic() < end:
+            self.spin(50)
         self.assertEqual(asked, [1])
 
     def test_no_guide_is_true(self):
