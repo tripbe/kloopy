@@ -52,8 +52,9 @@ class CopyCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.source, self.target = Ball("a", like=configured()), Ball("b")
-        self.connected = {"b": self.target}
-        self.serials = {"b": "S-b", "c": "S-c", "b2": "S-b"}
+        self.source_now, self.selected = self.source, []
+        self.connected = {"a": self.source, "b": self.target}
+        self.serials = {"a": "S-a", "b": "S-b", "c": "S-c", "b2": "S-b"}
         self.saved, self.answers, self.questions = [], [], []
         self.unsaved_ok, self.backup_error = True, None
 
@@ -72,9 +73,15 @@ class CopyCase(unittest.TestCase):
             self.saved.append(setup)
             return Path("backup_aplus_pre-copy.json")
 
+        def select(one):
+            if self.unsaved_ok:
+                self.selected.append(one.path)
+                self.source_now = self.connected[one.path]
+            return self.unsaved_ok
+
         dlg = cd.CopyDialog(
-            MODEL_APLUS, source=lambda: self.source,
-            others=lambda: [found(p, self.serials[p]) for p in self.connected],
+            MODEL_APLUS, source=lambda: self.source_now, select=select,
+            others=lambda: [found(p, self.serials[p]) for p, ball in self.connected.items() if ball is not self.source_now],
             open_device=lambda f: self.connected[f.path], before=lambda: self.unsaved_ok, save_backup=save)
         dlg.show()
         dlg.start()
@@ -93,6 +100,12 @@ class CopyCase(unittest.TestCase):
         dlg._poll()
         ball.held = False
         dlg._poll()
+        dlg._timer.stop()
+
+    def choose(self, dlg, target):
+        """From the one in the window to this one."""
+        self.press(dlg, self.source)
+        self.press(dlg, target)
 
     def wait(self, dlg):
         until = time.monotonic() + 10
@@ -110,7 +123,7 @@ class WindowTests(CopyCase):
     def test_copies_after_the_question_and_the_backup(self):
         before, source = tc.read_setup(self.target), tc.read_setup(self.source)
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.assertEqual(dlg.stage, "ask")
         self.assertIn("2 buttons", dlg.lbl_text.text())
         self.assertIn("Macros", dlg.lbl_text.text())
@@ -120,27 +133,29 @@ class WindowTests(CopyCase):
         self.assertEqual((dlg.stage, self.saved), ("ask", []))
         self.copy(dlg)
         self.assertTrue(dlg.status.text().startswith("✔ Copied"), dlg.status.text())
-        self.assertIn("Everything on the", self.questions[-1])
+        self.assertIn("pressed SECOND is overwritten", self.questions[-1])
         self.assertTrue(tc.compare(before, self.saved[0]).same)
         self.assertTrue(tc.compare(source, tc.read_setup(self.target)).same)
         self.assertTrue(tc.compare(source, tc.read_setup(self.source)).same)
-        self.assertFalse(dlg.btn_back.isVisible())
         self.assertEqual((self.target.closed, self.source.closed), (1, 0))
 
-    def test_only_a_press_on_the_other_one_counts(self):
+    def test_only_two_presses_decide(self):
         dlg = self.window()
+        self.assertEqual(dlg.status.text(), cd.PRESS_FROM)
         self.press(dlg, self.source)
-        self.assertEqual(dlg.stage, "press")
-        self.assertIn("copied from", dlg.lbl_text.text())
+        self.assertEqual((dlg.stage, dlg.status.text(), self.selected), ("press", cd.PRESS_TO, []))
+        self.press(dlg, self.source)  # the same one twice doesn't count
+        self.assertEqual((dlg.stage, dlg.status.text()), ("press", cd.PRESS_TO))
+        self.assertIn("the one you copy from", dlg.lbl_text.text())
+        dlg._poll()
         self.target.held = self.source.held = True
         dlg._poll()
-        dlg._poll()
-        self.assertIsNone(dlg._chosen)
+        self.assertIn("more than one", dlg.lbl_text.text())
         self.source.held = False
         dlg._poll()  # still held from before
-        self.assertIsNone(dlg._chosen)
         self.target.held = False
         dlg._poll()
+        self.assertIsNone(dlg._chosen)
         self.target.held = True
         dlg._poll()
         dlg._poll()
@@ -152,17 +167,70 @@ class WindowTests(CopyCase):
         dlg._poll()
         self.assertEqual(dlg.stage, "ask")
 
+    def test_the_other_way_round(self):
+        """The one that isn't in the window is pressed first: the window switches, and its former one is overwritten."""
+        want, old = tc.read_setup(self.target), tc.read_setup(self.source)
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.assertEqual((self.selected, self.source_now), (["b"], self.target))
+        self.assertEqual(self.target.closed, 1)  # never two connections to one trackball
+        self.press(dlg, self.target)
+        self.assertEqual(dlg.stage, "press")
+        self.press(dlg, self.source)
+        self.assertEqual(dlg.stage, "ask")
+        self.copy(dlg)
+        self.assertTrue(tc.compare(want, tc.read_setup(self.source)).same)
+        self.assertTrue(tc.compare(want, tc.read_setup(self.target)).same)
+        self.assertTrue(tc.compare(old, self.saved[0]).same)
+
+    def test_unsaved_changes_keep_the_window_where_it_is(self):
+        dlg = self.window()
+        self.unsaved_ok = False
+        for ball in (self.source, self.target):
+            self.press(dlg, ball)
+            self.assertEqual((dlg.stage, dlg.status.text()), ("press", cd.PRESS_FROM))
+            self.assertIs(self.source_now, self.source)
+        self.unsaved_ok = True
+        self.choose(dlg, self.target)
+        self.assertEqual(dlg.stage, "ask")
+
+    def test_the_marks_light_up(self):
+        dlg = self.window()
+        self.assertTrue(dlg.marks.isHidden())
+        self.choose(dlg, self.target)
+        self.assertFalse(dlg.marks.isHidden())
+        for ball, lit in ((self.source, (True, False)), (self.target, (False, True)), (None, (False, False))):
+            self.source.held, self.target.held = ball is self.source, ball is self.target
+            dlg._poll()
+            self.assertEqual((dlg.mark_from.property("lit"), dlg.mark_to.property("lit")), lit)
+        self.assertEqual(dlg.stage, "ask")
+        self.assertIn("lights up", dlg.lbl_marks.text())
+
+    def test_undo_after_a_copy(self):
+        before = tc.read_setup(self.target)
+        dlg = self.window()
+        self.choose(dlg, self.target)
+        self.copy(dlg)
+        self.assertEqual((dlg.btn_back.isHidden(), dlg.btn_back.text()), (False, "Undo: Put the Backup Back"))
+        self.assertFalse(tc.compare(before, tc.read_setup(self.target)).same)
+        dlg.btn_back.click()
+        self.wait(dlg)
+        self.assertTrue(tc.compare(before, tc.read_setup(self.target)).same)
+        self.assertTrue(dlg.btn_back.isHidden())
+
     def test_a_button_held_from_the_start_does_not_choose(self):
         self.target.held = True
         dlg = self.window()
         dlg._poll()
         dlg._poll()
-        self.assertIsNone(dlg._chosen)
+        self.target.held = False
+        dlg._poll()
+        self.assertEqual((dlg.status.text(), self.selected), (cd.PRESS_FROM, []))
 
     def test_three_trackballs(self):
         third = self.connected["c"] = Ball("c")
         dlg = self.window()
-        self.press(dlg, third)
+        self.choose(dlg, third)
         self.assertEqual((third.closed, self.target.closed), (0, 1))
         untouched = tc.read_setup(self.target)
         self.copy(dlg)
@@ -172,19 +240,19 @@ class WindowTests(CopyCase):
     def test_nothing_to_do_or_not_possible(self):
         self.connected["b"] = self.target = Ball("b", like=self.source)
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.assertEqual(dlg.stage, "done")
         self.assertIn("already have the same", dlg.status.text())
         self.connected["b"] = self.target = Ball("b", layer_gestures=True)
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.assertEqual(dlg.stage, "done")
         self.assertIn("Flash it", dlg.lbl_text.text())
         self.assertFalse(dlg.btn_copy.isVisible())
 
     def test_changed_since_it_was_shown(self):
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.source.set_keycode(1, 1, 0x0007)
         dlg.btn_copy.click()  # no question yet: the new difference is shown first
         self.assertEqual((dlg.stage, self.questions, self.saved), ("ask", [], []))
@@ -196,7 +264,7 @@ class WindowTests(CopyCase):
         self.backup_error = OSError("disk full")
         before = tc.read_setup(self.target)
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.answers = [YES]
         dlg.btn_copy.click()
         self.assertEqual(dlg.stage, "done")
@@ -205,7 +273,7 @@ class WindowTests(CopyCase):
 
     def test_unsaved_changes_first(self):
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.unsaved_ok = False
         dlg.btn_copy.click()
         self.assertEqual((dlg.stage, self.questions), ("ask", []))
@@ -213,7 +281,7 @@ class WindowTests(CopyCase):
     def test_goes_away_while_writing_and_gets_its_backup_back(self):
         before = tc.read_setup(self.target)
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         with mock.patch.object(self.target, "write_macro_buffer", side_effect=HidDeviceError("gone")):
             self.copy(dlg)
         self.assertIn("mix of both", dlg.status.text())
@@ -230,7 +298,7 @@ class WindowTests(CopyCase):
 
     def test_says_what_did_not_arrive(self):
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         with mock.patch.object(tc, "write", return_value="buttons"):
             self.copy(dlg)
         self.assertIn("buttons", dlg.lbl_text.text())
@@ -238,7 +306,7 @@ class WindowTests(CopyCase):
 
     def test_macros_are_read_again_too(self):
         dlg = self.window()
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         with mock.patch.object(self.target, "write_macro_buffer"):
             self.copy(dlg)
         self.assertIn("Different after reading it again: macros", dlg.lbl_text.text())
@@ -256,7 +324,7 @@ class WindowTests(CopyCase):
             dlg._poll()
         self.assertIn("no longer connected", dlg.status.text())
         dlg = self.window()
-        self.source = None
+        self.source_now = None
         dlg._poll()
         self.assertEqual(dlg.stage, "done")
 
@@ -275,6 +343,7 @@ class MainWindowTests(CopyCase):
             self.addCleanup(p.stop)
         # isinstance(self.device, PloopyDevice) with the mock class
         balls = self.balls
+        self.win._explicit_device = False
 
         class Fake(Ball):
             def __new__(cls, device_path=None, **_kw):
@@ -311,7 +380,7 @@ class MainWindowTests(CopyCase):
         dlg = self.win._open_flash_dialog()
         dlg._timer.stop()
         self.assertEqual([f.path for f, _d in dlg._open_ones], ["b"])
-        self.press(dlg, self.target)
+        self.choose(dlg, self.target)
         self.assertTrue(self.win.centralWidget().isEnabled())
         stages = []
         dlg.stageChanged.connect(lambda s: stages.append((s, self.win.centralWidget().isEnabled())))
@@ -322,6 +391,33 @@ class MainWindowTests(CopyCase):
         kept = load_layout_json(path, expected_model=MODEL_APLUS)
         self.assertEqual(kept.keymap, before.keymap)
         self.assertEqual(kept.custom_config, before.settings.config)
+
+    def test_the_first_press_is_on_the_unselected_one(self):
+        want = tc.read_setup(self.target)
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.press(dlg, self.target)
+        self.assertIs(self.win.device, self.target)
+        self.assertEqual(self.win.device_combo.currentData()[2], "b")
+        self.assertEqual(self.win.keymap, self.target.get_keymap())
+        self.assertEqual([f.path for f, _d in dlg._open_ones], ["a"])
+        self.press(dlg, self.source)
+        self.copy(dlg)
+        self.assertTrue(dlg.status.text().startswith("✔ Copied"), dlg.lbl_text.text())
+        self.assertTrue(tc.compare(want, tc.read_setup(self.source)).same)
+        self.assertEqual(self.win.keymap, want.keymap)
+
+    def test_unsaved_changes_when_switching(self):
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        with mock.patch.object(self.win, "_confirm_unsaved", return_value=False) as asked:
+            self.press(dlg, self.target)
+        asked.assert_called_once()  # not twice
+        self.assertIs(self.win.device, self.source)
+        self.assertEqual(self.win.device_combo.currentData()[2], "a")
+        self.assertEqual(dlg.status.text(), cd.PRESS_FROM)
 
     def test_one_window_together_with_the_flash_window(self):
         self.win._open_copy_dialog()

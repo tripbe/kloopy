@@ -3772,6 +3772,26 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.act_copy.setVisible(there)
         self.profiles_tab.btn_copy.setVisible(there)
 
+    def _select_trackball(self, found: DiscoveredDevice) -> bool:
+        """Switch the window to a connected trackball, like choosing it in the list. False: it stayed where it
+        was, as the user cancelled the question about unsaved changes."""
+        def place(path) -> int:
+            items = [self.device_combo.itemData(i) for i in range(self.device_combo.count())]
+            return next((i for i, d in enumerate(items) if d and d[0] == "hid" and d[2] == path), -1)
+
+        now = getattr(self.device, "device_path", None)
+        if place(found.path) < 0:  # plugged in after the list was made
+            self.refresh_device_list(connect_initial=False)
+            self._device_combo_index = place(now)
+        index = place(found.path)
+        if index < 0:
+            return False
+        self._syncing_device_combo = True
+        self.device_combo.setCurrentIndex(index)
+        self._syncing_device_combo = False
+        self._select_device_from_combo(index, searching=True)
+        return getattr(self.device, "device_path", None) == found.path
+
     def _open_copy_dialog(self) -> None:
         """Copy the setup to another trackball of the same model (copy_dialog.py)."""
         from .copy_dialog import CopyDialog
@@ -3782,9 +3802,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self._report(f"Connect a second {self.model.short_name} first.")
             self._offer_copy()
             return
-        if not self._confirm_unsaved("copying to another trackball"):
-            return
         source_device = self.device
+
+        def select(found: DiscoveredDevice) -> bool:
+            nonlocal source_device
+            done = self._select_trackball(found)
+            source_device = self.device
+            return done
 
         def source():
             return self.device if self.device is source_device and self.device.connected else None
@@ -3809,7 +3833,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
                         custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
 
-        dlg = CopyDialog(self.model, source=source, others=self._other_trackballs, open_device=open_device,
+        dlg = CopyDialog(self.model, source=source, others=self._other_trackballs, open_device=open_device, select=select,
                          before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,
                          parent=self)
         self._show_flash_dialog(dlg)

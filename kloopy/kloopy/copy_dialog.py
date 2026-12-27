@@ -1,8 +1,9 @@
 """Copy the setup of the trackball in the window to another one of the same model (trackball_copy.py).
 
-press a button on the other one → compare → a last question → back it up → write. The other trackball is only
-ever the one whose button was pressed: its open connection is kept from the press to the end, so a number in a
-list, or a path that now belongs to another trackball, never decides what is overwritten.
+press a button on the one to copy from → on the one to overwrite → compare → a last question → back it up →
+write. Two of a model look the same in Kloopy, so only the presses decide, for both. The window switches to the
+first one; the second one's open connection is kept from the press to the end. A number in a list, or a path
+that now belongs to another trackball, never decides what is overwritten.
 """
 
 from __future__ import annotations
@@ -23,17 +24,21 @@ from .devices import DeviceModel
 from .hid_device import DiscoveredDevice
 from .log_pane import get_logger
 from .plain_text import QMessageBox
+from .press_watch import LET_GO, PRESSED, SEVERAL, PressWatch
 
 POLL_MS = 50
 HINT_AFTER_S = 15
 
-PRESS = "Press any button on the trackball that should be overwritten"
+PRESS_FROM = "1. Press a button on the trackball to copy from"
+PRESS_TO = "2. Now press a button on the trackball to overwrite"
+IN_WINDOW = "in the window"  # that trackball, among the pressed ones
 
 
 class CopyDialog(QDialog):
     """Not modal; the main window treats it like the flash window (flash_window.py).
 
-    source(): the connected trackball in the window, or None. others(): the other connected ones of the model.
+    source(): the connected trackball in the window, or None. select(found): the window switches to that one; False
+    = the user kept it, because of unsaved changes. others(): the other connected ones of the model.
     open_device(found): a connected device for it; raises when it is no longer that one. before(): asks about
     unsaved changes; False = cancelled. save_backup(setup): keeps the other trackball's setup in a file.
     """
@@ -51,6 +56,7 @@ class CopyDialog(QDialog):
         source: Callable[[], object],
         others: Callable[[], List[DiscoveredDevice]],
         open_device: Callable[[DiscoveredDevice], object],
+        select: Callable[[DiscoveredDevice], bool],
         before: Callable[[], bool],
         save_backup: Callable[[tc.Setup], Path],
         parent: Optional[QWidget] = None,
@@ -58,9 +64,10 @@ class CopyDialog(QDialog):
         super().__init__(parent)
         self.model = model
         self._source, self._others, self._open = source, others, open_device
-        self._before, self._save_backup = before, save_backup
+        self._select, self._before, self._save_backup = select, before, save_backup
         self._stage_now = "press"
-        self._listening = False  # once every button was let go
+        self._watch = PressWatch()
+        self._from_known = False  # by a press; it is the one in the window then
         self._chosen: Optional[Tuple[DiscoveredDevice, object]] = None
         self._open_ones: List[Tuple[DiscoveredDevice, object]] = []
         self._setup: Optional[tc.Setup] = None  # what is copied, as it was compared
@@ -78,12 +85,27 @@ class CopyDialog(QDialog):
 
         self.setWindowTitle(f"Copy to Another Trackball — {model.short_name}")
         v = QVBoxLayout(self)
-        self.status = heading(PRESS)
+        self.status = heading(PRESS_FROM)
         self.status.setWordWrap(True)
         v.addWidget(self.status)
         self.lbl_text = QLabel()
         self.lbl_text.setWordWrap(True)
         v.addWidget(self.lbl_text)
+        self.marks = QWidget()
+        mr = QHBoxLayout(self.marks)
+        mr.setContentsMargins(0, 4, 0, 4)
+        self.mark_from, self.mark_to = QLabel(), QLabel()
+        for mark, name in ((self.mark_from, "Copy from"), (self.mark_to, "Overwrite")):
+            mark.setProperty("name", name)
+            self._light(mark, False)
+        mr.addWidget(self.mark_from)
+        mr.addWidget(QLabel("→"))
+        mr.addWidget(self.mark_to)
+        mr.addStretch(1)
+        v.addWidget(self.marks)
+        self.lbl_marks = muted("Not sure which is which? Press a button on each: its mark lights up. Keep the pointer over an "
+                               "empty part of this window.")
+        v.addWidget(self.lbl_marks)
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
         v.addWidget(self.bar)
@@ -102,7 +124,7 @@ class CopyDialog(QDialog):
         for b in (self.btn_back, self.btn_close, self.btn_copy):
             row.addWidget(b)
         v.addLayout(row)
-        self.resize(560, 300)
+        self.resize(600, 380)
         self._show_buttons()
 
     # ---- for the main window, as in BuildFlashDialog ----
@@ -132,6 +154,13 @@ class CopyDialog(QDialog):
 
     # ---- which one ----
     def start(self) -> None:
+        if self._open_others():
+            self._ask_for_press("")
+            self._timer.start()
+
+    def _open_others(self) -> bool:
+        """Listen to all of the model but the one in the window, which is open already."""
+        self._drop_all()
         for found in self._others():
             try:
                 self._open_ones.append((found, self._open(found)))
@@ -139,28 +168,31 @@ class CopyDialog(QDialog):
                 self._log(f"could not open another trackball: {exc}")
         if not self._open_ones:
             self._end("✖ The other trackball can't be opened", "Connect it, wait a moment and start again.")
-            return
-        self._ask_for_press("")
-        self._timer.start()
+        return bool(self._open_ones)
 
     def _ask_for_press(self, note: str) -> None:
-        self.status.setText(PRESS)
-        self.lbl_text.setText((f"<b>{html.escape(note)}</b><br><br>" if note else "")
-                              + "Nothing is changed by this. The button also does what it always does, so keep the "
-                                "pointer over an empty part of this window.")
+        self._watch.reset()
+        self.status.setText(PRESS_TO if self._from_known else PRESS_FROM)
+        text = ("Kloopy's window shows the one you just pressed: that is where the setup comes from. Everything on the next "
+                "one is replaced, but Kloopy asks you first." if self._from_known else
+                "This is the one with the setup you want to keep. Nothing is changed by pressing. The button also does what "
+                "it always does, so keep the pointer over an empty part of this window.")
+        self.lbl_text.setText((f"<b>{html.escape(note)}</b><br><br>" if note else "") + text)
+        self._show_buttons()
 
     def _poll(self) -> None:
         source = self._source()
         if source is None:
             self._end("✖ The trackball in the window is no longer connected", "Nothing was changed.")
             return
+        held: list = []
         try:
-            on_source = tc.pressed(source)
+            if tc.pressed(source):
+                held.append(IN_WINDOW)
         except Exception as exc:
             self._log(f"the trackball in the window doesn't answer: {exc}")
             self._end("✖ The trackball in the window doesn't answer", "Nothing was changed.")
             return
-        held = []
         for one in list(self._open_ones):
             try:
                 if tc.pressed(one[1]):
@@ -168,31 +200,63 @@ class CopyDialog(QDialog):
             except Exception as exc:
                 self._log(f"another trackball went away: {exc}")
                 self._drop(one)
-        if not self._open_ones or (self._chosen is not None and self._chosen not in self._open_ones):
+        waiting_for = self._chosen or self._watch.pressed
+        if not self._open_ones or (waiting_for not in (None, IN_WINDOW) and waiting_for not in self._open_ones):
             self._end("✖ The other trackball is no longer connected", "Nothing was changed.")
-        elif self._chosen is not None:
-            if on_source or held:
-                return  # only once all of them are let go
-            self._timer.stop()
-            for one in [o for o in self._open_ones if o is not self._chosen]:
-                self._drop(one)
-            self._compare()
-        elif not self._listening:
-            self._listening = not (on_source or held)
-        elif on_source:
-            self._listening = False
-            self._ask_for_press("That is the trackball in the window, which is copied from. Press a button on the other one.")
-        elif len(held) > 1:
-            self._listening = False
-            self._ask_for_press("Buttons of more than one trackball are pressed. Press only the one to overwrite.")
-        elif held:
-            self._chosen = held[0]
+            return
+        self._light(self.mark_from, self._from_known and IN_WINDOW in held)
+        self._light(self.mark_to, self._chosen is not None and self._chosen in held)
+        if self.stage != "press":
+            return
+        event, one = self._watch.feed(held) or ("", None)
+        if event == SEVERAL:
+            self._ask_for_press("Buttons of more than one trackball are pressed. Press only one.")
+        elif event == PRESSED:
             self.status.setText("Let go of the button")
+        elif event == LET_GO and not self._from_known:
+            self._copy_from(one)
+        elif event == LET_GO and one is IN_WINDOW:
+            self._ask_for_press("That is the one you copy from. Press a button on the other one.")
+        elif event == LET_GO:
+            self._chosen = one
+            for other in [o for o in self._open_ones if o is not one]:
+                self._drop(other)
+            self._compare()
         elif self._since and time.monotonic() - self._since > HINT_AFTER_S:
             self._since = 0.0
             self._ask_for_press("Nothing happens when you press? Then its firmware may have been built without the Live "
                                 "Matrix Test, and Kloopy can't tell which trackball it is. Flash ready-made firmware to it "
                                 "first.")
+
+    def _copy_from(self, one) -> None:
+        """The window switches to it: so the source is always the one it shows, and the target never is."""
+        self._timer.stop()  # unsaved changes may be asked about
+        if one is IN_WINDOW:
+            ok = self._before()
+        else:
+            self._drop_all()  # two connections to one trackball would get each other's answers
+            ok = self._select(one[0])
+            if self._source() is None:
+                self._end("✖ The trackball to copy from can't be opened", "Nothing was changed.")
+                return
+            if not self._open_others():
+                return
+        if self.stage != "press":  # closed meanwhile
+            return
+        self._from_known = ok
+        self._since = time.monotonic()
+        self._ask_for_press("" if ok else "Nothing was chosen: Kloopy's window stays as it was.")
+        self._timer.start()
+
+    @staticmethod
+    def _light(mark: QLabel, on: bool) -> None:
+        if mark.property("lit") is on:
+            return
+        mark.setProperty("lit", on)
+        name = mark.property("name")
+        mark.setText(f"● {name}: pressed" if on else f"○ {name}")
+        mark.setStyleSheet("QLabel { border: 1px solid palette(mid); border-radius: 4px; padding: 8px 14px; font-weight: 600; "
+                           + ("background: palette(highlight); color: palette(highlighted-text); }" if on else "}"))
 
     def _drop(self, one: Tuple[DiscoveredDevice, object]) -> None:
         self._open_ones.remove(one)
@@ -232,7 +296,7 @@ class CopyDialog(QDialog):
             text += f"<p>{html.escape(left)}</p>"
         if changed:
             text = "<p><b>A trackball was changed in the meantime. This is what differs now.</b></p>" + text
-        self.status.setText("This is different on the other trackball")
+        self.status.setText("This is replaced on the trackball to overwrite")
         self.lbl_text.setText(text)
         self._changed = changed
         self._go("ask")
@@ -246,8 +310,9 @@ class CopyDialog(QDialog):
             return
         ans = QMessageBox.question(
             self, "Overwrite the Other Trackball",
-            f"Everything on the {self.model.short_name} whose button you pressed is replaced: its buttons, gestures, macros "
-            "and settings. Kloopy backs them up first.\n\nReplace them?",
+            f"The {self.model.short_name} you pressed SECOND is overwritten with the setup of the one you pressed FIRST: "
+            "buttons, gestures, macros and settings. Kloopy backs it up first.\n\nNot sure which is which? Choose No and press "
+            "a button on each: “Copy from” or “Overwrite” lights up.\n\nOverwrite it?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if ans != QMessageBox.StandardButton.Yes or self.stage != "ask":
             return
@@ -262,6 +327,7 @@ class CopyDialog(QDialog):
         self._write(self._setup, putting_back=False)
 
     def _write(self, setup: tc.Setup, putting_back: bool) -> None:
+        self._timer.stop()  # from here on only the thread talks to it
         self._putting_back = putting_back
         self.status.setText("Putting the backup back…" if putting_back else "Copying…")
         self.lbl_text.setText("Don't unplug the other trackball.")
@@ -295,7 +361,8 @@ class CopyDialog(QDialog):
         elif self._putting_back:
             self._end("✔ The other trackball has its old setup again", "Everything was read again and compared.")
         else:
-            self._end("✔ Copied", f"Everything was read again and is the same. {where}")
+            self._end("✔ Copied", f"Everything was read again and is the same. {where} Was it the wrong one? Undo puts its "
+                                  "old setup back.", can_put_back=True)
 
     def put_back(self) -> None:
         """The backup, onto the trackball it is from: found again by its serial number after a replug."""
@@ -336,6 +403,10 @@ class CopyDialog(QDialog):
     def _show_buttons(self) -> None:
         stage = self.stage
         self.bar.setVisible(stage == "copying")
+        self.marks.setVisible(stage == "ask" or (stage == "press" and self._from_known))
+        self.mark_to.setEnabled(self._chosen is not None)
+        self.lbl_marks.setVisible(stage == "ask")
+        self.btn_back.setText("Undo: Put the Backup Back" if self.status.text().startswith("✔") else "Put the Backup Back")
         self.btn_copy.setVisible(stage == "ask")
         self.btn_close.setVisible(stage != "copying")
         self.btn_close.setText("Close" if stage == "done" else "Cancel")
