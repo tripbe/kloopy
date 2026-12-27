@@ -164,6 +164,7 @@ from .profiles import (
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
+from .fitting import PictureSplitter, TopBar, fits_screen
 from .follow_layer import FollowLayerMixin
 from .handedness import mirror_row
 from .left_hand import LeftHandMixin
@@ -347,7 +348,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         super().__init__()
         self.setWindowTitle("Ploopy Trackball Configurator")
         self.setWindowIcon(make_app_icon())
-        self.resize(1080, 680)
+        self.resize(fits_screen(self, 1244, 680))
 
         self.store = store or ProfileStore()
         file_dialogs.use_store(self.store)
@@ -413,14 +414,15 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         main_layout.setSpacing(8)
 
         # Top toolbar row
-        top_bar = QHBoxLayout()
+        bar = self.top_bar = TopBar()
+        top_bar = bar.row
         self.lbl_trackball = QLabel("Trackball:")
         top_bar.addWidget(self.lbl_trackball)
         self.lbl_device = QLabel()  # basic mode with one trackball: its name is enough
         self.lbl_device.setStyleSheet("font-weight: bold;")
         top_bar.addWidget(self.lbl_device)
         self.device_combo = QComboBox()
-        self.device_combo.setMinimumWidth(230)
+        self.device_combo.setMinimumWidth(200)
         self.device_combo.currentIndexChanged.connect(self._on_device_combo_changed)
         top_bar.addWidget(self.device_combo)
 
@@ -444,17 +446,17 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.btn_export = QPushButton("Export…")
         self.btn_export.setToolTip("Save the current layout as a Kloopy or VIA .layout.json file (Ctrl+S)")
         self.btn_export.clicked.connect(self._save_layout_json)
-        top_bar.addWidget(self.btn_export)
+        bar.add_extra(self.btn_export)
 
         self.btn_live_test = QPushButton("Button test")
         self.btn_live_test.setCheckable(True)
         self.btn_live_test.setToolTip("Highlight physical trackball buttons on screen as you press them")
         self.btn_live_test.toggled.connect(self._toggle_live_test)
-        top_bar.addWidget(self.btn_live_test)
+        bar.add_extra(self.btn_live_test)
 
         self.btn_kde_setup = QPushButton("Quick Setup: KDE Layer…")
         self.btn_kde_setup.clicked.connect(self._run_kde_layer3_wizard)
-        top_bar.addWidget(self.btn_kde_setup)
+        bar.add_extra(self.btn_kde_setup)
         # the wizard fills a layer with KDE Plasma shortcuts: meaningless on other desktops
         self._kde_desktop = platform_support.desktop() == "kde"
 
@@ -462,7 +464,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.btn_reconnect.setToolTip("Look for connected trackballs, and read the settings of the selected one "
                                       "again. Asks first if you have unsaved changes.")
         self.btn_reconnect.clicked.connect(self._rescan)
-        top_bar.addWidget(self.btn_reconnect)
+        bar.add_extra(self.btn_reconnect)
+        bar.add_extras_here()
 
         self.btn_settings = QPushButton("Settings…")
         self.btn_settings.setToolTip("How changes are saved, the system tray and the gesture guide")
@@ -472,7 +475,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.mode_switch.setChecked(self.ui_mode == EXPERT)
         top_bar.addWidget(self.mode_switch)
 
-        main_layout.addLayout(top_bar)
+        main_layout.addWidget(bar)
         main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
 
@@ -540,7 +543,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         page_col.addWidget(self.stuck_row)
 
         # Main 2-pane splitter
-        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter = self.splitter = PictureSplitter()
         page_col.addWidget(self._build_experimental_note())
         page_col.addWidget(self._build_expert_note())
         page_col.addWidget(splitter, stretch=1)
@@ -571,7 +574,6 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         # Right pane: Keycode Picker + Shortcut Recorder + Profiles
         self.right_tabs = QTabWidget()
         splitter.addWidget(self.right_tabs)
-        splitter.setSizes([470, 530])
 
         # Assign pane: every action in one searchable category tree
         self.action_names_store = MacroNames(self.store.base_dir, ACTION_NAMES_FILE)

@@ -175,6 +175,15 @@ class ExplainWindow(QDialog):
         elif not url.scheme() and not url.path():
             open_help(url.fragment(), self.parentWidget())
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self.picture is None:  # the text can be a little higher than measured
+            self.layout().activate()
+            more = self.view.verticalScrollBar().maximum()
+            most = min(670, self.screen().availableGeometry().height() - 40)
+            if more > 0 and self.height() < most:
+                self.resize(self.width(), min(most, self.height() + more))
+
     def place(self) -> None:
         """Beside the main window if there is room, else over its right edge. Wayland decides itself."""
         owner, screen = self.parentWidget(), self.parentWidget().screen()

@@ -304,6 +304,7 @@ class KeyboardPage(QWidget):
             b.setCheckable(True)
             b.setToolTip(f"Switch on, then click a key: gives {title}+key")
             b.toggled.connect(lambda on, bit=bit: self._on_mod(bit, on))
+            b.setMinimumWidth(b.fontMetrics().horizontalAdvance(title) + 16)  # else 80 each
             self.mod_buttons[bit] = b
             row.addWidget(b)
         self._held: Dict[int, int] = {}  # modifier bit → the key that is held for it

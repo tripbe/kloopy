@@ -67,7 +67,7 @@ class TrackballCanvas(QWidget):
     ) -> None:
         super().__init__(parent)
         self._show_codes = True
-        self.setMinimumSize(400, 440)
+        self.setMinimumSize(270, 290)  # it shrinks only when the window is small
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
@@ -144,7 +144,7 @@ class TrackballCanvas(QWidget):
         self._model = model
         # room for the gesture panel below the device when the window is narrow
         panel = model.gesture_cells_col >= 0 and model.model_id != "nano2"
-        self.setMinimumSize(400, 600 if panel else 440)
+        self.setMinimumSize(270, 400 if panel else 290)
         self._keycodes = [0x0001] * model.cols
         self._pressed_cols = [False] * model.cols
         self._selected_col = min(self._selected_col, model.cols - 1)

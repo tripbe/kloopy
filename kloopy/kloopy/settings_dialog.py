@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .pages import EXPERT
-from .basic_ui import ModeToggle
+from .basic_ui import ModeToggle, WrappedLabel
 from .guide_on_quit import CHOICES
 from .saving import AT_ONCE, ON_SAVE
 
@@ -89,13 +89,10 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         v.addWidget(buttons)
         self.setMinimumWidth(460)
-        # the notes wrap, which the usual size hint doesn't count: they would be cut off
-        self.setMinimumHeight(v.heightForWidth(460))
 
     @staticmethod
     def _note(text: str) -> QLabel:
-        lbl = QLabel(text)
-        lbl.setWordWrap(True)
+        lbl = WrappedLabel(text)
         lbl.setContentsMargins(24, 0, 0, 4)
         return lbl
 

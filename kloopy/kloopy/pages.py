@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 from .plain_text import QMessageBox
 from .layer_views import layer_short_name
 from .basic_ui import FirmwareInfoDialog, LockCard, ModeQuestionDialog, BasicPointerPage, basic_name
+from .fitting import HeightScroll
 from .more_pages import ChangesPage, Columns, NoTrackballPage
 from .way_out import base_layer
 
@@ -108,7 +109,7 @@ class PagesMixin:
             "QListWidget::item { padding: 8px 12px; border-radius: 4px; margin-bottom: 2px; color: palette(window-text); }"
             f"QListWidget::item:selected {{ background: rgba({tint.red()}, {tint.green()}, {tint.blue()}, 70); }}")
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        nav.currentItemChanged.connect(self._on_nav_changed)
+        nav.itemSelectionChanged.connect(self._on_nav_changed)  # also what a screen reader selects
         return nav
 
     def _build_pages(self, computer: QWidget) -> None:
@@ -135,12 +136,12 @@ class PagesMixin:
         self._buttons_slot.addWidget(self.picker)
         bodies = {
             "changes": self.changes_page,
-            "buttons": buttons,
+            "buttons": HeightScroll(buttons),
             "pointer": self.pointer_scroll,
             "gestures": self._scroll(s["gestures"]),
             "leds": self._scroll(s["leds"]),
-            "profiles": self.profiles_tab,
-            "macros": self.macro_editor,
+            "profiles": HeightScroll(self.profiles_tab, wrapped=True),
+            "macros": HeightScroll(self.macro_editor, wrapped=True),
             "taphold": self._scroll(s["taphold"]),
             "firmware": self._scroll(panel),
             "memory": self._scroll(s["device"]),
@@ -270,15 +271,25 @@ class PagesMixin:
             self.pointer_scroll.ensureWidgetVisible(at, 0, 40)
         return True
 
-    def _on_nav_changed(self, item, _old=None) -> None:
-        if item is not None and hasattr(self, "page_index"):
+    def _on_nav_changed(self) -> None:
+        if not hasattr(self, "page_index"):
+            return
+        items = self.nav.selectedItems()
+        if not items:  # Ctrl+click takes the selection away
+            self._mark_page()
+        else:
+            item = items[0]
             self.right_tabs.setCurrentIndex(self.page_index[item.data(Qt.ItemDataRole.UserRole)])
             self.custom_fw_panel._show_flashed()  # "today" may be yesterday by now
 
-    def _on_page_changed(self, _index: int) -> None:
+    def _mark_page(self) -> None:
         self.nav.blockSignals(True)
         self.nav.setCurrentItem(self._nav_items[self.page])
+        self._nav_items[self.page].setSelected(True)
         self.nav.blockSignals(False)
+
+    def _on_page_changed(self, _index: int) -> None:
+        self._mark_page()
         self._show_picture()
         moved, other = self._place_picker(), self._sync_selection()
         if moved or other:
@@ -294,6 +305,7 @@ class PagesMixin:
         per_layer = self.page == "gestures" and self.model.gesture_cells_col >= 0
         self.left_panel.setVisible(self.page in PICTURE_PAGES)
         self.layer_row.setVisible(self.page in PICTURE_PAGES or per_layer)
+        self.splitter.share_width()
 
     def _place_picker(self) -> bool:
         """Expert mode's list of actions is on the Buttons page and on the Gestures page. True: it moved."""

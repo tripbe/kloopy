@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox, plain
+from .basic_ui import WrappedLabel
 from . import macro_presets, platform_support
 from .qt_util import submenu
 from .help_window import MACRO_WRONG, open_help
@@ -159,9 +160,8 @@ class MacroEditor(QWidget):
         self.recorder.lostKeyboard.connect(self._on_keyboard_lost)
         self.recorder.unknownKeys.connect(self._on_unknown_keys)
         rbv.addWidget(self.recorder)
-        self.lbl_rec_notice = QLabel()
+        self.lbl_rec_notice = WrappedLabel()
         self.lbl_rec_notice.setTextFormat(Qt.TextFormat.PlainText)
-        self.lbl_rec_notice.setWordWrap(True)
         self.lbl_rec_notice.hide()
         rbv.addWidget(self.lbl_rec_notice)
         self.btn_rec_help = QPushButton("Help")
@@ -187,8 +187,7 @@ class MacroEditor(QWidget):
         rbv.addLayout(opt_row)
         rbv.addWidget(self.chk_taps)
         rbv.addWidget(self.chk_text)
-        rec_hint = QLabel(recording_hint(platform_support.desktop()))
-        rec_hint.setWordWrap(True)
+        rec_hint = WrappedLabel(recording_hint(platform_support.desktop()))
         rec_hint.setStyleSheet("color: gray;")
         rbv.addWidget(rec_hint)
         rv.addWidget(rec_box)
@@ -201,9 +200,8 @@ class MacroEditor(QWidget):
         split.setSizes([220, 360])
         v.addWidget(split, stretch=1)
 
-        note = QLabel("Text is typed as on a US keyboard. If your computer is set to another layout, some "
-                      "characters come out different, for example y and z on a German one.")
-        note.setWordWrap(True)
+        note = WrappedLabel("Text is typed as on a US keyboard. If your computer is set to another layout, some "
+                            "characters come out different, for example y and z on a German one.")
         note.setStyleSheet("color: gray;")
         v.addWidget(note)
 

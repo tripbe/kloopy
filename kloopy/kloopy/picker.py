@@ -431,6 +431,9 @@ class _LayerForm(QWidget):
         self.cmb_tap = QComboBox()
         for label, code in BUILDER_KEYS:
             self.cmb_tap.addItem(label, code)
+        for c in (self.cmb_kind, self.cmb_layer):  # long names must not widen the window
+            c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            c.setMinimumContentsLength(16)
         form.addRow("Action:", self.cmb_kind)
         self.lbl_layer = QLabel("Layer:")
         form.addRow(self.lbl_layer, self.cmb_layer)
@@ -530,9 +533,9 @@ class _ModTapForm(QWidget):
             self.chk_mods.append(c)
         self.chk_right = QCheckBox("right-hand keys")
         self.chk_right.toggled.connect(self._update)
-        mods_row.addWidget(self.chk_right)
         mods_row.addStretch(1)
         form.addRow("Hold:", mods_row)
+        form.addRow("", self.chk_right)
         self.cmb_tap = QComboBox()
         for label, code in BUILDER_KEYS:
             self.cmb_tap.addItem(label, code)
@@ -645,7 +648,7 @@ class KeyPickerWidget(QWidget):
         split = self.split = QSplitter(Qt.Orientation.Horizontal)
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
-        self.tree.setMinimumWidth(150)
+        self.tree.setMinimumWidth(130)
         self.tree.currentItemChanged.connect(self._on_tree_changed)
         split.addWidget(self.tree)
 

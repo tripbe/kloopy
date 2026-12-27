@@ -9,9 +9,11 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QLabel, QWidget  # noqa: E402
 
 from kloopy import help_window as hw  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
@@ -44,7 +46,7 @@ class FactorTests(unittest.TestCase):
 
 class ExplainTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
@@ -137,7 +139,9 @@ class ExplainTests(unittest.TestCase):
                 self.assertFalse(explanation().grab().isNull())
                 if explanation().picture is None:
                     self.app.processEvents()
-                    self.assertEqual(explanation().view.verticalScrollBar().maximum(), 0, b.topic)  # all visible
+                    most = min(670, self.win.screen().availableGeometry().height() - 40)
+                    if explanation().height() < most:  # the highest it gets; then it scrolls
+                        self.assertEqual(explanation().view.verticalScrollBar().maximum(), 0, b.topic)
 
     def test_names_in_bold_are_on_screen_and_in_its_order(self):
         self.open("pointer", EXPERT)
@@ -164,12 +168,21 @@ class ExplainTests(unittest.TestCase):
                                min(w.mapTo(self.win, QPoint()).y() for w in box)))
             self.assertEqual(places, sorted(places), topic)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "other systems' fonts are wider or narrower")
-    def test_the_buttons_leave_room_for_two_columns(self):
+    def test_the_buttons_do_not_widen_the_columns(self):
+        """Else the page falls back to one column sooner. Two columns, each at most a "?" wider."""
         self.open("pointer", EXPERT)
-        self.win.resize(1244, 800)
-        self.app.processEvents()
-        self.assertEqual(self.win.pointer_columns.column_count(), 2)
+        columns, buttons = self.win.pointer_columns, self.win.pointer_columns.findChildren(HelpButton)
+
+        def needed():
+            for box in columns.findChildren(QWidget):
+                if box.layout() is not None:
+                    box.layout().activate()
+            return columns._width_for(2)
+
+        with_them = needed()
+        for b in buttons:
+            b.hide()
+        self.assertLessEqual(with_them - needed(), 2 * (buttons[0].width() + 6))
 
     def test_moving_pictures(self):
         for picture in (DragScrollPicture, GesturePicture):

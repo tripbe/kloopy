@@ -8,7 +8,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app, wide_font  # noqa: E402
+from PyQt6.QtCore import QEvent, QItemSelectionModel, QPoint, QPointF, Qt  # noqa: E402
 from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from tests_support import OwnDrop  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
@@ -16,6 +19,7 @@ from PyQt6.QtCore import QSize  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
 
 from kloopy import app as app_module  # noqa: E402
+from kloopy.basic_ui import WrappedLabel  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
@@ -31,7 +35,7 @@ COMMON = {"buttons", "pointer", "gestures", "profiles", "firmware"}
 
 class PagesTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
@@ -107,6 +111,100 @@ class PagesTests(unittest.TestCase):
                         if info.isVisible():
                             self.assertGreaterEqual(info.height(), info.heightForWidth(info.width()))
                         self.assertLessEqual(win.minimumSizeHint().height(), 740)
+
+    def test_every_page_fits_a_small_window(self):
+        """A 1920 × 1080 screen at 175 % has room for about 1097 × 530."""
+        for model in ("aplus", "nano2", "adept"):
+            for mode in (EXPERT, BASIC):
+                win = self.window(mode, model=model)
+                win.show()
+                for key in win.page_index:
+                    if not win.show_page(key):
+                        continue
+                    for _ in range(4):
+                        win.resize(1000, 530)
+                        self.app.processEvents()
+                    if key == "buttons" and win.model.has_wheels:
+                        win._on_button_selected(6)
+                        self.app.processEvents()
+                    need = win.minimumSizeHint()
+                    with self.subTest(model=model, mode=mode, page=key):
+                        self.assertLessEqual(need.width(), 1000 * wide_font())
+                        self.assertLessEqual(need.height(), 530 * wide_font())
+
+    def test_nothing_on_the_macro_page_is_squashed(self):
+        win = self.window(EXPERT)
+        win.show()
+        win.show_page("macros")
+        for _ in range(4):
+            win.resize(1000, 530)
+            self.app.processEvents()
+        for w in win.macro_editor.findChildren(QAbstractButton):
+            if w.isVisible():
+                self.assertGreaterEqual(w.height(), w.minimumSizeHint().height(), w.text())
+
+    def test_the_picture_gives_way_to_the_page(self):
+        win = self.window(EXPERT)
+        win.show()
+        win.show_page("leds")
+        widths, small = [], win.minimumSizeHint().width()
+        for w in (3000, small + 60, small, small + 60, 3000):  # and comes back
+            win.resize(w, 700)
+            self.app.processEvents()
+            widths.append(win.canvas.width())
+        self.assertEqual(widths, widths[::-1])
+        self.assertTrue(widths[0] > widths[1] >= widths[2])
+
+    def test_buttons_that_do_not_fit_are_in_the_more_menu(self):
+        win = self.window(EXPERT)
+        win.show()
+        bar = win.top_bar
+        win.resize(3000, 700)
+        self.app.processEvents()
+        self.assertTrue(win.btn_export.isVisible())
+        self.assertFalse(bar.btn_more.isVisible())
+        win.resize(win.minimumSizeHint().width(), 700)
+        self.app.processEvents()
+        self.assertFalse(win.btn_export.isVisible())
+        self.assertTrue(bar.btn_more.isVisible())
+        bar.menu.aboutToShow.emit()
+        entries = {a.text(): a for a in bar.menu.actions()}
+        self.assertLessEqual({win.btn_export.text(), win.btn_live_test.text(), win.btn_reconnect.text()}, set(entries))
+        entries[win.btn_live_test.text()].trigger()
+        self.assertTrue(win.btn_live_test.isChecked())
+        win.btn_live_test.setChecked(False)
+        win.set_ui_mode(BASIC)  # nothing left for the menu
+        self.app.processEvents()
+        self.assertFalse(bar.btn_more.isVisible())
+
+    def test_wrapped_text_gives_height_back(self):
+        label = WrappedLabel("some words " * 30)
+        self.addCleanup(label.deleteLater)
+        label.resize(400, 100)
+        label.show()
+        self.app.processEvents()
+        before = label.minimumHeight()
+        label.resize(120, 100)
+        self.app.processEvents()
+        self.assertGreater(label.minimumHeight(), before)
+        label.resize(400, 100)
+        self.app.processEvents()
+        self.assertEqual(label.minimumHeight(), before)
+
+    def test_the_page_list_follows_the_selection(self):
+        """Screen readers select an entry without making it the current one."""
+        win = self.window(EXPERT)
+        changes = []
+        win.right_tabs.currentChanged.connect(changes.append)
+        nav, pointer, leds = win.nav, win._nav_items["pointer"], win._nav_items["leds"]
+        nav.selectionModel().select(nav.indexFromItem(pointer), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        self.assertEqual((win.page, len(changes)), ("pointer", 1))
+        self.assertIs(nav.currentItem(), pointer)
+        nav.setCurrentItem(leds)
+        self.assertEqual((win.page, len(changes)), ("leds", 2))
+        nav.clearSelection()
+        self.assertEqual((win.page, len(changes)), ("leds", 2))
+        self.assertTrue(leds.isSelected())
 
     def test_expert_mode_has_a_number_next_to_every_slider(self):
         win = self.window(EXPERT)

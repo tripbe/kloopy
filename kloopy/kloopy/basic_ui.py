@@ -128,7 +128,9 @@ class WrappedLabel(QLabel):
         self._reserve()
 
     def _reserve(self) -> None:
-        self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+        if self.width() > 0:  # 0: hidden in a splitter
+            self.setMinimumHeight(0)  # Qt would count it in, and the label could only grow
+            self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
 
 
 def short_file_name(name: str, most: int = 40) -> str:
