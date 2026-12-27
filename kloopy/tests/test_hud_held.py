@@ -357,6 +357,88 @@ class LayerMessageTests(_HeldBase, unittest.TestCase):
         self.assertNotEqual(img.pixelColor(img.width() // 2, img.height() // 2).alpha(), 0)
         self.assertEqual(img.pixelColor(2, 2).alpha(), 0)
 
+class LayerWithBallGesturesTests(_HeldBase, unittest.TestCase):
+    """Leaving or entering a layer where the ball makes gestures by itself: EVT_GESTURE_AUTO
+    and EVT_LAYER arrive together (bug: the fading ring swallowed the layer's name)."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctl.settings.layer_message_ms = 300
+        self.link.layer_names = {2: "Desktops", 3: "Ball", 4: "Editing"}
+
+    def switch(self, n, auto):
+        """The firmware's order on a wheel step: the mode first, then the layer."""
+        self.dev.active_layer = n
+        self.dev.simulate_auto_gestures(auto)
+        self.dev._emit(cc.EVT_LAYER, bytes([n, 1]))
+        self.deliver()
+
+    def open_on_3(self):
+        self.dev.active_layer = 3
+        self.auto(cc.AUTO_ON)
+        self.assertIs(self.ctl._held, self.link)
+
+    def test_leaving_shows_the_name_at_once(self):
+        self.open_on_3()
+        self.switch(4, cc.AUTO_OFF)
+        self.assertIsNone(self.ctl._held)
+        self.assertEqual(self.ring.message, "Editing")
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ring.opacity, 1.0)  # the fading ring was replaced
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), 300 + hud.FADE_MS + 2000))
+
+    def test_leaving_by_a_gesture_waits_for_the_flash(self):
+        # a flick on L3 whose action goes to L4: END, then the mode off, then the layer
+        self.open_on_3()
+        self.dev.simulate_gesture([(80, 0, 0)], fired=0)
+        self.switch(4, cc.AUTO_OFF)
+        self.assertEqual(self.ring.fired, 0)  # the flash runs first
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+        self.assertTrue(spin_until(lambda: self.ring.message == "Editing", hud.FLASH_MS + 2000))
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), 300 + hud.FADE_MS + 2000))
+
+    def test_wheel_during_the_flash(self):
+        self.open_on_3()
+        self.gesture([(80, 0, 0)], fired=0)  # flash running in the held ring
+        self.switch(4, cc.AUTO_OFF)
+        self.assertTrue(spin_until(lambda: self.ring.message == "Editing", hud.FLASH_MS + 2000))
+
+    def test_a_gesture_drops_a_waiting_message(self):
+        self.open_on_3()
+        self.gesture([(80, 0, 0)], fired=0)
+        self.switch(4, cc.AUTO_OFF)
+        self.gesture([(10, 0, GESTURE_NONE)], end=False)  # new START before the flash ends
+        spin(hud.FLASH_MS + 200)
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+
+    def test_entering_opens_the_ring_with_the_layer_in_the_middle(self):
+        self.dev.active_layer = 2
+        self.ctl.settings.layer_border = False  # the user's setting: no coloured edge
+        self.switch(3, cc.AUTO_ON)
+        self.assertIs(self.ctl._held, self.link)
+        self.assertEqual(getattr(self.ring, "message", ""), "")  # the ring wins
+        self.assertEqual((self.ring.shown_layer, self.ring.layer_name), (3, "Ball"))
+        self.assertIsNone(self.ring.border_color)
+        # "L3 · Ball" in the middle still in the layer's colour
+        t = self.ring.theme()
+        self.assertEqual(self.ring._layer_text_color(t), t.readable(hud.QColor(self.link.layer_color(3))))
+        self.ring.grab()
+
+    def test_fast_scrolling_ends_right(self):
+        self.dev.active_layer = 2
+        self.switch(3, cc.AUTO_ON)
+        self.switch(4, cc.AUTO_OFF)
+        self.switch(3, cc.AUTO_ON)
+        self.assertIs(self.ctl._held, self.link)
+        self.assertEqual(self.ring.shown_layer, 3)
+        self.assertEqual(getattr(self.ring, "message", ""), "")
+        self.switch(2, cc.AUTO_OFF)
+        self.assertIsNone(self.ctl._held)
+        self.assertEqual(self.ring.message, "Desktops")
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), 300 + hud.FADE_MS + 2000))
+        self.assertEqual(self.link.active_layer, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
 

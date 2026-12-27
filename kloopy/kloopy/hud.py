@@ -859,6 +859,8 @@ class GestureRing(QWidget):
         self.threshold = 40
         self.hot = GESTURE_NONE      # direction it would fire now
         self.fired = GESTURE_NONE    # direction that fired (flash)
+        self.message = ""            # show_message: only this text in a pill, no ring
+        self.hint: Tuple[str, ...] = ()  # set_hint: lines under the centre (learn mode)
         self.opacity = 0.0
         self.max_opacity = 1.0  # HudSettings.opacity
         self._fade = QVariantAnimation(self)
@@ -954,7 +956,7 @@ class GestureRing(QWidget):
     def show_message(self, text: str, center: Optional[QPoint]) -> None:
         """Only `text` in a small pill where the ring would be (after a quick gesture, or a
         layer change). A message already showing is replaced in place: no move, no flicker."""
-        if self.isVisible() and getattr(self, "message", ""):
+        if self.isVisible():  # a message, or a ring fading out: replaced where it is
             self.message = text
             self._fade.stop()
             self.opacity = 1.0
@@ -1230,7 +1232,10 @@ class GestureRing(QWidget):
             y += m.height()
 
     def _layer_text_color(self, t: RingTheme) -> QColor:
-        return t.readable(self.border_color) if self.border_color is not None else t.soft
+        """"L3" and its name in the layer's colour, also without the coloured edge
+        (layer_border is about the edge; this says which layer is active)."""
+        color = self.border_color if self.border_color is not None else self.layer_color
+        return t.readable(color) if color is not None else t.soft
 
     def _paint_message(self, p: QPainter) -> None:
         t = self.theme()
@@ -1863,6 +1868,7 @@ class HudController(QObject):
         if not self.settings.enabled:
             return
         self._message.stop()
+        self._pending_message = None
         self.ring.clear_message()  # a new gesture replaces the message at once
         self._flash.stop()
         self._active = link
@@ -1947,7 +1953,12 @@ class HudController(QObject):
         mode = self.settings.layer_message
         if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled:
             return
-        if self._held is not None or self._active is not None or self.ring.showing_ring():
+        if self._ring_busy():
+            if self._flash.isActive() and self._held is None and self._active is None:
+                # a flash finishing (e.g. the gesture that left a layer with ball gestures):
+                # the message follows it instead of being lost
+                self._pending_message = (link.layer_title(ev.layer), link.layer_color(ev.layer),
+                                         self.settings.layer_message_ms)
             return  # a ring open, held or on its way wins: no message over it
         # always in its colour: `layer_border` is about the ring's edge, this is about the layer
         self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), self.settings.layer_message_ms)
@@ -1955,8 +1966,10 @@ class HudController(QObject):
     def _show_message(self, text: str, color: Optional[str], ms: int) -> None:
         """One message at a time: the newer replaces it in place and its time restarts.
         Shown where the ring would be: at the pointer (asked for if not shown yet) or centred."""
+        self._pending_message = None
+
         def show(pos: Optional[QPoint]) -> None:
-            if self._held is not None or self._active is not None or self.ring.showing_ring():
+            if self._ring_busy():
                 return  # something started while the pointer was asked for
             self.ring.set_layer_color(color)
             self.ring.show_message(text, pos)
@@ -1966,6 +1979,11 @@ class HudController(QObject):
             show(None)  # in place (or centred): no position needed
         else:
             self.cursor.request(show)
+
+    def _ring_busy(self) -> bool:
+        """The ring is in use: held open, a gesture on its way, or a fired direction still
+        lit. A ring that is only fading out isn't: a message replaces it at once."""
+        return self._held is not None or self._active is not None or self._flash.isActive()
 
     def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
@@ -1983,6 +2001,7 @@ class HudController(QObject):
 
     def _cancel(self) -> None:
         self._message.stop()
+        self._pending_message = None
         self.ring.clear_message()
         self._delay.stop()
         self._idle.stop()
@@ -1995,6 +2014,8 @@ class HudController(QObject):
         else (and after close_held during the flash) fade out."""
         if self._held is not None:
             self.ring.rest()
+        elif getattr(self, "_pending_message", None):
+            self._show_message(*self._pending_message)  # replaces the ring where it is
         else:
             self.ring.fade_out()
 
@@ -2080,6 +2101,7 @@ class HudController(QObject):
         self._delay.stop()
         self._flash.stop()
         self._message.stop()
+        self._pending_message = None
         self.ring.clear_message()
         self._held, self._held_layer, self._active = link, layer, None
         self._show_layer(link, layer)
