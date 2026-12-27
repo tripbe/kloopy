@@ -105,7 +105,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   (Settings). Quitting from the menu or tray during a flash now asks first, as closing the window did.
 - **Starting Kloopy again** brings the open window to the front, also from the tray, instead of opening a second one.
 - **Flashing** only takes the drive of a board with the trackball's chip (RP2040), not that of other boards.
-- **Windows**: the gesture guide can't start twice any more and comes back after an update. An update no longer
+- **Windows**: the gesture guide can't start twice any more and comes back after an update. Only when you update from
+  0.5.0 it doesn't yet: start Kloopy once, or sign in again. An update no longer
   switches start at sign-in on again, and the uninstaller asks you to quit Kloopy first.
 - **macOS**: start at login says so when Kloopy hasn't been moved to the Applications folder yet; it couldn't work.
 - "Read again" next to the trackball list is now called **Find trackballs**, because it also looks for them.
