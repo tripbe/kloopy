@@ -163,6 +163,23 @@ After that:
   same place. Actions' names for all layers (`action_names`) are the same for every trackball today: decide whether
   that stays.
 
+## Convert a setup for another system (0.7, agreed 2026-12-27)
+
+"Convert for another system…": from and to, each KDE / Linux, Windows or macOS. The user picks both; Kloopy only suggests,
+since the same keys mean different things (Ctrl+Left: previous desktop on macOS, a word to the left on Windows).
+
+- **What:** the whole setup, or one layer into another (one trackball on two computers: a layer per system). Buttons,
+  gestures, scroll wheels, Tap / Hold, simple macros. Also as a step when copying one trackball to another.
+- **How:** one table of actions with their keys per system (copy, switch desktop, overview, lock, …), used in every
+  direction. Start from what is there: `mac_shortcut` and the names in `keycodes.py`, `basic_ui.py`'s desktop keys,
+  the starters in `macro_presets.py`. That table could then feed those places too.
+- **Left alone:** mouse buttons, scrolling, media keys, layers, Kloopy's own actions (but Zoom with the Ball has a Cmd form).
+- **Never guessed:** no match, or more than one, stays as it is and is listed under "please check", as are shortcuts of
+  single programs and macros that start a program (its name often differs). Shortcuts the user changed in their
+  system can't be known; the window says so.
+- The result opens in the normal preview, sorted into converted, unchanged and please check. Nothing is written before.
+- Tests: there and back gives the same setup for every action in the table that has one key per system.
+
 ## Two trackballs of the same model: check on macOS
 
 `PloopyDevice.connect()` finds the same trackball again by its USB serial number since 0.6, also when macOS gives
