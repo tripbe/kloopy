@@ -173,6 +173,7 @@ class BuildFlashDialog(QDialog):
 
     # emitted after a successful flash, once after_flash (if any) has run
     flashed = pyqtSignal()
+    stageChanged = pyqtSignal(str)  # see `stage`
 
     def __init__(
         self,
@@ -198,6 +199,7 @@ class BuildFlashDialog(QDialog):
         source: what to choose first. withdraw(): the trackball stops waiting for the hold."""
         super().__init__(parent)
         self.model = model
+        self.telemetry = telemetry  # of the firmware "on the trackball now"
         self._reboot = reboot_to_bootloader
         self._boot_state = boot_state
         self._withdraw = withdraw
@@ -355,6 +357,47 @@ class BuildFlashDialog(QDialog):
         self._details.setCurrentWidget(panel)
         if hasattr(self, "btn_next"):
             self._show_buttons()
+
+    # ---- for the main window, which has one flash window at most ----
+    @property
+    def stage(self) -> str:
+        """idle | build | backup | wait_rp2 | wait_device | stalled | done"""
+        return self._stage_now
+
+    @property
+    def _stage(self) -> str:
+        return self._stage_now
+
+    @_stage.setter
+    def _stage(self, stage: str) -> None:
+        changed = stage != getattr(self, "_stage_now", "idle")
+        self._stage_now = stage
+        if changed:
+            self.stageChanged.emit(stage)
+
+    def finished_run(self) -> bool:
+        return self.pages.currentIndex() == PAGE_FLASH and not self.is_busy()
+
+    def offers(self, source: str) -> bool:
+        return not source or not self._sources[source].isHidden()
+
+    def switch_to(self, variant_id: str = "", source: str = "", file: Optional[Path] = None) -> None:
+        """Something else was asked for while this window is open: never leaves the check page at the
+        choice before. Without any, it stays where it is."""
+        if self.is_busy() or not (variant_id or source or file is not None):
+            return
+        self._go(PAGE_CHOOSE)
+        key = FILE if file is not None else READY if variant_id else source
+        if not self._sources[key].isEnabled():
+            return
+        self._sources[key].setChecked(True)
+        if file is not None:
+            self.check_file(str(file))
+        elif variant_id:
+            index = self.cmb_variant.findData(variant_id)
+            if index >= 0:
+                self.cmb_variant.setCurrentIndex(index)
+                self.next()
 
     def source(self) -> str:
         return next((k for k, b in self._sources.items() if b.isChecked()), FILE)

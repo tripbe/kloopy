@@ -329,6 +329,8 @@ class PreviewMixin:
     def open_preview(self, profile: Profile, path: Path, into: Optional[int] = None) -> bool:
         """Show `profile` (a whole one or a layer file) on top of the current trackball.
         into: take only one of its layers, for this layer."""
+        if self._blocked_by_flash("Opening a preview"):  # the backup needs the real trackball
+            return False
         source = None
         if into is not None:
             source = self._pick_source_layer(profile, into)

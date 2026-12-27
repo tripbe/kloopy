@@ -164,6 +164,7 @@ from .profiles import (
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
+from .flash_window import FlashWindowMixin
 from .flash_settings import KeptSettings, gestures_lost, no_place_for, own_gesture_layers, put_back
 from .fitting import PictureSplitter, TopBar, fits_screen
 from .follow_layer import FollowLayerMixin
@@ -337,7 +338,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
 
 
 class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
-                 ReconnectMixin, QMainWindow):
+                 ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -1299,6 +1300,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         return 0
 
     def _rescan(self) -> None:
+        if self._blocked_by_flash("Finding trackballs"):
+            return
         if self._lost_trackball() and self._reopen() == REOPENED:
             return  # with the changes that wait
         if self._preview is not None or self._confirm_unsaved("reading the trackball again"):
@@ -1338,6 +1341,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
         if connect_initial and self.device_combo.count() > 0:
             if self._explicit_device:
+                self._device_combo_index = self.device_combo.currentIndex()
                 self.reconnect_device()
                 self.refresh_kde_mouse()
             else:
@@ -1371,7 +1375,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         data = self.device_combo.itemData(index)
         if not data:
             return
-        if not self._confirm_unsaved("switching the trackball"):
+        if (not searching and self._blocked_by_flash("Switching the trackball")) \
+                or not self._confirm_unsaved("switching the trackball"):
             prev = getattr(self, "_device_combo_index", -1)
             if 0 <= prev < self.device_combo.count():
                 self._syncing_device_combo = True
@@ -1975,6 +1980,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
     def _activate_layer(self, idx: int) -> None:
         """Switch the trackball itself (also from a preview) to a layer: nothing is stored."""
+        if self._blocked_by_flash("Switching the layer", self._flash_writing()):  # it would end the 2 s hold
+            return
         client = self._preview.live.client if self._preview is not None else self.custom_fw_panel.client
         try:
             if client is None:
@@ -3087,6 +3094,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
     def _load_and_apply_profile(self, path: Path, preview: bool = False) -> None:
         """preview: show it first (Profiles tab); the tray menu's quick switch writes at once."""
+        if self._blocked_by_flash("Applying a profile", self._flash_writing()):
+            return
         try:
             profile = self.profile_store.load_profile(path, expected_model=self.model)
         except Exception as exc:
@@ -3263,6 +3272,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def _open_import_dialog(self, _checked: bool = False, file: Optional[Tuple[str, bytes]] = None) -> None:
         """The one Import window: a file or a GitHub folder, always previewed first. file: name
         and contents to show at once."""
+        if self._blocked_by_flash("Importing"):
+            return
         dlg = GitHubFilesDialog(self._github_preview_context, parent=self, store=self.profile_store)
         dlg.presetsChanged.connect(self.custom_fw_panel.refresh_taphold_presets)
         # the preview is the main window itself, so this window makes room for it
@@ -3555,7 +3566,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def _enter_bootloader_dialog(self) -> None:
         from .build_dialog import BOOT_RESETS, MANUAL_BOOT_STEPS
 
-        if self._blocked_in_preview("The bootloader"):
+        if self._blocked_in_preview("The bootloader") or self._blocked_by_flash("Flashing mode"):
             return
         if not isinstance(self.device, PloopyDevice) or not self.device.connected:
             return
@@ -3628,21 +3639,17 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             return
         if not self.model.supports_custom_fw:
             return
-        busy = self._flash_dialog_busy()
-        if busy is not None:  # one flash at a time
-            busy.raise_()
-            busy.activateWindow()
-            if file is not None:
-                self._report("A flash is running: drop the file again when it is done.", 6000)
+        if self._use_open_flash_dialog(variant_id, source, file):
             return
-        if file is not None:
-            self._close_flash_dialog()  # an idle one is still at another file
         if not self._confirm_unsaved("opening the firmware window"):
             return
+        model_id = self.model.model_id
         kept: Dict[str, Any] = {"keymap": None, "macros": None, "settings": None}
 
         def connected() -> bool:
-            return isinstance(self.device, PloopyDevice) and self.device.connected
+            """The trackball this window is for; Kloopy may have found another one since."""
+            return (isinstance(self.device, PloopyDevice) and self.device.connected
+                    and self.model.model_id == model_id)
 
         def read_settings() -> Optional[KeptSettings]:
             """None: the trackball doesn't run Kloopy's firmware."""
@@ -3677,7 +3684,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
         dlg = BuildFlashDialog(
             self.model,
-            reboot_to_bootloader=self._reboot_for_flash,
+            reboot_to_bootloader=lambda: connected() and self._reboot_for_flash(),
             boot_state=self._boot_state,
             withdraw=self._withdraw_boot_request,
             telemetry=self.custom_fw_panel.telemetry,
@@ -3696,6 +3703,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # If the dialog ends without a completed flash (cancelled, or the trackball came back
         # outside the dialog), the window may still show the old firmware: rescan on close.
+        dlg.stageChanged.connect(self._on_flash_stage)
         flashed = {"ok": False}
         dlg.flashed.connect(lambda: flashed.update(ok=True))
         dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
@@ -3881,8 +3889,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         busy = self._flash_dialog_busy()
         if busy is None:
             return True
-        busy.raise_()
-        busy.activateWindow()
+        self._to_front(busy)
         return busy.confirm_stop()
 
     def _quit_app(self) -> None:
@@ -3893,21 +3900,6 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         if self.tray_icon:
             self.tray_icon.hide()
         QApplication.quit()
-
-    def _close_flash_dialog(self) -> None:
-        dlg = getattr(self, "_build_flash_dialog", None)
-        try:
-            if dlg is not None and dlg.isVisible():
-                dlg.close()
-        except RuntimeError:  # already deleted (WA_DeleteOnClose)
-            pass
-
-    def _flash_dialog_busy(self) -> Optional["BuildFlashDialog"]:
-        dlg = getattr(self, "_build_flash_dialog", None)
-        try:
-            return dlg if dlg is not None and dlg.isVisible() and dlg.is_busy() else None
-        except RuntimeError:  # already deleted (WA_DeleteOnClose)
-            return None
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if not self._may_stop_flash():

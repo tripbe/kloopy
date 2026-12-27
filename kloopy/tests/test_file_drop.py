@@ -147,17 +147,22 @@ class WindowTests(Base):
             second = self.file("second.uf2", uf2(pid=0x81DB))
             self.drop(second)  # the open window doesn't stay at the first file
             new = self.win._build_flash_dialog
-            self.assertIsNot(new, dlg)
-            self.assertEqual(new._uf2, second)
+            self.assertIs(new, dlg)
+            self.assertEqual((new._uf2, new.pages.currentIndex()), (second, bd.PAGE_CHECK))
+            broken = self.file("broken.uf2", b"no firmware")
+            with mock.patch.object(bd.QMessageBox, "warning"):
+                self.drop(broken)  # not the file before, one click from being flashed
+            self.assertEqual(new.pages.currentIndex(), bd.PAGE_CHOOSE)
             new.close()
 
     def test_a_running_flash_is_left_alone(self):
-        busy = mock.Mock()
-        with mock.patch.object(self.win, "_flash_dialog_busy", return_value=busy), \
+        busy = mock.Mock(isMinimized=lambda: False)
+        with mock.patch.object(self.win, "_open_flash_dialog", return_value=busy), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             self.drop(self.file("a.uf2", uf2()))
         self.assertFalse(made.called)
         self.assertTrue(busy.raise_.called)
+        self.assertFalse(busy.switch_to.called)
 
     def test_says_what_it_cannot_open(self):
         with mock.patch.object(fd.QMessageBox, "information") as info:

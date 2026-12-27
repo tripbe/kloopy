@@ -34,6 +34,10 @@ class FlashSettingsTests(unittest.TestCase):
             p = mock.patch.object(module, "default_config_dir", lambda: self.tmp / "settings")
             p.start()
             self.addCleanup(p.stop)
+        # not what is installed on this computer
+        p = mock.patch.object(firmware_manager, "available_methods", return_value=[firmware_manager.METHOD_LOCAL])
+        p.start()
+        self.addCleanup(p.stop)
         self.dev = MockPloopyDevice(model=MODEL_APLUS, more_settings=True)
         client = CustomChannelClient(self.dev.xfer)
         client.probe_telemetry()
@@ -223,9 +227,8 @@ class FlashSettingsTests(unittest.TestCase):
         return choose
 
     def test_an_own_build(self):
-        with mock.patch.object(firmware_manager, "available_methods", return_value=["local"]):
-            self.assertEqual(self.said_before(self.build()), self.MORE)
-            self.assertEqual(self.said_before(self.build(more_settings=True)), "")
+        self.assertEqual(self.said_before(self.build()), self.MORE)
+        self.assertEqual(self.said_before(self.build(more_settings=True)), "")
 
     def test_an_unknown_file_and_unreadable_settings(self):
         plain = fb.FirmwareFile(self.tmp / "x.uf2", "UF2", "00", None, True, True)

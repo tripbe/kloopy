@@ -114,13 +114,6 @@ class FollowLayerMixin:
             self._report(f"The connection to the {self.model.short_name} is gone.", 8000, level=logging.WARNING)
         return None
 
-    def _flash_dialog_open(self) -> bool:
-        dlg = getattr(self, "_build_flash_dialog", None)
-        try:
-            return dlg is not None and dlg.isVisible()
-        except RuntimeError:  # already deleted (WA_DeleteOnClose)
-            return False
-
     def _busy_here(self, now: float) -> bool:
         """The user is in the middle of something that a jump would disturb."""
         focus = QApplication.focusWidget()

@@ -436,6 +436,8 @@ class PagesMixin:
             self.lbl_device.show()
 
     def _look_again(self) -> None:
+        if self._flash_dialog_busy() is not None:
+            return  # the flash window waits for the same trackball
         self.refresh_device_list(connect_initial=True)
 
     def _try_without_trackball(self, model_id: str) -> None:
