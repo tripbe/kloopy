@@ -18,6 +18,7 @@ from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtCore import QSize  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
 
+from kloopy import backup_dialog
 from kloopy import app as app_module  # noqa: E402
 from kloopy.basic_ui import WrappedLabel  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
@@ -79,8 +80,11 @@ class PagesTests(unittest.TestCase):
                      if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
         controls = {name for name, w in vars(panel).items()
                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
-        # these two show only in some situations, whatever the mode
-        self.assertLessEqual(controls - seen, {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"})
+        # these show only in some situations, whatever the mode
+        sometimes = {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"}
+        if not backup_dialog.available():  # Windows
+            sometimes.add("btn_backup")
+        self.assertLessEqual(controls - seen, sometimes)
 
     def test_the_picture_keeps_its_size(self):
         """Nothing covers it, and selecting a wheel, which shows the wheel's card, doesn't shrink it."""

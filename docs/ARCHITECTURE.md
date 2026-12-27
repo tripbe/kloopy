@@ -259,6 +259,7 @@ capability byte and still jumps at once.
 │  ├── firmware_log.py    What was flashed to which trackball      │
 │  ├── backup_dialog.py   The window for a firmware backup         │
 │  ├── boot_hold.py       The 2 s hold, and letting go again       │
+│  ├── build_setup.py     Steps to set up each way of building     │
 │  ├── flash_backup.py    What is on the trackball, as a .uf2 file │
 │  ├── flash_settings.py  Settings a flash reset: put them back    │
 │  ├── flash_window.py    One flash window; the main window waits  │

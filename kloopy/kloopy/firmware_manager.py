@@ -396,16 +396,33 @@ def container_cache_dir(base: Optional[Path] = None) -> Path:
     return (base or platform_support.cache_base_dir() / "kloopy") / "qmk-container"
 
 
+def build_repo_file(base: Optional[Path] = None) -> Path:
+    """The user's own fork, where their builds run (written by build_setup.save_repo)."""
+    return (base or default_config_dir()) / "build-repo.json"
+
+
+def saved_repo(base: Optional[Path] = None) -> str:
+    from .cloud_build import valid_repo
+
+    try:
+        name = json.loads(build_repo_file(base).read_text(encoding="utf-8"))["repo"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return name if isinstance(name, str) and valid_repo(name) else ""
+
+
 def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
     """owner/name of the project's GitHub remote (origin), or None.
 
-    KLOOPY_GITHUB_REPO overrides it; the installed app has no checkout and uses
-    resources.DEFAULT_GITHUB_REPO."""
+    KLOOPY_GITHUB_REPO overrides it, then the user's saved fork; the installed app has no
+    checkout and otherwise uses resources.DEFAULT_GITHUB_REPO."""
     from .cloud_build import valid_repo
 
     override = resources.github_repo_override()
     if override:
         return override if valid_repo(override) else None
+    if repo_dir is None and saved_repo():
+        return saved_repo()
     if resources.FROZEN and repo_dir is None:
         return resources.DEFAULT_GITHUB_REPO
     try:

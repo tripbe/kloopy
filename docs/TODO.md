@@ -119,15 +119,12 @@ After copying, the window waits for the trackball to disappear (`_target_present
 second one is there, so it reports a failure although the flash worked (read in the code, not tried). Compare the
 serial numbers before and after instead. It touches the flashing safety checks: test with two real trackballs.
 
-## Firmware backup and build tools setup (0.6, agreed 2026-12-27)
+## Firmware backup on Windows, and the build tools setup (0.6, agreed 2026-12-27)
 
-- **Back up what is on the trackball**: in flashing mode, read the whole flash with Raspberry Pi's `picotool`
-  (`picotool save -a`) into the firmware library, with date and trackball. It also works for firmware Kloopy doesn't
-  know, such as Ploopy's original. The file should also hold settings, button map and macros, so restoring it
-  puts the old ones back; the window has to say so. First step: read an A+ twice and compare, before any window work.
-  Linux needs a udev rule for the bootloader (2e8a:0003). On Windows picotool's README asks for the WinUSB driver
-  (Zadig), so expert mode only there at first.
-- **Set up the build tools**: Kloopy says today what is missing for each build method; guide through it instead.
+- **Set up the build tools**: the steps are in `build_setup.py`; the window for them is missing.
+- **Firmware backup** works on Linux and macOS (`picoboot.py`, `flash_backup.py`, `backup_dialog.py`). Windows needs the
+  WinUSB driver (Zadig) for the bootloader's second interface, so it is left out there; expert mode only, later.
+  Still to try on a Mac.
 
 ## Firmware manager: one list for all firmware (0.7, agreed 2026-12-26)
 
