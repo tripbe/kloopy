@@ -126,7 +126,7 @@ class PagesTests(unittest.TestCase):
 
     def test_guide_settings_have_numbers_too(self):
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.base)}):
-            dlg = HudSettingsDialog()
+            dlg = HudSettingsDialog(running=lambda: False)  # never the real guide
         self.addCleanup(dlg.deleteLater)
         for spin, slider in ((dlg.spin_size, dlg.sld_size), (dlg.spin_opacity, dlg.sld_opacity),
                              (dlg.spin_text, dlg.sld_text)):

@@ -2186,8 +2186,38 @@ def _present_paths() -> set:
 
 
 def instance_name() -> str:
+    """The guide's single-instance name. Under `python -m unittest` the real one is refused:
+    a test must patch this, so that no test run reaches (or uses up) the user's own guide."""
+    if _running_unittest():
+        raise RuntimeError("a test reached the real gesture guide's name: patch hud.instance_name")
     user = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
     return f"kloopy-hud-{user}"
+
+
+def _running_unittest() -> bool:
+    main = sys.modules.get("__main__")
+    spec = getattr(main, "__spec__", None)
+    return getattr(spec, "name", "") == "unittest.__main__"
+
+
+def guide_name_taken(timeout_ms: int = 200) -> bool:
+    """A guide holds the single-instance name. On Windows read from the pipe listing, which
+    never blocks and also counts a guide that doesn't answer (0.5.0's never accepts, so after
+    some connections nobody gets through and it looked like none ran). Elsewhere a short
+    connection: refused at once when no guide listens, and the guide accepts every one."""
+    name = platform_support.socket_name(instance_name())
+    exists = platform_support.windows_pipe_exists(name)
+    if exists is not None:
+        return exists
+    from PyQt6.QtNetwork import QLocalSocket
+
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    ok = sock.waitForConnected(timeout_ms)
+    if ok:
+        sock.disconnectFromServer()
+    sock.abort()
+    return ok
 
 
 QUIT_MESSAGE = b"quit\n"
@@ -2253,10 +2283,7 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
     from .single_window import local_server
 
     name = platform_support.socket_name(instance_name())
-    probe = QLocalSocket()
-    probe.connectToServer(name)
-    if probe.waitForConnected(200):
-        probe.disconnectFromServer()
+    if guide_name_taken():
         return None
     QLocalServer.removeServer(name)  # stale socket after a crash
     server = local_server(app)
@@ -2274,20 +2301,19 @@ def quit_running_guide(timeout_ms: int = 1500) -> bool:
 
     name = platform_support.socket_name(instance_name())
     deadline = time.monotonic() + timeout_ms / 1000
+    if not guide_name_taken(min(200, timeout_ms)):
+        return True  # none runs
     sock = QLocalSocket()
     sock.connectToServer(name)
     if not sock.waitForConnected(min(200, timeout_ms)):
-        return True  # none runs
+        return not guide_name_taken(100)  # there, but not answering: an old guide
     sock.write(QUIT_MESSAGE)
     sock.waitForBytesWritten(200)
     sock.waitForDisconnected(max(0, int((deadline - time.monotonic()) * 1000)))
     sock.abort()
     while True:  # the guide drops us first, then releases the trackballs, then the name
-        probe = QLocalSocket()
-        probe.connectToServer(name)
-        if not probe.waitForConnected(100):
+        if not guide_name_taken(100):
             return True
-        probe.abort()
         if time.monotonic() >= deadline:
             log.info("The running gesture guide did not quit (older than this Kloopy?)")
             return False
