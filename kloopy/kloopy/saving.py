@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .custom_channel import CustomFwConfig
+from .reconnect import REOPENED
 
 AT_ONCE = "at_once"
 ON_SAVE = "on_save"
@@ -167,6 +168,7 @@ class SavingMixin:
                 or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             self._settings_steady = 0
             return
+        self._reconnect_tick()
         panel = self.custom_fw_panel
         if panel.client is not None:
             now = panel.ui_snapshot()
@@ -260,14 +262,18 @@ class SavingMixin:
     # ---- Save, Discard, and the question ------------------------------------
     def save_pending(self, drafts: bool = False) -> bool:
         """Write everything that waits; with drafts also unfinished macros and slots."""
+        problem = self._back_for_saving()
+        if problem:
+            self._warn("Not saved on the trackball", problem)
+            return False
         self._settle_settings()
         try:
-            for li, ci in self._pending_cells():
-                self.device.set_keycode(li, ci, self.keymap[li][ci])
-                self._saved_keymap[li][ci] = self.keymap[li][ci]
-            parts = self._pending_parts()
-            if parts:
-                self.custom_fw_panel.store(parts)
+            try:
+                self._write_pending()
+            except Exception:  # the cable was out, and this was the first try since
+                if not self._lost_trackball() or self._reopen() != REOPENED:
+                    raise
+                self._write_pending()
         except Exception as exc:
             self._warn("Not saved on the trackball", f"{exc}\nWhat wasn't written still waits here.")
             self._update_pending_bar()
@@ -280,6 +286,14 @@ class SavingMixin:
         self._refresh_canvas_and_summary()
         self._report("Saved on the trackball.", 5000)
         return ok
+
+    def _write_pending(self) -> None:
+        for li, ci in self._pending_cells():
+            self.device.set_keycode(li, ci, self.keymap[li][ci])
+            self._saved_keymap[li][ci] = self.keymap[li][ci]
+        parts = self._pending_parts()
+        if parts:
+            self.custom_fw_panel.store(parts)
 
     def discard_pending(self, drafts: bool = False) -> None:
         """Back to what is on the trackball. Undo brings the waiting changes back."""

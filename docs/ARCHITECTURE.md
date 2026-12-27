@@ -215,6 +215,7 @@ capability byte and still jumps at once.
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
 │  ├── handedness.py      Left hand: mirrored layout; defaults     │
 │  ├── help_window.py     Troubleshooting (data/help), report text │
+│  ├── reconnect.py       Same trackball back: keep the edits      │
 │  ├── saving.py          At once or on Save; undo                 │
 │  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │

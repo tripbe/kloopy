@@ -166,6 +166,7 @@ from .follow_layer import FollowLayerMixin
 from .handedness import mirror_row
 from .left_hand import LeftHandMixin
 from .guide_on_quit import GuideOnQuitMixin
+from .reconnect import REOPENED, ReconnectMixin
 from .saving import TICK_MS, SavingMixin
 
 
@@ -332,7 +333,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
 
 
 class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
-                 QMainWindow):
+                 ReconnectMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
     def __init__(
@@ -1290,6 +1291,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         return 0
 
     def _rescan(self) -> None:
+        if self._lost_trackball() and self._reopen() == REOPENED:
+            return  # with the changes that wait
         if self._preview is not None or self._confirm_unsaved("reading the trackball again"):
             self.refresh_device_list(connect_initial=True)
 
@@ -1488,6 +1491,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         except Exception:  # enumeration trouble: only the note about the last flash is missing
             return None
 
+    def _show_connected(self, info) -> None:
+        if isinstance(self.device, MockPloopyDevice):
+            self.status_badge.setText(f"Offline • {len(self.keymap)} layers")
+        else:
+            fw_tag = " • Kloopy firmware" if self._has_custom_fw else ""
+            self.status_badge.setText(f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}")
+
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
@@ -1518,13 +1528,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             tel = self.custom_fw_panel.telemetry
             if not is_mock and self._has_custom_fw and tel is not None and tel.has_events:
                 self._maybe_start_guide()
-            fw_tag = " • Kloopy firmware" if (self._has_custom_fw and not is_mock) else ""
-            if is_mock:
-                self.status_badge.setText(f"Offline • {len(self.keymap)} layers")
-            else:
-                self.status_badge.setText(
-                    f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}"
-                )
+            self._show_connected(info)
             fw = "Kloopy firmware" if self._has_custom_fw else "stock firmware"
             self._report(f"Connected: {info.name}, {len(self.keymap)} layers, {fw}.", 4000)
         except HidDeviceError as exc:

@@ -34,6 +34,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Which firmware file is on the trackball**: the Firmware page says when Kloopy flashed it and from which file, and
   whether it was flashed some other way since. New firmware also reports the time it was built, so two builds from
   one day can be told apart (firmware). Files from disk that you flash are kept, so you can go back to them.
+- **Unplugging the trackball or putting the computer to sleep** no longer blocks saving: Kloopy reconnects by itself
+  when the same trackball is back, and changes that wait for Save are kept.
 - **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
   it, too. Off by default. A line under a tab always marks the layer the trackball is on.
 - **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the
