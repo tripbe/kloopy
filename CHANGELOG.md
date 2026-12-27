@@ -16,6 +16,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   the import window, and firmware (`.uf2`) opens the check page. Nothing is written or flashed by the drop.
 - **Add to My Profiles** in the import window keeps a layout for later without previewing it first.
 - What reading a file left out is listed in the import window and in the preview.
+- **Importing a profile with gestures per layer** says so when the firmware has no room for them, instead of dropping
+  them silently. `--import-json` keeps them when it does have room, and refuses files that hold single layers.
 - **Gestures without holding a button** (firmware): the key "Gestures on / off" lets the ball make gestures, one
   after the other, until you press it again. "Next flick is a gesture" does it for one flick. The gesture
   guide stays open meanwhile, and turns faint when the ball rests.

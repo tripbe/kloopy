@@ -229,6 +229,7 @@ class Profile:
         layer_names: List[str] = []
         notes: List[str] = []
         unknown: List[str] = []
+        cut: List[int] = []  # layers whose gestures this firmware has no cells for
         is_via = isinstance(data["layers"][0], list)
         if is_via:
             vpid = data.get("vendorProductId")
@@ -251,6 +252,9 @@ class Profile:
                         f"Layer {idx} has {len(raw_keys) if isinstance(raw_keys, list) else 0} "
                         f"keycodes; expected {model.cols} for {model.short_name}"
                     )
+                if model.gesture_cells_col < 0 and any(
+                        _parse_key_for_model(str(k), model) not in (0x0000, 0x0001) for k in raw_keys[model.cols:]):
+                    cut.append(idx)
                 # a profile from the firmware without gesture cells gets the factory ones
                 parsed_row = model.fit_row(
                     [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx)
@@ -301,6 +305,10 @@ class Profile:
         if unknown:
             more = f" and {len(unknown) - 8} more" if len(unknown) > 8 else ""
             notes.append(f"Unknown keys were left out, these buttons do nothing: {', '.join(unknown[:8])}{more}.")
+        if cut:
+            which = f"layer {cut[0]}" if len(cut) == 1 else f"layers {', '.join(map(str, cut))}"
+            notes.append(f"The gestures of {which} were left out: they need firmware with gestures per layer. "
+                         "Flash that first, then import the file again.")
         if is_via and any(_flat(data.get("encoders"))):
             notes.append("Encoder settings were left out: Kloopy sets the wheels in its own way.")
 

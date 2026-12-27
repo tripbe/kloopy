@@ -140,6 +140,14 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        if profile.layer_indices:
+            print(f"Error: {in_path} holds single layers. Import it in Kloopy's window, where you choose "
+                  "the layers it goes to.", file=sys.stderr)
+            return 1
+        # again for the firmware that is running: it may have gesture cells, or none
+        profile = load_layout_json(in_path, expected_model=info.model)
+        for note in profile.import_notes:
+            print(f"Note: {note}", file=sys.stderr)
         current = dev.get_keymap()
         current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
         backup = ProfileStore().save_backup(
