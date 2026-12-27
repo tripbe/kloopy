@@ -134,6 +134,21 @@ class AutostartTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
+    @unittest.skipUnless(hasattr(os, "statvfs"), "not on Windows")
+    def test_macos_not_from_the_disk_image(self):
+        app = "/Volumes/Kloopy 0.6.0/Kloopy.app/Contents/MacOS/Kloopy"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(platform_support, "IS_WINDOWS", False), \
+                mock.patch.object(platform_support, "IS_MACOS", True), \
+                mock.patch.object(platform_support, "autostart_path", return_value=Path(tmp) / "a" / "k.plist"):
+            with mock.patch.object(os, "statvfs", return_value=mock.Mock(f_flag=os.ST_RDONLY)):
+                with self.assertRaisesRegex(ValueError, "Applications folder"):
+                    platform_support.set_autostart(True, [app, "--hud"])
+                platform_support.set_autostart(False, [app, "--hud"])  # switching it off always works
+                platform_support.set_autostart(True, ["/usr/bin/python3", "kloopy", "--hud"])  # from source
+            with mock.patch.object(os, "statvfs", return_value=mock.Mock(f_flag=0)):
+                platform_support.set_autostart(True, [app, "--hud"])  # an app on an external disk
+            self.assertTrue(platform_support.autostart_enabled())
+
     def test_linux_desktop_entry(self):
         with mock.patch.object(platform_support, "IS_WINDOWS", False), \
              mock.patch.object(platform_support, "IS_MACOS", False), \

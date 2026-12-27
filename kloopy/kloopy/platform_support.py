@@ -428,6 +428,17 @@ def autostart_enabled() -> bool:
     return bool(path and path.is_file())
 
 
+def _mac_app_not_installed(program: str) -> bool:
+    """Kloopy.app was opened from the disk image, or macOS runs a shadow copy of it because it was never
+    moved out of Downloads. Both are mounted read-only and gone later: the guide would silently not start."""
+    if ".app/Contents/" not in program:
+        return False
+    try:
+        return bool(os.statvfs(program).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
+
+
 def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
     """Start the guide at login (XDG autostart entry, LaunchAgent, or the Windows Run key),
     or stop doing so."""
@@ -453,6 +464,9 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
         except FileNotFoundError:
             pass
         return
+    if IS_MACOS and _mac_app_not_installed(cmd[0]):
+        raise ValueError("Move Kloopy to the Applications folder first, then open it from there. "
+                         "From where it is now, it can't start at login.")
     path.parent.mkdir(parents=True, exist_ok=True)
     if IS_MACOS:
         from xml.sax.saxutils import escape
