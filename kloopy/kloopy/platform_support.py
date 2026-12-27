@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shlex
 import signal
 import stat
 import subprocess
@@ -183,10 +184,11 @@ def socket_name(name: str) -> str:
 
 
 def _udev_command() -> str:
+    """Reads the rule as the user and only writes as root: root can't look into a running AppImage."""
     from .resources import REPO_DIR
 
-    rule = REPO_DIR / "udev" / "70-ploopy.rules"
-    return (f"sudo install -m 644 '{rule}' /etc/udev/rules.d/70-ploopy.rules"
+    rule = shlex.quote(str(REPO_DIR / "udev" / "70-ploopy.rules"))
+    return (f"cat {rule} | sudo tee /etc/udev/rules.d/70-ploopy.rules >/dev/null"
             " && sudo udevadm control --reload && sudo udevadm trigger")
 
 
@@ -202,11 +204,9 @@ def permission_hint(path: str) -> str:
     """What to do when the trackball's raw HID interface can't be opened."""
     if IS_LINUX:
         if getattr(sys, "frozen", False):  # AppImage: the rule ships inside the app
-            rule = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "udev" / "70-ploopy.rules"
             return (
                 f"Permission denied opening {path}. Install Kloopy's udev rule once, then replug "
-                f"the trackball:\n  sudo install -m 644 '{rule}' /etc/udev/rules.d/70-ploopy.rules"
-                f" && sudo udevadm control --reload && sudo udevadm trigger"
+                f"the trackball:\n  {_udev_command()}"
             )
         return (
             f"Permission denied opening {path}. Install the udev rule from this repo "

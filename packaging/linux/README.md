@@ -18,7 +18,7 @@ glibc 2.35 or newer; an AppImage built on your own machine needs at least your g
 
 **Once per computer:** the trackball's HID interface needs the udev rule. If Kloopy reports
 "Permission denied", it shows the command that installs the rule shipped inside the
-AppImage (`sudo install -m 644 …/udev/70-ploopy.rules /etc/udev/rules.d/…`); then replug
+AppImage (`cat …/udev/70-ploopy.rules | sudo tee /etc/udev/rules.d/…`); then replug
 the trackball. On some systems AppImages also need FUSE 2 (`libfuse2`); without it, run it
 with `--appimage-extract-and-run`.
 
