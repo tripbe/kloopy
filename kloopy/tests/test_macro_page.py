@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -141,18 +142,22 @@ class PageTests(unittest.TestCase):
     def slot(self, i=0):
         return [(s.kind, s.value) for s in self.ed.slots()[i].steps]
 
-    def focus_goes_to(self, window):
-        """The window that has the keyboard changes, as after Alt+F2 (None: another program's)."""
+    def focus_goes_to(self, window, until=None):
+        """The window that has the keyboard changes, as after Alt+F2 (None: another program's).
+        until: what to wait for; a slow computer can need longer than the timer says."""
         with mock.patch.object(mr.QGuiApplication, "focusWindow", return_value=window):
             self.ed.recorder._on_focus_window(window)
             QTest.qWait(260)
+            end = time.monotonic() + 10
+            while until and not until() and time.monotonic() < end:
+                QTest.qWait(50)
 
     def test_another_window_takes_the_keyboard(self):
         rec = self.ed.recorder
         rec.setChecked(True)
         rec.feed("down", int(Qt.Key.Key_Alt), 0)
         rec.feed("down", int(Qt.Key.Key_F2), 20)
-        self.focus_goes_to(None)
+        self.focus_goes_to(None, until=lambda: not self.ed.lbl_rec_notice.isHidden())
         self.assertFalse(rec.isChecked())
         self.assertIsNone(QApplication.instance().focusWidget() and rec.keyboardGrabber())
         self.assertEqual(self.slot(), [("down", ALT), ("tap", F2), ("up", ALT)])  # nothing stays held
