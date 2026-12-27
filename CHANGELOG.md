@@ -50,6 +50,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   flash, it names the settings and the gestures per layer that the new firmware has no place for.
 - **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
   "Gestures on / off" and another still has it on, the ring opens for that one.
+- **Back up a trackball's firmware** (Expert mode, Linux and macOS): Kloopy reads all of it, together with its settings,
+  buttons and macros, into a file in the firmware list, and can flash it again. On Linux it needs the new udev rule.
 - **Scrolling a page changes nothing on it**: the wheel used to turn number fields, lists and sliders it passed over,
   and with saving at once the change went straight to the trackball.
 - **Flashing waits until you let go** (firmware): the trackball restarts for flashing only once every button is

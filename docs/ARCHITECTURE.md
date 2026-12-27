@@ -257,6 +257,7 @@ capability byte and still jumps at once.
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
 │  ├── firmware_log.py    What was flashed to which trackball      │
+│  ├── backup_dialog.py   The window for a firmware backup         │
 │  ├── boot_hold.py       The 2 s hold, and letting go again       │
 │  ├── flash_backup.py    What is on the trackball, as a .uf2 file │
 │  ├── flash_settings.py  Settings a flash reset: put them back    │
