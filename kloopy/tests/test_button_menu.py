@@ -8,9 +8,11 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QContextMenuEvent
-from PyQt6.QtWidgets import QApplication
 
 from kloopy import main_window
 from kloopy.devices import MODELS_BY_ID
@@ -28,7 +30,7 @@ Rejected = main_window.QDialog.DialogCode.Rejected
 class ButtonMenuTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

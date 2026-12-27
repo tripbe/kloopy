@@ -9,7 +9,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 
 from kloopy.custom_channel import CustomFwConfig, MoreSettings  # noqa: E402
 from kloopy.devices import MODEL_APLUS, with_gesture_cells  # noqa: E402
@@ -42,7 +43,7 @@ class WayOutTests(unittest.TestCase):
 
 class PageTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)

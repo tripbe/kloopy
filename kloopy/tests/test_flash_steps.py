@@ -11,7 +11,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import firmware_builder as fb  # noqa: E402
@@ -47,7 +50,7 @@ def uf2(pid=None, recipe=None, blocks=3, total=None, families=(RP2040,), base=0x
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)

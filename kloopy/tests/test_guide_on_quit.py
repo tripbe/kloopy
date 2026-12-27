@@ -11,6 +11,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QTimer  # noqa: E402
 from PyQt6.QtGui import QCloseEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
@@ -27,7 +29,7 @@ KEEP, STOP, CANCEL = "Keep it running", "Quit it too", "Cancel"
 
 class GuideOnQuitTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.store = ProfileStore(base_dir=Path(tmp.name))

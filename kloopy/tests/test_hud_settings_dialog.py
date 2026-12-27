@@ -10,14 +10,15 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 
 from kloopy import hud, platform_support  # noqa: E402
 
 
 class HudSettingsDialogTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "hud.json"
         patches = [

@@ -10,9 +10,10 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from kloopy import key_dialog as kd, macro_editor as me  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -25,7 +26,7 @@ CTRL_C = [("down", 0xE0), ("tap", 0x06), ("up", 0xE0)]
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         kd.RECENT.clear()
 
     def dialog(self, **kw):

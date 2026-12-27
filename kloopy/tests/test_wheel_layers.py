@@ -11,7 +11,9 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QDialog, QLabel, QMessageBox  # noqa: E402
 
 from kloopy.custom_channel import (  # noqa: E402
     WHEEL_MODE_CUSTOM_KEYS as KEYS, WHEEL_MODE_HORIZ_SCROLL as HORIZ, WHEEL_MODE_INHERIT as INHERIT,
@@ -31,7 +33,7 @@ T = 0x0001
 
 class WheelLayerTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)

@@ -12,8 +12,9 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy import hud  # noqa: E402
@@ -40,7 +41,7 @@ def tearDownModule():
         p.stop()
 
 REPO = Path(__file__).resolve().parents[2]
-app = QApplication.instance() or QApplication([])
+app = qt_app()
 TRNS, TO = 0x0001, 0x5200
 
 

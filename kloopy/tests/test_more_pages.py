@@ -12,7 +12,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 
 from kloopy import main_window  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
@@ -25,7 +26,7 @@ from kloopy.profiles import ProfileStore  # noqa: E402
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

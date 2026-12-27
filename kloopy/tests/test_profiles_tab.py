@@ -9,7 +9,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from kloopy import file_dialogs, profile_library as lib, profiles_tab
 from kloopy.devices import MODELS_BY_ID
@@ -26,7 +29,7 @@ YES, NO = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
 class ProfilesTabTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

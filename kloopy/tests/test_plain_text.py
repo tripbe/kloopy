@@ -8,6 +8,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import QMimeData, QPointF, Qt
 from PyQt6.QtGui import QDropEvent, QTextDocument
@@ -28,7 +31,7 @@ def shown(text: str) -> str:
 class PlainTextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        cls.app = qt_app()
 
     def test_plain(self):
         self.assertEqual(plain_text.plain("Copy\nPaste"), "Copy\nPaste")
@@ -76,7 +79,7 @@ class PlainTextTests(unittest.TestCase):
 class DropTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # Qt's events need one
+        cls.app = qt_app()  # Qt's events need one
 
     def event(self, raw: bytes, cls=OwnDrop):
         self.md = QMimeData()

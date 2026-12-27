@@ -11,6 +11,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -20,7 +22,7 @@ from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 
-app = QApplication.instance() or QApplication([])
+app = qt_app()
 from unittest import mock  # noqa: E402
 
 from kloopy import keycodes  # noqa: E402
@@ -907,7 +909,7 @@ class GuideThemeTests(unittest.TestCase):
 
     def test_colours(self):
         from PyQt6.QtGui import QColor, QPalette
-        QApplication.instance() or QApplication([])
+        qt_app()
         light, dark = QPalette(QColor("#eeeeee")), QPalette(QColor("#222222"))
 
         def theme(name, pal=light, layer=None):

@@ -6,6 +6,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.devices import MODEL_APLUS, MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -42,8 +44,7 @@ class LedFadeProtocolTests(unittest.TestCase):
 
 class LedFadeTabTests(unittest.TestCase):
     def setUp(self):
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def _panel(self, supported=True):
         from kloopy.custom_tabs import CustomFirmwarePanel
@@ -76,8 +77,7 @@ class LedFadeTabTests(unittest.TestCase):
 
 class LedPulseTests(unittest.TestCase):
     def setUp(self):
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def test_capability(self):
         self.assertTrue(cc.CustomChannelClient(MockPloopyDevice(model=MODEL_APLUS).xfer)
