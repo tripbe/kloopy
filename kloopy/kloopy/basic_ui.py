@@ -472,7 +472,12 @@ class BasicPointerPage(QWidget):
         for row in self.rows:
             t.addWidget(row)
         self.chk_accel = self._mirror("Pointer acceleration: slow movements get more precise", p.chk_accel_en)
-        t.addWidget(self.chk_accel)
+        accel = QHBoxLayout()
+        accel.addWidget(self.chk_accel)
+        self.btn_accel_help = p.acceleration_help()
+        accel.addWidget(self.btn_accel_help)
+        accel.addStretch(1)
+        t.addLayout(accel)
         t.addWidget(muted("Well worth trying, and you may not need Sniper any more. Use only one acceleration: "
                           "switch off your system's own. Made by drashna, burkfers and Wimads."))
         self.btn_flat = QPushButton("Switch off KDE's acceleration for this trackball")

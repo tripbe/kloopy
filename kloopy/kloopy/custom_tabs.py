@@ -38,6 +38,7 @@ from .plain_text import QMessageBox, plain
 from .pages import set_row_visible
 from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted, short_file_name
 from .devices import MODELS_BY_ID
+from .explain import ACCELERATION, AccelerationCurve, HelpButton, add_to_title
 from .handedness import can_mirror, mirror_wheel, mirror_wheels
 from .dragged import dropped_code
 from .custom_channel import (
@@ -1150,10 +1151,10 @@ class CustomFirmwarePanel(QWidget):
 
         acc_box = QGroupBox("Pointer acceleration, on the trackball")
         self.accel_box = acc_box
+        add_to_title(acc_box, self.acceleration_help())
         af = QFormLayout(acc_box)
         intro = QLabel(
-            "Slow movements get slower and more precise, fast ones keep the full DPI. It works the same on "
-            "every computer, and you may not need Sniper any more. By "
+            "Slow movements get slower and more precise, fast ones keep the full DPI. By "
             "<a href='https://github.com/drashna/qmk_modules/tree/main/pointing_device_accel'>drashna, "
             "burkfers and Wimads</a>.")
         intro.setWordWrap(True)
@@ -1203,6 +1204,10 @@ class CustomFirmwarePanel(QWidget):
         v.addStretch(1)
         self._show_accel_hint()
         return w
+
+    def acceleration_help(self) -> HelpButton:
+        """A "?" for pointer acceleration, with the curve of the values here."""
+        return HelpButton(ACCELERATION, "Pointer acceleration", lambda: AccelerationCurve(self))
 
     def _show_dpi_steps(self, _value: int = 0) -> None:
         for i, sp in enumerate(self._dpi_spins):

@@ -1,6 +1,7 @@
-"""Help > Troubleshooting: one window with a topic list, a search and the text.
+"""The Help window: one window with a topic list, a search and the text.
 
-The text is data/help/troubleshooting.md. Each topic is a "## Title" with a line
+The text is data/help/troubleshooting.md and settings.md (what the settings are for; explain.py shows
+its topics beside the settings). Each topic is a "## Title" with a line
 "<!-- id: some-id -->" directly above; `open_help("some-id")` opens it there.
 """
 
@@ -10,7 +11,7 @@ import platform
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from PyQt6 import sip
 from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR, Qt, QUrl
@@ -36,12 +37,14 @@ from .about_dialog import PROJECT_URL
 from .basic_ui import muted
 
 HELP_FILE = resources.DATA_DIR / "help" / "troubleshooting.md"
+SETTINGS_FILE = resources.DATA_DIR / "help" / "settings.md"
 
 # topics the app links to; a test checks that the file has them
 NOT_FOUND = "not-found"
 FLASH_STUCK = "flash-stuck"
 MAP_GONE = "map-gone"
 MACRO_WRONG = "macro-wrong"
+ACCELERATION = "acceleration"  # in SETTINGS_FILE
 LINKED_TOPICS = (NOT_FOUND, FLASH_STUCK, MAP_GONE, MACRO_WRONG)
 
 _ID = re.compile(r"<!--\s*id:\s*([\w-]+)\s*-->")
@@ -52,6 +55,7 @@ class Topic:
     id: str
     title: str
     text: str  # Markdown, without the title
+    group: str = ""  # its heading in the list
 
     def matches(self, words: List[str]) -> bool:
         hay = f"{self.title}\n{self.text}".casefold()
@@ -86,11 +90,17 @@ class HelpWindow(QDialog):
     def __init__(self, report: Optional[Callable[[], str]] = None, parent: Optional[QWidget] = None,
                  path: Optional[Path] = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Troubleshooting")
+        self.setWindowTitle("Help")
         self.setModal(False)
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self._report = report
         self.topics = load_topics(path)
+        for topic in self.topics[1:]:
+            topic.group = "When something doesn't work"
+        for topic in load_topics(SETTINGS_FILE):
+            if topic.id:  # not the introduction
+                topic.group = "What the settings are for"
+                self.topics.append(topic)
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search the help")
@@ -100,7 +110,16 @@ class HelpWindow(QDialog):
         self.list.setAccessibleName("Topics")
         self.list.setWordWrap(True)
         self.list.setSpacing(3)
+        group = ""
         for topic in self.topics:
+            if topic.group != group:
+                group = topic.group
+                head = QListWidgetItem(group)
+                head.setFlags(Qt.ItemFlag.NoItemFlags)
+                bold = head.font()
+                bold.setBold(True)
+                head.setFont(bold)
+                self.list.addItem(head)
             item = QListWidgetItem(topic.title)
             item.setData(Qt.ItemDataRole.UserRole, topic)
             self.list.addItem(item)
@@ -144,12 +163,16 @@ class HelpWindow(QDialog):
 
     def show_topic(self, topic_id: str) -> bool:
         """False when there is no such topic; the window stays where it is then."""
-        for i, topic in enumerate(self.topics):
-            if topic.id == topic_id:
+        for i, topic in self._rows():
+            if topic is not None and topic.id == topic_id:
                 self.search.clear()  # it could hide the topic
                 self.list.setCurrentRow(i)
                 return True
         return False
+
+    def _rows(self) -> List[Tuple[int, Optional[Topic]]]:
+        """Every row of the list with its topic; None: a heading."""
+        return [(i, self.list.item(i).data(Qt.ItemDataRole.UserRole)) for i in range(self.list.count())]
 
     def _to_search(self) -> None:
         self.search.setFocus()
@@ -161,7 +184,11 @@ class HelpWindow(QDialog):
     def _filter(self) -> None:
         words = self._words()
         first = None
-        for i, topic in enumerate(self.topics):
+        groups = {t.group for t in self.topics if t.matches(words)}
+        for i, topic in self._rows():
+            if topic is None:
+                self.list.item(i).setHidden(self.list.item(i).text() not in groups)
+                continue
             hit = topic.matches(words)
             self.list.item(i).setHidden(not hit)
             if hit and first is None:
@@ -177,9 +204,11 @@ class HelpWindow(QDialog):
         if item is None:
             return
         topic = item.data(Qt.ItemDataRole.UserRole)
-        text = f"## {topic.title if topic.id else 'Troubleshooting'}\n\n{topic.text}"
+        text = f"## {topic.title if topic.id else 'Help'}\n\n{topic.text}"
         if not topic.id:  # the overview leads to every topic
-            text += "\n" + "".join(f"- [{t.title}](#{t.id})\n" for t in self.topics if t.id)
+            for group in dict.fromkeys(t.group for t in self.topics if t.id):
+                text += f"\n### {group}\n\n" + "".join(
+                    f"- [{t.title}](#{t.id})\n" for t in self.topics if t.id and t.group == group)
         self.view.setMarkdown(text)
         self._mark()
 
