@@ -11,7 +11,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import qt_app, wide_font  # noqa: E402
 from PyQt6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -279,7 +279,8 @@ class FirmwareWindowTests(SetupCase):
         dlg._sources[bd.BUILD].setChecked(True)
         self.app.processEvents()
         area = dlg._details.currentWidget()
-        self.assertEqual(area.horizontalScrollBar().maximum(), 0)  # it fits
+        if wide_font() < 1.2:  # not with the double-width font of Qt's offscreen platform on Windows
+            self.assertEqual(area.horizontalScrollBar().maximum(), 0)  # it fits
         dlg.btn_setup.click()
         self.assertEqual(dlg._setup.method, fm.METHOD_CLOUD)
 

@@ -14,6 +14,7 @@ from test_trackball_copy import configured  # noqa: E402
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
+from kloopy import backup_dialog
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import copy_dialog as cd  # noqa: E402
 from kloopy import firmware_log, name_dialog, trackball_names  # noqa: E402
@@ -500,7 +501,10 @@ class MainWindowTests(CopyCase):
         with self.assertLogs(cd.get_logger(), "INFO") as log:
             self.win._log("hello")
         self.assertEqual(log.records[0].device.strip("[] "), "<b>Desk</b> & co")
-        for opened in (self.win._open_build_flash_dialog, self.win._open_backup_dialog):
+        windows = [self.win._open_build_flash_dialog]
+        if backup_dialog.available():  # not on Windows
+            windows.append(self.win._open_backup_dialog)
+        for opened in windows:
             opened()
             dlg = self.win._open_flash_dialog()
             self.assertIn("Desk", dlg.windowTitle())

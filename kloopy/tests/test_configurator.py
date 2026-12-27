@@ -1962,6 +1962,9 @@ class PlatformSupportTests(unittest.TestCase):
             self.assertIn("(", device_labels(found[:1])[0])
 
     def test_two_of_a_model_are_told_apart(self):
+        from unittest import mock
+
+        from kloopy import platform_support as ps
         from kloopy.devices import MODEL_APLUS, MODEL_NANO2
         from kloopy.hid_device import DiscoveredDevice
         from kloopy.main_window import device_labels
@@ -1971,8 +1974,10 @@ class PlatformSupportTests(unittest.TestCase):
 
         a = MODEL_APLUS.short_name
         two = [one("/dev/hidraw1", "E660AAAA1A2B", "3-1.1"), one("/dev/hidraw2", "E660AAAA3C4D", "3-2")]
-        self.assertEqual(device_labels(two + [one("/dev/hidraw3", "E1", "1-1", MODEL_NANO2)]),
-                         ["A+ …1A2B, USB 3-1.1", "A+ …3C4D, USB 3-2", f"{MODEL_NANO2.short_name} (/dev/hidraw3)"])
+        for linux, path in ((True, " (/dev/hidraw3)"), (False, "")):
+            with mock.patch.object(ps, "IS_LINUX", linux):
+                self.assertEqual(device_labels(two + [one("/dev/hidraw3", "E1", "1-1", MODEL_NANO2)]),
+                                 ["A+ …1A2B, USB 3-1.1", "A+ …3C4D, USB 3-2", MODEL_NANO2.short_name + path])
         self.assertEqual(device_labels([one("p", "", "3-1"), one("q", "", "3-2")]), ["A+ USB 3-1", "A+ USB 3-2"])
         self.assertEqual(device_labels([one("p", "", ""), one("q", "", "")]), [f"{a} #1", f"{a} #2"])
 
