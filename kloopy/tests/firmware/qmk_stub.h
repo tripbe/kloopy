@@ -45,6 +45,7 @@ static inline uint32_t timer_elapsed32(uint32_t t) { return fake_now - t; }
 bool matrix_is_on(uint8_t row, uint8_t col);
 void reset_keyboard(void);
 void register_code16(uint16_t kc);
+void tap_code16(uint16_t kc);
 void unregister_code16(uint16_t kc);
 void layer_on(uint8_t l);
 void layer_off(uint8_t l);

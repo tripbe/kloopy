@@ -80,7 +80,8 @@ BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x00AD: ("KC_MSTP", "Media Stop"),
     0x00AE: ("KC_MPLY", "Play / Pause"),
     0x00AF: ("KC_MSEL", "Media Select"),
-    0x00B3: ("KC_CALC", "Calculator"),
+    0x00B2: ("KC_CALC", "Calculator"),
+    0x00B3: ("KC_MYCM", "My Computer / Files"),
     0x00B6: ("KC_WBAK", "Browser Back"),
     0x00B7: ("KC_WFWD", "Browser Forward"),
     0x00B9: ("KC_WREF", "Browser Refresh"),
@@ -147,6 +148,13 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E4D: ("PKC_TASK_PREV", "Task Switch Previous"),
     0x7E4E: ("PKC_CLICK_GESTURE", "Click / Hold for Gestures"),
     **{0x7E4F + i: (f"PKC_TH_{i}", f"Tap/Hold Slot {i + 1}") for i in range(8)},
+    0x7E57: ("PKC_GESTURE_LOCK", "Gestures On/Off (ball makes gestures)"),
+    0x7E58: ("PKC_GESTURE_ONCE", "Next Flick Is a Gesture"),
+    0x7E59: ("PKC_ZOOM", "Zoom with the Ball (Ctrl)"),
+    0x7E5A: ("PKC_ZOOM_CMD", "Zoom with the Ball (Cmd)"),
+    0x7E5B: ("PKC_DRAG_ACTION_2", "Drag Action 2 (ball sends keys)"),
+    0x7E5C: ("PKC_LAYER_UP", "Layer Up (next layer in use)"),
+    0x7E5D: ("PKC_LAYER_DOWN", "Layer Down (previous layer in use)"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -299,6 +307,9 @@ _HOLD_ONLY_PLOOPY = {
     0x7E4A: "it tells hold from double tap",
     0x7E4B: "drag action works while held",
     0x7E4E: "gestures need the button held",
+    0x7E59: "zoom works while held",
+    0x7E5A: "zoom works while held",
+    0x7E5B: "drag action works while held",
 }
 
 
@@ -319,6 +330,23 @@ def gesture_tap_problem(code: int) -> Optional[str]:
         return "a tap/hold slot tells a tap from a hold"
     reason = _HOLD_ONLY_PLOOPY.get(code)
     return reason
+
+
+def wheel_turn_problem(code: int, any_action: bool) -> Optional[str]:
+    """Why turning a wheel can't do `code`, or None. any_action: firmware with CAP3_LAYER_STEP,
+    which runs more than plain keys there (firmware pk_tap_action)."""
+    code &= 0xFFFF
+    if code <= 0x1FFF:
+        return None
+    problem = gesture_tap_problem(code)
+    if problem:
+        return problem
+    if not any_action:
+        return "on the wheels it needs the firmware from Kloopy 0.6 or newer"
+    if (code in (0x7E00, 0x7E01) or 0x7E40 <= code <= LAYER_DOWN or QK_MACRO <= code < QK_MACRO + 128
+            or QK_TO <= code < QK_TO + 0x20 or QK_TG <= code < QK_TG + 0x20):
+        return None
+    return "the firmware can't do it when a wheel turns"
 
 
 LAYER_BASES: Dict[str, int] = {
@@ -690,6 +718,13 @@ def short_button_label(code: int, names: LayerNames = None) -> str:
         0x7E4D: "Task\nPrev",
         0x7E4E: "Click /\nGesture",
         **{0x7E4F + i: f"Tap/Hold\n{i + 1}" for i in range(8)},
+        0x7E57: "Gestures\nOn/Off",
+        0x7E58: "Next\nGesture",
+        0x7E59: "Zoom\nBall",
+        0x7E5A: "Zoom\nCmd",
+        0x7E5B: "Drag\nAction 2",
+        0x7E5C: "Layer\nUp",
+        0x7E5D: "Layer\nDown",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -1056,8 +1091,8 @@ APLUS_BUTTONS: Tuple[ButtonSpec, ...] = (
 )
 
 DEFAULT_LAYER_NAMES: Tuple[str, ...] = (
-    "L0: Base (Right)",
-    "L1: Base (Left)",
+    "L0: Base",
+    "L1: Custom 1",
     "L2: Control",
     "L3: KDE Linux",
     "L4: Custom 4",
@@ -1068,15 +1103,20 @@ DEFAULT_LAYER_NAMES: Tuple[str, ...] = (
 
 # Stock Ploopy A+ factory keymap (8 layers x 8 cols, ordered col 0..7)
 FACTORY_KEYMAP: List[List[int]] = [
-    [0x00D1, 0x00D4, 0x00D5, 0x7E45, 0x00D2, 0x00D3, 0x7E44, 0x5262],  # L0 RH
-    [0x00D3, 0x00D2, 0x7E45, 0x00D4, 0x00D5, 0x00D1, 0x5262, 0x7E44],  # L1 LH
-    [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],  # L2 Ctrl
+    [0x00D1, 0x00D4, 0x00D5, 0x7E45, 0x00D2, 0x00D3, 0x7E44, 0x5262],  # L0
+    [0x0001] * 8,
+    [0x0000, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],  # L2 Ctrl
     [0x0001] * 8,
     [0x0001] * 8,
     [0x0001] * 8,
     [0x0001] * 8,
     [0x0001] * 8,
 ]
+
+# What layer 1 (the left-handed base layer) and the first key of layer 2 are in stock firmware and
+# in Kloopy's before 0.6
+STOCK_LEFT_LAYER: List[int] = [0x00D3, 0x00D2, 0x7E45, 0x00D4, 0x00D5, 0x00D1, 0x5262, 0x7E44]
+MIRROR_KEY = 0x7E40
 
 # Recommended Layer 3 keymap for KDE Plasma 6 (col 0..7)
 # col 0 (Lower-L): KDE Overview (Meta+W)
@@ -1210,7 +1250,23 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
 }
 
 
-def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> List[Tuple[str, int]]:
+LAYER_UP, LAYER_DOWN = 0x7E5C, 0x7E5D
+LAYER_STEP_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_LAYER_STEP (0.6)
+    ("Layer up: next layer in use", LAYER_UP),
+    ("Layer down: previous layer in use", LAYER_DOWN),
+)
+
+BALL_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_BALL_KEYS (0.6)
+    ("Gestures On/Off: the ball makes gestures until pressed again", 0x7E57),
+    ("Next Flick Is a Gesture (press and let go, then flick)", 0x7E58),
+    ("Zoom with the Ball: hold and roll (Ctrl + scroll)", 0x7E59),
+    ("Zoom with the Ball: hold and roll (Cmd + scroll, macOS)", 0x7E5A),
+)
+
+
+def ploopy_mouse_items_for_model(
+    model_id: str, has_custom_fw: bool = False, has_ball_keys: bool = False, has_more: bool = False
+) -> List[Tuple[str, int]]:
     """Return model-specific Ploopy & Mouse keycode options for the active device."""
     common_mouse: List[Tuple[str, int]] = [
         ("Left Click (MS_BTN1)", 0x00D1),
@@ -1264,6 +1320,8 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
             ("Horiz Wheel: Scroll/Arrows (A+)", 0x7E42),
         ]
         if has_custom_fw:
+            # Kloopy mirrors the layout itself (left_hand.py); the key still works where it is set
+            model_specific = [item for item in model_specific if item[1] != MIRROR_KEY]
             model_specific.insert(3, ("Sniper / Precision DPI Hold (Custom FW)", 0x7E48))
             model_specific[4:4] = [
                 ("Sniper DPI Toggle (Custom FW v2)", 0x7E49),
@@ -1278,6 +1336,10 @@ def ploopy_mouse_items_for_model(model_id: str, has_custom_fw: bool = False) -> 
         ("Transparent (KC_TRNS)", 0x0001),
         ("Disabled (KC_NO)", 0x0000),
     ]
+    if has_custom_fw and has_ball_keys:
+        model_specific += BALL_KEYS
+    if has_custom_fw and has_more:
+        model_specific.append(("Drag Action 2: Ball Sends Keys (second set)", 0x7E5B))
     return common_mouse + model_specific + tail
 
 

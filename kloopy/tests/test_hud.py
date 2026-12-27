@@ -11,6 +11,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -20,7 +22,7 @@ from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 
-app = QApplication.instance() or QApplication([])
+app = qt_app()
 from unittest import mock  # noqa: E402
 
 from kloopy import keycodes  # noqa: E402
@@ -371,6 +373,7 @@ class GuideModeAndStartTests(unittest.TestCase):
              mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
              mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
+            win.set_guide_on_quit("keep")  # closing it must not ask here
             try:
                 self.assertEqual(started, [])  # offline preview: never
                 with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
@@ -418,11 +421,28 @@ class KWinCursorTests(unittest.TestCase):
         QObject.__init__(c)
         c.ok, c._loaded, c._callback = True, False, None
         c._kwin, c._accel = self.FakeIface(), self.FakeIface()
-        c._script = Path("/tmp/x.js")
+        c._script = None
         c._timeout = QTimer(c)
         c._timeout.setSingleShot(True)
         c._timeout.timeout.connect(c._no_answer)
         return c
+
+    @unittest.skipUnless(os.name == "posix", "KDE")
+    def test_the_script_is_private_and_removed(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+            folder, victim = Path(tmp) / "kloopy", Path(tmp) / "victim"
+            folder.mkdir()
+            victim.write_text("mine")
+            (folder / "hud_cursor.js").symlink_to(victim)
+            c = self._cursor()
+            c._script = hud.KWinCursor._write_script("org.kloopy.Hud.p1")
+            self.assertEqual(c._script, folder / "hud_cursor.js")
+            self.assertFalse(c._script.is_symlink())
+            self.assertEqual((folder.stat().st_mode & 0o777, c._script.stat().st_mode & 0o777), (0o700, 0o600))
+            self.assertIn('callDBus("org.kloopy.Hud.p1"', c._script.read_text())
+            self.assertEqual(victim.read_text(), "mine")
+            c.stop()
+            self.assertEqual(list(folder.iterdir()), [])
 
     def test_no_load_per_gesture(self):
         c = self._cursor()
@@ -906,7 +926,7 @@ class GuideThemeTests(unittest.TestCase):
 
     def test_colours(self):
         from PyQt6.QtGui import QColor, QPalette
-        QApplication.instance() or QApplication([])
+        qt_app()
         light, dark = QPalette(QColor("#eeeeee")), QPalette(QColor("#222222"))
 
         def theme(name, pal=light, layer=None):
@@ -955,7 +975,7 @@ class LayerNameDefaultTests(unittest.TestCase):
     def test_defaults_fill_the_gaps(self):
         from kloopy.devices import MODELS_BY_ID
         names = hud.layer_names_with_defaults(MODELS_BY_ID["aplus"], {4: "Browsing", 5: ""})
-        self.assertEqual(names[1], "Base (Left)")
+        self.assertEqual(names[1], "Custom 1")
         self.assertEqual(names[2], "Control")
         self.assertEqual(names[4], "Browsing")
         self.assertEqual(names[5], "Custom 5")

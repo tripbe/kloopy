@@ -12,8 +12,9 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy import hud  # noqa: E402
@@ -40,7 +41,7 @@ def tearDownModule():
         p.stop()
 
 REPO = Path(__file__).resolve().parents[2]
-app = QApplication.instance() or QApplication([])
+app = qt_app()
 TRNS, TO = 0x0001, 0x5200
 
 
@@ -83,7 +84,7 @@ class ModelTests(unittest.TestCase):
         self.assertIn("#    define MATRIX_COLS 9", cfg)
         self.assertIn("#    define PK_GESTURE_CELL_COL 1", cfg)
         # switching between the plain and the wider button map resets it (pk_check_layer_count)
-        self.assertIn("#    define PK_KEYMAP_SHAPE (DYNAMIC_KEYMAP_LAYER_COUNT | 0x40)",
+        self.assertIn("(DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))",
                       (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8"))
         hdr = (REPO / "firmware/common/ploopy_kde.h").read_text(encoding="utf-8")
         self.assertIn(f"#define PK_CAP2_LAYER_GESTURES 0x{cc.CAP2_LAYER_GESTURES:02X}", hdr)
@@ -447,6 +448,7 @@ class GesturePanelTests(unittest.TestCase):
             c.deleteLater()
 
     def test_trigger_text(self):
+        from kloopy.keycodes import STOCK_LEFT_LAYER
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
         with tempfile.TemporaryDirectory() as tmp:
@@ -455,7 +457,9 @@ class GesturePanelTests(unittest.TestCase):
             try:
                 self.assertIn("#7", win._gesture_trigger_text(0))   # left wheel press
                 self.assertIn("#7", win._gesture_trigger_text(3))   # transparent: falls through
-                self.assertIn("#8", win._gesture_trigger_text(1))   # left-handed layer
+                self.assertIn("#7", win._gesture_trigger_text(1))   # empty, too
+                win.keymap[1][:8] = STOCK_LEFT_LAYER
+                self.assertIn("#8", win._gesture_trigger_text(1))   # the older left-handed layer
                 self.assertTrue(win._gesture_trigger_text(2).startswith("No gesture button"))
                 self.assertIn(win._gesture_trigger_text(win.current_layer), win.custom_fw_panel.lbl_gest_layer.text())
             finally:

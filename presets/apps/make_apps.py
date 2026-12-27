@@ -219,6 +219,7 @@ def build(app: App, system: str, product: str) -> Profile:
         name=f"{app.title} ({SYSTEMS[system]}, {model.short_name}{', gestures' if product.endswith('-gestures') else ''})", keymap=[[code(a) for a in place.buttons]],
         layer_names=[f"L{LAYER}: {app.title}"], notes=notes, created_at=CREATED, device=model.model_id,
         layer_indices=[LAYER], layer_wheels=wheels, layer_action_names={LAYER: names},
+        hand="right" if model.mirror_cols else "",
     )
 
 

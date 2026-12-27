@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from pathlib import Path
+import tempfile
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -48,12 +49,18 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, 
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
+from .platform_support import make_private
 from .custom_channel import (
     CAP_LEDS,
     CAP_WHEELS,
+    AUTO_LEARN,
+    AUTO_OFF,
+    AUTO_PRACTICE,
+    EVT_GESTURE_AUTO,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    EVT_LAYER,
     GESTURE_NONE,
     CustomChannelClient,
     GestureEvent,
@@ -73,6 +80,12 @@ IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5
 SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
+HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
+HELD_FAINT = 0.25    # ... to this share of its opacity
+LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
+    AUTO_LEARN: ("Learning: press any trackball button to stop",),
+    AUTO_PRACTICE: ("Learning: press any trackball button to stop", "Practice: nothing is carried out"),
+}
 SETTINGS_FILE = "hud.json"
 
 
@@ -84,6 +97,9 @@ SETTINGS_FILE = "hud.json"
 RING_OFFSETS = ("center", "above", "below", "left", "right")
 STYLES = ("disc", "pie", "labels", "minimal")
 THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
+
+
+LAYER_MESSAGES = ("off", "wheel", "all")
 
 
 @dataclass
@@ -106,6 +122,11 @@ class HudSettings:
     color_back: str = "#16181c"    # the three colours of the theme "custom"
     color_text: str = "#ebebf0"
     color_accent: str = "#3daee9"
+    learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
+    action_message: bool = False   # after a quick gesture (ring not shown): "→ Next Desktop" briefly
+    action_message_ms: int = 800   # ... for this long (300-3000)
+    layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
+    layer_message_ms: int = 800    # ... for this long (300-3000)
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -118,7 +139,7 @@ class HudSettings:
             s.buttons = d["buttons"]
         if isinstance(d.get("debug"), bool):
             s.debug = d["debug"]
-        for key in ("layer_border", "show_keys", "tray_layer"):
+        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message"):
             if isinstance(d.get(key), bool):
                 setattr(s, key, d[key])
         if d.get("style") in STYLES:
@@ -140,6 +161,16 @@ class HudSettings:
             s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
         except (TypeError, ValueError):
             pass
+        try:
+            s.action_message_ms = max(300, min(3000, int(d.get("action_message_ms", s.action_message_ms))))
+        except (TypeError, ValueError):
+            pass
+        try:
+            s.layer_message_ms = max(300, min(3000, int(d.get("layer_message_ms", s.layer_message_ms))))
+        except (TypeError, ValueError):
+            pass
+        if d.get("layer_message") in LAYER_MESSAGES:
+            s.layer_message = d["layer_message"]
         if d.get("position") in ("pointer", "center"):
             s.position = d["position"]
         return s
@@ -161,9 +192,16 @@ def load_settings(path: Optional[Path] = None) -> HudSettings:
 
 def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
     path = path or settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private(path.parent)
+    data = asdict(settings)
+    try:  # keys this version doesn't know (a later one's) stay as they were
+        old = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(old, dict):
+            data = {**{k: v for k, v in old.items() if k not in data}, **data}
+    except (OSError, ValueError):
+        pass
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -328,9 +366,12 @@ def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
 class DeviceLink:
     """One open trackball: event lease, event reports, gesture labels."""
 
-    def __init__(self, device, key: str) -> None:
+    sets_action_names = True  # for the whole process; Kloopy's own window has its own
+
+    def __init__(self, device, key: str, serial: str = "") -> None:
         self.device = device
         self.key = key
+        self.serial = serial  # USB serial number: finds the user's name for it; never logged
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -382,6 +423,10 @@ class DeviceLink:
         self.active_layer = tel.active_layer
         return True
 
+    def log_name(self) -> str:
+        """For the log: the user's name or the model, never the serial number or the port."""
+        return trackball_name(self.serial) or _only_model(self.device.model.short_name)
+
     def layer_color(self, layer: int) -> str:
         """The layer's colour: the A+ LED colour set for it, else the colour Kloopy shows."""
         from .canvas import LAYER_RING_COLORS
@@ -395,7 +440,8 @@ class DeviceLink:
         self.macro_names = load_macro_names(self.device.model.model_id)
         self.layer_names = layer_names_with_defaults(
             self.device.model, load_layer_names(self.device.model.model_id))
-        apply_action_names()
+        if self.sets_action_names:
+            apply_action_names()
         self.action_names = load_action_names_per_layer(self.device.model.model_id)
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
@@ -631,16 +677,16 @@ def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLin
         dev = PloopyDevice(d.path, d.model)
         try:
             dev.connect()
-            link = DeviceLink(dev, d.path)
+            link = DeviceLink(dev, d.path, getattr(d, "serial", "") or "")
             if link.start():
-                log.info("Gesture guide: %s (%s)", d.model.name, d.path)
+                log.info("Gesture guide: %s", link.log_name())
                 links.append(link)
             else:
-                log.info("%s: firmware without gesture events", d.model.name)
+                log.info("%s: firmware without gesture events", link.log_name())
                 known[d.path] = None  # don't ask again until it is replugged
                 dev.close()
         except (HidDeviceError, OSError) as exc:
-            log.info("%s: %s", d.model.name, exc)
+            log.info("%s: %s", _only_model(d.model.short_name), exc)
             dev.close()
     return links
 
@@ -694,15 +740,12 @@ class KWinCursor(QObject):
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
         self._accel = QDBusInterface("org.kde.kglobalaccel", "/component/kwin",
                                      "org.kde.kglobalaccel.Component", self._bus)
-        cache = platform_support.cache_base_dir() / "kloopy"
-        cache.mkdir(parents=True, exist_ok=True)
-        self._script = cache / "hud_cursor.js"
-        self._script.write_text(
-            f'registerShortcut("{self.SHORTCUT}", "{self.SHORTCUT}", "", function () {{\n'
-            f'    callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
-            "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n",
-            encoding="utf-8",
-        )
+        self._script: Optional[Path] = None
+        try:
+            self._script = self._write_script(self.service)
+        except OSError as exc:  # the guide then asks Qt, which knows less
+            log.warning("The script for the pointer position can't be written: %s", exc)
+            self.ok = False
         self._loaded = False
         self.map_point: Optional[Callable[[QPoint], QPoint]] = None  # xwayland: into Qt's coordinates
         self._timeout = QTimer(self)
@@ -711,6 +754,23 @@ class KWinCursor(QObject):
         self._timeout.timeout.connect(self._no_answer)
         if self.ok:
             self._load()
+
+    @classmethod
+    def _write_script(cls, service: str) -> Path:
+        """KWin runs this file, so nobody else may change it or choose where it is written."""
+        folder = platform_support.private_run_dir()
+        script = folder / "hud_cursor.js"
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix="hud_cursor-")  # a new file, 0600
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f'registerShortcut("{cls.SHORTCUT}", "{cls.SHORTCUT}", "", function () {{\n'
+                        f'    callDBus("{service}", "/cursor", "org.kloopy.Hud", "cursor", '
+                        "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n")
+            os.replace(tmp, script)  # a link in its place is replaced, not followed
+        except OSError:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return script
 
     def _load(self) -> None:
         self._kwin.call("unloadScript", self.PLUGIN)  # one left behind by a guide that crashed
@@ -745,6 +805,11 @@ class KWinCursor(QObject):
         if self.ok and self._loaded:
             self._kwin.call("unloadScript", self.PLUGIN)
             self._loaded = False
+        if self._script is not None:
+            try:
+                self._script.unlink(missing_ok=True)
+            except OSError as exc:
+                log.debug("Removing %s: %s", self._script, exc)
 
 
 def kwin_to_xwayland(pos: QPoint, scale: float, screens=None) -> QPoint:
@@ -830,6 +895,8 @@ class GestureRing(QWidget):
         self.threshold = 40
         self.hot = GESTURE_NONE      # direction it would fire now
         self.fired = GESTURE_NONE    # direction that fired (flash)
+        self.message = ""            # show_message: only this text in a pill, no ring
+        self.hint: Tuple[str, ...] = ()  # set_hint: lines under the centre (learn mode)
         self.opacity = 0.0
         self.max_opacity = 1.0  # HudSettings.opacity
         self._fade = QVariantAnimation(self)
@@ -922,6 +989,58 @@ class GestureRing(QWidget):
         self.fired, self.hot = direction, direction
         self.update()
 
+    def show_message(self, text: str, center: Optional[QPoint]) -> None:
+        """Only `text` in a small pill where the ring would be (after a quick gesture, or a
+        layer change). A message already showing is replaced in place: no move, no flicker."""
+        if self.isVisible():  # a message, or a ring fading out: replaced where it is
+            self.message = text
+            self._fade.stop()
+            self.opacity = 1.0
+            self.update()
+            return
+        self.message = text
+        self.show_at(center)
+
+    def showing_ring(self) -> bool:
+        """The ring itself is on screen (open, flashing or fading), not just a message."""
+        return self.isVisible() and not getattr(self, "message", "")
+
+    def clear_message(self) -> None:
+        """Gone at once (a new gesture replaces it)."""
+        if getattr(self, "message", ""):
+            self.message = ""
+            self._fade.stop()
+            self.opacity = 0.0
+            self.hide()
+
+    def set_hint(self, lines: Tuple[str, ...] = ()) -> None:
+        """Short lines inside the ring, under its centre ("Learning: …"); () for none."""
+        lines = tuple(lines)
+        if lines != getattr(self, "hint", ()):
+            self.hint = lines
+            self.update()
+
+    def rest(self) -> None:
+        """Back to rest between gestures, for a ring that stays open: no path, nothing lit."""
+        self.vector, self.hot, self.fired = (0, 0), GESTURE_NONE, GESTURE_NONE
+        self.update()
+
+    def dim(self, level: float) -> None:
+        """Fade to `level` and stay visible (a ring held open that isn't in use)."""
+        if not self.isVisible():
+            return
+        self._fade.stop()
+        self._fade.setStartValue(self.opacity)
+        self._fade.setEndValue(level)
+        self._fade.start()
+
+    def undim(self) -> None:
+        """Full strength again at once."""
+        if self.isVisible() and self.opacity < 1.0:
+            self._fade.stop()
+            self.opacity = 1.0
+            self.update()
+
     # -- showing --
 
     def show_at(self, center: Optional[QPoint]) -> None:
@@ -965,6 +1084,7 @@ class GestureRing(QWidget):
     def _fade_done(self) -> None:
         if self.opacity <= 0.01:
             self.hide()
+            self.message = ""
 
     # -- painting --
 
@@ -976,7 +1096,12 @@ class GestureRing(QWidget):
             return
         started = time.perf_counter()
         try:
+            if getattr(self, "message", ""):
+                self._paint_message(QPainter(self))
+                return
             self._paint(QPainter(self))
+            if getattr(self, "hint", ()):
+                self._paint_hint(QPainter(self))
         finally:
             took = time.perf_counter() - started
             self.paints = getattr(self, "paints", 0) + 1
@@ -1143,7 +1268,57 @@ class GestureRing(QWidget):
             y += m.height()
 
     def _layer_text_color(self, t: RingTheme) -> QColor:
-        return t.readable(self.border_color) if self.border_color is not None else t.soft
+        """"L3" and its name in the layer's colour, also without the coloured edge
+        (layer_border is about the edge; this says which layer is active)."""
+        color = self.border_color if self.border_color is not None else self.layer_color
+        return t.readable(color) if color is not None else t.soft
+
+    def _paint_message(self, p: QPainter) -> None:
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        font = QFont(self.font())
+        font.setPointSizeF(max(10.0, size / 26) * self.text_scale)
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        text = fm.elidedText(self.message, Qt.TextElideMode.ElideRight, size * 0.95)
+        w, h = fm.horizontalAdvance(text) + fm.height() * 1.4, fm.height() * 1.8
+        box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+        p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
+                 else (QPen(t.edge, 1.5) if t.edge else Qt.PenStyle.NoPen))
+        p.setBrush(t.fill())
+        p.drawRoundedRect(box, h / 2, h / 2)
+        p.setPen(t.text)
+        p.setFont(font)
+        p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+        p.end()
+
+    def _paint_hint(self, p: QPainter) -> None:
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        radius = size / 2 - 2
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        font = QFont(self.font())
+        font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
+        fm = QFontMetricsF(font)
+        y = c.y() + radius * 0.34
+        for line in self.hint:
+            text = fm.elidedText(line, Qt.TextElideMode.ElideRight, radius * 1.25)
+            path = QPainterPath()
+            path.addText(c.x() - fm.horizontalAdvance(text) / 2, y + fm.ascent(), font, text)
+            p.setPen(QPen(t.back, max(2.5, size / 130), Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)  # outlined, like the layer name: readable on anything
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(t.accent)
+            p.drawPath(path)
+            y += fm.height()
+        p.end()
 
     def _paint_layer_badge(self, p: QPainter, c: QPointF, size: int, radius: float, t: RingTheme) -> None:
         scale = min(self.text_scale, 1.1) if self.style == "pie" else self.text_scale  # stays in the middle
@@ -1315,7 +1490,13 @@ class HudTray(QObject):
         self.act_show.toggled.connect(self._toggle_shown)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
         menu.addSeparator()
-        menu.addAction("Back to layer 0 (drag scroll off)").triggered.connect(lambda: self.go_to_layer(0))
+        self.act_learn = menu.addAction("Learn gestures")
+        self.act_learn.setCheckable(True)
+        self.act_learn.triggered.connect(self._learn_clicked)
+        ctl.learning_changed.connect(self._learning_changed)
+        ctl.learning_result.connect(self._learning_result)
+        self.act_layer0 = menu.addAction("Back to layer 0 (drag scroll off)")
+        self.act_layer0.triggered.connect(lambda: self.go_to_layer(0))
         self._layers_menu = QMenu("Go to layer", menu)
         menu.addMenu(self._layers_menu)
         self._layers_shown: Optional[list] = None
@@ -1323,6 +1504,8 @@ class HudTray(QObject):
         menu.addSeparator()
         menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
         self._menu = menu  # keep it alive
+        # names given in Kloopy meanwhile: read again whenever the menu opens
+        menu.aboutToShow.connect(lambda: self.sync(self._ctl.settings))
         self.icon.setContextMenu(menu)
         self.icon.activated.connect(self._activated)
         self._layer_link: Optional[DeviceLink] = None  # the trackball whose layer the icon shows
@@ -1353,6 +1536,13 @@ class HudTray(QObject):
 
     def _fill_layers_menu(self) -> None:
         link = self._menu_link()
+        links = getattr(self._ctl, "links", {})
+        live = sum(1 for v in links.values() if v is not None)
+        # with several trackballs, say which one these entries are for
+        tag = f" ({link_label(links, link)})" if link is not None and live > 1 else ""
+        self.act_learn.setText("Learn gestures" + tag)
+        self.act_layer0.setText("Back to layer 0 (drag scroll off)" + tag)
+        self._layers_menu.setTitle("Go to layer" + tag)
         shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
         if shown != self._layers_shown:  # only then: rebuilding would close an open menu
             self._layers_shown = shown
@@ -1376,6 +1566,20 @@ class HudTray(QObject):
             self.layer_result.emit(*res)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _learn_clicked(self, checked: bool) -> None:
+        """The tick follows the firmware's events, not the click: it ends the mode itself too."""
+        self._learning_changed(self._ctl.learning)
+        self._ctl.set_learning(self._menu_link(), checked)
+
+    def _learning_changed(self, on: bool) -> None:
+        self.act_learn.blockSignals(True)
+        self.act_learn.setChecked(on)
+        self.act_learn.blockSignals(False)
+
+    def _learning_result(self, ok: bool, text: str) -> None:
+        if not ok:
+            self.icon.showMessage("Kloopy gesture guide", text, QSystemTrayIcon.MessageIcon.Warning, 10000)
 
     def _layer_switched(self, ok: bool, text: str) -> None:
         if not ok:
@@ -1412,7 +1616,7 @@ class HudTray(QObject):
         link = self._followed_link()
         if link is not None:
             layer = link.active_layer
-            text += f"\n{link.device.model.short_name}: L{layer} · {link.layer_title(layer)}"
+            text += f"\n{link_label(self._ctl.links, link)}: L{layer} · {link.layer_title(layer)}"
         return text
 
     def _nothing_found(self) -> None:
@@ -1478,6 +1682,8 @@ class HudController(QObject):
     status = pyqtSignal(str)
     settings_applied = pyqtSignal(object)  # HudSettings, for the tray icon
     layer_changed = pyqtSignal(object)     # DeviceLink whose active layer changed (tray)
+    learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
+    learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
 
     def __init__(
         self,
@@ -1505,7 +1711,14 @@ class HudController(QObject):
         self._renew = _timer(self, RENEW_MS, self.renew)
         self._scan = _timer(self, SCAN_MS, self.scan)
         self._delay = _timer(self, self.settings.delay_ms, self._delay_elapsed, single=True)
-        self._flash = _timer(self, FLASH_MS, self.ring.fade_out, single=True)
+        self._flash = _timer(self, FLASH_MS, self._flash_done, single=True)
+        # a ring held open (gestures without a held button): from open_held to close_held
+        self._held: Optional[DeviceLink] = None
+        self._held_layer = 0
+        self._auto_seen: Dict[str, tuple] = {}  # last EVT_GESTURE_AUTO per trackball (repeats)
+        self._auto_mode: Dict[str, int] = {}    # its AUTO_* now
+        self._idle = _timer(self, HELD_IDLE_MS, self._held_idle, single=True)
+        self._message = _timer(self, self.settings.action_message_ms, self.ring.fade_out, single=True)
 
     def start(self) -> None:
         if not self.settings.enabled:  # paused: no trackball opened, no events asked for
@@ -1518,8 +1731,11 @@ class HudController(QObject):
         """Release every trackball. Reader threads close their device themselves (within
         HIDAPI_WAIT_MAX_S on hidapi); with `wait` (quitting) this waits for them."""
         self._running = False
-        for t in (self._poll, self._renew, self._scan, self._delay, self._flash):
+        for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
             t.stop()
+        self._held = self._active = None
+        self._auto_seen.clear()
+        self._set_auto_mode(None, AUTO_OFF)
         readers, self.readers = self.readers, {}
         for reader in readers.values():
             reader.request_stop()
@@ -1605,9 +1821,13 @@ class HudController(QObject):
     def _on_reader_labels(self, key: str) -> None:
         """Fresh labels for the trackball whose gesture is open: show them."""
         link = self.links.get(key)
-        if link is None or link is not self._active:
+        if link is None or (link is not self._active and link is not self._held):
             return
-        layer = getattr(self, "_active_layer", 0)
+        self._show_layer(link, getattr(self, "_active_layer", 0))
+
+    def _show_layer(self, link: DeviceLink, layer: int) -> None:
+        """The ring's labels, colour, name and panel for `layer` of `link`."""
+        self._active_layer = layer
         self.ring.set_labels(link.labels_for(layer), link.four_way, link.title_for(layer))
         self.ring.set_layer_color(link.layer_color(layer) if self.settings.layer_border else None)
         self.ring.set_layer(layer, link.layer_names.get(layer, ""), link.layer_color(layer))
@@ -1632,15 +1852,21 @@ class HudController(QObject):
             del self.links[key]
 
     def _drop(self, key: str, exc: Exception) -> None:
-        log.info("Trackball %s gone: %s", key, exc)
         link = self.links.pop(key, None)
+        log.info("Trackball %s gone: %s", link.log_name() if link is not None else "", exc)
+        self._auto_seen.pop(key, None)
+        if self._auto_mode.pop(key, AUTO_OFF) in LEARN_HINTS:
+            self.learning_changed.emit(self.learning)
         if link is not None:
             try:
                 link.device.close()
             except Exception:
                 pass
-            if link is self._active:
+            if link is self._active or link is self._held:
+                was_held = link is self._held
                 self._cancel()
+                if was_held:
+                    self._open_waiting_held()
 
     def renew(self) -> None:
         for key, link in list(self.links.items()):
@@ -1667,6 +1893,16 @@ class HudController(QObject):
     # -- gestures --
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if ev.kind == EVT_LAYER:  # before everything: it may come during any gesture
+            self._on_layer_event(link, ev)
+            return
+        if ev.kind == EVT_GESTURE_AUTO:
+            self._on_auto(link, ev)
+            return
+        if self._held is not None:
+            if link is self._held:
+                self._held_event(link, ev)
+            return  # while one trackball holds the ring open, the others wait
         if ev.kind == EVT_GESTURE_START:
             self._begin(link, ev)
         elif link is not self._active:
@@ -1680,6 +1916,9 @@ class HudController(QObject):
     def _begin(self, link: DeviceLink, ev: GestureEvent) -> None:
         if not self.settings.enabled:
             return
+        self._message.stop()
+        self._pending_message = None
+        self.ring.clear_message()  # a new gesture replaces the message at once
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
@@ -1691,10 +1930,7 @@ class HudController(QObject):
             self.layer_changed.emit(link)
         self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
-        self.ring.set_labels(link.labels_for(ev.layer), link.four_way, link.title_for(ev.layer))
-        self.ring.set_layer_color(link.layer_color(ev.layer) if self.settings.layer_border else None)
-        self.ring.set_layer(ev.layer, link.layer_names.get(ev.layer, ""), link.layer_color(ev.layer))
-        self._set_panel(link, ev.layer)
+        self._show_layer(link, ev.layer)
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
@@ -1721,13 +1957,15 @@ class HudController(QObject):
 
     def _end(self, ev: GestureEvent) -> None:
         self._delay.stop()
-        was_active = self._active is not None
+        link, was_active = self._active, self._active is not None
         self._active = None
         self._poll.setInterval(IDLE_POLL_MS)
         if was_active:
             self._log_gesture(ev)
-        if not self._shown:
-            return  # quick gesture: the ring never appeared
+        if not self._shown:  # quick gesture: the ring never appeared
+            if link is not None:
+                self._show_action_message(link, ev)
+            return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
             self.ring.flash(ev.direction)
             self._flash.start()
@@ -1752,11 +1990,280 @@ class HudController(QObject):
                  ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
                  getattr(self.ring, "paints", 0), getattr(self.ring, "paint_max", 0.0) * 1000)
 
+    def _on_layer_event(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The trackball's layer changed (firmware with EVT_LAYER): the tray at once, the
+        open ring's labels, and the layer's name briefly if the settings want it."""
+        if ev.layer != link.active_layer:
+            link.active_layer = ev.layer
+            self.layer_changed.emit(link)
+        if self._held is link and ev.layer != self._held_layer:
+            self._held_layer = ev.layer
+            self._show_layer(link, ev.layer)
+        mode = self.settings.layer_message
+        if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled:
+            return
+        if self._ring_busy():
+            if self._flash.isActive() and self._held is None and self._active is None:
+                # a flash finishing (e.g. the gesture that left a layer with ball gestures):
+                # the message follows it instead of being lost
+                self._pending_message = (link.layer_title(ev.layer), link.layer_color(ev.layer),
+                                         self.settings.layer_message_ms)
+            return  # a ring open, held or on its way wins: no message over it
+        # always in its colour: `layer_border` is about the ring's edge, this is about the layer
+        self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), self.settings.layer_message_ms)
+
+    def _show_message(self, text: str, color: Optional[str], ms: int) -> None:
+        """One message at a time: the newer replaces it in place and its time restarts.
+        Shown where the ring would be: at the pointer (asked for if not shown yet) or centred."""
+        self._pending_message = None
+
+        def show(pos: Optional[QPoint]) -> None:
+            if self._ring_busy():
+                return  # something started while the pointer was asked for
+            self.ring.set_layer_color(color)
+            self.ring.show_message(text, pos)
+            self._message.start(ms)
+
+        if self.ring.isVisible() or self.settings.position != "pointer":
+            show(None)  # in place (or centred): no position needed
+        else:
+            self.cursor.request(show)
+
+    def _ring_busy(self) -> bool:
+        """The ring is in use: held open, a gesture on its way, or a fired direction still
+        lit. A ring that is only fading out isn't: a message replaces it at once."""
+        return self._held is not None or self._active is not None or self._flash.isActive()
+
+    def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
+        something; the same labels and names as the ring."""
+        if not (self.settings.action_message and ev.sent and 0 <= ev.direction < 8):
+            return
+        labels = link.labels_for(getattr(self, "_active_layer", 0))
+        name = labels[ev.direction][0] if ev.direction < len(labels) else ""
+        if not name:
+            return
+        color = link.layer_color(self._active_layer) if self.settings.layer_border else None
+        self.ring.set_layer_color(color)
+        self.ring.show_message(f"{GESTURE_ARROWS[ev.direction]} {name}", self._pos if self._pos_ready else None)
+        self._message.start(self.settings.action_message_ms)
+
     def _cancel(self) -> None:
+        self._message.stop()
+        self._pending_message = None
+        self.ring.clear_message()
         self._delay.stop()
-        self._active = None
+        self._idle.stop()
+        self._active = self._held = None
         self._poll.setInterval(IDLE_POLL_MS)
         self.ring.fade_out()
+
+    def _flash_done(self) -> None:
+        """The fired direction has been lit long enough: back to rest in a ring held open,
+        else (and after close_held during the flash) fade out."""
+        if self._held is not None:
+            self.ring.rest()
+        elif getattr(self, "_pending_message", None):
+            self._show_message(*self._pending_message)  # replaces the ring where it is
+        else:
+            self.ring.fade_out()
+
+    # -- the ring held open --
+    # open_held/close_held don't care what holds the ring open: today the firmware's
+    # gestures without a held button (EVT_GESTURE_AUTO); a practice mode could reuse them.
+
+    def _on_auto(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The firmware's gestures without a held button: on (until off, or for one flick),
+        off, or the layer while on. It repeats after every lease: same content, nothing to do."""
+        seen = (ev.auto, ev.layer, ev.flags)
+        if self._auto_seen.get(link.key) == seen:
+            return
+        self._auto_seen[link.key] = seen
+        self._set_auto_mode(link.key, ev.auto)
+        if ev.layer != link.active_layer:
+            link.active_layer = ev.layer
+            self.layer_changed.emit(link)
+        if ev.auto == AUTO_OFF:
+            if self._held is link:
+                self.close_held()
+                self._open_waiting_held()
+        elif self._held is link:
+            if ev.layer != self._held_layer:
+                self._held_layer = ev.layer
+                self._show_layer(link, ev.layer)
+            self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
+        elif self._held is None:
+            self.open_held(link, ev.layer, ev.threshold)
+            self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
+
+    # -- learn mode (the tray's "Learn gestures") --
+
+    @property
+    def learning(self) -> bool:
+        return any(m in LEARN_HINTS for m in self._auto_mode.values())
+
+    def _set_auto_mode(self, key: Optional[str], mode: int) -> None:
+        before = self.learning
+        if key is None:
+            self._auto_mode.clear()
+        else:
+            self._auto_mode[key] = mode
+        if self.learning != before:
+            self.learning_changed.emit(self.learning)
+
+    def set_learning(self, link: Optional[DeviceLink], on: bool) -> None:
+        """Ask `link` to start (AUTO_LEARN, or AUTO_PRACTICE when the actions aren't to be
+        carried out) or end learning. The answer comes as learning_result; the mode itself
+        as EVT_GESTURE_AUTO, since the firmware also ends it on its own. A trackball with a
+        reader thread gets an own short connection (the thread owns the link's), like
+        live_layer.go_to_layer; it works while the guide's event lease runs."""
+        if link is None or self.links.get(link.key) is not link:
+            self.learning_result.emit(False, "No trackball with gesture events found.")
+            return
+        mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings.learn_carry_out else AUTO_PRACTICE)
+        name = link.device.model.short_name
+        if link.key not in self.readers:
+            try:
+                ok = link.client.set_learning(mode)
+            except Exception as exc:
+                self.learning_result.emit(False, f"{name}: {exc}")
+                return
+            self.learning_result.emit(ok, learning_text(ok, name, on))
+            return
+        from . import live_layer
+
+        path = getattr(link.device, "device_path", None)
+
+        def work():
+            try:
+                res = live_layer.set_learning(mode, path=path)
+            except Exception as exc:
+                res = (False, f"{name}: {exc}")
+            self.learning_result.emit(*res)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _open_waiting_held(self) -> None:
+        """Another trackball's mode stayed on while one held the ring (it waited): its turn now.
+        Its repeats were already seen, so they won't open it by themselves."""
+        for key, mode in self._auto_mode.items():
+            other = self.links.get(key)
+            if mode != AUTO_OFF and other is not None and other is not self._held:
+                self.open_held(other, other.active_layer)
+                self.ring.set_hint(LEARN_HINTS.get(mode, ()))
+                return
+
+    def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
+        """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
+        flick distance for the circle; 0 keeps the last one known."""
+        if not self.settings.enabled:
+            return
+        self._delay.stop()
+        self._flash.stop()
+        self._message.stop()
+        self._pending_message = None
+        self.ring.clear_message()
+        self._held, self._held_layer, self._active = link, layer, None
+        self._show_layer(link, layer)
+        self.ring.begin(threshold or self.ring.threshold)
+        self._shown = False
+        if self.settings.position == "pointer":  # the pointer stands still in this mode
+            self.cursor.request(self._held_pos)
+        else:
+            self._held_pos(None)
+        self._idle.start()
+
+    def _held_pos(self, pos: Optional[QPoint]) -> None:
+        if self._held is None or self._shown:
+            return
+        self._shown = True
+        self.ring.show_at(pos)
+
+    def close_held(self) -> None:
+        """Fade the ring held open; a flash still running finishes first."""
+        self._held = self._active = None
+        self._idle.stop()
+        self._poll.setInterval(IDLE_POLL_MS)
+        if not self._flash.isActive():
+            self.ring.fade_out()
+
+    def _held_event(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """A gesture inside the ring held open: light it up, flash, back to rest. The ring
+        stays where it is; no delay, no fade-out between gestures."""
+        self._idle.start()
+        self.ring.undim()
+        if ev.kind == EVT_GESTURE_START:
+            self._flash.stop()
+            self._active = link
+            self._stats = {}
+            self._began_at = time.monotonic()
+            self._poll.setInterval(POLL_MS)
+            if ev.layer != self._held_layer:
+                self._held_layer = ev.layer
+                if ev.layer != link.active_layer:
+                    link.active_layer = ev.layer
+                    self.layer_changed.emit(link)
+                self._show_layer(link, ev.layer)
+            self.ring.begin(ev.threshold)
+        elif ev.kind == EVT_GESTURE_MOVE:
+            self._stats["moves"] = self._stats.get("moves", 0) + 1
+            self.ring.move_to(ev.x, ev.y, ev.direction)
+        elif ev.kind == EVT_GESTURE_END:
+            was_active, self._active = self._active is not None, None
+            self._poll.setInterval(IDLE_POLL_MS)
+            if was_active:
+                self._log_gesture(ev)
+            if ev.direction != GESTURE_NONE and ev.direction < 8:
+                self.ring.flash(ev.direction)
+                self._flash.start()
+            else:
+                self.ring.rest()
+
+    def _held_idle(self) -> None:
+        """No movement for a while: faint, so it doesn't hide what's under it."""
+        if self._held is not None and not self._flash.isActive():
+            self.ring.dim(HELD_FAINT)
+
+
+def learning_text(ok: bool, name: str, on: bool) -> str:
+    if ok:
+        return f"{name}: learning {'started' if on else 'ended'}"
+    if not on:
+        return f"{name}: learning could not be ended; press any trackball button."
+    return (f"{name} can't start learning: its firmware is older than this guide (flash the current "
+            "one in Kloopy's Build & Flash), or its gestures are switched off.")
+
+
+def trackball_name(serial: str) -> str:
+    """The user's own name for the trackball (trackball_names.py), read each time: Kloopy may
+    have changed it while the guide runs. "" for none, no serial or a damaged file."""
+    if not serial:
+        return ""
+    try:
+        from . import trackball_names
+
+        return trackball_names.get(serial)
+    except Exception:
+        return ""
+
+
+def _only_model(short_name: str) -> str:
+    from . import trackball_names
+
+    return trackball_names.only_model(short_name).log
+
+
+def link_label(links: Dict[str, Optional["DeviceLink"]], link: "DeviceLink") -> str:
+    """The user's name for the trackball ("Desk"), else its short name; with two of the same
+    model a number too ("Nano 2 (2)"), by their order on the computer (the device path),
+    never the serial number."""
+    own = trackball_name(getattr(link, "serial", ""))
+    if own:
+        return own
+    name = link.device.model.short_name
+    same = sorted(k for k, v in links.items()
+                  if v is not None and v.device.model.model_id == link.device.model.model_id)
+    return f"{name} ({same.index(link.key) + 1})" if len(same) > 1 and link.key in same else name
 
 
 def _present_paths() -> set:
@@ -1771,25 +2278,171 @@ def _present_paths() -> set:
 
 
 def instance_name() -> str:
+    """The guide's single-instance name. Under `python -m unittest` each test run gets its own
+    harmless one, so that no test reaches (or uses up) the user's own guide, also through code
+    that can't let an exception out (a window's closeEvent)."""
+    if _running_unittest():
+        return f"kloopy-hud-test-{os.getpid()}"
+    return _real_instance_name()
+
+
+def _real_instance_name() -> str:
     user = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
     return f"kloopy-hud-{user}"
 
 
+def _running_unittest() -> bool:
+    main = sys.modules.get("__main__")
+    spec = getattr(main, "__spec__", None)
+    return getattr(spec, "name", "") == "unittest.__main__"
+
+
+def guide_name_taken(timeout_ms: int = 200) -> bool:
+    """A guide holds the single-instance name. On Windows read from the pipe listing, which
+    never blocks and also counts a guide that doesn't answer (0.5.0's never accepts, so after
+    some connections nobody gets through and it looked like none ran). Elsewhere a short
+    connection: refused at once when no guide listens, and the guide accepts every one."""
+    name = platform_support.socket_name(instance_name())
+    exists = platform_support.windows_pipe_exists(name)
+    if exists is not None:
+        return exists
+    from PyQt6.QtNetwork import QLocalSocket
+
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    ok = sock.waitForConnected(timeout_ms)
+    if ok:
+        sock.disconnectFromServer()
+    sock.abort()
+    return ok
+
+
+QUIT_MESSAGE = b"quit\n"
+MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
+GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
+
+
+class GuideListener(QObject):
+    """Answers on the guide's single-instance name. Connecting and disconnecting (another
+    guide starting, Kloopy's guide_running) does nothing; the exact message "quit\n" asks the
+    guide to quit, as its tray entry does. Anything else, or more than that, is dropped. Never
+    waits on a client: it reads what has arrived and drops a silent one after a while."""
+
+    quitRequested = pyqtSignal()
+
+    def __init__(self, server) -> None:
+        super().__init__(server)
+        self._server = server
+        self._clients: Dict[object, bytearray] = {}
+        server.newConnection.connect(self._accept)
+
+    def _accept(self) -> None:
+        while (sock := self._server.nextPendingConnection()) is not None:
+            if len(self._clients) >= MAX_GUIDE_CLIENTS:
+                sock.abort()
+                sock.deleteLater()
+                continue
+            sock.setReadBufferSize(len(QUIT_MESSAGE) + 1)
+            self._clients[sock] = bytearray()
+            sock.readyRead.connect(lambda s=sock: self._read(s))
+            sock.disconnected.connect(lambda s=sock: self._drop(s))
+            QTimer.singleShot(GUIDE_CLIENT_MS, lambda s=sock: self._drop(s))
+            if sock.bytesAvailable():
+                self._read(sock)
+
+    def _read(self, sock) -> None:
+        buf = self._clients.get(sock)
+        if buf is None:
+            return
+        buf += bytes(sock.read(len(QUIT_MESSAGE) + 1 - len(buf)))
+        if bytes(buf) == QUIT_MESSAGE:
+            log.info("Asked to quit by Kloopy")
+            self._drop(sock)
+            self.quitRequested.emit()
+        elif not QUIT_MESSAGE.startswith(bytes(buf)):
+            self._drop(sock)  # not the message, or too long
+
+    def _drop(self, sock) -> None:
+        if self._clients.pop(sock, None) is None:
+            return
+        try:
+            sock.abort()
+            sock.deleteLater()
+        except RuntimeError:  # already deleted with the server
+            pass
+
+
 def _single_instance(app: QApplication) -> Optional[QObject]:
     """One guide per user: returns the server that holds the name, or None if another
-    guide already runs."""
-    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+    guide already runs. Its `listener` (GuideListener) says when Kloopy asks it to quit."""
+    from PyQt6.QtNetwork import QLocalServer
 
-    name = instance_name()
-    probe = QLocalSocket()
-    probe.connectToServer(name)
-    if probe.waitForConnected(200):
-        probe.disconnectFromServer()
+    from .single_window import local_server
+
+    name = platform_support.socket_name(instance_name())
+    if guide_name_taken():  # also an older guide, which doesn't hold the mutex
         return None
-    QLocalServer.removeServer(name)  # stale socket after a crash
-    server = QLocalServer(app)
-    server.listen(name)
+    end = time.monotonic() + 5
+    while not platform_support.windows_hold(name + "-guide"):
+        # another one is just starting (then it listens in a moment) or just ending
+        if guide_name_taken() or time.monotonic() > end:
+            return None
+        time.sleep(0.1)
+    server = local_server(app)
+    for _attempt in range(2):
+        # listen first, ask later: of two starts at the same time only one can get the name
+        if server.listen(name):
+            break
+        if guide_name_taken():
+            return None
+        QLocalServer.removeServer(name)  # left behind by a crash
+    server.listener = GuideListener(server)
     return server
+
+
+def quit_running_guide(timeout_ms: int = 1500, leaving_ms: int = 8000) -> bool:
+    """Ask the running guide to quit, for Kloopy quitting too; waits until it has gone.
+    True when no guide runs any more, False when it is still there: it has `timeout_ms` to take the
+    request (a guide older than this command ignores it), and then `leaving_ms` to end, which can take
+    seconds on Windows. Only this run ends: hud.json and the start at login stay as they are. Never
+    kills a process."""
+    from PyQt6.QtNetwork import QLocalSocket
+
+    name = platform_support.socket_name(instance_name())
+    deadline = time.monotonic() + timeout_ms / 1000
+
+    def left_ms(most: int) -> int:
+        return max(1, min(most, int((deadline - time.monotonic()) * 1000)))
+
+    while True:
+        if not guide_name_taken(left_ms(200)):
+            return True  # none runs
+        sock = QLocalSocket()
+        sock.connectToServer(name)
+        if sock.waitForConnected(left_ms(500)):
+            break
+        why = sock.errorString()
+        sock.abort()
+        if time.monotonic() >= deadline:
+            log.info("The running gesture guide can't be asked to quit: %s", why)
+            return False
+        time.sleep(0.1)
+    sock.write(QUIT_MESSAGE)
+    sock.waitForBytesWritten(200)
+    if sock.state() != QLocalSocket.LocalSocketState.UnconnectedState:
+        sock.waitForDisconnected(left_ms(timeout_ms))
+    # the guide drops us first, then releases the trackballs, then the name
+    accepted = sock.state() == QLocalSocket.LocalSocketState.UnconnectedState
+    sock.abort()
+    if accepted:
+        deadline = time.monotonic() + leaving_ms / 1000
+    while guide_name_taken(100):
+        if time.monotonic() >= deadline:
+            log.info("The running gesture guide %s", "was asked to quit but is still there" if accepted
+                     else "did not take the request to quit (older than this Kloopy?)")
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def _wake_python_on_signals(app: QApplication) -> None:
@@ -1847,7 +2500,7 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
             from .profiles import default_config_dir
 
             folder = default_config_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        make_private(folder)
         _log_file_handler = logging.handlers.RotatingFileHandler(
             folder / LOG_FILE, maxBytes=512 * 1024, backupCount=2, encoding="utf-8")
         _log_file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
@@ -1921,6 +2574,12 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     app.aboutToQuit.connect(lambda: ctl.stop(wait=True))
     if isinstance(cursor, KWinCursor):
         app.aboutToQuit.connect(cursor.stop)
+    if tray is not None:
+        app.aboutToQuit.connect(tray.icon.hide)
+    # Kloopy's "quit" works like the tray's Quit; the name goes last, so once it is free
+    # the trackballs are released and the event lease has ended
+    server.listener.quitRequested.connect(app.quit)
+    app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
     return app

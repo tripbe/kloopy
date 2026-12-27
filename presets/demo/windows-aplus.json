@@ -300,7 +300,8 @@
         "LCS(KC_T)",
         "LGUI(KC_TAB)",
         "LCTL(KC_T)"
-      ]
+      ],
+      "auto_off_s": 3
     },
     "leds": {
       "enabled": true,
@@ -358,6 +359,7 @@
     },
     "hardware": {
       "left_handed": false,
+      "mirrored": false,
       "drag_scroll_toggle": true,
       "drag_scroll_invert_v": true,
       "drag_scroll_invert_h": false,

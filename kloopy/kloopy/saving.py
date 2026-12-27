@@ -25,11 +25,12 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
 )
 
+from .plain_text import QMessageBox
 from .custom_channel import CustomFwConfig
+from .reconnect import REOPENED
 
 AT_ONCE = "at_once"
 ON_SAVE = "on_save"
@@ -43,6 +44,7 @@ PART_NAMES = {
     "leds": "LED ring",
     "hardware": "pointer and drag scroll",
     "extras": "drag scroll and drag actions",
+    "more": "second drag action, pauses and gesture layers",
     "taphold": "tap/hold slots",
 }
 DRAFT = "taphold"  # written with "Done", like the macros
@@ -50,6 +52,30 @@ DRAFT = "taphold"  # written with "Done", like the macros
 
 def part_names(parts) -> List[str]:
     return [name for part, name in PART_NAMES.items() if part in parts]
+
+
+# single numbers and switches, named as on their page
+VALUE_NAMES = {
+    "accel_enabled": "Acceleration", "accel_takeoff": "Takeoff", "accel_growth": "Growth rate",
+    "accel_offset": "Offset", "accel_limit": "Minimum factor", "sniper_dpi": "Sniper DPI",
+    "sensor_angle_deg": "Sensor rotation angle", "drag_scroll_div_v": "Scroll divisor",
+    "drag_scroll_div_h": "Sideways divisor", "drag_scroll_invert_v": "Invert vertical drag scroll",
+    "drag_scroll_invert_h": "Invert horizontal drag scroll", "drag_scroll_vertical_only": "Vertical only",
+    "straighten_pct": "Straightening", "vert_speed_div": "Vertical scroll divisor",
+    "horiz_speed_div": "Horizontal scroll divisor", "deadzone": "Resting deadzone", "brightness": "LED brightness",
+}
+
+
+def what_changed(old: Dict[str, Any], new: Dict[str, Any]) -> str:
+    """One or two single values with what they were ("Takeoff 2.0 → 1.6"); otherwise the parts they are in."""
+    def show(value) -> str:
+        return ("on" if value else "off") if isinstance(value, bool) else str(value)
+
+    found = [(key, old[p].get(key), value) for p in old if isinstance(old[p], dict) and isinstance(new[p], dict)
+             for key, value in new[p].items() if value != old[p].get(key)]
+    if all(isinstance(old[p], dict) for p in old) and 0 < len(found) <= 2 and all(k in VALUE_NAMES for k, _a, _b in found):
+        return ", ".join(f"{VALUE_NAMES[k]} {show(a)} → {show(b)}" for k, a, b in found)
+    return ", ".join(part_names(old))
 
 
 class PendingBar(QFrame):
@@ -166,6 +192,7 @@ class SavingMixin:
                 or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             self._settings_steady = 0
             return
+        self._reconnect_tick()
         panel = self.custom_fw_panel
         if panel.client is not None:
             now = panel.ui_snapshot()
@@ -195,7 +222,7 @@ class SavingMixin:
                 self._settings_failed = now
                 self._report(f"Not saved on the trackball: {exc}", 10000)
                 return False
-            self._report(f"Saved: {', '.join(part_names(parts))}.", 4000)
+            self._report(f"Saved: {what_changed(old, now)}.", 4000)
         self._settings_failed = None
         panel.undo_base = {**now, DRAFT: base[DRAFT]}
         self._push_undo(lambda: self._restore_settings(old))
@@ -259,14 +286,18 @@ class SavingMixin:
     # ---- Save, Discard, and the question ------------------------------------
     def save_pending(self, drafts: bool = False) -> bool:
         """Write everything that waits; with drafts also unfinished macros and slots."""
+        problem = self._back_for_saving()
+        if problem:
+            self._warn("Not saved on the trackball", problem)
+            return False
         self._settle_settings()
         try:
-            for li, ci in self._pending_cells():
-                self.device.set_keycode(li, ci, self.keymap[li][ci])
-                self._saved_keymap[li][ci] = self.keymap[li][ci]
-            parts = self._pending_parts()
-            if parts:
-                self.custom_fw_panel.store(parts)
+            try:
+                self._write_pending()
+            except Exception:  # the cable was out, and this was the first try since
+                if not self._lost_trackball() or self._reopen() != REOPENED:
+                    raise
+                self._write_pending()
         except Exception as exc:
             self._warn("Not saved on the trackball", f"{exc}\nWhat wasn't written still waits here.")
             self._update_pending_bar()
@@ -279,6 +310,14 @@ class SavingMixin:
         self._refresh_canvas_and_summary()
         self._report("Saved on the trackball.", 5000)
         return ok
+
+    def _write_pending(self) -> None:
+        for li, ci in self._pending_cells():
+            self.device.set_keycode(li, ci, self.keymap[li][ci])
+            self._saved_keymap[li][ci] = self.keymap[li][ci]
+        parts = self._pending_parts()
+        if parts:
+            self.custom_fw_panel.store(parts)
 
     def discard_pending(self, drafts: bool = False) -> None:
         """Back to what is on the trackball. Undo brings the waiting changes back."""
@@ -306,6 +345,7 @@ class SavingMixin:
     def _confirm_unsaved(self, what: str) -> bool:
         """Before `what`: nothing may be left waiting. Asks only if something is. True: go on."""
         self._settle_settings()
+        self.macro_editor.recorder.stop()  # what was recorded so far counts as unsaved too
         items = (self.pending_items() or part_names(self._pending_parts())) + self._drafts()
         if not items:
             return True

@@ -8,7 +8,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QMessageBox
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QMessageBox
 
 from kloopy import keycodes as kc
 from kloopy.devices import MODEL_APLUS
@@ -17,7 +20,7 @@ from kloopy.macros import MacroSlot, MacroStep, load_action_names, load_layer_ac
 from kloopy.main_window import MainWindow
 from kloopy.profiles import ProfileStore, load_layout_json
 
-app = QApplication.instance() or QApplication([])
+app = qt_app()
 DEMO = Path(__file__).resolve().parents[2] / "presets" / "demo" / "kde-aplus.json"
 SHOT = kc.parse_keycode("shift+meta+s")
 ASK = "kloopy.main_window.QMessageBox.question"

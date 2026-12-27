@@ -8,6 +8,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -111,9 +112,37 @@ class PrebuiltChecksumTests(unittest.TestCase):
             moved.write_bytes(b"x" * 512)
             with self.assertRaisesRegex(ValueError, "not listed"):
                 self.fb.verify_prebuilt(moved)
+            (folder / "SHA256SUMS").unlink()
+            self.fb.verify_prebuilt(moved)  # someone's own folder of that name
+            with mock.patch.object(self.fb, "prebuilt_dir", return_value=folder):
+                with self.assertRaisesRegex(ValueError, "missing"):  # Kloopy's own
+                    self.fb.verify_prebuilt(moved)
             outside = Path(tmp) / "c.uf2"
             outside.write_bytes(b"z")
             self.fb.verify_prebuilt(outside)  # not from a prebuilt folder: not checked here
+
+    def test_links_and_dots_do_not_get_past_the_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "prebuilt"
+            (folder / "standard").mkdir(parents=True)
+            good, outside = folder / "standard" / "a.uf2", Path(tmp) / "a.uf2"
+            for f in (good, outside):
+                f.write_bytes(b"x" * 512)
+            digest = hashlib.sha256(good.read_bytes()).hexdigest()
+            (folder / "SHA256SUMS").write_text(f"{digest}  standard/a.uf2\n{digest}  a.uf2\n")
+            self.fb.verify_prebuilt(folder / "standard" / ".." / "standard" / "a.uf2")
+            (folder / "standard" / "bad.uf2").write_bytes(b"y" * 512)
+            with self.assertRaisesRegex(ValueError, "not listed"):  # was not checked at all
+                self.fb.verify_prebuilt(folder / "standard" / ".." / "standard" / ".." / "standard" / "bad.uf2")
+            with self.assertRaisesRegex(ValueError, "outside"):  # its name alone is on the list
+                self.fb.verify_prebuilt(folder / ".." / "a.uf2", root=folder)
+            link = folder / "a.uf2"
+            try:
+                link.symlink_to(outside)
+            except OSError:
+                self.skipTest("no links here")  # Windows without developer mode
+            with self.assertRaisesRegex(ValueError, "outside"):
+                self.fb.verify_prebuilt(link)
 
 
 if __name__ == "__main__":

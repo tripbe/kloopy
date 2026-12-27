@@ -13,6 +13,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from kloopy import github_files as gh  # noqa: E402
 from kloopy import macro_presets as mp  # noqa: E402
 from kloopy import preset_preview as pp  # noqa: E402
@@ -274,14 +276,14 @@ class PreviewShowsEverythingTests(unittest.TestCase):
 class ImportConfirmationTests(unittest.TestCase):
     def test_confirmation_names_macros_and_settings(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PyQt6.QtWidgets import QMessageBox
 
         from kloopy.custom_channel import CustomFwConfig
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         cfg = CustomFwConfig()
         cfg.gestures.threshold = 77  # differs from the trackball's
         data = {"schema": "kloopy-profile-v1", "device": "aplus", "name": "P",
@@ -315,9 +317,8 @@ class ImportWindowAndApplyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
 
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def window(self, tmp):
         from kloopy.hid_device import MockPloopyDevice
@@ -402,13 +403,13 @@ class FollowUpReviewTests(unittest.TestCase):
 
     def test_import_without_macros_doesnt_crash(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PyQt6.QtWidgets import QMessageBox
 
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.layout.json"  # VIA layout: no macros (Profile.macros is None)
             path.write_text(json.dumps({"name": "VIA", "vendorProductId": 0, "layers": [["KC_A"] * 8]}))
@@ -457,9 +458,8 @@ class UserPresetTests(unittest.TestCase):
 class DialogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from PyQt6.QtWidgets import QApplication
 
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def test_error_text_is_escaped(self):
         """Security review finding 5: names and parser errors aren't rendered as HTML."""
@@ -480,7 +480,7 @@ class DialogTests(unittest.TestCase):
 
         tel = LiveTelemetry(2, 0xFF, 0, False, False, False, False, 0, 800, build_flags=3,
                             build_layer_count=8, recipe_id=0x1234)
-        entry = mock.Mock(built_at="", recipe=mock.Mock())
+        entry = mock.Mock(built_at="", recipe=mock.Mock(), from_file=False, from_trackball=False)
         entry.recipe.name = "<i>x</i>"
         with mock.patch.object(firmware_manager, "find_by_recipe_id", return_value=entry):
             dlg = build_dialog.BuildFlashDialog(MODELS_BY_ID["aplus"], lambda: False, telemetry=tel)
@@ -605,11 +605,10 @@ class ImportListFolderTests(unittest.TestCase):
         import os
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODELS_BY_ID
         from kloopy.github_dialog import GitHubFilesDialog
         from kloopy.preset_preview import PreviewContext
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         dlg = GitHubFilesDialog(lambda: PreviewContext(model=MODELS_BY_ID["nano2"]))
         try:
             def rf(name, folder=""):

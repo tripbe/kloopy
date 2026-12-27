@@ -28,6 +28,8 @@ else:
 
 APP_DIR = REPO_DIR / "kloopy"          # build-firmware.sh lives here in a checkout
 FIRMWARE_DIR = REPO_DIR / "firmware"   # targets.json, prebuilt/, keymap folders
+# presets, collection and help text; the specs put them at kloopy/data in a frozen app
+DATA_DIR = REPO_DIR / "kloopy" / "data" if FROZEN else Path(__file__).resolve().parent / "data"
 
 
 def output_firmware_dir() -> Path:

@@ -6,6 +6,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.devices import MODEL_APLUS, MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -39,11 +41,26 @@ class LedFadeProtocolTests(unittest.TestCase):
         self.assertFalse(cc.LedSettings.from_dict({"fade": False}).fade)
         self.assertEqual(cc.LedSettings(fade=False).to_dict()["fade"], False)
 
+    def test_a_file_says_only_what_its_firmware_has(self):
+        full = cc.CustomFwConfig().to_dict()
+        for setting in cc.LATER_SETTINGS:  # each one is found in the file, and only it goes
+            config = cc.CustomFwConfig(unsaid=frozenset([setting]))
+            self.assertEqual(cc.CustomFwConfig.from_dict(config.to_file()).unsaid, {setting})
+        dev = MockPloopyDevice(model=MODEL_APLUS)
+        client = cc.CustomChannelClient(dev.xfer)
+        client.probe_telemetry()
+        self.assertEqual(client.read_all().to_file(), client.read_all().to_dict())
+        dev.led_fade_supported = False
+        client.probe_telemetry()
+        old = client.read_all()
+        self.assertNotIn("fade", old.to_file()["leds"])
+        self.assertIn(("leds", "fade"), cc.CustomFwConfig.from_dict(old.to_file()).unsaid)
+        self.assertFalse(cc.CustomFwConfig.from_dict(full).unsaid)
+
 
 class LedFadeTabTests(unittest.TestCase):
     def setUp(self):
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def _panel(self, supported=True):
         from kloopy.custom_tabs import CustomFirmwarePanel
@@ -54,6 +71,22 @@ class LedFadeTabTests(unittest.TestCase):
         self.assertTrue(panel.attach_client(cc.CustomChannelClient(dev.xfer), True, False,
                                             model_id="aplus"))
         return panel
+
+    def test_importing_an_older_file_keeps_the_trackballs_own(self):
+        old = self._panel(False).client.read_all()
+        old.leds.brightness = 77
+        for own in (True, False):
+            panel = self._panel(True)
+            panel.cfg.leds.fade = own
+            panel.load_config_into_ui(cc.CustomFwConfig.from_dict(old.to_file()))
+            self.assertTrue(panel.push_to_device_and_save())
+            leds = panel.client.read_leds()
+            self.assertEqual((leds.fade, leds.brightness), (own, 77))
+            self.assertIn("fade", panel.cfg.to_file()["leds"])  # this firmware has it
+        said = cc.CustomFwConfig.from_dict({**old.to_dict(), "leds": {**old.leds.to_dict(), "fade": False}})
+        panel = self._panel(True)
+        panel.load_config_into_ui(said)
+        self.assertFalse(panel.cfg.leds.fade)  # a file that says so counts
 
     def test_checkbox_follows_capability(self):
         self.assertFalse(self._panel(True).chk_led_fade.isHidden())
@@ -76,8 +109,7 @@ class LedFadeTabTests(unittest.TestCase):
 
 class LedPulseTests(unittest.TestCase):
     def setUp(self):
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def test_capability(self):
         self.assertTrue(cc.CustomChannelClient(MockPloopyDevice(model=MODEL_APLUS).xfer)

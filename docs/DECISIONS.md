@@ -224,3 +224,47 @@ flashed. A bootloader drive that appears while the trackball is still connected 
 Kloopy asks; with two drives it waits. The file must still have the SHA-256 it had when checked. A run counts as
 done only if the trackball reports the recipe id found in the file (unknown for stock and older files). Files are
 matched to a trackball by the USB id inside the image, no longer by their name.
+
+## 15. More settings memory as a trial option (2026-12)
+
+`pk_config_t` has 2 free bytes left, while macros have about 3.6 KB. So the settings block can grow from 288 to
+512 bytes, first as a build option (`PK_OPT_MORE_SETTINGS`), to be tried on real trackballs before it becomes
+the only layout. Everything up to byte 287 stays where it is. For that, `EECONFIG_USER_DATA_VERSION` is fixed at
+288: QMK's default is the size, and a changed version makes QMK read all settings as zero. The new part has its
+own magic, because after the change it holds leftovers of VIA's old area. VIA only notices a changed build
+date, so the firmware itself resets the button map and macros when the size changes, and Kloopy restores them.
+
+## 16. Gestures without a held button (2026-12)
+
+With "Gestures on / off" there is no release that ends a gesture. It fires when the ball pauses after passing the
+gesture distance, or when a long roll goes on, and then ignores the ball until it has come to rest, so that rolling
+back isn't a second gesture. Firing as soon as the distance is reached would be quicker, but decides the direction
+earlier. The mode is never stored: after plugging in it is off. A layer can switch it on ("More settings
+memory"), but never the base layer, where the pointer would be gone from the start.
+
+It also ends after a rest, 3 seconds unless set otherwise, because a pointer that doesn't move looks broken to
+someone who forgot the mode. A layer that switches the mode on has no such rest: there it belongs to the layer.
+
+The gesture guide can start the same mode for learning, with or without carrying the actions out
+(`RT_TARGET_GESTURES`). Because the pointer stands still, that must not depend on the guide: any trackball button
+ends it, and so do 3 minutes without movement and a guide that no longer asks for events.
+
+## 17. Layer up and layer down (2026-12)
+
+Two keys (`pk_layers.h`) step through the layers, for buttons, gestures and wheels. They skip layers without any key of
+their own, which would look like the base layer, and go round through the base layer instead of stopping at the last
+one, so stepping on always leads back. Only one layer is on at a time, as with "Switch to". On the A+ layer 1 is
+skipped only while it is the base layer for the left hand (the older setting, see 18). A layer that has nothing but its own wheel settings counts as empty.
+`way_out.py` follows the same rule in the app; a test compares the two.
+
+## 18. Left-hand mode mirrors the layout, layer 1 is a normal layer (2026-12)
+
+Ploopy's firmware keeps layer 1 of the A+ for a fixed left-handed layout, which a setting or a key on layer 2 switches
+on. That took a layer away from everybody, couldn't move, and ignored what the user had set up. Kloopy now mirrors the
+user's own layout on every layer, buttons and wheels (`handedness.py`); Back/Forward and other left/right pairs keep
+their order. The base layer is always 0. `HW_FLAG_MIRRORED` in the trackball's settings remembers the hand; the
+firmware does nothing with it, so this works with older Kloopy firmware too.
+
+The older `HW_FLAG_LEFT_HANDED` stays in the firmware and keeps working, so that nobody's buttons change sides after a
+flash; the app offers to turn it into a mirrored layout. The key for it (`PKC_TGL_MIRROR`) still works where it is set,
+but is no longer on layer 2 by default: the trackball can't mirror a layout by itself.

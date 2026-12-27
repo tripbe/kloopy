@@ -8,7 +8,8 @@
 #include "ploopy_kde.h"
 #include "pk_taphold.h"
 
-#define PK_BOOT_REPLY_DELAY_MS 50 /* let the HID reply leave before rebooting */
+/* no button down for this long before rebooting; also lets the HID reply leave */
+#define PK_BOOT_RELEASED_MS 100
 
 static uint8_t  boot_state   = PK_BOOT_IDLE;
 static uint32_t window_timer = 0;
@@ -75,7 +76,7 @@ bool pk_bootguard_process(uint16_t keycode, keyrecord_t *record) {
         return true; /* a tap/hold slot's synthetic event is not a button press */
     }
     uint32_t bit = key_bit(record);
-    if (window_open() && record->event.pressed) {
+    if ((window_open() || boot_state == PK_BOOT_CONFIRMED) && record->event.pressed) {
         swallowed |= bit;
         if (boot_state == PK_BOOT_ARMED) {
             boot_state = PK_BOOT_HOLDING;
@@ -106,7 +107,7 @@ void pk_bootguard_motion(int16_t x, int16_t y) {
 }
 
 void pk_bootguard_cancel(void) {
-    if (window_open()) {
+    if (window_open() || boot_state == PK_BOOT_CONFIRMED) {
         boot_state = PK_BOOT_TIMED_OUT;
     }
 }
@@ -121,8 +122,20 @@ static bool swallowed_still_down(void) {
     return false;
 }
 
+static bool any_button_down(void) {
+    for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
+        for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+            if (matrix_is_on(row, col)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void pk_bootguard_housekeeping(void) {
-    static uint32_t confirm_timer = 0;
+    static uint32_t confirm_timer  = 0;
+    static uint32_t released_timer = 0;
     switch (boot_state) {
         case PK_BOOT_ARMED:
             if (timer_elapsed32(window_timer) >= PK_BOOT_WINDOW_MS) {
@@ -141,13 +154,22 @@ void pk_bootguard_housekeeping(void) {
                 break;
             }
             if (timer_elapsed32(hold_timer) >= PK_BOOT_HOLD_MS) {
-                boot_state    = PK_BOOT_CONFIRMED;
-                confirm_timer = timer_read32();
+                boot_state     = PK_BOOT_CONFIRMED;
+                confirm_timer  = timer_read32();
+                released_timer = confirm_timer;
                 return;
             }
             break;
         case PK_BOOT_CONFIRMED:
-            if (timer_elapsed32(confirm_timer) >= PK_BOOT_REPLY_DELAY_MS) {
+            /* Not while a button is down: flashing takes a second or two, and QMK's bootmagic
+             * erases all settings and starts the bootloader again if its button (the Nano 2's
+             * only one) is still held when the new firmware starts. */
+            if (any_button_down()) {
+                released_timer = timer_read32();
+                if (timer_elapsed32(confirm_timer) >= PK_BOOT_RELEASE_WAIT_MS) {
+                    boot_state = PK_BOOT_TIMED_OUT; /* a stuck button */
+                }
+            } else if (timer_elapsed32(released_timer) >= PK_BOOT_RELEASED_MS) {
                 reset_keyboard();
             }
             return;

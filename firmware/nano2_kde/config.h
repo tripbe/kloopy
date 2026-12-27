@@ -33,7 +33,17 @@
 
 /* Wear-leveled RP2040 EEPROM datablock for VIA Custom Channel 0x50:
  * 0..191 pk_config_t, 192..287 tap/hold slots (pk_taphold.h). Never shrink or reorder. */
-#define EECONFIG_USER_DATA_SIZE 288
+#ifndef PK_OPT_MORE_SETTINGS /* experimental: 288..511 more settings (pk_more.h) */
+#    define PK_OPT_MORE_SETTINGS 0
+#endif
+#if PK_OPT_MORE_SETTINGS
+#    define EECONFIG_USER_DATA_SIZE 512
+#else
+#    define EECONFIG_USER_DATA_SIZE 288
+#endif
+/* QMK's default version is the size: without this, every size change would drop all settings.
+ * It must stay 288 for good. */
+#define EECONFIG_USER_DATA_VERSION 288
 
 /* Live Matrix Test in the configurator (single button, nothing sensitive to expose) */
 #ifndef PK_OPT_MATRIX_TEST

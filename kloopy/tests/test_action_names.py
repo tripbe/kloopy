@@ -9,8 +9,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtGui import QFont, QFontMetricsF
-from PyQt6.QtWidgets import QApplication
 
 from kloopy import keycodes as kc
 from kloopy.canvas import wrap_name
@@ -23,7 +25,7 @@ from kloopy.main_window import MainWindow
 from kloopy.picker import KeyPickerWidget
 from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json
 
-app = QApplication.instance() or QApplication([])
+app = qt_app()
 
 SHOT = kc.parse_keycode("shift+meta+s")
 COPY = kc.parse_keycode("ctrl+c")

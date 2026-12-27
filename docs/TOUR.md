@@ -78,6 +78,17 @@ that button and layer and opens where its action is set up (keyboard, Layers pag
 the tap/hold slot, or the wheel's turn settings). Actions can also be dragged from the Assign pane (lists
 or keyboard) onto a button in the picture.
 
+**Restore this layer's defaults…** in the same menu puts a layer back to how the firmware ships it: buttons, wheel
+turning, LED colour and name, or only some of these.
+
+**Left-handed** (A+, on the Pointer & Scrolling page) mirrors your own layout: the buttons and both wheels change
+sides on every layer, while Back and Forward keep their order. Click it again to change back. Layer 1 is a normal
+layer; older firmware kept it for a fixed left-handed layout, and Kloopy offers to convert or clear that.
+
+The line under a tab marks the layer the trackball itself is on. With **Follow trackball** beside the tabs, the
+window goes to that layer whenever it changes on the trackball. It waits while a window or menu is open or you
+are typing, and it only changes what you see. It needs the Kloopy firmware.
+
 **Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
 right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
 click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
@@ -99,9 +110,16 @@ Wheels.
 ![Macros page](screenshots/macros.png)
 
 There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
-shortcuts, text (typed as on a US layout), waits and mouse buttons. You can record key
-presses, reorder steps by dragging, and assign a macro to a button. Kloopy keeps macro
-names, and profiles and backups include macros.
+shortcuts, text (typed as on a US layout), waits and mouse buttons. "+ Key / Shortcut…" opens
+the same picker as on the Buttons page, and "Edit Step…" or a double click changes a step. Drag
+steps to reorder them, and assign the macro to a button when it is done. Kloopy keeps macro names,
+and profiles and backups include macros.
+
+"+ Start a Program…" adds all the steps that open a program by its name: Alt+F2 on Linux, Win+R on
+Windows, Cmd+Space on macOS, then the name and Enter. If the program doesn't start, make the waits longer.
+
+"Record Keys" records what you type while Kloopy's window is in front, and turns typed words into one
+text step. When a shortcut opens another window, recording stops and the page says so.
 
 ## Custom firmware settings
 
@@ -123,7 +141,8 @@ With the Kloopy firmware, these settings change over USB, without flashing.
 - **Pointer acceleration on the trackball** (Pointer & Scrolling page): slow movements get slower and more
   precise, fast ones keep the full DPI, the same on every computer. It is off at first and well worth
   trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
-  burkfers and Wimads.
+  burkfers and Wimads. The **?** beside it explains the values and draws the curve they make, live. Other settings whose
+  name doesn't say enough have a **?** too.
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
@@ -164,10 +183,11 @@ than what the trackball runs. Expert mode adds your own builds, stock firmware a
   flash or Undo, newest first. Open one to look at it or to go back to it.
 - **GitHub folder…**: the JSON files of any public repository.
 
-"Open File…" takes a file on this computer. Every file shows what is in it, with every macro
+"Open File…" takes a file on this computer, or drop the file onto Kloopy's window. Every file shows what is in it, with every macro
 step and warnings for macros that type text or press system shortcuts. Presets can be applied
 to the empty slots right away or kept under "My Presets"; layouts open as a preview in the main
-window (button or double-click). **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
+window (button or double-click), or go to the Profiles page with "Add to My Profiles…". A dropped layout
+opens as a preview at once, and dropped firmware (`.uf2`) opens the check page of the firmware window. **Export…** (Ctrl+S) saves the layout as Kloopy JSON or a VIA `.layout.json`.
 
 Both can work with single layers. Export asks which layers to save: all of them make a full
 profile, some of them a *layer file* with those layers, their wheel turning and the macros they
@@ -253,14 +273,34 @@ Flashing, the live test and switching the trackball wait until the preview is cl
 
 New firmware takes three steps:
 
-1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, and on the Nano 2 Click / hold for
-   gestures), a `.uf2` file from this computer, one of your earlier builds, or, in expert mode, your own
+1. **Choose** it: ready-made by Kloopy (Standard, Gestures per layer, All features, and on the Nano 2 Click / hold for
+   gestures), a `.uf2` file from this computer, an earlier build, file or backup, or, in expert mode, your own
    build or Ploopy's original firmware.
 2. **Check** it: what the trackball runs now, what the new firmware is, and anything to know first. Kloopy
    refuses damaged files and files for another chip or another Ploopy. If a file doesn't say which trackball
    it is for, you have to confirm it. These checks catch mistakes; they can't show that a file is safe.
-3. **Flash** it: Kloopy backs up your button map and macros, restarts the trackball into its bootloader,
-   copies the firmware, checks that the right firmware came back and puts your buttons and macros back.
+3. **Flash** it: Kloopy backs up your buttons, macros and settings, restarts the trackball into its bootloader,
+   copies the firmware, checks that the right firmware came back and puts back what was reset.
+
+**Set Up Building…** (expert mode) shows what is missing for building your own firmware, one step at a time. You
+don't need it for the ready-made firmware.
+
+**Back up this trackball…** (Firmware page, expert mode, Linux and macOS) reads everything the trackball holds into a
+file: the firmware, settings, buttons and macros. Flash that file later to get exactly this state back. Macros are
+readable in it, so think before you share one.
+
+**Copy to Another Trackball…** (File menu and Profiles page, while two of the same model are connected) puts one
+trackball's buttons, gestures, macros, Tap / Hold and settings on the other. Press a button on the one to copy from,
+then one on the one to overwrite. Every press lights up in its picture, so you can check the direction before you
+confirm. Kloopy shows what differs, asks, backs up the one to overwrite, and can undo the copy. The firmware isn't
+copied.
+
+**Button test** (View menu, in expert mode also a button) opens a small window that stays beside every page. It shows each
+connected trackball with the buttons you press, the gestures you make, and what they do. They also do it: keep the
+pointer over an empty place.
+
+**Name This Trackball…** (File menu, or the pencil beside the list) tells several trackballs apart. The name belongs to
+the trackball and stays on this computer.
 
 ![Step 2: what the trackball runs now, and what it gets](screenshots/flash-check.png)
 
@@ -270,6 +310,13 @@ Before the trackball restarts into flashing mode, it waits for you: hold any of 
 for 2 seconds without moving the ball. No program on the computer can switch it into
 flashing mode on its own. If the 10 seconds pass, "Ask the Trackball Again" starts over;
 a build option switches the jump off entirely (then: hold a button while plugging in).
+
+### Settings memory: what "All features" changes
+
+The trackball keeps settings, button map and macros in one small memory. The experimental "All features"
+firmware (build option **More settings memory**) takes 224 bytes from the macros for more settings. The button
+map and macros move, so the firmware starts with empty ones and Kloopy puts yours back. Going back to other
+firmware loses the extra settings: export a profile first. Help (F1) has the details.
 
 ## Gestures per layer and the gesture guide
 
@@ -282,6 +329,14 @@ direction copies, swaps or clears it. A gesture taps its action, so
 actions that need a held button are greyed out there. A *Switch to Layer*
 gesture makes layer 0 a menu: flick up for browsing, right for desktops, and so on, with a
 gesture on each layer that goes back (`presets/layers/gesture-layers-nano2.json`).
+
+Two keys make gestures without holding a button: **Gestures on / off** (the ball makes one gesture after the
+other until you press it again, or don't move the ball for 3 seconds; the time can be set) and **Next flick is a
+gesture**. A third, **Zoom with the ball**, sends Ctrl + scroll while held. They need Kloopy's firmware from 0.6 or later.
+
+**Layer up** and **Layer down** go to the next or previous layer that has something on it, and round through the
+normal layer. They work on buttons, gestures and, with the choice **Layers**, on the A+'s scroll wheels (firmware
+from 0.6 or later).
 
 | Nano 2: the gesture wheel | The gesture guide (`kloopy --hud`) |
 |---|---|
@@ -300,6 +355,10 @@ settings or quits it; its tooltip says how many trackballs send gesture events. 
 new tray icons start in the hidden area (^), and on GNOME without the AppIndicator extension
 there is no tray: the settings in Kloopy still work there. More screenshots, why it exists
 and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
+
+**Several trackballs:** the guide listens to all of them, each with its own gestures and layers. There is one ring; it
+shows the trackball whose gesture started last. The tray menu says which one its entries are for, with a number for
+two of the same model. Layer names and your own action names are kept per model, so two of the same model share them.
 
 ## Log and live watch
 

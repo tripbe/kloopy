@@ -38,7 +38,13 @@ QMK tree and no build scripts. Build & Flash offers:
 
 Settings, profiles, recipes, backups and the firmware library are in `%APPDATA%\kloopy`
 as before and are kept on uninstall; built or downloaded firmware goes to
-`%LOCALAPPDATA%\kloopy\firmware`. How the app finds its files: `kloopy/kloopy/resources.py`.
+`%LOCALAPPDATA%\kloopy\firmware`, which the uninstaller deletes. Kloopy's own builds are also in
+the firmware library, so a copy stays; save files you put there yourself. How the app finds its
+files: `kloopy/kloopy/resources.py`.
+
+Unattended: `Kloopy-Setup-<version>.exe /SILENT /CURRENTUSER`. Without `/CURRENTUSER` a first install
+asks for whom to install. The uninstaller with `/VERYSILENT /SUPPRESSMSGBOXES` stops with exit code 1
+and removes nothing while Kloopy or its gesture guide is running.
 
 ## Not done
 

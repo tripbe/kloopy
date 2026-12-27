@@ -140,6 +140,14 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        if profile.layer_indices:
+            print(f"Error: {in_path} holds single layers. Import it in Kloopy's window, where you choose "
+                  "the layers it goes to.", file=sys.stderr)
+            return 1
+        # again for the firmware that is running: it may have gesture cells, or none
+        profile = load_layout_json(in_path, expected_model=info.model)
+        for note in profile.import_notes:
+            print(f"Note: {note}", file=sys.stderr)
         current = dev.get_keymap()
         current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
         backup = ProfileStore().save_backup(
@@ -205,6 +213,13 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
     return 1
 
 
+def window_name() -> str:
+    """The main window's name for single_window.claim, one per user."""
+    from .hud import instance_name
+
+    return instance_name() + "-window"
+
+
 def run_hud_settings(qt_args) -> int:
     """Just the gesture guide's settings window, as a normal window (no layer-shell)."""
     # started by the guide, which set this for its own layer-shell ring: children inherit
@@ -217,6 +232,9 @@ def run_hud_settings(qt_args) -> int:
     from .single_window import bring_to_front, claim
 
     app = QApplication([sys.argv[0], *qt_args])
+    from . import wheel_guard
+
+    wheel_guard.install(app)
     app.setApplicationName("kloopy")
     app.setDesktopFileName("kloopy")
     single = claim(instance_name() + "-settings")
@@ -326,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--tray",
         action="store_true",
-        help="Start minimized in the KDE system tray",
+        help="Start minimized in the system tray (macOS: menu bar)",
     )
     # Unknown options are left for Qt (e.g. -style fusion, -platform offscreen)
     args, qt_args = parser.parse_known_args(argv)
@@ -353,8 +371,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.import_json:
         return run_cli_import(Path(args.import_json), device_id=args.device)
     if args.hud:
+        from . import platform_support
         from .hud import build_hud
 
+        platform_support.windows_mark_running()
+        platform_support.windows_restart_after_update("--hud")
         hud_app = build_hud(qt_args)
         return 0 if hud_app is None else hud_app.exec()
     if args.hud_settings:
@@ -362,11 +383,20 @@ def main(argv: list[str] | None = None) -> int:
 
     from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QApplication
+    from . import platform_support
     from .main_window import MainWindow
+    from .single_window import bring_to_front, claim
 
     from .log_pane import get_logger, setup_file_logging
     from .profiles import default_config_dir
 
+    app = QApplication([sys.argv[0], *qt_args])
+    platform_support.windows_mark_running()
+    single = None
+    if not (args.offline or args.device):  # a second window would have its own idea of what is saved
+        single = claim(window_name())
+        if single is None:
+            return 0  # already open, perhaps hidden in the tray: it comes to the front
     log_path = setup_file_logging(default_config_dir())
 
     def _log_uncaught(exc_type, exc, tb):
@@ -376,7 +406,9 @@ def main(argv: list[str] | None = None) -> int:
     sys.excepthook = _log_uncaught
     get_logger().info(f"Kloopy started (log file: {log_path})")
 
-    app = QApplication([sys.argv[0], *qt_args])
+    from . import wheel_guard
+
+    wheel_guard.install(app)
     app.setApplicationName("kloopy")
     app.setApplicationDisplayName("Kloopy")
     app.setDesktopFileName("kloopy")
@@ -388,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         win = MainWindow(device=_open_cli_device(args.device))
     else:
         win = MainWindow()
+    if single is not None:
+        single.showRequested.connect(lambda token: bring_to_front(win, token))
 
     if args.tray and win.tray_icon is not None:
         win._close_to_tray = True  # for this start only

@@ -81,15 +81,23 @@ are set per device in `config.h` (`PK_DEVICE_TYPE`, `PK_HAS_WHEELS`, `PK_DPI_MIN
 products exist: QMK keyboard path, keymap folder, chip, bootloader, tested/experimental
 status. Read by `build-firmware.sh`, CI, and the app (`firmware_catalog.py`).
 
+**Ready-made variants.** `firmware/variants.json` lists named build-option sets ("standard",
+"layer-gestures", "nano-click-gestures", …) that CI builds into `firmware/prebuilt/<id>/`.
+Each variant is a recipe, so the firmware carries its fingerprint and `VAL_INFO` bytes 20–23
+report which variant a trackball runs.
+
 ### Settings storage (EEPROM)
 
 ```
-EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes)
+EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes, or 512 with "More settings memory")
 ├── bytes 0–191:   pk_config_t (ploopy_kde.h)     ← magic, wheels, gestures, LEDs,
 │                                             DPI, drag scroll, extras (v2)
 ├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic "PTH1", 8-byte header +
 │                                             8 slots × 10 bytes (88 bytes used)
-└── (VIA's area follows; growing the block moves it and VIA resets)
+├── bytes 288–511: pk_more_t (pk_more.h)          ← only with PK_OPT_MORE_SETTINGS; own magic
+│                                             "PKM1", 16 bytes used, the rest zero
+└── (VIA's area follows; changing the size moves it, and the firmware resets it:
+     bit 0x20 of PK_KEYMAP_SHAPE)
 ```
 
 **Invariants:** never reorder/resize/remove `pk_config_t` fields (only append, with a safe
@@ -108,7 +116,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |
 | 0x30 | `VAL_LEDS_LAYERS` | get/set | LED brightness, flags, per-layer/gesture/drag colours |
 | 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02), 16-17 the colour for each direction of the ball (bit 0x04) |
-| 0x40 | `VAL_HARDWARE` | get/set | Handedness, drag scroll tuning, DPI presets, sniper, rotation, acceleration |
+| 0x40 | `VAL_HARDWARE` | get/set | Handedness (flag 0x40: Kloopy mirrored the layout, only remembered; 0x01: the older layer 1 way), drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
@@ -123,7 +131,8 @@ and hidapi on Windows and macOS), so `PloopyDevice._xfer` takes only the reply t
 its own request (`reply_verdict`: command byte plus the leading argument bytes the firmware
 leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
 `--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
-Gesture start carries the active layer (byte 7). The gesture guide gives each trackball a
+Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
+whether turning a scroll wheel did it, so the guide can show it. The gesture guide gives each trackball a
 reader thread that owns its device: it blocks in `PloopyDevice.wait_event` until a report
 comes, renews the lease every 4 s and reads the labels when a gesture starts, so the guide
 costs almost nothing while waiting (measurements in [hud-performance.md](hud-performance.md)).
@@ -138,8 +147,12 @@ active layer's cells. See DECISIONS 11.
 Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 `CMD_CUSTOM_SAVE` (0x09, with sub-ops: commit, bootloader, reload, reset defaults).
 
-`VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`); when it is valid,
-bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it).
+`VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`, 0x08 the ball keys:
+gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`; 0x20 layer up / down,
+`VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels); when it is valid,
+bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it), bytes 30–31 the build
+time (hour with bit 0x80 set, minute; 0 before 0.6). The firmware file has the same after the marker `KLBD`,
+so `firmware_log.py` can tell whether the trackball still runs the file Kloopy flashed.
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
@@ -160,7 +173,8 @@ PK_BOOT_HOLDING ── window + hold time over, or a VIA write ──► PK_BOOT
    │
    │ held 2 s with the ball still
    ▼
-PK_BOOT_CONFIRMED ── 50 ms (reply sent) ──► reset_keyboard() ──► UF2 bootloader
+PK_BOOT_CONFIRMED ── every button let go for 100 ms ──► reset_keyboard() ──► UF2 bootloader
+                  └─ still held after 10 s, or keymap/macros/slots written ──► PK_BOOT_TIMED_OUT
 ```
 
 The app polls the state in `VAL_INFO` data[25] and shows "keep holding…", or offers "Ask
@@ -198,15 +212,28 @@ capability byte and still jumps at once.
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
+│  ├── follow_layer.py    The window follows the active layer      │
+│  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
+│  ├── handedness.py      Left hand: mirrored layout; defaults     │
+│  ├── explain.py         The "?" beside a setting, its window     │
+│  ├── fitting.py         Small windows: "More" menu, scrolling    │
+│  ├── explain_pictures.py  Its drawings and animations            │
+│  ├── help_window.py     Help window (data/help), report text     │
+│  ├── reconnect.py       Same trackball back: keep the edits      │
 │  ├── saving.py          At once or on Save; undo                 │
 │  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
 │  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
+│  ├── plain_text.py      Names from files shown as plain text     │
+│  ├── dragged.py         Actions dragged inside Kloopy            │
+│  ├── file_drop.py       Files dropped onto the window            │
 │  ├── file_dialogs.py    Open/save windows, last folder remembered│
 │  ├── collection.py      presets/ by title; picks the fitting file│
-│  ├── macro_editor.py    Macro slot editor (record, reorder)      │
+│  ├── macro_editor.py    Macro slot editor (steps, reorder)       │
+│  ├── macro_recorder.py  Typed keys → macro steps                 │
+│  ├── key_dialog.py      The picker, for the keys of a macro      │
 │  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
 │  │                      gestures, LEDs, tap/hold, sysinfo)       │
 │  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
@@ -229,13 +256,34 @@ capability byte and still jumps at once.
 │  Firmware build & flash                                          │
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
+│  ├── firmware_log.py    What was flashed to which trackball      │
+│  ├── backup_dialog.py   The window for a firmware backup         │
+│  ├── boot_hold.py       The 2 s hold, and letting go again       │
+│  ├── build_setup.py     Steps to set up each way of building     │
+│  ├── setup_dialog.py    The window for these steps               │
+│  ├── flash_backup.py    What is on the trackball, as a .uf2 file │
+│  ├── flash_settings.py  Settings a flash reset: put them back    │
+│  ├── flash_window.py    One flash window; the main window waits  │
+│  ├── followed.py        Which of two alike is being flashed      │
+│  ├── picoboot.py        Reads the flash in flashing mode         │
+│  ├── copy_dialog.py     The window for copying to another one    │
+│  ├── press_watch.py     Which trackball a button is pressed on   │
+│  ├── button_test.py     Shows presses and gestures as they come  │
+│  ├── trackball_card.py  A trackball's picture, name and port     │
+│  ├── name_dialog.py     Gives a trackball a name                 │
+│  ├── trackball_copy.py  One trackball's setup to another         │
+│  ├── trackball_names.py The user's names for their trackballs    │
+│  ├── wheel_guard.py     Scrolling a page changes no field on it  │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
+│  ├── firmware_variants.py Ready-made variants (variants.json):    │
+│  │                      prebuilt/<id>/ + per-folder SHA256SUMS  │
 │  └── cloud_build.py       GitHub Actions builds (via gh); the    │
 │                             container method is in firmware_manager│
 ├──────────────────────────────────────────────────────────────────┤
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
+│  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
 │  ├── github_files.py    Fetch files from GitHub (allowlist, caps)│
@@ -243,6 +291,11 @@ capability byte and still jumps at once.
 │  │                      a packaged app, else the source tree     │
 │  ├── app.py             Entry point, command line (--check, …)   │
 │  └── qt_keys.py         Qt key events → QMK keycodes (recording) │
+├──────────────────────────────────────────────────────────────────┤
+│  UI helpers                                                      │
+│  ├── app_icon.py         The trackball icon, drawn (no image file)│
+│  └── qt_util.py          submenu(): QMenu wrappers that avoid a  │
+│                            PyQt stale-wrapper crash              │
 ├──────────────────────────────────────────────────────────────────┤
 │  Platform abstraction (OS differences live here and in           │
 │  hid_device.py; a few UI modules only ask "is this macOS/KDE?")  │
@@ -340,7 +393,7 @@ A profile or layer file is shown in the normal main window before it is on the t
 - **"Put on trackball…"** compares both snapshots, reads the trackball again (it warns if it changed
   meanwhile), asks once, makes a full backup and writes only what differs. Undo is one step. If the
   trackball is gone, the preview stays open or is saved to the backups folder.
-- **Off during a preview** (`_blocked_in_preview`): Read again, switching the trackball, moving a layer,
+- **Off during a preview** (`_blocked_in_preview`): Find trackballs, switching the trackball, moving a layer,
   the button test, the bootloader and Build & Flash.
 - The mock must keep matching the firmware: whether it has custom firmware and gesture cells is
   copied from the real trackball.
@@ -363,7 +416,7 @@ User chooses firmware ─────► build_dialog.py (1. choose, 2. check, 3
                                   ▼
                     check_firmware_file(): complete, for the RP2040, not for
                     another Ploopy (USB id in the image), recipe id, SHA-256;
-                    ready-made files also match firmware/prebuilt/SHA256SUMS
+                    ready-made files also match their variant folder's SHA256SUMS
                                   │
                                   ▼
                     Click on Flash: back up button map + macros from the
@@ -399,7 +452,7 @@ User chooses firmware ─────► build_dialog.py (1. choose, 2. check, 3
 ```
 Push to main ──┬──► ci.yml ──────► Tests on Linux, Windows, macOS (Intel)
                │                   Firmware builds (QMK container, pinned digest)
-               │                   Upload kloopy-firmware artifact
+               │                   Upload kloopy-firmware and kloopy-firmware-variants artifacts
                │
                ├──► windows-app.yml ─► PyInstaller + Inno Setup → Kloopy-Setup.exe
                │
@@ -433,7 +486,7 @@ Packaged apps find their bundled files (prebuilt firmware, udev rule, presets) t
 | Local QMK | Developer machine | QMK CLI, ARM GCC, Ploopy QMK fork on `ploopyco/a+` branch, drashna modules |
 | Container | Any OS with Docker/Podman | QMK's official `qmk_cli` image (pinned by digest); QMK checkout in user cache (~1.4 GB) |
 | GitHub Actions | Any OS with `gh` CLI | `build-recipe.yml` on the default branch of the user's fork; `gh auth login` |
-| Ready-made | Any OS (from the app) | Nothing — files in `firmware/prebuilt/`, verified against `SHA256SUMS` |
+| Ready-made | Any OS (from the app) | Nothing — `firmware/prebuilt/<variant-id>/` files (`firmware/variants.json`), each folder verified against its `SHA256SUMS` |
 
 ## Security boundaries
 

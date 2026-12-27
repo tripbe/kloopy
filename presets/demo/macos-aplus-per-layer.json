@@ -225,6 +225,7 @@
     }
   ],
   "scope": "layers",
+  "hand": "right",
   "layer_macros": [
     {
       "name": "Select all + copy",

@@ -110,10 +110,10 @@
           "right_ccw": "KC_NO"
         },
         {
-          "left_mode": 2,
+          "left_mode": 0,
           "left_cw": "KC_NO",
           "left_ccw": "KC_NO",
-          "right_mode": 1,
+          "right_mode": 0,
           "right_cw": "KC_NO",
           "right_ccw": "KC_NO"
         },
@@ -181,7 +181,8 @@
         "LCS(KC_T)",
         "LGUI(KC_W)",
         "LCTL(KC_T)"
-      ]
+      ],
+      "auto_off_s": 3
     },
     "leds": {
       "enabled": true,
@@ -239,6 +240,7 @@
     },
     "hardware": {
       "left_handed": false,
+      "mirrored": false,
       "drag_scroll_toggle": true,
       "drag_scroll_invert_v": true,
       "drag_scroll_invert_h": false,

@@ -11,18 +11,18 @@ macOS; KDE-only parts are hidden elsewhere.
 
 ## Download
 
-**[Kloopy 0.5.0 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.5.0)** Self-contained
+**[Kloopy 0.6.0 (pre-release) →](https://github.com/tripbe/kloopy/releases/tag/v0.6.0)** Self-contained
 apps (no Python needed) with the ready-made firmware inside:
 
 | System | Download | First start |
 |---|---|---|
-| Windows 10/11 | [Kloopy-Setup-0.5.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-Setup-0.5.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
-| macOS 11+, Apple silicon (M1 and newer) | [Kloopy-0.5.0-macos-arm64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-0.5.0-macos-arm64.dmg) | unsigned: right-click → Open the first time |
-| macOS 11+, Intel | [Kloopy-0.5.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-0.5.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
-| Linux x86_64 (glibc 2.35+) | [Kloopy-0.5.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.5.0/Kloopy-0.5.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
-| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.5.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.5.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.5.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Firmware page → Load a Firmware File…) |
+| Windows 10/11 | [Kloopy-Setup-0.6.0.exe](https://github.com/tripbe/kloopy/releases/download/v0.6.0/Kloopy-Setup-0.6.0.exe) | unsigned: SmartScreen → "More info" → "Run anyway" |
+| macOS 11+, Apple silicon (M1 and newer) | [Kloopy-0.6.0-macos-arm64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.6.0/Kloopy-0.6.0-macos-arm64.dmg) | unsigned: right-click → Open the first time |
+| macOS 11+, Intel | [Kloopy-0.6.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.6.0/Kloopy-0.6.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
+| Linux x86_64 (glibc 2.35+) | [Kloopy-0.6.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.6.0/Kloopy-0.6.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
+| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.6.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.6.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.6.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Firmware page → Load a Firmware File…) |
 
-Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.5.0/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
+Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.6.0/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
 and **Linux app** runs under [Actions](https://github.com/tripbe/kloopy/actions) (GitHub login
 needed). Or run from source, see [Setup](#setup).
 
@@ -60,6 +60,7 @@ needed). Or run from source, see [Setup](#setup).
 | `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works (with a short video) |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
 | `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
+| `docs/MULTI_AGENT_WORKFLOW.md` | How several coding agents work on this repo at once: one worktree each, handoffs via issues/PRs, roles, git hygiene |
 | `docs/DECISIONS.md` | Design decisions: why plain Qt (not KDE Frameworks), hidapi, one repo, ready-made firmware |
 | `docs/TODO.md` | Planned features not started yet |
 | `docs/EXPERIMENTS.md` | Ideas that are not planned, kept for a later review |
@@ -174,18 +175,21 @@ The same window is also the firmware manager:
   the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
   (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy
   downloads the result; needs the GitHub CLI `gh`, logged in, and the workflow on the
-  default branch). It builds in the repo your checkout's `origin` points to, so you need
-  write access there: fork this repo (`gh repo fork tripbe/kloopy --clone`), enable
-  workflows in your fork's Actions tab (GitHub turns them off in new forks), and start
-  Kloopy from your fork.
-- **Firmware Library…:** every build is kept (the newest 10 per product, plus the one
-  flashed last) with its recipe, date, build method and git commit. Flash any of them
-  again to go back.
+  default branch). Builds only start in a repo you may write to: fork this one, enable
+  workflows in your fork's Actions tab (GitHub turns them off in new forks), and give Kloopy
+  its name. Without one it uses the repo your checkout's `origin` points to.
+- **Set up building…** shows what is missing for each of these, step by step, with the commands.
+- **Firmware Library…:** every build is kept with its recipe, date, build method and git commit, and
+  every file from disk that Kloopy flashed (the newest 10 of each per product, plus the one flashed last).
+  Flash any of them again to go back.
+- **What is installed:** the Firmware page says when Kloopy flashed the trackball and from which file, and
+  tells you if it was flashed some other way since.
 
 **Button map and flashing:** VIA resets the button map and macros whenever the new
 firmware was built on a different day than the one on the trackball. Trackball settings
-(wheels, DPI, gestures, LEDs, …) are kept. The app saves the button map and macros before
-flashing and puts them back afterwards; `flash-firmware.sh` saves a backup and prints the
+(wheels, DPI, gestures, LEDs, …) are kept, unless you start flashing mode by holding a button while
+plugging in: that resets everything. The app saves the button map, macros and settings before
+flashing and puts back what was reset; `flash-firmware.sh` saves a backup and prints the
 `--import-json` command to restore it.
 Set `QMK_DIR` to build against a QMK tree elsewhere.
 
@@ -217,51 +221,23 @@ button map are ignored. Details: [DECISIONS.md](docs/DECISIONS.md) #9.
 
 ## Troubleshooting
 
-**Windows: the trackball doesn't come back after flashing**
-Windows sets the trackball up again after a flash, which can take a minute when the new
-firmware has different USB interfaces. Kloopy waits up to 90 s, then asks you to replug
-it and click "I've Replugged It — Check Again"; the firmware check and the button-map
-restore still run. Windows may also show "device removed" at the end of the copy or later
-offer to "scan and fix" the RPI-RP2 drive: both are harmless, dismiss them.
+In Kloopy: **Help → Kloopy Help** (F1). The same text is in
+[troubleshooting.md](kloopy/kloopy/data/help/troubleshooting.md): trackball not found, flashing, buttons or
+macros gone, stuck in a layer, gestures, the gesture guide, and going back to Ploopy's firmware.
+
+Only when you run Kloopy from source or build firmware:
 
 **macOS 11: the app doesn't start**
 Qt officially supports macOS 11 only up to 6.7:
 `python -m pip install "PyQt6<6.8" "PyQt6-Qt6<6.8"`.
 
 **"Permission denied opening /dev/hidraw…"** (Linux)
-The udev rule is missing or the trackball was plugged in before it was installed. Install
-`udev/70-ploopy.rules` (see Setup), then unplug and replug the trackball. Right after a
-flash the message can appear briefly while udev catches up; Kloopy retries on its own.
+Install `udev/70-ploopy.rules` (see Setup), then unplug and replug the trackball.
 
 **Build fails before compiling**
 `build-firmware.sh` names the missing tool, branch, submodule or module and prints the
 command that fixes it (see Requirements). A message about `keyboards/ploopyco/...` means
 the QMK tree is not on Ploopy's `ploopyco/a+` branch.
-
-**No RPI-RP2 drive appears when flashing**
-Trackballs running the custom firmware reboot into the bootloader from Kloopy. On stock
-firmware, or if that fails, do it by hand:
-
-| Model | Bootloader |
-|---|---|
-| A+ | Unplug, hold Button #1 (lower-left, not a wheel), plug back in |
-| Nano 2 | Unplug, hold its button (or bridge the two gold BOOT pads), plug back in |
-| Adept | Unplug, hold the bottom-left button (left click), plug back in |
-
-On Linux, if the drive shows up in Dolphin but is not mounted, click it, or let Kloopy
-mount it (needs `udisksctl`). Windows and macOS mount it by themselves (a drive letter,
-or `/Volumes/RPI-RP2`). If a bootloader drive is *already* mounted when you start, Kloopy and
-`flash-firmware.sh` ask first: it may belong to another device, and firmware for the wrong
-board can damage it.
-
-**Button map or macros look reset after flashing**
-VIA resets them when the new firmware was built on a different day, and the custom
-firmware resets them when the number of layers changed. Kloopy puts them back if
-"Restore my current button map and macros" is ticked. Otherwise import the backup that
-was saved just before the flash, from the `backups` folder in Kloopy's settings folder
-(`~/.config/kloopy/`, `%APPDATA%\kloopy` or `~/Library/Application Support/kloopy`;
-Profiles → Import
-Layout JSON, or `kloopy --import-json <file>`).
 
 **The button test, or button presses in the log, show nothing**
 The firmware was built without "Live Matrix Test support". Turn it on in Build & Flash and

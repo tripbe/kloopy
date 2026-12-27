@@ -17,6 +17,7 @@ STUB_PLOOPY = """#pragma once
 #define PKC_DRAG_SCROLL 0x7E45
 #define PKC_TH_0 0x7E4F
 #define PKC_TH_7 0x7E56
+#define PKC_LAST 0x7E5D
 void pk_trigger_blink(uint8_t count);
 """
 
@@ -42,6 +43,38 @@ class FirmwareGuardTests(unittest.TestCase):
             self.assertEqual(build.returncode, 0, build.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class FirmwareMoreSettingsTests(unittest.TestCase):
+    """pk_more.c (build option "More settings memory") on the host."""
+
+    def test_storage_and_protocol(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            for name in ("pk_more.c", "pk_more.h"):
+                shutil.copy(COMMON / name, t / name)
+            stub = (HERE / "firmware" / "qmk_stub.h").read_text().replace(
+                "#define EECONFIG_USER_DATA_SIZE 288", "#define EECONFIG_USER_DATA_SIZE 512").replace(
+                "uint8_t offset", "uint32_t offset").replace("uint8_t size);", "uint32_t size);")
+            (t / "qmk_stub.h").write_text(stub + "\n#define KC_BRIU 0xBD\n#define KC_BRID 0xBE\n"
+                                          "#define KC_MPRV 0xAC\n#define KC_MNXT 0xAB\n")
+            (t / "ploopy_kde.h").write_text('#pragma once\n#include "qmk_stub.h"\n#include "pk_more.h"\n')
+            shutil.copy(HERE / "firmware" / "test_more.c", t / "test_more.c")
+            exe = t / "test_more"
+            build = subprocess.run(
+                [CC, "-std=c11", "-Wall", "-Werror", "-DPK_OPT_MORE_SETTINGS=1", "-I", str(t),
+                 '-DQMK_KEYBOARD_H="qmk_stub.h"', "-o", str(exe), str(t / "test_more.c"), str(t / "pk_more.c")],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def test_settings_survive_the_change_of_size(self):
+        # QMK's default version is the size; a mismatch reads every setting as zero
+        for d in ("aplus", "nano2", "adept"):
+            text = (COMMON.parent / f"{d}_kde" / "config.h").read_text(encoding="utf-8")
+            self.assertIn("#define EECONFIG_USER_DATA_VERSION 288\n", text)
 
 
 STUB_EVENTS = {
@@ -88,6 +121,17 @@ class FirmwareEventsTests(unittest.TestCase):
             out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
+            # gestures without a held button (Gestures on/off, Next flick is a gesture)
+            shutil.copy(HERE / "firmware" / "test_auto.c", t / "test_auto.c")
+            exe_auto = t / "test_auto"
+            build = subprocess.run(
+                [CC, "-std=c11", "-Wall", "-Werror", "-DPK_OPT_GESTURE_EVENTS=0", "-I", str(t),
+                 "-o", str(exe_auto), str(t / "test_auto.c"), str(t / "pk_gestures.c"), "-lm"],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            auto = subprocess.run([str(exe_auto)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(auto.returncode, 0, auto.stdout + auto.stderr)
+
             # built without the option (PK_OPT_GESTURE_EVENTS 0): gestures only, no reports
             shutil.copy(HERE / "firmware" / "test_events_off.c", t / "test_events_off.c")
             exe_off = t / "test_events_off"
@@ -109,6 +153,16 @@ class FirmwareEventsTests(unittest.TestCase):
 
         # decode the east gesture with the app's parser
         lines = out.stdout.splitlines()
+        told = [cc.parse_event(bytes.fromhex(line.split()[1])) for line in
+                lines[lines.index("GESTURE layer") + 1:lines.index("GESTURE auto")] if line.startswith("EVT")]
+        self.assertEqual([(e.kind, e.layer, e.by_wheel) for e in told],
+                         [(cc.EVT_LAYER, 5, True), (cc.EVT_LAYER, 2, False)])
+        auto = [cc.parse_event(bytes.fromhex(line.split()[1]))
+                for line in lines[lines.index("GESTURE auto") + 1:] if line.startswith("EVT")]
+        self.assertEqual({e.threshold for e in auto}, {40})
+        self.assertEqual([(e.kind, e.auto, e.layer) for e in auto],
+                         [(cc.EVT_GESTURE_AUTO, a, n) for a, n in (
+                             (cc.AUTO_OFF, 2), (cc.AUTO_ON, 3), (cc.AUTO_ON, 4), (cc.AUTO_ON, 4), (cc.AUTO_OFF, 4))])
         east = lines[lines.index("GESTURE east") + 1: lines.index("GESTURE north-west filtered")]
         events = [cc.parse_event(bytes.fromhex(line.split()[1])) for line in east]
         self.assertTrue(all(events))

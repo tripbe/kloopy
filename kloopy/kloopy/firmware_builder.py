@@ -67,7 +67,7 @@ BUILD_OPTIONS: List[BuildOption] = [
         "bootloader_jump", "Bootloader jump from the app (confirm on the trackball)", True,
         "Kloopy can switch the trackball into flashing mode; you confirm by holding any "
         "trackball button for 2 seconds. Off = only by holding a button while plugging it "
-        "in, so no program on the PC can start a firmware change. Bootloader keys in the "
+        "in (which also resets the trackball), so no program on the PC can start a firmware change. Bootloader keys in the "
         "button map are always ignored.",
         macro="PK_OPT_BOOTLOADER_JUMP",
     ),
@@ -133,6 +133,16 @@ BUILD_OPTIONS: List[BuildOption] = [
         "Changes the button map's shape: back it up first; after flashing, Kloopy restores it "
         "with the default gestures in the new cells.",
         macro="PK_OPT_LAYER_GESTURES",
+        models=("nano2", "aplus", "adept"),
+    ),
+    BuildOption(
+        "more_settings", "More settings memory (experimental)", False,
+        "Takes 224 bytes from the macros for more settings: a second Drag action set, a pause "
+        "after each Drag action, and layers where the ball makes gestures. Changing this option "
+        "moves the button map and macros: Kloopy backs them up before flashing and restores "
+        "them. Going back to firmware without it loses the extra settings; a saved profile "
+        "keeps them.",
+        macro="PK_OPT_MORE_SETTINGS",
         models=("nano2", "aplus", "adept"),
     ),
     BuildOption(
@@ -448,6 +458,7 @@ class FirmwareFile:
     recipe_id: Optional[int]  # None: not Kloopy firmware, or from before 2026-12-20
     fits: bool  # it names this trackball's USB id; False: it names none
     chip_known: bool
+    built: str = ""  # "2026-12-26 23:43"; "": the file doesn't say
 
 
 def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
@@ -456,7 +467,7 @@ def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
     import hashlib
 
     from .devices import MODELS_BY_ID
-    from .firmware_variants import uf2_payload, uf2_recipe_id
+    from .firmware_variants import uf2_built, uf2_payload, uf2_recipe_id
 
     path = Path(path)
     data = path.read_bytes()
@@ -468,7 +479,7 @@ def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
         raise ValueError(f"{path.name} is firmware for {other}, not for the {model.short_name}.")
     return FirmwareFile(
         path, f"{path.name}: RP2040 UF2, {len(data) // 512} blocks ({len(data) // 1024} KiB)",
-        hashlib.sha256(data).hexdigest(), uf2_recipe_id(data), bool(products), family is not None)
+        hashlib.sha256(data).hexdigest(), uf2_recipe_id(data), bool(products), family is not None, uf2_built(data))
 
 
 PREBUILT_DIR_NAME = "prebuilt"
@@ -505,21 +516,31 @@ def _prebuilt_root(uf2: Path) -> Optional[Path]:
 def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
     """Check a file from firmware/prebuilt/ against the SHA256SUMS at the top of prebuilt/
     (paths relative to it, e.g. "standard/kloopy-aplus-standard.uf2"; written with the files, see its
-    README). Raises ValueError on a missing entry or a mismatch. Files outside a prebuilt
-    folder, or a folder without SHA256SUMS, aren't checked; `root` names the folder for a
+    README). Raises ValueError on a missing entry or a mismatch, and when Kloopy's own
+    folder has no SHA256SUMS. Files outside a prebuilt folder, or in someone else's without
+    SHA256SUMS, aren't checked; `root` names the folder for a
     set that isn't called prebuilt (CI's build output)."""
     import hashlib
 
     uf2 = Path(uf2)
-    root = Path(root) if root is not None else _prebuilt_root(uf2)
-    if root is None or not (root / PREBUILT_SUMS).is_file():
+    # a path with .. or a link in it can lead into the folder, too
+    root = Path(root) if root is not None else _prebuilt_root(uf2) or _prebuilt_root(uf2.resolve())
+    if root is None:
+        return
+    if not (root / PREBUILT_SUMS).is_file():
+        if root.resolve() == prebuilt_dir().resolve():  # Kloopy ships the list with its files
+            raise ValueError(f"{PREBUILT_SUMS} is missing next to Kloopy's ready-made firmware, so {uf2.name} "
+                             "can't be checked. Install Kloopy again.")
         return
     expected = {}
     for line in (root / PREBUILT_SUMS).read_text(encoding="utf-8").splitlines():
         parts = line.split()
         if len(parts) == 2:
             expected[parts[1].lstrip("*")] = parts[0].lower()
-    rel = uf2.relative_to(root).as_posix() if uf2.is_relative_to(root) else uf2.name
+    real, real_root = uf2.resolve(), root.resolve()
+    if not real.is_relative_to(real_root):
+        raise ValueError(f"{uf2.name} is really a file outside {root.name}, so it isn't one Kloopy shipped.")
+    rel = real.relative_to(real_root).as_posix()
     want = expected.get(rel)
     if want is None:
         raise ValueError(f"{rel} is not listed in {PREBUILT_SUMS}; it may not be the file Kloopy shipped.")

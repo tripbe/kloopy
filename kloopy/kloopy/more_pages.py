@@ -19,9 +19,11 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support
+from .help_window import NOT_FOUND, open_help
 from .basic_ui import basic_name, heading, muted
 from .custom_channel import describe_wheel_turn
 from .devices import ALL_MODELS
+from .flash_settings import changed_parts
 from .keycodes import QK_MO, QK_TG, QK_TO, layer_of_key, user_action_name
 from .layer_views import layer_short_name
 from .macros import risky_steps
@@ -67,6 +69,9 @@ class NoTrackballPage(QWidget):
             menu.addAction(m.name, lambda i=m.model_id: self.previewRequested.emit(i))
         self.btn_try.setMenu(menu)
         row.addWidget(self.btn_try)
+        self.btn_help = QPushButton("Help")
+        self.btn_help.clicked.connect(lambda: open_help(NOT_FOUND, self))
+        row.addWidget(self.btn_help)
         row.addStretch(1)
         v.addLayout(row)
         v.addSpacing(18)
@@ -165,7 +170,9 @@ def describe_changes(old, new, changes, only_notes: Sequence[str] = ()) -> List[
                          else name)
         out.append(("Macros", lines))
     if changes.settings:
-        out.append(("Settings", ["Pointer, scrolling, gestures, LEDs or Tap / Hold slots"]))
+        parts = changed_parts(op.custom_config, np.custom_config)
+        out.append(("Settings", [parts[0].upper() + parts[1:] if parts else
+                                 "Pointer, scrolling, gestures, LEDs or Tap / Hold slots"]))
     if changes.names:
         out.append(("Names", ["Names of layers or actions"]))
     if only_notes:

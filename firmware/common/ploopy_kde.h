@@ -17,6 +17,7 @@
 #pragma once
 
 #include QMK_KEYBOARD_H
+#include "pk_more.h"
 
 /* ---- Protocol ---------------------------------------------------------- */
 
@@ -40,6 +41,7 @@ enum aplus_custom_value_id {
     VAL_LEDS_EXT     = 0x31, /* Sniper and Caps Lock colours, dimming, pulse speed (PK_CAP3_LED_EXT) */
     VAL_HARDWARE     = 0x40,
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
+    VAL_MORE         = 0x51, /* second drag action set, pauses, gesture layers (pk_more.h, PK_CAP3_MORE) */
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
@@ -49,6 +51,8 @@ enum aplus_custom_value_id {
 /* VAL_RUNTIME: data[3] target, data[4] action */
 #define RT_TARGET_DRAG_SCROLL 0x01
 #define RT_TARGET_SNIPER      0x02
+#define RT_TARGET_GESTURES    0x04 /* data[4] = 0 off, 3 learn, 4 practice (pk_gesture_auto_t); needs a VAL_EVENTS
+                                    * lease (PK_CAP3_BALL_KEYS) */
 #define RT_TARGET_LAYER       0x03 /* data[4] = layer to switch to, like TO(n) (PK_CAP2_SET_LAYER) */
 #define RT_ACTION_OFF         0x00
 #define RT_ACTION_ON          0x01
@@ -125,7 +129,8 @@ typedef struct __attribute__((packed)) {
     uint8_t           wheel_flags; /* bit0:inv_L, bit1:inv_R, bit2:suppress_pressed, bits3-4:hires_mode (0 auto, 1 smooth, 2 stepped = one notch per tick) */
     wheel_layer_cfg_t wheel_layers[8];
     /* Gestures */
-    uint8_t           gesture_flags; /* bit0:enabled, bit1:blink, bit2:four_way_only */
+    uint8_t           gesture_flags; /* bit0:enabled, bit1:blink, bit2:four_way_only, bits3-7: "Gestures
+                                      * on / off" ends after this many seconds at rest (0 = the default 3, 31 = never) */
     uint8_t           gesture_threshold;
     uint16_t          gesture_keycodes[8];
     /* LEDs */
@@ -137,7 +142,7 @@ typedef struct __attribute__((packed)) {
     uint8_t           drag_scroll_hs[2];
     uint8_t           blink_hs[2];
     /* Hardware & Sensor */
-    uint8_t           hw_flags; /* bit0:left_handed, bit1:drag_toggle, bit2:drag_inv_v, bit3:drag_inv_h, bit4:drag_v_only, bit5:accel_en */
+    uint8_t           hw_flags; /* bit0:left_handed, bit1:drag_toggle, bit2:drag_inv_v, bit3:drag_inv_h, bit4:drag_v_only, bit5:accel_en, bit6: HW_FLAG_MIRRORED */
     uint8_t           drag_scroll_div_v_x10;
     uint8_t           drag_scroll_div_h_x10;
     uint8_t           active_dpi_index;
@@ -162,7 +167,8 @@ typedef struct __attribute__((packed)) {
     uint8_t           ts_hold_x10ms;     /* modifier hold after release, x10 ms */
     int16_t           sensor_angle_full; /* -180..180; supersedes sensor_angle_deg */
     /* VIA keymap layer count of the firmware that last ran (0 / 0xFF = unknown), plus
-     * 0x40 for the wider button map of the "gestures per layer" build (PK_KEYMAP_SHAPE).
+     * 0x40 for the wider button map of the "gestures per layer" build and 0x20 for "more
+     * settings memory", which moves the button map (PK_KEYMAP_SHAPE).
      * The macro storage starts right after the layers, so a firmware with a different
      * layer count or width must clear the old button map and macros (VIA itself only
      * resets when the build date changes). */
@@ -226,6 +232,9 @@ _Static_assert(sizeof(pk_config_t) <= 192, "pk_config_t must stay below the tap/
 #define HW_FLAG_DRAG_INV_H  0x08
 #define HW_FLAG_DRAG_V_ONLY 0x10
 #define HW_FLAG_ACCEL       0x20
+/* Kloopy mirrored the button map and the wheels for the left hand. Only remembered here, the firmware
+ * does nothing with it. HW_FLAG_LEFT_HANDED is the older way: layer 1 as the base layer. */
+#define HW_FLAG_MIRRORED    0x40
 
 extern pk_config_t ext_cfg;
 
@@ -262,7 +271,17 @@ enum my_keycodes {
     PKC_TH_4,
     PKC_TH_5,
     PKC_TH_6,
-    PKC_TH_7
+    PKC_TH_7,
+    /* PK_CAP3_BALL_KEYS */
+    PKC_GESTURE_LOCK,   /* 0x7E57: the ball makes gestures until pressed again */
+    PKC_GESTURE_ONCE,   /* 0x7E58: the next flick is a gesture */
+    PKC_ZOOM,           /* 0x7E59: hold, rolling up and down is Ctrl + scroll */
+    PKC_ZOOM_CMD,       /* 0x7E5A: the same with Cmd (GUI), for macOS */
+    PKC_DRAG_ACTION_2,  /* 0x7E5B: the second drag action set (PK_CAP3_MORE builds) */
+    /* PK_CAP3_LAYER_STEP */
+    PKC_LAYER_UP,       /* 0x7E5C: the next layer that has something on it, round to the base layer */
+    PKC_LAYER_DOWN,     /* 0x7E5D: the previous one */
+    PKC_LAST = PKC_LAYER_DOWN
 };
 
 /* ---- Core API used by device keymaps ----------------------------------- */
@@ -290,11 +309,13 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP3_LED_EXT 0x01 /* VAL_LEDS_EXT */
 #define PK_CAP3_LAYER_FX 0x02 /* VAL_LEDS_EXT has the effect of each layer */
 #define PK_CAP3_DIRS     0x04 /* ... and the colour for each way the ball rolls */
+#define PK_CAP3_BALL_KEYS 0x08 /* PKC_GESTURE_LOCK, PKC_GESTURE_ONCE, PKC_ZOOM, PKC_ZOOM_CMD */
+#define PK_CAP3_LAYER_STEP 0x20 /* PKC_LAYER_UP/DOWN, gesture_flags bits 3-7, any key on the wheels */
 #define PK_CAP3_VALID   0x80
 #ifdef RGBLIGHT_ENABLE
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MORE_IF_BUILT | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
 #else
-#    define PK_CAP3 PK_CAP3_VALID
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MORE_IF_BUILT)
 #endif
 #ifdef RGBLIGHT_ENABLE
 #    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)
@@ -325,6 +346,9 @@ void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ softwa
 void pk_device_set_defaults(pk_config_t *cfg);
 /* Called at the end of pk_apply_runtime_config(), e.g. to sync a handedness layer. */
 void pk_device_apply_runtime(void);
+/* The first layer PKC_LAYER_UP/DOWN may stop at besides the base layer: 1, on the A+ 2 (its
+ * layer 1 is the base layer for the left hand). */
+uint8_t pk_device_first_layer(void);
 /* Called from keyboard_post_init_user() before the settings are loaded. */
 void pk_device_post_init(void);
 /* Device keycodes; return false if handled. Runs after the core's handlers. */

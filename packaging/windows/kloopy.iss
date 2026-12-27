@@ -37,16 +37,19 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; On an update the tasks below start unticked: a ticked one from the first install would switch start at
+; sign-in on again after the user has switched it off. Unticked leaves everything as it is.
+UsePreviousTasks=no
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "autostart"; Description: "Start Kloopy in the system tray when I sign in"; GroupDescription: "Other:"; Flags: unchecked
 Name: "hudstart"; Description: "Start the on-screen gesture guide when I sign in"; GroupDescription: "Other:"; Flags: unchecked
 
-; Inno never removes files a newer installer no longer has: clear the ready-made firmware
-; first, so an update can't leave an older UF2 (or an older SHA256SUMS) behind to be flashed.
+; Inno never removes files a newer installer no longer has: clear the app's own folder first, so an
+; update can't leave an older UF2 behind to be flashed, or mix old libraries with new ones.
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\_internal\firmware\prebuilt"
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -67,6 +70,17 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\Kloopy.exe"; Description: "{cm:LaunchProgram,Kloopy}"; Flags: nowait postinstall skipifsilent
 
-; Settings, profiles and backups in %APPDATA%\kloopy are the user's data and stay on uninstall.
+; Files in use would stay behind, and the guide would go on running without its program. Setup itself
+; closes both (CloseApplications); the uninstaller can't, so it asks.
+[Code]
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  while Result and CheckForMutexes('KloopyRunning') do
+    Result := SuppressibleMsgBox('Kloopy or its gesture guide is still running. Quit both from their icons in the '
+      + 'system tray, then choose OK.', mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
+end;
+
 [UninstallDelete]
+; Settings, profiles and backups in %APPDATA%\kloopy are the user's data and stay on uninstall.
 Type: filesandordirs; Name: "{localappdata}\kloopy\firmware"

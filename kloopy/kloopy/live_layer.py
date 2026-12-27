@@ -45,3 +45,27 @@ def go_to_layer(layer: int, model_id: Optional[str] = None, path: Optional[str] 
         finally:
             dev.close()
     return False, problem
+
+
+def set_learning(mode: int, model_id: Optional[str] = None, path: Optional[str] = None):
+    """(ok, text): the gesture guide's "Learn gestures" (custom_channel.AUTO_LEARN,
+    AUTO_PRACTICE or AUTO_OFF) for the first trackball that matches, over an own connection.
+    Works only while the guide holds its event lease."""
+    from .custom_channel import AUTO_OFF
+    from .hud import learning_text
+
+    found = [d for d in list_connected_ploopy_devices()
+             if (not model_id or d.model.model_id == model_id) and (not path or d.path == path)
+             and d.model.supports_custom_fw]
+    problem = "No connected trackball found."
+    for d in found:
+        dev = PloopyDevice(device_path=d.path, model=d.model)
+        try:
+            dev.connect()
+            ok = CustomChannelClient(dev.xfer).set_learning(mode)
+            return ok, learning_text(ok, d.model.short_name, mode != AUTO_OFF)
+        except (HidDeviceError, OSError) as exc:
+            problem = f"{d.model.short_name}: {exc}"
+        finally:
+            dev.close()
+    return False, problem

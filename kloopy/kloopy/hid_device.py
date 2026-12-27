@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .custom_channel import (
     BOOT_ARMED,
+    BOOT_CONFIRMED,
     BOOT_DISABLED,
     BOOT_HOLDING,
     BOOT_IDLE,
@@ -31,18 +32,23 @@ from .custom_channel import (
     CAP2_LED_PULSE,
     CAP2_SET_LAYER,
     CAP2_VALID,
+    CAP3_BALL_KEYS,
     CAP3_DIRS,
     CAP3_LAYER_FX,
+    CAP3_LAYER_STEP,
     CAP3_LED_EXT,
+    CAP3_MORE,
     CAP3_VALID,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
     CMD_CUSTOM_SET_VALUE,
     CUSTOM_MAGIC,
+    EVT_GESTURE_AUTO,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    EVT_LAYER,
     EVT_MARKER,
     EVT_MAX_LEASE_S,
     GESTURE_NONE,
@@ -50,6 +56,7 @@ from .custom_channel import (
     RT_ACTION_ON,
     RT_ACTION_TOGGLE,
     RT_TARGET_DRAG_SCROLL,
+    RT_TARGET_GESTURES,
     RT_TARGET_LAYER,
     RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
@@ -61,6 +68,7 @@ from .custom_channel import (
     VAL_LEDS_LAYERS,
     VAL_RUNTIME,
     VAL_SYSINFO,
+    VAL_MORE,
     VAL_TAPHOLD,
     VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
@@ -120,6 +128,7 @@ REPLY_ECHO_BYTES: Dict[int, int] = {
     CMD_CUSTOM_SAVE: 2,
     CMD_MACRO_GET_BUFFER: 3,  # offset hi, offset lo, size
     CMD_MACRO_SET_BUFFER: 3,
+    CMD_DYNAMIC_KEYMAP_GET_BUFFER: 3,
 }
 REPLY_OK, REPLY_REJECTED, REPLY_FOREIGN = "ok", "rejected", "foreign"
 
@@ -149,6 +158,10 @@ class HidDeviceError(RuntimeError):
     """Raised when communication with a Ploopy trackball fails."""
 
 
+class DeviceRejected(HidDeviceError):
+    """The trackball answered that it doesn't know or accept this command."""
+
+
 @dataclass(frozen=True)
 class DiscoveredDevice:
     path: str
@@ -156,6 +169,13 @@ class DiscoveredDevice:
     hid_name: str
     vid: int
     pid: int
+    serial: str = ""  # unique per trackball (the RP2040's flash ID); stays on this computer
+    usb_port: str = ""  # Linux: "3-1.1" = bus 3, port 1, then port 1 of the hub there; "": not known
+
+    @property
+    def short_serial(self) -> str:
+        """Enough to tell two apart on screen. Neither this nor the whole number goes into logs or files."""
+        return self.serial[:16][-4:]  # QMK reports 16 bytes, an RP2040 has 8: the rest is alike on all
 
 
 @dataclass(frozen=True)
@@ -184,6 +204,12 @@ def list_connected_ploopy_devices() -> List[DiscoveredDevice]:
     return _list_hidraw()
 
 
+def _usb_port(sysfs_path: str) -> str:
+    """".../usb3/3-1/3-1.1/3-1.1:1.1/0003:..." -> "3-1.1"."""
+    m = re.search(r"/(\d+-[\d.]+):\d+\.\d+/", sysfs_path)
+    return m.group(1) if m else ""
+
+
 def _list_hidraw() -> List[DiscoveredDevice]:
     found: List[DiscoveredDevice] = []
     for sys_dir in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
@@ -209,6 +235,7 @@ def _list_hidraw() -> List[DiscoveredDevice]:
         if b"\x06\x60\xff" in desc and b"\x09\x61" in desc:
             name_m = _HID_NAME_RE.search(uevent)
             hid_name = name_m.group(1).strip() if name_m else model.name
+            uniq_m = re.search(r"^HID_UNIQ=(.+)$", uevent, re.M)
             found.append(
                 DiscoveredDevice(
                     path=os.path.join("/dev", os.path.basename(sys_dir)),
@@ -216,6 +243,8 @@ def _list_hidraw() -> List[DiscoveredDevice]:
                     hid_name=hid_name,
                     vid=vid,
                     pid=pid,
+                    serial=uniq_m.group(1).strip() if uniq_m else "",
+                    usb_port=_usb_port(os.path.realpath(os.path.join(sys_dir, "device"))),
                 )
             )
     return found
@@ -292,6 +321,7 @@ def _list_hidapi() -> List[DiscoveredDevice]:
                 hid_name=(d.get("product_string") or model.name).strip(),
                 vid=vid,
                 pid=pid,
+                serial=(d.get("serial_number") or "").strip(),
             )
         )
     found.sort(key=lambda x: (x.model.model_id, x.path))
@@ -360,7 +390,8 @@ class _HidapiTransport:
                 self._cython = False
         except Exception as exc:
             msg = str(exc).lower()
-            if "permission" in msg or "access" in msg or "denied" in msg:
+            # hidapi's Python package gives no reason, only "open failed"
+            if any(word in msg for word in ("permission", "access", "denied", "open failed")):
                 raise HidDeviceError(platform_support.permission_hint(path)) from exc
             raise HidDeviceError(f"Failed to open {path}: {exc}") from exc
 
@@ -414,8 +445,12 @@ def find_aplus_via_hidraw() -> Optional[str]:
     return None
 
 
-def _moved_device(path: str, model: DeviceModel) -> Optional[DiscoveredDevice]:
-    """The trackball's new entry if its saved path is gone, else None.
+def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[DiscoveredDevice]:
+    """The trackball's present entry; None: unknown, so try the saved path.
+
+    With `serial` (it was connected before) only that very trackball counts, wherever it is now:
+    a path can be gone, or on Linux belong to another trackball by now. Raises HidDeviceError if
+    only others of its model are there. Without it, or if none reports a serial number:
 
     macOS gives a device a new path ("DevSrvsID:<n>") every time it re-enumerates, so
     after a flash the saved path points nowhere (GitHub issue #20). If exactly one
@@ -424,10 +459,17 @@ def _moved_device(path: str, model: DeviceModel) -> Optional[DiscoveredDevice]:
         discovered = list_connected_ploopy_devices()
     except Exception:  # enumeration trouble: keep the saved path, connect reports it
         return None
-    if any(d.path == path for d in discovered):
-        return None
     same = [d for d in discovered if d.model.model_id == model.model_id]
-    return same[0] if len(same) == 1 else None
+    if serial:
+        own = next((d for d in same if d.serial == serial), None)
+        if own is not None:
+            return own
+        same = [d for d in same if not d.serial]
+        if not same and any(d.model.model_id == model.model_id for d in discovered):
+            raise HidDeviceError(f"This {model.short_name} isn't connected; another one is. "
+                                 "Use “Find trackballs” to switch to it.")
+    here = next((d for d in discovered if d.path == path), None)
+    return here or (same[0] if len(same) == 1 else None)
 
 
 class PloopyDevice:
@@ -444,6 +486,7 @@ class PloopyDevice:
         self.timeout_s = timeout_s
         self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
+        self._serial = ""  # of the trackball it was connected to; never shown or logged
         # Gesture event reports (custom_channel.EVT_*) that arrive while waiting for a reply
         # go here instead of being taken for the reply; None drops them.
         self.on_event: Optional[Callable[[bytes], None]] = None
@@ -456,11 +499,12 @@ class PloopyDevice:
         self.close()
         path = self.device_path
         hid_name = self.model.name
+        serial = self._serial
 
         if path:
-            moved = _moved_device(path, self.model)
+            moved = _moved_device(path, self.model, serial)
             if moved is not None:
-                path, hid_name = moved.path, moved.hid_name
+                path, hid_name, serial = moved.path, moved.hid_name, moved.serial or serial
 
         if not path:
             discovered = list_connected_ploopy_devices()
@@ -469,7 +513,7 @@ class PloopyDevice:
             if match is None and discovered:
                 match = discovered[0]
             if match is not None:
-                path = match.path
+                path, serial = match.path, match.serial
                 self.model = match.model
                 hid_name = match.hid_name
 
@@ -480,7 +524,7 @@ class PloopyDevice:
             )
         self._t = _open_transport(path)
 
-        self.device_path = path
+        self.device_path, self._serial = path, serial
         try:
             ver_resp = self._xfer(CMD_GET_PROTOCOL_VERSION)
             protocol_version = (ver_resp[1] << 8) | ver_resp[2]
@@ -533,13 +577,28 @@ class PloopyDevice:
             self._t = None
         self.info = None
 
+    def _clear_waiting(self) -> None:
+        """Before a command: drop what is waiting, but not the event reports somebody listens for."""
+        if self.on_event is None:
+            self._t.drain()
+            return
+        for _ in range(64):
+            try:
+                r = self._t.read(0.0)
+            except OSError:  # the write that follows says so
+                return
+            if not r:
+                return
+            if is_event_report(r):
+                self.on_event(bytes(r))
+
     def _xfer(self, cmd: int, *args: int) -> bytes:
         if self._t is None:
             raise HidDeviceError(f"Not connected to {self.model.name}")
         if len(args) > RAW_REPORT_SIZE - 1:
             raise ValueError("Payload exceeds 32-byte Raw HID report")
 
-        self._t.drain()
+        self._clear_waiting()
         # Leading 0x00 is the report ID for unnumbered reports (hidraw and hidapi alike)
         payload = bytes([0x00, cmd, *args]) + bytes(RAW_REPORT_SIZE - 1 - len(args))
         try:
@@ -576,7 +635,7 @@ class PloopyDevice:
             if verdict == REPLY_OK:
                 return resp
             if verdict == REPLY_REJECTED:
-                raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
+                raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
 
     def xfer(self, cmd: int, *args: int) -> bytes:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
@@ -729,7 +788,9 @@ class MockPloopyDevice:
         initial_keymap: Optional[List[List[int]]] = None,
         simulate_custom_firmware: bool = True,
         layer_gestures: bool = False,
+        more_settings: bool = False,
     ) -> None:
+        self.more_settings = more_settings and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
         # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
         self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
         if self.layer_gestures:
@@ -741,11 +802,16 @@ class MockPloopyDevice:
         self._rt_drag_scroll = False
         self._rt_sniper = False
         self.build_date = "2026-12-25"  # "": firmware from before the third capability byte
+        self.build_time = ""  # "23:43"; "": firmware from before 0.6
         self.can_set_layer = True  # False: firmware from before CAP2_SET_LAYER
         # bootloader guard: jump allowed (build option), state, and whether polling confirms
         self.boot_jump = True
         self.boot_state = BOOT_IDLE
         self.boot_auto_confirm = True
+        # after the confirmation the button stays held for this many polls (0: forever); then the
+        # trackball restarts, or gives up when the button is never let go
+        self.boot_held_polls = 0
+        self.boot_let_go = True
         # gesture events (firmware pk_events.c): lease end (time.monotonic) and the reports
         # "sent" while it runs, for the on-screen guide to read with read_event()
         self.events_supported = True
@@ -830,7 +896,7 @@ class MockPloopyDevice:
 
         if not self.simulate_custom_firmware or pkt[1] != PLOOPY_CUSTOM_CHANNEL:
             pkt[0] = 0xFF
-            raise HidDeviceError(f"Device rejected VIA command 0x{cmd:02X}")
+            raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
 
         val_id = pkt[2]
         if cmd == CMD_CUSTOM_SAVE:
@@ -848,10 +914,13 @@ class MockPloopyDevice:
             if target == RT_TARGET_LAYER and self.can_set_layer and action < len(self._keymap):
                 self.active_layer = action
                 return bytes(pkt)
+            if target == RT_TARGET_GESTURES and (action == 0 or (action in (3, 4) and self.events_active())):
+                self.simulate_auto_gestures(action)
+                return bytes(pkt)
             attr = {RT_TARGET_DRAG_SCROLL: "_rt_drag_scroll", RT_TARGET_SNIPER: "_rt_sniper"}.get(target)
             if attr is None:
                 pkt[0] = 0xFF
-                raise HidDeviceError("Device rejected VIA command 0x07")
+                raise DeviceRejected("Device rejected VIA command 0x07")
             cur = getattr(self, attr)
             setattr(self, attr, (not cur) if action == RT_ACTION_TOGGLE else action == RT_ACTION_ON)
             return bytes(pkt)
@@ -886,12 +955,23 @@ class MockPloopyDevice:
                     pkt[24] |= CAP2_LED_FADE | CAP2_LED_PULSE
                 pkt[25] = self.boot_state
                 if self.build_date:
-                    pkt[26] = CAP3_VALID | (
+                    pkt[26] = CAP3_VALID | CAP3_BALL_KEYS | CAP3_LAYER_STEP | (CAP3_MORE if self.more_settings else 0) | (
                         CAP3_LED_EXT | CAP3_LAYER_FX | CAP3_DIRS if leds else 0)
                     pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
+                    if self.build_time:
+                        hours, minutes = bytes.fromhex(self.build_time.replace(":", ""))
+                        pkt[30], pkt[31] = 0x80 | hours, minutes
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
                     self.boot_state += 1
+                elif self.boot_state == BOOT_CONFIRMED and self.boot_held_polls:
+                    self.boot_held_polls -= 1
+                    if not self.boot_held_polls and self.boot_let_go:
+                        self.connected = False  # in its bootloader
+                        raise HidDeviceError("The trackball restarted")
+                    if not self.boot_held_polls:
+                        self.boot_state = BOOT_TIMED_OUT
+                        pkt[25] = self.boot_state
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = self.active_layer & 0xFF
@@ -924,6 +1004,10 @@ class MockPloopyDevice:
             stored = self._ext_buf.get((val_id, sub_idx))
             if stored is None and val_id == VAL_TAPHOLD and sub_idx < 8:
                 return bytes(pkt[:4]) + bytes(len(pkt) - 4)  # empty slot
+            if val_id == VAL_MORE and not self.more_settings:
+                stored = None
+            elif stored is None and val_id == VAL_MORE:  # firmware defaults (pk_more_reset)
+                return bytes(pkt[:3]) + bytes.fromhex("3c000000 00bd 00be 00ac 00ab").ljust(len(pkt) - 3, b"\0")
             if stored is None:
                 pkt[0] = 0xFF
                 raise HidDeviceError(f"Unknown custom value 0x{val_id:02X}")
@@ -955,6 +1039,17 @@ class MockPloopyDevice:
         for x, y, d in moves:
             self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d]))
         self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0]))
+
+    def simulate_auto_gestures(self, mode: int, flags: int = 0x03, threshold: int = 40) -> None:
+        """Gestures without a held button switched on or off (custom_channel.AUTO_*)."""
+        self._emit(EVT_GESTURE_AUTO, bytes([mode, 0, flags, self.active_layer & 0xFF,
+                                             (threshold >> 8) & 0xFF, threshold & 0xFF]))
+
+    def simulate_layer(self, layer: int, by_wheel: bool = False) -> None:
+        """The active layer changes on the trackball, by a button or by turning a wheel."""
+        if layer != self.active_layer:
+            self.active_layer = layer
+            self._emit(EVT_LAYER, bytes([layer & 0xFF, 1 if by_wheel else 0]))
 
     def read_event(self) -> Optional[bytes]:
         """Next queued event report, or None."""

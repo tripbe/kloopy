@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import WheelLayerConfig
+from .handedness import can_mirror
 from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, remap_layer_key
 from .macros import MacroSlot
 
@@ -50,6 +51,16 @@ def file_layers(profile) -> List[FileLayer]:
     return out
 
 
+def layer_is_left(profile, layer: int) -> Optional[bool]:
+    """Is this layer laid out for the left hand? None: the file doesn't say."""
+    cfg = profile.custom_config
+    if cfg is None:
+        return {"left": True, "right": False}.get(profile.hand)
+    if cfg.hardware.left_handed:  # the older way: only layer 0 was for the right hand
+        return layer != 0
+    return cfg.hardware.mirrored
+
+
 def file_macros(profile) -> Dict[int, MacroSlot]:
     """Macro steps the file carries, by their slot number in the file."""
     if profile.layer_macros:
@@ -75,7 +86,9 @@ def make_layer_profile(full, indices: Sequence[int]):
                 wheels[i] = copy.deepcopy(full.custom_config.wheels.layers[i])
     macros = {s: copy.deepcopy(full.macros[s]) for s in used_macros(layers)
               if full.macros and s < len(full.macros) and full.macros[s].steps}
+    hands = {layer_is_left(full, i) for i in indices} if can_mirror(full.model) else set()
     return Profile(
+        hand={True: "left", False: "right"}.get(hands.pop(), "") if len(hands) == 1 else "",
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
         action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
@@ -194,7 +207,7 @@ def remap_wheel(wheel: WheelLayerConfig, moves: Dict[int, int]) -> WheelLayerCon
 
 def swap_layers(profile, a: int, b: int) -> None:
     """Exchange two layers of a full profile, in place, with everything that belongs to them
-    (buttons, gestures, wheel turning, LED colour, names) and everything that points at them
+    (buttons, gestures, wheel turning, LED colour and effect, names) and everything that points at them
     (layer keys on any layer, wheel, gesture, drag action or tap/hold slot; drag scroll layers)."""
     moves = {a: b, b: a}
 
@@ -210,6 +223,9 @@ def swap_layers(profile, a: int, b: int) -> None:
         return
     cfg.wheels.layers = swapped(remap_wheel(w, moves) for w in cfg.wheels.layers)
     cfg.leds.layer_hs = swapped(cfg.leds.layer_hs)
+    cfg.leds.layer_fx = swapped(cfg.leds.layer_fx)
+    if cfg.more is not None:  # where the ball makes gestures
+        cfg.more.gesture_layers = sorted(moves.get(i, i) for i in cfg.more.gesture_layers)
     cfg.gestures.keycodes = [remap_layer_key(kc, moves) for kc in cfg.gestures.keycodes]
     cfg.extras.drag_action_keys = [remap_layer_key(kc, moves) for kc in cfg.extras.drag_action_keys]
     cfg.extras.layer_a = moves.get(cfg.extras.layer_a, cfg.extras.layer_a)

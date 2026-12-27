@@ -1,0 +1,45 @@
+{
+  "schema": "kloopy-profile-v1",
+  "device": "adept",
+  "name": "Media playback (Ploopy Adept Trackball)",
+  "notes": "Plays, pauses and jumps in videos and music, for the Ploopy Adept Trackball. Bottom Left: Play / Pause; Top Left: Previous track; Top Mid-Left: Back a few seconds; Top Mid-Right: Forward a few seconds; Top Right: Next track; Bottom Right: back to layer 0. The other buttons keep their layer 0 action. Back and forward send the arrow keys, which jump 5 to 10 seconds in most players, YouTube included; the player's window has to be in front. A layer file: importing it changes only one layer. To get there, put \"Switch to layer\" or \"Toggle layer\" on a base-layer button, gesture or tap/hold slot.",
+  "created_at": "2026-12-26T12:00:00",
+  "columns": [
+    "Bottom Left",
+    "Top Left",
+    "Top Mid-Left",
+    "Top Mid-Right",
+    "Top Right",
+    "Bottom Right"
+  ],
+  "layers": [
+    {
+      "layer": 5,
+      "name": "L5: Media",
+      "keys": [
+        "KC_MPLY",
+        "KC_MPRV",
+        "KC_LEFT",
+        "KC_RGHT",
+        "KC_MNXT",
+        "TO(0)"
+      ],
+      "hex": [
+        "0x00AE",
+        "0x00AC",
+        "0x0050",
+        "0x004F",
+        "0x00AB",
+        "0x5200"
+      ],
+      "action_names": {
+        "0x004F": "Forward a few seconds",
+        "0x0050": "Back a few seconds",
+        "0x00AB": "Next track",
+        "0x00AC": "Previous track",
+        "0x00AE": "Play / Pause"
+      }
+    }
+  ],
+  "scope": "layers"
+}

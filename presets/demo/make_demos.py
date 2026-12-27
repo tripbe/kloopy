@@ -285,7 +285,7 @@ def per_layer(system: System, product: str, base_model) -> Profile:
     )
     p = Profile(name=f"Demo: {system.title} gestures per layer ({base_model.short_name})",
                 keymap=rows, layer_names=names, notes=notes, created_at=CREATED,
-                device=model.model_id, layer_indices=idx)
+                device=model.model_id, layer_indices=idx, hand="right" if model.mirror_cols else "")
     p.layer_macros = {0: macros(s)[0]}
     return p, model
 

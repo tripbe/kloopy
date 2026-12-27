@@ -133,7 +133,10 @@ Write-Step "Smoke test of the frozen app"
 Invoke-Checked (Join-Path $appDir "kloopy-cli.exe") @("--help") | Out-Null
 foreach ($f in @("_internal\firmware\targets.json", "_internal\firmware\variants.json",
                  "_internal\firmware\prebuilt\README.md",
-                 "_internal\firmware\prebuilt\SHA256SUMS")) {
+                 "_internal\firmware\prebuilt\SHA256SUMS",
+                 "_internal\kloopy\data\collection.json", "_internal\kloopy\data\presets.json",
+                 "_internal\kloopy\data\help\settings.md", "_internal\kloopy\data\help\troubleshooting.md",
+                 "_internal\LICENSE", "_internal\LICENSES", "_internal\THIRD_PARTY_NOTICES.md")) {
     if (-not (Test-Path (Join-Path $appDir $f))) { throw "Missing from the bundle: $f" }
 }
 # Every ready-made firmware (prebuilt\<variant>\*.uf2) must be listed in SHA256SUMS and match it,

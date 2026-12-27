@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from .plain_text import plain
 from .qt_util import submenu
 
 TRANSPARENT = 0x0001  # KC_TRNS
@@ -57,6 +58,7 @@ class LayerBar(QTabBar):
     saveRequested = pyqtSignal(int)  # into My profiles
     exportRequested = pyqtSignal(int)  # into a file
     loadRequested = pyqtSignal(int)
+    restoreRequested = pyqtSignal(int)  # back to the defaults
     activateRequested = pyqtSignal(int)  # switch the trackball itself to this layer
 
     def __init__(self, parent=None) -> None:
@@ -76,6 +78,23 @@ class LayerBar(QTabBar):
         self.stuck: Dict[int, str] = {}  # layers without a way back → why (way_out.py)
         self._names: List[str] = []
         self._basic = False
+        self._active: Optional[int] = None
+
+    def set_active(self, layer: Optional[int]) -> None:
+        """Mark the layer the trackball is on; None: not known."""
+        if layer != self._active:
+            self._active = layer
+            self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        i = self._active
+        if i is None or i >= self.count() or not self.isTabVisible(i):
+            return
+        r = self.tabRect(i)
+        p = QPainter(self)
+        p.fillRect(r.left() + 8, r.bottom() - 2, r.width() - 16, 2, self.palette().windowText())
+        p.end()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         """Room for every tab: Qt's own hint is capped when the scroll arrows are allowed."""
@@ -114,7 +133,8 @@ class LayerBar(QTabBar):
             elif self.tabText(i) != text:
                 self.setTabText(i, text)
             warn = f"\n⚠ You can get stuck here: {self.stuck[i]}." if i in self.stuck else ""
-            self.setTabToolTip(i, f"{full}{warn}\nDouble-click to rename; right-click to move, copy, save, load or clear")
+            self.setTabToolTip(i, plain(f"{full}{warn}\nDouble-click to rename; right-click to move, copy, save, "
+                                        "load or clear"))
             if i in colors:
                 self.setTabIcon(i, _swatch(colors[i]))
         if 0 <= current < self.count():
@@ -128,6 +148,7 @@ class LayerBar(QTabBar):
         m.addSeparator()
         m.addAction("Rename…", lambda: self.renameRequested.emit(idx))
         if self._basic:
+            m.addAction("Restore this layer's defaults…", lambda: self.restoreRequested.emit(idx))
             clear = m.addAction("Clear layer", lambda: self.clearRequested.emit(idx))
             clear.setEnabled(idx != 0)
             return m
@@ -157,6 +178,7 @@ class LayerBar(QTabBar):
         m.addAction("Export layer to a file…", lambda: self.exportRequested.emit(idx))
         m.addAction("Load a layer into this one…", lambda: self.loadRequested.emit(idx))
         m.addSeparator()
+        m.addAction("Restore this layer's defaults…", lambda: self.restoreRequested.emit(idx))
         clear = m.addAction("Clear layer (all buttons transparent)", lambda: self.clearRequested.emit(idx))
         if idx == 0:
             clear.setEnabled(False)
@@ -266,6 +288,7 @@ class LayerPickDialog(QDialog):
         self.resize(760, 440)
         v = QVBoxLayout(self)
         lbl = QLabel(intro)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
         lbl.setWordWrap(True)
         v.addWidget(lbl)
         self.tree = QTreeWidget()
@@ -278,7 +301,7 @@ class LayerPickDialog(QDialog):
             it.setText(0, f"{idx} · {layer_short_name(idx, name)}")
             it.setCheckState(0, Qt.CheckState.Checked if idx in checked else Qt.CheckState.Unchecked)
             it.setText(self.tree.columnCount() - 1, summary)
-            it.setToolTip(self.tree.columnCount() - 1, summary)
+            it.setToolTip(self.tree.columnCount() - 1, plain(summary))
             self._items[idx] = it
             if targets is not None:
                 combo = QComboBox()

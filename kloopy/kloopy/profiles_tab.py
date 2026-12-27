@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
-    QMessageBox,
     QPushButton,
     QRadioButton,
     QTreeWidget,
@@ -29,6 +28,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox, plain
 from .basic_ui import heading, muted
 from . import profile_library as lib
 from .devices import MODELS_BY_ID
@@ -43,6 +43,7 @@ def move_to_trash(path: Path) -> bool:
 
 
 class ProfilesTab(QWidget):
+    copyRequested = pyqtSignal()
     saveRequested = pyqtSignal()
     previewRequested = pyqtSignal(object)  # Path
     exportRequested = pyqtSignal(object)  # Path
@@ -121,6 +122,11 @@ class ProfilesTab(QWidget):
         for b in (self.btn_save, self.btn_tidy, self.btn_preview, self.btn_more):
             self.buttons.addWidget(b)
         v.addLayout(self.buttons)
+        self.btn_copy = QPushButton("Copy to Another Trackball…")
+        self.btn_copy.setToolTip("Copies buttons, gestures, macros and settings to a second trackball of the same model")
+        self.btn_copy.clicked.connect(lambda: self.copyRequested.emit())
+        self.btn_copy.hide()  # the main window shows it when there is one
+        v.addWidget(self.btn_copy, alignment=Qt.AlignmentFlag.AlignLeft)
         self.menu: Optional[QMenu] = None
         self._view_changed()
 
@@ -170,8 +176,8 @@ class ProfilesTab(QWidget):
             device = MODELS_BY_ID[e.device].short_name if e.device in MODELS_BY_ID else e.device
             it = QTreeWidgetItem([e.name, e.when, e.contents, device])
             it.setData(NAME, Qt.ItemDataRole.UserRole, str(e.path))
-            it.setToolTip(NAME, f"{e.name}\n{e.path}" + (f"\n\n{e.notes}" if e.notes else ""))
-            it.setToolTip(CONTENTS, e.contents)
+            it.setToolTip(NAME, plain(f"{e.name}\n{e.path}" + (f"\n\n{e.notes}" if e.notes else "")))
+            it.setToolTip(CONTENTS, plain(e.contents))
             self._entries[str(e.path)] = e
             self.tree.addTopLevelItem(it)
         self.tree.setColumnHidden(DEVICE, only)
@@ -268,7 +274,7 @@ class ProfilesTab(QWidget):
         """Ask until the name is free (or the user gives up)."""
         label = "Name:"
         while True:
-            name, ok = QInputDialog.getText(self, title, label, text=name)
+            name, ok = QInputDialog.getText(self, title, plain(label), text=name)
             if not ok:
                 return None
             try:
@@ -302,7 +308,7 @@ class ProfilesTab(QWidget):
         e = self.selected()
         if e is None:
             return
-        text, ok = QInputDialog.getMultiLineText(self, "Notes", f"Notes for '{e.name}':", e.notes)
+        text, ok = QInputDialog.getMultiLineText(self, "Notes", plain(f"Notes for '{e.name}':"), e.notes)
         if not ok:
             return
         try:

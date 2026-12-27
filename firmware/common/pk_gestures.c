@@ -27,6 +27,38 @@
 #    define PK_GESTURE_TRAVEL_CAP 2
 #endif
 
+/* Gestures without a held button (pk_gesture_auto_set) */
+#ifndef PK_GESTURE_PAUSE_MS
+#    define PK_GESTURE_PAUSE_MS 60 /* ball still this long after the threshold: the flick is over */
+#endif
+#ifndef PK_GESTURE_FORGET_MS
+#    define PK_GESTURE_FORGET_MS 400 /* still this long before the threshold: start again from zero */
+#endif
+#ifndef PK_GESTURE_STROKE_MS
+#    define PK_GESTURE_STROKE_MS 150 /* a ball that keeps rolling fires after this long */
+#endif
+#ifndef PK_GESTURE_REARM_MS
+#    define PK_GESTURE_REARM_MS 250 /* after a gesture, ignore the ball at least this long ... */
+#endif
+#ifndef PK_GESTURE_REARM_STILL_MS
+#    define PK_GESTURE_REARM_STILL_MS 40 /* ... and until it has been still this long */
+#endif
+#ifndef PK_GESTURE_ONCE_MS
+#    define PK_GESTURE_ONCE_MS 2000 /* PK_GESTURE_AUTO_ONCE gives up after this long without a flick */
+#endif
+
+#ifndef PK_GESTURE_LEARN_MS
+#    define PK_GESTURE_LEARN_MS 180000 /* learning ends after this long without movement */
+#endif
+
+static pk_gesture_auto_t auto_mode       = PK_GESTURE_AUTO_OFF;
+static bool              auto_stroke     = false; /* the gesture in progress was started by the ball */
+static bool              auto_wait_still = false; /* after a gesture: the ball doesn't count yet */
+static uint32_t          auto_since      = 0;     /* mode switched on, stroke begun, or last gesture */
+static uint32_t          auto_last_move  = 0;
+static uint32_t          auto_idle_ms    = 0;     /* PK_GESTURE_AUTO_ON ends after this long a rest; 0 = never */
+static bool              auto_keep       = false; /* ... but not when a layer switched it on */
+
 static bool     gesture_started  = false;
 static bool     gesture_actioned = true;
 static int32_t  start_position_x = 0;
@@ -38,6 +70,9 @@ bool pk_gesture_is_started(void) {
 }
 
 void pk_gesture_start(void) {
+    if (auto_stroke) {
+        pk_gesture_cancel(); /* a held gesture button takes over from the ball's own stroke */
+    }
     gesture_started  = true;
     gesture_actioned = false;
     start_position_x = 0;
@@ -47,12 +82,14 @@ void pk_gesture_start(void) {
 
 void pk_gesture_end(void) {
     gesture_started = false;
+    auto_last_move  = timer_read32(); /* a gesture made with the button isn't a rest */
 }
 
 void pk_gesture_cancel(void) {
     bool open = gesture_started || !gesture_actioned;
     gesture_started  = false;
     gesture_actioned = true;
+    auto_stroke      = false;
     if (open) {
         pk_events_gesture_end(PK_GESTURE_NONE, false);
     }
@@ -90,7 +127,99 @@ static void cap_total(void) {
     }
 }
 
+pk_gesture_auto_t pk_gesture_auto_get(void) {
+    return auto_mode;
+}
+
+void pk_gesture_auto_set(pk_gesture_auto_t mode) {
+    if (auto_stroke) {
+        pk_gesture_cancel();
+    }
+    auto_mode       = mode;
+    auto_keep       = false;
+    auto_wait_still = false;
+    auto_since      = timer_read32();
+    auto_last_move  = auto_since;
+}
+
+void pk_gesture_auto_keep_on(void) {
+    pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    auto_keep = true;
+}
+
+void pk_gesture_set_idle(uint8_t seconds) {
+    auto_idle_ms = (uint32_t)seconds * 1000;
+}
+
+void pk_gesture_auto_off(void) {
+    if (auto_mode != PK_GESTURE_AUTO_OFF || auto_stroke) {
+        pk_gesture_auto_set(PK_GESTURE_AUTO_OFF);
+    }
+}
+
+/* Before the common part below: starts and ends the strokes nobody holds a button for. */
+static void auto_task(report_mouse_t *mouse_report) {
+    if (auto_mode == PK_GESTURE_AUTO_OFF || (!auto_stroke && !gesture_actioned)) {
+        return; /* off, or a gesture button is held or was just released */
+    }
+    bool moved = mouse_report->x != 0 || mouse_report->y != 0;
+
+    if (auto_wait_still) {
+        if (moved) {
+            auto_last_move = timer_read32();
+        } else if (timer_elapsed32(auto_since) >= PK_GESTURE_REARM_MS &&
+                   timer_elapsed32(auto_last_move) >= PK_GESTURE_REARM_STILL_MS) {
+            auto_wait_still = false;
+        }
+        mouse_report->x = 0;
+        mouse_report->y = 0;
+        return;
+    }
+
+    if (!auto_stroke) {
+        if (moved) {
+            pk_gesture_start();
+            auto_stroke    = true;
+            auto_last_move = timer_read32();
+            auto_since     = auto_last_move;
+        } else if (auto_mode == PK_GESTURE_AUTO_ONCE && timer_elapsed32(auto_since) >= PK_GESTURE_ONCE_MS) {
+            auto_mode = PK_GESTURE_AUTO_OFF;
+        } else if (auto_mode == PK_GESTURE_AUTO_ON && !auto_keep && auto_idle_ms != 0 &&
+                   timer_elapsed32(auto_last_move) >= auto_idle_ms) {
+            auto_mode = PK_GESTURE_AUTO_OFF;
+        } else if (auto_mode >= PK_GESTURE_AUTO_LEARN && timer_elapsed32(auto_last_move) >= PK_GESTURE_LEARN_MS) {
+            auto_mode = PK_GESTURE_AUTO_OFF;
+        }
+        return;
+    }
+
+    if (moved) {
+        auto_last_move = timer_read32();
+        return;
+    }
+    if (pk_gesture_direction(start_position_x, start_position_y) != PK_GESTURE_NONE) {
+        if (timer_elapsed32(auto_last_move) >= PK_GESTURE_PAUSE_MS) {
+            gesture_started = false; /* the common part fires it */
+        }
+    } else if (timer_elapsed32(auto_last_move) >= PK_GESTURE_FORGET_MS) {
+        pk_gesture_cancel();
+    }
+}
+
+/* A long roll fires without waiting for the ball to stop, but not at once: the first counts of a
+ * flick say little about its direction, and the capped total follows the latest movement. */
+static bool auto_far_enough(void) {
+    if (timer_elapsed32(auto_since) < PK_GESTURE_STROKE_MS) {
+        return false;
+    }
+    float limit = (float)gesture_movement_threshold * PK_GESTURE_TRAVEL_CAP * 0.95f;
+    return (float)start_position_x * (float)start_position_x + (float)start_position_y * (float)start_position_y >=
+           limit * limit;
+}
+
 report_mouse_t pk_gesture_task(report_mouse_t mouse_report) {
+    auto_task(&mouse_report);
+
     if (gesture_started) {
         start_position_x += mouse_report.x;
         start_position_y += mouse_report.y;
@@ -104,13 +233,28 @@ report_mouse_t pk_gesture_task(report_mouse_t mouse_report) {
         mouse_report.y = 0;
         mouse_report.v = 0;
         mouse_report.h = 0;
+
+        if (auto_stroke && auto_far_enough()) {
+            gesture_started = false;
+        }
     }
 
     if (!gesture_started && !gesture_actioned) {
         gesture_actioned = true;
         uint8_t direction = pk_gesture_direction(start_position_x, start_position_y);
         bool    sent      = false;
-        if (direction != PK_GESTURE_NONE) {
+        bool    practice  = auto_mode == PK_GESTURE_AUTO_PRACTICE;
+        if (auto_mode != PK_GESTURE_AUTO_OFF) {
+            /* before firing: the action itself may switch the mode */
+            auto_stroke     = false;
+            auto_wait_still = true;
+            auto_since      = timer_read32();
+            auto_last_move  = auto_since;
+            if (auto_mode == PK_GESTURE_AUTO_ONCE) {
+                auto_mode = PK_GESTURE_AUTO_OFF;
+            }
+        }
+        if (direction != PK_GESTURE_NONE && !practice) {
             sent = pk_gesture_fire(direction);
         }
         pk_events_gesture_end(direction, sent);

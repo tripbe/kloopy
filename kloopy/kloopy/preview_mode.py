@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -22,12 +22,12 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QMessageBox,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
 )
 
+from .plain_text import QMessageBox
 from .custom_channel import CustomChannelClient, describe_wheel_turn
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
 from .hid_device import HidDeviceError, MockPloopyDevice
@@ -208,6 +208,7 @@ class PreviewBar(QFrame):
         v.setSpacing(4)
         top = QHBoxLayout()
         self.lbl_title = QLabel()
+        self.lbl_title.setTextFormat(Qt.TextFormat.PlainText)  # a name from a file
         self.lbl_title.setStyleSheet("font-weight: bold;")
         top.addWidget(self.lbl_title)
         self.lbl_target = QLabel("→ put it into")
@@ -228,6 +229,7 @@ class PreviewBar(QFrame):
         v.addLayout(top)
         low = QHBoxLayout()
         self.lbl_changes = QLabel()
+        self.lbl_changes.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_changes.setWordWrap(True)
         low.addWidget(self.lbl_changes, stretch=1)
         group = QButtonGroup(self)
@@ -327,6 +329,8 @@ class PreviewMixin:
     def open_preview(self, profile: Profile, path: Path, into: Optional[int] = None) -> bool:
         """Show `profile` (a whole one or a layer file) on top of the current trackball.
         into: take only one of its layers, for this layer."""
+        if self._blocked_by_flash("Opening a preview"):  # the backup needs the real trackball
+            return False
         source = None
         if into is not None:
             source = self._pick_source_layer(profile, into)
@@ -336,7 +340,6 @@ class PreviewMixin:
             return False
         if not self._confirm_unsaved("opening a preview"):
             return False
-        self.btn_live_test.setChecked(False)
         self.log_pane.chk_watch.setChecked(False)
         snapshot = self._snapshot()
         mapping = None
@@ -387,9 +390,12 @@ class PreviewMixin:
 
         custom = snap.profile.custom_config is not None or (
             not st.live.connected and st.profile.custom_config is not None)
+        # like the real one; without a trackball, like the file
+        like = snap.profile.custom_config or (None if st.live.connected else st.profile.custom_config)
         dev = MockPloopyDevice(
             model=MODELS_BY_ID.get(model.model_id, model), initial_keymap=snap.profile.keymap,
-            simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0)
+            simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0,
+            more_settings=like is not None and like.more is not None)
         info = getattr(st.live.device, "info", None)
         if info is not None and st.live.connected:
             dev.info = replace(dev.info, macro_count=info.macro_count, macro_buffer_size=info.macro_buffer_size)
@@ -414,7 +420,8 @@ class PreviewMixin:
             self._apply_whole_profile(st.profile, "preview", f"Preview of '{st.profile.name}'")
         else:
             self._apply_layer_import(st.profile, st.mapping, st.path)
-        st.notes = list(self._import_notes)
+        # what reading the file left out, then what didn't fit this trackball
+        st.notes = [*getattr(st.profile, "import_notes", ()), *self._import_notes]
         self._undo_stack = []
         self.btn_undo.setEnabled(False)
         st.applied = self._snapshot().key()
@@ -459,7 +466,7 @@ class PreviewMixin:
 
     def _set_preview_controls(self, on: bool) -> None:
         self.preview_bar.setVisible(on)
-        for w in (self.device_combo, self.btn_reconnect, self.btn_live_test, self.log_pane.chk_watch):
+        for w in (self.device_combo, self.btn_reconnect, self.log_pane.chk_watch):
             w.setEnabled(not on)
         self.computer_section.setEnabled(not on)
         self.canvas.setEnabled(True)
@@ -648,6 +655,9 @@ class PreviewMixin:
             risky = [macros[i].name or f"Macro {i}" for i in filled if risky_steps(macros[i].steps)]
             if risky:
                 lines.append(f"⚠ Typing text or system shortcuts: {', '.join(risky)}")
+        old_hw, new_hw = (s.profile.custom_config and s.profile.custom_config.hardware for s in (st.baseline, new))
+        if old_hw and new_hw and (old_hw.mirrored or old_hw.left_handed) != (new_hw.mirrored or new_hw.left_handed):
+            lines.append(f"Set up for the {'left' if new_hw.mirrored or new_hw.left_handed else 'right'} hand")
         if ch.settings:
             lines.append("Settings (gestures, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
         if ch.names:

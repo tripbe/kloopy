@@ -39,6 +39,10 @@ ChibiOS/RT (GPL-3.0) in the firmware files relies on, is pending.
 | Qt 6 (PyQt6-Qt6, bundled as shared libraries) | LGPL-3.0 | https://www.qt.io |
 | PyQt6-sip | BSD-2-Clause | https://pypi.org/project/PyQt6-sip/ |
 | hidapi (cython-hidapi and the HIDAPI C library) | used under its BSD-style option (it offers GPL-3.0, BSD or the original HIDAPI license) | https://github.com/trezor/cython-hidapi |
+| PyUSB (Linux and macOS apps) | BSD-3-Clause | https://github.com/pyusb/pyusb |
+| libusb-package (Linux and macOS apps) | Apache-2.0 | https://github.com/pyocd/libusb-package |
+| libusb (inside libusb-package, a separate shared library) | LGPL-2.1-or-later, used under LGPL-3.0 | https://libusb.info |
+| importlib_resources (Linux and macOS apps) | Apache-2.0 | https://github.com/python/importlib_resources |
 | certifi (Mozilla CA certificates) | MPL-2.0 | https://github.com/certifi/python-certifi |
 | PyInstaller bootloader | GPL-2.0-or-later with an exception for bundled apps | https://pyinstaller.org |
 

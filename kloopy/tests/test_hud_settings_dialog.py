@@ -10,14 +10,15 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 
 from kloopy import hud, platform_support  # noqa: E402
 
 
 class HudSettingsDialogTests(unittest.TestCase):
     def setUp(self):
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "hud.json"
         patches = [
@@ -48,6 +49,36 @@ class HudSettingsDialogTests(unittest.TestCase):
         self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (True, 400, 500, "center"))
         self.assertAlmostEqual(s.opacity, 0.7)
         self.assertEqual(self.started, [True])
+
+    def test_learn_carry_out_saved(self):
+        d = self._dialog(running=True)
+        self.assertTrue(d.chk_learn_carry.isChecked())  # default on
+        d.chk_learn_carry.setChecked(False)
+        d.accept()
+        self.assertFalse(hud.load_settings(self.path).learn_carry_out)
+
+    def test_action_message_saved(self):
+        d = self._dialog(running=True)
+        self.assertFalse(d.chk_message.isChecked())  # default off
+        self.assertFalse(d.spin_message.isEnabled())
+        d.chk_message.setChecked(True)
+        self.assertTrue(d.spin_message.isEnabled())
+        d.spin_message.setValue(1200)
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.action_message, s.action_message_ms), (True, 1200))
+
+    def test_layer_message_saved(self):
+        d = self._dialog(running=True)
+        self.assertEqual(d.cmb_layer_message.currentData(), "wheel")  # default
+        d.cmb_layer_message.setCurrentIndex(d.cmb_layer_message.findData("off"))
+        self.assertFalse(d.spin_layer_message.isEnabled())
+        d.cmb_layer_message.setCurrentIndex(d.cmb_layer_message.findData("all"))
+        self.assertTrue(d.spin_layer_message.isEnabled())
+        d.spin_layer_message.setValue(1500)
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.layer_message, s.layer_message_ms), ("all", 1500))
 
     def test_theme_preview_and_own_colours(self):
         from PyQt6.QtGui import QColor
@@ -103,6 +134,21 @@ class AutostartTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
+    @unittest.skipUnless(hasattr(os, "statvfs"), "not on Windows")
+    def test_macos_not_from_the_disk_image(self):
+        app = "/Volumes/Kloopy 0.6.0/Kloopy.app/Contents/MacOS/Kloopy"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(platform_support, "IS_WINDOWS", False), \
+                mock.patch.object(platform_support, "IS_MACOS", True), \
+                mock.patch.object(platform_support, "autostart_path", return_value=Path(tmp) / "a" / "k.plist"):
+            with mock.patch.object(os, "statvfs", return_value=mock.Mock(f_flag=os.ST_RDONLY)):
+                with self.assertRaisesRegex(ValueError, "Applications folder"):
+                    platform_support.set_autostart(True, [app, "--hud"])
+                platform_support.set_autostart(False, [app, "--hud"])  # switching it off always works
+                platform_support.set_autostart(True, ["/usr/bin/python3", "kloopy", "--hud"])  # from source
+            with mock.patch.object(os, "statvfs", return_value=mock.Mock(f_flag=0)):
+                platform_support.set_autostart(True, [app, "--hud"])  # an app on an external disk
+            self.assertTrue(platform_support.autostart_enabled())
+
     def test_linux_desktop_entry(self):
         with mock.patch.object(platform_support, "IS_WINDOWS", False), \
              mock.patch.object(platform_support, "IS_MACOS", False), \
@@ -116,9 +162,22 @@ class AutostartTests(unittest.TestCase):
             platform_support.set_autostart(False)
             self.assertFalse(platform_support.autostart_enabled())
 
+    def test_exec_line_quoting(self):
+        """Read back as the Desktop Entry Specification says: unescape, split, %% is a %."""
+        import re
+        import shlex
+        cmd = ["/a/50% off/$HOME `x` \"q\" \\b/K.AppImage", "--hud", "it's", "a;b"]
+        line = platform_support.desktop_exec(cmd)
+        # shlex, unlike a desktop, keeps the backslash of \$ and \` inside double quotes
+        args = [re.sub(r"\\([$`])", r"\1", a) for a in shlex.split(line.replace("\\\\", "\\"))]
+        self.assertEqual([a.replace("%%", "%") for a in args], cmd)
+        with self.assertRaises(ValueError):
+            platform_support.desktop_exec(["/a\nExec=evil"])
+
     def test_macos_launch_agent(self):
         with mock.patch.object(platform_support, "IS_WINDOWS", False), \
              mock.patch.object(platform_support, "IS_MACOS", True), \
+             mock.patch.object(platform_support, "_mac_app_not_installed", return_value=False), \
              mock.patch.object(Path, "home", return_value=Path(self.tmp.name)):
             platform_support.set_autostart(True, ["/Applications/Kloopy.app/Contents/MacOS/Kloopy", "--hud"])
             path = platform_support.autostart_path()
@@ -128,8 +187,15 @@ class AutostartTests(unittest.TestCase):
             self.assertIn("<key>RunAtLoad</key>", text)
 
     def test_hud_command_prefers_appimage(self):
-        with mock.patch.dict(os.environ, {"APPIMAGE": "/home/u/Kloopy.AppImage"}):
-            self.assertEqual(platform_support.hud_command(), ["/home/u/Kloopy.AppImage", "--hud"])
+        image = os.path.join(self.tmp.name, "Kloopy.AppImage")
+        Path(image).touch()
+        with mock.patch.dict(os.environ, {"APPIMAGE": image}), mock.patch.object(platform_support, "IS_LINUX", True):
+            with mock.patch.object(sys, "frozen", True, create=True):
+                self.assertEqual(platform_support.hud_command(), [image, "--hud"])
+                os.environ["APPIMAGE"] = image + ".gone"
+                self.assertEqual(platform_support.hud_command(), [sys.executable, "--hud"])
+            os.environ["APPIMAGE"] = image  # another program's: Kloopy itself runs from source
+            self.assertNotIn(image, platform_support.hud_command())
         env = {k: v for k, v in os.environ.items() if k != "APPIMAGE"}
         with mock.patch.dict(os.environ, env, clear=True):
             cmd = platform_support.hud_command()

@@ -17,7 +17,7 @@
   "layers": [
     {
       "layer": 0,
-      "name": "L0: Base (Right)",
+      "name": "L0: Base",
       "keys": [
         "MS_BTN1",
         "MS_BTN1",
@@ -41,33 +41,33 @@
     },
     {
       "layer": 1,
-      "name": "L1: Base (Left)",
+      "name": "L1: Custom 1",
       "keys": [
-        "MS_BTN3",
-        "MS_BTN2",
-        "PKC_DRAG_SCROLL",
-        "MS_BTN4",
-        "MS_BTN5",
-        "MS_BTN1",
-        "TG(2)",
-        "PKC_GESTURE"
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS",
+        "KC_TRNS"
       ],
       "hex": [
-        "0x00D3",
-        "0x00D2",
-        "0x7E45",
-        "0x00D4",
-        "0x00D5",
-        "0x00D1",
-        "0x5262",
-        "0x7E44"
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001",
+        "0x0001"
       ]
     },
     {
       "layer": 2,
       "name": "L2: Control",
       "keys": [
-        "PKC_TGL_MIRROR",
+        "KC_NO",
         "PKC_BLINKY_DPI_CONFIG",
         "PKC_ADJUST_LED_BRIGHTNESS",
         "PKC_TGL_VERT_SCRL",
@@ -77,7 +77,7 @@
         "TG(2)"
       ],
       "hex": [
-        "0x7E40",
+        "0x0000",
         "0x7E47",
         "0x7E46",
         "0x7E41",
@@ -237,10 +237,10 @@
           "right_ccw": "KC_NO"
         },
         {
-          "left_mode": 2,
+          "left_mode": 0,
           "left_cw": "KC_NO",
           "left_ccw": "KC_NO",
-          "right_mode": 1,
+          "right_mode": 0,
           "right_cw": "KC_NO",
           "right_ccw": "KC_NO"
         },

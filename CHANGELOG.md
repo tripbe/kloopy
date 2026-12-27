@@ -3,6 +3,126 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.6.0 (2026-12-27)
+
+- **A "?" beside eleven settings**, from pointer acceleration to the LED ring, opens a small window that says what the setting
+  is for and what to try first. It stays open while you change things. The one for acceleration draws a curve that
+  follows your values; drag scroll and gestures have a short animation.
+- **Help → Kloopy Help** (F1): what to do when the trackball isn't found, flashing stops, buttons are gone, or
+  the pointer doesn't move. It works offline, and a Help button opens the right topic when no trackball is
+  found, a flash fails, or your buttons couldn't be put back. **Copy Details for a Report** collects the
+  versions for a bug report, without personal data, and shows them first.
+- **Drop a file onto the window**: a profile, layer file or VIA layout opens as a preview, macro presets open
+  the import window, and firmware (`.uf2`) opens the check page. Nothing is written or flashed by the drop.
+- **Add to My Profiles** in the import window keeps a layout for later without previewing it first.
+- A backup or profile from older firmware no longer changes settings that firmware didn't have, such as the soft
+  colour changes of the LED ring. Yours stay as they are.
+- What reading a file left out is listed in the import window and in the preview.
+- **Importing a profile with gestures per layer** says so when the firmware has no room for them, instead of dropping
+  them silently. `--import-json` keeps them when it does have room, and refuses files that hold single layers.
+- **Gestures without holding a button** (firmware): the key "Gestures on / off" lets the ball make gestures, one
+  after the other, until you press it again. "Next flick is a gesture" does it for one flick. The gesture
+  guide stays open meanwhile, and turns faint when the ball rests.
+  It switches itself off after 3 seconds without movement; the time can be set, or "never".
+- **Layer up / Layer down** (firmware): two keys for buttons, gestures and scroll wheels that go to the next or
+  previous layer. They skip empty layers and go round through the normal one, so there is always a way back.
+- **Scroll wheels can do more** (firmware): switch layers, play macros and use Kloopy's own keys, not only send keys.
+- **Learn gestures** (firmware): a new entry in the gesture guide's tray menu keeps the guide open while you try
+  your gestures. A setting decides whether their actions are carried out. Any trackball button ends it.
+- **The action's name after a quick gesture**: the gesture guide can show it for a moment when the ring didn't
+  appear. Off by default; switch it on in the guide's settings.
+- **Left-handed** on the A+ now mirrors your own layout, buttons and both wheels, on every layer. It used to switch to a
+  fixed layout on layer 1. If you use that older setting, Kloopy offers to convert it; until then it keeps working.
+- **Layer 1 of the A+ is a normal layer** (firmware): you can move, swap and clear it, and it is empty by default. If it
+  still has the old left-handed layout and you don't use it, Kloopy offers to clear it. The key on layer 2 that
+  changed the hand is no longer there by default.
+- **Restore this layer's defaults…** in the right-click menu of every layer tab.
+- **Moving and swapping layers** takes the LED effect and "the ball makes gestures here" along.
+- **Which firmware file is on the trackball**: the Firmware page says when Kloopy flashed it and from which file, and
+  whether it was flashed some other way since. New firmware also reports the time it was built, so two builds from
+  one day can be told apart (firmware). Files from disk that you flash are kept, so you can go back to them.
+- **Unplugging the trackball or putting the computer to sleep** no longer blocks saving: Kloopy reconnects by itself
+  when the same trackball is back, and changes that wait for Save are kept.
+- **The window fits small and enlarged screens**, for example Full HD at 175 %. Buttons at the top that don't fit move
+  into a "More" menu, and the trackball's picture gives way to the page beside it.
+- **Windows**: Kloopy no longer starts a second gesture guide, or waits about 5 seconds at the start, when the guide
+  of 0.5.0 is still running. Best quit the old guide before you update.
+- **Flashing keeps your settings, too**: holding a button while plugging the trackball in resets everything on it.
+  Kloopy used to put back only buttons and macros after such a flash; now it also restores the settings. Before you
+  flash, it names the settings and the gestures per layer that the new firmware has no place for.
+- **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
+  "Gestures on / off" and another still has it on, the ring opens for that one.
+- **Set up building** (Expert mode): shows step by step what is missing to build your own firmware, with the commands.
+  The installed app can now build in your own copy of Kloopy on GitHub; before, only the project's owner could.
+- **Copy one trackball to another** of the same model (File menu, Profiles page): buttons, gestures, macros, Tap / Hold
+  and settings. A button press on each says which is which, you see what differs, and the one to overwrite is backed
+  up first. The copy can be undone.
+- **Name your trackballs**, for example “Desk” and “Travel”. The gesture guide's tray menu
+  uses it, too. The name stays on this computer.
+- **Button test in its own window**: it stays open beside every page and shows all connected trackballs, the
+  buttons you press, the gestures you make, and what they do. Before, it showed nothing on most pages.
+- **Two trackballs of the same model**: Kloopy knows them apart by their serial numbers, also while
+  flashing, and never reconnects to the other one by itself.
+- **Back up a trackball's firmware** (Expert mode, Linux and macOS): Kloopy reads all of it, together with its settings,
+  buttons and macros, into a file in the firmware list, and can flash it again. On Linux it needs the new udev rule.
+- **Scrolling a page changes nothing on it**: the wheel used to turn number fields, lists and sliders it passed over,
+  and with saving at once the change went straight to the trackball.
+- **Flashing waits until you let go** (firmware): the trackball restarts for flashing only once every button is
+  released. If one was still held when the new firmware started, all settings could be erased, above all on the Nano 2.
+- **Your gestures move along** when you change between firmware with one set of gestures and with gestures per layer.
+  Until now the factory gestures took their place, after a flash and when importing a profile.
+- **One flash window at a time**: asking again brings the open one to the front. While a trackball is flashed, the main
+  window waits, so nothing else can write to it, and a bar at its top says so.
+- **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
+  it, too. Off by default. A line under a tab always marks the layer the trackball is on.
+- **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the
+  layer's colour. In the guide's settings, choose Off, wheels only or every layer change, and for how long.
+- **Zoom with the ball** (firmware): hold the key and roll. It sends Ctrl + scroll; there is one with Cmd for macOS.
+- **More settings memory** (firmware, experimental): a build option that takes 224 bytes from the macros for a second
+  Drag action set, a pause after each Drag action, and layers where the ball makes gestures. The new
+  ready-made variant "All features (experimental)" has it together with gestures per layer. Going back to other
+  firmware loses these extra settings, so export a profile first; Help (F1) explains what changes.
+- **Macros page**: "+ Start a Program…" adds the steps that open a program by its name. Keys are chosen from the
+  same picker as on the Buttons page, "Edit Step…" changes the selected step, and the texts are clearer.
+- **Recording macros**: recording stops and says so when another window takes the keyboard (for example after
+  Alt+F2), instead of silently missing the rest. Typed words become one text step. Characters a macro can't
+  hold, such as ü, are named instead of dropped.
+- **Fixed in macros**: typing 5 as a key added B, and editing a text step lost its line ends. On macOS, recorded
+  shortcuts had Cmd and Control swapped.
+- **Shortcuts on the drawn keyboard**: click Ctrl, Shift, Alt or Meta, then a key, for example Alt and F2. To choose
+  such a key by itself, click it and then "Only Alt"; one click used to be enough.
+- **Fixed on the Buttons page**: Enter in the empty search field could assign an action you didn't choose.
+  A scroll wheel's settings are now on the right, above the actions, so nothing covers the picture any more.
+- **Copy to other layers…** on a scroll wheel now copies what turning it does, too, not only pressing it.
+  Layers whose turning changes layers start unticked, as that may be your way back.
+- **Swapping and copying a wheel's turning**: "Swap with" between the two wheels swaps pressing and turning, and a
+  wheel's right-click menu has **Copy turning** and **Paste turning**, for the other wheel or another layer.
+- **usevia.app files work both ways**: layouts exported by Kloopy open in usevia.app, with your macros, and its
+  files are read with theirs.
+- **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
+- **Fixed: the Calculator action** sent the key for the file manager. Assign it again if you use it.
+- **Quitting Kloopy** asks whether the gesture guide should keep running or quit too, and can remember the answer
+  (Settings). Quitting from the menu or tray during a flash now asks first, as closing the window did.
+- **Starting Kloopy again** brings the open window to the front, also from the tray, instead of opening a second one.
+- **Flashing** only takes the drive of a board with the trackball's chip (RP2040), not that of other boards.
+- **Windows**: the gesture guide can't start twice any more and comes back after an update. Only when you update from
+  0.5.0 it doesn't yet: start Kloopy once, or sign in again. An update no longer
+  switches start at sign-in on again, and the uninstaller asks you to quit Kloopy first.
+- **macOS**: start at login says so when Kloopy hasn't been moved to the Applications folder yet; it couldn't work.
+- "Read again" next to the trackball list is now called **Find trackballs**, because it also looks for them.
+- **After flashing**, Kloopy also compares the build date, so "Done" isn't shown when the trackball still runs
+  an older build of the same firmware.
+- **Security:** on computers with several users, only you can reach Kloopy's windows and gesture guide now.
+  Names and notes from imported files are always shown as plain text, so they can't change how a
+  question looks before something is written to the trackball. Only actions dragged inside Kloopy can be
+  dropped on a button.
+  A damaged or malicious layout file can no longer freeze Kloopy with its macros, and the settings folder is readable
+  only by you from the start.
+- **Start at login** works from folders with special characters in their name (`%`, `$`), and always starts
+  Kloopy itself, also when it was opened from another program's AppImage.
+- Kloopy no longer flashes its ready-made firmware when the checksum list is missing.
+- Reading the button map ignores answers meant for another program.
+
 ## 0.5.0 (2026-12-25)
 
 - **Basic and expert mode**, with one switch at the top right and in Settings. Basic mode has common

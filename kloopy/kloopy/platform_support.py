@@ -7,15 +7,21 @@ how a build is stopped, and what to tell the user when the trackball can't be op
 
 from __future__ import annotations
 
+import logging
 import os
+import re
+import shlex
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 RP2_LABEL = "RPI-RP2"
 RP2_MARKER = "INFO_UF2.TXT"
+_RP2_BOARD = re.compile(rb"^Board-ID:\s*RPI-RP2\s*$", re.M)
 
 IS_LINUX = sys.platform.startswith("linux")
 IS_WINDOWS = sys.platform == "win32"
@@ -138,15 +144,156 @@ def cache_base_dir() -> Path:
     return Path(xdg) if xdg else Path.home() / ".cache"
 
 
+def make_private(folder: Path) -> None:
+    """Create a folder for Kloopy's settings, and whatever is missing above it, for this user only:
+    macros and backups can hold private text. Folders that exist stay as they are. On Windows the
+    user's profile is private already (and Python would set access rules of its own for 0700)."""
+    if os.name != "posix":
+        folder.mkdir(parents=True, exist_ok=True)
+        return
+    for d in (*reversed(folder.parents), folder):
+        if not d.is_dir():
+            d.mkdir(mode=0o700, exist_ok=True)
+
+
+def private_run_dir() -> Path:
+    """Linux, macOS: a folder only this user can enter, for the sockets of running Kloopy windows."""
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    folder = Path(run) / "kloopy" if run and os.path.isabs(run) else cache_base_dir() / "kloopy" / "run"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise PermissionError(f"{folder} belongs to someone else")
+    if st.st_mode & 0o077:
+        os.chmod(folder, 0o700)
+    return folder
+
+
+def windows_pipe_exists(name: str) -> Optional[bool]:
+    """Windows: is there a named pipe `name` (a QLocalServer listening)? Read from the pipe
+    folder's listing, without connecting: a connection would block for seconds when the
+    server never accepts (the 0.5.0 guide), and each one uses up one of its few pipe
+    instances. A pipe goes away with its process, so it exists only while that runs.
+    None elsewhere, or when the listing can't be read."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        names = os.listdir("\\\\.\\pipe\\")
+    except OSError:
+        return None
+    wanted = name.lower()
+    return any(n.lower() == wanted for n in names)
+
+
+_held_names: Dict[str, int] = {}  # mutex handles, for as long as this process runs
+
+
+def windows_hold(name: str) -> bool:
+    """Windows: take `name` for this process, in one step, so of two programs started together only one
+    gets it (several can listen on one pipe name there). False: another process has it. It is free
+    again when the process ends, however that happens. Elsewhere always True: there the socket does this."""
+    if not IS_WINDOWS or name in _held_names:
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.CreateMutexW(None, False, name)
+        error = ctypes.get_last_error()  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return True
+    if not handle:
+        return error != 5  # access denied: it exists, made by a program with other rights
+    if error == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return False
+    _held_names[name] = handle
+    return True
+
+
+def windows_release(name: str) -> None:
+    handle = _held_names.pop(name, None)
+    if handle is not None:
+        import ctypes
+
+        ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(handle))  # type: ignore[attr-defined]
+
+
+def windows_mark_running() -> None:
+    """The mutex the uninstaller looks for (packaging/windows/kloopy.iss). Kloopy and the guide both make it."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.CreateMutexW(None, False, "KloopyRunning")  # held until the process ends
+        except (AttributeError, OSError):
+            pass
+
+
+def windows_restart_after_update(args: str) -> None:
+    """Have the installer start this program again with `args` after it closed it for an update."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            # not after a crash, a hang or a restart of the computer (that is what start at login is for)
+            ctypes.windll.kernel32.RegisterApplicationRestart(ctypes.c_wchar_p(args), 1 | 2 | 8)
+        except (AttributeError, OSError):
+            pass
+
+
+def windows_allow_foreground() -> None:
+    """Let the program that is about to be told so bring its window to the front: Windows allows that
+    only to the one the user has just started, which is this one."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_ulong(0xFFFFFFFF))  # ASFW_ANY
+        except (AttributeError, OSError):
+            pass
+
+
+def socket_name(name: str) -> str:
+    """The name for a QLocalServer. A bare name would be a file in /tmp, where another user of
+    this computer could take it first. Windows has no files for it (see single_window.server)."""
+    if IS_WINDOWS:
+        return name
+    try:
+        return str(private_run_dir() / name)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("No private folder for %s: %s", name, exc)
+        return str(Path(tempfile.mkdtemp(prefix="kloopy-")) / name)  # two windows rather than an open door
+
+
+def _udev_command() -> str:
+    """Reads the rule as the user and only writes as root: root can't look into a running AppImage."""
+    from .resources import REPO_DIR
+
+    rule = shlex.quote(str(REPO_DIR / "udev" / "70-ploopy.rules"))
+    return (f"cat {rule} | sudo tee /etc/udev/rules.d/70-ploopy.rules >/dev/null"
+            " && sudo udevadm control --reload && sudo udevadm trigger")
+
+
+def bootloader_access_hint() -> Tuple[str, str]:
+    """(what to do, command) when the bootloader can't be opened to read the flash."""
+    if IS_LINUX:
+        return ("Install Kloopy's udev rule with this command, in a terminal, then click “Try Again”. The trackball can "
+                "stay plugged in. If you installed the rule before Kloopy 0.6, it needs the new one."), _udev_command()
+    return "Close other programs that use the trackball's bootloader, then click “Try Again”.", ""
+
+
 def permission_hint(path: str) -> str:
     """What to do when the trackball's raw HID interface can't be opened."""
     if IS_LINUX:
         if getattr(sys, "frozen", False):  # AppImage: the rule ships inside the app
-            rule = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "udev" / "70-ploopy.rules"
             return (
                 f"Permission denied opening {path}. Install Kloopy's udev rule once, then replug "
-                f"the trackball:\n  sudo install -m 644 '{rule}' /etc/udev/rules.d/70-ploopy.rules"
-                f" && sudo udevadm control --reload && sudo udevadm trigger"
+                f"the trackball:\n  {_udev_command()}"
             )
         return (
             f"Permission denied opening {path}. Install the udev rule from this repo "
@@ -219,12 +366,15 @@ def rp2_candidates() -> List[Path]:
 
 
 def find_rp2_mounts() -> List[Path]:
-    """The mounted RP2040 bootloader drives, recognised by their INFO_UF2.TXT."""
+    """The mounted RP2040 bootloader drives, recognised by their INFO_UF2.TXT. Other boards have such a
+    file too (RP2350, many with a bootloader of their own), with another Board-ID."""
     out: List[Path] = []
     for p in rp2_candidates():
         try:
-            if (p / RP2_MARKER).is_file() and p not in out:
-                out.append(p)
+            if p not in out and (p / RP2_MARKER).is_file():
+                with open(p / RP2_MARKER, "rb") as f:
+                    if _RP2_BOARD.search(f.read(4096)):
+                        out.append(p)
         except OSError:
             continue
     return out
@@ -304,15 +454,18 @@ def kill_process_tree(pid: int) -> None:
 AUTOSTART_NAME = "kloopy-hud"
 _MAC_AGENT_ID = "io.github.tripbe.kloopy.hud"
 _WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_WIN_APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 
 def kloopy_command(*args: str) -> List[str]:
     """The command that starts Kloopy with `args`: the installed app, the AppImage, or the
     source launcher."""
-    appimage = os.environ.get("APPIMAGE")
-    if appimage:  # inside an AppImage sys.executable is a temporary mount
-        return [appimage, *args]
     if getattr(sys, "frozen", False):
+        # Inside an AppImage sys.executable is a temporary mount. Only then: Kloopy started from
+        # another program's AppImage (a terminal, say) inherits that program's APPIMAGE.
+        appimage = os.environ.get("APPIMAGE")
+        if IS_LINUX and appimage and os.path.isfile(appimage):
+            return [appimage, *args]
         return [sys.executable, *args]
     launcher = Path(__file__).resolve().parents[1] / "bin" / "kloopy"
     return [sys.executable, str(launcher), *args]
@@ -328,8 +481,19 @@ def hud_settings_command() -> List[str]:
     return kloopy_command("--hud-settings")
 
 
-def _quote(arg: str) -> str:
-    return '"' + arg.replace('"', '\\"') + '"' if any(c in arg for c in ' "') else arg
+def desktop_exec(cmd: List[str]) -> str:
+    """`cmd` for the Exec line of a .desktop file (Desktop Entry Specification: quoting, then the
+    escaping of every string value, and % is a field code)."""
+    out = []
+    for arg in cmd:
+        if any(ord(c) < 32 or ord(c) == 127 for c in arg):
+            raise ValueError(f"Kloopy can't start by itself from a folder with this name: {arg!r}")
+        if not arg or any(c in arg for c in " \"'\\><~|&;$*?#()`"):
+            for c in '\\"`$':
+                arg = arg.replace(c, "\\" + c)
+            arg = f'"{arg}"'
+        out.append(arg.replace("\\", "\\\\").replace("%", "%%"))
+    return " ".join(out)
 
 
 def autostart_path() -> Optional[Path]:
@@ -348,11 +512,27 @@ def autostart_enabled() -> bool:
 
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
                 winreg.QueryValueEx(key, AUTOSTART_NAME)
-            return True
         except OSError:
             return False
+        try:  # switched off in the Task Manager: the entry stays, and this says so
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_APPROVED_KEY) as key:
+                state = winreg.QueryValueEx(key, AUTOSTART_NAME)[0]
+            return not (isinstance(state, bytes) and state[:1] and state[0] & 1)
+        except OSError:
+            return True
     path = autostart_path()
     return bool(path and path.is_file())
+
+
+def _mac_app_not_installed(program: str) -> bool:
+    """Kloopy.app was opened from the disk image, or macOS runs a shadow copy of it because it was never
+    moved out of Downloads. Both are mounted read-only and gone later: the guide would silently not start."""
+    if ".app/Contents/" not in program:
+        return False
+    try:
+        return bool(os.statvfs(program).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
 
 
 def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
@@ -365,7 +545,12 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
             if on:
                 winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ,
-                                  " ".join(_quote(a) for a in cmd))
+                                  subprocess.list2cmdline(cmd))
+                try:  # else the Task Manager's "disabled" would still count
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_APPROVED_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                        winreg.DeleteValue(k, AUTOSTART_NAME)
+                except OSError:
+                    pass
             else:
                 try:
                     winreg.DeleteValue(key, AUTOSTART_NAME)
@@ -380,6 +565,9 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
         except FileNotFoundError:
             pass
         return
+    if IS_MACOS and _mac_app_not_installed(cmd[0]):
+        raise ValueError("Move Kloopy to the Applications folder first, then open it from there. "
+                         "From where it is now, it can't start at login.")
     path.parent.mkdir(parents=True, exist_ok=True)
     if IS_MACOS:
         from xml.sax.saxutils import escape
@@ -399,7 +587,7 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
         text = (
             "[Desktop Entry]\nType=Application\nName=Kloopy gesture guide\n"
             "Comment=Shows the trackball's gestures on screen while a gesture button is held\n"
-            f"Exec={' '.join(_quote(a) for a in cmd)}\n"
+            f"Exec={desktop_exec(cmd)}\n"
             "Icon=kloopy\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
         )
     path.write_text(text, encoding="utf-8")
@@ -411,6 +599,37 @@ def has_screen() -> bool:
     from PyQt6.QtGui import QGuiApplication
 
     return QGuiApplication.platformName() not in ("offscreen", "minimal")
+
+
+def session_ending() -> bool:
+    """The computer is logging out or shutting down, as far as the system tells: nothing should hold
+    it up then. Asking must not start a service, so only running ones are asked."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+        except (AttributeError, OSError):
+            return False
+    if IS_MACOS or desktop() != "kde":
+        return False
+    # Plasma on Wayland closes the windows without the session signal Qt has for this
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusMessage
+
+        bus = QDBusConnection.sessionBus()
+        names = bus.interface()
+        if names is None:
+            return False
+        if names.isServiceRegistered("org.kde.Shutdown").value():  # runs only during a logout
+            return True
+        if not names.isServiceRegistered("org.kde.ksmserver").value():
+            return False
+        ask = QDBusMessage.createMethodCall("org.kde.ksmserver", "/KSMServer",
+                                            "org.kde.KSMServerInterface", "isShuttingDown")
+        return bus.call(ask, timeout=500).arguments() == [True]
+    except (ImportError, RuntimeError):
+        return False
 
 
 def start_detached(cmd: List[str]) -> None:

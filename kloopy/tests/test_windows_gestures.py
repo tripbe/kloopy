@@ -10,6 +10,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app, wide_font  # noqa: E402
 from kloopy import custom_channel as cc, keycodes  # noqa: E402
 from kloopy.devices import DEFAULT_GESTURE_KEYCODES  # noqa: E402
 from kloopy.keycodes import QK_LCTL, QK_LGUI, describe_keycode, parse_keycode  # noqa: E402
@@ -77,9 +79,8 @@ class WindowsNameTests(unittest.TestCase):
 class GesturesTabTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from PyQt6.QtWidgets import QApplication
 
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def _panel(self, desktop):
         from kloopy import platform_support
@@ -101,7 +102,7 @@ class GesturesTabTests(unittest.TestCase):
         entry, an empty label column): wider than the pane, so it scrolled sideways."""
         for desktop in ("windows", "kde"):
             inner = self._panel(desktop).sections["gestures"]
-            self.assertLess(inner.minimumSizeHint().width(), 900, desktop)
+            self.assertLess(inner.minimumSizeHint().width(), 900 * wide_font(), desktop)
 
     def test_button_and_loader_on_kde(self):
         panel = self._panel("kde")

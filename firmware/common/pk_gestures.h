@@ -5,6 +5,12 @@
  * keycodes in pk_config_t. Adapted from drashna/pointing_device_gestures (see
  * pk_gestures.c), moved here so the firmware can report the live movement to the
  * on-screen gesture guide (pk_events.h). The recognition itself is unchanged.
+ *
+ * Without holding a button (pk_gesture_auto_set): the ball makes gestures until switched
+ * off, or for one flick. There is no release then, so a flick ends when the ball pauses
+ * after passing the threshold, or keeps rolling for PK_GESTURE_STROKE_MS. After
+ * a gesture the ball is ignored until it has been still for a moment, so that rolling on
+ * or back doesn't fire a second one.
  */
 #pragma once
 
@@ -25,6 +31,24 @@ uint16_t pk_gesture_get_threshold(void);
 /* Run first in pointing_device_task_user: swallows the movement during a gesture and,
  * after a release, fires the gesture through pk_gesture_fire(). */
 report_mouse_t pk_gesture_task(report_mouse_t mouse_report);
+
+typedef enum {
+    PK_GESTURE_AUTO_OFF = 0,
+    PK_GESTURE_AUTO_ON,   /* until switched off */
+    PK_GESTURE_AUTO_ONCE, /* one flick, or PK_GESTURE_ONCE_MS without one */
+    /* started by the on-screen guide (RT_TARGET_GESTURES): like ON, but any button ends it, and
+     * so do PK_GESTURE_LEARN_MS without movement and a guide that is gone */
+    PK_GESTURE_AUTO_LEARN,
+    PK_GESTURE_AUTO_PRACTICE, /* the same, and gestures are only reported, not carried out */
+} pk_gesture_auto_t;
+
+void              pk_gesture_auto_set(pk_gesture_auto_t mode);
+pk_gesture_auto_t pk_gesture_auto_get(void);
+/* As ON, but without the switch-off after a rest: for layers where the ball makes gestures. */
+void              pk_gesture_auto_keep_on(void);
+/* PK_GESTURE_AUTO_ON ends after this many seconds without movement; 0 = never. */
+void              pk_gesture_set_idle(uint8_t seconds);
+void              pk_gesture_auto_off(void); /* does nothing when it is off already */
 
 /* Direction slice 0..7 of a movement, or PK_GESTURE_NONE below the threshold. */
 uint8_t pk_gesture_direction(int32_t x, int32_t y);

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QRadioButton,
@@ -14,7 +16,8 @@ from PyQt6.QtWidgets import (
 )
 
 from .pages import EXPERT
-from .basic_ui import ModeToggle
+from .basic_ui import ModeToggle, WrappedLabel
+from .guide_on_quit import CHOICES
 from .saving import AT_ONCE, ON_SAVE
 
 
@@ -69,6 +72,16 @@ class SettingsDialog(QDialog):
         self.btn_guide = QPushButton("Gesture guide settings…")
         self.btn_guide.clicked.connect(win._open_hud_settings)
         g.addWidget(self.btn_guide)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("When I quit Kloopy, the gesture guide:"))
+        self.cmb_guide = QComboBox()
+        self.cmb_guide.setAccessibleName("When I quit Kloopy, the gesture guide")
+        for value, text in CHOICES:
+            self.cmb_guide.addItem(text, value)
+        self.cmb_guide.setCurrentIndex(self.cmb_guide.findData(win.guide_on_quit))
+        self.cmb_guide.activated.connect(lambda _i: win.set_guide_on_quit(self.cmb_guide.currentData()))
+        row.addWidget(self.cmb_guide, stretch=1)
+        g.addLayout(row)
         v.addWidget(guide)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -78,8 +91,7 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _note(text: str) -> QLabel:
-        lbl = QLabel(text)
-        lbl.setWordWrap(True)
+        lbl = WrappedLabel(text)
         lbl.setContentsMargins(24, 0, 0, 4)
         return lbl
 

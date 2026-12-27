@@ -17,11 +17,8 @@ reason, so it isn't worked out twice.
 | [Gesture guide: reduce motion](#gesture-guide-reduce-motion) | 2026-12-20 | to review |
 | [8 KB of settings storage](#8-kb-of-settings-storage) | 2026-12-23 | to review |
 | [Names for scrolling wheels](#names-for-scrolling-wheels) | 2026-12-24 | to review |
-| [Gestures on/off key](#gestures-onoff-key) | 2026-12-26 | to review; first choice of these four |
-| [One flick after a tap](#one-flick-after-a-tap) | 2026-12-26 | to review, after the on/off key |
-| [Gesture layer: the ball makes gestures](#gesture-layer-the-ball-makes-gestures) | 2026-12-26 | to review, only if the key isn't enough |
-| [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the others look better |
-| [Second drag action set, with a pause](#second-drag-action-set-with-a-pause) | 2026-12-26 | to review |
+| [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the keys in 0.6 look better |
+| [Gesture pages and submenus](#gesture-pages-and-submenus) | 2026-12-26 | trying submenus with what 0.6 has |
 
 For a new entry, copy this:
 
@@ -213,86 +210,6 @@ own place in the stored names, profiles and layer files.
 
 **Review when:** it is missed in an app preset.
 
-## Gestures on/off key
-
-**Idea:** a key "Gestures on/off". Press it and the ball makes gestures, several in a row, while the
-pointer stays still. Press it again and the pointer is back.
-
-**Why:** today each gesture is hold, flick, release. "Volume up" three times takes three rounds.
-
-**Plan** (from the code, nothing built):
-
-- *The key:* one new key, on a button or as an action of the eight tap/hold keys (`pk_taphold.c`),
-  for example on a double tap. The other buttons keep their actions.
-- *When a gesture fires:* today on release of the gesture button. Here there is no release, so it
-  fires when the ball stops briefly after passing the flick distance. This part is new, and the next
-  two ideas need it too.
-- *Simpler alternative:* fire as soon as the flick distance is reached, then ignore the ball for
-  about 300 ms, as [gorlix/my-adept](https://github.com/gorlix/my-adept) does for switching desktops.
-  Faster, and the pause may absorb the roll-back, but the direction is decided earlier, so diagonals
-  could be less accurate. Compare both with the recording below.
-- *Reused:* directions, the 4-way option, the gestures of the layer you're on and the gesture
-  guide's events (`pk_gestures.c`, `pk_events.c`).
-- *Storage:* none.
-- *App:* the key in the action list, shown when a new capability bit says that the firmware has it.
-- *Way out:* the same key, and it is always off after plugging in. The LED and the gesture guide show
-  that it is on. It could also end by itself after some seconds without a flick.
-
-**Against it:** no pointer while it is on, which is confusing if it was switched on by accident. The
-ball often rolls back a little after a flick, and that must not count as a second one; the pause
-and the distance have to be tuned on real trackballs.
-
-**Cheapest test:** no new firmware. Record the ball's movement during real flicks and see whether
-pauses separate them and how far the ball rolls back.
-
-**Review when:** the next firmware change is planned.
-
-## One flick after a tap
-
-**Idea:** a key "Gesture: next flick". Tap it and let go: the next ball movement is one gesture,
-then the pointer is back.
-
-**Why:** a gesture without holding a button, for example on the double tap of a tap/hold key.
-
-**Plan** (nothing built):
-
-- The on/off key, but it ends after one gesture, after about a second without a flick, or when
-  another button is pressed. Small once the on/off key exists. No settings storage.
-
-**Against it:** a tap/hold key with a double tap sends its single tap only after the tapping term
-(200 ms by default), so it doesn't suit the left click.
-
-**Cheapest test:** the same recording as for the on/off key.
-
-**Review when:** the on/off key is built.
-
-## Gesture layer: the ball makes gestures
-
-**Idea:** mark a layer as "Ball makes gestures": the on/off key's behaviour while that layer is on
-top.
-
-**Why:** one press changes the gestures and the other buttons together, for example for a video
-editor. With the key alone that is two steps: switch to the layer, then press the key.
-
-**Plan** (from the code, nothing built):
-
-- *Switching on:* like drag scroll on a layer (`pk_update_layer_trigger`), with the usual layer keys,
-  held or switched, or a tap/hold key.
-- *Storage:* one byte, a bit per layer, appended to `pk_config_t`. That structure has 190 of its 192
-  bytes in use, so it fits and leaves one. 0 means off; 0xFF is read as 0.
-- *App:* a checkbox per layer in expert mode, with its own capability bit; also in profiles, layer
-  files and the preview.
-- *Way out:* never on layer 0. Kloopy warns when neither a button nor a gesture leaves the layer,
-  and offers "Switch to Layer 0" as a gesture. The tray icon can switch layers too.
-
-**Against it:** its own set of gestures needs the "gestures per layer" firmware; with the others all
-layers share one set, and only the buttons differ. It uses up a layer and one of the last two free
-settings bytes.
-
-**Cheapest test:** use the on/off key on such a layer for a while.
-
-**Review when:** the key is in daily use and the second step is a nuisance.
-
 ## Flicks without a button
 
 **Idea:** a fast flick left or right fires an action at any time, with no button and no layer. From
@@ -310,30 +227,42 @@ Back and Forward).
 - As an option it would be off by default, left and right only, with the gesture actions already
   set, and off during drag scroll and sniper.
 
-**Against it:** a normal quick movement can look like a flick and send you back a page. The three
-ideas above avoid that guess.
+**Against it:** a normal quick movement can look like a flick and send you back a page. The
+"Gestures on / off" and "next flick" keys (0.6) avoid that guess.
 
 **Cheapest test:** no new firmware. Record normal pointer movement for a day and count how often it
 would have fired; more than once or twice is too much.
 
-**Review when:** the on/off key and the single flick are not enough.
+**Review when:** those two keys are not enough.
 
-## Second drag action set, with a pause
+## Gesture pages and submenus
 
-**Idea:** a second "Drag action" key with its own four keys, and an optional pause after each key.
+**Idea:** leaf through several sets of gestures while the ring is open, a bit like Kando's submenus:
 
-**Why:** volume on one button and desktops on another. The pause keeps one long roll from skipping
-several desktops. gorlix/my-adept has both.
+1. Turning a scroll wheel shows the next or previous layer's gestures. Only the ring changes page;
+   the buttons stay on their layer, and closing the ring goes back.
+2. "Open gesture page…" as an action: the direction shows another page in the ring, and one flick
+   there returns to the first page.
 
-**Known so far** (from the code, nothing built):
+The third part, "Layer up / Layer down" for wheels, buttons and gestures, is in 0.6.
 
-- There is one set today: `dragact_keys[4]` and `dragact_step` in `pk_config_t`, 9 bytes. A second set
-  doesn't fit into the 2 bytes that are left there; the pause alone (1 byte) would.
-- Gestures already switch exactly one desktop per flick.
+**Why:** 8 layers already hold 64 gestures (firmware with gestures per layer), but there is no quick
+way through them.
 
-**Against it:** the second set needs the bigger settings block (TODO.md, "More room for settings"),
-and the pause alone would use up half of what is left.
+**Known so far** (from the code, nothing built or tried):
 
-**Cheapest test:** none needed for the set; try a fixed pause in a test build.
+- With gestures per layer, a gesture can already switch the layer (`TO`, `TG`), and with "Gestures
+  on / off" the guide's open ring then shows the new layer's gestures. The buttons change layer too.
+- Pages 1 and 2 need no storage when they are the existing layers, but a page and a layer then
+  share their gestures.
+- One more set of 8 on every layer is 128 bytes. The bigger settings block has 208 free, so one
+  set fits and two don't.
+- The Adept and the Nano 2 have no wheels: only submenus work there.
 
-**Review when:** the settings block is enlarged.
+**Against it:** turning a wheel can nudge the ball, so the ball has to be ignored for a moment. More
+pages are harder to remember, and without the guide on the screen they can't be seen.
+
+**Cheapest test:** no new firmware. Put a layer key on a gesture, fill that layer's gestures, and use
+it with "Gestures on / off" for a few days.
+
+**Review when:** that test shows whether submenus feel right; after 0.6.0.

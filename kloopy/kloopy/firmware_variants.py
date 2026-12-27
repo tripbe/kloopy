@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -29,6 +30,7 @@ from . import resources
 VARIANTS_SCHEMA = "kloopy-variants-v1"
 VARIANTS_FILE = resources.FIRMWARE_DIR / "variants.json"
 SUMS = "SHA256SUMS"
+_WORD = re.compile(r"[a-z0-9_-]+")  # ids and file words become folder and file names
 
 
 @dataclass(frozen=True)
@@ -72,7 +74,9 @@ def load_variants(path: Optional[Path] = None) -> List[Variant]:
         return []
     out = []
     for v in raw.get("variants", []):
-        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"]:
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not _WORD.fullmatch(v["id"]):
+            continue
+        if v.get("file_word") and not _WORD.fullmatch(str(v["file_word"])):
             continue
         out.append(Variant(
             id=v["id"],
@@ -144,6 +148,16 @@ def uf2_recipe_id(data: bytes) -> Optional[int]:
 # ---------------------------------------------------------------------------
 # Building and checking the set (CI)
 # ---------------------------------------------------------------------------
+
+
+BUILD_MARKER = b"KLBD"  # firmware pk_build_marker: the marker, then "2026-12-26-23:43:10"
+
+
+def uf2_built(data: bytes) -> str:
+    """When a firmware file was built ("2026-12-26 23:43"); "" if it doesn't say (stock, or Kloopy
+    firmware before 0.6)."""
+    m = re.search(BUILD_MARKER + rb"(\d{4}-\d\d-\d\d)-(\d\d:\d\d):\d\d", uf2_payload(data))
+    return f"{m.group(1).decode()} {m.group(2).decode()}" if m else ""
 
 
 def write_sums(folder: Path) -> Path:

@@ -4,3 +4,7 @@
 #   sudo udevadm control --reload && sudo udevadm trigger
 # then replug the trackball.
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="5043", TAG+="uaccess"
+
+# The trackball in flashing mode (Raspberry Pi RP2040 bootloader): lets Kloopy read its flash
+# for a firmware backup. It matches any RP2040 board in that mode. Flashing doesn't need it.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="0003", TAG+="uaccess"

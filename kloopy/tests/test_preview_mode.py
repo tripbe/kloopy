@@ -10,7 +10,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from kloopy.custom_channel import CustomFwConfig
 from kloopy.devices import MODELS_BY_ID
@@ -44,7 +47,7 @@ def whole_file():
 class PreviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -240,9 +243,7 @@ class PreviewTests(unittest.TestCase):
         dev = self.win.device
         self.win.switch_device_model(MODELS_BY_ID["adept"])
         self.win._open_build_flash_dialog()
-        self.win._toggle_live_test(True)
         self.assertIs(self.win.device, dev)
-        self.assertFalse(self.win._poll_timer.isActive())
         self.assertFalse(self.win.device_combo.isEnabled())
 
     def test_import_window_closes_for_the_preview(self):
@@ -254,6 +255,20 @@ class PreviewTests(unittest.TestCase):
             self.win._open_import_dialog()
         self.assertTrue(closed.called)
         self.assertEqual(self.win._preview.target, 5)
+
+    def test_the_preview_says_what_the_file_left_out(self):
+        from kloopy import main_window as mw
+
+        real = mw.load_layout_json
+
+        def load(*a, **kw):
+            p = real(*a, **kw)
+            p.import_notes = ["One macro was left out."]
+            return p
+
+        with mock.patch.object(mw, "load_layout_json", load):
+            self.open(layer_file())
+        self.assertIn("One macro was left out.", self.win.preview_bar.lbl_changes.text())
 
     def test_closing_the_window_asks(self):
         self.open(layer_file())

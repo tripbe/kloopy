@@ -23,7 +23,7 @@ a = Analysis(
     [str(REPO / "packaging" / "windows" / "kloopy_entry.py")],
     pathex=[str(REPO / "kloopy")],
     datas=datas,
-    hiddenimports=["kloopy.cloud_build", "PyQt6.QtDBus"],
+    hiddenimports=["kloopy.cloud_build", "PyQt6.QtDBus", "usb.backend.libusb1", "libusb_package"],
     excludes=["tkinter", "unittest", "pydoc_data", "PyQt6.QtWebEngineCore", "PyQt6.QtQml",
               "PyQt6.QtQuick", "PyQt6.QtMultimedia", "PyQt6.QtPdf", "PyQt6.Qt3DCore"],
     noarchive=False,

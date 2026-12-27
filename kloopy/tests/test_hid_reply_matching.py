@@ -40,6 +40,8 @@ class FakeTransport:
         return len(payload)
 
     def read(self, timeout_s: float):
+        if not self.written:
+            return None  # they arrive after the request
         self.reads += 1
         return self.reports.pop(0) if self.reports else None
 
@@ -67,6 +69,20 @@ class ReplyMatchingTests(unittest.TestCase):
         resp = dev.xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
         self.assertEqual(resp, INFO_REPLY)
         self.assertEqual(dev._t.reads, 4)
+
+    def test_events_waiting_before_a_command_are_kept(self):
+        """The old replies waiting there are dropped, the gesture events go to who listens."""
+        class Waiting(FakeTransport):
+            def read(self, timeout_s):
+                if not self.written and self.reports[0] == INFO_REPLY:
+                    return None  # not asked for yet
+                return self.reports.pop(0)
+
+        dev = device_with([])
+        dev._t, seen = Waiting([MATRIX_REPLY_OTHER, EVENT_REPORT, INFO_REPLY]), []
+        dev.on_event = seen.append
+        self.assertEqual(dev.xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO), INFO_REPLY)
+        self.assertEqual(seen, [EVENT_REPORT])
 
     def test_foreign_ff_is_not_a_refusal(self):
         """The original bug: a refusal meant for another program made custom firmware look stock."""
@@ -116,6 +132,9 @@ class ReplyMatchingTests(unittest.TestCase):
         # macro buffer: offset and size echoed
         self.assertEqual(v(0x0E, (0, 28, 28), report(0x0E, 0, 28, 28, 1, 2)), hd.REPLY_OK)
         self.assertEqual(v(0x0E, (0, 28, 28), report(0x0E, 0, 0, 28, 1, 2)), hd.REPLY_FOREIGN)
+        # button map buffer: the same (id_dynamic_keymap_get_buffer in QMK's via.c)
+        self.assertEqual(v(0x12, (0, 28, 28), report(0x12, 0, 28, 28, 1, 2)), hd.REPLY_OK)
+        self.assertEqual(v(0x12, (0, 28, 28), report(0x12, 0, 0, 28, 1, 2)), hd.REPLY_FOREIGN)
 
 
 if __name__ == "__main__":

@@ -21,3 +21,6 @@ __pycache__/
 /packaging/windows/build/
 /packaging/macos/build/
 /packaging/linux/build/
+
+# Private notes between reviewers; unfixed findings do not belong in a public repo
+/.handoff/

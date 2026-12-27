@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -26,8 +25,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .plain_text import QMessageBox
 from .layer_views import layer_short_name
 from .basic_ui import FirmwareInfoDialog, LockCard, ModeQuestionDialog, BasicPointerPage, basic_name
+from .fitting import HeightScroll
 from .more_pages import ChangesPage, Columns, NoTrackballPage
 from .way_out import base_layer
 
@@ -108,7 +109,7 @@ class PagesMixin:
             "QListWidget::item { padding: 8px 12px; border-radius: 4px; margin-bottom: 2px; color: palette(window-text); }"
             f"QListWidget::item:selected {{ background: rgba({tint.red()}, {tint.green()}, {tint.blue()}, 70); }}")
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        nav.currentItemChanged.connect(self._on_nav_changed)
+        nav.selectionModel().selectionChanged.connect(self._on_nav_changed)  # also what a screen reader selects
         return nav
 
     def _build_pages(self, computer: QWidget) -> None:
@@ -131,15 +132,16 @@ class PagesMixin:
         buttons = QWidget()
         self._buttons_slot = QVBoxLayout(buttons)
         self._buttons_slot.setContentsMargins(0, 0, 0, 0)
+        self._buttons_slot.addWidget(self.wheel_context_box)
         self._buttons_slot.addWidget(self.picker)
         bodies = {
             "changes": self.changes_page,
-            "buttons": buttons,
+            "buttons": HeightScroll(buttons),
             "pointer": self.pointer_scroll,
             "gestures": self._scroll(s["gestures"]),
             "leds": self._scroll(s["leds"]),
-            "profiles": self.profiles_tab,
-            "macros": self.macro_editor,
+            "profiles": HeightScroll(self.profiles_tab, wrapped=True),
+            "macros": HeightScroll(self.macro_editor, wrapped=True),
             "taphold": self._scroll(s["taphold"]),
             "firmware": self._scroll(panel),
             "memory": self._scroll(s["device"]),
@@ -182,6 +184,7 @@ class PagesMixin:
             lambda vid: self._open_build_flash_dialog(variant_id=vid))
         self.custom_fw_panel.flashFileRequested.connect(
             lambda: self._open_build_flash_dialog(source="file"))
+        self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -269,14 +272,29 @@ class PagesMixin:
             self.pointer_scroll.ensureWidgetVisible(at, 0, 40)
         return True
 
-    def _on_nav_changed(self, item, _old=None) -> None:
-        if item is not None and hasattr(self, "page_index"):
+    def _on_nav_changed(self, selected, _deselected) -> None:
+        if not hasattr(self, "page_index"):
+            return
+        rows = selected.indexes()  # Windows adds an entry to the selection instead of replacing it
+        if not rows:  # Ctrl+click takes the selection away
+            self._mark_page()
+        else:
+            item = self.nav.itemFromIndex(rows[-1])
             self.right_tabs.setCurrentIndex(self.page_index[item.data(Qt.ItemDataRole.UserRole)])
+            self.custom_fw_panel._show_flashed()  # "today" may be yesterday by now
+
+    def _mark_page(self) -> None:
+        self.nav.blockSignals(True)
+        item = self._nav_items[self.page]
+        self.nav.setCurrentItem(item)
+        for other in self.nav.selectedItems():
+            if other is not item:
+                other.setSelected(False)
+        item.setSelected(True)
+        self.nav.blockSignals(False)
 
     def _on_page_changed(self, _index: int) -> None:
-        self.nav.blockSignals(True)
-        self.nav.setCurrentItem(self._nav_items[self.page])
-        self.nav.blockSignals(False)
+        self._mark_page()
         self._show_picture()
         moved, other = self._place_picker(), self._sync_selection()
         if moved or other:
@@ -287,11 +305,14 @@ class PagesMixin:
 
             self.custom_fw_panel.chk_guide.setChecked(load_settings().enabled)
         self._refresh_basic()
+        if self.page == "profiles":
+            self._offer_copy()
 
     def _show_picture(self) -> None:
         per_layer = self.page == "gestures" and self.model.gesture_cells_col >= 0
         self.left_panel.setVisible(self.page in PICTURE_PAGES)
         self.layer_row.setVisible(self.page in PICTURE_PAGES or per_layer)
+        self.splitter.share_width()
 
     def _place_picker(self) -> bool:
         """Expert mode's list of actions is on the Buttons page and on the Gestures page. True: it moved."""
@@ -389,7 +410,6 @@ class PagesMixin:
         self.btn_wheel_advanced.setVisible(expert)
         self.wheel_ctx_advanced.setVisible(expert and self.btn_wheel_advanced.isChecked())
         if not expert:
-            self.btn_live_test.setChecked(False)
             self.btn_overview.setChecked(False)
             self.log_dock.hide()
         self._on_page_changed(self.right_tabs.currentIndex())
@@ -412,12 +432,14 @@ class PagesMixin:
             w.setVisible(not off)
         if off:
             for w in (self.btn_export, self.btn_live_test, self.btn_kde_setup, self.btn_reconnect,
-                      self.lbl_trackball, self.device_combo):
+                      self.lbl_trackball, self.device_combo, self.btn_name):
                 w.hide()
             self.lbl_device.setText("No trackball")
             self.lbl_device.show()
 
     def _look_again(self) -> None:
+        if self._flash_dialog_busy() is not None:
+            return  # the flash window waits for the same trackball
         self.refresh_device_list(connect_initial=True)
 
     def _try_without_trackball(self, model_id: str) -> None:
@@ -468,7 +490,11 @@ class PagesMixin:
         kinds = [(combo.itemData(i) or ("",))[0] for i in range(combo.count())]
         current = kinds[combo.currentIndex()] if 0 <= combo.currentIndex() < len(kinds) else ""
         name_only = self.ui_mode == BASIC and current == "hid" and kinds.count("hid") == 1
-        self.lbl_device.setText(self.model.short_name)
+        real = self._real_device() is not None
+        self.btn_name.setVisible(real)
+        self.act_name.setEnabled(real)
+        self.lbl_device.setText(f"{self._own_name} ({self.model.short_name.removeprefix('Ploopy ')})" if self._own_name else
+                                self.model.short_name)
         self.lbl_device.setVisible(name_only)
         combo.setVisible(not name_only)
         self.lbl_trackball.setVisible(self.ui_mode == EXPERT)
@@ -501,8 +527,9 @@ class PagesMixin:
                 + self._taphold_detail(code) + self._macro_detail(code))
         self.picker.tiles.set_trackball(self.model.real_cols == 1 and not self.model.is_gesture_cell(col),
                                         self._has_custom_fw, self.model.model_id,
-                                        self.custom_fw_panel.cmb_drag_mode.currentIndex() == 1)
-        self.picker.tiles.set_current(code, self.model.is_gesture_cell(col))
+                                        self.custom_fw_panel.cmb_drag_mode.currentIndex() == 1,
+                                        self._fw_has("has_ball_keys"))
+        self.picker.tiles.set_current(code, self.model.is_gesture_cell(col), wheel_turn=target != "press")
         self.picker.set_selection((layer, col, target), title, note)
 
     def _set_guide(self, on: bool) -> None:
@@ -521,7 +548,7 @@ class PagesMixin:
         hand."""
         named = self.layer_names_store.get(self.model.model_id)
         out = {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
-        if self.model.model_id == "aplus":
+        if 1 in self._fixed_layers():
             out.add(1 - base_layer(self.model, self._layer_key_cfg()))
         return out - {self.current_layer}
 

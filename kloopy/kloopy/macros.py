@@ -16,10 +16,12 @@ A shortcut such as Ctrl+C is stored as press Ctrl, tap C, release Ctrl.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
+from .platform_support import make_private
 from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names
 
 SS_PREFIX = 0x01
@@ -144,6 +146,19 @@ def steps_for_keycode(code: int) -> List[MacroStep]:
     )
 
 
+def macro_key_problem(code: int, single: bool = False) -> Optional[str]:
+    """Why a macro can't hold this keycode, or None. single: a shortcut won't do."""
+    try:
+        steps = steps_for_keycode(code)
+        for step in steps:
+            validate_step(step)
+    except MacroError as exc:
+        return str(exc)
+    if single and len(steps) > 1:
+        return "This step holds one key only, not a shortcut."
+    return None
+
+
 def encode_macro(steps: Sequence[MacroStep]) -> bytes:
     """One macro's bytes, without the terminating 0x00."""
     out = bytearray()
@@ -218,6 +233,70 @@ def decode_buffer(data: bytes, count: int) -> List[List[MacroStep]]:
     while len(macros) < count:
         macros.append([])
     return macros
+
+
+def to_via_expression(steps: Sequence[MacroStep]) -> str:
+    """A macro as usevia.app writes it: text, {KC_A} tap, {+KC_A} press, {-KC_A} release, {100} wait."""
+    from .via_names import format_via
+
+    out = ""
+    for st in steps:
+        if st.kind == "text":
+            for c in str(st.value):
+                # a backslash would escape a { after it, so it is sent as a key
+                out += {"{": "\\{", "\\": "{KC_BSLS}", "\n": "{KC_ENT}", "\t": "{KC_TAB}"}.get(c, c)
+        elif st.kind == "delay":
+            ms = int(st.value)
+            while ms > 9999:  # its longest wait
+                out, ms = out + "{9999}", ms - 9999
+            out += f"{{{ms}}}"
+        else:
+            out += "{%s%s}" % ({"tap": "", "down": "+", "up": "-"}[st.kind], format_via(int(st.value)))
+    return out
+
+
+def from_via_expression(text: str) -> List[MacroStep]:
+    """The steps of a macro in a usevia.app layout file. MacroError if a part can't be read."""
+    from .via_names import parse_via
+
+    steps: List[MacroStep] = []
+
+    def key(kind: str, name: str) -> MacroStep:
+        try:
+            step = MacroStep(kind, parse_via(name))
+        except ValueError as e:
+            raise MacroError(str(e)) from None
+        validate_step(step)
+        return step
+
+    # what follows the last } holds no key. Split off first, so that every { finds its } and a file full
+    # of open braces takes no longer than its length
+    end = text.rfind("}") + 1
+    for part in (*re.split(r"(?<!\\)(\{.*?\})", text[:end], flags=re.S), text[end:]):
+        if not part:
+            continue
+        if not (part.startswith("{") and part.endswith("}")):
+            step = MacroStep("text", part.replace("\\{", "{"))
+            validate_step(step)
+            steps.append(step)
+            continue
+        body = re.sub(r"\s+", "", part[1:-1])
+        if body.isdigit():
+            step = MacroStep("delay", int(body))
+            validate_step(step)
+            steps.append(step)
+        elif body[:1] in ("+", "-"):
+            steps.append(key("down" if body[0] == "+" else "up", body[1:]))
+        else:
+            names = [n for n in body.split(",") if n]
+            if not names:
+                raise MacroError("Empty {} in a macro")
+            if len(names) == 1:
+                steps.append(key("tap", names[0]))
+            else:  # {KC_LCTL,KC_C}: press all, release all in reverse; the last one is a tap
+                steps += [key("down", n) for n in names[:-1]] + [key("tap", names[-1])]
+                steps += [key("up", n) for n in reversed(names[:-1])]
+    return steps
 
 
 def macro_size(steps: Sequence[MacroStep]) -> int:
@@ -356,7 +435,7 @@ class MacroNames:
         data = self._load()
         data[model_id] = {str(k): v for k, v in sorted(names.items()) if v}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            make_private(self.path.parent)
             self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except OSError:
             pass

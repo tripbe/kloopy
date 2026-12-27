@@ -19,6 +19,23 @@ per-layer labels; then flash back with the option off and check the restore.
 One app with a basic mode for casual users and an expert mode with everything, plus a consistency
 check of the existing UI. The brief for the design session is [UI-BRIEF.md](UI-BRIEF.md).
 
+## Drop a file onto the window (built for 0.6)
+
+The code is in `file_drop.py`. To test by hand: KDE and GNOME on Wayland, the AppImage, Windows (no
+drops when Kloopy runs as administrator), macOS. Left for later: files dropped on the Dock or taskbar
+icon, and opening by double-click.
+
+## One tray icon instead of two (agreed 2026-12-26, after 0.6)
+
+Kloopy and the gesture guide each have an icon with almost the same menu. The guide's stays, because it is the
+part that runs all the time.
+
+- The guide's menu also gets "Open Kloopy" and "Switch Profile". Switching writes to the trackball, so it needs
+  the same backup and checks as in Kloopy.
+- Kloopy shows its own icon only when the guide isn't running or its icon is hidden, or when "Keep running in the
+  system tray when closed" is on.
+- The help text names both icons; change it too.
+
 ## Layout-aware text macros (e.g. German QWERTZ)
 
 Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not
@@ -36,12 +53,14 @@ is in place (generic button picture). Needs someone with the device to flash it 
 button order, the scroll wheel direction and notch size, and the bootmagic key. Then set
 `"status": "tested"` in `firmware/targets.json`.
 
-## VIA file round trip (later, agreed 2026-12-19)
+## usevia.app files: check with the real app (built for 0.6)
 
-Kloopy reads and writes VIA `.layout.json` button maps, but no file has been through
-usevia.app yet. Test: export a VIA file from Kloopy, load it in usevia.app, export it there,
-import it back; fix keycode names if they differ (QMK renamed some, e.g. `KC_BTN1` →
-`MS_BTN1`). Also open: reading VIA's macros (its own text format), which Kloopy ignores today.
+Macros, key names, and the list of what was left out are done, checked against usevia.app's source code.
+Still open: export from Kloopy, load in usevia.app, export there, import back. Needs a file saved in
+usevia.app from an A+ with at least one macro; keep a copy without personal macros as test data.
+
+Layouts for the shared collection (`presets/`) are added by hand: converted to Kloopy's format,
+tested, and only with their author's consent.
 
 ## Gesture guide: what's left (started 2026-12-19)
 
@@ -59,22 +78,13 @@ Some of these come from Kando (github.com/kando-menu/kando, MIT; reviewed 2026-1
 from it needs its MIT notice in the file and in THIRD_PARTY_NOTICES.md. Ideas for other Linux
 desktops are in [EXPERIMENTS.md](EXPERIMENTS.md#gesture-guide-at-the-pointer-on-other-linux-desktops).
 
-## Zoom with the ball (agreed 2026-12-26, for 0.6 or later)
+## New ball keys: tests on real trackballs (built for 0.6)
 
-Hold a button and roll the ball: Ctrl + scroll, the usual zoom shortcut. Most useful on the Adept and
-the Nano 2, which have no scroll wheels. The idea is from
-[gorlix/my-adept](https://github.com/gorlix/my-adept); no license was found there, so no code from it.
+Gestures on/off, next flick is a gesture, zoom with the ball. The logic has tests on the computer; still open:
 
-- A new key in the firmware, also usable as an action of a tap/hold key, so that a short press can
-  stay a middle click. Needs a flash and a capability bit.
-- Reuse drag scroll's speed and direction settings; vertical movement only.
-- Send Ctrl alone (my-adept sends Ctrl + Shift). To check: macOS, where many apps zoom with Cmd.
-- Release Ctrl whenever the key ends, also when the layer changes meanwhile.
-
-## Preset: media playback (agreed 2026-12-26, for 0.6 or later)
-
-A preset for the collection (`presets/`): play/pause, back and forward on the buttons of a layer, plus
-a way back to layer 0. Also an idea from gorlix/my-adept. No firmware change.
+- Do pauses separate flicks reliably, and is the roll-back after a flick ignored? The times are at the top of
+  `firmware/common/pk_gestures.c`.
+- macOS: zoom with Cmd in the usual apps.
 
 ## Other firmware: a curated list with downloads (after 0.3.0, agreed 2026-12-20)
 
@@ -103,68 +113,96 @@ Flash gets the variant choice anyway; about half a day with tests.
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
 
-## macOS: two trackballs of the same model after a flash (agreed 2026-12-22)
+## Flashing with two trackballs of the same model plugged in
 
-macOS gives a trackball a new hidapi path (`DevSrvsID:<RegistryEntryID>`) every time it
-reconnects; the ID is assigned when the device's registry entry is attached (xnu
-`IORegistryEntry.h`), so this holds for every macOS version. Since 0.3.3
-`PloopyDevice.connect()` follows a vanished path to the one trackball of the same model
-(`hid_device._moved_device`, issue #20). With two of the same model it doesn't guess, so the
-reconnect after a flash still fails there.
+After copying, the window waits for the trackball to disappear (`_target_present()`), which never happens while the
+second one is there, so it reports a failure although the flash worked (read in the code, not tried). Compare the
+serial numbers before and after instead. It touches the flashing safety checks: test with two real trackballs.
 
-- Record the USB serial number in `DiscoveredDevice` (hidapi's enumerate has it; an RP2040
-  reports its unique flash ID, e.g. `E66130F0C720372B…`) and remember it on connect.
-- `_moved_device`: match the serial first, then fall back to "the only one of that model".
-- Test with fake enumerations: two A+s, the path of one changes.
+## Firmware backup on Windows (later)
 
-## More room for settings: grow the user block 288 → 512 bytes (planned 2026-12-23, not started)
+- **Firmware backup** works on Linux and macOS (`picoboot.py`, `flash_backup.py`, `backup_dialog.py`). Windows needs the
+  WinUSB driver (Zadig) for the bootloader's second interface, so it is left out there; expert mode only, later.
+  Still to try on a Mac.
 
-First as a trial (agreed 2026-12-26), then for everyone. `pk_config_t` has 2 free bytes left (190 of
-192). Measured on the A+ build: the settings memory is 4 KB (8 KB flash backing, mirrored in RAM). Our block
-is full, but macros still have about 3.6 KB (3.5 KB with gestures per layer).
+## Firmware manager: one list for all firmware (0.7, agreed 2026-12-26)
 
-**Trial first:**
+0.6 records what was flashed to each trackball (`firmware_log.py`) and keeps files from disk in the library
+(`firmware_manager.add_file_to_library`). Next, on the Firmware page instead of the small library window:
 
-- **Build option "More settings memory (experimental)"**, on or off, for own builds. No adjustable
-  size: Kloopy would have to back up and restore every size.
-- **Ready-made variant "All features (experimental)"** in `firmware/variants.json`: this option plus
-  gestures per layer, for the A+, Nano 2 and Adept.
-- **It needs something to show:** the second drag action set or the gesture layer
-  ([EXPERIMENTS.md](EXPERIMENTS.md)). Features that need no extra storage, such as "Zoom with the
-  ball", go into every firmware instead.
-- **Changing between the two layouts moves VIA's area.** VIA resets only when the build date changes,
-  so the firmware must notice it itself: a further bit in `PK_KEYMAP_SHAPE` (as 0x40 for gestures
-  per layer), which clears the button map and macros. Kloopy restores them.
-- **Going back to 288 bytes** loses the settings in the new block. Say so before flashing and save
-  them in the profile and the backup first.
-- **The end of the trial:** if it works on real trackballs, 512 becomes the default in one release and
-  the option goes away. Two layouts are not kept for good.
+- **One list**: ready-made variants, own builds and files from disk, with name, date, source, and marks for
+  "installed" and "newer available". Flash, rename or add a note, show in folder, export, delete.
+  "Add file…" and dropping a `.uf2` keep a copy without flashing; "Build new…" opens the recipe and build steps.
+- **Go back to the previous firmware** in one click, from the flash record.
+- **Pin** an entry: the library keeps the last 10 builds and 10 files and deletes older ones without asking.
+- **Compare** with what is installed before flashing: options that differ, and whether macros or layers would no
+  longer fit. Today that is only said after the flash.
 
-**Plan (option A: grow inside the 4 KB):** steps 1 and 5 depend on the option during the trial.
+After that:
 
-1. **Firmware, all three keymaps together:** `EECONFIG_USER_DATA_SIZE` 288 → 512 in
-   `firmware/{aplus_kde,nano2_kde,adept_kde}/config.h`.
-2. **Keep bytes 0–287 where they are:** `pk_config_t` stays at 0–191 and the tap/hold
-   slots stay at 192–287, so the settings and slots survive the update.
-3. **New block at 288–511** (`pk_ext.h` or similar):
-   - Its own magic and version, like `pk_taphold.h`.
-   - After the update these bytes hold leftovers of the old VIA area, not zeros. A wrong
-     magic means the firmware writes defaults; it never trusts the bytes.
-   - A `_Static_assert` that it fits in 512.
-4. **Tell the app:** a capability bit (byte 24 is full since `PK_CAP2_SET_LAYER`: start a third byte at 26). New
-   settings go into new value ids in `custom_channel.py`. Firmware without the bit keeps
-   working as before.
-5. **The one-time reset:** VIA's area moves, so VIA resets the button map and macros
-   once at the flash. Build & Flash already backs them up and offers the restore. Its
-   message should say why this time ("settings storage grew").
-6. **Macros shrink by 224 bytes.** Before the restore, warn if the backed-up macros no
-   longer fit (`macro_buffer_size` from the device).
-7. **Docs:** in CLAUDE.md "Do not break", ARCHITECTURE.md (user datablock 288) and
-   DECISIONS.md: a new entry with the layout and why it's 512.
-8. **Tests:** a mock device with the new size; restore when the macros are too big; the
-   app against old firmware (288, no bit).
-9. **Hardware check:** flash A+, Nano 2 and Adept from 0.3.x. Settings and tap/hold slots
-   are kept, the button map and macros come back from the restore, and the new block
-   starts from defaults.
+- **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
+- **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
+
+## Gesture guide: settings per trackball (0.7, agreed 2026-12-27)
+
+- **Per trackball:** guide on/off, delay, ring size, position and offset, button panel, action and layer messages, Learn
+  mode running the actions. **The same for all:** colours, style, text size, tray, autostart, pause.
+- `hud.json` keeps today's keys as the default and gets `"trackballs": {serial: {only what differs}}`. No serial number or
+  no entry: the default. Whatever rewrites `hud.json` must keep that key.
+- One ring window; it takes the settings of the trackball that sent the event, and keeps them while it is open.
+- The settings window gets "Settings for:" only when two trackballs are known, with a way back to the default.
+
+## Gesture guide: every trackball in the tray menu (0.7, agreed 2026-12-28)
+
+- With two trackballs the menu's "Go to layer", "Back to layer 0" and "Learn gestures" are only for the one whose layer
+  changed last. The other one seems to be missing.
+- With more than one connected, give each its own submenu, by name, with its layers and these entries. With one, the
+  menu stays as it is. The icon goes on showing the layer of the one used last.
+
+## Layer, macro and action names per trackball (0.7, agreed 2026-12-27)
+
+- Now they are kept per model (`layer_names.json` and the like), so two Adepts share them: renaming a layer on one
+  renames it on the other, and a profile exported from one holds the other's names.
+- Keep them by serial number, like `trackball_names.py`. The names per model stay as the start for a trackball without
+  its own, and for one that reports no serial number, so nobody loses names in the update.
+- Copying one trackball to another takes them along, and Undo brings the old ones back.
+- The gesture guide reads the names of the trackball that sent the event. Previews, Undo, profiles and backups use the
+  same place. Actions' names for all layers (`action_names`) are the same for every trackball today: decide whether
+  that stays.
+
+## Convert a setup for another system (0.7, agreed 2026-12-27)
+
+"Convert for another system…": from and to, each KDE / Linux, Windows or macOS. The user picks both; Kloopy only suggests,
+since the same keys mean different things (Ctrl+Left: previous desktop on macOS, a word to the left on Windows).
+
+- **What:** the whole setup, or one layer into another (one trackball on two computers: a layer per system). Buttons,
+  gestures, scroll wheels, Tap / Hold, simple macros. Also as a step when copying one trackball to another.
+- **How:** one table of actions with their keys per system (copy, switch desktop, overview, lock, …), used in every
+  direction. Start from what is there: `mac_shortcut` and the names in `keycodes.py`, `basic_ui.py`'s desktop keys,
+  the starters in `macro_presets.py`. That table could then feed those places too.
+- **Left alone:** mouse buttons, scrolling, media keys, layers, Kloopy's own actions (but Zoom with the Ball has a Cmd form).
+- **Never guessed:** no match, or more than one, stays as it is and is listed under "please check", as are shortcuts of
+  single programs and macros that start a program (its name often differs). Shortcuts the user changed in their
+  system can't be known; the window says so.
+- The result opens in the normal preview, sorted into converted, unchanged and please check. Nothing is written before.
+- Tests: there and back gives the same setup for every action in the table that has one key per system.
+
+## Two trackballs of the same model: check on macOS
+
+`PloopyDevice.connect()` finds the same trackball again by its USB serial number since 0.6, also when macOS gives
+it a new path. To check on a Mac with two of the same model: flash one of them, and unplug and replug one.
+
+## More room for settings: end the trial (built for 0.6 as an option)
+
+The build option "More settings memory (experimental)" and the variant "All features (experimental)" grow
+the settings block from 288 to 512 bytes; the layout is in [DECISIONS.md](DECISIONS.md). Left to do:
+
+1. **Test on hardware:** flash the A+, Nano 2 and Adept from the standard firmware and back. Settings and
+   tap/hold slots must stay, the button map and macros must come back from the restore, and the new part
+   must start from its defaults.
+2. **Macros that no longer fit** (224 bytes less): warn before flashing. Today the restore says afterwards that they
+   were not restored, and the backup has them.
+3. **If it works,** 512 becomes the default in one release and the option goes away. Two layouts are not
+   kept for good.
 
 Making the whole storage bigger is a separate idea: [EXPERIMENTS.md](EXPERIMENTS.md#8-kb-of-settings-storage).

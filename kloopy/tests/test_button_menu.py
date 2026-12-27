@@ -8,9 +8,11 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QContextMenuEvent
-from PyQt6.QtWidgets import QApplication
 
 from kloopy import main_window
 from kloopy.devices import MODELS_BY_ID
@@ -28,7 +30,7 @@ Rejected = main_window.QDialog.DialogCode.Rejected
 class ButtonMenuTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -61,10 +63,9 @@ class ButtonMenuTests(unittest.TestCase):
             self.actions(2)["Same on the layers above (transparent)…"].trigger()
         texts, ticked = seen[0]
         self.assertEqual(sorted(texts), [1, 3, 4, 6])  # the transparent ones aren't listed
-        self.assertEqual(ticked, [3, 6])  # not the left-handed base layer, not the way back
+        self.assertEqual(ticked, [1, 3, 6])  # not the way back
         self.assertIn("way back", texts[4])
-        self.assertIn("left-handed", texts[1])
-        self.assertEqual(self.column(2), [before[0][2], K("KC_X"), T, T, K("TO(0)"), T, T, T])
+        self.assertEqual(self.column(2), [before[0][2], T, T, T, K("TO(0)"), T, T, T])
         self.win._undo()
         self.assertEqual(self.dev.get_keymap(), before)
 

@@ -1,0 +1,251 @@
+"""The gesture guide with two trackballs plugged in (mock devices): no hardware, offscreen."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from kloopy import hud  # noqa: E402
+from kloopy import custom_channel as cc  # noqa: E402
+from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
+from kloopy.devices import MODEL_NANO2, MODELS_BY_ID  # noqa: E402
+from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+KC_A, KC_B = 0x04, 0x05  # the keys A and B
+N = MODEL_NANO2.short_name
+
+from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
+
+
+def setUpModule():
+    _hud_setup()
+    from tests import test_hud
+    unittest.addModuleCleanup(test_hud.tearDownModule)  # its patches are started again by the next module
+    p = mock.patch.object(hud, "load_macro_names", lambda model_id: {})
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
+class TwoTrackballsTests(unittest.TestCase):
+    def setUp(self):
+        # gestures per layer: their labels come from each trackball's own button map
+        self.devs = {k: MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for k in ("a", "b")}
+        self.ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            out = []
+            for key, dev in self.devs.items():
+                if key in known:
+                    continue
+                link = hud.DeviceLink(dev, key)
+                if link.start():
+                    out.append(link)
+            return out
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: set(self.devs))
+        self.ctl.scan()
+        self.a, self.b = self.ctl.links["a"], self.ctl.links["b"]
+
+    def tearDown(self):
+        self.ctl.stop()
+        self.ring.deleteLater()
+
+    def deliver(self, link):
+        for ev in link.poll():
+            self.ctl.handle(link, ev)
+
+    def test_b_starts_while_a_is_open(self):
+        self.devs["a"].simulate_gesture([(10, 0, GESTURE_NONE)])
+        self.devs["a"]._events.pop()  # A's END held back
+        self.deliver(self.a)
+        self.assertIs(self.ctl._active, self.a)
+        self.devs["b"].simulate_gesture([(0, 70, 2)])
+        self.devs["b"]._events.pop()
+        self.deliver(self.b)
+        self.assertIs(self.ctl._active, self.b)
+        self.assertEqual((self.ring.vector, self.ring.hot), ((0, 70), 2))
+        self.devs["a"]._emit(cc.EVT_GESTURE_END, bytes([0, 1]))  # A's end: ignored
+        self.deliver(self.a)
+        self.assertIs(self.ctl._active, self.b)
+        self.assertEqual(self.ring.fired, GESTURE_NONE)
+
+    def test_held_by_a_then_b_waiting_opens(self):
+        self.devs["a"].simulate_auto_gestures(cc.AUTO_ON)
+        self.deliver(self.a)
+        self.assertIs(self.ctl._held, self.a)
+        self.devs["b"].simulate_auto_gestures(cc.AUTO_ON)  # B's mode on while A holds it
+        self.deliver(self.b)
+        self.devs["b"].simulate_gesture([(80, 0, 0)], fired=0)  # B's gesture: no ring change
+        self.deliver(self.b)
+        self.assertIs(self.ctl._held, self.a)
+        self.assertEqual(self.ring.fired, GESTURE_NONE)
+        self.devs["b"].simulate_auto_gestures(cc.AUTO_ON)  # repeats after a lease: still nothing
+        self.deliver(self.b)
+        self.devs["a"].simulate_auto_gestures(cc.AUTO_OFF)  # A ends: B's turn
+        self.deliver(self.a)
+        self.assertIs(self.ctl._held, self.b)
+        self.assertTrue(self.ring.isVisible())
+
+    def test_unplugging_the_holder(self):
+        self.devs["a"].simulate_auto_gestures(cc.AUTO_ON)
+        self.deliver(self.a)
+        self.ctl._drop("a", Exception("unplugged"))
+        self.assertIsNone(self.ctl._held)
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), hud.FADE_MS + 2000))
+        self.assertIn("b", self.ctl.links)
+
+    def test_unplugging_the_holder_hands_over(self):
+        self.devs["a"].simulate_auto_gestures(cc.AUTO_ON)
+        self.deliver(self.a)
+        self.devs["b"].simulate_auto_gestures(cc.AUTO_LEARN)
+        self.deliver(self.b)
+        self.ctl._drop("a", Exception("unplugged"))
+        self.assertIs(self.ctl._held, self.b)
+        self.assertEqual(self.ring.hint, hud.LEARN_HINTS[cc.AUTO_LEARN])
+
+    def test_same_model_labels_and_layers_from_the_right_one(self):
+        col = self.a.device.model.gesture_cells_col  # the mock's model with gesture cells
+        self.devs["a"].set_keycode(0, col, KC_A)
+        self.devs["b"].set_keycode(0, col, KC_B)
+        self.devs["b"].active_layer = 2
+        for link in (self.a, self.b):
+            link.refresh_labels()
+        self.devs["a"].simulate_gesture([(80, 0, 0)])
+        self.devs["a"]._events.pop()
+        self.deliver(self.a)
+        self.assertEqual(self.ring.labels[0][0], "A")
+        self.assertEqual(self.ring.shown_layer, 0)
+        self.devs["b"].simulate_gesture([(80, 0, 0)])
+        self.devs["b"]._events.pop()
+        self.deliver(self.b)
+        self.assertEqual(self.ring.labels[0][0], "B")
+        self.assertEqual(self.ring.shown_layer, 2)
+        self.assertEqual(self.b.active_layer, 2)
+        self.assertEqual(self.a.active_layer, 0)
+
+    def test_labels_tell_them_apart(self):
+        self.assertEqual(hud.link_label(self.ctl.links, self.a), N + " (1)")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+        self.ctl.links["b"] = None  # its firmware has no events: not counted
+        self.assertEqual(hud.link_label(self.ctl.links, self.a), N)
+
+    def test_tray_says_which_trackball(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tray = hud.HudTray(self.ctl, Path(tmp) / "hud.json", app)
+            self.addCleanup(tray.icon.hide)
+            self.ctl.layer_changed.emit(self.b)  # B used last
+            self.assertEqual(tray.act_learn.text(), f"Learn gestures ({N} (2))")
+            self.assertEqual(tray._layers_menu.title(), f"Go to layer ({N} (2))")
+            self.assertIn(f"{N} (2): L0", tray.tooltip(self.ctl.settings))
+            self.ctl._drop("a", Exception("unplugged"))
+            tray.sync(self.ctl.settings)
+            self.assertEqual(tray.act_learn.text(), "Learn gestures")  # only one left
+
+
+class TrackballNamesTests(unittest.TestCase):
+    """The user's own names for trackballs (trackball_names.py) in the tray and the log."""
+
+    SERIALS = {"a": "E6614103E7A1B2C3", "b": "E6614103E7D4E5F6"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        p = mock.patch("kloopy.trackball_names.default_config_dir", lambda: self.base)
+        p.start()
+        self.addCleanup(p.stop)
+        self.devs = {k: MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for k in ("a", "b")}
+        self.ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            out = []
+            for key, dev in self.devs.items():
+                if key not in known:
+                    link = hud.DeviceLink(dev, key, self.SERIALS.get(key, ""))
+                    if link.start():
+                        out.append(link)
+            return out
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: set(self.devs))
+        self.ctl.scan()
+        self.a, self.b = self.ctl.links["a"], self.ctl.links["b"]
+
+    def tearDown(self):
+        self.ctl.stop()
+        self.ring.deleteLater()
+
+    def name(self, key, text):
+        from kloopy import trackball_names
+        trackball_names.put(self.SERIALS[key], text)
+
+    def test_named_and_unnamed(self):
+        self.name("b", "Desk")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), "Desk")
+        self.assertEqual(hud.link_label(self.ctl.links, self.a), N + " (1)")  # two of one model
+
+    def test_tray_uses_the_name_and_reads_it_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tray = hud.HudTray(self.ctl, Path(tmp) / "hud.json", app)
+            self.addCleanup(tray.icon.hide)
+            self.ctl.layer_changed.emit(self.b)
+            self.assertEqual(tray.act_learn.text(), f"Learn gestures ({N} (2))")
+            self.name("b", "Desk")  # given in Kloopy while the guide runs
+            tray._menu.aboutToShow.emit()  # the menu opens
+            self.assertEqual(tray.act_learn.text(), "Learn gestures (Desk)")
+            self.assertEqual(tray._layers_menu.title(), "Go to layer (Desk)")
+            self.assertIn("Desk: L0", tray.tooltip(self.ctl.settings))
+            self.name("b", "Travel")
+            tray._menu.aboutToShow.emit()
+            self.assertEqual(tray.act_learn.text(), "Learn gestures (Travel)")
+
+    def test_no_serial_number(self):
+        self.b.serial = ""
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+        self.assertEqual(self.b.log_name(), N.removeprefix("Ploopy "))
+
+    def test_damaged_names_file(self):
+        from kloopy import trackball_names
+        (self.base / trackball_names.FILE_NAME).write_text("{not json", encoding="utf-8")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+        (self.base / trackball_names.FILE_NAME).write_text('{"schema": "other", "names": 5}', encoding="utf-8")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+
+    def test_log_never_has_the_serial_or_port(self):
+        self.name("a", "Desk")
+        with self.assertLogs("kloopy.hud", "INFO") as logs:
+            self.ctl._drop("a", Exception("unplugged"))
+            self.ctl._drop("b", Exception("unplugged"))
+        text = "\n".join(logs.output)
+        self.assertIn("Desk", text)
+        for serial in self.SERIALS.values():
+            self.assertNotIn(serial, text)
+            self.assertNotIn(serial[-4:], text)
+        self.assertNotIn(" a ", text)  # the key (a device path for real trackballs)
+
+
+class KeepUnknownSettingsTests(unittest.TestCase):
+    def test_save_keeps_keys_it_does_not_know(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            path.write_text(json.dumps({"size": 400, "trackballs": {"X": {"size": 300}}}), encoding="utf-8")
+            s = hud.load_settings(path)
+            s.size = 500
+            hud.save_settings(s, path)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["trackballs"], {"X": {"size": 300}})  # for a later version
+            self.assertEqual(data["size"], 500)
+            path.write_text("damaged", encoding="utf-8")
+            hud.save_settings(s, path)  # a damaged file is simply replaced
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["size"], 500)
+
+
+if __name__ == "__main__":
+    unittest.main()

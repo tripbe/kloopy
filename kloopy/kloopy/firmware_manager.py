@@ -29,6 +29,7 @@ import zlib
 
 from . import firmware_builder as fb
 from . import firmware_catalog, platform_support, resources
+from .platform_support import make_private
 from .devices import DeviceModel
 from .profiles import default_config_dir
 
@@ -36,6 +37,8 @@ RECIPE_SCHEMA = "kloopy-recipe-v1"
 BUILD_SCHEMA = "kloopy-build-v1"
 KIND_KLOOPY = "kloopy"
 KIND_STOCK = "stock"
+FROM_FILE = "file"  # LibraryEntry source: a file from disk
+FROM_TRACKBALL = "trackball"  # read from a trackball (flash_backup.py); never deleted by itself
 LIBRARY_KEEP = 10  # builds kept per product (flashed ones count too)
 
 # pinned by digest (qmk_cli:latest on 2026-12-19); update together with .github/workflows
@@ -49,7 +52,8 @@ CLOUD_WORKFLOW = "build-recipe.yml"
 
 
 # key → default of build options added later (see Recipe.recipe_id)
-FINGERPRINT_LATER_OPTIONS = {"bootloader_jump": True, "gesture_events": True, "layer_gestures": False}
+FINGERPRINT_LATER_OPTIONS = {"bootloader_jump": True, "gesture_events": True, "layer_gestures": False,
+                             "more_settings": False}
 
 @dataclass
 class Recipe:
@@ -123,7 +127,7 @@ def recipe_path(recipe: Recipe, base: Optional[Path] = None) -> Path:
 
 def save_recipe(recipe: Recipe, base: Optional[Path] = None) -> Path:
     path = recipe_path(recipe, base)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private(path.parent)
     path.write_text(json.dumps(recipe.normalized().to_json(), indent=2) + "\n")
     return path
 
@@ -189,7 +193,29 @@ class LibraryEntry:
     def flashed_at(self) -> List[str]:
         return list(self.meta.get("flashed_at") or [])
 
+    @property
+    def from_file(self) -> bool:
+        """A file from disk, not built by Kloopy on this computer."""
+        return self.meta.get("source") == FROM_FILE
+
+    @property
+    def from_trackball(self) -> bool:
+        """A backup read from a trackball: firmware and settings."""
+        return self.meta.get("source") == FROM_TRACKBALL
+
+    @property
+    def name(self) -> str:
+        """The name the file had when it was added or built."""
+        return str(self.meta.get("original_name") or self.uf2.name)
+
     def summary(self) -> str:
+        if self.from_trackball:
+            built = f", built {self.built_at}" if self.built_at else ""
+            what = "firmware, settings, buttons and macros" if self.meta.get("settings") else "firmware only"
+            return f"Backup from the trackball, {self.meta.get('added_at', '?')} ({what}{built})"
+        if self.from_file:
+            built = f", built {self.built_at}" if self.built_at else ""
+            return f"{self.name} — a file from disk{built}, kept since {self.meta.get('added_at', '?')}"
         r = self.recipe
         what = describe_recipe(r) if r else "unknown recipe"
         name = f"“{r.name}”, " if r and r.name else ""
@@ -245,7 +271,7 @@ def add_to_library(
             return e
     now = now or _dt.datetime.now()
     d = library_dir(recipe.model_id, base)
-    d.mkdir(parents=True, exist_ok=True)
+    make_private(d)
     stem = f"{now:%Y%m%d-%H%M%S}-{recipe.kind}-{recipe.recipe_id:08x}"
     target = d / f"{stem}.uf2"
     shutil.copyfile(uf2, target)
@@ -263,6 +289,39 @@ def add_to_library(
     }
     target.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
     prune_library(recipe.model_id, base=base)
+    return LibraryEntry(target, meta)
+
+
+def add_file_to_library(found: "fb.FirmwareFile", model_id: str, base: Optional[Path] = None,
+                        now: Optional[_dt.datetime] = None, **more) -> LibraryEntry:
+    """Keep a copy of a firmware file from disk (checked by firmware_builder.check_firmware_file), so
+    that it can be flashed again when the original is gone. The same file is not stored twice.
+    more: for its metadata, written before the library is tidied."""
+    for e in list_library(model_id, base):
+        if e.meta.get("uf2_sha256") == found.sha256:
+            return e
+    data = Path(found.path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != found.sha256:
+        raise ValueError(f"{Path(found.path).name} has changed since it was checked.")
+    now = now or _dt.datetime.now()
+    d = library_dir(model_id, base)
+    make_private(d)
+    target = d / f"{now:%Y%m%d-%H%M%S}-file-{found.sha256[:8]}.uf2"
+    target.write_bytes(data)
+    meta = {
+        "schema": BUILD_SCHEMA,
+        "model_id": model_id,
+        "recipe_id": found.recipe_id or 0,
+        "built_at": found.built,
+        "added_at": f"{now:%Y-%m-%d %H:%M}",
+        "source": FROM_FILE,
+        "uf2_sha256": found.sha256,
+        "original_name": Path(found.path).name,
+        "flashed_at": [],
+        **more,
+    }
+    target.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
+    prune_library(model_id, base=base)
     return LibraryEntry(target, meta)
 
 
@@ -289,13 +348,15 @@ def delete_from_library(entry: LibraryEntry) -> None:
 
 
 def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] = None) -> None:
-    """Keep the newest `keep` builds, plus the one flashed most recently."""
+    """Keep the newest `keep` builds and as many files from disk, plus the one flashed most recently."""
     entries = list_library(model_id, base)
     flashed = [e for e in entries if e.flashed_at]
     last_flashed = max(flashed, key=lambda e: e.flashed_at[-1]) if flashed else None
-    for e in entries[keep:]:
-        if e is not last_flashed:
-            delete_from_library(e)
+    entries = [e for e in entries if not e.from_trackball]  # can't be made again: only the user deletes them
+    for group in ([e for e in entries if not e.from_file], [e for e in entries if e.from_file]):
+        for e in group[keep:]:
+            if e is not last_flashed:
+                delete_from_library(e)
 
 
 def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> None:
@@ -305,10 +366,9 @@ def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> Non
 
 
 def find_by_recipe_id(model_id: str, recipe_id: int, base: Optional[Path] = None) -> Optional[LibraryEntry]:
-    for e in list_library(model_id, base):
-        if e.meta.get("recipe_id") == recipe_id:
-            return e
-    return None
+    """The newest build with these options; a file from disk or a backup only if no own build has them."""
+    same = [e for e in list_library(model_id, base) if e.meta.get("recipe_id") == recipe_id]
+    return next((e for e in same if not (e.from_file or e.from_trackball)), same[0] if same else None)
 
 
 # ---------------------------------------------------------------------------
@@ -339,16 +399,33 @@ def container_cache_dir(base: Optional[Path] = None) -> Path:
     return (base or platform_support.cache_base_dir() / "kloopy") / "qmk-container"
 
 
+def build_repo_file(base: Optional[Path] = None) -> Path:
+    """The user's own fork, where their builds run (written by build_setup.save_repo)."""
+    return (base or default_config_dir()) / "build-repo.json"
+
+
+def saved_repo(base: Optional[Path] = None) -> str:
+    from .cloud_build import valid_repo
+
+    try:
+        name = json.loads(build_repo_file(base).read_text(encoding="utf-8"))["repo"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return name if isinstance(name, str) and valid_repo(name) else ""
+
+
 def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
     """owner/name of the project's GitHub remote (origin), or None.
 
-    KLOOPY_GITHUB_REPO overrides it; the installed app has no checkout and uses
-    resources.DEFAULT_GITHUB_REPO."""
+    KLOOPY_GITHUB_REPO overrides it, then the user's saved fork; the installed app has no
+    checkout and otherwise uses resources.DEFAULT_GITHUB_REPO."""
     from .cloud_build import valid_repo
 
     override = resources.github_repo_override()
     if override:
         return override if valid_repo(override) else None
+    if repo_dir is None and saved_repo():
+        return saved_repo()
     if resources.FROZEN and repo_dir is None:
         return resources.DEFAULT_GITHUB_REPO
     try:

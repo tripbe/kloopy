@@ -119,4 +119,7 @@ QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 "$OUT" --help >/dev/null
 for f in targets.json variants.json prebuilt/SHA256SUMS; do
   [[ -f "$BUILD/dist/Kloopy/_internal/firmware/$f" ]] || { echo "Error: firmware/$f is missing from the AppImage" >&2; exit 1; }
 done
+PREBUILT="$BUILD/dist/Kloopy/_internal/firmware/prebuilt"
+(cd "$PREBUILT" && sha256sum -c --quiet SHA256SUMS) || { echo "Error: ready-made firmware doesn't match SHA256SUMS" >&2; exit 1; }
+[[ "$(find "$PREBUILT" -name '*.uf2' | wc -l)" -eq "$(grep -c . "$PREBUILT/SHA256SUMS")" ]] || { echo "Error: ready-made firmware missing from SHA256SUMS" >&2; exit 1; }
 echo "AppImage: $OUT ($(du -h "$OUT" | cut -f1))"

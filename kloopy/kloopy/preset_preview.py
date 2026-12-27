@@ -26,7 +26,7 @@ from .profiles import Profile, load_layout_json
 KIND_PRESETS = "presets"
 KIND_PROFILE = "profile"
 
-KLOOPY_KEYCODES = range(0x7E40, 0x7E57)  # custom firmware functions, incl. tap/hold slots
+KLOOPY_KEYCODES = range(0x7E40, 0x7E5C)  # custom firmware functions, incl. tap/hold slots and ball keys
 TAPHOLD_KEYCODES = range(0x7E4F, 0x7E57)
 US_SAFE_TEXT = set("abcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX0123456789 \n\t")
 
@@ -95,6 +95,9 @@ def detect_kind(data: bytes) -> str:
         return KIND_PRESETS
     if "layers" in obj:
         return KIND_PROFILE
+    if "matrix" in obj and "layouts" in obj:
+        raise ValueError("this is a VIA definition: it describes a keyboard to VIA, but holds no button map. "
+                         "In VIA, use Save + Load to save your layout, then open that file.")
     raise ValueError("not a Kloopy presets file, a Kloopy profile or a VIA layout")
 
 
@@ -216,7 +219,7 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
         path.write_bytes(data)
         profile = load_layout_json(path, expected_model=ctx.model)
     model = profile.model
-    warnings: List[str] = []
+    warnings: List[str] = list(getattr(profile, "import_notes", ()))  # what the file left out
     is_layer_file = profile.layer_indices is not None
     indices = profile.layer_indices if is_layer_file else list(range(len(profile.keymap)))
     # a layer file carries only the macros its layers use, with their slot numbers

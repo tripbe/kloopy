@@ -12,7 +12,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QMenu
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QMenu
 
 from kloopy import app, hud, live_layer
 from kloopy.custom_channel import RT_ACTION_ON, RT_TARGET_DRAG_SCROLL, CustomChannelClient
@@ -27,7 +30,7 @@ APLUS = MODELS_BY_ID["aplus"]
 class LiveLayerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         self.dev = MockPloopyDevice(model=APLUS)
@@ -102,6 +105,9 @@ class LiveLayerTests(unittest.TestCase):
             settings_applied = hud.pyqtSignal(object)
             status = hud.pyqtSignal(str)
             layer_changed = hud.pyqtSignal(object)
+            learning_changed = hud.pyqtSignal(bool)
+            learning_result = hud.pyqtSignal(bool, str)
+            learning = False
             settings = hud.HudSettings()
             links = {"k": link, "other": None}
             live_count = 1

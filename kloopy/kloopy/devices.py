@@ -31,7 +31,7 @@ class DeviceModel:
     default_layer_count: int
     buttons: Tuple[ButtonSpec, ...]
     layer_names: Tuple[str, ...]
-    factory_keymap: Tuple[Tuple[int, ...], ...]
+    factory_keymap: Tuple[Tuple[int, ...], ...]  # with Kloopy's firmware
     kde_layer_index: int
     kde_trigger_col: int
     kde_layer_preset: Tuple[int, ...]
@@ -56,6 +56,8 @@ class DeviceModel:
     # one per gesture direction (E, SE, S, SW, W, NW, N, NE); -1 = none. See
     # with_gesture_cells().
     gesture_cells_col: int = -1
+    # For the left hand: the button on the other side of each real button; () = no left-hand mode
+    mirror_cols: Tuple[int, ...] = ()
 
     @property
     def real_cols(self) -> int:
@@ -111,6 +113,7 @@ MODEL_APLUS = DeviceModel(
     default_layer_count=8,
     buttons=APLUS_BUTTONS,
     layer_names=DEFAULT_LAYER_NAMES,
+    mirror_cols=(5, 4, 3, 2, 1, 0, 7, 6),
     factory_keymap=tuple(tuple(r) for r in FACTORY_KEYMAP),
     kde_layer_index=3,
     kde_trigger_col=2,  # Button 5 (Top Mid-Left)

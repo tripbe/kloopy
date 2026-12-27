@@ -7,7 +7,8 @@
  * So the jump is a build option (PK_OPT_BOOTLOADER_JUMP, on by default), and when it is on
  * the request only *arms* a window: the user confirms by holding any trackball button for
  * PK_BOOT_HOLD_MS with the ball still. Normal clicks are shorter and drags move the ball,
- * so a program timing its request to the user's clicks can't get a confirmation. Every
+ * so a program timing its request to the user's clicks can't get a confirmation. It reboots
+ * once every button is let go, so that none is held when the new firmware starts. Every
  * press during the window is swallowed (never sent to the computer).
  *
  * Bootloader / reboot / clear-EEPROM keycodes in the (VIA-writable) keymap are ignored:
@@ -27,6 +28,7 @@
 #define PK_BOOT_WINDOW_MS 10000 /* time to start the confirming hold */
 #define PK_BOOT_HOLD_MS 2000    /* hold length that confirms */
 #define PK_BOOT_MOVE_COUNTS 30  /* ball movement during the hold that cancels it */
+#define PK_BOOT_RELEASE_WAIT_MS 10000 /* confirmed, but the button is never let go: give up */
 
 /* VAL_INFO data[24]: second capability byte (zero on older firmware) */
 #define PK_CAP2_BOOT_JUMP 0x01    /* SAVE_OP_BOOTLOADER is accepted */
@@ -38,7 +40,7 @@ enum pk_boot_state {
     PK_BOOT_IDLE      = 0,
     PK_BOOT_ARMED     = 1, /* waiting for the hold */
     PK_BOOT_HOLDING   = 2, /* a button is held, ball still */
-    PK_BOOT_CONFIRMED = 3, /* about to reboot */
+    PK_BOOT_CONFIRMED = 3, /* reboots as soon as every button is let go */
     PK_BOOT_TIMED_OUT = 4, /* window ended without a hold */
     PK_BOOT_DISABLED  = 5, /* request refused: built with PK_OPT_BOOTLOADER_JUMP 0 */
 };

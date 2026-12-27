@@ -29,8 +29,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .dragged import KEYCODE_MIME, run_drag
 from . import platform_support
-from .keycodes import describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name
+from .keycodes import (
+    LAYER_DOWN, LAYER_UP, describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name,
+    wheel_turn_problem,
+)
 
 SCROLL_KEYS = {0x7E01, 0x7E45}
 BASIC_NAMES = {
@@ -50,6 +54,12 @@ BASIC_NAMES = {
     0x7E49: "Sniper on / off",
     0x7E4A: "Scroll with the ball, double tap locks",
     0x7E4E: "Click, and gestures while held",
+    0x7E57: "Gestures on / off",
+    0x7E58: "Next flick is a gesture",
+    0x7E59: "Zoom with the ball",
+    0x7E5A: "Zoom with the ball (Cmd)",
+    LAYER_UP: "Layer up",
+    LAYER_DOWN: "Layer down",
 }
 
 
@@ -99,6 +109,33 @@ def heading(text: str, size: float = 1.2) -> QLabel:
     lbl.setFont(f)
     lbl.setWordWrap(True)
     return lbl
+
+
+class WrappedLabel(QLabel):
+    """Wrapped text that reserves the height it needs at its width. A layout's smallest size doesn't
+    count wrapped lines, so in a low window other things would cover them."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        self._reserve()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._reserve()
+
+    def _reserve(self) -> None:
+        if self.width() > 0:  # 0: hidden in a splitter
+            self.setMinimumHeight(0)  # Qt would count it in, and the label could only grow
+            self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+
+
+def short_file_name(name: str, most: int = 40) -> str:
+    """A label can't break a long name, so it would widen the window: the middle is left out."""
+    return name if len(name) <= most else f"{name[:most - 16]}…{name[-15:]}"
 
 
 def muted(text: str) -> QLabel:
@@ -185,20 +222,6 @@ class LockCard(QFrame):
 
 # --- Buttons: what a button does ---------------------------------------------------------------
 
-KEYCODE_MIME = "application/x-kloopy-keycode"  # as in canvas.py: an action being dragged
-
-
-def dropped_code(event) -> Optional[int]:
-    """The action a drag brings, or None."""
-    md = event.mimeData()
-    if md is None or not md.hasFormat(KEYCODE_MIME):
-        return None
-    try:
-        return int(bytes(md.data(KEYCODE_MIME)).decode("ascii")) & 0xFFFF
-    except ValueError:
-        return None
-
-
 def desktop_actions() -> Tuple[Tuple[str, int], ...]:
     """What gestures are mostly used for, with this system's shortcuts."""
     system = platform_support.desktop()
@@ -209,6 +232,9 @@ def desktop_actions() -> Tuple[Tuple[str, int], ...]:
     }.get(system, (0x0950, 0x094F, 0x081A, 0x0807))  # KDE: Ctrl+Meta+Left/Right, Meta+W, Meta+D
     return (("Previous desktop", prev), ("Next desktop", nxt), ("Overview", overview),
             ("Show desktop", show), ("Back", 0xD4), ("Forward", 0xD5))
+
+
+LAYER_STEP_TIP = "Goes to the next or previous layer that has actions of its own, and round again"
 
 
 class ActionTile(QPushButton):
@@ -238,7 +264,7 @@ class ActionTile(QPushButton):
             drag.setMimeData(self.drag_data())
             drag.setPixmap(self.grab())
             drag.setHotSpot(start.toPoint())
-            drag.exec(Qt.DropAction.CopyAction)
+            run_drag(drag)
             return
         super().mouseMoveEvent(event)
 
@@ -258,6 +284,8 @@ class ActionTiles(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         self._code: Optional[int] = None
         self._tap_only = False
+        self._wheel_turn = False
+        self._layer_step = False
         self._more = False  # one-button trackball: "Something else…" was chosen
         self._one_button = False
         self.tiles: List[Tuple[QPushButton, int]] = []
@@ -280,30 +308,41 @@ class ActionTiles(QWidget):
         cv = QVBoxLayout(self.common)
         cv.setContentsMargins(0, 0, 0, 0)
         self.btn_scroll = self._tile("Scroll with the ball", 0x7E45)
-        mouse = [self._tile(BASIC_NAMES[c], c) for c in (0xD1, 0xD2, 0xD3, 0xD4, 0xD5)] + [self.btn_scroll]
+        zoom = 0x7E5A if platform_support.IS_MACOS else 0x7E59
+        self.ball_tiles = [self._tile("Zoom with the ball", zoom), self._tile(BASIC_NAMES[0x7E57], 0x7E57)]
+        mouse = ([self._tile(BASIC_NAMES[c], c) for c in (0xD1, 0xD2, 0xD3, 0xD4, 0xD5)] + [self.btn_scroll]
+                 + self.ball_tiles)
         self.btn_shortcut = QPushButton("A keyboard shortcut…")
         self.btn_shortcut.clicked.connect(self.shortcutRequested.emit)
         self.btn_layer = QPushButton("Go to a layer…")
         self.btn_layer.clicked.connect(self.layerRequested.emit)
         first = ("Mouse", mouse)
+        more = [self.btn_shortcut, self.btn_layer]
         if gestures:
             self.btn_layer.hide()
+            more = [self.btn_shortcut]
             self.btn_shortcut.setText("Another action…")
             for b in mouse:
                 b.hide()
             self.tiles.clear()
             first = ("Desktop", [self._tile(t, c) for t, c in desktop_actions()])
+        self.step_tiles = [self._tile(BASIC_NAMES[c], c) for c in (LAYER_UP, LAYER_DOWN)]
+        more.append(self._tile("Nothing", 0))
+        while len(more) % 3:
+            more.append(None)  # layer up / down in a row of their own: older firmware lacks them
         for title, buttons in (
             first,
             ("Everyday", [self._tile(t, c) for t, c in everyday_actions()]),
-            ("More", [self.btn_shortcut] + ([] if gestures else [self.btn_layer]) + [self._tile("Nothing", 0)]),
+            ("More", more + self.step_tiles),
         ):
             cv.addWidget(heading(title, 1.0))
             grid = QGridLayout()
             for i, b in enumerate(buttons):
-                grid.addWidget(b, i // 3, i % 3)
+                if b is not None:
+                    grid.addWidget(b, i // 3, i % 3)
                 grid.setColumnStretch(i % 3, 1)
             cv.addLayout(grid)
+        self.set_layer_step(False)
         v.addWidget(self.common)
         v.addStretch(1)
         self._show_part()
@@ -329,7 +368,10 @@ class ActionTiles(QWidget):
         self.one.setVisible(self._one_button and not self._more)
         self.common.setVisible(not self.one.isVisibleTo(self))
 
-    def set_trackball(self, one_button: bool, custom_fw: bool, model_id: str, scroll_toggles: bool = False) -> None:
+    def set_trackball(self, one_button: bool, custom_fw: bool, model_id: str, scroll_toggles: bool = False,
+                      ball_keys: bool = False) -> None:
+        for b in self.ball_tiles:
+            b.setVisible(ball_keys)
         self.tiles[0][0].setText("Scroll\n" + (
             "Press it and roll the ball to scroll; press it again to stop." if scroll_toggles
             else "Hold it and roll the ball to scroll."))
@@ -339,36 +381,58 @@ class ActionTiles(QWidget):
         self._show_part()
         self._mark()
 
+    def set_layer_step(self, on: bool) -> None:
+        """Firmware with layer up / layer down, which also runs any action on the wheels."""
+        self._layer_step = on
+        for b in self.step_tiles:
+            b.setVisible(on)
+        self._mark()
+
     def home(self) -> None:
         self._more = False
         self._show_part()
 
-    def set_current(self, code: Optional[int], tap_only: bool) -> None:
-        self._code, self._tap_only = code, tap_only
+    def set_current(self, code: Optional[int], tap_only: bool, wheel_turn: bool = False) -> None:
+        self._code, self._tap_only, self._wheel_turn = code, tap_only, wheel_turn
         self._mark()
 
     def _mark(self) -> None:
         for b, _c in self.tiles:
             code = int(b.property("code"))
             b.setChecked(code == self._code or {code, self._code} == SCROLL_KEYS)  # two codes, one action
-            problem = gesture_tap_problem(code) if self._tap_only else None
+            problem = (wheel_turn_problem(code, self._layer_step) if self._wheel_turn else
+                       gesture_tap_problem(code) if self._tap_only else None)
             b.setEnabled(problem is None)
-            b.setToolTip(f"Not for gestures: {problem}" if problem else "")
+            b.setToolTip(f"Not for {'turning a wheel' if self._wheel_turn else 'gestures'}: {problem}" if problem else
+                         LAYER_STEP_TIP if b in self.step_tiles else "")
 
 
 # --- Pointer & Scrolling -----------------------------------------------------------------------
 
+def row_label(label: QLabel, help_button: Optional[QWidget] = None) -> QWidget:
+    """The left column of basic mode's rows, with a "?" after the text if there is one."""
+    w = QWidget()
+    w.setMinimumWidth(150)
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.addWidget(label)
+    if help_button is not None:
+        h.addWidget(help_button)
+    h.addStretch(1)
+    return w
+
+
 class SpeedRow(QWidget):
     """A label and a slider from slow to fast. `get` and `put` work with positions 0…100."""
 
-    def __init__(self, text: str, get: Callable[[], float], put: Callable[[float], None], tip: str = "") -> None:
+    def __init__(self, text: str, get: Callable[[], float], put: Callable[[float], None], tip: str = "",
+                 help_button: Optional[QWidget] = None) -> None:
         super().__init__()
         self._get, self._put = get, put
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 3, 0, 3)
         lbl = QLabel(text)
-        lbl.setMinimumWidth(150)
-        h.addWidget(lbl)
+        h.addWidget(row_label(lbl, help_button))
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, 100)
         self.slider.setPageStep(10)
@@ -416,24 +480,28 @@ class BasicPointerPage(QWidget):
         t.addWidget(muted("Kept in the trackball, so it is the same on every computer."))
         self.pointer = SpeedRow("Pointer speed", self._get_dpi, self._put_dpi)
         self.sniper = SpeedRow("Sniper", self._get_sniper, self._put_sniper,
-                               "Pointer speed while you hold the Sniper button, for precise work")
+                               "Pointer speed while you hold the Sniper button, for precise work", p.sniper_help())
         self.ball = SpeedRow("Ball scroll speed", self._get_ball, self._put_ball)
         self.wheels = SpeedRow("Wheel speed", self._get_wheels, self._put_wheels)
         self.rows = [self.pointer, self.sniper, self.ball, self.wheels]
         for row in self.rows:
             t.addWidget(row)
         self.chk_accel = self._mirror("Pointer acceleration: slow movements get more precise", p.chk_accel_en)
-        t.addWidget(self.chk_accel)
+        accel = QHBoxLayout()
+        accel.addWidget(self.chk_accel)
+        self.btn_accel_help = p.acceleration_help()
+        accel.addWidget(self.btn_accel_help)
+        accel.addStretch(1)
+        t.addLayout(accel)
         t.addWidget(muted("Well worth trying, and you may not need Sniper any more. Use only one acceleration: "
                           "switch off your system's own. Made by drashna, burkfers and Wimads."))
         self.btn_flat = QPushButton("Switch off KDE's acceleration for this trackball")
         self.btn_flat.clicked.connect(p.flatProfileRequested.emit)
         t.addWidget(self.btn_flat, alignment=Qt.AlignmentFlag.AlignLeft)
         mode = QHBoxLayout()
-        lbl = QLabel("Scroll with the ball")
-        lbl.setMinimumWidth(150)
-        mode.addWidget(lbl)
+        mode.addWidget(row_label(QLabel("Scroll with the ball"), p.drag_scroll_help()))
         self.cmb_ball = QComboBox()
+        self.cmb_ball.setAccessibleName("Scroll with the ball")
         self.cmb_ball.addItems(["while the button is held", "press once to start, again to stop"])
         self.cmb_ball.activated.connect(p.cmb_drag_mode.setCurrentIndex)
         mode.addWidget(self.cmb_ball)
@@ -442,7 +510,9 @@ class BasicPointerPage(QWidget):
         self.chk_ball = self._mirror("Reverse the ball's scroll direction", p.chk_drag_inv_v)
         self.chk_left_wheel = self._mirror("Reverse the left wheel", p.chk_inv_left)
         self.chk_right_wheel = self._mirror("Reverse the right wheel", p.chk_inv_right)
-        self.chk_lefty = self._mirror("I use the trackball with my left hand", p.chk_hw_lefty)
+        self.chk_lefty = QCheckBox("I use the trackball with my left hand")
+        self._mirrors.append((self.chk_lefty, p.chk_hw_lefty))
+        self.chk_lefty.clicked.connect(self._on_lefty_clicked)
         for c in (self.chk_ball, self.chk_left_wheel, self.chk_right_wheel, self.chk_lefty):
             t.addWidget(c)
         v.addWidget(self.on_trackball)
@@ -482,6 +552,10 @@ class BasicPointerPage(QWidget):
         box.clicked.connect(source.setChecked)
         self._mirrors.append((box, source))
         return box
+
+    def _on_lefty_clicked(self) -> None:
+        self.chk_lefty.setChecked(self._panel.chk_hw_lefty.isChecked())  # until it is done
+        self._panel.handRequested.emit()
 
     # positions ↔ the expert controls
     def _dpi_spin(self):
@@ -537,6 +611,7 @@ class BasicPointerPage(QWidget):
         has_wheels = self._panel.section_on("wheels")
         for w in (self.wheels, self.chk_left_wheel, self.chk_right_wheel):
             w.setVisible(has_wheels)
+        self.chk_lefty.setVisible(not self._panel.chk_hw_lefty.isHidden())
         if custom:
             for row in (self.pointer, self.sniper, self.ball, self.wheels):
                 row.refresh()

@@ -12,7 +12,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 
 from kloopy import main_window  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
@@ -25,7 +26,7 @@ from kloopy.profiles import ProfileStore  # noqa: E402
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = qt_app()
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -92,7 +93,7 @@ class NoTrackballTests(Base):
                 self.assertEqual(win.model.model_id, "nano2")
                 self.assertFalse(win.no_trackball._timer.isActive())
                 self.assertFalse(win.btn_import.isHidden())
-                self.plugged = []  # unplugged, then "Read again"
+                self.plugged = []  # unplugged, then "Find trackballs"
                 win.refresh_device_list()
             self.assertTrue(self.on_page(win) and win.no_trackball._timer.isActive())
             win.hide()
@@ -105,7 +106,7 @@ class NoTrackballTests(Base):
         win.no_trackball.previewRequested.emit("adept")
         self.assertFalse(self.on_page(win))
         self.assertEqual(win.model.model_id, "adept")
-        win.refresh_device_list()  # "Read again" keeps what the user is looking at
+        win.refresh_device_list()  # "Find trackballs" keeps what the user is looking at
         self.assertEqual((win.model.model_id, self.on_page(win)), ("adept", False))
         self.assertTrue(self.on_page(self.window()))  # the next start looks for a trackball again
 

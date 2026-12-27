@@ -9,6 +9,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
 from kloopy.custom_channel import (
     CustomFwConfig,
     CustomChannelClient,
@@ -165,10 +167,9 @@ class ProfileStoreTests(unittest.TestCase):
 
     def test_gui_save_and_import_json(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             mock_dev = MockAplusDevice()
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
@@ -195,7 +196,6 @@ class ProfileStoreTests(unittest.TestCase):
 
     def test_kde_mouse_tab_and_json_persistence(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
 
         # Slider <-> scrollFactor roundtrip sanity
@@ -204,7 +204,7 @@ class ProfileStoreTests(unittest.TestCase):
             back = slider_to_scroll_factor(pos)
             self.assertAlmostEqual(back, val, delta=val * 0.08 + 0.02)
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             mock_dev = MockAplusDevice()
             mock_kde = MockKdeMouseBackend()
@@ -244,11 +244,10 @@ class ProfileStoreTests(unittest.TestCase):
 
     def test_model_specific_ui_switching_and_adept_support(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.canvas import TrackballCanvas
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             km = MODEL_ADEPT.factory_keymap_list()
             km[0][2] = QK_TG | 1
@@ -319,7 +318,6 @@ class ProfileStoreTests(unittest.TestCase):
 
     def test_custom_channel_protocol_and_ui_tabs(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
 
         # 1. Color conversion sanity
@@ -376,7 +374,7 @@ class ProfileStoreTests(unittest.TestCase):
         self.assertIsNone(CustomChannelClient(stock_mock.xfer).probe_telemetry())
 
         # 4. Full GUI + JSON export/import roundtrip including CustomFirmwarePanel & Compass render
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             win = MainWindow(device=mock_dev, store=store)
@@ -420,13 +418,13 @@ class ProfileStoreTests(unittest.TestCase):
 
                 win._on_button_selected(6)  # #7 Left Wheel -> visible with Vert Scroll!
                 self.assertFalse(win.wheel_context_box.isHidden())
-                self.assertIn("Smooth Vertical Scroll", win.selection_summary.text())
+                self.assertIn("Smooth Vertical Scroll", win.lbl_wheel_ctx_info.text())
 
                 # Edit #8 Right Wheel on Layer 3 directly from the contextual card
                 win._on_layer_changed(3)
                 win._on_button_selected(7)
                 self.assertFalse(win.wheel_context_box.isHidden())
-                self.assertIn("LCG(KC_RGHT)", win.selection_summary.text())
+                self.assertIn("LCG(KC_RGHT)", win.lbl_wheel_ctx_info.text())
                 win.chk_ctx_wheel_invert.setChecked(True)  # saved on the trackball at once
                 self.assertTrue(client.read_wheels().invert_right)
 
@@ -447,10 +445,9 @@ class ProfileStoreTests(unittest.TestCase):
 class OfflineGuiTests(unittest.TestCase):
     def test_mainwindow_instantiation_and_edit(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             mock_dev = MockAplusDevice()
             store = ProfileStore(base_dir=Path(tmp))
@@ -504,10 +501,9 @@ class OfflineGuiTests(unittest.TestCase):
 
     def test_default_mainwindow_startup(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             win = MainWindow(store=ProfileStore(base_dir=Path(tmp)))
             try:
@@ -633,6 +629,8 @@ class GestureEventTests(unittest.TestCase):
         start = self.event(EVT_GESTURE_START, 0, 40, 3)
         move = self.event(EVT_GESTURE_MOVE, 0xFF, 0xF3, 0, 13, 0xFF)
         dev = self.device([start, move, reply])
+        t, read = dev._t, dev._t.read
+        t.read = lambda timeout_s: read(timeout_s) if t.written else None  # they arrive after the request
         seen = []
         dev.on_event = seen.append
         self.assertEqual(dev.xfer(0x08, 0x50, 0x01), reply)
@@ -836,7 +834,6 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertEqual(sent[-1][3], 0x03)
 
     def test_adept_custom_firmware_offline(self):
-        from PyQt6.QtWidgets import QApplication
         from kloopy.custom_channel import CAP_LEDS, CAP_WHEELS, DEVICE_TYPE_ADEPT
         from kloopy.main_window import MainWindow
 
@@ -845,7 +842,7 @@ class Nano2AndRuntimeTests(unittest.TestCase):
         self.assertEqual(tel.device_type, DEVICE_TYPE_ADEPT)
         self.assertFalse(tel.has(CAP_WHEELS) or tel.has(CAP_LEDS))
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             win = MainWindow(device=MockPloopyDevice(model=MODEL_ADEPT), store=ProfileStore(base_dir=Path(tmp)))
             try:
@@ -872,11 +869,10 @@ class Nano2AndRuntimeTests(unittest.TestCase):
             self.assertEqual(app.run_cli_runtime(RT_TARGET_DRAG_SCROLL, "toggle"), 1)
 
     def test_nano2_gui_offline(self):
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_NANO2
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(base_dir=Path(tmp)))
             try:
@@ -1001,13 +997,12 @@ class FirmwareBuilderTests(unittest.TestCase):
         """Full dialog flow with a fake build, fake bootloader drive and a mock device."""
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
-        from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
         from kloopy.devices import MODEL_NANO2
         from kloopy.hid_device import DiscoveredDevice
 
         fb = self.fb
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         uf2 = self.repo / fb.uf2_path(MODEL_NANO2).name
         uf2.write_bytes(self._uf2())  # the dialog checks built firmware too
         mnt = self.repo / "RPI-RP2"
@@ -1109,12 +1104,12 @@ class FirmwareBuilderTests(unittest.TestCase):
         The dialog must not give up: the user replugs and the check and restore still run."""
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PyQt6.QtWidgets import QMessageBox
         from kloopy import build_dialog
         from kloopy.hid_device import DiscoveredDevice
 
         fb = self.fb
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         uf2 = self.repo / "kloopy-aplus-standard.uf2"
         uf2.write_bytes(self._uf2())
         mnt = self.repo / "D_drive"
@@ -1136,6 +1131,7 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(build_dialog, "list_connected_ploopy_devices", present), \
              mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
              mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
+             mock.patch.object(build_dialog, "LET_GO_S", 0), \
              mock.patch.object(build_dialog, "REAPPEAR_WAIT_S", 0.3):
             dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)
@@ -1171,12 +1167,11 @@ class FirmwareBuilderTests(unittest.TestCase):
 
     def test_prebuilt_firmware_is_the_default_without_tools(self):
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
         from kloopy.devices import MODEL_NANO2
 
         fb = self.fb
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         pre = self.repo / "firmware" / "prebuilt"
         (pre / "standard").mkdir(parents=True)
         (pre / "standard" / "kloopy-aplus-standard.uf2").write_bytes(self._uf2())
@@ -1206,12 +1201,12 @@ class FirmwareBuilderTests(unittest.TestCase):
         a ready-made UF2 picked by the user, then copy, reconnect and restore."""
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PyQt6.QtWidgets import QMessageBox
         from kloopy import build_dialog
         from kloopy.hid_device import DiscoveredDevice
 
         fb = self.fb
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         uf2 = self.repo / "download" / "kloopy-aplus-standard.uf2"
         uf2.parent.mkdir()
         uf2.write_bytes(self._uf2())
@@ -1258,10 +1253,9 @@ class FirmwareBuilderTests(unittest.TestCase):
             app.processEvents()
 
     def test_after_flash_restores_button_map(self):
-        from PyQt6.QtWidgets import QApplication
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         dev = MockPloopyDevice()
         with tempfile.TemporaryDirectory() as tmp:
             win = MainWindow(device=dev, store=ProfileStore(base_dir=Path(tmp)))
@@ -1286,11 +1280,10 @@ class FirmwareBuilderTests(unittest.TestCase):
     def test_dialog_build_failure(self):
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
-        from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
 
         fb = self.fb
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with mock.patch.object(fb, "REPO_DIR", self.repo), \
              mock.patch.object(fb, "build_command", lambda m: [sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"]):
             dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: self.fail("no reboot"))
@@ -1362,14 +1355,13 @@ class AssignPaneTests(unittest.TestCase):
 
     def test_assign_pane_in_window(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.main_window import MainWindow
 
         from unittest import mock
         from kloopy import platform_support
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(platform_support, "desktop", lambda: "kde"), \
                 mock.patch.object(platform_support, "IS_MACOS", False):  # Ctrl shortcuts, as on KDE
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
@@ -1499,12 +1491,11 @@ class MacroEditorTests(unittest.TestCase):
     def test_macros_tab_in_window(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.macros import MacroStep, decode_buffer
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             store = ProfileStore(base_dir=Path(tmp) / "cfg")
             dev = MockPloopyDevice(model=MODEL_APLUS)
@@ -1640,12 +1631,11 @@ class LogPaneTests(unittest.TestCase):
     def test_log_pane_in_window(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         import logging
-        from PyQt6.QtWidgets import QApplication
         from kloopy.custom_channel import CustomChannelClient, RT_ACTION_ON, RT_TARGET_DRAG_SCROLL
         from kloopy.devices import MODEL_NANO2
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             dev = MockPloopyDevice(model=MODEL_NANO2)
             win = MainWindow(device=dev, store=ProfileStore(base_dir=Path(tmp) / "cfg"))
@@ -1709,13 +1699,12 @@ class ReviewFixTests(unittest.TestCase):
     def test_premounted_drive_needs_confirmation_and_a_restart(self) -> None:
         from unittest import mock
         from PyQt6.QtCore import QEventLoop, QTimer
-        from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
         from kloopy import firmware_builder as fb
         from kloopy.devices import MODEL_NANO2
         from kloopy.hid_device import DiscoveredDevice
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             uf2 = tmp / "fw.uf2"
@@ -1788,12 +1777,11 @@ class ReviewFixTests(unittest.TestCase):
             proc.wait()
 
     def test_after_flash_restores_map_even_if_macros_fail(self) -> None:
-        from PyQt6.QtWidgets import QApplication
         from kloopy.hid_device import HidDeviceError
         from kloopy.macros import MacroSlot, MacroStep
         from kloopy.main_window import MainWindow
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         dev = MockPloopyDevice()
         with tempfile.TemporaryDirectory() as tmp:
             win = MainWindow(device=dev, store=ProfileStore(base_dir=Path(tmp)))
@@ -1832,7 +1820,7 @@ def setUpModule():
     _no_hardware.start()
     # Firmware manager: only the (patched) local build counts, and recipes / the library
     # live in a temporary settings folder, never the real one
-    from kloopy import firmware_manager
+    from kloopy import firmware_log, firmware_manager
 
     global _fm_tmp
     _fm_tmp = tempfile.TemporaryDirectory()
@@ -1840,6 +1828,7 @@ def setUpModule():
         mock.patch.object(firmware_manager, "container_runtime", lambda: None),
         mock.patch.object(firmware_manager, "github_repo", lambda repo_dir=None: None),
         mock.patch.object(firmware_manager, "default_config_dir", lambda: Path(_fm_tmp.name)),
+        mock.patch.object(firmware_log, "default_config_dir", lambda: Path(_fm_tmp.name)),
         mock.patch.object(firmware_manager, "git_commit", lambda repo_dir=None: "test"),
     ):
         p.start()
@@ -1894,7 +1883,12 @@ class PlatformSupportTests(unittest.TestCase):
             rp2.mkdir()
             with mock.patch.object(ps, "rp2_candidates", lambda: [other, rp2]):
                 self.assertIsNone(ps.find_rp2_mount())  # no INFO_UF2.TXT yet
-                (rp2 / "INFO_UF2.TXT").write_text("UF2 Bootloader\n")
+                for other_board in ("", "UF2 Bootloader\n", "UF2 Bootloader v1.0\r\nModel: Raspberry Pi RP2350\r\n"
+                                    "Board-ID: RP2350\r\n"):
+                    (rp2 / "INFO_UF2.TXT").write_text(other_board)
+                    self.assertIsNone(ps.find_rp2_mount(), other_board)
+                (rp2 / "INFO_UF2.TXT").write_bytes(b"UF2 Bootloader v3.0\r\nModel: Raspberry Pi RP2\r\n"
+                                                   b"Board-ID: RPI-RP2\r\n")
                 self.assertEqual(ps.find_rp2_mount(), rp2)
 
     def test_hidapi_backend_with_fake_binding(self):
@@ -1974,18 +1968,38 @@ class PlatformSupportTests(unittest.TestCase):
         with mock.patch.object(ps, "IS_LINUX", True):
             self.assertIn("(", device_labels(found[:1])[0])
 
+    def test_two_of_a_model_are_told_apart(self):
+        from unittest import mock
+
+        from kloopy import platform_support as ps
+        from kloopy.devices import MODEL_APLUS, MODEL_NANO2
+        from kloopy.hid_device import DiscoveredDevice
+        from kloopy.main_window import device_labels
+
+        def one(path, serial, port, model=MODEL_APLUS):
+            return DiscoveredDevice(path, model, "x", 0x5043, 0x81DB, serial, port)
+
+        a = MODEL_APLUS.short_name
+        two = [one("/dev/hidraw1", "E660AAAA1A2B", "3-1.1"), one("/dev/hidraw2", "E660AAAA3C4D", "3-2")]
+        for linux, path in ((True, " (/dev/hidraw3)"), (False, "")):
+            with mock.patch.object(ps, "IS_LINUX", linux):
+                self.assertEqual(device_labels(two + [one("/dev/hidraw3", "E1", "1-1", MODEL_NANO2)]),
+                                 ["A+ …1A2B, USB 3-1.1", "A+ …3C4D, USB 3-2", MODEL_NANO2.short_name + path])
+        self.assertEqual(device_labels([one("p", "", "3-1"), one("q", "", "3-2")]), ["A+ USB 3-1", "A+ USB 3-2"])
+        self.assertEqual(device_labels([one("p", "", ""), one("q", "", "")]), [f"{a} #1", f"{a} #2"])
+
     def test_stock_firmware_tab_stays_browsable_and_kde_tab_hidden_off_kde(self):
         """Stock firmware greys out the settings but keeps sub-tabs and scrolling usable
         (reported from Windows: the whole pane ignored clicks and wheel); the KDE Mouse tab
         only exists on KDE."""
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication, QScrollArea
+        from PyQt6.QtWidgets import QScrollArea
         from kloopy import platform_support as ps
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ps, "desktop", lambda: "windows"):
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=False)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
@@ -2180,13 +2194,12 @@ class FirmwareManagerTests(unittest.TestCase):
     def test_dialog_stock_kind_and_recipes(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
         from kloopy import firmware_builder as fb
         from kloopy import firmware_manager as fm
         from kloopy.devices import MODEL_MOUSE
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with mock.patch.object(fb, "build_tools_missing", lambda: None):
             dlg = build_dialog.BuildFlashDialog(MODEL_MOUSE, reboot_to_bootloader=lambda: False)
             self.assertIn("Experimental", " ".join(
@@ -2215,13 +2228,12 @@ class DeviceSelectionMemoryTests(unittest.TestCase):
     def test_last_device_is_restored(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication
         from kloopy import main_window
         from kloopy.hid_device import DiscoveredDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             store = ProfileStore(Path(tmp))
             win = MainWindow(store=store)  # no trackball: offline previews only
@@ -2304,13 +2316,12 @@ class TapHoldAndDeviceTests(unittest.TestCase):
 
     def test_editor_canvas_and_monitor(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.custom_tabs import TAPHOLD_PRESETS
         from kloopy.devices import MODEL_APLUS
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
@@ -2377,12 +2388,11 @@ class ProfileNameTests(unittest.TestCase):
     def test_save_dialog_uses_prefix(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication
         from kloopy import main_window
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             store = ProfileStore(Path(tmp))
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
@@ -2404,12 +2414,12 @@ class FlashCloseProtectionTests(unittest.TestCase):
     def test_close_asks_while_busy(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PyQt6.QtWidgets import QMessageBox
         from kloopy import build_dialog, main_window
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         No, Yes = QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes
         dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=lambda: False)
         dlg.show()
@@ -2480,12 +2490,11 @@ class MacroPresetTests(unittest.TestCase):
     def test_editor_menu_fill_and_device_page(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication
         from kloopy import macro_editor, macro_presets as mp
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
@@ -2581,13 +2590,12 @@ class BootGuardTests(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
 
-        from PyQt6.QtWidgets import QApplication
 
         from kloopy import build_dialog
         from kloopy import firmware_builder as fb
         from kloopy.custom_channel import BOOT_ARMED, BOOT_HOLDING, BOOT_TIMED_OUT
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         states = iter([BOOT_ARMED, BOOT_HOLDING, BOOT_ARMED, BOOT_TIMED_OUT])
         asked = []
         with mock.patch.object(fb, "find_rp2_mount", lambda: None), \
@@ -2615,11 +2623,10 @@ class BootGuardTests(unittest.TestCase):
 
     def test_switched_off_build_gives_manual_steps(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
 
         from kloopy import build_dialog
 
-        app = QApplication.instance() or QApplication([])
+        app = qt_app()
         dlg = build_dialog.BuildFlashDialog(MODEL_ADEPT, reboot_to_bootloader=lambda: "off")
         dlg._request_boot()
         self.assertIn("built without the bootloader jump", dlg.log.toPlainText())
@@ -2816,11 +2823,10 @@ class CanvasClickAndNamesTests(unittest.TestCase):
 
     def _window(self, model, custom=True):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         dev = MockPloopyDevice(model=model, simulate_custom_firmware=custom)
@@ -2959,8 +2965,7 @@ class KeyboardPageTests(unittest.TestCase):
 
     def setUp(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def _click(self, view, code):
         from PyQt6.QtCore import QPoint, Qt
@@ -3062,12 +3067,11 @@ class WheelUiTests(unittest.TestCase):
 
     def _window(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
@@ -3155,12 +3159,11 @@ class LayerBarAndOverviewTests(unittest.TestCase):
 
     def _window(self, base=None):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         if base is None:
             tmp = tempfile.TemporaryDirectory()
             self.addCleanup(tmp.cleanup)
@@ -3242,12 +3245,11 @@ class DragDropAndUnsavedTests(unittest.TestCase):
 
     def _window(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
@@ -3257,15 +3259,15 @@ class DragDropAndUnsavedTests(unittest.TestCase):
 
     def _drop(self, canvas, col, code):
         from PyQt6.QtCore import QMimeData, QPointF, Qt
-        from PyQt6.QtGui import QDropEvent
+        from tests_support import OwnDrop
         from kloopy.canvas import KEYCODE_MIME
         canvas.resize(420, 460)
         canvas.grab()  # paints, which records the button shapes
         pos = canvas._hit_shapes[col].boundingRect().center()
         md = QMimeData()
         md.setData(KEYCODE_MIME, str(code).encode("ascii"))
-        ev = QDropEvent(QPointF(pos), Qt.DropAction.CopyAction, md,
-                        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        ev = OwnDrop(QPointF(pos), Qt.DropAction.CopyAction, md,
+                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
         canvas.dropEvent(ev)
 
     def test_drop_assigns_to_that_button(self):
@@ -3290,10 +3292,9 @@ class DragDropAndUnsavedTests(unittest.TestCase):
     def test_keyboard_click_still_assigns(self):
         from PyQt6.QtCore import QPoint, Qt
         from PyQt6.QtTest import QTest
-        from PyQt6.QtWidgets import QApplication
         from kloopy.keyboard_view import KeyboardPage
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         page = KeyboardPage()
         page.resize(700, 320)
         page.show()
@@ -3311,12 +3312,11 @@ class OverviewJumpTests(unittest.TestCase):
 
     def _window(self, model=None):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         win = MainWindow(device=MockPloopyDevice(model=model or MODEL_APLUS, simulate_custom_firmware=True),
@@ -3504,12 +3504,11 @@ class LayerTransferTests(unittest.TestCase):
 
     def _window(self, tmp, custom=True):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt6.QtWidgets import QApplication
         from kloopy.devices import MODEL_APLUS
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
         win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=custom),
                          store=ProfileStore(Path(tmp)))
         self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
@@ -3594,8 +3593,7 @@ class LayerTransferTests(unittest.TestCase):
 
 class GlyphAndLayerTabTests(unittest.TestCase):
     def setUp(self):
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def test_windows_gets_plain_rotation_labels(self):
         from unittest import mock
@@ -3636,8 +3634,7 @@ class GlyphAndLayerTabTests(unittest.TestCase):
 
 class AboutDialogTests(unittest.TestCase):
     def setUp(self):
-        from PyQt6.QtWidgets import QApplication
-        self.app = QApplication.instance() or QApplication([])
+        self.app = qt_app()
 
     def test_about_shows_version_links_and_credits(self):
         from kloopy import __version__
@@ -3685,9 +3682,8 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
 
     def _dialog(self, telemetry=None):
         from unittest import mock
-        from PyQt6.QtWidgets import QApplication
         from kloopy import build_dialog
-        self.app = QApplication.instance() or QApplication([])  # keep it alive
+        self.app = qt_app()  # keep it alive
         self._p = [mock.patch.object(self.fb, "REPO_DIR", self.repo),
                    mock.patch.object(self.fb, "build_tools_missing", lambda: "qmk")]
         for p in self._p:
@@ -3753,8 +3749,7 @@ class CloudBuildNoAccessTests(unittest.TestCase):
         from kloopy import cloud_build as cb
         hint = cb.no_access_hint("tripbe/kloopy", self.MSG_403)
         self.assertIn("no write access", hint)
-        self.assertIn("gh repo fork tripbe/kloopy --clone", hint)
-        self.assertIn("Actions tab", hint)
+        self.assertIn("Set Up Building…", hint)
 
     def test_no_hint_for_other_errors(self):
         from kloopy import cloud_build as cb
@@ -3782,7 +3777,7 @@ class CloudBuildNoAccessTests(unittest.TestCase):
                 cb.build("tripbe/kloopy", json.dumps(recipe.to_json()), Path(tmp), "main")
         text = str(ctx.exception)
         self.assertIn("HTTP 403", text)
-        self.assertIn("gh repo fork tripbe/kloopy --clone", text)
+        self.assertIn("Set Up Building…", text)
 
 
 
