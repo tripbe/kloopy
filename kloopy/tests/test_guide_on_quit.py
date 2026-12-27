@@ -116,15 +116,19 @@ class GuideOnQuitTests(unittest.TestCase):
         for name, setup in (("no guide", lambda: setattr(self.running, "return_value", False)),
                             ("logout, told by the system", lambda: setattr(self.ending, "return_value", True)),
                             ("logout, told by Qt", lambda: self.win._on_session_end()),
-                            ("starts at login", lambda: setattr(self.login, "return_value", True)),
                             ("keeps running", lambda: self.win.set_guide_on_quit(gq.KEEP))):
             with self.subTest(name):
                 self.new_window()
-                self.running.return_value, self.ending.return_value, self.login.return_value = True, False, False
+                self.running.return_value, self.ending.return_value = True, False
                 setup()
                 self.assertEqual(self.leave(), 0)
                 self.assertTrue(self.left)
                 self.stop.assert_not_called()
+
+    def test_ask_also_asks_when_the_guide_starts_at_login(self):
+        self.login.return_value = True
+        self.assertEqual(self.leave(KEEP), 1)
+        self.stop.assert_not_called()
 
     def test_quits_too_counts_with_start_at_login_but_not_at_logout(self):
         self.login.return_value = True

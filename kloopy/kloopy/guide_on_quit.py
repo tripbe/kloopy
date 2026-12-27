@@ -47,7 +47,7 @@ class GuideOnQuitMixin:
         if (choice != KEEP and platform_support.has_screen() and guide_running()
                 and not (self._session_ending or platform_support.session_ending())):
             if choice == ASK:
-                choice = KEEP if platform_support.autostart_enabled() else self._ask_about_guide()
+                choice = self._ask_about_guide()
             if not choice:
                 return False
             self._guide_settled = True

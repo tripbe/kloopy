@@ -79,7 +79,6 @@ class SettingsDialog(QDialog):
         for value, text in CHOICES:
             self.cmb_guide.addItem(text, value)
         self.cmb_guide.setCurrentIndex(self.cmb_guide.findData(win.guide_on_quit))
-        self.cmb_guide.setToolTip("With “Ask”, a guide that starts at login keeps running without a question.")
         self.cmb_guide.activated.connect(lambda _i: win.set_guide_on_quit(self.cmb_guide.currentData()))
         row.addWidget(self.cmb_guide, stretch=1)
         g.addLayout(row)

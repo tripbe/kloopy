@@ -482,7 +482,9 @@ class CopyDialog(QDialog):
         self.btn_close.setDefault(True)
 
     def _log(self, text: str, level: int = logging.INFO) -> None:
-        get_logger().log(level, f"Copy: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
+        found = self.card_from.found  # like the main window's lines: the one it is about, by the user's name
+        name = trackball_names.get(found.serial) if found is not None else ""
+        get_logger().log(level, f"Copy: {text}", extra={"device": name or self.model.short_name.replace("Ploopy ", "")})
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if not self.confirm_stop():

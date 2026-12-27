@@ -2365,32 +2365,49 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
     return server
 
 
-def quit_running_guide(timeout_ms: int = 1500) -> bool:
+def quit_running_guide(timeout_ms: int = 1500, leaving_ms: int = 8000) -> bool:
     """Ask the running guide to quit, for Kloopy quitting too; waits until it has gone.
-    True when no guide runs any more, False when it is still there after `timeout_ms` (a
-    guide older than this command ignores it). Only this run ends: hud.json and the start at
-    login stay as they are. Never kills a process."""
+    True when no guide runs any more, False when it is still there: it has `timeout_ms` to take the
+    request (a guide older than this command ignores it), and then `leaving_ms` to end, which can take
+    seconds on Windows. Only this run ends: hud.json and the start at login stay as they are. Never
+    kills a process."""
     from PyQt6.QtNetwork import QLocalSocket
 
     name = platform_support.socket_name(instance_name())
     deadline = time.monotonic() + timeout_ms / 1000
-    if not guide_name_taken(min(200, timeout_ms)):
-        return True  # none runs
-    sock = QLocalSocket()
-    sock.connectToServer(name)
-    if not sock.waitForConnected(min(200, timeout_ms)):
-        return not guide_name_taken(100)  # there, but not answering: an old guide
-    sock.write(QUIT_MESSAGE)
-    sock.waitForBytesWritten(200)
-    sock.waitForDisconnected(max(0, int((deadline - time.monotonic()) * 1000)))
-    sock.abort()
-    while True:  # the guide drops us first, then releases the trackballs, then the name
-        if not guide_name_taken(100):
-            return True
+
+    def left_ms(most: int) -> int:
+        return max(1, min(most, int((deadline - time.monotonic()) * 1000)))
+
+    while True:
+        if not guide_name_taken(left_ms(200)):
+            return True  # none runs
+        sock = QLocalSocket()
+        sock.connectToServer(name)
+        if sock.waitForConnected(left_ms(500)):
+            break
+        why = sock.errorString()
+        sock.abort()
         if time.monotonic() >= deadline:
-            log.info("The running gesture guide did not quit (older than this Kloopy?)")
+            log.info("The running gesture guide can't be asked to quit: %s", why)
             return False
         time.sleep(0.1)
+    sock.write(QUIT_MESSAGE)
+    sock.waitForBytesWritten(200)
+    if sock.state() != QLocalSocket.LocalSocketState.UnconnectedState:
+        sock.waitForDisconnected(left_ms(timeout_ms))
+    # the guide drops us first, then releases the trackballs, then the name
+    accepted = sock.state() == QLocalSocket.LocalSocketState.UnconnectedState
+    sock.abort()
+    if accepted:
+        deadline = time.monotonic() + leaving_ms / 1000
+    while guide_name_taken(100):
+        if time.monotonic() >= deadline:
+            log.info("The running gesture guide %s", "was asked to quit but is still there" if accepted
+                     else "did not take the request to quit (older than this Kloopy?)")
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def _wake_python_on_signals(app: QApplication) -> None:

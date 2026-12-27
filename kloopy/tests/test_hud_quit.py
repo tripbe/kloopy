@@ -24,12 +24,12 @@ ROOT = str(Path(__file__).resolve().parents[1])
 GUIDE = """
 import sys
 sys.path.insert(0, sys.argv[1])
-from PyQt6.QtCore import QCoreApplication
+from PyQt6.QtCore import QCoreApplication, QTimer
 from kloopy import hud
 hud.instance_name = lambda: sys.argv[2]
 app = QCoreApplication([])
 server = hud._single_instance(app)
-server.listener.quitRequested.connect(app.quit)
+server.listener.quitRequested.connect(lambda: QTimer.singleShot(int(sys.argv[3]), app.quit))
 app.aboutToQuit.connect(server.close)
 print("ready", flush=True)
 app.exec()
@@ -159,15 +159,52 @@ class GuideQuitTests(unittest.TestCase):
         self.assertTrue(old.isListening())
 
     def test_running_guide_quits(self):
-        proc = subprocess.Popen([sys.executable, "-c", GUIDE, ROOT, self.name],
+        self.guide(0)
+        self.assertTrue(hud.quit_running_guide(3000))
+        self.gone()
+
+    def test_a_guide_that_takes_long_to_end(self):
+        self.guide(1500)
+        self.assertTrue(hud.quit_running_guide(1000))  # taken in time; ending may take longer
+        self.gone()
+
+    def test_a_guide_that_took_the_request_but_stays(self):
+        self.guide(60_000)
+        with self.assertLogs("kloopy.hud", "INFO") as log:
+            self.assertFalse(hud.quit_running_guide(1000, 300))
+        self.assertIn("still there", log.output[-1])
+
+    def test_connecting_is_tried_again(self):
+        self.guide(0)
+        real, tries = QLocalSocket.waitForConnected, []
+
+        def flaky(sock, ms):
+            tries.append(ms)
+            return len(tries) > 2 and real(sock, ms)
+
+        with mock.patch.object(hud, "guide_name_taken", side_effect=[True, True, True, False]), \
+                mock.patch.object(QLocalSocket, "waitForConnected", flaky):
+            self.assertTrue(hud.quit_running_guide(3000))
+        self.gone()
+
+    def test_never_getting_through_is_logged(self):
+        with mock.patch.object(hud, "guide_name_taken", return_value=True), \
+                self.assertLogs("kloopy.hud", "INFO") as log:
+            self.assertFalse(hud.quit_running_guide(300))
+        self.assertIn("can't be asked", log.output[-1])
+
+    def gone(self):
+        self.assertEqual(self.proc.stdout.readline().strip(), "gone")
+        self.assertEqual(self.proc.wait(5), 0)
+
+    def guide(self, ms_to_end):
+        self.proc = proc = subprocess.Popen([sys.executable, "-c", GUIDE, ROOT, self.name, str(ms_to_end)],
                                 stdout=subprocess.PIPE, text=True,
                                 env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
         self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.wait, 5)
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         self.assertEqual(proc.stdout.readline().strip(), "ready")
-        self.assertTrue(hud.quit_running_guide(3000))
-        self.assertEqual(proc.stdout.readline().strip(), "gone")
-        self.assertEqual(proc.wait(5), 0)
 
 
 class RealGuideGuardTests(unittest.TestCase):
