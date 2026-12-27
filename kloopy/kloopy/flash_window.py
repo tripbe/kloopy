@@ -1,4 +1,4 @@
-"""One flash or backup window at a time, and what the main window must not do meanwhile.
+"""One flash, backup or copy window at a time, and what the main window must not do meanwhile.
 
 The flash window doesn't block the main window, as building takes minutes. While it is open the trackball
 stays the chosen one: its firmware is chosen for that model and the backup reads the chosen trackball.
@@ -13,7 +13,7 @@ from typing import Optional
 
 from .custom_channel import LiveTelemetry
 
-WRITING = ("backup", "wait_rp2", "wait_device", "stalled")
+WRITING = ("backup", "wait_rp2", "wait_device", "stalled", "copying")
 
 
 def _runs(tel: Optional[LiveTelemetry]):
@@ -53,26 +53,26 @@ class FlashWindowMixin:
         dlg.activateWindow()
 
     def _use_open_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None,
-                               backup: bool = False) -> bool:
+                               kind: str = "flash") -> bool:
         """Bring the open flash window to the front, at what was asked for. False: a new one is needed."""
         dlg = self._open_flash_dialog()
         if dlg is None:
             return False
         if dlg.is_busy():
             self._to_front(dlg)
-            if variant_id or source or file is not None or backup != dlg.is_backup:
+            if variant_id or source or file is not None or kind != dlg.kind:
                 self._report("The firmware window is still busy: choose again when it is done.", 6000)
             return True
         # after a flash, or with another trackball by now, what it shows is out of date
-        if (backup != dlg.is_backup or dlg.finished_run() or dlg.model.model_id != self.model.model_id
-                or _runs(dlg.telemetry) != _runs(self.custom_fw_panel.telemetry)):
+        if (kind != dlg.kind or dlg.finished_run() or dlg.model.model_id != self.model.model_id
+                or (kind != "copy" and _runs(dlg.telemetry) != _runs(self.custom_fw_panel.telemetry))):
             dlg.close()
             return False
-        if not backup and not dlg.offers(source):
+        if kind == "flash" and not dlg.offers(source):
             dlg.close()
             return False
         self._to_front(dlg)
-        if not backup:
+        if kind == "flash":
             dlg.switch_to(variant_id, source, file)
         return True
 

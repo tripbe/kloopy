@@ -21,7 +21,6 @@ from kloopy import main_window as mw  # noqa: E402
 from kloopy import pages  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
-from kloopy.flash_window import WRITING  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 
@@ -97,7 +96,7 @@ class FlashWindowTests(unittest.TestCase):
     def test_each_way_leaves_a_running_flash_alone(self):
         self.win.custom_fw_panel.flashVariantRequested.emit("layer-gestures")
         (first,) = self.windows()
-        for stage in ("build",) + WRITING:
+        for stage in first.BUSY_STAGES:
             first._stage = stage
             before = (first.pages.currentIndex(), first.source(), first._uf2, first._variant.id)
             for name, go, _want in self.ways():

@@ -134,6 +134,7 @@ from .macros import (
     MacroNames,
     MacroSlot,
     load_action_names,
+    decode_buffer,
     load_layer_action_names,
     macro_title,
     read_slots,
@@ -703,6 +704,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         # Profiles tab
         self.profiles_tab = ProfilesTab(lambda: self.profile_store, lambda: self.model)
         self.profiles_tab.saveRequested.connect(self._save_profile)
+        self.profiles_tab.copyRequested.connect(self._open_copy_dialog)
         self.profiles_tab.previewRequested.connect(lambda p: self._load_and_apply_profile(p, preview=True))
         self.profiles_tab.exportRequested.connect(self._export_saved_profile)
         self.profiles_tab.filesChanged.connect(self._rebuild_tray_menu)
@@ -1152,6 +1154,13 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         act_export.setShortcut(QKeySequence.StandardKey.Save)
         act_export.triggered.connect(self._save_layout_json)
         file_menu.addAction(act_export)
+
+        self.act_copy = QAction("&Copy to Another Trackball…", self)
+        self.act_copy.setStatusTip("Buttons, gestures, macros and settings, onto a second trackball of the same model")
+        self.act_copy.triggered.connect(self._open_copy_dialog)
+        self.act_copy.setVisible(False)
+        file_menu.addAction(self.act_copy)
+        file_menu.aboutToShow.connect(self._offer_copy)
 
         file_menu.addSeparator()
         act_settings = QAction("&Settings…", self)
@@ -3719,7 +3728,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
         if not available() or self._blocked_in_preview("Backing up the trackball"):
             return
-        if not self.model.supports_custom_fw or self._use_open_flash_dialog(backup=True):
+        if not self.model.supports_custom_fw or self._use_open_flash_dialog(kind="backup"):
             return
         kept, connected, _read_settings, backup = self._flash_tools()
         if not connected():
@@ -3744,6 +3753,66 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         )
         self._show_flash_dialog(dlg)
 
+    def _other_trackballs(self) -> List[DiscoveredDevice]:
+        """The other connected trackballs of the model in the window."""
+        if not isinstance(self.device, PloopyDevice) or not self.device.connected:
+            return []
+        return [d for d in self._find_trackballs()
+                if d.model.model_id == self.model.model_id and d.path != self.device.device_path]
+
+    def _offer_copy(self) -> None:
+        """Copying is only offered with a second trackball of the same model there."""
+        try:
+            there = self._preview is None and bool(self._other_trackballs())
+        except Exception as exc:
+            self._log(f"Looking for other trackballs failed: {exc}", logging.WARNING)
+            there = False
+        self.act_copy.setVisible(there)
+        self.profiles_tab.btn_copy.setVisible(there)
+
+    def _open_copy_dialog(self) -> None:
+        """Copy the setup to another trackball of the same model (copy_dialog.py)."""
+        from .copy_dialog import CopyDialog
+
+        if self._blocked_in_preview("Copying to another trackball") or self._use_open_flash_dialog(kind="copy"):
+            return
+        if not self._other_trackballs():
+            self._report(f"Connect a second {self.model.short_name} first.")
+            self._offer_copy()
+            return
+        if not self._confirm_unsaved("copying to another trackball"):
+            return
+        source_device = self.device
+
+        def source():
+            return self.device if self.device is source_device and self.device.connected else None
+
+        def open_device(found: DiscoveredDevice):
+            dev = PloopyDevice(device_path=found.path, model=found.model)
+            try:
+                dev.connect()
+                # connect() looks for the model elsewhere when the path is gone: that could be the source
+                if dev.device_path != found.path or dev.device_path == source_device.device_path:
+                    raise HidDeviceError("it is no longer where it was")
+            except Exception:
+                dev.close()
+                raise
+            return dev
+
+        def save_backup(setup) -> Path:
+            names = self.macro_names_store.get(self.model.model_id)
+            macros = [MacroSlot(names.get(i, ""), steps)
+                      for i, steps in enumerate(decode_buffer(setup.macros, setup.macro_count))]
+            return self.store.save_full_backup(
+                replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
+                        custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
+
+        dlg = CopyDialog(self.model, source=source, others=self._other_trackballs, open_device=open_device,
+                         before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,
+                         parent=self)
+        self._show_flash_dialog(dlg)
+        dlg.start()
+
     def _reconnect_after_reading(self) -> str:
         """Nothing was written, or what was flashed brought its own settings: only connect."""
         self.reconnect_device()
@@ -3758,7 +3827,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         dlg.stageChanged.connect(self._on_flash_stage)
         flashed = {"ok": False}
         dlg.flashed.connect(lambda: flashed.update(ok=True))
-        dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
+        if dlg.kind != "copy":  # that one never touches the trackball in the window
+            dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
 

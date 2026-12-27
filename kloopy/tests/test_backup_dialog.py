@@ -507,7 +507,7 @@ class MainWindowTests(BackupCase):
         self.assertIs(self.open(), flash)
         flash._stage = "idle"
         dlg = self.open()
-        self.assertTrue(dlg.is_backup)
+        self.assertEqual(dlg.kind, "backup")
         self.assertFalse(flash.isVisible())
         self.assertIs(self.open(), dlg)
         dlg._stage = "backup"
@@ -520,7 +520,7 @@ class MainWindowTests(BackupCase):
         dlg._stage = "done"
         self.assertTrue(self.win.centralWidget().isEnabled())
         self.win._open_build_flash_dialog()
-        self.assertFalse(self.win._open_flash_dialog().is_backup)
+        self.assertEqual(self.win._open_flash_dialog().kind, "flash")
 
     def test_what_happens_to_the_settings_after_a_flash(self):
         for brings in (True, False):
