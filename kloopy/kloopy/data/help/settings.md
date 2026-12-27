@@ -11,9 +11,9 @@ Move the ball slowly and the pointer moves more slowly still, so small targets a
 
 **What to try first:** switch it on, leave the values as they are and use it for a day. Then change one value at a time, in Expert mode:
 
-- **Minimum factor:** the speed for very slow movements. 0.20 is a fifth of the full speed. Too sluggish? Raise it.
+- **Takeoff:** how the pointer starts to speed up. Low is gentle, high is sudden.
+- **Growth rate:** how soon it reaches full speed. Higher is sooner.
 - **Offset:** how fast the ball must move before the pointer speeds up, in inches per second.
-- **Growth rate:** how soon it reaches full speed after that. Higher is sooner.
-- **Takeoff:** how the speeding up begins. Low is gentle, high is sudden.
+- **Minimum factor:** the speed for very slow movements. 0.20 is a fifth of the full speed. Too sluggish? Raise it.
 
 Use only one acceleration: switch off the one in your system.
