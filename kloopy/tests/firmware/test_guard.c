@@ -146,8 +146,38 @@ int main(void) {
     run(300);
     key(6, MS_BTN2, true);
     run(PK_BOOT_HOLD_MS + 100);
-    CHECK(resets >= 1, "2 s still hold reboots"); /* the real reset_keyboard() never returns */
+    CHECK(resets == 0 && pk_bootguard_state() == PK_BOOT_CONFIRMED, "2 s still hold confirms");
+    run(3000);
+    CHECK(resets == 0, "no reboot while the button is still held");
+    pk_bootguard_motion(40, 0);
     key(6, MS_BTN2, false);
+    run(50);
+    key(7, MS_BTN2, true); /* a bounce, or another button right away */
+    run(500);
+    CHECK(resets == 0, "nor while another one is down");
+    key(7, MS_BTN2, false);
+    run(PK_BOOT_HOLD_MS);
+    CHECK(resets >= 1, "let go: reboots"); /* the real reset_keyboard() never returns */
+
+    /* (i) confirmed, then never let go, or something changed meanwhile: no reboot */
+    pk_bootguard_cancel();
+    resets = 0;
+    pk_bootguard_request();
+    key(6, MS_BTN2, true);
+    run(PK_BOOT_HOLD_MS + 100 + PK_BOOT_RELEASE_WAIT_MS);
+    CHECK(resets == 0 && pk_bootguard_state() == PK_BOOT_TIMED_OUT, "a stuck button gives up");
+    key(6, MS_BTN2, false);
+    run(500);
+    CHECK(resets == 0, "and stays so when it comes loose");
+    pk_bootguard_cancel();
+    resets = 0;
+    pk_bootguard_request();
+    key(6, MS_BTN2, true);
+    run(PK_BOOT_HOLD_MS + 100);
+    pk_bootguard_cancel();
+    key(6, MS_BTN2, false);
+    run(500);
+    CHECK(resets == 0 && pk_bootguard_state() == PK_BOOT_TIMED_OUT, "a change after the hold cancels too");
 
     /* adjacent bug: changing a slot in movement mode releases its held key */
     reset_all();
