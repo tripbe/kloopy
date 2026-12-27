@@ -433,7 +433,7 @@ class PagesMixin:
             w.setVisible(not off)
         if off:
             for w in (self.btn_export, self.btn_live_test, self.btn_kde_setup, self.btn_reconnect,
-                      self.lbl_trackball, self.device_combo):
+                      self.lbl_trackball, self.device_combo, self.btn_name):
                 w.hide()
             self.lbl_device.setText("No trackball")
             self.lbl_device.show()
@@ -491,7 +491,11 @@ class PagesMixin:
         kinds = [(combo.itemData(i) or ("",))[0] for i in range(combo.count())]
         current = kinds[combo.currentIndex()] if 0 <= combo.currentIndex() < len(kinds) else ""
         name_only = self.ui_mode == BASIC and current == "hid" and kinds.count("hid") == 1
-        self.lbl_device.setText(self.model.short_name)
+        real = self._real_device() is not None
+        self.btn_name.setVisible(real)
+        self.act_name.setEnabled(real)
+        self.lbl_device.setText(f"{self._own_name} ({self.model.short_name.removeprefix('Ploopy ')})" if self._own_name else
+                                self.model.short_name)
         self.lbl_device.setVisible(name_only)
         combo.setVisible(not name_only)
         self.lbl_trackball.setVisible(self.ui_mode == EXPERT)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -18,6 +19,15 @@ from .profiles import default_config_dir
 FILE_NAME = "trackball-names.json"
 SCHEMA = "kloopy-trackball-names-v1"
 MAX_LENGTH = 24
+
+
+@dataclass(frozen=True)
+class Called:
+    """What a window calls the trackball it is about."""
+
+    screen: str  # can hold the end of the serial number, so never for the log or for files
+    log: str  # the user's name for it, or the model
+    name: str = ""  # only the user's name for it
 
 
 def _path(base: Optional[Path]) -> Path:
@@ -67,3 +77,13 @@ def title(d: DiscoveredDevice, alone: bool = True, base: Optional[Path] = None) 
         return f"{name} ({model})"
     marks = [f"…{d.short_serial}"] * bool(d.serial) + [f"USB {d.usb_port}"] * bool(d.usb_port)
     return model if alone or not marks else f"{model} {', '.join(marks)}"
+
+
+def called(d: DiscoveredDevice, alone: bool = True, base: Optional[Path] = None) -> Called:
+    name = get(d.serial, base)
+    return Called(title(d, alone, base), name or d.model.short_name.removeprefix("Ploopy "), name)
+
+
+def only_model(short_name: str) -> Called:
+    """Nothing is known but the model."""
+    return Called(short_name, short_name.removeprefix("Ploopy "))

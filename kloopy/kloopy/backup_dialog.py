@@ -18,7 +18,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton,
                              QVBoxLayout, QWidget)
 
-from . import flash_backup, picoboot, platform_support
+from . import flash_backup, picoboot, platform_support, trackball_names
 from .basic_ui import MAIN_STYLE, heading, muted
 from .boot_hold import LET_GO_S, BootHoldMixin
 from .build_dialog import MANUAL_BOOT_STEPS, POLL_MS, REAPPEAR_WAIT_S, REPLUG_NOTE, RP2_WAIT_S, SAME_DRIVE_S
@@ -68,9 +68,11 @@ class BackupDialog(BootHoldMixin, QDialog):
         withdraw: Optional[Callable[[], None]] = None,
         target_path: Optional[Callable[[], Optional[str]]] = None,
         parent: Optional[QWidget] = None,
+        called: Optional[trackball_names.Called] = None,
     ) -> None:
         super().__init__(parent)
         self.model, self.telemetry = model, telemetry
+        self._called = called or trackball_names.only_model(model.short_name)
         self._reboot, self._boot_state, self._withdraw = reboot_to_bootloader, boot_state, withdraw
         self._before, self._after = before, after
         self._target_path = target_path or (lambda: None)
@@ -98,9 +100,10 @@ class BackupDialog(BootHoldMixin, QDialog):
         self._progress.connect(self._show_progress)
         self._read_done.connect(self._on_read)
 
-        self.setWindowTitle(f"Back Up — {model.short_name}")
+        self.setWindowTitle(f"Back Up — {self._called.screen}")
         v = QVBoxLayout(self)
-        self.status = heading(f"Back up this {model.short_name}")
+        self.status = heading(f"Back up {self._called.screen if self._called.name else 'this ' + model.short_name}")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)  # it can hold the user's name for it
         self.status.setWordWrap(True)
         v.addWidget(self.status)
         self.lbl_about = QLabel(self._about())
@@ -191,12 +194,12 @@ class BackupDialog(BootHoldMixin, QDialog):
 
     # ---- showing it ----
     def _append(self, text: str) -> None:
-        get_logger().info(f"Backup: {text.strip()}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
+        get_logger().info(f"Backup: {text.strip()}", extra={"device": self._called.log})
 
     def _say(self, text: str) -> None:
         self.status.setText(text)
         level = logging.WARNING if text.startswith(("✖", "⚠")) else logging.INFO
-        get_logger().log(level, f"Backup: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
+        get_logger().log(level, f"Backup: {text}", extra={"device": self._called.log})
 
     def _note(self, text: str) -> None:
         self.lbl_note.setText(text)
@@ -493,8 +496,9 @@ class BackupDialog(BootHoldMixin, QDialog):
     def _outcome(self) -> str:
         if self._result is None:
             return self._problem
-        return ("✔ Backed up the firmware, settings, buttons and macros." if self._result.settings else
-                "✔ Backed up the firmware only.")
+        of = f" of {self._called.name}" if self._called.name else ""
+        return (f"✔ Backed up the firmware, settings, buttons and macros{of}." if self._result.settings else
+                f"✔ Backed up the firmware only{', from ' + self._called.name if self._called.name else ''}.")
 
     def _tell(self, said: str = "") -> None:
         parts = []

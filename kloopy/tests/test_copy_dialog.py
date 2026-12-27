@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import copy_dialog as cd  # noqa: E402
-from kloopy import firmware_log  # noqa: E402
+from kloopy import firmware_log, name_dialog, trackball_names  # noqa: E402
 from kloopy import main_window as mw  # noqa: E402
 from kloopy import trackball_copy as tc  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
@@ -66,9 +66,10 @@ class CopyCase(unittest.TestCase):
         p = mock.patch.object(QMessageBox, "question", question)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(firmware_log, "default_config_dir", lambda: self.tmp)
-        p.start()
-        self.addCleanup(p.stop)
+        for module in (firmware_log, trackball_names):
+            p = mock.patch.object(module, "default_config_dir", lambda: self.tmp)
+            p.start()
+            self.addCleanup(p.stop)
 
     def window(self):
         def save(setup):
@@ -221,6 +222,29 @@ class WindowTests(CopyCase):
             self.assertEqual(lit(), want)
         self.assertEqual(dlg.stage, "ask")
         self.assertIn("⚠", dlg.card_to.lbl_title.text())
+
+    def test_names(self):
+        trackball_names.put("S-a", "Desk")
+        dlg = self.window()
+        self.choose(dlg, self.target)
+        self.assertIn("Desk (A+)", dlg.card_from.lbl_about.text())
+        self.assertTrue(dlg.card_from.btn_name.isHidden())
+        got = []
+        dlg.named.connect(lambda: got.append(1))
+        answers = [("desk", True), ("Travel", True)]  # the first one is taken
+        with mock.patch.object(name_dialog.QInputDialog, "getText", side_effect=lambda *a: answers.pop(0)), \
+                mock.patch.object(QMessageBox, "warning") as told:
+            dlg.card_to.btn_name.click()
+        self.assertIn("already called", told.call_args[0][2])
+        self.assertEqual((got, dlg.card_to.btn_name.isHidden()), ([1], True))
+        self.assertIn("Travel (A+)", dlg.card_to.lbl_about.text())
+        self.copy(dlg)
+        self.assertIn("Overwrite: Travel (A+), on the right", self.questions[-1])
+        self.assertEqual(dlg.status.text(), "✔ Copied to Travel")
+        self.assertEqual(trackball_names.get("S-b"), "Travel")  # it stays with the trackball
+        dlg.btn_back.click()
+        self.wait(dlg)
+        self.assertEqual(dlg.status.text(), "✔ Travel has its old setup again")
 
     def test_swap(self):
         want, old = tc.read_setup(self.target), tc.read_setup(self.source)
@@ -459,6 +483,54 @@ class MainWindowTests(CopyCase):
         self.assertTrue(dlg.status.text().startswith("✔ Copied"), dlg.lbl_text.text())
         self.assertTrue(tc.compare(want, tc.read_setup(self.source)).same)
         self.assertEqual(self.win.keymap, want.keymap)
+
+    def name(self, text, ok=True):
+        with mock.patch.object(name_dialog.QInputDialog, "getText", return_value=(text, ok)):
+            self.win._name_trackball()
+
+    def test_naming_the_trackball_in_the_window(self):
+        self.win.refresh_device_list()
+        self.win._serial = "S-a"  # not looked up for a simulated trackball
+        combo = self.win.device_combo
+        self.assertEqual(combo.itemText(0), "A+ …S-a, USB 3-1.1")
+        self.assertFalse(self.win.btn_name.isHidden())
+        self.name("<b>Desk</b> & co")
+        self.assertEqual([combo.itemText(i) for i in (0, 1)], ["<b>Desk</b> & co (A+)", "A+ …S-b, USB 3-1.1"])
+        self.assertEqual(self.win.lbl_device.text(), "<b>Desk</b> & co (A+)")
+        with self.assertLogs(cd.get_logger(), "INFO") as log:
+            self.win._log("hello")
+        self.assertEqual(log.records[0].device.strip("[] "), "<b>Desk</b> & co")
+        for opened in (self.win._open_build_flash_dialog, self.win._open_backup_dialog):
+            opened()
+            dlg = self.win._open_flash_dialog()
+            self.assertIn("Desk", dlg.windowTitle())
+            dlg.close()
+        self.name("ignored", ok=False)
+        self.assertEqual(trackball_names.get("S-a"), "<b>Desk</b> & co")
+        self.name("")
+        self.assertEqual(combo.itemText(0), "A+ …S-a, USB 3-1.1")
+
+    def test_without_a_name_the_log_has_only_the_model(self):
+        self.win._open_build_flash_dialog()
+        dlg = self.win._open_flash_dialog()
+        self.assertIn("…S-a", dlg.windowTitle())
+        with self.assertLogs(cd.get_logger(), "INFO") as log:
+            dlg._say("hello")
+        self.assertEqual(log.records[0].device.strip("[] "), "A+")
+        self.assertNotIn("S-a", "".join(log.output))
+
+    def test_naming_behind_a_preview_but_not_offline(self):
+        self.win._preview = mock.Mock()
+        self.win._preview.live.device = self.source
+        self.win.device = MockPloopyDevice(model=MODEL_APLUS)
+        self.name("Desk")
+        self.assertEqual(trackball_names.get("S-a"), "Desk")
+        self.assertFalse(self.win.btn_name.isHidden())
+        self.win._preview = None
+        self.win._show_device_name()
+        self.assertTrue(self.win.btn_name.isHidden())
+        self.assertFalse(self.win.act_name.isEnabled())
+        self.win.device = self.source
 
     def test_unsaved_changes_when_switching(self):
         self.win._open_copy_dialog()

@@ -19,6 +19,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import trackball_copy as tc
+from . import trackball_names
 from .basic_ui import MAIN_STYLE, heading, muted
 from .devices import DeviceModel
 from .hid_device import DiscoveredDevice
@@ -49,6 +50,7 @@ class CopyDialog(QDialog):
     telemetry = None
     stageChanged = pyqtSignal(str)
     flashed = pyqtSignal()  # never emitted: nothing is flashed
+    named = pyqtSignal()  # one of the two got a name
     _written = pyqtSignal(object, object)
 
     def __init__(
@@ -90,6 +92,7 @@ class CopyDialog(QDialog):
         v = QVBoxLayout(self)
         self.status = heading(PRESS_FROM)
         self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)  # it can hold the user's name for a trackball
         v.addWidget(self.status)
         self.lbl_text = QLabel()
         self.lbl_text.setWordWrap(True)
@@ -97,6 +100,8 @@ class CopyDialog(QDialog):
         cards = QHBoxLayout()
         self.card_from = TrackballCard("Copy from", model)
         self.card_to = TrackballCard("Overwrite", model, warn=True)
+        for card in (self.card_from, self.card_to):
+            card.named.connect(self.named)
         between = QVBoxLayout()
         arrow = heading("→", 2.0)
         arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -377,8 +382,10 @@ class CopyDialog(QDialog):
     def _named(card: TrackballCard) -> str:
         """For the screen, never for the log."""
         apart = told_apart_by(card.found) if card.found is not None else []
-        side = "left" if not card.warns else "right"
-        return f"the one on the {side}" + (f" ({', '.join(apart)})" if apart else "")
+        side = f"on the {'right' if card.warns else 'left'}"
+        if card.found is not None and trackball_names.get(card.found.serial):
+            return f"{trackball_names.title(card.found)}, {side}"
+        return f"the one {side}" + (f" ({', '.join(apart)})" if apart else "")
 
     def _write(self, setup: tc.Setup, putting_back: bool) -> None:
         self._timer.stop()  # from here on only the thread talks to it
@@ -403,6 +410,7 @@ class CopyDialog(QDialog):
 
     def _on_written(self, lost: str, error: Optional[Exception]) -> None:
         self._thread = None
+        name = trackball_names.get(self._chosen[0].serial) if self._chosen is not None else ""
         where = f"Its old setup is in the backup {self._backup.name} (Profiles page, Backups)."
         if error is not None:
             self._log(f"writing failed: {error}", logging.WARNING)
@@ -414,10 +422,10 @@ class CopyDialog(QDialog):
                       can_put_back=not self._putting_back)
         elif self._putting_back:
             self.card_to.show_keys(self._old.keymap[0])
-            self._end("✔ The other trackball has its old setup again", "Everything was read again and compared.")
+            self._end(f"✔ {name or 'The other trackball'} has its old setup again", "Everything was read again and compared.")
         else:
             self.card_to.show_keys(self._setup.keymap[0])
-            self._end("✔ Copied", f"Everything was read again and is the same. {where} Was it the wrong one? Undo puts its "
+            self._end(f"✔ Copied to {name}" if name else "✔ Copied", f"Everything was read again and is the same. {where} Was it the wrong one? Undo puts its "
                                   "old setup back.", can_put_back=True)
 
     def put_back(self) -> None:

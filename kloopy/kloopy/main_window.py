@@ -59,7 +59,8 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .glyphs import CW, rotation_icon
-from . import platform_support, resources
+from . import platform_support, resources, trackball_names
+from .name_dialog import ask_name
 from .qt_util import submenu
 from .canvas import TrackballCanvas
 from .custom_channel import (
@@ -325,24 +326,26 @@ class KdeLayer3Dialog(QDialog):
 def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     """Dropdown labels; for the screen only, as they can hold a part of the serial number.
 
-    Two of a model are told apart by the end of their serial number and their USB port, or if that isn't
+    The user's own name comes first. Two of a model without one are told apart by the end of their serial
+    number and their USB port, or if that isn't
     enough by a number. A single one: Linux shows the short /dev/hidrawN node; Windows and macOS paths are
     long and unreadable, so there it is only the model name."""
     models = [d.model.model_id for d in discovered]
     names = []
     for d in discovered:
-        name = d.model.short_name
-        if models.count(d.model.model_id) > 1:
-            name += (f" …{d.short_serial}" if d.short_serial else "") + (f" (USB {d.usb_port})" if d.usb_port else "")
-        elif platform_support.IS_LINUX:
-            name += f" ({d.path})"
-        names.append(name)
+        alone = models.count(d.model.model_id) == 1
+        if trackball_names.get(d.serial) or (not alone and (d.serial or d.usb_port)):
+            names.append(trackball_names.title(d, alone))
+        else:
+            names.append(d.model.short_name + (f" ({d.path})" if alone and platform_support.IS_LINUX else ""))
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
 class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
+
+    _own_name = ""  # the user's name for the trackball in the window
 
     def __init__(
         self,
@@ -430,6 +433,14 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.device_combo.setMinimumWidth(200)
         self.device_combo.currentIndexChanged.connect(self._on_device_combo_changed)
         top_bar.addWidget(self.device_combo)
+        self.lbl_device.setTextFormat(Qt.TextFormat.PlainText)  # it can hold the user's name for it
+        self.btn_name = QToolButton()
+        self.btn_name.setText("✎")
+        self.btn_name.setAutoRaise(True)
+        self.btn_name.setToolTip("Name this trackball…")
+        self.btn_name.setAccessibleName("Name this trackball")
+        self.btn_name.clicked.connect(self._name_trackball)
+        top_bar.addWidget(self.btn_name)
 
         self.status_badge = StatusBadge("Connecting…")
         self.status_badge.setStyleSheet("padding: 4px 6px;")
@@ -1157,6 +1168,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         act_export.triggered.connect(self._save_layout_json)
         file_menu.addAction(act_export)
 
+        self.act_name = QAction("&Name This Trackball…", self)
+        self.act_name.setStatusTip("Your own name for it, kept on this computer")
+        self.act_name.triggered.connect(self._name_trackball)
+        file_menu.addAction(self.act_name)
+
         self.act_copy = QAction("&Copy to Another Trackball…", self)
         self.act_copy.setStatusTip("Buttons, gestures, macros and settings, onto a second trackball of the same model")
         self.act_copy.triggered.connect(self._open_copy_dialog)
@@ -1376,6 +1392,50 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def _find_trackballs(self) -> List[DiscoveredDevice]:
         return list_connected_ploopy_devices()
 
+    # ---- the user's names for the trackballs (trackball_names.py) ----
+    def _real_device(self):
+        """The connected trackball, also behind a preview; None in the offline preview."""
+        dev = self._preview.live.device if self._preview is not None else self.device
+        return dev if getattr(dev, "device_path", None) and dev.connected else None  # the simulated one has no path
+
+    def _in_window(self) -> Tuple[Optional[DiscoveredDevice], bool]:
+        """What is known about that trackball, and whether it is the only one of its model."""
+        dev = self._real_device()
+        if dev is None:
+            return None, True
+        found = self._find_trackballs()
+        mine = next((d for d in found if d.path == dev.device_path), None)
+        return mine, mine is None or sum(d.model.model_id == mine.model.model_id for d in found) == 1
+
+    def _called(self) -> trackball_names.Called:
+        """For the windows that write to it."""
+        try:
+            mine, alone = self._in_window()
+        except Exception:  # enumeration trouble: the model is enough
+            mine, alone = None, True
+        if mine is None or (alone and not trackball_names.get(mine.serial)):
+            return trackball_names.only_model(self.model.short_name)
+        return trackball_names.called(mine, alone)
+
+    def _name_trackball(self) -> None:
+        mine, _alone = self._in_window()
+        if mine is None:
+            self._report("Connect a trackball to give it a name.")
+        elif ask_name(mine, self):
+            self._names_changed()
+
+    def _names_changed(self) -> None:
+        """Only the texts: nothing is read from the trackballs again."""
+        found = self._find_trackballs()
+        labels = {d.path: label for d, label in zip(found, device_labels(found))}
+        for i in range(self.device_combo.count()):
+            data = self.device_combo.itemData(i)
+            if data and data[0] == "hid" and data[2] in labels:
+                self.device_combo.setItemText(i, labels[data[2]])
+        if self._preview is None:
+            self._own_name = trackball_names.get(self._serial)
+        self._show_device_name()
+
     def _on_device_combo_changed(self, index: int) -> None:
         if self._syncing_device_combo or index < 0:
             return
@@ -1525,6 +1585,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def reconnect_device(self) -> None:
         self._poll_timer.stop()
         self.btn_live_test.setChecked(False)
+        self._own_name = ""
         error: Optional[str] = None
         try:
             info = self.device.connect()
@@ -1539,6 +1600,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             is_mock = isinstance(self.device, MockPloopyDevice)
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
             self._serial = self._look_up_serial()
+            self._own_name = trackball_names.get(self._serial)
             self._has_custom_fw = self.custom_fw_panel.attach_client(
                 client,
                 is_supported=self.model.supports_custom_fw,
@@ -2573,7 +2635,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
     def _log(self, msg: str, level: int = logging.INFO) -> None:
         model = getattr(self, "model", None)
-        get_logger().log(level, msg, extra={"device": model.short_name.replace("Ploopy ", "") if model else ""})
+        name = self._own_name or (model.short_name.replace("Ploopy ", "") if model else "")
+        get_logger().log(level, msg, extra={"device": name})
 
     def _report(self, msg: str, timeout: int = 4000, level: int = logging.INFO) -> None:
         if self._preview is not None:
@@ -3658,6 +3721,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
         dlg = BuildFlashDialog(
             self.model,
+            called=self._called(),
             reboot_to_bootloader=lambda: connected() and self._reboot_for_flash(),
             boot_state=self._boot_state,
             withdraw=self._withdraw_boot_request,
@@ -3750,6 +3814,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
         dlg = BackupDialog(
             self.model,
+            called=self._called(),
             reboot_to_bootloader=lambda: connected() and self._reboot_for_flash(),
             telemetry=self.custom_fw_panel.telemetry,
             before=before, after=after, boot_state=self._boot_state, withdraw=self._withdraw_boot_request, parent=self,
@@ -3835,12 +3900,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
                         custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
 
-        def in_window() -> Optional[DiscoveredDevice]:
-            return next((d for d in self._find_trackballs() if d.path == self.device.device_path), None)
-
-        dlg = CopyDialog(self.model, source=source, in_window=in_window, others=self._other_trackballs, open_device=open_device, select=select,
+        dlg = CopyDialog(self.model, source=source, in_window=lambda: self._in_window()[0], others=self._other_trackballs, open_device=open_device, select=select,
                          before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,
                          parent=self)
+        dlg.named.connect(self._names_changed)
         self._show_flash_dialog(dlg)
         dlg.start()
 

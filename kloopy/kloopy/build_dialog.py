@@ -46,7 +46,7 @@ from . import flash_backup
 from . import firmware_log
 from . import firmware_manager as fm
 from . import firmware_variants as fv
-from . import platform_support, resources
+from . import platform_support, resources, trackball_names
 from .basic_ui import MAIN_STYLE, heading, muted, short_file_name
 from .help_window import FLASH_STUCK, MAP_GONE, open_help
 from .boot_hold import LET_GO, LET_GO_S, BootHoldMixin
@@ -231,6 +231,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         can_backup: Optional[Callable[[], bool]] = None,
         read_settings: Optional[Callable[[], Optional[KeptSettings]]] = None,
         target_path: Optional[Callable[[], Optional[str]]] = None,
+        called: Optional[trackball_names.Called] = None,
     ) -> None:
         """backup() keeps the trackball's button map and macros right before flashing and returns
         where (None: the user cancelled; an exception stops the flash). can_backup: whether a
@@ -249,6 +250,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._boot_last = None
         self._backup = backup
         self._read_settings = read_settings
+        self._called = called or trackball_names.only_model(model.short_name)
         self._target_path = target_path or (lambda: None)
         self._followed = Followed()
         self._new_build: Tuple[Optional[fm.Recipe], str, bool] = (None, "", False)  # recipe, day, this source
@@ -309,7 +311,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._expect_stock = False  # the firmware being flashed is Ploopy's stock firmware
 
         # a window title shows "&" as is; only button and menu texts need "&&"
-        self.setWindowTitle(f"Firmware — {model.short_name}")
+        self.setWindowTitle(f"Firmware — {self._called.screen}")
         v = QVBoxLayout(self)
         self.lbl_steps = QLabel()
         v.addWidget(self.lbl_steps)
@@ -363,7 +365,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(heading(f"Which firmware should the {self.model.short_name} get?"))
+        which = heading("Which firmware should " + (self._called.screen if self._called.name else
+                                                    f"the {self._called.screen}") + " get?")
+        which.setTextFormat(Qt.TextFormat.PlainText)  # it can hold the user's name for it
+        v.addWidget(which)
         self._sources: Dict[str, QRadioButton] = {}
         self._details = QStackedWidget()
         panels = {READY: self._ready_panel, FILE: self._file_panel, LIBRARY: self._library_panel,
@@ -657,7 +662,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         v = QVBoxLayout(body)
         v.setContentsMargins(0, 0, 6, 0)
         v.addWidget(heading("Is this right?"))
-        now = QGroupBox("On the trackball now")
+        now = QGroupBox(f"On {self._called.screen} now".replace("&", "&&") if self._called.name else "On the trackball now")
         nl = QVBoxLayout(now)
         if telemetry is not None:
             text = running_firmware_text(self.model.model_id, telemetry.recipe_id, telemetry.build_date or "",
@@ -1004,7 +1009,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._append(("\n" if self.log.toPlainText() else "") + f"▶ {text}\n")
         self.status.setText(text)
         level = logging.WARNING if text.startswith(("✖", "⚠")) else logging.INFO
-        get_logger().log(level, f"Firmware: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
+        get_logger().log(level, f"Firmware: {text}", extra={"device": self._called.log})
 
     def _show_kind(self) -> None:
         """The build options only count for Kloopy's own firmware."""
@@ -1394,7 +1399,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             f"A bootloader drive (RPI-RP2) is already mounted at {mnt}.\n\n"
             "It may belong to another device, such as a second trackball or a Raspberry Pi Pico. "
             f"Firmware for the {self.model.short_name} can damage a different board.\n\n"
-            f"Copy the {self.model.short_name} firmware to it?",
+            f"Copy the firmware for {self._called.screen} to it?",
         )
         return ans == QMessageBox.StandardButton.Yes
 
@@ -1569,7 +1574,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             self._finish("⚠ The firmware is flashed, but not everything was put back.", MAP_GONE)
         else:
             self._set_step("done")
-            self._finish("✔ Done. You can close this window.")
+            self._finish(f"✔ Done{': ' + self._called.name + ' has its new firmware' if self._called.name else ''}. "
+                         "You can close this window.")
         self.flashed.emit()
         return True
 
@@ -1607,7 +1613,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
 
     def _log_only(self, text: str) -> None:
         self._append(f"  {text}\n")
-        get_logger().warning(f"Firmware: {text}", extra={"device": self.model.short_name.replace("Ploopy ", "")})
+        get_logger().warning(f"Firmware: {text}", extra={"device": self._called.log})
 
     def _file_date(self) -> str:
         """The day the firmware being flashed was built ("2026-12-25"), "" when nothing says so."""

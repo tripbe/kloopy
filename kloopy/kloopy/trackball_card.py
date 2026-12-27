@@ -5,14 +5,15 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QFrame, QLabel, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
-from . import firmware_log
+from . import firmware_log, trackball_names
 from .basic_ui import heading
 from .canvas import TrackballCanvas
 from .devices import DeviceModel, buttons_only
 from .hid_device import DiscoveredDevice
+from .name_dialog import ask_name
 
 
 def told_apart_by(found: DiscoveredDevice) -> List[str]:
@@ -29,6 +30,8 @@ class TrackballCard(QFrame):
     """title: what this one is for. warn: it gets overwritten; told by a sign, a dashed frame and words, not
     by colour alone."""
 
+    named = pyqtSignal()
+
     def __init__(self, title: str, model: DeviceModel, warn: bool = False, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.found: Optional[DiscoveredDevice] = None
@@ -38,7 +41,14 @@ class TrackballCard(QFrame):
             "3px dashed #d9480f" if warn else "2px solid palette(mid)"))
         v = QVBoxLayout(self)
         self.lbl_title = heading(("⚠ " if warn else "") + title, 1.1)
-        v.addWidget(self.lbl_title)
+        top = QHBoxLayout()
+        top.addWidget(self.lbl_title, stretch=1)
+        self.btn_name = QPushButton("Name It…")
+        self.btn_name.setToolTip("Give this trackball a name, so you can tell it from the other one next time")
+        self.btn_name.setAutoDefault(False)
+        self.btn_name.clicked.connect(self._ask_name)
+        top.addWidget(self.btn_name)
+        v.addLayout(top)
         self.stack = QStackedWidget()
         self.lbl_empty = QLabel("Press a button on it")
         self.lbl_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -66,12 +76,21 @@ class TrackballCard(QFrame):
         self.found = None
         self.stack.setCurrentWidget(self.lbl_empty)
         self.lbl_about.setText("\n" * 2)  # as high as with a trackball
+        self.btn_name.hide()
         self.show_pressed([])
 
     def show_trackball(self, found: Optional[DiscoveredDevice], keys: List[int]) -> None:
         """keys: its buttons on layer 0."""
         self.found = found
-        lines = [self._name]
+        self._show_about()
+        self.show_keys(keys)
+        self.stack.setCurrentWidget(self.picture)
+
+    def _show_about(self) -> None:
+        found = self.found
+        name = trackball_names.get(found.serial) if found is not None else ""
+        self.btn_name.setVisible(found is not None and bool(found.serial) and not name)
+        lines = [trackball_names.title(found) if name else self._name]
         if found is not None:
             lines.append(" · ".join(told_apart_by(found)))
             # without a serial number the record can't tell two of a model apart
@@ -79,8 +98,11 @@ class TrackballCard(QFrame):
             if last:
                 lines.append(f"Flashed by Kloopy: {last[0].when}")
         self.lbl_about.setText("\n".join(filter(None, lines)))
-        self.show_keys(keys)
-        self.stack.setCurrentWidget(self.picture)
+
+    def _ask_name(self) -> None:
+        if self.found is not None and ask_name(self.found, self):
+            self._show_about()
+            self.named.emit()
 
     def show_keys(self, keys: List[int]) -> None:
         self.picture.set_layer_state(0, keys)
