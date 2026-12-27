@@ -148,5 +148,104 @@ class TwoTrackballsTests(unittest.TestCase):
             self.assertEqual(tray.act_learn.text(), "Learn gestures")  # only one left
 
 
+class TrackballNamesTests(unittest.TestCase):
+    """The user's own names for trackballs (trackball_names.py) in the tray and the log."""
+
+    SERIALS = {"a": "E6614103E7A1B2C3", "b": "E6614103E7D4E5F6"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        p = mock.patch("kloopy.trackball_names.default_config_dir", lambda: self.base)
+        p.start()
+        self.addCleanup(p.stop)
+        self.devs = {k: MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for k in ("a", "b")}
+        self.ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            out = []
+            for key, dev in self.devs.items():
+                if key not in known:
+                    link = hud.DeviceLink(dev, key, self.SERIALS.get(key, ""))
+                    if link.start():
+                        out.append(link)
+            return out
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: set(self.devs))
+        self.ctl.scan()
+        self.a, self.b = self.ctl.links["a"], self.ctl.links["b"]
+
+    def tearDown(self):
+        self.ctl.stop()
+        self.ring.deleteLater()
+
+    def name(self, key, text):
+        from kloopy import trackball_names
+        trackball_names.put(self.SERIALS[key], text)
+
+    def test_named_and_unnamed(self):
+        self.name("b", "Desk")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), "Desk")
+        self.assertEqual(hud.link_label(self.ctl.links, self.a), N + " (1)")  # two of one model
+
+    def test_tray_uses_the_name_and_reads_it_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tray = hud.HudTray(self.ctl, Path(tmp) / "hud.json", app)
+            self.addCleanup(tray.icon.hide)
+            self.ctl.layer_changed.emit(self.b)
+            self.assertEqual(tray.act_learn.text(), f"Learn gestures ({N} (2))")
+            self.name("b", "Desk")  # given in Kloopy while the guide runs
+            tray._menu.aboutToShow.emit()  # the menu opens
+            self.assertEqual(tray.act_learn.text(), "Learn gestures (Desk)")
+            self.assertEqual(tray._layers_menu.title(), "Go to layer (Desk)")
+            self.assertIn("Desk: L0", tray.tooltip(self.ctl.settings))
+            self.name("b", "Travel")
+            tray._menu.aboutToShow.emit()
+            self.assertEqual(tray.act_learn.text(), "Learn gestures (Travel)")
+
+    def test_no_serial_number(self):
+        self.b.serial = ""
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+        self.assertEqual(self.b.log_name(), N.removeprefix("Ploopy "))
+
+    def test_damaged_names_file(self):
+        from kloopy import trackball_names
+        (self.base / trackball_names.FILE_NAME).write_text("{not json", encoding="utf-8")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+        (self.base / trackball_names.FILE_NAME).write_text('{"schema": "other", "names": 5}', encoding="utf-8")
+        self.assertEqual(hud.link_label(self.ctl.links, self.b), N + " (2)")
+
+    def test_log_never_has_the_serial_or_port(self):
+        self.name("a", "Desk")
+        with self.assertLogs("kloopy.hud", "INFO") as logs:
+            self.ctl._drop("a", Exception("unplugged"))
+            self.ctl._drop("b", Exception("unplugged"))
+        text = "\n".join(logs.output)
+        self.assertIn("Desk", text)
+        for serial in self.SERIALS.values():
+            self.assertNotIn(serial, text)
+            self.assertNotIn(serial[-4:], text)
+        self.assertNotIn(" a ", text)  # the key (a device path for real trackballs)
+
+
+class KeepUnknownSettingsTests(unittest.TestCase):
+    def test_save_keeps_keys_it_does_not_know(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            path.write_text(json.dumps({"size": 400, "trackballs": {"X": {"size": 300}}}), encoding="utf-8")
+            s = hud.load_settings(path)
+            s.size = 500
+            hud.save_settings(s, path)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["trackballs"], {"X": {"size": 300}})  # for a later version
+            self.assertEqual(data["size"], 500)
+            path.write_text("damaged", encoding="utf-8")
+            hud.save_settings(s, path)  # a damaged file is simply replaced
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["size"], 500)
+
+
 if __name__ == "__main__":
     unittest.main()
