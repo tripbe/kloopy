@@ -115,6 +115,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   Names and notes from imported files are always shown as plain text, so they can't change how a
   question looks before something is written to the trackball. Only actions dragged inside Kloopy can be
   dropped on a button.
+  A damaged or malicious layout file can no longer freeze Kloopy with its macros, and the settings folder is readable
+  only by you from the start.
 - **Start at login** works from folders with special characters in their name (`%`, `$`), and always starts
   Kloopy itself, also when it was opened from another program's AppImage.
 - Kloopy no longer flashes its ready-made firmware when the checksum list is missing.
