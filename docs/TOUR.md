@@ -141,7 +141,8 @@ With the Kloopy firmware, these settings change over USB, without flashing.
 - **Pointer acceleration on the trackball** (Pointer & Scrolling page): slow movements get slower and more
   precise, fast ones keep the full DPI, the same on every computer. It is off at first and well worth
   trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
-  burkfers and Wimads. The **?** beside it explains the values and draws the curve they make, live.
+  burkfers and Wimads. The **?** beside it explains the values and draws the curve they make, live. Other settings whose
+  name doesn't say enough have a **?** too.
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 

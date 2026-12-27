@@ -5,8 +5,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.6.0 (2026-12-27)
 
-- **A "?" beside Pointer acceleration** opens a small window that says what it is for and what to try first, with a
-  curve that follows your values while you change them.
+- **A "?" beside ten settings**, from pointer acceleration to tap / hold, opens a small window that says what the setting
+  is for and what to try first. It stays open while you change things. The one for acceleration draws a curve that
+  follows your values; drag scroll and gestures have a short animation.
 - **Help → Kloopy Help** (F1): what to do when the trackball isn't found, flashing stops, buttons are gone, or
   the pointer doesn't move. It works offline, and a Help button opens the right topic when no trackball is
   found, a flash fails, or your buttons couldn't be put back. **Copy Details for a Report** collects the
