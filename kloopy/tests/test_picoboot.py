@@ -1,5 +1,6 @@
 """Reading a trackball's flash, against a simulated bootloader."""
 
+import importlib.util
 import re
 import struct
 import unittest
@@ -77,6 +78,36 @@ class PicobootTests(unittest.TestCase):
         self.assertEqual({pb.EXCLUSIVE_ACCESS, pb.REBOOT, pb.EXIT_XIP, pb.READ}, {0x01, 0x02, 0x06, 0x84})
         used = set(re.findall(r"_command\((\w+)", Path(pb.__file__).read_text(encoding="utf-8")))
         self.assertEqual(used - {"self"}, {"EXCLUSIVE_ACCESS", "EXIT_XIP", "READ", "REBOOT"})
+
+    @unittest.skipUnless(importlib.util.find_spec("usb"), "pyusb is not installed")
+    def test_what_goes_over_usb(self):
+        """The interface it takes and the reset request, byte for byte (pico-sdk: picoboot_reset)."""
+        def end(address):
+            e = mock.Mock(bEndpointAddress=address)
+            e.read.return_value = b"xy"
+            return e
+
+        class Interface(list):
+            def __init__(self, number, cls, ends):
+                super().__init__(ends)
+                self.bInterfaceNumber, self.bInterfaceClass, self.bNumEndpoints = number, cls, len(ends)
+
+        out, in_ = end(0x03), end(0x84)
+        dev = mock.Mock()
+        dev.get_active_configuration.return_value = [Interface(0, 0x08, [end(0x81), end(0x02)]),
+                                                     Interface(1, 0xFF, [out, in_])]
+        with mock.patch("usb.util.claim_interface") as claim, mock.patch("usb.util.dispose_resources"), \
+                mock.patch("usb.control.get_status", side_effect=[1, 0]):
+            usb = pb._PyUsb(dev)
+            usb.reset()
+            claim.assert_called_once_with(dev, 1)
+            usb.write(b"abc")
+            self.assertEqual(usb.read(2), b"xy")
+            usb.close()
+        self.assertEqual(dev.ctrl_transfer.call_args[0][:4], (0x41, 0x41, 0, 1))
+        in_.clear_halt.assert_called_once()
+        out.clear_halt.assert_not_called()
+        self.assertEqual(out.write.call_args[0][0], b"abc")
 
 
 if __name__ == "__main__":

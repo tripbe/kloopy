@@ -18,6 +18,7 @@ CHUNK = 4096
 MAGIC = 0x431FD10B
 EXCLUSIVE_ACCESS, REBOOT, EXIT_XIP, READ = 0x01, 0x02, 0x06, 0x84
 IF_RESET = 0x41
+TO_INTERFACE = 0x41  # bmRequestType: vendor request to an interface
 TIMEOUT_MS = 3000
 
 
@@ -118,9 +119,12 @@ class _PyUsb:
         return bytes(self._call(self._in.read, n, TIMEOUT_MS))
 
     def reset(self) -> None:
+        import usb.control
+
         for end in (self._in, self._out):
-            self._call(end.clear_halt)
-        self._call(self._dev.ctrl_transfer, IF_RESET, 0, 0, self._number, None, TIMEOUT_MS)
+            if self._call(usb.control.get_status, self._dev, end) & 1:  # halted
+                self._call(end.clear_halt)
+        self._call(self._dev.ctrl_transfer, TO_INTERFACE, IF_RESET, 0, self._number, None, TIMEOUT_MS)
 
     def close(self) -> None:
         self._util.dispose_resources(self._dev)
