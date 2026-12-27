@@ -305,6 +305,8 @@ class PagesMixin:
 
             self.custom_fw_panel.chk_guide.setChecked(load_settings().enabled)
         self._refresh_basic()
+        if self.page == "profiles":
+            self._offer_copy()
 
     def _show_picture(self) -> None:
         per_layer = self.page == "gestures" and self.model.gesture_cells_col >= 0

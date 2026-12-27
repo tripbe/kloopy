@@ -1,0 +1,356 @@
+"""The window that copies one trackball's setup to another, with simulated trackballs."""
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_trackball_copy import configured  # noqa: E402
+from tests_support import qt_app  # noqa: E402
+from PyQt6.QtWidgets import QMessageBox  # noqa: E402
+
+from kloopy import build_dialog as bd  # noqa: E402
+from kloopy import copy_dialog as cd  # noqa: E402
+from kloopy import main_window as mw  # noqa: E402
+from kloopy import trackball_copy as tc  # noqa: E402
+from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
+from kloopy.hid_device import DiscoveredDevice, HidDeviceError, MockPloopyDevice  # noqa: E402
+from kloopy.profiles import ProfileStore, load_layout_json  # noqa: E402
+
+YES, NO = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+
+
+def found(path, serial="", model=MODEL_APLUS):
+    return DiscoveredDevice(path, model, model.name, 0x5043, 0x81DB, serial)
+
+
+class Ball(MockPloopyDevice):
+    held = False
+
+    def __init__(self, path="", like=None, **kw):
+        super().__init__(model=MODEL_APLUS, **kw)
+        self.device_path, self.closed = path, 0
+        if like is not None:
+            tc.write(tc.read_setup(like), self)
+
+    def get_matrix_state(self):
+        return [self.held] + [False] * (self.model.cols - 1)
+
+    def close(self):
+        self.closed += 1
+
+
+class CopyCase(unittest.TestCase):
+    def setUp(self):
+        self.app = qt_app()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.source, self.target = Ball("a", like=configured()), Ball("b")
+        self.connected = {"b": self.target}
+        self.serials = {"b": "S-b", "c": "S-c", "b2": "S-b"}
+        self.saved, self.answers, self.questions = [], [], []
+        self.unsaved_ok, self.backup_error = True, None
+
+        def question(_parent, _title, text, *_a):
+            self.questions.append(text)
+            return self.answers.pop(0)
+
+        p = mock.patch.object(QMessageBox, "question", question)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def window(self):
+        def save(setup):
+            if self.backup_error:
+                raise self.backup_error
+            self.saved.append(setup)
+            return Path("backup_aplus_pre-copy.json")
+
+        dlg = cd.CopyDialog(
+            MODEL_APLUS, source=lambda: self.source,
+            others=lambda: [found(p, self.serials[p]) for p in self.connected],
+            open_device=lambda f: self.connected[f.path], before=lambda: self.unsaved_ok, save_backup=save)
+        dlg.show()
+        dlg.start()
+        dlg._timer.stop()
+
+        def close():
+            dlg._stage_now = "done"
+            dlg.close()
+            dlg.deleteLater()
+        self.addCleanup(close)
+        return dlg
+
+    def press(self, dlg, ball):
+        dlg._poll()
+        ball.held = True
+        dlg._poll()
+        ball.held = False
+        dlg._poll()
+
+    def wait(self, dlg):
+        until = time.monotonic() + 10
+        while dlg.stage == "copying" and time.monotonic() < until:
+            self.app.processEvents()
+        self.assertNotEqual(dlg.stage, "copying")
+
+    def copy(self, dlg):
+        self.answers = [YES]
+        dlg.btn_copy.click()
+        self.wait(dlg)
+
+
+class WindowTests(CopyCase):
+    def test_copies_after_the_question_and_the_backup(self):
+        before, source = tc.read_setup(self.target), tc.read_setup(self.source)
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.assertEqual(dlg.stage, "ask")
+        self.assertIn("2 buttons", dlg.lbl_text.text())
+        self.assertIn("Macros", dlg.lbl_text.text())
+        self.assertTrue(tc.compare(before, tc.read_setup(self.target)).same)  # nothing yet
+        self.answers = [NO]
+        dlg.btn_copy.click()
+        self.assertEqual((dlg.stage, self.saved), ("ask", []))
+        self.copy(dlg)
+        self.assertTrue(dlg.status.text().startswith("✔ Copied"), dlg.status.text())
+        self.assertIn("Everything on the", self.questions[-1])
+        self.assertTrue(tc.compare(before, self.saved[0]).same)
+        self.assertTrue(tc.compare(source, tc.read_setup(self.target)).same)
+        self.assertTrue(tc.compare(source, tc.read_setup(self.source)).same)
+        self.assertFalse(dlg.btn_back.isVisible())
+        self.assertEqual((self.target.closed, self.source.closed), (1, 0))
+
+    def test_only_a_press_on_the_other_one_counts(self):
+        dlg = self.window()
+        self.press(dlg, self.source)
+        self.assertEqual(dlg.stage, "press")
+        self.assertIn("copied from", dlg.lbl_text.text())
+        self.target.held = self.source.held = True
+        dlg._poll()
+        dlg._poll()
+        self.assertIsNone(dlg._chosen)
+        self.source.held = False
+        dlg._poll()  # still held from before
+        self.assertIsNone(dlg._chosen)
+        self.target.held = False
+        dlg._poll()
+        self.target.held = True
+        dlg._poll()
+        dlg._poll()
+        self.assertEqual((dlg.stage, dlg.status.text()), ("press", "Let go of the button"))
+        self.source.held, self.target.held = True, False
+        dlg._poll()
+        self.assertEqual(dlg.stage, "press")  # not before all are let go
+        self.source.held = False
+        dlg._poll()
+        self.assertEqual(dlg.stage, "ask")
+
+    def test_a_button_held_from_the_start_does_not_choose(self):
+        self.target.held = True
+        dlg = self.window()
+        dlg._poll()
+        dlg._poll()
+        self.assertIsNone(dlg._chosen)
+
+    def test_three_trackballs(self):
+        third = self.connected["c"] = Ball("c")
+        dlg = self.window()
+        self.press(dlg, third)
+        self.assertEqual((third.closed, self.target.closed), (0, 1))
+        untouched = tc.read_setup(self.target)
+        self.copy(dlg)
+        self.assertTrue(tc.compare(tc.read_setup(self.source), tc.read_setup(third)).same)
+        self.assertTrue(tc.compare(untouched, tc.read_setup(self.target)).same)
+
+    def test_nothing_to_do_or_not_possible(self):
+        self.connected["b"] = self.target = Ball("b", like=self.source)
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.assertEqual(dlg.stage, "done")
+        self.assertIn("already have the same", dlg.status.text())
+        self.connected["b"] = self.target = Ball("b", layer_gestures=True)
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.assertEqual(dlg.stage, "done")
+        self.assertIn("Flash it", dlg.lbl_text.text())
+        self.assertFalse(dlg.btn_copy.isVisible())
+
+    def test_changed_since_it_was_shown(self):
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.source.set_keycode(1, 1, 0x0007)
+        dlg.btn_copy.click()  # no question yet: the new difference is shown first
+        self.assertEqual((dlg.stage, self.questions, self.saved), ("ask", [], []))
+        self.assertIn("in the meantime", dlg.lbl_text.text())
+        self.copy(dlg)
+        self.assertEqual(self.target.get_keymap()[1][1], 0x0007)
+
+    def test_no_backup_no_copy(self):
+        self.backup_error = OSError("disk full")
+        before = tc.read_setup(self.target)
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.answers = [YES]
+        dlg.btn_copy.click()
+        self.assertEqual(dlg.stage, "done")
+        self.assertIn("disk full", dlg.lbl_text.text())
+        self.assertTrue(tc.compare(before, tc.read_setup(self.target)).same)
+
+    def test_unsaved_changes_first(self):
+        dlg = self.window()
+        self.press(dlg, self.target)
+        self.unsaved_ok = False
+        dlg.btn_copy.click()
+        self.assertEqual((dlg.stage, self.questions), ("ask", []))
+
+    def test_goes_away_while_writing_and_gets_its_backup_back(self):
+        before = tc.read_setup(self.target)
+        dlg = self.window()
+        self.press(dlg, self.target)
+        with mock.patch.object(self.target, "write_macro_buffer", side_effect=HidDeviceError("gone")):
+            self.copy(dlg)
+        self.assertIn("mix of both", dlg.status.text())
+        self.assertFalse(tc.compare(before, tc.read_setup(self.target)).same)
+        self.connected = {"c": Ball("c")}  # another one is there, not this one
+        dlg.btn_back.click()
+        self.assertIn("isn't there yet", dlg.status.text())
+        self.assertTrue(dlg.btn_back.isVisible())
+        self.connected["b2"] = self.target  # back, under another path
+        dlg.btn_back.click()
+        self.wait(dlg)
+        self.assertTrue(dlg.status.text().startswith("✔"), dlg.lbl_text.text())
+        self.assertTrue(tc.compare(before, tc.read_setup(self.target)).same)
+
+    def test_says_what_did_not_arrive(self):
+        dlg = self.window()
+        self.press(dlg, self.target)
+        with mock.patch.object(tc, "write", return_value="buttons"):
+            self.copy(dlg)
+        self.assertIn("buttons", dlg.lbl_text.text())
+        self.assertTrue(dlg.btn_back.isVisible())
+
+    def test_macros_are_read_again_too(self):
+        dlg = self.window()
+        self.press(dlg, self.target)
+        with mock.patch.object(self.target, "write_macro_buffer"):
+            self.copy(dlg)
+        self.assertIn("Different after reading it again: macros", dlg.lbl_text.text())
+
+    def test_cannot_be_closed_while_writing(self):
+        dlg = self.window()
+        dlg._go("copying")
+        with mock.patch.object(QMessageBox, "information") as told:
+            self.assertFalse(dlg.close())
+        told.assert_called_once()
+
+    def test_a_trackball_goes_away_before(self):
+        dlg = self.window()
+        with mock.patch.object(self.target, "get_matrix_state", side_effect=HidDeviceError("gone")):
+            dlg._poll()
+        self.assertIn("no longer connected", dlg.status.text())
+        dlg = self.window()
+        self.source = None
+        dlg._poll()
+        self.assertEqual(dlg.stage, "done")
+
+
+class MainWindowTests(CopyCase):
+    def setUp(self):
+        super().setUp()
+        self.balls = {"a": self.source, "b": self.target}
+        self.list = [found("a", "S-a"), found("b", "S-b")]
+
+        self.win = mw.MainWindow(device=self.source, store=ProfileStore(base_dir=self.tmp / "s"))
+        self.addCleanup(self.close)
+        for p in (mock.patch.object(self.win, "_find_trackballs", lambda: list(self.list)),
+                  mock.patch.object(self.win, "_confirm_unsaved", return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        # isinstance(self.device, PloopyDevice) with the mock class
+        balls = self.balls
+
+        class Fake(Ball):
+            def __new__(cls, device_path=None, **_kw):
+                return balls[device_path]
+
+            def __init__(self, **_kw):
+                pass
+
+        p = mock.patch.object(mw, "PloopyDevice", Fake)
+        p.start()
+        self.addCleanup(p.stop)
+        for ball in (self.source, self.target):
+            ball.__class__ = mw.PloopyDevice
+
+    def close(self):
+        dlg = self.win._open_flash_dialog()
+        if dlg is not None:
+            getattr(dlg, "_timer").stop()
+            dlg._stage_now = "done"
+            dlg.close()
+        self.win._on_flash_stage("done")
+        self.win.close()
+
+    def test_only_offered_with_a_second_one_of_the_model(self):
+        for others, there in (([], False), ([found("c", "", MODEL_ADEPT)], False), ([found("b")], True)):
+            self.list = [found("a")] + others
+            self.win._offer_copy()
+            self.assertEqual((self.win.act_copy.isVisible(), not self.win.profiles_tab.btn_copy.isHidden()),
+                             (there, there))
+
+    def test_the_whole_way(self):
+        before = tc.read_setup(self.target)
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.assertEqual([f.path for f, _d in dlg._open_ones], ["b"])
+        self.press(dlg, self.target)
+        self.assertTrue(self.win.centralWidget().isEnabled())
+        stages = []
+        dlg.stageChanged.connect(lambda s: stages.append((s, self.win.centralWidget().isEnabled())))
+        self.copy(dlg)
+        self.assertEqual(stages[-2:], [("copying", False), ("done", True)])
+        self.assertTrue(tc.compare(tc.read_setup(self.source), tc.read_setup(self.target)).same)
+        (path,) = (self.tmp / "s").rglob("*pre*copy*.json")
+        kept = load_layout_json(path, expected_model=MODEL_APLUS)
+        self.assertEqual(kept.keymap, before.keymap)
+        self.assertEqual(kept.custom_config, before.settings.config)
+
+    def test_one_window_together_with_the_flash_window(self):
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.win._open_copy_dialog()
+        self.assertIs(self.win._open_flash_dialog(), dlg)
+        dlg._go("copying")
+        self.win._open_build_flash_dialog()
+        self.assertIs(self.win._open_flash_dialog(), dlg)
+        with mock.patch.object(QMessageBox, "information"):
+            self.assertFalse(self.win.close())
+        dlg._go("ask")
+        self.win._open_build_flash_dialog()
+        flash = self.win._open_flash_dialog()
+        self.assertIsInstance(flash, bd.BuildFlashDialog)
+        flash._stage = "wait_rp2"
+        self.win._open_copy_dialog()
+        self.assertIs(self.win._open_flash_dialog(), flash)
+        flash._stage = "idle"
+
+    def test_never_opens_the_source(self):
+        """PloopyDevice looks for the model elsewhere when a path is gone."""
+        self.balls["b"] = self.source
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        self.assertEqual(dlg.stage, "done")
+        self.assertIn("can't be opened", dlg.status.text())
+
+
+if __name__ == "__main__":
+    unittest.main()

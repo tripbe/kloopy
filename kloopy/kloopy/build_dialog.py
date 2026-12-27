@@ -207,7 +207,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
     It is only called after the click on Flash, never by turning a page: the hold has 10 s.
     """
 
-    is_backup = False  # backup_dialog.BackupDialog
+    kind = "flash"  # "backup": backup_dialog.py, "copy": copy_dialog.py
     doing = "flashed"
     # emitted after a successful flash, once after_flash (if any) has run
     flashed = pyqtSignal()

@@ -47,7 +47,7 @@ class BackupDialog(BootHoldMixin, QDialog):
     after(restore): reconnects, puts them back if they were reset, returns a line about it.
     """
 
-    is_backup = True
+    kind = "backup"
     doing = "backed up"
     stageChanged = pyqtSignal(str)
     flashed = pyqtSignal()  # it ended with the trackball connected again, as for the flash window

@@ -43,6 +43,7 @@ def move_to_trash(path: Path) -> bool:
 
 
 class ProfilesTab(QWidget):
+    copyRequested = pyqtSignal()
     saveRequested = pyqtSignal()
     previewRequested = pyqtSignal(object)  # Path
     exportRequested = pyqtSignal(object)  # Path
@@ -121,6 +122,11 @@ class ProfilesTab(QWidget):
         for b in (self.btn_save, self.btn_tidy, self.btn_preview, self.btn_more):
             self.buttons.addWidget(b)
         v.addLayout(self.buttons)
+        self.btn_copy = QPushButton("Copy to Another Trackball…")
+        self.btn_copy.setToolTip("Copies buttons, gestures, macros and settings to a second trackball of the same model")
+        self.btn_copy.clicked.connect(lambda: self.copyRequested.emit())
+        self.btn_copy.hide()  # the main window shows it when there is one
+        v.addWidget(self.btn_copy, alignment=Qt.AlignmentFlag.AlignLeft)
         self.menu: Optional[QMenu] = None
         self._view_changed()
 
