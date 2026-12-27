@@ -147,6 +147,17 @@ After that:
 - **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
 - **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
 
+## Copy one trackball to another (0.7, agreed 2026-12-27)
+
+"Copy to another trackball…" for two of the same model that are plugged in. By hand it works today: export all
+layers, choose the other trackball, import.
+
+- Copies buttons, gestures, macros, Tap / Hold and all settings, not the firmware. If the target's firmware has no
+  place for something, say so before writing, and offer to flash the same firmware first.
+- Preview and differences first, then a full backup of the target, write, read back and compare.
+- Make sure it is the right one: ask for a button press on the target instead of relying on a number in a list.
+- Same model only at first. Names are kept per model, so there is nothing to copy.
+
 ## macOS: two trackballs of the same model after a flash (agreed 2026-12-22)
 
 macOS gives a trackball a new hidapi path (`DevSrvsID:<RegistryEntryID>`) every time it
