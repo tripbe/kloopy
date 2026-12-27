@@ -152,6 +152,13 @@ After that:
 - One ring window; it takes the settings of the trackball that sent the event, and keeps them while it is open.
 - The settings window gets "Settings for:" only when two trackballs are known, with a way back to the default.
 
+## Gesture guide: every trackball in the tray menu (0.7, agreed 2026-12-28)
+
+- With two trackballs the menu's "Go to layer", "Back to layer 0" and "Learn gestures" are only for the one whose layer
+  changed last. The other one seems to be missing.
+- With more than one connected, give each its own submenu, by name, with its layers and these entries. With one, the
+  menu stays as it is. The icon goes on showing the layer of the one used last.
+
 ## Layer, macro and action names per trackball (0.7, agreed 2026-12-27)
 
 - Now they are kept per model (`layer_names.json` and the like), so two Adepts share them: renaming a layer on one
