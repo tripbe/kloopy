@@ -290,8 +290,13 @@ file: the firmware, settings, buttons and macros. Flash that file later to get e
 readable in it, so think before you share one.
 
 **Copy to Another Trackball…** (File menu and Profiles page, while two of the same model are connected) puts one
-trackball's buttons, gestures, macros, Tap / Hold and settings on the other. Press a button on the one to overwrite;
-Kloopy shows what differs, asks, and backs it up first. The firmware isn't copied.
+trackball's buttons, gestures, macros, Tap / Hold and settings on the other. Press a button on the one to copy from,
+then one on the one to overwrite. Every press lights up in its picture, so you can check the direction before you
+confirm. Kloopy shows what differs, asks, backs up the one to overwrite, and can undo the copy. The firmware isn't
+copied.
+
+**Name This Trackball…** (File menu, or the pencil beside the list) tells several trackballs apart. The name belongs to
+the trackball and stays on this computer.
 
 ![Step 2: what the trackball runs now, and what it gets](screenshots/flash-check.png)
 

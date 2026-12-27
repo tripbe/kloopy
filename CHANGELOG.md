@@ -53,7 +53,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Set up building** (Expert mode): shows step by step what is missing to build your own firmware, with the commands.
   The installed app can now build in your own copy of Kloopy on GitHub; before, only the project's owner could.
 - **Copy one trackball to another** of the same model (File menu, Profiles page): buttons, gestures, macros, Tap / Hold
-  and settings. You press a button on the one to overwrite, see what differs, and it is backed up first.
+  and settings. A button press on each says which is which, you see what differs, and the one to overwrite is backed
+  up first. The copy can be undone.
 - **Name your trackballs**, for example “Desk” and “Travel”. The name stays on this computer.
 - **Two trackballs of the same model**: Kloopy knows them apart by their serial numbers, also while
   flashing, and never reconnects to the other one by itself.

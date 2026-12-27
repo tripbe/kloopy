@@ -267,6 +267,9 @@ capability byte and still jumps at once.
 │  ├── followed.py        Which of two alike is being flashed      │
 │  ├── picoboot.py        Reads the flash in flashing mode         │
 │  ├── copy_dialog.py     The window for copying to another one    │
+│  ├── press_watch.py     Which trackball a button is pressed on   │
+│  ├── trackball_card.py  A trackball's picture, name and port     │
+│  ├── name_dialog.py     Gives a trackball a name                 │
 │  ├── trackball_copy.py  One trackball's setup to another         │
 │  ├── trackball_names.py The user's names for their trackballs    │
 │  ├── wheel_guard.py     Scrolling a page changes no field on it  │
