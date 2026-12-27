@@ -175,7 +175,7 @@ class DiscoveredDevice:
     @property
     def short_serial(self) -> str:
         """Enough to tell two apart on screen. Neither this nor the whole number goes into logs or files."""
-        return self.serial[-4:]
+        return self.serial[:16][-4:]  # QMK reports 16 bytes, an RP2040 has 8: the rest is alike on all
 
 
 @dataclass(frozen=True)

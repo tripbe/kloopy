@@ -54,6 +54,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   The installed app can now build in your own copy of Kloopy on GitHub; before, only the project's owner could.
 - **Copy one trackball to another** of the same model (File menu, Profiles page): buttons, gestures, macros, Tap / Hold
   and settings. You press a button on the one to overwrite, see what differs, and it is backed up first.
+- **Name your trackballs**, for example “Desk” and “Travel”. The name stays on this computer.
 - **Two trackballs of the same model**: Kloopy knows them apart by their serial numbers, also while
   flashing, and never reconnects to the other one by itself.
 - **Back up a trackball's firmware** (Expert mode, Linux and macOS): Kloopy reads all of it, together with its settings,
