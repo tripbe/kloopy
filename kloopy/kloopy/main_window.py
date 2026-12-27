@@ -3663,6 +3663,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             backup=backup,
             can_backup=connected,
             read_settings=read_settings,
+            target_path=lambda: self.device.device_path if connected() else None,
             after_flash=lambda restore: self._reconnect_after_reading() if dlg.brings_settings() else self._after_flash(
                 kept["keymap"] if restore else None, kept["macros"] if restore else None,
                 kept["settings"] if restore else None,
@@ -3750,6 +3751,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             reboot_to_bootloader=lambda: connected() and self._reboot_for_flash(),
             telemetry=self.custom_fw_panel.telemetry,
             before=before, after=after, boot_state=self._boot_state, withdraw=self._withdraw_boot_request, parent=self,
+            target_path=lambda: self.device.device_path if connected() else None,
         )
         self._show_flash_dialog(dlg)
 

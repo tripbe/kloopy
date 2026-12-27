@@ -23,7 +23,7 @@ from kloopy.custom_channel import (  # noqa: E402
     CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_BOOTLOADER, CustomChannelClient)
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
 from kloopy.firmware_variants import BUILD_MARKER  # noqa: E402
-from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+from kloopy.hid_device import DiscoveredDevice, MockPloopyDevice  # noqa: E402
 
 RP2040 = 0xE48BFF56
 
@@ -465,6 +465,87 @@ class HeldButtonTests(FlashCase):
         self.assertNotIn("NOT", said)
         self.assertEqual(client.read_all(), before)
         self.assertEqual(dev.get_keymap()[0][0], 0x0005)
+
+
+class TwoOfOneModelTests(FlashCase):
+    """The other trackball stays connected all the time, and is never opened."""
+
+    def setUp(self):
+        super().setUp()
+        self.connected, self.opened = {"x": "E1", "y": "E2"}, []
+
+        def present():
+            return [DiscoveredDevice(p, MODEL_APLUS, "A+", 0x5043, 0x81DB, s) for p, s in self.connected.items()]
+
+        def opened(device_path=None, **kw):
+            self.opened.append(device_path)
+            return self.returned(**kw)
+
+        for p in (mock.patch.object(bd, "list_connected_ploopy_devices", present),
+                  mock.patch.object(bd, "PloopyDevice", opened)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.recipe = 0x1234
+        self.path = "x"
+
+    def run_it(self, **kw):
+        return self.run_to_flash(self.file(pid=0x81DB, recipe=0x1234), target_path=lambda: self.path, **kw)
+
+    def test_the_flashed_one_returns_elsewhere(self):
+        # the other one now has the path that the flashed one had; its firmware may also have no serial number
+        for back in ("E1", ""):
+            self.connected, self.drives, self.opened, self.backups, self.restored = (
+                {"x": "E1", "y": "E2"}, [], [], [], [])
+            dlg = self.run_it()
+            self.connected, self.drives = {"y": "E2"}, [self.drive]
+            dlg._poll()
+            self.assertEqual((dlg._stage, self.asked), ("wait_device", 0))  # it left, so the drive is its own
+            self.drives = []
+            for _ in range(3):
+                dlg._poll()
+            self.assertEqual(self.opened, [])
+            self.connected = {"x": "E2", "z": back}
+            dlg._poll()
+            dlg._timer.stop()
+            self.assertEqual((self.opened, self.restored, self.done), (["z"], [True], [1]))
+
+    def test_refused_when_they_cannot_be_told_apart(self):
+        for self.connected in ({"x": "", "y": "E2"}, {"x": "E1", "y": ""}, {"x": "", "y": ""}):
+            self.backups = []
+            dlg = self.run_it()
+            self.assertIn("Unplug the others", dlg.status.text())
+            self.assertEqual((dlg.is_busy(), self.backups), (False, []))
+        self.path, self.connected, self.backups = None, {"x": "E1", "y": "E2"}, []  # neither is in the window
+        self.assertIn("which one is meant", self.run_it().status.text())
+        self.path, self.connected = "x", {"y": "E2"}  # it has just been unplugged
+        self.assertIn("no longer connected", self.run_it().status.text())
+
+    def test_already_in_flashing_mode(self):
+        """The one that is connected is another one then."""
+        self.path, self.connected, self.drives = None, {"y": "E2"}, [self.drive]
+        self.answers = [QMessageBox.StandardButton.Yes]
+        dlg = self.run_it(can_backup=lambda: False)
+        dlg._poll()
+        self.drives = []
+        dlg._poll()
+        self.assertEqual((dlg._stage, self.opened), ("wait_device", []))
+        self.connected["z"] = "E1"
+        dlg._poll()
+        dlg._timer.stop()
+        self.assertEqual((self.opened, self.done), (["z"], [1]))
+
+    def test_only_another_one_comes(self):
+        self.connected = {"x": "E1"}
+        dlg = self.run_it()
+        self.connected, self.drives = {}, [self.drive]
+        dlg._poll()
+        self.drives, self.connected = [], {"x": "E2"}  # plugged in meanwhile
+        dlg._poll()
+        self.assertEqual((dlg._stage, self.opened), ("wait_device", []))
+        dlg._timer.stop()
+        dlg._deadline = 0
+        dlg._poll()
+        self.assertEqual(dlg._stage, "stalled")
 
 
 class OlderFirmwareTests(Base):

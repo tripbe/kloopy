@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .followed import Followed
 from .flash_settings import KeptSettings, gestures_lost, no_place_for, no_place_in_build
 from .plain_text import QMessageBox
 from . import file_dialogs
@@ -228,13 +229,15 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         source: str = "",
         can_backup: Optional[Callable[[], bool]] = None,
         read_settings: Optional[Callable[[], Optional[KeptSettings]]] = None,
+        target_path: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
         """backup() keeps the trackball's button map and macros right before flashing and returns
         where (None: the user cancelled; an exception stops the flash). can_backup: whether a
         trackball is connected. after_flash(restore_button_map) reconnects the app and returns a
         result line. variant_id: the ready-made firmware to choose. basic: no building.
         read_settings(): what is on the trackball, to say what the new firmware has no place for.
-        source: what to choose first. withdraw(): the trackball stops waiting for the hold."""
+        source: what to choose first. withdraw(): the trackball stops waiting for the hold.
+        target_path(): where the trackball in the main window is, None if it isn't connected."""
         super().__init__(parent)
         self.model = model
         self.telemetry = telemetry  # of the firmware "on the trackball now"
@@ -245,6 +248,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._boot_last = None
         self._backup = backup
         self._read_settings = read_settings
+        self._target_path = target_path or (lambda: None)
+        self._followed = Followed()
         self._new_build: Tuple[Optional[fm.Recipe], str, bool] = (None, "", False)  # recipe, day, this source
         self._no_place_timer = QTimer(self)  # after the check page is on screen
         self._no_place_timer.setSingleShot(True)
@@ -1208,6 +1213,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._drive_polls = 0
         self._button_used = True
         self._copy_at = 0.0
+        problem = self._followed.start(self._same_model(), self._target_path(), away=self._in_bootloader_already())
+        if problem:
+            self._fail(f"{problem} Nothing was flashed.", "")
+            return
         if not self._backup_now():
             return
         self._stage = "wait_rp2"
@@ -1330,8 +1339,16 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         )
         return ans == QMessageBox.StandardButton.Yes
 
-    def _target_present(self) -> list:
+    def _same_model(self) -> list:
         return [d for d in list_connected_ploopy_devices() if d.model.model_id == self.model.model_id]
+
+    def _in_bootloader_already(self) -> bool:
+        """The trackball isn't in the window and a drive is there: what is connected are other ones."""
+        return not self._can_backup() and bool(fb.find_rp2_mounts())
+
+    def _target_present(self) -> list:
+        """The trackball being flashed, never another one of its model."""
+        return self._followed.among(self._same_model())
 
     def _poll(self) -> None:
         if self._stage == "wait_rp2":

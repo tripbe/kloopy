@@ -26,7 +26,7 @@ from kloopy import main_window as mw  # noqa: E402
 from kloopy import picoboot as pb  # noqa: E402
 from kloopy.custom_channel import BOOT_CONFIRMED, BOOT_TIMED_OUT, CustomChannelClient  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
-from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+from kloopy.hid_device import DiscoveredDevice, MockPloopyDevice  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 
 YES, NO = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
@@ -64,6 +64,7 @@ class BackupCase(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.usb = Usb(memory(), part=4096)
         self.here, self.boards, self.access = 1, [], True
+        self.others = []  # of the same model
         self.mode, self.state = "confirm", None
         self.before, self.after, self.answers, self.withdrawn = [], [], [], 0
         self.saved, self.said = "/x/pre_flash.json", "Reconnected."
@@ -81,7 +82,8 @@ class BackupCase(unittest.TestCase):
             mock.patch.object(fm, "default_config_dir", lambda: self.tmp),
             mock.patch.object(firmware_log, "default_config_dir", lambda: self.tmp),
             mock.patch.object(bk, "list_connected_ploopy_devices",
-                              lambda: [mock.Mock(model=MODEL_APLUS)] * self.here),
+                              lambda: [DiscoveredDevice("x", MODEL_APLUS, "A+", 0x5043, 0x81DB, "E1")] * self.here
+                              + self.others),
             mock.patch.object(bk, "ACCESS_WAIT_S", 0),
             mock.patch.object(bk, "LET_GO_S", 0),
             mock.patch.object(pb, "find", lambda: list(self.boards)),
@@ -107,7 +109,7 @@ class BackupCase(unittest.TestCase):
 
         tel = CustomChannelClient(MockPloopyDevice(model=MODEL_APLUS).xfer).probe_telemetry()
         dlg = bk.BackupDialog(MODEL_APLUS, lambda: self.mode, tel if telemetry == "ours" else None, before, after,
-                              boot_state=lambda: self.state, withdraw=withdraw)
+                              boot_state=lambda: self.state, withdraw=withdraw, target_path=lambda: "x")
         dlg._timer.setInterval(10 ** 6)  # polled by hand
         self.stages = []
         dlg.stageChanged.connect(self.stages.append)
@@ -263,6 +265,23 @@ class ReadingTests(BackupCase):
         self.assertEqual(dlg.stage, "done")
         self.assertIn("More than one", dlg.status.text())
         self.assertEqual(self.usb.log, [])
+
+    def test_a_second_trackball_of_the_model(self):
+        self.others = [DiscoveredDevice("y", MODEL_APLUS, "A+", 0x5043, 0x81DB, "E2")]
+        dlg = self.window()
+        dlg.start()
+        self.flashing_mode(dlg)
+        self.finish_reading(dlg)
+        self.boards = []
+        dlg._poll()  # the other one doesn't count as "back"
+        self.assertEqual((dlg.stage, self.after), ("wait_device", []))
+        self.back(dlg)
+        self.assertTrue(dlg.status.text().startswith("✔"))
+        self.others = [DiscoveredDevice("y", MODEL_APLUS, "A+", 0x5043, 0x81DB)]  # no serial number
+        dlg = self.window()
+        dlg.start()
+        self.assertIn("Unplug the others", dlg.status.text())
+        self.assertEqual((dlg.stage, self.before), ("done", [1]))
 
     def test_another_board_while_the_trackball_is_still_here(self):
         dlg = self.window()

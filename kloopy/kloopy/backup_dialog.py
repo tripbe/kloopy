@@ -24,6 +24,7 @@ from .boot_hold import LET_GO_S, BootHoldMixin
 from .build_dialog import MANUAL_BOOT_STEPS, POLL_MS, REAPPEAR_WAIT_S, REPLUG_NOTE, RP2_WAIT_S, SAME_DRIVE_S
 from .custom_channel import LiveTelemetry
 from .devices import DeviceModel
+from .followed import Followed
 from .hid_device import list_connected_ploopy_devices
 from .log_pane import get_logger
 from .plain_text import QMessageBox
@@ -65,12 +66,15 @@ class BackupDialog(BootHoldMixin, QDialog):
         after: Callable[[bool], str],
         boot_state: Optional[Callable[[], Optional[int]]] = None,
         withdraw: Optional[Callable[[], None]] = None,
+        target_path: Optional[Callable[[], Optional[str]]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self.model, self.telemetry = model, telemetry
         self._reboot, self._boot_state, self._withdraw = reboot_to_bootloader, boot_state, withdraw
         self._before, self._after = before, after
+        self._target_path = target_path or (lambda: None)
+        self._followed = Followed()
         self.by_hand = telemetry is None or telemetry.boot_mode not in ("confirm", "jump")
         self._boot_confirming, self._boot_last = False, None
         self._stage_now = "idle"
@@ -220,8 +224,12 @@ class BackupDialog(BootHoldMixin, QDialog):
         self.bar.setValue(done)
 
     # ---- the run ----
-    def _here(self) -> list:
+    def _same_model(self) -> list:
         return [d for d in list_connected_ploopy_devices() if d.model.model_id == self.model.model_id]
+
+    def _here(self) -> list:
+        """The trackball being backed up, never another one of its model."""
+        return self._followed.among(self._same_model())
 
     def start(self) -> None:
         """Everything that can go wrong before the trackball is asked is checked first."""
@@ -234,11 +242,10 @@ class BackupDialog(BootHoldMixin, QDialog):
             self._finish("✖ Another device is already in flashing mode, so Kloopy can't tell which is the trackball. "
                          "Nothing was done. Unplug the other device, then start again.")
             return
-        here = len(self._here())
-        if here != 1:
-            self._finish("✖ " + ("The trackball is no longer connected." if not here else
-                                 f"More than one {self.model.short_name} is connected. Unplug the others.")
-                         + " Nothing was done.")
+        present = self._same_model()
+        problem = self._followed.start(present, self._target_path()) if present else "The trackball is no longer connected."
+        if problem:
+            self._finish(f"✖ {problem} Nothing was done.")
             return
         self._stage = "wait_rp2"
         try:
