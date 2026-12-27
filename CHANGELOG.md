@@ -50,6 +50,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   flash, it names the settings and the gestures per layer that the new firmware has no place for.
 - **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
   "Gestures on / off" and another still has it on, the ring opens for that one.
+- **Copy one trackball to another** of the same model (File menu, Profiles page): buttons, gestures, macros, Tap / Hold
+  and settings. You press a button on the one to overwrite, see what differs, and it is backed up first.
+- **Two trackballs of the same model**: Kloopy knows them apart and never reconnects to the other one by itself.
 - **Back up a trackball's firmware** (Expert mode, Linux and macOS): Kloopy reads all of it, together with its settings,
   buttons and macros, into a file in the firmware list, and can flash it again. On Linux it needs the new udev rule.
 - **Scrolling a page changes nothing on it**: the wheel used to turn number fields, lists and sliders it passed over,

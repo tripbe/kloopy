@@ -147,30 +147,10 @@ After that:
 - **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
 - **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
 
-## Copy one trackball to another (0.6, agreed 2026-12-27)
+## Two trackballs of the same model: check on macOS
 
-"Copy to another trackball…" for two of the same model that are plugged in. By hand it works today: export all
-layers, choose the other trackball, import.
-
-- Copies buttons, gestures, macros, Tap / Hold and all settings, not the firmware. If the target's firmware has no
-  place for something, say so before writing, and offer to flash the same firmware first.
-- Preview and differences first, then a full backup of the target, write, read back and compare.
-- Make sure it is the right one: ask for a button press on the target instead of relying on a number in a list.
-- Same model only at first. Names are kept per model, so there is nothing to copy.
-
-## macOS: two trackballs of the same model after a flash (agreed 2026-12-22)
-
-macOS gives a trackball a new hidapi path (`DevSrvsID:<RegistryEntryID>`) every time it
-reconnects; the ID is assigned when the device's registry entry is attached (xnu
-`IORegistryEntry.h`), so this holds for every macOS version. Since 0.3.3
-`PloopyDevice.connect()` follows a vanished path to the one trackball of the same model
-(`hid_device._moved_device`, issue #20). With two of the same model it doesn't guess, so the
-reconnect after a flash still fails there.
-
-- `DiscoveredDevice.serial` has the USB serial number since 0.6 (an RP2040 reports its unique flash ID, e.g.
-  `E66130F0C720372B…`); remember it on connect.
-- `_moved_device`: match the serial first, then fall back to "the only one of that model".
-- Test with fake enumerations: two A+s, the path of one changes.
+`PloopyDevice.connect()` finds the same trackball again by its USB serial number since 0.6, also when macOS gives
+it a new path. To check on a Mac with two of the same model: flash one of them, and unplug and replug one.
 
 ## More room for settings: end the trial (built for 0.6 as an option)
 

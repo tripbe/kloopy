@@ -431,8 +431,12 @@ def find_aplus_via_hidraw() -> Optional[str]:
     return None
 
 
-def _moved_device(path: str, model: DeviceModel) -> Optional[DiscoveredDevice]:
-    """The trackball's new entry if its saved path is gone, else None.
+def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[DiscoveredDevice]:
+    """The trackball's present entry; None: unknown, so try the saved path.
+
+    With `serial` (it was connected before) only that very trackball counts, wherever it is now:
+    a path can be gone, or on Linux belong to another trackball by now. Raises HidDeviceError if
+    only others of its model are there. Without it, or if none reports a serial number:
 
     macOS gives a device a new path ("DevSrvsID:<n>") every time it re-enumerates, so
     after a flash the saved path points nowhere (GitHub issue #20). If exactly one
@@ -441,10 +445,17 @@ def _moved_device(path: str, model: DeviceModel) -> Optional[DiscoveredDevice]:
         discovered = list_connected_ploopy_devices()
     except Exception:  # enumeration trouble: keep the saved path, connect reports it
         return None
-    if any(d.path == path for d in discovered):
-        return None
     same = [d for d in discovered if d.model.model_id == model.model_id]
-    return same[0] if len(same) == 1 else None
+    if serial:
+        own = next((d for d in same if d.serial == serial), None)
+        if own is not None:
+            return own
+        same = [d for d in same if not d.serial]
+        if not same and any(d.model.model_id == model.model_id for d in discovered):
+            raise HidDeviceError(f"This {model.short_name} isn't connected; another one is. "
+                                 "Use “Find trackballs” to switch to it.")
+    here = next((d for d in discovered if d.path == path), None)
+    return here or (same[0] if len(same) == 1 else None)
 
 
 class PloopyDevice:
@@ -461,6 +472,7 @@ class PloopyDevice:
         self.timeout_s = timeout_s
         self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
+        self._serial = ""  # of the trackball it was connected to; never shown or logged
         # Gesture event reports (custom_channel.EVT_*) that arrive while waiting for a reply
         # go here instead of being taken for the reply; None drops them.
         self.on_event: Optional[Callable[[bytes], None]] = None
@@ -473,11 +485,12 @@ class PloopyDevice:
         self.close()
         path = self.device_path
         hid_name = self.model.name
+        serial = self._serial
 
         if path:
-            moved = _moved_device(path, self.model)
+            moved = _moved_device(path, self.model, serial)
             if moved is not None:
-                path, hid_name = moved.path, moved.hid_name
+                path, hid_name, serial = moved.path, moved.hid_name, moved.serial or serial
 
         if not path:
             discovered = list_connected_ploopy_devices()
@@ -486,7 +499,7 @@ class PloopyDevice:
             if match is None and discovered:
                 match = discovered[0]
             if match is not None:
-                path = match.path
+                path, serial = match.path, match.serial
                 self.model = match.model
                 hid_name = match.hid_name
 
@@ -497,7 +510,7 @@ class PloopyDevice:
             )
         self._t = _open_transport(path)
 
-        self.device_path = path
+        self.device_path, self._serial = path, serial
         try:
             ver_resp = self._xfer(CMD_GET_PROTOCOL_VERSION)
             protocol_version = (ver_resp[1] << 8) | ver_resp[2]

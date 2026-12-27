@@ -286,6 +286,10 @@ New firmware takes three steps:
 file: the firmware, settings, buttons and macros. Flash that file later to get exactly this state back. Macros are
 readable in it, so think before you share one.
 
+**Copy to Another Trackball…** (File menu and Profiles page, while two of the same model are connected) puts one
+trackball's buttons, gestures, macros, Tap / Hold and settings on the other. Press a button on the one to overwrite;
+Kloopy shows what differs, asks, and backs it up first. The firmware isn't copied.
+
 ![Step 2: what the trackball runs now, and what it gets](screenshots/flash-check.png)
 
 ![Confirming the bootloader jump on the trackball](screenshots/flash-confirm.png)
