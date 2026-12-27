@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import file_dialogs
+from .platform_support import make_private
 
 LOGGER_NAME = "kloopy"
 MAX_ENTRIES = 5000
@@ -45,7 +46,7 @@ def setup_file_logging(base_dir: Path) -> Optional[Path]:
         if isinstance(h, logging.handlers.RotatingFileHandler):
             return path
     try:
-        base_dir.mkdir(parents=True, exist_ok=True)
+        make_private(base_dir)
         handler = logging.handlers.RotatingFileHandler(
             path, maxBytes=LOG_FILE_BYTES, backupCount=3, encoding="utf-8"
         )

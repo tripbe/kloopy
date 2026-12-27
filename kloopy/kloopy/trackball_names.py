@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from .hid_device import DiscoveredDevice
+from .platform_support import make_private
 from .profiles import default_config_dir
 
 FILE_NAME = "trackball-names.json"
@@ -62,7 +63,7 @@ def put(serial: str, name: str, base: Optional[Path] = None) -> str:
     if name:
         names[serial] = name
     path = _path(base)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private(path.parent)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"schema": SCHEMA, "names": names}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)

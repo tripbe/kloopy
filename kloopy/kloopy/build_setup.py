@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from typing import List, Optional, Tuple
 from . import firmware_builder as fb
 from . import firmware_manager as fm
 from . import resources
+from .platform_support import make_private
 from .cloud_build import WORKFLOW, valid_repo
 
 ARCH, DEBIAN, FEDORA, SUSE, MAC, WINDOWS, OTHER = "arch", "debian", "fedora", "suse", "mac", "windows", ""
@@ -112,7 +114,7 @@ def _local() -> List[Step]:
         Step("Download QMK's source",
              "Ploopy's version of it and the modules Kloopy uses, about 1 GB.",
              (tree / "keyboards" / "ploopyco").is_dir() and (tree / "modules" / "drashna").is_dir(),
-             f'bash "{fb.REPO_DIR / ".github" / "scripts" / "fetch-qmk.sh"}" "{tree}"'),
+             shlex.join(["bash", str(fb.REPO_DIR / ".github" / "scripts" / "fetch-qmk.sh"), str(tree)])),
     ]
 
 
@@ -176,5 +178,5 @@ def save_repo(name: str, base: Optional[Path] = None) -> None:
     if not name:
         path.unlink(missing_ok=True)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private(path.parent)
     path.write_text(json.dumps({"repo": name}) + "\n", encoding="utf-8")

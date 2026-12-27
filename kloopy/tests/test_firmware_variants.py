@@ -97,6 +97,14 @@ class VariantFileTests(unittest.TestCase):
             p.write_text(json.dumps({"schema": "other", "variants": [{"id": "x"}]}))
             self.assertEqual(fv.load_variants(p), [])
 
+    def test_ids_that_are_no_plain_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "v.json"
+            f.write_text(json.dumps({"schema": fv.VARIANTS_SCHEMA, "variants": [
+                {"id": "../evil"}, {"id": "a/b"}, {"id": "ok\n"}, {"id": "Up"}, {"id": "x", "file_word": "../evil"},
+                {"id": "good-1_a", "file_word": "word"}]}))
+            self.assertEqual([v.id for v in fv.load_variants(f)], ["good-1_a"])
+
     def test_firmware_marker_matches(self):
         src = (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8")
         self.assertIn("pk_recipe_marker[2] __attribute__((used)) = {0x49524C4BUL", src)

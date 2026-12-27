@@ -29,6 +29,7 @@ import zlib
 
 from . import firmware_builder as fb
 from . import firmware_catalog, platform_support, resources
+from .platform_support import make_private
 from .devices import DeviceModel
 from .profiles import default_config_dir
 
@@ -126,7 +127,7 @@ def recipe_path(recipe: Recipe, base: Optional[Path] = None) -> Path:
 
 def save_recipe(recipe: Recipe, base: Optional[Path] = None) -> Path:
     path = recipe_path(recipe, base)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private(path.parent)
     path.write_text(json.dumps(recipe.normalized().to_json(), indent=2) + "\n")
     return path
 
@@ -270,7 +271,7 @@ def add_to_library(
             return e
     now = now or _dt.datetime.now()
     d = library_dir(recipe.model_id, base)
-    d.mkdir(parents=True, exist_ok=True)
+    make_private(d)
     stem = f"{now:%Y%m%d-%H%M%S}-{recipe.kind}-{recipe.recipe_id:08x}"
     target = d / f"{stem}.uf2"
     shutil.copyfile(uf2, target)
@@ -304,7 +305,7 @@ def add_file_to_library(found: "fb.FirmwareFile", model_id: str, base: Optional[
         raise ValueError(f"{Path(found.path).name} has changed since it was checked.")
     now = now or _dt.datetime.now()
     d = library_dir(model_id, base)
-    d.mkdir(parents=True, exist_ok=True)
+    make_private(d)
     target = d / f"{now:%Y%m%d-%H%M%S}-file-{found.sha256[:8]}.uf2"
     target.write_bytes(data)
     meta = {

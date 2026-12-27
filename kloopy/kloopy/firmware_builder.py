@@ -523,7 +523,8 @@ def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
     import hashlib
 
     uf2 = Path(uf2)
-    root = Path(root) if root is not None else _prebuilt_root(uf2)
+    # a path with .. or a link in it can lead into the folder, too
+    root = Path(root) if root is not None else _prebuilt_root(uf2) or _prebuilt_root(uf2.resolve())
     if root is None:
         return
     if not (root / PREBUILT_SUMS).is_file():
@@ -536,7 +537,10 @@ def verify_prebuilt(uf2: Path, root: Optional[Path] = None) -> None:
         parts = line.split()
         if len(parts) == 2:
             expected[parts[1].lstrip("*")] = parts[0].lower()
-    rel = uf2.relative_to(root).as_posix() if uf2.is_relative_to(root) else uf2.name
+    real, real_root = uf2.resolve(), root.resolve()
+    if not real.is_relative_to(real_root):
+        raise ValueError(f"{uf2.name} is really a file outside {root.name}, so it isn't one Kloopy shipped.")
+    rel = real.relative_to(real_root).as_posix()
     want = expected.get(rel)
     if want is None:
         raise ValueError(f"{rel} is not listed in {PREBUILT_SUMS}; it may not be the file Kloopy shipped.")

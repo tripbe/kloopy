@@ -144,6 +144,18 @@ def cache_base_dir() -> Path:
     return Path(xdg) if xdg else Path.home() / ".cache"
 
 
+def make_private(folder: Path) -> None:
+    """Create a folder for Kloopy's settings, and whatever is missing above it, for this user only:
+    macros and backups can hold private text. Folders that exist stay as they are. On Windows the
+    user's profile is private already (and Python would set access rules of its own for 0700)."""
+    if os.name != "posix":
+        folder.mkdir(parents=True, exist_ok=True)
+        return
+    for d in (*reversed(folder.parents), folder):
+        if not d.is_dir():
+            d.mkdir(mode=0o700, exist_ok=True)
+
+
 def private_run_dir() -> Path:
     """Linux, macOS: a folder only this user can enter, for the sockets of running Kloopy windows."""
     run = os.environ.get("XDG_RUNTIME_DIR")

@@ -121,6 +121,29 @@ class PrebuiltChecksumTests(unittest.TestCase):
             outside.write_bytes(b"z")
             self.fb.verify_prebuilt(outside)  # not from a prebuilt folder: not checked here
 
+    def test_links_and_dots_do_not_get_past_the_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "prebuilt"
+            (folder / "standard").mkdir(parents=True)
+            good, outside = folder / "standard" / "a.uf2", Path(tmp) / "a.uf2"
+            for f in (good, outside):
+                f.write_bytes(b"x" * 512)
+            digest = hashlib.sha256(good.read_bytes()).hexdigest()
+            (folder / "SHA256SUMS").write_text(f"{digest}  standard/a.uf2\n{digest}  a.uf2\n")
+            self.fb.verify_prebuilt(folder / "standard" / ".." / "standard" / "a.uf2")
+            (folder / "standard" / "bad.uf2").write_bytes(b"y" * 512)
+            with self.assertRaisesRegex(ValueError, "not listed"):  # was not checked at all
+                self.fb.verify_prebuilt(folder / "standard" / ".." / "standard" / ".." / "standard" / "bad.uf2")
+            with self.assertRaisesRegex(ValueError, "outside"):  # its name alone is on the list
+                self.fb.verify_prebuilt(folder / ".." / "a.uf2", root=folder)
+            link = folder / "a.uf2"
+            try:
+                link.symlink_to(outside)
+            except OSError:
+                self.skipTest("no links here")  # Windows without developer mode
+            with self.assertRaisesRegex(ValueError, "outside"):
+                self.fb.verify_prebuilt(link)
+
 
 if __name__ == "__main__":
     unittest.main()

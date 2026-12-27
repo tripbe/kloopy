@@ -30,6 +30,7 @@ from . import resources
 VARIANTS_SCHEMA = "kloopy-variants-v1"
 VARIANTS_FILE = resources.FIRMWARE_DIR / "variants.json"
 SUMS = "SHA256SUMS"
+_WORD = re.compile(r"[a-z0-9_-]+")  # ids and file words become folder and file names
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,9 @@ def load_variants(path: Optional[Path] = None) -> List[Variant]:
         return []
     out = []
     for v in raw.get("variants", []):
-        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"]:
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not _WORD.fullmatch(v["id"]):
+            continue
+        if v.get("file_word") and not _WORD.fullmatch(str(v["file_word"])):
             continue
         out.append(Variant(
             id=v["id"],

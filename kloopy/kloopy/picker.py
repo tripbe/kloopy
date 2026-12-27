@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
 from .dragged import KEYCODE_MIME
 from .plain_text import plain
 from . import platform_support
+from .platform_support import make_private
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
@@ -1152,7 +1153,7 @@ class KeyPickerWidget(QWidget):
         if not self._recent_path:
             return
         try:
-            self._recent_path.parent.mkdir(parents=True, exist_ok=True)
+            make_private(self._recent_path.parent)
             self._recent_path.write_text(json.dumps(self._recent))
         except OSError:
             pass

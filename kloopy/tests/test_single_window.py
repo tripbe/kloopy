@@ -103,6 +103,20 @@ class SingleWindowTests(unittest.TestCase):
             self.assertTrue(first.isListening())
             self.assertIsNone(hud._single_instance(self.app))
 
+    def test_two_guides_starting_together(self):
+        """Neither saw the other when it asked; the later one must not take the name away."""
+        from kloopy import hud
+        with mock.patch.object(hud, "instance_name", return_value=self.name), \
+             mock.patch.object(platform_support, "windows_hold", return_value=True):
+            first = hud._single_instance(self.app)
+            self.addCleanup(first.close)
+            real, asked = hud.guide_name_taken, []
+            with mock.patch.object(hud, "guide_name_taken",
+                                   side_effect=lambda *a: bool(asked) and real(*a) or asked.append(1) or False):
+                if os.name == "posix":  # Windows: the mutex decides
+                    self.assertIsNone(hud._single_instance(self.app))
+            self.assertTrue(first.isListening() and real())
+
     def test_only_a_token_is_taken(self):
         self.assertEqual(sw.clean_token(b"kwin-12_ab/3"), "kwin-12_ab/3")
         for bad in (b"", b"-", b"a b", b"a\nb", b"\xff", b"x" * (sw.MAX_TOKEN + 1)):

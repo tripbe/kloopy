@@ -8,6 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from kloopy import build_setup, firmware_log, trackball_names  # noqa: E402
+from kloopy.log_pane import setup_file_logging  # noqa: E402
+from kloopy.macros import MacroNames  # noqa: E402
 from kloopy import firmware_builder as fb
 from kloopy import firmware_manager as fm
 from kloopy import flash_backup as bk
@@ -81,6 +84,21 @@ class FlashBackupTests(unittest.TestCase):
         folder = self.base / "kloopy"
         ProfileStore(base_dir=folder)
         self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_whoever_creates_the_settings_folder_makes_it_private(self):
+        old = os.umask(0o022)
+        self.addCleanup(os.umask, old)
+        for i, write in enumerate((
+                lambda b: trackball_names.put("S1", "Desk", b),
+                lambda b: firmware_log.record("aplus", "S1", "a.uf2", "0", "file", None, base=b),
+                lambda b: build_setup.save_repo("someone/kloopy", b),
+                lambda b: fm.save_recipe(fm.Recipe("Mine", "aplus"), b),
+                lambda b: MacroNames(b).set("aplus", {0: "x"}),
+                lambda b: setup_file_logging(b))):
+            folder = self.base / f"new{i}" / "kloopy"
+            write(folder)
+            self.assertEqual((folder.stat().st_mode & 0o777, i), (0o700, i))
 
     def test_never_pruned(self):
         b = bk.keep(self.flash(), MODEL_APLUS, self.base, dt.datetime(2020, 1, 1))

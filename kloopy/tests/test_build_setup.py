@@ -1,5 +1,7 @@
 """What is still to set up for building firmware."""
 
+import os
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,6 +84,13 @@ class BuildSetupTests(unittest.TestCase):
             (self.dir / "qmk/keyboards/ploopyco").mkdir(parents=True)
             (self.dir / "qmk/modules/drashna").mkdir(parents=True)
             self.assertEqual(self.done(fm.METHOD_LOCAL), [True, True])
+
+    def test_the_command_is_safe_to_paste(self):
+        tree = "/tmp/my $dir/`x`/qmk"
+        with mock.patch.dict(os.environ, {"QMK_DIR": tree}):
+            command = bs.steps(fm.METHOD_LOCAL)[1].command
+        self.assertTrue(command.endswith(f" '{Path(tree)}'"), command)
+        self.assertEqual(shlex.split(command)[2], str(Path(tree)))
 
     def test_the_installed_app_can_only_use_github(self):
         self.assertEqual(bs.methods(), [fm.METHOD_CLOUD])

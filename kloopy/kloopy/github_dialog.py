@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox, plain
+from .platform_support import make_private
 from . import collection, file_dialogs, profile_library
 from . import github_files as gh
 from . import macro_presets as mp
@@ -528,5 +529,5 @@ class GitHubFilesDialog(QDialog):
 
     def _open_folder(self) -> None:
         folder = mp.user_presets_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        make_private(folder)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

@@ -12,6 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_trackball_copy import configured  # noqa: E402
 from tests_support import qt_app  # noqa: E402
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QTextDocument  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import backup_dialog
@@ -336,6 +338,17 @@ class WindowTests(CopyCase):
         self.assertIn("in the meantime", dlg.lbl_diff.text())
         self.copy(dlg)
         self.assertEqual(self.target.get_keymap()[1][1], 0x0007)
+
+    def test_an_error_text_is_shown_as_it_is(self):
+        dlg = self.window()
+        dlg._end("✖ No", "a <b> & c")
+        doc = QTextDocument()
+        text = dlg.lbl_text.text()
+        doc.setHtml(text) if Qt.mightBeRichText(text) else doc.setPlainText(text)
+        self.assertEqual(doc.toPlainText(), "a <b> & c")
+        dlg._end("✖ No", "R&D")  # nothing here looks like HTML once it is escaped
+        doc.setHtml(dlg.lbl_text.text()) if Qt.mightBeRichText(dlg.lbl_text.text()) else doc.setPlainText(dlg.lbl_text.text())
+        self.assertEqual(doc.toPlainText(), "R&D")
 
     def test_no_backup_no_copy(self):
         self.backup_error = OSError("disk full")

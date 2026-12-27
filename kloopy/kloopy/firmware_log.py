@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import List, Optional
 
+from .platform_support import make_private
 from .profiles import default_config_dir
 
 FILE_NAME = "firmware-flashed.json"
@@ -85,7 +86,7 @@ def record(model_id: str, serial: str, file: str, sha256: str, source: str, tel,
     recipe_id, built = reported(tel)
     new = Flashed(Path(file).name, sha256, source, f"{now or _dt.datetime.now():%Y-%m-%d %H:%M}", name, recipe_id, built)
     folder = base or default_config_dir()
-    folder.mkdir(parents=True, exist_ok=True)
+    make_private(folder)
     every = _load(base)
     rows = every.get(_key(model_id, serial))
     every[_key(model_id, serial)] = [asdict(new), *(rows if isinstance(rows, list) else [])][:KEEP]

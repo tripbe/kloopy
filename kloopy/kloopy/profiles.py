@@ -11,6 +11,7 @@ import re
 from typing import Dict, List, Optional
 
 from . import platform_support
+from .platform_support import make_private
 from .custom_channel import CustomFwConfig, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
@@ -472,8 +473,8 @@ class ProfileStore:
         self.base_dir = base_dir or default_config_dir()
         self.profiles_dir = self.base_dir / "profiles"
         self.backups_dir = self.base_dir / "backups"
-        self.profiles_dir.mkdir(parents=True, exist_ok=True)
-        self.backups_dir.mkdir(parents=True, exist_ok=True)
+        make_private(self.profiles_dir)
+        make_private(self.backups_dir)
         if os.name == "posix":  # macros can hold private text: only for this user
             try:
                 self.base_dir.chmod(0o700)

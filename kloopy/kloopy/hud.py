@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from pathlib import Path
+import tempfile
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -48,6 +49,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, 
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
+from .platform_support import make_private
 from .custom_channel import (
     CAP_LEDS,
     CAP_WHEELS,
@@ -190,7 +192,7 @@ def load_settings(path: Optional[Path] = None) -> HudSettings:
 
 def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
     path = path or settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private(path.parent)
     data = asdict(settings)
     try:  # keys this version doesn't know (a later one's) stay as they were
         old = json.loads(path.read_text(encoding="utf-8"))
@@ -738,15 +740,12 @@ class KWinCursor(QObject):
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
         self._accel = QDBusInterface("org.kde.kglobalaccel", "/component/kwin",
                                      "org.kde.kglobalaccel.Component", self._bus)
-        cache = platform_support.cache_base_dir() / "kloopy"
-        cache.mkdir(parents=True, exist_ok=True)
-        self._script = cache / "hud_cursor.js"
-        self._script.write_text(
-            f'registerShortcut("{self.SHORTCUT}", "{self.SHORTCUT}", "", function () {{\n'
-            f'    callDBus("{self.service}", "/cursor", "org.kloopy.Hud", "cursor", '
-            "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n",
-            encoding="utf-8",
-        )
+        self._script: Optional[Path] = None
+        try:
+            self._script = self._write_script(self.service)
+        except OSError as exc:  # the guide then asks Qt, which knows less
+            log.warning("The script for the pointer position can't be written: %s", exc)
+            self.ok = False
         self._loaded = False
         self.map_point: Optional[Callable[[QPoint], QPoint]] = None  # xwayland: into Qt's coordinates
         self._timeout = QTimer(self)
@@ -755,6 +754,23 @@ class KWinCursor(QObject):
         self._timeout.timeout.connect(self._no_answer)
         if self.ok:
             self._load()
+
+    @classmethod
+    def _write_script(cls, service: str) -> Path:
+        """KWin runs this file, so nobody else may change it or choose where it is written."""
+        folder = platform_support.private_run_dir()
+        script = folder / "hud_cursor.js"
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix="hud_cursor-")  # a new file, 0600
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f'registerShortcut("{cls.SHORTCUT}", "{cls.SHORTCUT}", "", function () {{\n'
+                        f'    callDBus("{service}", "/cursor", "org.kloopy.Hud", "cursor", '
+                        "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n")
+            os.replace(tmp, script)  # a link in its place is replaced, not followed
+        except OSError:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return script
 
     def _load(self) -> None:
         self._kwin.call("unloadScript", self.PLUGIN)  # one left behind by a guide that crashed
@@ -789,6 +805,11 @@ class KWinCursor(QObject):
         if self.ok and self._loaded:
             self._kwin.call("unloadScript", self.PLUGIN)
             self._loaded = False
+        if self._script is not None:
+            try:
+                self._script.unlink(missing_ok=True)
+            except OSError as exc:
+                log.debug("Removing %s: %s", self._script, exc)
 
 
 def kwin_to_xwayland(pos: QPoint, scale: float, screens=None) -> QPoint:
@@ -2354,7 +2375,7 @@ class GuideListener(QObject):
 def _single_instance(app: QApplication) -> Optional[QObject]:
     """One guide per user: returns the server that holds the name, or None if another
     guide already runs. Its `listener` (GuideListener) says when Kloopy asks it to quit."""
-    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+    from PyQt6.QtNetwork import QLocalServer
 
     from .single_window import local_server
 
@@ -2367,9 +2388,14 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
         if guide_name_taken() or time.monotonic() > end:
             return None
         time.sleep(0.1)
-    QLocalServer.removeServer(name)  # stale socket after a crash
     server = local_server(app)
-    server.listen(name)
+    for _attempt in range(2):
+        # listen first, ask later: of two starts at the same time only one can get the name
+        if server.listen(name):
+            break
+        if guide_name_taken():
+            return None
+        QLocalServer.removeServer(name)  # left behind by a crash
     server.listener = GuideListener(server)
     return server
 
@@ -2474,7 +2500,7 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
             from .profiles import default_config_dir
 
             folder = default_config_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        make_private(folder)
         _log_file_handler = logging.handlers.RotatingFileHandler(
             folder / LOG_FILE, maxBytes=512 * 1024, backupCount=2, encoding="utf-8")
         _log_file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))

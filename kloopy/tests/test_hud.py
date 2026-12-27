@@ -421,11 +421,28 @@ class KWinCursorTests(unittest.TestCase):
         QObject.__init__(c)
         c.ok, c._loaded, c._callback = True, False, None
         c._kwin, c._accel = self.FakeIface(), self.FakeIface()
-        c._script = Path("/tmp/x.js")
+        c._script = None
         c._timeout = QTimer(c)
         c._timeout.setSingleShot(True)
         c._timeout.timeout.connect(c._no_answer)
         return c
+
+    @unittest.skipUnless(os.name == "posix", "KDE")
+    def test_the_script_is_private_and_removed(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+            folder, victim = Path(tmp) / "kloopy", Path(tmp) / "victim"
+            folder.mkdir()
+            victim.write_text("mine")
+            (folder / "hud_cursor.js").symlink_to(victim)
+            c = self._cursor()
+            c._script = hud.KWinCursor._write_script("org.kloopy.Hud.p1")
+            self.assertEqual(c._script, folder / "hud_cursor.js")
+            self.assertFalse(c._script.is_symlink())
+            self.assertEqual((folder.stat().st_mode & 0o777, c._script.stat().st_mode & 0o777), (0o700, 0o600))
+            self.assertIn('callDBus("org.kloopy.Hud.p1"', c._script.read_text())
+            self.assertEqual(victim.read_text(), "mine")
+            c.stop()
+            self.assertEqual(list(folder.iterdir()), [])
 
     def test_no_load_per_gesture(self):
         c = self._cursor()

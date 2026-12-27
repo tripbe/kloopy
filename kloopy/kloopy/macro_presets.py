@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from . import platform_support
+from .platform_support import make_private
 from .custom_channel import TapHoldSlot
 from .keycodes import parse_keycode
 from .macros import MacroSlot, MacroStep, steps_for_keycode, validate_step
@@ -256,7 +257,7 @@ def add_user_presets(data: bytes, filename: str, base: Optional[Path] = None) ->
         except (KeyError, TypeError) as exc:
             raise ValueError(f"not a valid presets file ({exc})") from None
     folder = user_presets_dir(base)
-    folder.mkdir(parents=True, exist_ok=True)
+    make_private(folder)
     target = folder / f"{stem}.json"
     target.write_bytes(data)
     return target

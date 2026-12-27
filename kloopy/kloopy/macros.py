@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
+from .platform_support import make_private
 from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names
 
 SS_PREFIX = 0x01
@@ -268,7 +269,10 @@ def from_via_expression(text: str) -> List[MacroStep]:
         validate_step(step)
         return step
 
-    for part in re.split(r"(?<!\\)(\{.*?\})", text):
+    # what follows the last } holds no key. Split off first, so that every { finds its } and a file full
+    # of open braces takes no longer than its length
+    end = text.rfind("}") + 1
+    for part in (*re.split(r"(?<!\\)(\{.*?\})", text[:end], flags=re.S), text[end:]):
         if not part:
             continue
         if not (part.startswith("{") and part.endswith("}")):
@@ -431,7 +435,7 @@ class MacroNames:
         data = self._load()
         data[model_id] = {str(k): v for k, v in sorted(names.items()) if v}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            make_private(self.path.parent)
             self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except OSError:
             pass

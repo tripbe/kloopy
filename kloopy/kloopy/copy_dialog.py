@@ -24,7 +24,7 @@ from .basic_ui import MAIN_STYLE, heading, muted
 from .devices import DeviceModel
 from .hid_device import DiscoveredDevice
 from .log_pane import get_logger
-from .plain_text import QMessageBox
+from .plain_text import QMessageBox, plain
 from .press_watch import LET_GO, PRESSED, SEVERAL, PressWatch
 from .trackball_card import TrackballCard, told_apart_by
 
@@ -452,7 +452,7 @@ class CopyDialog(QDialog):
     def _end(self, title: str, text: str, can_put_back: bool = False) -> None:
         self._timer.stop()
         self.status.setText(title)
-        self.lbl_text.setText(html.escape(text))
+        self.lbl_text.setText(plain(text))
         self._log(f"{title}. {text}", logging.INFO if title.startswith("✔") else logging.WARNING)
         self._can_put_back = can_put_back
         self._drop_all()

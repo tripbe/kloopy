@@ -1,5 +1,6 @@
 """usevia.app .layout.json files: its key names, macros as text, and what was left out."""
 import json
+import time
 import unittest
 
 from kloopy.devices import MODEL_APLUS
@@ -50,6 +51,17 @@ class ViaMacroTests(unittest.TestCase):
         self.assertEqual("".join("\\" if s.value == 0x31 else str(s.value) for s in back if s.kind == "text"
                                  or s.value == 0x31), r"a\{b} | c")
         self.assertEqual(sum(s.value for s in back if s.kind == "delay"), 12000)
+
+    def test_open_braces_take_no_time(self):
+        n = 50_000
+        start = time.perf_counter()
+        for text in ("{" * n, "{\n" * n, "{KC_A}" + "{" * n):
+            steps = from_via_expression(text)
+            self.assertEqual(steps[-1].kind, "text")
+        for text in ("{" * n + "}", "{KC_A{KC_B}"):  # as before: refused, not typed
+            with self.assertRaises(MacroError):
+                from_via_expression(text)
+        self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_bad_macros(self):
         for bad in ("{}", "{KC_NOPE}", "{MO(1)}", "ä"):
