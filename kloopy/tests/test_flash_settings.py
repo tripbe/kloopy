@@ -15,7 +15,9 @@ from tests_support import qt_app  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import main_window as mw  # noqa: E402
-from kloopy.custom_channel import CustomChannelClient, TapHoldSlot  # noqa: E402
+from kloopy import firmware_builder as fb  # noqa: E402
+from kloopy import firmware_log, firmware_manager, flash_settings  # noqa: E402
+from kloopy.custom_channel import CustomChannelClient, LiveTelemetry, MoreSettings, TapHoldSlot  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
 from kloopy.macros import MacroSlot, MacroStep  # noqa: E402
@@ -28,6 +30,10 @@ class FlashSettingsTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        for module in (firmware_log, firmware_manager):  # never the real settings folder
+            p = mock.patch.object(module, "default_config_dir", lambda: self.tmp / "settings")
+            p.start()
+            self.addCleanup(p.stop)
         self.dev = MockPloopyDevice(model=MODEL_APLUS, more_settings=True)
         client = CustomChannelClient(self.dev.xfer)
         client.probe_telemetry()
@@ -49,6 +55,7 @@ class FlashSettingsTests(unittest.TestCase):
     def window_args(self):
         with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
+            self.win._build_flash_dialog = None  # the one before was a mock
             self.win._open_build_flash_dialog()
         return made.call_args[1]
 
@@ -175,6 +182,80 @@ class FlashSettingsTests(unittest.TestCase):
         self.assertFalse(dlg.chk_restore.isChecked())
         self.assertTrue(dlg._backup_now())
         self.assertIn("settings will be lost", dlg._manual_boot_steps())
+
+    # ---- before the flash: the check page ----
+    MORE = "This firmware has no place for: second drag action, pauses and gesture layers. They stay in the backup."
+    GENERAL = "Settings that the new firmware doesn't have stay in the backup."
+
+    def said_before(self, choose, read=None, connected=True):
+        """The sentence on the check page after choose(dialog)."""
+        read = read or self.window_args()["read_settings"]
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: "off", backup=lambda: "kept.json",
+                                  can_backup=lambda: connected, read_settings=read)
+        self.addCleanup(dlg.deleteLater)
+        choose(dlg)
+        self.assertTrue(dlg.lbl_no_place.isHidden())  # the page is there first
+        self.app.processEvents()
+        return "" if dlg.lbl_no_place.isHidden() else dlg.lbl_no_place.text()
+
+    def ready(self, variant):
+        def choose(dlg):
+            dlg.cmb_variant.setCurrentIndex(dlg.cmb_variant.findData(variant))
+            dlg.check_file(str(dlg._prebuilt))
+        return choose
+
+    def set_more(self, more):
+        client = CustomChannelClient(self.dev.xfer)
+        client.probe_telemetry()
+        client.write_more(more)
+
+    def test_the_check_page_names_what_will_be_lost(self):
+        self.assertIn(self.MORE, self.said_before(self.ready("standard")))
+        self.assertNotIn("second drag", self.said_before(self.ready("all-features")))
+        self.set_more(MoreSettings())  # there, but not in use
+        self.assertNotIn("second drag", self.said_before(self.ready("standard")))
+
+    def build(self, **options):
+        def choose(dlg):
+            recipe = firmware_manager.Recipe("Mine", "aplus", options=dict(fb.default_options(), **options))
+            with mock.patch.object(dlg, "current_recipe", return_value=recipe):
+                dlg._check_build()
+        return choose
+
+    def test_an_own_build(self):
+        with mock.patch.object(firmware_manager, "available_methods", return_value=["local"]):
+            self.assertEqual(self.said_before(self.build()), self.MORE)
+            self.assertEqual(self.said_before(self.build(more_settings=True)), "")
+
+    def test_an_unknown_file_and_unreadable_settings(self):
+        plain = fb.FirmwareFile(self.tmp / "x.uf2", "UF2", "00", None, True, True)
+
+        def file(dlg, found=plain):
+            with mock.patch.object(fb, "check_firmware_file", return_value=found), \
+                    mock.patch.object(fb, "verify_prebuilt"):
+                dlg.check_file(str(found.path))
+        self.assertEqual(self.said_before(file), self.GENERAL)
+        self.assertEqual(self.said_before(self.build(), read=mock.Mock(side_effect=HidDeviceError("no"))), self.GENERAL)
+        self.assertEqual(self.said_before(file, read=lambda: None), "")  # not Kloopy's firmware now
+        self.assertEqual(self.said_before(file, connected=False), "")  # the page says that everything is lost
+
+    def test_older_firmware_by_its_day(self):
+        kept = flash_settings.KeptSettings(self.mine, self.win.custom_fw_panel.telemetry)
+        no_place = flash_settings.no_place_in_build
+        everything = {"more_settings": True}
+        self.assertEqual(no_place(kept, everything, "2026-12-28 10:00"), ("", True))
+        self.assertEqual(no_place(kept, everything, current=True), ("", True))
+        names, sure = no_place(kept, everything, "2026-12-23")
+        self.assertTrue(sure)
+        self.assertIn("LED colours for Sniper and Caps Lock", names)
+        self.assertNotIn("LED pulse", names)  # that came on the 21st
+        self.assertEqual(no_place(kept, everything, "2026-12-26"), ("", False))  # the day of auto_off_s
+        self.assertEqual(no_place(kept, everything, ""), ("", False))  # nothing known: nothing named
+
+    def test_every_later_setting_has_its_day(self):
+        self.assertEqual(set(flash_settings._SINCE), set(flash_settings._LATER.values()))
+        for name in flash_settings._SINCE:
+            self.assertTrue(hasattr(LiveTelemetry, name))
 
 
 if __name__ == "__main__":

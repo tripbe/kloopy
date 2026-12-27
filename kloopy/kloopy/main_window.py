@@ -3643,6 +3643,16 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         def connected() -> bool:
             return isinstance(self.device, PloopyDevice) and self.device.connected
 
+        def read_settings() -> Optional[KeptSettings]:
+            """None: the trackball doesn't run Kloopy's firmware."""
+            if not self._has_custom_fw:
+                return None
+            client = CustomChannelClient(self.device.xfer)
+            tel = client.probe_telemetry()
+            if tel is None:
+                raise HidDeviceError("the trackball's settings can't be read")
+            return KeptSettings(client.read_all(), tel)
+
         def backup() -> Optional[str]:
             # VIA resets the button map when the firmware's build date changes, and holding a button
             # while plugging in resets everything: keep what the trackball holds now, not when the
@@ -3655,13 +3665,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 names = self.macro_names_store.get(self.model.model_id)
                 slots = read_slots(self.device, self._macro_count, names)
                 macros = slots if any(m.steps or m.name for m in slots) else None
-            settings = None
-            if self._has_custom_fw:  # can't be read: no backup, so no flash
-                client = CustomChannelClient(self.device.xfer)
-                tel = client.probe_telemetry()
-                if tel is None:
-                    raise HidDeviceError("the trackball's settings can't be read")
-                settings = KeptSettings(client.read_all(), tel)
+            settings = read_settings()  # can't be read: no backup, so no flash
             path = self.store.save_full_backup(
                 replace(self._full_profile("pre_flash"), keymap=keymap, macros=macros,
                         custom_config=copy.deepcopy(settings.config) if settings else None), "pre_flash")
@@ -3676,6 +3680,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             telemetry=self.custom_fw_panel.telemetry,
             backup=backup,
             can_backup=connected,
+            read_settings=read_settings,
             after_flash=lambda restore: self._after_flash(
                 kept["keymap"] if restore else None, kept["macros"] if restore else None,
                 kept["settings"] if restore else None,

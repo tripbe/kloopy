@@ -39,6 +39,11 @@ _LATER: Dict[Field, str] = {
     ("leds", "layer_fx"): "has_layer_fx",
     ("leds", "dir_colors"): "has_dirs",
 }
+# The day each of them came into the firmware, for a file that only says when it was built. One built
+# on that very day may have it or not.
+_SINCE = {"has_led_fade": "2026-12-21", "has_led_pulse": "2026-12-21", "has_led_ext": "2026-12-25",
+          "has_layer_fx": "2026-12-25", "has_dirs": "2026-12-25", "has_layer_step": "2026-12-26"}
+_PARTS_SINCE = {"extras": "2026-12-15", "taphold": "2026-12-18"}
 _PART_NAMES = {"wheels": "scroll wheels", "gestures": "gestures", "leds": "LED ring", "hardware": "pointer and drag scroll",
                "extras": "extra drag scroll settings and task switcher", "taphold": "tap/hold slots",
                "more": "second drag action, pauses and gesture layers"}
@@ -82,11 +87,33 @@ def _names(found: Set[Field]) -> str:
     return ", ".join(names)
 
 
+def _in_use(kept: KeptSettings) -> Set[Field]:
+    default = CustomFwConfig(more=MoreSettings())
+    return {f for f in stored_fields(kept.telemetry) if _get(kept.config, f) != _get(default, f)}
+
+
+def no_place_in_build(kept: KeptSettings, options: Dict[str, object], built: str = "",
+                      current: bool = False) -> Tuple[str, bool]:
+    """Like no_place_for, before the flash: from a firmware's build options and the day it was built
+    ("": unknown; current: built from this Kloopy's own source). Returns (names, whether that is all)."""
+    gone, sure = set(), True
+    for f in _in_use(kept):
+        since = _SINCE[_LATER[f]] if f in _LATER else _PARTS_SINCE.get(f[0], "")
+        if f[0] == "more":
+            if not options.get("more_settings"):
+                gone.add(f)
+        elif current or not since or built[:10] > since:
+            continue
+        elif built and built[:10] < since:
+            gone.add(f)
+        else:
+            sure = False
+    return _names(gone), sure
+
+
 def no_place_for(kept: KeptSettings, new: Optional[LiveTelemetry]) -> str:
     """The settings in use that the new firmware can't store, in words; "" if there are none."""
-    default = CustomFwConfig(more=MoreSettings())
-    gone = stored_fields(kept.telemetry) - (stored_fields(new) if new is not None else set())
-    return _names({f for f in gone if _get(kept.config, f) != _get(default, f)})
+    return _names(_in_use(kept) - (stored_fields(new) if new is not None else set()))
 
 
 def put_back(kept: KeptSettings, client: CustomChannelClient, new: LiveTelemetry) -> Tuple[bool, str]:

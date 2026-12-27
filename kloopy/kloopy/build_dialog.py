@@ -10,7 +10,7 @@ import logging
 import re
 from pathlib import Path
 import time
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 from PyQt6.QtCore import QProcess, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor
@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .flash_settings import KeptSettings, no_place_for, no_place_in_build
 from .plain_text import QMessageBox
 from . import file_dialogs
 from . import firmware_builder as fb
@@ -187,11 +188,13 @@ class BuildFlashDialog(QDialog):
         basic: bool = False,
         source: str = "",
         can_backup: Optional[Callable[[], bool]] = None,
+        read_settings: Optional[Callable[[], Optional[KeptSettings]]] = None,
     ) -> None:
         """backup() keeps the trackball's button map and macros right before flashing and returns
         where (None: the user cancelled; an exception stops the flash). can_backup: whether a
         trackball is connected. after_flash(restore_button_map) reconnects the app and returns a
         result line. variant_id: the ready-made firmware to choose. basic: no building.
+        read_settings(): what is on the trackball, to say what the new firmware has no place for.
         source: what to choose first. withdraw(): the trackball stops waiting for the hold."""
         super().__init__(parent)
         self.model = model
@@ -201,6 +204,11 @@ class BuildFlashDialog(QDialog):
         self._boot_confirming = False
         self._boot_last = None
         self._backup = backup
+        self._read_settings = read_settings
+        self._new_build: Tuple[Optional[fm.Recipe], str, bool] = (None, "", False)  # recipe, day, this source
+        self._no_place_timer = QTimer(self)  # after the check page is on screen
+        self._no_place_timer.setSingleShot(True)
+        self._no_place_timer.timeout.connect(self._show_no_place)
         self._can_backup = can_backup or (lambda: backup is not None)
         self._after_flash = after_flash
         self._proc: Optional[QProcess] = None
@@ -551,8 +559,12 @@ class BuildFlashDialog(QDialog):
         self.lbl_no_backup.setWordWrap(True)
         self.lbl_no_backup.setVisible(not self._can_restore)
         v.addWidget(self.lbl_no_backup)
+        self.lbl_no_place = QLabel()
+        self.lbl_no_place.setWordWrap(True)
+        self.lbl_no_place.hide()
+        v.addWidget(self.lbl_no_place)
         v.addWidget(muted("Kloopy backs up the trackball right before flashing and puts back what the flash has "
-                          "reset. Settings that the new firmware doesn't have stay in the backup. If the trackball "
+                          "reset. If the trackball "
                           "asks you to confirm, hold one of its buttons for 2 seconds. Don't unplug it until Kloopy "
                           "says it's done."))
         v.addStretch(1)
@@ -655,13 +667,45 @@ class BuildFlashDialog(QDialog):
         self.chk_sure.setChecked(False)
         self.chk_sure.setVisible(unsure)
         self.chk_flash.setVisible(building)
+        self.lbl_no_place.hide()
         self._go(PAGE_CHECK)
+        self._no_place_timer.start(0)
+
+    def _show_no_place(self) -> None:
+        """Name the settings in use that the new firmware can't store, in the words used after the flash."""
+        if self.pages.currentIndex() != PAGE_CHECK or self.is_busy() or not self._can_backup():
+            return
+        general = "Settings that the new firmware doesn't have stay in the backup."
+        recipe, built, current = self._new_build
+        try:
+            kept = self._read_settings() if self._read_settings is not None else None
+        except Exception as exc:  # the backup tries again, and stops the flash if it fails too
+            self._log_only(f"Could not read the settings: {exc}")
+            text = general
+        else:
+            if kept is None:  # not Kloopy's firmware: no settings to lose
+                text = ""
+            elif self._expect_stock:
+                text = ("Kloopy's settings have no place in this firmware. They stay in the backup."
+                        if no_place_for(kept, None) else "")
+            elif recipe is None:
+                text = general
+            else:
+                gone, sure = no_place_in_build(kept, recipe.options, built, current)
+                text = f"This firmware has no place for: {gone}. They stay in the backup." if gone else ""
+                if not sure:
+                    text = f"{text} {general}".strip()
+        self.lbl_no_place.setText(text)
+        self.lbl_no_place.setVisible(bool(text))
 
     def _check_build(self) -> None:
         recipe = self.current_recipe()
         method = self.cmb_method.currentData() or fm.METHOD_LOCAL
         about = (f"<b>{html.escape(recipe.name)}</b>: {html.escape(fm.describe_recipe(recipe))}"
                  f"<br><small>Built with {html.escape(fm.METHOD_LABELS[method])}.</small>")
+        self._expect_stock = recipe.stock
+        # GitHub builds what is on GitHub, which may be older than this Kloopy
+        self._new_build = (recipe.normalized(self.model), "", method != fm.METHOD_CLOUD)
         self._show_check(about, [NOT_KLOOPY_NOTE] if recipe.stock else [], building=True)
 
     # ---- options ----
@@ -982,8 +1026,24 @@ class BuildFlashDialog(QDialog):
         self._want_recipe = found.recipe_id or int((entry.meta.get("recipe_id") if entry else 0) or 0)
         if stock:
             self._want_recipe = 0
+        self._new_build = self._known_build(found, entry)
         self._show_check(self._about_file(found, entry), warnings,
                          unsure=not own and not (found.fits and found.chip_known))
+
+    def _known_build(self, found: fb.FirmwareFile, entry: Optional[fm.LibraryEntry]):
+        """The build options of a firmware file and the day it was built, as far as they are known."""
+        built = found.built
+        recipe = entry.recipe if entry is not None and not entry.from_file else None
+        if found.path == self._prebuilt and self._variant is not None:
+            recipe = self._variant.recipe(self.model.model_id)
+            built = built or fb.prebuilt_date(self.model.model_id, self._variant.id)
+        elif recipe is not None:
+            built = built or entry.built_at
+        elif found.recipe_id:
+            variant = fv.variant_for_recipe_id(self.model.model_id, found.recipe_id)
+            same = None if variant else fm.find_by_recipe_id(self.model.model_id, found.recipe_id)
+            recipe = variant.recipe(self.model.model_id) if variant else same.recipe if same else None
+        return (recipe.normalized(self.model) if recipe is not None else None), built, False
 
     def _flash_checked(self) -> None:
         """Flash the file shown on the check page."""
