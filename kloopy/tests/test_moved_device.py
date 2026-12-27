@@ -77,6 +77,12 @@ class MovedDeviceTests(unittest.TestCase):
             dev.connect()
         self.assertEqual(dev._serial, "A")
 
+    def test_where_it_is_plugged_in(self):
+        base = "/sys/devices/pci0000:00/0000:00:14.0/usb3/3-1/"
+        self.assertEqual(h._usb_port(base + "3-1.1/3-1.1:1.1/0003:5043:81DB.0012"), "3-1.1")
+        self.assertEqual(h._usb_port(base + "3-1:1.1/0003:5043:81DB.0012"), "3-1")
+        self.assertEqual(h._usb_port("/sys/devices/virtual/misc/uhid/0003:5043:81DB.0012"), "")
+
     def test_enumeration_error_keeps_the_saved_path(self):
         with mock.patch.object(h, "list_connected_ploopy_devices", side_effect=OSError("boom")):
             self.assertIsNone(h._moved_device("DevSrvsID:1", MODEL_APLUS))

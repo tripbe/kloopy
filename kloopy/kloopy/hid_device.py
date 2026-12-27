@@ -170,6 +170,12 @@ class DiscoveredDevice:
     vid: int
     pid: int
     serial: str = ""  # unique per trackball (the RP2040's flash ID); stays on this computer
+    usb_port: str = ""  # Linux: "3-1.1" = bus 3, port 1, then port 1 of the hub there; "": not known
+
+    @property
+    def short_serial(self) -> str:
+        """Enough to tell two apart on screen. Neither this nor the whole number goes into logs or files."""
+        return self.serial[-4:]
 
 
 @dataclass(frozen=True)
@@ -196,6 +202,12 @@ def list_connected_ploopy_devices() -> List[DiscoveredDevice]:
     if hid_backend() == "hidapi":
         return _list_hidapi()
     return _list_hidraw()
+
+
+def _usb_port(sysfs_path: str) -> str:
+    """".../usb3/3-1/3-1.1/3-1.1:1.1/0003:..." -> "3-1.1"."""
+    m = re.search(r"/(\d+-[\d.]+):\d+\.\d+/", sysfs_path)
+    return m.group(1) if m else ""
 
 
 def _list_hidraw() -> List[DiscoveredDevice]:
@@ -232,6 +244,7 @@ def _list_hidraw() -> List[DiscoveredDevice]:
                     vid=vid,
                     pid=pid,
                     serial=uniq_m.group(1).strip() if uniq_m else "",
+                    usb_port=_usb_port(os.path.realpath(os.path.join(sys_dir, "device"))),
                 )
             )
     return found
