@@ -213,6 +213,13 @@ def run_cli_runtime(target: int, action: str, device_id: Optional[str] = None) -
     return 1
 
 
+def window_name() -> str:
+    """The main window's name for single_window.claim, one per user."""
+    from .hud import instance_name
+
+    return instance_name() + "-window"
+
+
 def run_hud_settings(qt_args) -> int:
     """Just the gesture guide's settings window, as a normal window (no layer-shell)."""
     # started by the guide, which set this for its own layer-shell ring: children inherit
@@ -364,8 +371,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.import_json:
         return run_cli_import(Path(args.import_json), device_id=args.device)
     if args.hud:
+        from . import platform_support
         from .hud import build_hud
 
+        platform_support.windows_mark_running()
+        platform_support.windows_restart_after_update("--hud")
         hud_app = build_hud(qt_args)
         return 0 if hud_app is None else hud_app.exec()
     if args.hud_settings:
@@ -373,11 +383,20 @@ def main(argv: list[str] | None = None) -> int:
 
     from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QApplication
+    from . import platform_support
     from .main_window import MainWindow
+    from .single_window import bring_to_front, claim
 
     from .log_pane import get_logger, setup_file_logging
     from .profiles import default_config_dir
 
+    app = QApplication([sys.argv[0], *qt_args])
+    platform_support.windows_mark_running()
+    single = None
+    if not (args.offline or args.device):  # a second window would have its own idea of what is saved
+        single = claim(window_name())
+        if single is None:
+            return 0  # already open, perhaps hidden in the tray: it comes to the front
     log_path = setup_file_logging(default_config_dir())
 
     def _log_uncaught(exc_type, exc, tb):
@@ -387,7 +406,6 @@ def main(argv: list[str] | None = None) -> int:
     sys.excepthook = _log_uncaught
     get_logger().info(f"Kloopy started (log file: {log_path})")
 
-    app = QApplication([sys.argv[0], *qt_args])
     from . import wheel_guard
 
     wheel_guard.install(app)
@@ -402,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         win = MainWindow(device=_open_cli_device(args.device))
     else:
         win = MainWindow()
+    if single is not None:
+        single.showRequested.connect(lambda token: bring_to_front(win, token))
 
     if args.tray and win.tray_icon is not None:
         win._close_to_tray = True  # for this start only

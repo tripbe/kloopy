@@ -2356,8 +2356,14 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
     from .single_window import local_server
 
     name = platform_support.socket_name(instance_name())
-    if guide_name_taken():
+    if guide_name_taken():  # also an older guide, which doesn't hold the mutex
         return None
+    end = time.monotonic() + 5
+    while not platform_support.windows_hold(name + "-guide"):
+        # another one is just starting (then it listens in a moment) or just ending
+        if guide_name_taken() or time.monotonic() > end:
+            return None
+        time.sleep(0.1)
     QLocalServer.removeServer(name)  # stale socket after a crash
     server = local_server(app)
     server.listen(name)

@@ -390,7 +390,8 @@ class _HidapiTransport:
                 self._cython = False
         except Exception as exc:
             msg = str(exc).lower()
-            if "permission" in msg or "access" in msg or "denied" in msg:
+            # hidapi's Python package gives no reason, only "open failed"
+            if any(word in msg for word in ("permission", "access", "denied", "open failed")):
                 raise HidDeviceError(platform_support.permission_hint(path)) from exc
             raise HidDeviceError(f"Failed to open {path}: {exc}") from exc
 

@@ -8,9 +8,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["docs/**", "**.md"]
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
-    paths: ["packaging/macos/**", "kloopy/**", "firmware/prebuilt/**", "firmware/targets.json",
+    paths: ["packaging/macos/**", "packaging/requirements/**", "kloopy/**", "firmware/prebuilt/**", "firmware/targets.json", "firmware/variants.json",
             ".github/workflows/macos-app.yml"]
   workflow_dispatch:
 

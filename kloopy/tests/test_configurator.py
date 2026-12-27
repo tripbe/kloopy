@@ -1881,7 +1881,12 @@ class PlatformSupportTests(unittest.TestCase):
             rp2.mkdir()
             with mock.patch.object(ps, "rp2_candidates", lambda: [other, rp2]):
                 self.assertIsNone(ps.find_rp2_mount())  # no INFO_UF2.TXT yet
-                (rp2 / "INFO_UF2.TXT").write_text("UF2 Bootloader\n")
+                for other_board in ("", "UF2 Bootloader\n", "UF2 Bootloader v1.0\r\nModel: Raspberry Pi RP2350\r\n"
+                                    "Board-ID: RP2350\r\n"):
+                    (rp2 / "INFO_UF2.TXT").write_text(other_board)
+                    self.assertIsNone(ps.find_rp2_mount(), other_board)
+                (rp2 / "INFO_UF2.TXT").write_bytes(b"UF2 Bootloader v3.0\r\nModel: Raspberry Pi RP2\r\n"
+                                                   b"Board-ID: RPI-RP2\r\n")
                 self.assertEqual(ps.find_rp2_mount(), rp2)
 
     def test_hidapi_backend_with_fake_binding(self):

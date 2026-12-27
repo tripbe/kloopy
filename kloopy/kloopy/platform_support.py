@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import signal
 import stat
@@ -16,10 +17,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 RP2_LABEL = "RPI-RP2"
 RP2_MARKER = "INFO_UF2.TXT"
+_RP2_BOARD = re.compile(rb"^Board-ID:\s*RPI-RP2\s*$", re.M)
 
 IS_LINUX = sys.platform.startswith("linux")
 IS_WINDOWS = sys.platform == "win32"
@@ -171,6 +173,79 @@ def windows_pipe_exists(name: str) -> Optional[bool]:
     return any(n.lower() == wanted for n in names)
 
 
+_held_names: Dict[str, int] = {}  # mutex handles, for as long as this process runs
+
+
+def windows_hold(name: str) -> bool:
+    """Windows: take `name` for this process, in one step, so of two programs started together only one
+    gets it (several can listen on one pipe name there). False: another process has it. It is free
+    again when the process ends, however that happens. Elsewhere always True: there the socket does this."""
+    if not IS_WINDOWS or name in _held_names:
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.CreateMutexW(None, False, name)
+        error = ctypes.get_last_error()  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return True
+    if not handle:
+        return error != 5  # access denied: it exists, made by a program with other rights
+    if error == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return False
+    _held_names[name] = handle
+    return True
+
+
+def windows_release(name: str) -> None:
+    handle = _held_names.pop(name, None)
+    if handle is not None:
+        import ctypes
+
+        ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(handle))  # type: ignore[attr-defined]
+
+
+def windows_mark_running() -> None:
+    """The mutex the uninstaller looks for (packaging/windows/kloopy.iss). Kloopy and the guide both make it."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.CreateMutexW(None, False, "KloopyRunning")  # held until the process ends
+        except (AttributeError, OSError):
+            pass
+
+
+def windows_restart_after_update(args: str) -> None:
+    """Have the installer start this program again with `args` after it closed it for an update."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            # not after a crash, a hang or a restart of the computer (that is what start at login is for)
+            ctypes.windll.kernel32.RegisterApplicationRestart(ctypes.c_wchar_p(args), 1 | 2 | 8)
+        except (AttributeError, OSError):
+            pass
+
+
+def windows_allow_foreground() -> None:
+    """Let the program that is about to be told so bring its window to the front: Windows allows that
+    only to the one the user has just started, which is this one."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_ulong(0xFFFFFFFF))  # ASFW_ANY
+        except (AttributeError, OSError):
+            pass
+
+
 def socket_name(name: str) -> str:
     """The name for a QLocalServer. A bare name would be a file in /tmp, where another user of
     this computer could take it first. Windows has no files for it (see single_window.server)."""
@@ -279,12 +354,15 @@ def rp2_candidates() -> List[Path]:
 
 
 def find_rp2_mounts() -> List[Path]:
-    """The mounted RP2040 bootloader drives, recognised by their INFO_UF2.TXT."""
+    """The mounted RP2040 bootloader drives, recognised by their INFO_UF2.TXT. Other boards have such a
+    file too (RP2350, many with a bootloader of their own), with another Board-ID."""
     out: List[Path] = []
     for p in rp2_candidates():
         try:
-            if (p / RP2_MARKER).is_file() and p not in out:
-                out.append(p)
+            if p not in out and (p / RP2_MARKER).is_file():
+                with open(p / RP2_MARKER, "rb") as f:
+                    if _RP2_BOARD.search(f.read(4096)):
+                        out.append(p)
         except OSError:
             continue
     return out
@@ -364,6 +442,7 @@ def kill_process_tree(pid: int) -> None:
 AUTOSTART_NAME = "kloopy-hud"
 _MAC_AGENT_ID = "io.github.tripbe.kloopy.hud"
 _WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_WIN_APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 
 def kloopy_command(*args: str) -> List[str]:
@@ -421,9 +500,14 @@ def autostart_enabled() -> bool:
 
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_RUN_KEY) as key:
                 winreg.QueryValueEx(key, AUTOSTART_NAME)
-            return True
         except OSError:
             return False
+        try:  # switched off in the Task Manager: the entry stays, and this says so
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_APPROVED_KEY) as key:
+                state = winreg.QueryValueEx(key, AUTOSTART_NAME)[0]
+            return not (isinstance(state, bytes) and state[:1] and state[0] & 1)
+        except OSError:
+            return True
     path = autostart_path()
     return bool(path and path.is_file())
 
@@ -450,6 +534,11 @@ def set_autostart(on: bool, command: Optional[List[str]] = None) -> None:
             if on:
                 winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ,
                                   subprocess.list2cmdline(cmd))
+                try:  # else the Task Manager's "disabled" would still count
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WIN_APPROVED_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                        winreg.DeleteValue(k, AUTOSTART_NAME)
+                except OSError:
+                    pass
             else:
                 try:
                     winreg.DeleteValue(key, AUTOSTART_NAME)
