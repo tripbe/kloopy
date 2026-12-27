@@ -559,8 +559,11 @@ class MainWindowTests(BackupCase):
         self.assertEqual(dlg.kind, "backup")
         self.assertFalse(flash.isVisible())
         self.assertIs(self.open(), dlg)
+        self.assertTrue(self.win.lbl_locked.isHidden())
         dlg._stage = "backup"
         self.assertFalse(self.win.centralWidget().isEnabled())
+        self.assertFalse(self.win.lbl_locked.isHidden())
+        self.assertIn("being backed up", self.win.lbl_locked.text())
         self.win.custom_fw_panel.flashVariantRequested.emit("standard")
         self.assertIs(self.win._open_flash_dialog(), dlg)
         self.answers = [NO]
@@ -568,6 +571,7 @@ class MainWindowTests(BackupCase):
         self.assertEqual(dlg.stage, "backup")
         dlg._stage = "done"
         self.assertTrue(self.win.centralWidget().isEnabled())
+        self.assertTrue(self.win.lbl_locked.isHidden())
         self.win._open_build_flash_dialog()
         self.assertEqual(self.win._open_flash_dialog().kind, "flash")
 

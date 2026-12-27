@@ -842,6 +842,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.chk_sure.setVisible(unsure)
         self.chk_flash.setVisible(building)
         self.lbl_no_place.hide()
+        self._no_place_again = True
         self._go(PAGE_CHECK)
         self._no_place_timer.start(0)
 
@@ -857,7 +858,11 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         try:
             kept = self._read_settings() if self._read_settings is not None else None
         except Exception as exc:  # the backup tries again, and stops the flash if it fails too
-            self._log_only(f"Could not read the settings: {exc}")
+            if self._no_place_again:  # just plugged in again: it needs a moment
+                self._no_place_again = False
+                self._no_place_timer.start(1500)
+            else:
+                self._log_only(f"Could not read the settings: {exc}")
             text = general
         else:
             if kept is None:  # not Kloopy's firmware: no settings to lose

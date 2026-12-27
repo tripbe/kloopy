@@ -492,6 +492,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         top_bar.addWidget(self.mode_switch)
 
         main_layout.addWidget(bar)
+        main_layout.addWidget(self._build_locked_bar())
         main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
 

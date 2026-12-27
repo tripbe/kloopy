@@ -11,6 +11,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QLabel
+
 from .custom_channel import LiveTelemetry
 
 WRITING = ("backup", "wait_rp2", "wait_device", "stalled", "copying")
@@ -86,6 +89,15 @@ class FlashWindowMixin:
                      f"{what} has to wait until the trackball is {dlg.doing}.", 6000)
         return True
 
+    def _build_locked_bar(self) -> QLabel:
+        bar = self.lbl_locked = QLabel()
+        bar.setTextFormat(Qt.TextFormat.PlainText)
+        bar.setWordWrap(True)
+        # the colours of the preview bar; white also while the window is disabled
+        bar.setStyleSheet("background: #b45309; color: white; font-weight: bold; border-radius: 6px; padding: 8px 10px;")
+        bar.hide()
+        return bar
+
     def _on_flash_stage(self, stage: str) -> None:
         """Nothing in the window can be changed while the trackball is being flashed."""
         root, on = self.centralWidget(), stage not in WRITING
@@ -93,6 +105,10 @@ class FlashWindowMixin:
             return
         root.setEnabled(on)
         self.overview.setEnabled(on)
+        self.lbl_locked.setVisible(not on)  # greyed out alone is easy to miss, above all in dark mode on Windows
         if not on:
             dlg = self._open_flash_dialog()
-            self._report(f"The trackball is being {dlg.doing if dlg is not None else 'flashed'}. Until it is done, nothing can be changed here.", 0)
+            text = (f"The trackball is being {dlg.doing if dlg is not None else 'flashed'}. "
+                    "Until it is done, nothing can be changed here.")
+            self.lbl_locked.setText(text)
+            self._report(text, 0)
