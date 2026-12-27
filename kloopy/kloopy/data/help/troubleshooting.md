@@ -29,11 +29,11 @@ Your trackball isn't broken. The part that receives new firmware can't be overwr
 
 **The trackball waits for you**
 
-Before flashing, Kloopy asks you to hold any button of the trackball for 2 seconds without moving the ball. You have 10 seconds. If they are over, click **Ask the Trackball Again**.
+Before flashing, Kloopy asks you to hold any button of the trackball for 2 seconds without moving the ball, and then to let go. You have 10 seconds. If they are over, click **Ask the Trackball Again**.
 
 **No drive named RPI-RP2 appears**
 
-Start flashing mode by hand: unplug the trackball, hold the button below, and plug it back in while you hold it.
+Start flashing mode by hand: unplug the trackball, hold the button below, and plug it back in while you hold it. Then let go.
 
 - **A+:** Button #1, at the lower left (not a wheel)
 - **Nano 2:** its only button
@@ -49,6 +49,10 @@ On Linux the drive may have to be opened once in the file manager.
 **Kloopy says that more than one drive is connected**
 
 Another device is in flashing mode too. Unplug it and start again. Never copy trackball firmware to another device: it can damage it.
+
+**It goes back into flashing mode after the flash**
+
+The button was still held when the new firmware started. That starts flashing mode again and resets the settings. Let go of the button, unplug the trackball and plug it in again without holding a button. The new firmware is already on it, and if the window is still open, Kloopy puts your buttons, macros and settings back.
 
 **The trackball doesn't come back**
 

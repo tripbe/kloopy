@@ -1129,6 +1129,7 @@ class FirmwareBuilderTests(unittest.TestCase):
              mock.patch.object(build_dialog, "list_connected_ploopy_devices", present), \
              mock.patch.object(build_dialog, "PloopyDevice", lambda **kw: MockPloopyDevice(model=kw["model"])), \
              mock.patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes), \
+             mock.patch.object(build_dialog, "LET_GO_S", 0), \
              mock.patch.object(build_dialog, "REAPPEAR_WAIT_S", 0.3):
             dlg = build_dialog.BuildFlashDialog(MODEL_APLUS, reboot_to_bootloader=reboot, backup=lambda: "/tmp/x.json")
             dlg._timer.setInterval(20)

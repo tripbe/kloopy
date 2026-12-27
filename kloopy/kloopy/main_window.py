@@ -3615,11 +3615,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             )
             return
         if mode == "confirm":
-            self._report("Confirm on the trackball: hold any button for 2 seconds, ball still.", 12000)
+            self._report("Confirm on the trackball: hold any button for 2 seconds, ball still, then let go.", 12000)
             QMessageBox.information(
                 self,
                 "Confirm on the Trackball",
-                "Hold any button on the trackball for 2 seconds without moving the ball "
+                "Hold any button on the trackball for 2 seconds without moving the ball, then let go "
                 "(within 10 seconds). It then restarts into flashing mode (RPI-RP2 drive).\n\n"
                 "If nothing happens, the request expired and the trackball works as before.",
             )

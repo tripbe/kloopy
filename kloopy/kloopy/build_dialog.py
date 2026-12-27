@@ -46,7 +46,8 @@ from . import firmware_variants as fv
 from . import platform_support, resources
 from .basic_ui import MAIN_STYLE, heading, muted, short_file_name
 from .help_window import FLASH_STUCK, MAP_GONE, open_help
-from .custom_channel import BOOT_CONFIRMED, BOOT_HOLDING, BOOT_TIMED_OUT, CustomChannelClient, LiveTelemetry
+from .boot_hold import LET_GO, LET_GO_S, BootHoldMixin
+from .custom_channel import BOOT_CONFIRMED, CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
 from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
 from .log_pane import get_logger
@@ -59,16 +60,18 @@ RP2_WAIT_S = 120  # time allowed to get the trackball into the bootloader
 REAPPEAR_WAIT_S = 90 if platform_support.IS_WINDOWS else 30
 WAIT_NOTE_EVERY_S = 15
 POLL_MS = 500
+# a drive that is still there this long after the copy is a new one: the trackball restarts within a second or two
+SAME_DRIVE_S = 10
 
 # Manual bootloader steps per model (used when the firmware can't be asked to reboot)
 MANUAL_BOOT_STEPS: Dict[str, str] = {
-    "aplus": "Unplug the A+, hold Button #1 (lower-left, not a wheel) and plug it back in.",
-    "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in.",
-    "adept": "Unplug the Adept, hold the bottom-left button (left click) and plug it back in.",
+    "aplus": "Unplug the A+, hold Button #1 (lower-left, not a wheel) and plug it back in, then let go.",
+    "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in, then let go.",
+    "adept": "Unplug the Adept, hold the bottom-left button (left click) and plug it back in, then let go.",
     # QMK bootmagic key, matrix 0,3 (keyboards/ploopyco/<board>/info.json)
-    "classic": "Unplug the Classic, hold the back button (lower left) and plug it back in.",
-    "thumb": "Unplug the Thumb, hold the middle button and plug it back in.",
-    "mouse": "Unplug the Mouse, hold the rear side button (back) and plug it back in.",
+    "classic": "Unplug the Classic, hold the back button (lower left) and plug it back in, then let go.",
+    "thumb": "Unplug the Thumb, hold the middle button and plug it back in, then let go.",
+    "mouse": "Unplug the Mouse, hold the rear side button (back) and plug it back in, then let go.",
 }
 
 
@@ -161,7 +164,7 @@ PAGE_CHOOSE, PAGE_CHECK, PAGE_FLASH = range(3)
 READY, FILE, LIBRARY, BUILD = "ready", "file", "library", "build"  # where the firmware comes from
 
 
-class BuildFlashDialog(QDialog):
+class BuildFlashDialog(BootHoldMixin, QDialog):
     """New firmware for a model in three steps: choose it, check it, flash it. Not modal.
 
     reboot_to_bootloader: asks the connected trackball to enter its bootloader; returns
@@ -231,6 +234,12 @@ class BuildFlashDialog(QDialog):
         self._device_gone = False
         self._several_drives = False
         self._drive_polls = 0
+        self._button_used = True  # a button was held on the way into flashing mode, and may still be
+        self._copy_at = 0.0  # not before; 0 = the drive isn't there yet
+        self._copied_at = 0.0
+        self._drive_left = False  # since the copy
+        self._drive_seen = 0  # polls in a row
+        self._back_in_bootloader = False  # after the copy: the button was still held
         self._methods = fm.available_methods()
         # building is possible with any of the methods (local QMK, container, cloud)
         if self._methods:
@@ -608,7 +617,7 @@ class BuildFlashDialog(QDialog):
         v.addWidget(self.lbl_no_place)
         v.addWidget(muted("Kloopy backs up the trackball right before flashing and puts back what the flash has "
                           "reset. If the trackball "
-                          "asks you to confirm, hold one of its buttons for 2 seconds. Don't unplug it until Kloopy "
+                          "asks you to confirm, hold one of its buttons for 2 seconds, then let go. Don't unplug it until Kloopy "
                           "says it's done."))
         v.addStretch(1)
         scroll = QScrollArea()
@@ -1130,6 +1139,8 @@ class BuildFlashDialog(QDialog):
         self._drive_ok = None
         self._several_drives = False
         self._drive_polls = 0
+        self._button_used = True
+        self._copy_at = 0.0
         if not self._backup_now():
             return
         self._stage = "wait_rp2"
@@ -1145,6 +1156,7 @@ class BuildFlashDialog(QDialog):
                 self._fail(f"Cancelled: unplug the other device or eject {pre}, then try again.")
                 return
             self._drive_ok = pre
+            self._button_used = False
             self._say(f"Using the bootloader drive that was already mounted at {pre}.")
         else:
             self._request_boot()
@@ -1206,16 +1218,11 @@ class BuildFlashDialog(QDialog):
         return f"{steps} Holding the button while plugging in also resets the trackball. {after}"
 
     def _request_boot(self) -> None:
-        result = self._reboot()
-        self._boot_confirming = result == "confirm"
-        self._boot_last = None
-        self.btn_ask_again.setVisible(False)
+        result = self._ask_for_hold()
+        self._button_used = result is not True
         if result == "confirm":
-            self._say(
-                "Confirm on the trackball: hold any of its buttons for 2 seconds without moving "
-                "the ball (within 10 s). The press isn't sent as a click."
-            )
-        elif result == "off":
+            return
+        if result == "off":
             self._say(
                 "This firmware was built without the bootloader jump. Put the trackball into "
                 "bootloader mode by hand: " + self._manual_boot_steps()
@@ -1225,36 +1232,23 @@ class BuildFlashDialog(QDialog):
         else:
             self._say("Put the trackball into bootloader mode: " + self._manual_boot_steps())
 
+    def _or_by_hand(self) -> str:
+        return ", or put it into bootloader mode by hand: " + self._manual_boot_steps()
+
+    def _button_let_go(self) -> bool:
+        """The drive is there: time to let go before the copy restarts the trackball."""
+        if not self._button_used:
+            return True
+        if not self._copy_at:
+            self._copy_at = time.monotonic() + LET_GO_S
+            self._append("  the bootloader drive is there; copying in a moment\n")
+            self._say(LET_GO)
+        return time.monotonic() >= self._copy_at
+
     def _ask_boot_again(self) -> None:
         if self._stage == "wait_rp2":
             self._deadline = time.monotonic() + RP2_WAIT_S
             self._request_boot()
-
-    def _watch_boot_confirmation(self) -> None:
-        """While the firmware waits for the hold: report it, and offer another try."""
-        if not (self._boot_confirming and self._boot_state):
-            return
-        try:
-            state = self._boot_state()
-        except Exception:
-            state = None
-        if state is None or state == self._boot_last:
-            return
-        self._boot_last = state
-        if state == BOOT_HOLDING:
-            self._append("  button held: keep holding…\n")
-            self.status.setText("Keep holding…")
-        elif state == BOOT_CONFIRMED:
-            self._say("Confirmed on the trackball; it restarts into its bootloader…")
-            self._boot_confirming = False
-        elif state == BOOT_TIMED_OUT:
-            self._boot_confirming = False
-            self.btn_ask_again.setVisible(True)
-            self.btn_ask_again.setDefault(True)
-            self._say(
-                "No 2-second hold on the trackball, so it stays as it is. Click \"Ask the "
-                "Trackball Again\", or put it into bootloader mode by hand: " + self._manual_boot_steps()
-            )
 
     def _confirm_premounted(self, mnt) -> bool:
         ans = QMessageBox.question(
@@ -1286,21 +1280,28 @@ class BuildFlashDialog(QDialog):
                     mnt = fb.try_mount_rp2()
                 except Exception as exc:  # udisksctl missing/timeout: keep waiting for KDE
                     self._append(f"  mount failed: {exc}\n")
-            if mnt is not None and self._drive_is_ours(mnt):
+            if mnt is None:
+                self._copy_at = 0.0
+            if mnt is not None and self._drive_is_ours(mnt) and self._button_let_go():
                 self._timer.stop()
                 if not self._copy_firmware(mnt):
                     return
-                self._say(f"Flashed {short_file_name(self._uf2.name)} to {mnt}. Waiting for the trackball…")
+                self._say(f"Flashed {short_file_name(self._uf2.name)} to {mnt}. Waiting for the trackball… "
+                          "Don't press its buttons yet.")
+                self._copied_at, self._drive_seen = time.monotonic(), 0
+                self._drive_left = self._back_in_bootloader = False
                 self._start_device_wait()
             elif self._stage == "wait_rp2" and time.monotonic() > self._deadline:
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
         elif self._stage == "wait_device":
             now = time.monotonic()
+            found = self._target_present()
+            if self._watch_for_the_drive(bool(found)):
+                return
             if now >= self._next_note:
                 self._next_note = now + WAIT_NOTE_EVERY_S
                 left = max(0, int(self._deadline - now))
                 self._append(f"  still waiting for the trackball ({left} s left)…\n")
-            found = self._target_present()
             if not found:
                 self._device_gone = True
             if found and not self._device_gone:
@@ -1321,6 +1322,36 @@ class BuildFlashDialog(QDialog):
                     "it back in, then click \"I've Replugged It — Check Again\": the firmware check "
                     "and putting your settings back still run. If it never appears, flash the factory firmware."
                 )
+
+    def _watch_for_the_drive(self, found: bool) -> bool:
+        """After the copy. True: the trackball is in flashing mode again, because the button was still held
+        when the new firmware started. That lasts until the user replugs it, so there is no time limit; and
+        nothing is copied again, since the firmware is on it."""
+        if found:
+            if self._back_in_bootloader:
+                self._back_in_bootloader = False
+                self._deadline = time.monotonic() + REAPPEAR_WAIT_S
+                self._say("The trackball is back. Checking it…")
+            return False
+        if self._back_in_bootloader:
+            return True
+        if not (fb.find_rp2_mounts() or fb.rp2_block_device() is not None):
+            self._drive_left, self._drive_seen = True, 0
+            return False
+        self._drive_seen += 1
+        if self._drive_seen < 2:
+            return False
+        if not self._drive_left and time.monotonic() - self._copied_at < SAME_DRIVE_S:
+            return False
+        self._back_in_bootloader = self._device_gone = True
+        after = (" Kloopy then puts your buttons, macros and settings back from the backup."
+                 if self._can_restore and self.chk_restore.isChecked() else
+                 " This has reset its settings; they are in the backup." if self._backup_file else
+                 " This has reset its settings.")
+        self._say("⚠ Let go of the button, unplug the trackball and plug it in again without holding a button. "
+                  "The button was probably still held when the new firmware started, so it went back into flashing "
+                  f"mode. The new firmware is on it.{after}")
+        return True
 
     def _report_new_firmware(self, path: str, final: bool = False) -> bool:
         """Query the returned trackball. False = not reachable yet, poll again."""
@@ -1487,6 +1518,7 @@ class BuildFlashDialog(QDialog):
         self._say("Looking for the trackball again…")
         self._offer_help("")
         self._device_gone = True  # it was replugged: whatever appears now is the new firmware
+        self._drive_left, self._back_in_bootloader = True, False
         self._start_device_wait()
 
     def _finish(self, msg: str, help_topic: str = "") -> None:
@@ -1526,13 +1558,10 @@ class BuildFlashDialog(QDialog):
                        + (f" If its buttons or settings are gone then, import the backup {Path(self._backup_file).name} "
                           "before you flash again (Profiles page, Backups)." if self._backup_file else ""))
         else:
-            if self._stage == "wait_rp2" and self._boot_confirming and self._withdraw is not None:
-                try:
-                    self._withdraw()
-                except Exception as exc:  # it gives up by itself after 10 s
-                    self._append(f"  the trackball may still wait for the hold for a few seconds: {exc}\n")
-            self._boot_confirming = False
-            self._fail("Cancelled. Nothing was flashed.", "")
+            confirmed = self._boot_confirming and self._boot_last == BOOT_CONFIRMED
+            self._withdraw_hold()
+            self._fail("Cancelled. Nothing was flashed." + (
+                f" If the trackball still starts flashing mode: {REPLUG_NOTE}" if confirmed else ""), "")
 
     def _on_cancel(self) -> None:
         """Before anything is written: at once. Afterwards it asks, like closing the window."""

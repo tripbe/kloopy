@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .custom_channel import (
     BOOT_ARMED,
+    BOOT_CONFIRMED,
     BOOT_DISABLED,
     BOOT_HOLDING,
     BOOT_IDLE,
@@ -765,6 +766,10 @@ class MockPloopyDevice:
         self.boot_jump = True
         self.boot_state = BOOT_IDLE
         self.boot_auto_confirm = True
+        # after the confirmation the button stays held for this many polls (0: forever); then the
+        # trackball restarts, or gives up when the button is never let go
+        self.boot_held_polls = 0
+        self.boot_let_go = True
         # gesture events (firmware pk_events.c): lease end (time.monotonic) and the reports
         # "sent" while it runs, for the on-screen guide to read with read_event()
         self.events_supported = True
@@ -917,6 +922,14 @@ class MockPloopyDevice:
                 # the user "holds a button" on the next poll and the hold completes on the one after
                 if self.boot_state in (BOOT_ARMED, BOOT_HOLDING) and self.boot_auto_confirm:
                     self.boot_state += 1
+                elif self.boot_state == BOOT_CONFIRMED and self.boot_held_polls:
+                    self.boot_held_polls -= 1
+                    if not self.boot_held_polls and self.boot_let_go:
+                        self.connected = False  # in its bootloader
+                        raise HidDeviceError("The trackball restarted")
+                    if not self.boot_held_polls:
+                        self.boot_state = BOOT_TIMED_OUT
+                        pkt[25] = self.boot_state
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = self.active_layer & 0xFF
