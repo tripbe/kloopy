@@ -18,7 +18,7 @@ replace the variant folders and `SHA256SUMS` with it, and update the "Built by" 
 `python -m kloopy.firmware_variants check firmware/prebuilt` (from `kloopy/`) checks the
 checksums and that every file carries its variant's fingerprint.
 
-Built by CI run 52152721829 for commit a7a5693 of the branch `work-0.6` (2026-12-27), in the pinned QMK
+Built by CI run 52163949757 for commit bf01ecc of the branch `work-0.6` (2026-12-27), in the pinned QMK
 container (`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as pinned in
 `.github/scripts/fetch-qmk.sh`). Includes tap/hold slots, the memory report, the bootloader
 guard (flashing from Kloopy asks you to hold a trackball button for 2 s), gesture events for
