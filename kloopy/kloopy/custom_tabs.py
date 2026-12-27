@@ -2118,7 +2118,7 @@ class CustomFirmwarePanel(QWidget):
         self._refresh_swatch_titles()
 
     def set_layer_titles(self, titles: List[str], hidden: Set[int]) -> None:
-        """Basic mode: the colours by the layers' names, only for the layers in use."""
+        """The colours by the layers' names; in basic mode only for the layers in use."""
         if (titles, hidden) != (self._layer_titles, self._hidden_layers):
             self._layer_titles, self._hidden_layers = list(titles), set(hidden)
             self._refresh_swatch_titles()
@@ -2136,9 +2136,15 @@ class CustomFirmwarePanel(QWidget):
         self._style_state_swatches()
 
     def _swatch_title(self, i: int) -> str:
-        if self._expert or i >= len(self._layer_titles):
+        """The layer's name, in expert mode with its number, like its tab."""
+        if i >= len(self._layer_titles):
             return f"Layer {i}"
-        return self._layer_titles[i].replace("&", "&&")
+        name = self._layer_titles[i]
+        if self._expert and name != f"Layer {i}":
+            name = f"L{i}: {name}"
+        if len(name) > 22:  # a long one would widen the page
+            name = name[:21].rstrip() + "…"
+        return name.replace("&", "&&")
 
     def sync_selected_layer(self, layer: int) -> None:
         if 0 <= layer < 8:

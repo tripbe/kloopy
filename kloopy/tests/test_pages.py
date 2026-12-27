@@ -468,7 +468,18 @@ class PagesTests(unittest.TestCase):
                 self.assertNotIn("#", b.text() + b.accessibleName() + b.toolTip())
                 self.assertRegex(b.accessibleName(), r", [a-z ]+$")
             self.assertTrue(buttons[0].accessibleName().endswith(", blue"))
-        self.assertEqual(buttons[0].text(), "Layer 0")
+        self.assertEqual(buttons[0].text(), "L0: Base")
+
+    def test_ring_colours_show_the_layers_names(self):
+        for mode, title, long in ((BASIC, "Tiling && more", "A very long layer nam…"),
+                                  (EXPERT, "L3: Tiling && more", "L3: A very long layer…")):
+            win = self.window(mode=mode)
+            button = win.custom_fw_panel._layer_color_btns[3]
+            for name, shown in (("Tiling & more", title), ("A very long layer name indeed", long)):
+                win.layer_names_store.set(win.model.model_id, {3: name})
+                win._sync_layer_combo(len(win.keymap))
+                win._refresh_canvas_and_summary()
+                self.assertEqual(button.text(), shown)
 
     def test_led_themes(self):
         from kloopy.custom_channel import LAYER_FX, LED_THEMES
