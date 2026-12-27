@@ -54,6 +54,7 @@ class Case(SavingBase):
         self.serial, self.path = "S1", "/dev/hidraw1"
         self.dev.device_path = self.path
         self.win._serial = "S1"
+        self.win._look_up_serial = lambda: self.serial  # simulated trackballs have none
         self.win._find_trackballs = lambda: [SimpleNamespace(
             path=self.path, serial=self.serial, model=MODELS_BY_ID["aplus"], hid_name="x")] if self.dev.plugged else []
 
@@ -155,6 +156,84 @@ class ReconnectTest(Case):
         self.dev.plugged = True
         self.assertFalse(self.win.save_pending())
         self.assertFalse(self.dev.connected)
+
+    def elsewhere(self, change):
+        """Another computer changes the settings while the trackball is away from here."""
+        self.dev.plugged = self.dev.connected = True
+        cfg = self.client.read_all()
+        change(cfg)
+        self.client.write_all(cfg, save=True)
+        self.unplug()
+
+    def test_settings_changed_elsewhere_survive(self):
+        def change(cfg):
+            cfg.leds.brightness = 77
+            cfg.hardware.sniper_dpi = 450
+
+        for waiting in (True, False):
+            with self.subTest(waiting=waiting):
+                self.elsewhere(lambda cfg: setattr(cfg.leds, "brightness", 200))
+                self.dev.plugged = True
+                self.tick()
+                self.unplug()
+                self.elsewhere(change)
+                if waiting:
+                    self.panel.chk_led_blink.toggle()
+                blink = self.panel.chk_led_blink.isChecked()
+                self.assertEqual(self.panel.spn_led_bright.value(), 200)  # not known here yet
+                self.dev.plugged = True
+                self.tick()
+                self.assertEqual(self.panel.spn_led_bright.value(), 77)
+                self.assertEqual(self.win.pending_items(), ["LED ring"] if waiting else [])
+                self.assertTrue(self.win.save_pending())
+                now = self.client.read_all()
+                self.assertEqual((now.leds.brightness, now.hardware.sniper_dpi, now.leds.blink_on_change), (77, 450, blink))
+
+    def test_other_firmware(self):
+        for waiting in (True, False):
+            with self.subTest(waiting=waiting):
+                self.unplug()
+                if waiting:
+                    self.win._write_single_keycode(0, 4, KC_A)
+                self.dev.build_date = "2026-12-30" if waiting else "2026-12-31"
+                self.dev.plugged = True
+                self.tick()
+                self.assertEqual(self.dev.connected, not waiting)
+                if waiting:  # say so, and lose nothing
+                    self.assertFalse(self.win.save_pending())
+                    self.assertIn(reconnect.NOT_THE_SAME, self.warning.call_args[0])
+                    self.assertEqual(len(self.win.pending_items()), 1)
+                    self.win.discard_pending()
+                else:
+                    self.assertEqual(self.panel.telemetry.build_date, "2026-12-31")
+
+    def test_unknown_serial_number(self):
+        self.win._serial = None
+        self.win._write_single_keycode(0, 4, KC_A)
+        self.unplug()
+        self.dev.plugged = True
+        self.tick()
+        self.assertFalse(self.dev.connected)
+        self.win.discard_pending()
+        self.tick()
+        self.assertTrue(self.dev.connected)
+
+    def test_unfinished_macro(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed), mock.patch.object(self.win.macro_editor, "is_dirty", return_value=True):
+                self.unplug()
+                if changed:
+                    self.dev._macro_buf[0:2] = b"a\0"
+                self.dev.plugged = True
+                self.tick()
+                self.assertEqual(self.dev.connected, not changed)
+
+    def test_overlay(self):
+        base = {"a": 1, "b": [1, 2], "c": {"x": 1, "y": 1}, "d": [1]}
+        mine = {"a": 1, "b": [1, 5], "c": {"x": 1, "y": 6}, "d": [1, 2]}
+        theirs = {"a": 9, "b": [8, 2], "c": {"x": 7, "y": 1}, "d": [3]}
+        self.assertEqual(reconnect.overlay(base, mine, theirs),
+                         {"a": 9, "b": [8, 5], "c": {"x": 7, "y": 6}, "d": [1, 2]})
 
     def test_not_while_flashing_or_in_a_preview(self):
         self.unplug()

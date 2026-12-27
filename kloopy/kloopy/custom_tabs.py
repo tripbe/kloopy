@@ -1835,6 +1835,10 @@ class CustomFirmwarePanel(QWidget):
     def saved_part(self, part: str):
         return copy.deepcopy(self._saved_snapshot[part])
 
+    def saved_snapshot(self) -> Dict:
+        """What is stored on the trackball, as far as known here, part by part."""
+        return copy.deepcopy(self._saved_snapshot)
+
     def dirty_parts(self) -> List[str]:
         """The parts that differ from the trackball."""
         if self.client is None or self._saved_snapshot is None:
