@@ -81,6 +81,6 @@ begin
       + 'system tray, then choose OK.', mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
 end;
 
-; Settings, profiles and backups in %APPDATA%\kloopy are the user's data and stay on uninstall.
 [UninstallDelete]
+; Settings, profiles and backups in %APPDATA%\kloopy are the user's data and stay on uninstall.
 Type: filesandordirs; Name: "{localappdata}\kloopy\firmware"

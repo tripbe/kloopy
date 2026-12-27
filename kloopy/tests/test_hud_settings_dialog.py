@@ -177,6 +177,7 @@ class AutostartTests(unittest.TestCase):
     def test_macos_launch_agent(self):
         with mock.patch.object(platform_support, "IS_WINDOWS", False), \
              mock.patch.object(platform_support, "IS_MACOS", True), \
+             mock.patch.object(platform_support, "_mac_app_not_installed", return_value=False), \
              mock.patch.object(Path, "home", return_value=Path(self.tmp.name)):
             platform_support.set_autostart(True, ["/Applications/Kloopy.app/Contents/MacOS/Kloopy", "--hud"])
             path = platform_support.autostart_path()

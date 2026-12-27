@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tests_support import qt_app  # noqa: E402
 
-from kloopy import button_test as bt  # noqa: E402
+from kloopy import backup_dialog, button_test as bt  # noqa: E402
 from kloopy import copy_dialog as cd  # noqa: E402
 from kloopy import firmware_log, pages, trackball_names  # noqa: E402
 from kloopy import main_window as mw  # noqa: E402
@@ -200,7 +200,10 @@ class ButtonTests(ButtonTestCase):
         self.real()
         dlg = self.open()
         self.assertTrue(self.other.connected)
-        for opened in (self.win._open_build_flash_dialog, self.win._open_backup_dialog):
+        windows = [self.win._open_build_flash_dialog]
+        if backup_dialog.available():  # not on Windows
+            windows.append(self.win._open_backup_dialog)
+        for opened in windows:
             opened()
             self.assertFalse(self.other.connected)  # at once, not at the next tick
             with mock.patch.object(self.main, "get_matrix_state", side_effect=AssertionError("read")):
