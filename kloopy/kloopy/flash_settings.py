@@ -8,8 +8,8 @@ Only settings that both firmwares have are compared, so what the old one never s
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, fields
-from typing import Dict, List, Optional, Set, Tuple
+from dataclasses import dataclass, field, fields
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from .custom_channel import (
     CAP_EXTRAS,
@@ -23,6 +23,7 @@ from .custom_channel import (
     LiveTelemetry,
     MoreSettings,
 )
+from .devices import DeviceModel
 
 Field = Tuple[str, str]  # (part of CustomFwConfig, its field; "" = the part as a whole)
 
@@ -58,6 +59,27 @@ class KeptSettings:
 
     config: CustomFwConfig
     telemetry: LiveTelemetry
+    # layers with gestures of the user's own in the button map (firmware with gestures per layer)
+    gesture_layers: List[int] = field(default_factory=list)
+
+
+def own_gesture_layers(model: DeviceModel, keymap: Sequence[Sequence[int]]) -> List[int]:
+    """The layers whose gesture cells hold something else than the factory's, nothing or transparent."""
+    first = model.gesture_cells_col
+    if first < 0:
+        return []
+    factory = model.factory_keymap_list(len(keymap))
+    return [i for i, row in enumerate(keymap)
+            if any(kc not in (0x0000, 0x0001, old) for kc, old in zip(row[first:], factory[i][first:]))]
+
+
+def gestures_lost(kept: KeptSettings, where: str) -> str:
+    """The sentence for firmware without gestures per layer; "" if none of the user's own are lost."""
+    nums = [str(i) for i in kept.gesture_layers]
+    if not nums:
+        return ""
+    which = f"layer {nums[0]}" if len(nums) == 1 else f"layers {', '.join(nums[:-1])} and {nums[-1]}"
+    return f"This firmware has no gestures per layer. The gestures of {which} {where}."
 
 
 def stored_fields(tel: LiveTelemetry) -> Set[Field]:

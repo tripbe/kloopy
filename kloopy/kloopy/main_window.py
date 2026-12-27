@@ -164,7 +164,7 @@ from .profiles import (
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
-from .flash_settings import KeptSettings, no_place_for, put_back
+from .flash_settings import KeptSettings, gestures_lost, no_place_for, own_gesture_layers, put_back
 from .fitting import PictureSplitter, TopBar, fits_screen
 from .follow_layer import FollowLayerMixin
 from .handedness import mirror_row
@@ -3651,7 +3651,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             tel = client.probe_telemetry()
             if tel is None:
                 raise HidDeviceError("the trackball's settings can't be read")
-            return KeptSettings(client.read_all(), tel)
+            wide = self.model.gesture_cells_col >= 0
+            return KeptSettings(client.read_all(), tel,
+                                own_gesture_layers(self.model, self.device.get_keymap()) if wide else [])
 
         def backup() -> Optional[str]:
             # VIA resets the button map when the firmware's build date changes, and holding a button
@@ -3723,6 +3725,11 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         return self._map_after_flash(keymap, macros) + settings_said
 
     def _settings_after_flash(self, kept: KeptSettings) -> str:
+        said = self._put_settings_back(kept)
+        lost = gestures_lost(kept, "are in the pre_flash backup") if self.model.gesture_cells_col < 0 else ""
+        return f"{said} {lost}" if lost else said
+
+    def _put_settings_back(self, kept: KeptSettings) -> str:
         panel = self.custom_fw_panel
         if not self._has_custom_fw or panel.client is None:
             return " Kloopy's settings have no place in this firmware; they are in the pre_flash backup."

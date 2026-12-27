@@ -36,7 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .flash_settings import KeptSettings, no_place_for, no_place_in_build
+from .flash_settings import KeptSettings, gestures_lost, no_place_for, no_place_in_build
 from .plain_text import QMessageBox
 from . import file_dialogs
 from . import firmware_builder as fb
@@ -695,6 +695,9 @@ class BuildFlashDialog(QDialog):
                 text = f"This firmware has no place for: {gone}. They stay in the backup." if gone else ""
                 if not sure:
                     text = f"{text} {general}".strip()
+            if kept is not None and (self._expect_stock or (
+                    recipe is not None and not recipe.options.get("layer_gestures"))):
+                text = f"{text} {gestures_lost(kept, 'stay in the backup')}".strip()
         self.lbl_no_place.setText(text)
         self.lbl_no_place.setVisible(bool(text))
 

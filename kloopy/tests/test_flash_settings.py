@@ -18,7 +18,7 @@ from kloopy import main_window as mw  # noqa: E402
 from kloopy import firmware_builder as fb  # noqa: E402
 from kloopy import firmware_log, firmware_manager, flash_settings  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, LiveTelemetry, MoreSettings, TapHoldSlot  # noqa: E402
-from kloopy.devices import MODEL_APLUS  # noqa: E402
+from kloopy.devices import MODEL_APLUS, with_gesture_cells  # noqa: E402
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
 from kloopy.macros import MacroSlot, MacroStep  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
@@ -256,6 +256,62 @@ class FlashSettingsTests(unittest.TestCase):
         self.assertEqual(set(flash_settings._SINCE), set(flash_settings._LATER.values()))
         for name in flash_settings._SINCE:
             self.assertTrue(hasattr(LiveTelemetry, name))
+
+    # ---- gestures per layer ----
+    def cells(self, on):
+        """The trackball gets firmware with or without gestures per layer; its button map is reset."""
+        new = MockPloopyDevice(model=MODEL_APLUS, layer_gestures=on)
+        self.dev.layer_gestures, self.dev.model, self.dev.info = on, new.model, new.info
+        self.dev.reset_keymap()
+
+    def own_gestures(self):
+        """Gestures of the user's own on layers 0, 4 and 5; nothing or the factory's on the others."""
+        self.cells(True)
+        first = self.dev.model.gesture_cells_col
+        for layer, code in ((0, 0x0006), (2, 0x0000), (3, 0x0001), (4, 0x0007), (5, 0x0008)):
+            self.dev.set_keycode(layer, first + 3, code)
+        self.set_more(MoreSettings())
+        self.win.reconnect_device()
+        return first
+
+    def test_gestures_per_layer_are_named_before_and_after(self):
+        self.own_gestures()
+        lost = "This firmware has no gestures per layer. The gestures of layers 0, 4 and 5 "
+        self.assertIn(lost + "stay in the backup.", self.said_before(self.build()))
+        self.assertEqual(self.said_before(self.build(layer_gestures=True, more_settings=True)), "")
+        self.assertIn(lost, self.said_before(self.build(more_settings=True)))
+        args = self.backup()
+        self.assertNotIn("gestures per layer", args["after_flash"](True))  # the same firmware
+        self.cells(False)
+        said = args["after_flash"](True)
+        self.assertIn(lost + "are in the pre_flash backup.", said)
+        self.dev.simulate_custom_firmware = False
+        self.assertIn(lost, args["after_flash"](True))
+
+    def test_factory_gestures_are_not_worth_a_word(self):
+        self.cells(True)
+        self.win.reconnect_device()
+        self.set_more(MoreSettings())
+        self.assertEqual(self.said_before(self.build()), "")
+        self.dev.set_keycode(4, self.dev.model.gesture_cells_col, 0x0007)
+        self.assertIn("The gestures of layer 4 stay", self.said_before(self.build()))
+
+    def test_the_backup_brings_the_gestures_back(self):
+        first = self.own_gestures()
+        mine = self.dev.get_keymap()
+        args = self.backup()
+        self.cells(False)
+        args["after_flash"](True)
+        self.assertEqual(len(self.dev.get_keymap()[0]), MODEL_APLUS.cols)
+        narrow = self.win.profile_store.load_profile(self.file, expected_model=self.win.model)
+        self.assertTrue(any("gestures per layer" in n for n in narrow.import_notes))
+        self.cells(True)
+        self.win.reconnect_device()
+        again = self.win.profile_store.load_profile(self.file, expected_model=self.win.model)
+        self.assertEqual(again.import_notes, [])
+        self.win._load_and_apply_profile(self.file)
+        self.assertEqual(self.dev.get_keymap(), mine)
+        self.assertEqual(self.dev.get_keymap()[4][first + 3], 0x0007)
 
 
 if __name__ == "__main__":
