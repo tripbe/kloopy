@@ -363,9 +363,9 @@ def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> Non
 
 
 def find_by_recipe_id(model_id: str, recipe_id: int, base: Optional[Path] = None) -> Optional[LibraryEntry]:
-    """The newest build with these options; a file from disk only if no own build has them."""
+    """The newest build with these options; a file from disk or a backup only if no own build has them."""
     same = [e for e in list_library(model_id, base) if e.meta.get("recipe_id") == recipe_id]
-    return next((e for e in same if not e.from_file), same[0] if same else None)
+    return next((e for e in same if not (e.from_file or e.from_trackball)), same[0] if same else None)
 
 
 # ---------------------------------------------------------------------------

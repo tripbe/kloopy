@@ -3643,6 +3643,35 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             return
         if not self._confirm_unsaved("opening the firmware window"):
             return
+        kept, connected, read_settings, backup = self._flash_tools()
+
+        dlg = BuildFlashDialog(
+            self.model,
+            reboot_to_bootloader=lambda: connected() and self._reboot_for_flash(),
+            boot_state=self._boot_state,
+            withdraw=self._withdraw_boot_request,
+            telemetry=self.custom_fw_panel.telemetry,
+            backup=backup,
+            can_backup=connected,
+            read_settings=read_settings,
+            after_flash=lambda restore: self._reconnect_after_reading() if dlg.brings_settings() else self._after_flash(
+                kept["keymap"] if restore else None, kept["macros"] if restore else None,
+                kept["settings"] if restore else None,
+            ),
+            parent=self,
+            variant_id=variant_id,
+            basic=self.ui_mode == BASIC,
+            source=FILE if file is not None else source,
+        )
+        self._show_flash_dialog(dlg)
+        if file is not None:
+            dlg.check_file(str(file))
+        elif variant_id:
+            dlg.next()
+
+    def _flash_tools(self):
+        """For the flash and the backup window, about the trackball chosen now: (what was backed up,
+        connected(), read_settings(), backup())."""
         model_id = self.model.model_id
         kept: Dict[str, Any] = {"keymap": None, "macros": None, "settings": None}
 
@@ -3682,24 +3711,47 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             kept.update(keymap=keymap, macros=macros, settings=settings)
             return str(path)
 
-        dlg = BuildFlashDialog(
+        return kept, connected, read_settings, backup
+
+    def _open_backup_dialog(self) -> None:
+        """Read everything on the trackball into the firmware library (backup_dialog.py)."""
+        from .backup_dialog import BackupDialog, available
+
+        if not available() or self._blocked_in_preview("Backing up the trackball"):
+            return
+        if not self.model.supports_custom_fw or self._use_open_flash_dialog(backup=True):
+            return
+        kept, connected, _read_settings, backup = self._flash_tools()
+        if not connected():
+            self._report("Connect the trackball first.")
+            return
+
+        def before() -> Optional[str]:
+            if not connected():
+                raise HidDeviceError("the trackball is no longer connected")
+            return backup()
+
+        def after(restore: bool) -> str:
+            if restore:
+                return self._after_flash(kept["keymap"], kept["macros"], kept["settings"])
+            return self._reconnect_after_reading()
+
+        dlg = BackupDialog(
             self.model,
             reboot_to_bootloader=lambda: connected() and self._reboot_for_flash(),
-            boot_state=self._boot_state,
-            withdraw=self._withdraw_boot_request,
             telemetry=self.custom_fw_panel.telemetry,
-            backup=backup,
-            can_backup=connected,
-            read_settings=read_settings,
-            after_flash=lambda restore: self._after_flash(
-                kept["keymap"] if restore else None, kept["macros"] if restore else None,
-                kept["settings"] if restore else None,
-            ),
-            parent=self,
-            variant_id=variant_id,
-            basic=self.ui_mode == BASIC,
-            source=FILE if file is not None else source,
+            before=before, after=after, boot_state=self._boot_state, withdraw=self._withdraw_boot_request, parent=self,
         )
+        self._show_flash_dialog(dlg)
+
+    def _reconnect_after_reading(self) -> str:
+        """Nothing was written, or what was flashed brought its own settings: only connect."""
+        self.reconnect_device()
+        if not self.device.connected:
+            raise HidDeviceError("the app could not reconnect to the trackball (try “Find trackballs”)")
+        return "Reconnected."
+
+    def _show_flash_dialog(self, dlg) -> None:
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # If the dialog ends without a completed flash (cancelled, or the trackball came back
         # outside the dialog), the window may still show the old firmware: rescan on close.
@@ -3709,10 +3761,6 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
-        if file is not None:
-            dlg.check_file(str(file))
-        elif variant_id:
-            dlg.next()
 
     def _rescan_after_flash_dialog(self) -> None:
         self._log("Build & Flash closed: looking for the trackball again")

@@ -451,6 +451,7 @@ class HeldButtonTests(FlashCase):
         win.reconnect_device()
         with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
+            made.return_value.brings_settings.return_value = False
             win._open_build_flash_dialog()
             args = made.call_args[1]
             args["backup"]()
@@ -519,6 +520,7 @@ class BackupFromTheTrackballTests(Base):
         self.addCleanup(win.close)
         with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
+            made.return_value.brings_settings.return_value = False
             win._open_build_flash_dialog()
             args = made.call_args[1]
             self.assertTrue(args["can_backup"]())

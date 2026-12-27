@@ -184,6 +184,7 @@ class PagesMixin:
             lambda vid: self._open_build_flash_dialog(variant_id=vid))
         self.custom_fw_panel.flashFileRequested.connect(
             lambda: self._open_build_flash_dialog(source="file"))
+        self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",

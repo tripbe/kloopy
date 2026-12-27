@@ -60,6 +60,7 @@ class FlashSettingsTests(unittest.TestCase):
         with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             self.win._build_flash_dialog = None  # the one before was a mock
+            made.return_value.brings_settings.return_value = False
             self.win._open_build_flash_dialog()
         return made.call_args[1]
 
@@ -232,6 +233,7 @@ class FlashSettingsTests(unittest.TestCase):
 
     def test_an_unknown_file_and_unreadable_settings(self):
         plain = fb.FirmwareFile(self.tmp / "x.uf2", "UF2", "00", None, True, True)
+        plain.path.write_bytes(b"")
 
         def file(dlg, found=plain):
             with mock.patch.object(fb, "check_firmware_file", return_value=found), \
