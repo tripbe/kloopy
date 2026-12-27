@@ -1,5 +1,6 @@
 """The backup window with a simulated bootloader, and flashing such a backup again."""
 
+import dataclasses
 import copy
 import os
 import struct
@@ -252,6 +253,20 @@ class ReadingTests(BackupCase):
         self.back(dlg)
         self.assertTrue(dlg.status.text().startswith("✔"), dlg.status.text())
 
+    def test_no_access_without_a_command(self):  # macOS: another program has it
+        self.access = False
+        dlg = self.window()
+        with mock.patch.object(platform_support, "IS_LINUX", False):
+            dlg.start()
+            self.flashing_mode(dlg)
+            self.finish_reading(dlg)
+        self.assertEqual((dlg.stage, dlg.lbl_command.text()), ("stalled", ""))
+        self.access = True
+        dlg.btn_retry.click()
+        self.finish_reading(dlg)
+        self.back(dlg)
+        self.assertTrue(dlg.status.text().startswith("✔"), dlg.status.text())
+
     def test_two_boards(self):
         dlg = self.window()
         self.boards = [object()]
@@ -435,6 +450,21 @@ class FlashBackupTests(FlashCase):
     def test_flashing_it(self):
         self.assertEqual(self.flash(keep_present=False), [(False, True)])
         self.assertEqual(self.flash(keep_present=True), [(True, False)])
+
+    def test_original_firmware_with_remains_of_kloopys(self):
+        data = memory()  # what is in the flash looks like Kloopy's, but the trackball said it isn't
+        with mock.patch.object(fb, "check_firmware_file", side_effect=lambda p, m, check=fb.check_firmware_file:
+                               dataclasses.replace(check(p, m), recipe_id=0x1234, built="2026-12-26 23:43")):
+            entry = flash_backup.keep(data, MODEL_APLUS, reported=(0, "")).entry
+            self.recipe = "stock"
+            dlg = self.dialog()
+            dlg._after_flash = lambda _r: "Reconnected."
+            dlg.check_file(str(entry.uf2), entry=entry)
+            self.assertEqual((dlg._want_recipe, dlg._built), (0, ""))
+            dlg.btn_next.click()
+            dlg._timer.stop()
+            self.finish(dlg)
+        self.assertIn("✔ Done", dlg.status.text())
 
     def test_its_settings_are_erased_by_a_held_button(self):
         self.recipe = "stock"

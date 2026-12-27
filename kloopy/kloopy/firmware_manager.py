@@ -292,9 +292,10 @@ def add_to_library(
 
 
 def add_file_to_library(found: "fb.FirmwareFile", model_id: str, base: Optional[Path] = None,
-                        now: Optional[_dt.datetime] = None) -> LibraryEntry:
+                        now: Optional[_dt.datetime] = None, **more) -> LibraryEntry:
     """Keep a copy of a firmware file from disk (checked by firmware_builder.check_firmware_file), so
-    that it can be flashed again when the original is gone. The same file is not stored twice."""
+    that it can be flashed again when the original is gone. The same file is not stored twice.
+    more: for its metadata, written before the library is tidied."""
     for e in list_library(model_id, base):
         if e.meta.get("uf2_sha256") == found.sha256:
             return e
@@ -316,6 +317,7 @@ def add_file_to_library(found: "fb.FirmwareFile", model_id: str, base: Optional[
         "uf2_sha256": found.sha256,
         "original_name": Path(found.path).name,
         "flashed_at": [],
+        **more,
     }
     target.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
     prune_library(model_id, base=base)

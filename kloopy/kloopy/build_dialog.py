@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import hashlib
 import html
@@ -1186,6 +1187,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Not Usable Firmware", str(exc))
             return
+        if entry is not None and entry.meta.get("reported"):
+            # a backup can hold remains of older firmware, marks included: what the trackball said counts
+            recipe, built = int(entry.meta.get("recipe_id") or 0), str(entry.meta.get("built_at") or "")
+            found = dataclasses.replace(found, recipe_id=recipe if recipe or built else None, built=built)
         # built here, or shipped with Kloopy; a file from disk stays somebody's file when it is kept
         own = uf2 == self._prebuilt or (entry is not None and not entry.from_file)
         stock = bool(entry and entry.recipe and entry.recipe.stock)
@@ -1441,7 +1446,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 self._copied_at, self._drive_seen = time.monotonic(), 0
                 self._drive_left = self._back_in_bootloader = self._own_settings_lost = False
                 self._start_device_wait()
-            elif self._stage == "wait_rp2" and time.monotonic() > self._deadline:
+            # with the drive there, the time to let go of the button counts too
+            elif self._stage == "wait_rp2" and time.monotonic() > max(self._deadline, self._copy_at + 1):
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
         elif self._stage == "wait_device":
             now = time.monotonic()

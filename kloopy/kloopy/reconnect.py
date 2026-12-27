@@ -46,9 +46,10 @@ class ReconnectMixin:
     _reopen_at: float = 0.0
 
     def _lost_trackball(self) -> bool:
-        """It was connected, and the connection broke. False in previews and while flashing."""
+        """It was connected, and the connection broke. False in previews and while the flash window works;
+        after a failed run it stays open, and Start Again needs the trackball back."""
         return (isinstance(self.device, PloopyDevice) and not self.device.connected and not self._no_trackball
-                and self._preview is None and not self._flash_dialog_open())
+                and self._preview is None and self._flash_dialog_busy() is None)
 
     def _reopen(self) -> str:
         """Connect to the same trackball again and keep the waiting changes."""

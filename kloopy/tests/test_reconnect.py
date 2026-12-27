@@ -238,12 +238,14 @@ class ReconnectTest(Case):
     def test_not_while_flashing_or_in_a_preview(self):
         self.unplug()
         self.dev.plugged = True
-        with mock.patch.object(self.win, "_flash_dialog_open", return_value=True):
+        with mock.patch.object(self.win, "_flash_dialog_busy", return_value=object()):
             self.tick()
         self.assertFalse(self.dev.connected)
         with mock.patch.object(self.win, "_preview", object()):
             self.assertFalse(self.win._lost_trackball())
-        self.tick()
+        # still open after a failed run: "Start Again" needs the trackball
+        with mock.patch.object(self.win, "_flash_dialog_open", return_value=True):
+            self.tick()
         self.assertTrue(self.dev.connected)
 
 

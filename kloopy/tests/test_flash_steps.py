@@ -392,6 +392,21 @@ class HeldButtonTests(FlashCase):
                 dlg._timer.stop()
                 dlg.cancel()
 
+    def test_the_drive_comes_at_the_last_moment(self):
+        with mock.patch.object(bd, "LET_GO_S", 3), mock.patch.object(bd.time, "monotonic", lambda: self.now):
+            self.now = 1000.0
+            dlg = self.run_to_flash(self.file(pid=0x81DB))
+            dlg._reboot = lambda: False
+            dlg._request_boot()
+            self.now = dlg._deadline - 1
+            self.here, self.drives = False, [self.drive]
+            for _ in range(8):
+                self.poll(dlg)
+                self.now += 0.5
+            self.assertEqual((dlg._stage, self.copied()), ("wait_device", ["mine.uf2"]))
+            dlg._timer.stop()
+            dlg.cancel()
+
     def back_in_flashing_mode(self, seen_leaving=True, restore=True):
         self.here, self.drives, self.backups, self.restored = True, [], [], []
         dlg = self.run_to_flash(self.file(pid=0x81DB))

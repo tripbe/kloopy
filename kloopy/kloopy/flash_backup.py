@@ -14,7 +14,7 @@ import struct
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 from . import firmware_builder as fb
 from . import firmware_manager as fm
@@ -80,8 +80,10 @@ def read_twice(board: picoboot.Picoboot, progress: Optional[Callable[[int, int],
 
 
 def keep(flash: bytes, model: DeviceModel, base: Optional[Path] = None,
-         now: Optional[_dt.datetime] = None) -> Backup:
-    """Put what was read into the firmware library. ValueError: it is another trackball's firmware."""
+         now: Optional[_dt.datetime] = None, reported: Optional[Tuple[int, str]] = None) -> Backup:
+    """Put what was read into the firmware library. ValueError: it is another trackball's firmware.
+    reported: (recipe id, build time) from the trackball before (firmware_log.reported). The flash alone
+    can't tell: flashing smaller firmware leaves the end of the one before, with its marks."""
     now = now or _dt.datetime.now()
     data = to_uf2(flash)
     name = f"backup-{model.model_id}-{now:%Y%m%d-%H%M%S}.uf2"
@@ -89,11 +91,9 @@ def keep(flash: bytes, model: DeviceModel, base: Optional[Path] = None,
         path = Path(tmp) / name
         path.write_bytes(data)
         found = fb.check_firmware_file(path, model)
-        known = fm.list_library(model.model_id, base)
-        entry = fm.add_file_to_library(found, model.model_id, base, now)
-    if all(e.uf2 != entry.uf2 for e in known):
-        entry.meta["source"] = fm.FROM_TRACKBALL
-        entry.meta["settings"] = has_settings(flash)
+        about = {} if reported is None else dict(recipe_id=reported[0], built_at=reported[1], reported=True)
+        entry = fm.add_file_to_library(found, model.model_id, base, now, source=fm.FROM_TRACKBALL,
+                                       settings=has_settings(flash), **about)
     if entry.from_trackball:  # the same again isn't stored twice, but it is this recent
         entry.meta["added_at"] = f"{now:%Y-%m-%d %H:%M}"
         entry.meta_path.write_text(json.dumps(entry.meta, indent=2) + "\n")

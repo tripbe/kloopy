@@ -24,6 +24,7 @@ from .boot_hold import LET_GO_S, BootHoldMixin
 from .build_dialog import MANUAL_BOOT_STEPS, POLL_MS, REAPPEAR_WAIT_S, REPLUG_NOTE, RP2_WAIT_S, SAME_DRIVE_S
 from .custom_channel import LiveTelemetry
 from .devices import DeviceModel
+from .firmware_log import reported
 from .followed import Followed
 from .hid_device import list_connected_ploopy_devices
 from .log_pane import get_logger
@@ -93,6 +94,7 @@ class BackupDialog(BootHoldMixin, QDialog):
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._result: Optional[flash_backup.Backup] = None
+        self._no_access = False  # stalled because the board couldn't be opened; it is still in flashing mode
         self._problem = ""  # why there is no backup, told once the trackball is back
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)
@@ -410,7 +412,7 @@ class BackupDialog(BootHoldMixin, QDialog):
             flash = flash_backup.read_twice(board, progress)
             self._restart(board, let_go)  # it is needed again; the file can be written without it
             board = None
-            kind, result = READ, flash_backup.keep(flash, self.model)
+            kind, result = READ, flash_backup.keep(flash, self.model, reported=reported(self.telemetry))
         except picoboot.NoAccess as exc:
             kind, result = NO_ACCESS, str(exc)
         except Exception as exc:
@@ -436,6 +438,7 @@ class BackupDialog(BootHoldMixin, QDialog):
             return  # stopped by closing the window
         self._thread = None
         if kind == NO_ACCESS and not self._stop.is_set():
+            self._no_access = True
             hint, command = platform_support.bootloader_access_hint()
             self.lbl_command.setText(command)
             self.btn_retry.setText("Try Again")
@@ -466,7 +469,8 @@ class BackupDialog(BootHoldMixin, QDialog):
     def _retry(self) -> None:
         if self._stage != "stalled":
             return
-        if self.lbl_command.text() and self._result is None and not self._problem:  # the udev rule is there now
+        if self._no_access:  # the udev rule is there now, or the other program is closed
+            self._no_access = False
             if self._here():  # replugged meanwhile: it runs its firmware again
                 self._problem = "✖ The trackball left flashing mode, so there is no backup. Start again."
                 self._wait_for_trackball()

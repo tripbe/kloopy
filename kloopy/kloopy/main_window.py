@@ -3965,7 +3965,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 return f" Macros NOT restored ({exc}); import the pre_flash backup to get them back."
             return " Restored your macros."
 
-        if keymap is None and self._is_left() and not self._starts_on_layer_1() \
+        if keymap is None and self._is_left() \
                 and self.keymap == self.model.factory_keymap_list(len(self.keymap)):
             # the settings survive a flash: the new firmware's right-handed buttons don't fit them
             self._write_full_keymap([self._layer_defaults(i).keys for i in range(len(self.keymap))], hold=False,

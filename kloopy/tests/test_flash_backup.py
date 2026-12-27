@@ -95,6 +95,23 @@ class FlashBackupTests(unittest.TestCase):
         self.assertIn(b.entry.uf2, [e.uf2 for e in left])
         self.assertEqual(sum(e.from_file for e in left), fm.LIBRARY_KEEP)
 
+    def test_takes_no_other_files_place(self):
+        for i in range(fm.LIBRARY_KEEP):
+            f = self.base / f"f{i}.uf2"
+            data = bytearray(fb.prebuilt_uf2(MODEL_APLUS).read_bytes())
+            data[32 + 300] = i
+            f.write_bytes(data)
+            fm.add_file_to_library(fb.check_firmware_file(f, MODEL_APLUS), "aplus", self.base, dt.datetime(2026, 1, 1, 0, i))
+        bk.keep(self.flash(), MODEL_APLUS, self.base)
+        self.assertEqual(sum(e.from_file for e in fm.list_library("aplus", self.base)), fm.LIBRARY_KEEP)
+
+    def test_the_trackball_says_what_runs(self):
+        # Ploopy's firmware over Kloopy's: the end of Kloopy's, with its marks, is still in the flash
+        entry = bk.keep(self.flash(), MODEL_APLUS, self.base, reported=(0, "")).entry
+        self.assertTrue(fb.check_firmware_file(entry.uf2, MODEL_APLUS).recipe_id)
+        entry = fm.list_library("aplus", self.base)[0]
+        self.assertEqual((entry.meta["recipe_id"], entry.built_at, entry.meta["reported"]), (0, "", True))
+
     def test_two_reads_must_agree(self):
         flash = self.flash()
         board = mock.Mock()

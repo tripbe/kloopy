@@ -426,6 +426,12 @@ class ResetTests(HandCase):
         self.assertEqual(self.dev.get_keymap(), mine)
         self.assertTrue(self.cfg(win).hardware.mirrored)
 
+    def test_after_a_flash_that_reset_the_older_way(self):
+        win = self.window(setup=old_left)
+        self.dev.set_keymap(A_PLUS.factory_keymap_list())
+        self.assertIn("left hand", win._after_flash(None))
+        self.assertEqual(self.dev.get_keymap()[1][:8], STOCK_LEFT_LAYER)  # its base layer isn't empty
+
     def test_kde_layer(self):
         for left in (False, True):
             win = self.lefty() if left else self.window()
