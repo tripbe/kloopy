@@ -1,4 +1,4 @@
-"""One flash window at a time, and what the main window must not do meanwhile.
+"""One flash or backup window at a time, and what the main window must not do meanwhile.
 
 The flash window doesn't block the main window, as building takes minutes. While it is open the trackball
 stays the chosen one: its firmware is chosen for that model and the backup reads the chosen trackball.
@@ -52,23 +52,28 @@ class FlashWindowMixin:
         dlg.raise_()
         dlg.activateWindow()
 
-    def _use_open_flash_dialog(self, variant_id: str, source: str, file: Optional[Path]) -> bool:
+    def _use_open_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None,
+                               backup: bool = False) -> bool:
         """Bring the open flash window to the front, at what was asked for. False: a new one is needed."""
         dlg = self._open_flash_dialog()
         if dlg is None:
             return False
         if dlg.is_busy():
             self._to_front(dlg)
-            if variant_id or source or file is not None:
+            if variant_id or source or file is not None or backup != dlg.is_backup:
                 self._report("The firmware window is still busy: choose again when it is done.", 6000)
             return True
         # after a flash, or with another trackball by now, what it shows is out of date
-        if (dlg.finished_run() or dlg.model.model_id != self.model.model_id or not dlg.offers(source)
+        if (backup != dlg.is_backup or dlg.finished_run() or dlg.model.model_id != self.model.model_id
                 or _runs(dlg.telemetry) != _runs(self.custom_fw_panel.telemetry)):
             dlg.close()
             return False
+        if not backup and not dlg.offers(source):
+            dlg.close()
+            return False
         self._to_front(dlg)
-        dlg.switch_to(variant_id, source, file)
+        if not backup:
+            dlg.switch_to(variant_id, source, file)
         return True
 
     def _blocked_by_flash(self, what: str, blocks: bool = True) -> bool:
@@ -78,7 +83,7 @@ class FlashWindowMixin:
             return False
         self._to_front(dlg)
         self._report(f"{what} has to wait until the firmware window is closed." if not self._flash_writing() else
-                     f"{what} has to wait until the trackball is flashed.", 6000)
+                     f"{what} has to wait until the trackball is {dlg.doing}.", 6000)
         return True
 
     def _on_flash_stage(self, stage: str) -> None:
@@ -89,4 +94,5 @@ class FlashWindowMixin:
         root.setEnabled(on)
         self.overview.setEnabled(on)
         if not on:
-            self._report("The trackball is being flashed. Until it is done, nothing can be changed here.", 0)
+            dlg = self._open_flash_dialog()
+            self._report(f"The trackball is being {dlg.doing if dlg is not None else 'flashed'}. Until it is done, nothing can be changed here.", 0)

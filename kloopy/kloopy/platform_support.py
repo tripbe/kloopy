@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 RP2_LABEL = "RPI-RP2"
 RP2_MARKER = "INFO_UF2.TXT"
@@ -180,6 +180,22 @@ def socket_name(name: str) -> str:
     except OSError as exc:
         logging.getLogger(__name__).warning("No private folder for %s: %s", name, exc)
         return str(Path(tempfile.mkdtemp(prefix="kloopy-")) / name)  # two windows rather than an open door
+
+
+def _udev_command() -> str:
+    from .resources import REPO_DIR
+
+    rule = REPO_DIR / "udev" / "70-ploopy.rules"
+    return (f"sudo install -m 644 '{rule}' /etc/udev/rules.d/70-ploopy.rules"
+            " && sudo udevadm control --reload && sudo udevadm trigger")
+
+
+def bootloader_access_hint() -> Tuple[str, str]:
+    """(what to do, command) when the bootloader can't be opened to read the flash."""
+    if IS_LINUX:
+        return ("Install Kloopy's udev rule with this command, in a terminal, then click “Try Again”. The trackball can "
+                "stay plugged in. If you installed the rule before Kloopy 0.6, it needs the new one."), _udev_command()
+    return "Close other programs that use the trackball's bootloader, then click “Try Again”.", ""
 
 
 def permission_hint(path: str) -> str:

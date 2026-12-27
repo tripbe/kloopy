@@ -48,6 +48,16 @@ def has_settings(flash: bytes) -> bool:
     return sum(b != 0xFF for b in flash[-SETTINGS_SIZE:]) > 64
 
 
+def settings_in(path: Path) -> bool:
+    """Whether a firmware file writes settings to the trackball: a backup, also one from another computer."""
+    data, start, used = Path(path).read_bytes(), picoboot.FLASH + picoboot.FLASH_SIZE - SETTINGS_SIZE, 0
+    for at in range(0, len(data) - 511, 512):
+        address, size = struct.unpack_from("<II", data, at + 12)
+        if start <= address < start + SETTINGS_SIZE:
+            used += sum(b != 0xFF for b in data[at + 32:at + 32 + min(size, 476)])
+    return used > 64
+
+
 @dataclass
 class Backup:
     entry: fm.LibraryEntry

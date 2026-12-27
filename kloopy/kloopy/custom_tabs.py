@@ -113,7 +113,7 @@ def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: s
         entry = firmware_manager.find_by_recipe_id(model_id, recipe_id) if model_id else None
         name = entry.recipe.name if entry is not None and entry.recipe is not None else ""
         named = f" “{html.escape(name)}”" if name else ""
-        if entry is not None and entry.from_file:  # somebody else's, as far as Kloopy knows
+        if entry is not None and (entry.from_file or entry.from_trackball):  # somebody else's, as far as Kloopy knows
             return f"<b>A custom build</b> (recipe {recipe_id:08x}).{built}"
         if not built and entry is not None and entry.built_at:
             built = f" Built on {html.escape(entry.built_at)}."  # from this computer's library
@@ -481,6 +481,7 @@ class CustomFirmwarePanel(QWidget):
     gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
     flashFileRequested = pyqtSignal()
+    backupRequested = pyqtSignal()
     flashVariantRequested = pyqtSignal(str)  # a ready-made variant's id
     firmwareInfoRequested = pyqtSignal()
     pageRequested = pyqtSignal(str)
@@ -518,6 +519,8 @@ class CustomFirmwarePanel(QWidget):
         outer.addWidget(self.file_card)
         self.own_build_card = self._build_own_card()
         outer.addWidget(self.own_build_card)
+        self.backup_card = self._build_backup_card()
+        outer.addWidget(self.backup_card)
 
         # The settings by subject. The main window puts them on its pages (pages.py); this
         # panel itself is the Firmware page.
@@ -609,6 +612,16 @@ class CustomFirmwarePanel(QWidget):
         row.addWidget(self.btn_bootloader)
         row.addStretch(1)
         v.addLayout(row)
+        return box
+
+    def _build_backup_card(self) -> QWidget:
+        box = QGroupBox("Back up the trackball")
+        v = QVBoxLayout(box)
+        v.addWidget(muted("Keep everything on the trackball as one firmware file: the firmware, whatever it is, with the "
+                          "settings, buttons and macros. Flash it later to get exactly this state back."))
+        self.btn_backup = QPushButton("Back up this trackball…")
+        self.btn_backup.clicked.connect(self.backupRequested.emit)
+        v.addWidget(self.btn_backup, alignment=Qt.AlignmentFlag.AlignLeft)
         return box
 
     def chosen_variant(self) -> str:
@@ -1790,9 +1803,11 @@ class CustomFirmwarePanel(QWidget):
             self.fw_banner.setText("No Kloopy firmware exists for this model; its settings are unavailable.")
             self._set_controls_enabled(False)
             self.btn_bootloader.setEnabled(False)
+            self.btn_backup.setEnabled(False)
             return False
 
         self.btn_bootloader.setEnabled(not is_offline)
+        self.btn_backup.setEnabled(not is_offline and client is not None)
         telemetry = client.probe_telemetry() if client is not None else None
         if client is not None and serial is not None:
             self._installed = firmware_log.installed(model_id, serial, telemetry)
@@ -2069,6 +2084,7 @@ class CustomFirmwarePanel(QWidget):
         """Basic mode hides the finer settings; their values stay as they are."""
         self._expert = on
         self.own_build_card.setVisible(on)
+        self.backup_card.setVisible(on and not platform_support.IS_WINDOWS)  # see backup_dialog.available
         self.btn_reset_custom.setVisible(on)
         self.lbl_fw_details.setVisible(on and bool(self.lbl_fw_details.text()))
         self._show_flashed()

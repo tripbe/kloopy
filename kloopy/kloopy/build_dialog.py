@@ -40,6 +40,7 @@ from .flash_settings import KeptSettings, gestures_lost, no_place_for, no_place_
 from .plain_text import QMessageBox
 from . import file_dialogs
 from . import firmware_builder as fb
+from . import flash_backup
 from . import firmware_log
 from . import firmware_manager as fm
 from . import firmware_variants as fv
@@ -102,7 +103,8 @@ class FirmwareLibraryDialog(QDialog):
         v = QVBoxLayout(self)
         info = QLabel(
             "Kloopy keeps the firmware built here and the files from disk that it flashed (the newest "
-            f"{fm.LIBRARY_KEEP} of each, plus the one flashed last). Flash one again to go back to it."
+            f"{fm.LIBRARY_KEEP} of each, plus the one flashed last). Flash one again to go back to it. Backups from the "
+            "trackball are in bold and stay until you delete them."
         )
         info.setWordWrap(True)
         v.addWidget(info)
@@ -112,12 +114,16 @@ class FirmwareLibraryDialog(QDialog):
         row = QHBoxLayout()
         self.btn_flash = QPushButton("Flash Selected")
         self.btn_flash.clicked.connect(self._flash)
+        self.btn_export = QPushButton("Export…")
+        self.btn_export.setToolTip("Save a copy as a .uf2 file. A backup also holds your macros: check what they type "
+                                   "before you give it to anyone")
+        self.btn_export.clicked.connect(self._export)
         self.btn_delete = QPushButton("Delete")
         self.btn_delete.clicked.connect(self._delete)
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
         row.addStretch(1)
-        for b in (self.btn_flash, self.btn_delete, close):
+        for b in (self.btn_flash, self.btn_export, self.btn_delete, close):
             row.addWidget(b)
         v.addLayout(row)
         self._reload()
@@ -131,6 +137,10 @@ class FirmwareLibraryDialog(QDialog):
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, e)
             item.setToolTip(str(e.uf2))
+            if e.from_trackball:
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
             self.list.addItem(item)
         if self.list.count():
             self.list.setCurrentRow(0)
@@ -138,6 +148,7 @@ class FirmwareLibraryDialog(QDialog):
             self.list.addItem(QListWidgetItem("Nothing kept yet."))
         has = self._selected() is not None
         self.btn_flash.setEnabled(has)
+        self.btn_export.setEnabled(has)
         self.btn_delete.setEnabled(has)
 
     def _selected(self) -> Optional[fm.LibraryEntry]:
@@ -150,11 +161,33 @@ class FirmwareLibraryDialog(QDialog):
             self.chosen = e
             self.accept()
 
+    def _export(self) -> None:
+        e = self._selected()
+        if e is None:
+            return
+        name = e.name if e.name.lower().endswith(".uf2") else f"{e.name}.uf2"
+        fn, _ = file_dialogs.save_file(self, "firmware", "Export Firmware", name, "UF2 firmware (*.uf2)")
+        if not fn:
+            return
+        target = Path(fn if fn.lower().endswith(".uf2") else f"{fn}.uf2")
+        try:
+            data = e.uf2.read_bytes()
+            target.write_bytes(data)
+            if target.read_bytes() != data:
+                raise OSError("the file differs from the original")
+        except OSError as exc:
+            QMessageBox.warning(self, "Export Failed", f"{target.name} could not be written: {exc}")
+
     def _delete(self) -> None:
         e = self._selected()
         if e is None:
             return
-        ans = QMessageBox.question(self, "Delete Firmware", f"Delete this firmware from the library?\n\n{e.summary()}")
+        text = f"Delete this firmware from the library?\n\n{e.summary()}"
+        if e.from_trackball:
+            text += "\n\nThis backup can't be made again once the trackball has changed."
+        ans = QMessageBox.question(
+            self, "Delete Firmware", text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
         if ans == QMessageBox.StandardButton.Yes:
             fm.delete_from_library(e)
             self._reload()
@@ -174,6 +207,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
     It is only called after the click on Flash, never by turning a page: the hold has 10 s.
     """
 
+    is_backup = False  # backup_dialog.BackupDialog
+    doing = "flashed"
     # emitted after a successful flash, once after_flash (if any) has run
     flashed = pyqtSignal()
     stageChanged = pyqtSignal(str)  # see `stage`
@@ -227,6 +262,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._next_note = 0.0
         self._uf2: Path = fb.uf2_path(model)  # what gets flashed: the build output or a chosen file
         self._sha = ""  # of that file when it was checked
+        self._own_settings = False  # it is a backup that holds a trackball's settings, buttons and macros
         self._want_recipe = 0  # the fingerprint the trackball must report afterwards; 0 = unknown
         self._file_mode = False
         self._succeeded = False
@@ -240,6 +276,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._drive_left = False  # since the copy
         self._drive_seen = 0  # polls in a row
         self._back_in_bootloader = False  # after the copy: the button was still held
+        self._own_settings_lost = False  # ... which erased what came with a backup
         self._methods = fm.available_methods()
         # building is possible with any of the methods (local QMK, container, cloud)
         if self._methods:
@@ -335,7 +372,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         panels = {READY: self._ready_panel, FILE: self._file_panel, LIBRARY: self._library_panel,
                   BUILD: self._build_panel}
         for key, title in ((READY, "Ready-made by Kloopy"), (FILE, "A firmware file (.uf2) on this computer"),
-                           (LIBRARY, "An earlier build or file"),
+                           (LIBRARY, "An earlier build, file or backup"),
                            (BUILD, "Build your own, or Ploopy's original firmware")):
             btn = QRadioButton(title)
             self._sources[key] = btn
@@ -596,7 +633,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.chk_flash.setChecked(True)
         self.chk_flash.toggled.connect(lambda _on: self._show_buttons())
         v.addWidget(self.chk_flash)
-        self.chk_restore = QCheckBox("Put my buttons, macros and settings back after flashing")
+        self.chk_restore = QCheckBox(self.RESTORE)
+        self.chk_restore.toggled.connect(lambda _on: self._own_settings and self._no_place_timer.start(0))
         self._can_restore = self._can_backup()
         self.chk_restore.setChecked(self._can_restore)
         self.chk_restore.setEnabled(self._can_restore)
@@ -712,6 +750,20 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         else:
             self.check_file()
 
+    RESTORE = "Put my buttons, macros and settings back after flashing"
+    RESTORE_OVER_BACKUP = "Keep the buttons, macros and settings that are on the trackball now, not the backup's"
+
+    def brings_settings(self) -> bool:
+        """The firmware being flashed holds settings, buttons and macros, and the user wants those."""
+        return self._own_settings and not self.chk_restore.isChecked()
+
+    def _set_own_settings(self, on: bool) -> None:
+        """Changing between a backup and other firmware starts with what is right for that kind."""
+        if on != self._own_settings:
+            self._own_settings = on
+            self.chk_restore.setText(self.RESTORE_OVER_BACKUP if on else self.RESTORE)
+            self.chk_restore.setChecked(self._can_restore and not on)
+
     def _show_check(self, about: str, warnings: list, unsure: bool = False, building: bool = False) -> None:
         self.lbl_new.setText(about)
         self.lbl_warn.setText("<br><br>".join(warnings))
@@ -729,6 +781,9 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             return
         general = "Settings that the new firmware doesn't have stay in the backup."
         recipe, built, current = self._new_build
+        if self.brings_settings():
+            self.lbl_no_place.hide()
+            return
         try:
             kept = self._read_settings() if self._read_settings is not None else None
         except Exception as exc:  # the backup tries again, and stops the flash if it fails too
@@ -754,6 +809,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.lbl_no_place.setVisible(bool(text))
 
     def _check_build(self) -> None:
+        self._set_own_settings(False)
         recipe = self.current_recipe()
         method = self.cmb_method.currentData() or fm.METHOD_LOCAL
         about = (f"<b>{html.escape(recipe.name)}</b>: {html.escape(fm.describe_recipe(recipe))}"
@@ -970,7 +1026,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             except OSError as exc:
                 self._say(f"Could not add the build to the firmware library: {exc}")
         if not self.chk_flash.isChecked():
-            self._finish("✔ Built and kept in the library. Flash it later from “An earlier build or file”.")
+            self._finish("✔ Built and kept in the library. Flash it later from “An earlier build, file or backup”.")
             return
         self._begin_flash()
 
@@ -1024,6 +1080,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             built = fb.prebuilt_date(self.model.model_id, self._variant.id)
             when = f", built on {built}" if built else ""
             return f"<b>{html.escape(self._variant.name)}</b>, ready-made by Kloopy{when}.{small}"
+        if entry is not None and entry.from_trackball:
+            return f"<b>{html.escape(entry.summary())}</b>{small}"
         if entry is not None and entry.from_file:
             small = f"<br><small>{html.escape(entry.summary())}</small>{small}"
         elif entry is not None:
@@ -1055,6 +1113,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         try:
             found = fb.check_firmware_file(uf2, self.model)
             fb.verify_prebuilt(uf2)  # ready-made firmware must match its SHA256SUMS
+            own_settings = flash_backup.settings_in(uf2)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Not Usable Firmware", str(exc))
             return
@@ -1062,7 +1121,14 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         own = uf2 == self._prebuilt or (entry is not None and not entry.from_file)
         stock = bool(entry and entry.recipe and entry.recipe.stock)
         warnings = [html.escape(n) for n in note.split("\n\n") if n]
-        if stock or (found.recipe_id is None and not own):
+        backup = entry is not None and entry.from_trackball
+        if own_settings:
+            name = html.escape(self.model.short_name)
+            warnings.append(
+                f"<b>This backup brings its own settings, buttons and macros.</b> They replace what is on the "
+                f"trackball now; Kloopy backs that up first. They belong to the {name} the backup was made from: another "
+                f"{name} becomes a copy of it.")
+        if stock or (found.recipe_id is None and (backup or not own)):
             warnings.append(NOT_KLOOPY_NOTE)
         if not own:
             if not found.fits:
@@ -1072,6 +1138,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 warnings.append("The file doesn't say which chip it is for.")
             warnings.append("These checks catch mistakes; they can't show that a file is safe. Only flash files "
                             "from people you trust.")
+        self._set_own_settings(own_settings)
         self._file_mode = True
         self._library_entry = entry
         self._expect_stock = stock
@@ -1118,7 +1185,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         if not self._can_restore:  # plugged in since the window opened
             self._can_restore = True
             self.chk_restore.setEnabled(True)
-            self.chk_restore.setChecked(True)
+            self.chk_restore.setChecked(not self._own_settings)
             self.lbl_no_backup.hide()
         self._stage = "backup"
         self._set_step("backup")
@@ -1211,6 +1278,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         steps = MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
         if not self._backup_file:
             after = "There is no backup, so its buttons, macros and settings will be lost."
+        elif self.brings_settings():
+            after = "The firmware you chose brings its own buttons, macros and settings."
         elif self.chk_restore.isChecked():
             after = "Kloopy puts your buttons, macros and settings back afterwards."
         else:
@@ -1289,7 +1358,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 self._say(f"Flashed {short_file_name(self._uf2.name)} to {mnt}. Waiting for the trackball… "
                           "Don't press its buttons yet.")
                 self._copied_at, self._drive_seen = time.monotonic(), 0
-                self._drive_left = self._back_in_bootloader = False
+                self._drive_left = self._back_in_bootloader = self._own_settings_lost = False
                 self._start_device_wait()
             elif self._stage == "wait_rp2" and time.monotonic() > self._deadline:
                 self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
@@ -1344,7 +1413,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         if not self._drive_left and time.monotonic() - self._copied_at < SAME_DRIVE_S:
             return False
         self._back_in_bootloader = self._device_gone = True
-        after = (" Kloopy then puts your buttons, macros and settings back from the backup."
+        self._own_settings_lost = self.brings_settings()
+        after = (" This has reset the settings, buttons and macros that came with the backup: flash the backup again "
+                 "afterwards." if self._own_settings_lost else
+                 " Kloopy then puts your buttons, macros and settings back from the backup."
                  if self._can_restore and self.chk_restore.isChecked() else
                  " This has reset its settings; they are in the backup." if self._backup_file else
                  " This has reset its settings.")
@@ -1400,6 +1472,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 self._say("Putting back what the flash has reset…")
             try:
                 result = self._after_flash(restore)
+                if self.brings_settings() and not self._own_settings_lost:
+                    result += " The trackball has the settings, buttons and macros from the backup."
                 self._say(result)
             except Exception as exc:  # report, don't leave the dialog hanging
                 self._fail(f"Reconnecting after the flash failed: {exc}", MAP_GONE)
@@ -1411,7 +1485,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             self._finish(f"⚠ {problem} The new firmware may not have been written. Start again to retry.", FLASH_STUCK)
             return True
         self._succeeded = True
-        if "NOT restored" in result:
+        if self._own_settings_lost:
+            self._finish("⚠ The firmware is flashed, but the settings, buttons and macros that came with the backup were "
+                         "reset. Flash the backup again, and let go of the button when Kloopy says so.")
+        elif "NOT restored" in result:
             self._set_step("restore", "⚠")
             self._finish("⚠ The firmware is flashed, but not everything was put back.", MAP_GONE)
         else:
