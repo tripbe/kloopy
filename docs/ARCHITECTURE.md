@@ -258,6 +258,7 @@ capability byte and still jumps at once.
 │  ├── firmware_log.py    What was flashed to which trackball      │
 │  ├── flash_backup.py    What is on the trackball, as a .uf2 file │
 │  ├── flash_settings.py  Settings a flash reset: put them back    │
+│  ├── flash_window.py    One flash window; the main window waits  │
 │  ├── picoboot.py        Reads the flash in flashing mode         │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │

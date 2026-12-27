@@ -50,6 +50,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   flash, it names the settings and the gestures per layer that the new firmware has no place for.
 - **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
   "Gestures on / off" and another still has it on, the ring opens for that one.
+- **One flash window at a time**: asking again brings the open one to the front. While a trackball is flashed, the main
+  window waits, so nothing else can write to it.
 - **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
   it, too. Off by default. A line under a tab always marks the layer the trackball is on.
 - **The layer's name when a wheel switches layers** (firmware): the gesture guide shows it for a moment, in the
