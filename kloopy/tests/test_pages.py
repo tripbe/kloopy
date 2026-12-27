@@ -200,10 +200,17 @@ class PagesTests(unittest.TestCase):
         nav.selectionModel().select(nav.indexFromItem(pointer), QItemSelectionModel.SelectionFlag.ClearAndSelect)
         self.assertEqual((win.page, len(changes)), ("pointer", 1))
         self.assertIs(nav.currentItem(), pointer)
-        nav.setCurrentItem(leds)
+        # Windows (SelectionItem.Select) adds to the selection
+        nav.selectionModel().select(nav.indexFromItem(leds), QItemSelectionModel.SelectionFlag.Select)
         self.assertEqual((win.page, len(changes)), ("leds", 2))
+        self.assertEqual(nav.selectedItems(), [leds])
+        nav.setCurrentItem(pointer)
+        nav.setCurrentItem(leds)
+        self.assertEqual((win.page, len(changes)), ("leds", 4))
+        changes = changes[2:]
         nav.clearSelection()
         self.assertEqual((win.page, len(changes)), ("leds", 2))
+        self.assertEqual(nav.selectedItems(), [leds])
         self.assertTrue(leds.isSelected())
 
     def test_expert_mode_has_a_number_next_to_every_slider(self):

@@ -109,7 +109,7 @@ class PagesMixin:
             "QListWidget::item { padding: 8px 12px; border-radius: 4px; margin-bottom: 2px; color: palette(window-text); }"
             f"QListWidget::item:selected {{ background: rgba({tint.red()}, {tint.green()}, {tint.blue()}, 70); }}")
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        nav.itemSelectionChanged.connect(self._on_nav_changed)  # also what a screen reader selects
+        nav.selectionModel().selectionChanged.connect(self._on_nav_changed)  # also what a screen reader selects
         return nav
 
     def _build_pages(self, computer: QWidget) -> None:
@@ -271,21 +271,25 @@ class PagesMixin:
             self.pointer_scroll.ensureWidgetVisible(at, 0, 40)
         return True
 
-    def _on_nav_changed(self) -> None:
+    def _on_nav_changed(self, selected, _deselected) -> None:
         if not hasattr(self, "page_index"):
             return
-        items = self.nav.selectedItems()
-        if not items:  # Ctrl+click takes the selection away
+        rows = selected.indexes()  # Windows adds an entry to the selection instead of replacing it
+        if not rows:  # Ctrl+click takes the selection away
             self._mark_page()
         else:
-            item = items[0]
+            item = self.nav.itemFromIndex(rows[-1])
             self.right_tabs.setCurrentIndex(self.page_index[item.data(Qt.ItemDataRole.UserRole)])
             self.custom_fw_panel._show_flashed()  # "today" may be yesterday by now
 
     def _mark_page(self) -> None:
         self.nav.blockSignals(True)
-        self.nav.setCurrentItem(self._nav_items[self.page])
-        self._nav_items[self.page].setSelected(True)
+        item = self._nav_items[self.page]
+        self.nav.setCurrentItem(item)
+        for other in self.nav.selectedItems():
+            if other is not item:
+                other.setSelected(False)
+        item.setSelected(True)
         self.nav.blockSignals(False)
 
     def _on_page_changed(self, _index: int) -> None:

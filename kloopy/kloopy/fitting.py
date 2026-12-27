@@ -169,9 +169,9 @@ class PictureSplitter(QSplitter):
 
 
 def fits_screen(window: QWidget, width: int, height: int) -> QSize:
-    """That size, or less where the screen is smaller (its title bar counted in)."""
+    """That size, or less where the screen is smaller (its title bar and frame counted in)."""
     screen = window.screen()
     if screen is None:
         return QSize(width, height)
     free = screen.availableGeometry()
-    return QSize(min(width, free.width()), min(height, free.height() - 36))
+    return QSize(min(width, free.width() - 16), min(height, free.height() - 36))
