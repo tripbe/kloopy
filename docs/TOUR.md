@@ -279,8 +279,8 @@ New firmware takes three steps:
 2. **Check** it: what the trackball runs now, what the new firmware is, and anything to know first. Kloopy
    refuses damaged files and files for another chip or another Ploopy. If a file doesn't say which trackball
    it is for, you have to confirm it. These checks catch mistakes; they can't show that a file is safe.
-3. **Flash** it: Kloopy backs up your button map and macros, restarts the trackball into its bootloader,
-   copies the firmware, checks that the right firmware came back and puts your buttons and macros back.
+3. **Flash** it: Kloopy backs up your buttons, macros and settings, restarts the trackball into its bootloader,
+   copies the firmware, checks that the right firmware came back and puts back what was reset.
 
 ![Step 2: what the trackball runs now, and what it gets](screenshots/flash-check.png)
 

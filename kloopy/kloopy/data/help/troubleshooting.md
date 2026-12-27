@@ -42,6 +42,8 @@ Start flashing mode by hand: unplug the trackball, hold the button below, and pl
 - **Thumb:** the middle button
 - **Mouse:** the rear side button (back)
 
+**This resets the trackball:** buttons, macros and all settings go back to their defaults, even if you flash nothing. If Kloopy started the flash with the trackball connected, it puts them back afterwards. If the flash was cancelled or failed, import the newest backup from before it: open the **Profiles** page and choose **Backups**. The 2-second hold resets nothing.
+
 On Linux the drive may have to be opened once in the file manager.
 
 **Kloopy says that more than one drive is connected**
@@ -61,9 +63,9 @@ Windows may say that a device was removed, or offer to scan and fix the drive. B
 Kloopy says so when the trackball reports an older build than the file. Unplug it and plug it back in. If nothing changes, flash again and start flashing mode by hand.
 
 <!-- id: map-gone -->
-## My buttons or macros are gone after flashing
+## My buttons, macros or settings are gone after flashing
 
-New firmware can empty the button map and the macros. Kloopy saves them before every flash and puts them back afterwards, if **Put my buttons, macros and settings back after flashing** is ticked.
+New firmware can empty the button map and the macros, and holding a button while plugging the trackball in resets everything. Kloopy saves all of it before every flash and puts them back afterwards, if **Put my buttons, macros and settings back after flashing** is ticked.
 
 If they are still missing:
 

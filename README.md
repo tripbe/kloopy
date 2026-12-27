@@ -187,8 +187,9 @@ The same window is also the firmware manager:
 
 **Button map and flashing:** VIA resets the button map and macros whenever the new
 firmware was built on a different day than the one on the trackball. Trackball settings
-(wheels, DPI, gestures, LEDs, …) are kept. The app saves the button map and macros before
-flashing and puts them back afterwards; `flash-firmware.sh` saves a backup and prints the
+(wheels, DPI, gestures, LEDs, …) are kept, unless you start flashing mode by holding a button while
+plugging in: that resets everything. The app saves the button map, macros and settings before
+flashing and puts back what was reset; `flash-firmware.sh` saves a backup and prints the
 `--import-json` command to restore it.
 Set `QMK_DIR` to build against a QMK tree elsewhere.
 
