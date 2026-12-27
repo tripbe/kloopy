@@ -4,16 +4,18 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QLabel  # noqa: E402
 
-from kloopy import explain, help_window as hw  # noqa: E402
+from kloopy import help_window as hw  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.explain import ACCELERATION, HelpButton, acceleration_factor, explanation  # noqa: E402
+from kloopy.explain_pictures import DragScrollPicture, GesturePicture, Movie  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
 from kloopy.pages import BASIC, EXPERT  # noqa: E402
@@ -70,7 +72,7 @@ class ExplainTests(unittest.TestCase):
     def test_every_button_has_a_topic(self):
         topics = {t.id: t for t in hw.load_topics(hw.SETTINGS_FILE)}
         buttons = self.win.findChildren(HelpButton)
-        self.assertEqual(len(buttons), 2)
+        self.assertEqual({b.topic for b in buttons}, set(topics) - {""})  # and no topic without a "?"
         for b in buttons:
             self.assertTrue(topics[b.topic].text.strip())
             self.assertRegex(b.accessibleName(), "^Help: .")
@@ -111,11 +113,114 @@ class ExplainTests(unittest.TestCase):
 
     def test_basic_mode(self):
         self.open("pointer", BASIC)
-        b = next(b for b in self.win.findChildren(HelpButton) if b is not self.expert)
-        self.assertTrue(b.isVisible())
+        shown = [b for b in self.win.findChildren(HelpButton) if b.isVisible()]
+        self.assertEqual([b.topic for b in shown], ["sniper", ACCELERATION, "drag-scroll"])
+        b = shown[1]
         self.assertFalse(self.expert.isVisible())
         b.click()
         self.assertEqual(explanation().topic, ACCELERATION)
+
+    def test_where_they_are(self):
+        want = {"buttons": ["layers"], "gestures": ["gestures"], "taphold": ["layers", "tap-hold"],
+                "pointer": sorted(["sniper", "drag-scroll", "drag-scroll", ACCELERATION, "wheel-turning",
+                                   "wheel-resolution", "drag-action", "task-switcher"])}
+        for page, topics in want.items():
+            self.open(page, EXPERT)
+            shown = [b for b in self.win.findChildren(HelpButton) if b.isVisible()]
+            self.assertEqual(sorted(b.topic for b in shown), topics, page)
+            for b in shown:
+                b.click()
+                self.assertEqual(explanation().topic, b.topic)
+                self.assertGreater(len(explanation().view.toPlainText()), 200)
+                self.assertFalse(explanation().grab().isNull())
+
+    def test_names_in_bold_are_on_screen_and_in_its_order(self):
+        self.open("pointer", EXPERT)
+        self.panel.btn_wheel_adv.setChecked(True)
+        text = {t.id: t.text for t in hw.load_topics(hw.SETTINGS_FILE)}
+        for topic, names in (
+            ("drag-scroll", ("Scroll divisor", "Invert", "Vertical only", "Straightening", "End drag scroll")),
+            (ACCELERATION, ("Takeoff", "Growth rate", "Offset", "Minimum factor")),
+            ("drag-action", ("Roll up", "Step size")),
+            ("task-switcher", ("Modifier", "Hold after release")),
+            ("gestures", ("Gestures on", "Four directions only", "Blink the LED ring", "Flick distance",
+                          "“Gestures on / off” ends after")),
+        ):
+            self.open("gestures" if topic == "gestures" else "pointer", EXPERT)
+            places = []
+            for name in names:
+                self.assertIn(f"- **{name.replace('“', chr(34)).replace('”', chr(34))}", text[topic])
+                box = [w for w in self.win.findChildren((QLabel, QAbstractButton))
+                       if w.text().startswith(name) and w.isVisible()]
+                self.assertTrue(box, name)
+                places.append((text[topic].index(f"- **{name.replace('“', chr(34)).replace('”', chr(34))}"),
+                               min(w.mapTo(self.win, QPoint()).y() for w in box)))
+            self.assertEqual(places, sorted(places), topic)
+
+    def test_the_buttons_leave_room_for_two_columns(self):
+        self.open("pointer", EXPERT)
+        self.win.resize(1244, 800)
+        self.app.processEvents()
+        self.assertEqual(self.win.pointer_columns.column_count(), 2)
+
+    def test_moving_pictures(self):
+        for picture in (DragScrollPicture, GesturePicture):
+            m = Movie(picture())
+            self.addCleanup(m.deleteLater)
+            still = m.picture.t
+            m.show()
+            self.assertTrue(m.playing)
+            QTest.qWait(150)
+            self.assertNotEqual(m.picture.t, still)
+            m.hide()
+            self.assertFalse(m.playing)
+            m.show()  # only once by itself
+            self.assertFalse(m.playing)
+            self.assertEqual((m.picture.t, m.btn_play.text()), (still, "Play Again"))
+            m.picture.SECONDS = 0.1
+            m.btn_play.click()
+            self.assertTrue(m.playing)
+            QTest.qWait(250)
+            self.assertFalse(m.playing)  # ends by itself
+            for i in range(50):
+                m.show_at(i / 50)
+                self.assertTrue(m.caption.text())
+                m.picture.grab()
+
+    def test_animations_switched_off(self):
+        with mock.patch.object(Movie, "animations_off", return_value=True):
+            m = Movie(GesturePicture())
+            self.addCleanup(m.deleteLater)
+            m.show()
+            self.assertFalse(m.playing)
+            self.assertEqual(m.btn_play.text(), "Play")
+            m.btn_play.click()  # on request it still plays
+            self.assertTrue(m.playing)
+            m.hide()
+
+    def test_the_drawings_say_what_happens(self):
+        p = DragScrollPicture()
+        p.t = 0.2
+        moved, page = p.pointer, p.scrolled
+        self.assertEqual((p.held, page), (False, 0))
+        p.t = 0.6
+        self.assertTrue(p.held and p.scrolled > 50)
+        p.t = 0.3
+        self.assertEqual(p.pointer, moved.__class__(277, 97))
+        g = GesturePicture()
+        self.assertEqual(g.lit, 0)
+        g.t = 0.7
+        self.assertEqual(g.lit, 3)
+        g.t = 0.95
+        self.assertEqual((g.held, g.lit), (False, None))
+
+    def test_closing_the_window_stops_the_timer(self):
+        self.open("pointer", EXPERT)
+        next(b for b in self.win.findChildren(HelpButton) if b.topic == "drag-scroll" and b.isVisible()).click()
+        m = explanation().picture
+        self.assertTrue(m.playing)
+        explanation().close()
+        self.assertFalse(m.playing)
 
     def test_beside_the_title(self):
         box = self.panel.accel_box

@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QPushButton,
     QStyle,
     QStyleOptionGroupBox,
@@ -109,6 +110,22 @@ def add_to_title(box: QGroupBox, button: HelpButton) -> None:
     """Call it before the box gets its contents, so that Tab reaches the "?" first."""
     button.setParent(box)
     _BesideTitle(box, button)
+
+
+def label_with_help(text: str, button: HelpButton, field: Optional[QWidget] = None) -> QWidget:
+    """A form's label with a "?" after it."""
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(5)
+    label = QLabel(text)
+    if field is not None:
+        label.setBuddy(field)
+        field.setAccessibleName(text.rstrip(":"))
+    h.addWidget(label)
+    h.addWidget(button)
+    h.addStretch(1)
+    return w
 
 
 # ---- the window ----------------------------------------------------------------------------

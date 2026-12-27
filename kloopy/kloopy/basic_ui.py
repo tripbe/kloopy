@@ -407,17 +407,30 @@ class ActionTiles(QWidget):
 
 # --- Pointer & Scrolling -----------------------------------------------------------------------
 
+def row_label(label: QLabel, help_button: Optional[QWidget] = None) -> QWidget:
+    """The left column of basic mode's rows, with a "?" after the text if there is one."""
+    w = QWidget()
+    w.setMinimumWidth(150)
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.addWidget(label)
+    if help_button is not None:
+        h.addWidget(help_button)
+    h.addStretch(1)
+    return w
+
+
 class SpeedRow(QWidget):
     """A label and a slider from slow to fast. `get` and `put` work with positions 0…100."""
 
-    def __init__(self, text: str, get: Callable[[], float], put: Callable[[float], None], tip: str = "") -> None:
+    def __init__(self, text: str, get: Callable[[], float], put: Callable[[float], None], tip: str = "",
+                 help_button: Optional[QWidget] = None) -> None:
         super().__init__()
         self._get, self._put = get, put
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 3, 0, 3)
         lbl = QLabel(text)
-        lbl.setMinimumWidth(150)
-        h.addWidget(lbl)
+        h.addWidget(row_label(lbl, help_button))
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, 100)
         self.slider.setPageStep(10)
@@ -465,7 +478,7 @@ class BasicPointerPage(QWidget):
         t.addWidget(muted("Kept in the trackball, so it is the same on every computer."))
         self.pointer = SpeedRow("Pointer speed", self._get_dpi, self._put_dpi)
         self.sniper = SpeedRow("Sniper", self._get_sniper, self._put_sniper,
-                               "Pointer speed while you hold the Sniper button, for precise work")
+                               "Pointer speed while you hold the Sniper button, for precise work", p.sniper_help())
         self.ball = SpeedRow("Ball scroll speed", self._get_ball, self._put_ball)
         self.wheels = SpeedRow("Wheel speed", self._get_wheels, self._put_wheels)
         self.rows = [self.pointer, self.sniper, self.ball, self.wheels]
@@ -484,10 +497,9 @@ class BasicPointerPage(QWidget):
         self.btn_flat.clicked.connect(p.flatProfileRequested.emit)
         t.addWidget(self.btn_flat, alignment=Qt.AlignmentFlag.AlignLeft)
         mode = QHBoxLayout()
-        lbl = QLabel("Scroll with the ball")
-        lbl.setMinimumWidth(150)
-        mode.addWidget(lbl)
+        mode.addWidget(row_label(QLabel("Scroll with the ball"), p.drag_scroll_help()))
         self.cmb_ball = QComboBox()
+        self.cmb_ball.setAccessibleName("Scroll with the ball")
         self.cmb_ball.addItems(["while the button is held", "press once to start, again to stop"])
         self.cmb_ball.activated.connect(p.cmb_drag_mode.setCurrentIndex)
         mode.addWidget(self.cmb_ball)

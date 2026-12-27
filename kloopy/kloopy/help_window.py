@@ -44,7 +44,10 @@ NOT_FOUND = "not-found"
 FLASH_STUCK = "flash-stuck"
 MAP_GONE = "map-gone"
 MACRO_WRONG = "macro-wrong"
-ACCELERATION = "acceleration"  # in SETTINGS_FILE
+# in SETTINGS_FILE
+ACCELERATION, SNIPER, DRAG_SCROLL, DRAG_ACTION = "acceleration", "sniper", "drag-scroll", "drag-action"
+TASK_SWITCHER, WHEEL_TURNING, WHEEL_RESOLUTION = "task-switcher", "wheel-turning", "wheel-resolution"
+GESTURES, LAYERS, TAP_HOLD = "gestures", "layers", "tap-hold"
 LINKED_TOPICS = (NOT_FOUND, FLASH_STUCK, MAP_GONE, MACRO_WRONG)
 
 _ID = re.compile(r"<!--\s*id:\s*([\w-]+)\s*-->")

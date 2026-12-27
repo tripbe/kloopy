@@ -73,7 +73,9 @@ from .custom_channel import (
     describe_wheel_turn,
     wheel_turn,
 )
-from .help_window import open_help, report_text
+from .explain import HelpButton
+from .explain_pictures import LayersPicture
+from .help_window import LAYERS, open_help, report_text
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
 from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, layer_gesture_codes, names_in_effect
@@ -506,6 +508,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.btn_add_layer.setToolTip("Start using an empty layer")
         self.btn_add_layer.clicked.connect(self._add_layer)
         layer_row.addWidget(self.btn_add_layer)
+        layer_row.addWidget(HelpButton(LAYERS, "Layers", LayersPicture))
         layer_row.addStretch(1)
         layer_row.addWidget(self._build_follow_layer())
         self.btn_overview = QToolButton()
@@ -812,6 +815,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self.wheel_target_group.addButton(b)
             self.wheel_target_buttons[key] = b
             tr.addWidget(b)
+        tr.addWidget(CustomFirmwarePanel.wheel_turning_help())
         self.wheel_target_buttons["press"].setChecked(True)
         self.wheel_target_group.buttonToggled.connect(lambda *_: self._on_wheel_target_changed())
         tr.addStretch(1)

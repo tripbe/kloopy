@@ -23,6 +23,7 @@ While drag scroll is on, the ball scrolls instead of moving the pointer. It is q
 - **Invert:** if it scrolls the wrong way for you.
 - **Vertical only:** never scrolls sideways.
 - **Straightening:** keeps you on a straight line, but still lets you scroll sideways on purpose. Try 75 %.
+- **End drag scroll when any other button is pressed:** handy with "Toggle", so you don't stay in it by mistake.
 
 **Starting by itself:** drag scroll can also come on with a wiggle of the ball, with Caps, Num or Scroll Lock, or while a layer is active. That saves a button, which helps most on the Nano 2.
 
@@ -68,7 +69,7 @@ Switches between windows with a button, like Alt+Tab on the keyboard. Press once
 
 **What to try first:** give one button **Task Switch Next** and, if you like, another one **Task Switch Previous**.
 
-- **Modifier** and **Key:** what your system uses. Alt and Tab on Windows and most Linux desktops, Cmd and Tab on a Mac.
+- **Modifier** and **Key:** what your system uses. Alt and Tab on Windows and most Linux desktops, Cmd and Tab on a Mac (Cmd is called Meta here).
 - **Hold after release:** how long you have for the next press. If the list closes too soon, raise it.
 
 <!-- id: wheel-turning -->
@@ -80,7 +81,7 @@ Each wheel can do something different on each layer. On layer 0 it may scroll, o
 
 **When to leave it:** if you use only layer 0, set that one and forget the rest.
 
-On the Buttons page you can also click a wheel in the picture. There you can copy what it does to other layers or swap it with the other wheel.
+On the Buttons page you can also click a wheel in the picture and set it there. A right-click copies what it does, also to other layers, or swaps it with the other wheel.
 
 Speed and direction are further down, under Scroll wheels. They are the same on every layer.
 
@@ -102,6 +103,7 @@ Hold the gesture button and flick the ball: each of the eight directions does so
 
 **What to try first:** load the recommended gestures and switch on **Show the gestures on the screen**. The actions then appear at the pointer while you hold the button, so you don't have to remember them.
 
+- **Gestures on:** the main switch. Off keeps your gestures, but the ball doesn't make them.
 - **Four directions only:** if you often hit a diagonal by mistake.
 - **Blink the LED ring:** confirms that a gesture was made.
 - **Flick distance:** how far the ball has to roll. Gestures happen by accident? Raise it. You have to flick too hard? Lower it.
@@ -129,7 +131,7 @@ One button, up to four actions: one for a tap, one for holding it, one for a dou
 
 **What to try first:** middle click on tap and Ctrl on hold. A tap still clicks; holding the button while you turn a wheel zooms.
 
-1. Choose a slot and set its actions, then click **Done**.
+1. Choose a slot and set its actions, then click **Done**. An action can be anything: a mouse button, a key, a macro, a layer, gestures or drag scroll.
 2. On the Buttons page, give a button the action **Tap / Hold → Slot 1**.
 
 **Hold means:**

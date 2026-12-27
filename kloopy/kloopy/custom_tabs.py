@@ -38,7 +38,11 @@ from .plain_text import QMessageBox, plain
 from .pages import set_row_visible
 from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted, short_file_name
 from .devices import MODELS_BY_ID
-from .explain import ACCELERATION, AccelerationCurve, HelpButton, add_to_title
+from .explain import AccelerationCurve, HelpButton, add_to_title, label_with_help
+from .explain_pictures import DragScrollPicture, GesturePicture, Movie
+from .help_window import (
+    ACCELERATION, DRAG_ACTION, DRAG_SCROLL, GESTURES, SNIPER, TAP_HOLD, TASK_SWITCHER, WHEEL_RESOLUTION, WHEEL_TURNING,
+)
 from .handedness import can_mirror, mirror_wheel, mirror_wheels
 from .dragged import dropped_code
 from .custom_channel import (
@@ -404,6 +408,21 @@ class PressPatternWidget(QWidget):
             prev = y
         p.end()
 
+
+def press_patterns() -> QWidget:
+    """The four ways to press, for the "?" window."""
+    w = QWidget()
+    g = QGridLayout(w)
+    g.setContentsMargins(4, 4, 4, 4)
+    g.setHorizontalSpacing(14)
+    for i, (_key, label, pattern) in enumerate(TAPHOLD_ROWS):
+        g.addWidget(QLabel(label), i // 2, 3 * (i % 2))
+        g.addWidget(PressPatternWidget(pattern), i // 2, 3 * (i % 2) + 1)
+        g.setColumnStretch(3 * (i % 2) + 2, 1)
+    g.addWidget(muted("High: the button is down."), 2, 0, 1, 6)
+    return w
+
+
 # One-click starting points for a slot, for this computer's system (data/presets.json)
 TAPHOLD_PRESETS = tuple((p.name, p.slot()) for p in macro_presets.taphold_presets())
 TAPHOLD_PRESET_TIPS = tuple(p.description for p in macro_presets.taphold_presets())
@@ -628,6 +647,7 @@ class CustomFirmwarePanel(QWidget):
         v = QVBoxLayout(w)
 
         layer_box = self.wheel_layer_box = QGroupBox("Turning the wheels, layer by layer")
+        add_to_title(layer_box, self.wheel_turning_help())
         lf = QFormLayout(layer_box)
 
         self.wheel_layer_combo = QComboBox()
@@ -689,7 +709,8 @@ class CustomFirmwarePanel(QWidget):
         self.sld_horiz_speed = self._speed_slider(self.spn_horiz_div)
         gf.addRow("Vertical scroll speed:", self._slider_row(self.sld_vert_speed, self.spn_vert_div))
         gf.addRow("Horizontal scroll speed:", self._slider_row(self.sld_horiz_speed, self.spn_horiz_div))
-        gf.addRow("Scroll resolution:", self.cmb_hires)
+        gf.addRow(label_with_help("Scroll resolution:", HelpButton(WHEEL_RESOLUTION, "Scroll resolution"),
+                                  self.cmb_hires), self.cmb_hires)
 
         self.btn_wheel_adv = QPushButton("Advanced ▸")
         self.btn_wheel_adv.setCheckable(True)
@@ -801,6 +822,7 @@ class CustomFirmwarePanel(QWidget):
         opts = QVBoxLayout(self.gest_options)
         opts.setContentsMargins(0, 0, 0, 0)
         opt_box = QGroupBox("How gestures work")
+        add_to_title(opt_box, HelpButton(GESTURES, "How gestures work", lambda: Movie(GesturePicture())))
         of = QFormLayout(opt_box)
         self.chk_gest_enabled = QCheckBox("Gestures on")
         self.chk_gest_4way = QCheckBox("Four directions only")
@@ -1120,12 +1142,14 @@ class CustomFirmwarePanel(QWidget):
         self.chk_hw_lefty.clicked.connect(self._on_lefty_clicked)
 
         df.addRow("Speed:", self.cmb_active_dpi)
-        df.addRow("Sniper (slow, precise) DPI:", self.spn_sniper_dpi)
+        df.addRow(label_with_help("Sniper DPI:", self.sniper_help(), self.spn_sniper_dpi),
+                  self.spn_sniper_dpi)
         df.addRow("Sensor rotation angle:", self.spn_sensor_angle)
         df.addRow("", self.chk_hw_lefty)
         v.addWidget(dpi_box)
 
         ds_box = QGroupBox("Drag scroll")
+        add_to_title(ds_box, self.drag_scroll_help())
         dsf = QFormLayout(ds_box)
         self.cmb_drag_mode = QComboBox()
         self.cmb_drag_mode.addItems(["Hold to Drag Scroll (Shift-style)", "Toggle Drag Scroll (Caps-Lock style)"])
@@ -1209,6 +1233,18 @@ class CustomFirmwarePanel(QWidget):
         """A "?" for pointer acceleration, with the curve of the values here."""
         return HelpButton(ACCELERATION, "Pointer acceleration", lambda: AccelerationCurve(self))
 
+    @staticmethod
+    def sniper_help() -> HelpButton:
+        return HelpButton(SNIPER, "Sniper")
+
+    @staticmethod
+    def drag_scroll_help() -> HelpButton:
+        return HelpButton(DRAG_SCROLL, "Drag scroll", lambda: Movie(DragScrollPicture()))
+
+    @staticmethod
+    def wheel_turning_help() -> HelpButton:
+        return HelpButton(WHEEL_TURNING, "Turning the wheels")
+
     def _show_dpi_steps(self, _value: int = 0) -> None:
         for i, sp in enumerate(self._dpi_spins):
             self.cmb_active_dpi.setItemText(i, f"{sp.value()} DPI (step {i + 1} of 5)")
@@ -1242,6 +1278,7 @@ class CustomFirmwarePanel(QWidget):
         v = QVBoxLayout(w)
 
         trig_box = QGroupBox("Drag scroll: more, and starting by itself")
+        add_to_title(trig_box, self.drag_scroll_help())
         tf = QFormLayout(trig_box)
         straighten_row = QWidget()
         sh = QHBoxLayout(straighten_row)
@@ -1286,16 +1323,19 @@ class CustomFirmwarePanel(QWidget):
         v.addWidget(trig_box)
 
         da_box = QGroupBox("Drag action: roll the ball to send keys")
+        add_to_title(da_box, HelpButton(DRAG_ACTION, "Drag action"))
         daf = QFormLayout(da_box)
         self._dragact_edits, self.spn_dragact_step, self.spn_dragact_pause = self._drag_action_rows(daf)
         v.addWidget(da_box)
         # firmware with more settings memory only (MoreSettings)
         self.dragact2_box = QGroupBox("Second drag action: another button, other keys")
+        add_to_title(self.dragact2_box, HelpButton(DRAG_ACTION, "Second drag action"))
         self._dragact2_edits, self.spn_dragact2_step, self.spn_dragact2_pause = self._drag_action_rows(
             QFormLayout(self.dragact2_box))
         v.addWidget(self.dragact2_box)
 
         ts_box = QGroupBox("Task Switcher (PKC_TASK_NEXT / PKC_TASK_PREV)")
+        add_to_title(ts_box, HelpButton(TASK_SWITCHER, "Task switcher"))
         tsf = QFormLayout(ts_box)
         self.cmb_ts_mods = QComboBox()
         for label, mods in self._TASKSWITCH_MODS:
@@ -1342,17 +1382,8 @@ class CustomFirmwarePanel(QWidget):
     def _build_taphold_tab(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        intro = QLabel(
-            "Eight slots, each with up to four actions. Assign “Tap / Hold → Slot n” to any button "
-            "on the Buttons page. Actions can be anything from the Assign list: mouse buttons, keys, "
-            "macros, layers and Kloopy functions such as gestures or drag scroll. "
-            "<b>Hold means: use</b> starts the hold action at once and sends the tap action only if "
-            "the hold wasn't used (ball rolled, scroll wheel turned, gesture made or another "
-            "button pressed), so neither the tap nor the hold is delayed. Example: middle "
-            "click on tap, Ctrl while held for Ctrl + wheel zoom or Ctrl + click."
-        )
-        intro.setWordWrap(True)
-        v.addWidget(intro)
+        v.addWidget(label_with_help("Eight slots, each with up to four actions for one button.",
+                                    HelpButton(TAP_HOLD, "Tap / Hold", press_patterns)))
         row = QHBoxLayout()
         self.th_list = QListWidget()
         self.th_list.setMaximumWidth(330)
