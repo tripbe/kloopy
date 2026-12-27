@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
 from unittest import mock
 
@@ -89,6 +90,10 @@ class WindowTests(Base):
         ev = self.send(QDropEvent, mime_of(*urls))
         self.app.processEvents()
         return ev
+
+    def test_the_native_window_is_not_kept(self):
+        self.win.show()
+        self.assertIsNone(weakref.ref(self.win.windowHandle())())  # PyQt may crash on a dead one
 
     def test_the_hint_shows_while_a_file_is_over_the_window(self):
         hint = self.win._file_drop.hint

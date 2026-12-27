@@ -46,7 +46,6 @@ class FileDrop(QObject):
     def __init__(self, window) -> None:
         super().__init__(window)
         self._win = window
-        self._handle = None
         self.hint = QLabel(window)
         self.hint.setObjectName("fileDropHint")
         self.hint.setTextFormat(Qt.TextFormat.PlainText)
@@ -60,10 +59,13 @@ class FileDrop(QObject):
         window.setAcceptDrops(True)
 
     def watch(self) -> None:
-        """Called whenever the window is shown: its native window may be a new one."""
+        """Called whenever the window is shown: its native window may be a new one.
+
+        Don't keep the handle: Qt deletes it without telling PyQt, which could then return the
+        dead one for a new window at nearly the same address, and crash. Installing the filter
+        again on the same window is harmless."""
         handle = self._win.windowHandle()
-        if handle is not None and handle is not self._handle:
-            self._handle = handle
+        if handle is not None:
             handle.installEventFilter(self)
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
