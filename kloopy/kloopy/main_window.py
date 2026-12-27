@@ -165,7 +165,7 @@ from .profiles import (
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
 from .basic_ui import ModeToggle, WrappedLabel, basic_name
 from .flash_window import FlashWindowMixin
-from .flash_settings import KeptSettings, gestures_lost, no_place_for, own_gesture_layers, put_back
+from .flash_settings import KeptSettings, carry_gestures, gestures_lost, no_place_for, own_gesture_layers, put_back
 from .fitting import PictureSplitter, TopBar, fits_screen
 from .follow_layer import FollowLayerMixin
 from .handedness import mirror_row
@@ -3729,13 +3729,17 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         self.reconnect_device()
         if not self.device.connected:
             raise HidDeviceError("the app could not reconnect to the trackball (try “Find trackballs”)")
+        if settings is not None and keymap is not None and self._has_custom_fw:
+            keymap, config = carry_gestures(self.model, keymap, settings.config)
+            settings = replace(settings, config=config)
         # first, because a problem with them never stops the button map
         settings_said = self._settings_after_flash(settings) if settings is not None else ""
         return self._map_after_flash(keymap, macros) + settings_said
 
     def _settings_after_flash(self, kept: KeptSettings) -> str:
         said = self._put_settings_back(kept)
-        lost = gestures_lost(kept, "are in the pre_flash backup") if self.model.gesture_cells_col < 0 else ""
+        lost = "" if self.model.gesture_cells_col >= 0 else gestures_lost(
+            kept, "are in the pre_flash backup", layer_0=not self._has_custom_fw)
         return f"{said} {lost}" if lost else said
 
     def _put_settings_back(self, kept: KeptSettings) -> str:

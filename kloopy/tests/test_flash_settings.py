@@ -279,7 +279,8 @@ class FlashSettingsTests(unittest.TestCase):
 
     def test_gestures_per_layer_are_named_before_and_after(self):
         self.own_gestures()
-        lost = "This firmware has no gestures per layer. The gestures of layers 0, 4 and 5 "
+        lost = "This firmware has no gestures per layer. The gestures of layers 4 and 5 "
+        all_lost = lost.replace("layers 4", "layers 0, 4")
         self.assertIn(lost + "stay in the backup.", self.said_before(self.build()))
         self.assertEqual(self.said_before(self.build(layer_gestures=True, more_settings=True)), "")
         self.assertIn(lost, self.said_before(self.build(more_settings=True)))
@@ -288,8 +289,27 @@ class FlashSettingsTests(unittest.TestCase):
         self.cells(False)
         said = args["after_flash"](True)
         self.assertIn(lost + "are in the pre_flash backup.", said)
+        # layer 0's are now the set for all layers
+        client = CustomChannelClient(self.dev.xfer)
+        client.probe_telemetry()
+        self.assertEqual(client.read_all().gestures.keycodes[3], 0x0006)
         self.dev.simulate_custom_firmware = False
-        self.assertIn(lost, args["after_flash"](True))
+        self.assertIn(all_lost, args["after_flash"](True))
+
+    def test_gestures_move_into_layer_0(self):
+        """The Nano 2, 2026-12-27: from one set for all layers to gestures per layer, everything reset."""
+        client = CustomChannelClient(self.dev.xfer)
+        client.probe_telemetry()
+        cfg = client.read_all()
+        cfg.gestures.keycodes = mine = [0x0800 + i for i in range(8)]
+        client.write_all(cfg)
+        args = self.backup()
+        self.cells(True)
+        self.dev._init_mock_custom_channel()
+        self.assertIn("Restored your button map", args["after_flash"](True))
+        first = self.dev.model.gesture_cells_col
+        rows = self.dev.get_keymap()
+        self.assertEqual((rows[0][first:], rows[1][first:]), (mine, [0x0001] * 8))
 
     def test_factory_gestures_are_not_worth_a_word(self):
         self.cells(True)

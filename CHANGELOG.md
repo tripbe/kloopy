@@ -50,6 +50,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   flash, it names the settings and the gestures per layer that the new firmware has no place for.
 - **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
   "Gestures on / off" and another still has it on, the ring opens for that one.
+- **Flashing waits until you let go** (firmware): the trackball restarts for flashing only once every button is
+  released. If one was still held when the new firmware started, all settings could be erased, above all on the Nano 2.
+- **Your gestures move along** when you change between firmware with one set of gestures and with gestures per layer.
+  Until now the factory gestures took their place, after a flash and when importing a profile.
 - **One flash window at a time**: asking again brings the open one to the front. While a trackball is flashed, the main
   window waits, so nothing else can write to it.
 - **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to

@@ -230,6 +230,7 @@ class Profile:
         layer_names: List[str] = []
         notes: List[str] = []
         unknown: List[str] = []
+        first_row: List[int] = []  # layer 0 as the file has it, however wide
         cut: List[int] = []  # layers whose gestures this firmware has no cells for
         is_via = isinstance(data["layers"][0], list)
         if is_via:
@@ -256,7 +257,10 @@ class Profile:
                 if model.gesture_cells_col < 0 and any(
                         _parse_key_for_model(str(k), model) not in (0x0000, 0x0001) for k in raw_keys[model.cols:]):
                     cut.append(idx)
-                # a profile from the firmware without gesture cells gets the factory ones
+                if idx == 0:
+                    first_row = [_parse_key_for_model(str(k), model) for k in raw_keys]
+                # a profile from the firmware without gesture cells gets the factory ones; layer 0
+                # then the file's own, if it has settings (below)
                 parsed_row = model.fit_row(
                     [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx)
             elif isinstance(entry, list):
@@ -289,6 +293,12 @@ class Profile:
         raw_custom = data.get("custom_fw", data.get("aplus_custom"))
         if isinstance(raw_custom, dict):
             custom_cfg = CustomFwConfig.from_dict(raw_custom)
+            from .flash_settings import carry_gestures
+
+            carried, custom_cfg = carry_gestures(model, [first_row], custom_cfg)
+            if model.gesture_cells_col >= 0 and first_row:
+                keymap[0] = model.fit_row(carried[0], 0)
+            cut = [i for i in cut if i]  # layer 0's gestures are in the settings now
 
         # native profiles store macros as [{"name", "steps"}], VIA as text
         macros: Optional[List[MacroSlot]] = None

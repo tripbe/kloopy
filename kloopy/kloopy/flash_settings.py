@@ -73,9 +73,25 @@ def own_gesture_layers(model: DeviceModel, keymap: Sequence[Sequence[int]]) -> L
             if any(kc not in (0x0000, 0x0001, old) for kc, old in zip(row[first:], factory[i][first:]))]
 
 
-def gestures_lost(kept: KeptSettings, where: str) -> str:
-    """The sentence for firmware without gestures per layer; "" if none of the user's own are lost."""
-    nums = [str(i) for i in kept.gesture_layers]
+def carry_gestures(model: DeviceModel, keymap: Sequence[Sequence[int]],
+                   config: CustomFwConfig) -> Tuple[List[List[int]], CustomFwConfig]:
+    """The user's gestures, moved to where `model`'s firmware looks for them: in the settings (one set
+    for all layers), or with gestures per layer in the button map, where layer 0 has the set that
+    the other layers fall through to. Returns copies; unchanged if both keep them in the same place."""
+    rows, config = [list(r) for r in keymap], copy.deepcopy(config)
+    first, width = model.real_cols, len(rows[0]) if rows else 0
+    if model.gesture_cells_col >= 0 and width == first:
+        rows[0] += config.gestures.keycodes[:8]
+    elif model.gesture_cells_col < 0 and width == first + 8:
+        # on the lowest layer "transparent" does nothing
+        config.gestures.keycodes = [0 if kc == 0x0001 else kc for kc in rows[0][first:]]
+    return rows, config
+
+
+def gestures_lost(kept: KeptSettings, where: str, layer_0: bool = False) -> str:
+    """The sentence for firmware without gestures per layer; "" if none of the user's own are lost.
+    layer_0: say so for layer 0 too (Ploopy's firmware; Kloopy's gets them, see carry_gestures)."""
+    nums = [str(i) for i in kept.gesture_layers if i or layer_0]
     if not nums:
         return ""
     which = f"layer {nums[0]}" if len(nums) == 1 else f"layers {', '.join(nums[:-1])} and {nums[-1]}"

@@ -740,7 +740,7 @@ class BuildFlashDialog(QDialog):
                     text = f"{text} {general}".strip()
             if kept is not None and (self._expect_stock or (
                     recipe is not None and not recipe.options.get("layer_gestures"))):
-                text = f"{text} {gestures_lost(kept, 'stay in the backup')}".strip()
+                text = f"{text} {gestures_lost(kept, 'stay in the backup', self._expect_stock)}".strip()
         self.lbl_no_place.setText(text)
         self.lbl_no_place.setVisible(bool(text))
 

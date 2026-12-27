@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from kloopy import app
+from kloopy.custom_channel import CustomFwConfig
 from kloopy.devices import MODEL_ADEPT, with_gesture_cells
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json
@@ -33,6 +34,24 @@ class WideImportTests(unittest.TestCase):
         self.assertEqual(len(p.import_notes), 1)
         self.assertIn("gestures of layers 0, 4 were left out", p.import_notes[0])
         self.assertIn("gestures of layer 4 were", load_layout_json(self.file((4,)), MODEL_ADEPT).import_notes[0])
+
+    def test_the_set_for_all_layers_becomes_layer_0_and_back(self):
+        mine = [0x0800 + i for i in range(8)]
+        cfg = CustomFwConfig()
+        cfg.gestures.keycodes = list(mine)
+        rows = [[0x00D1] * MODEL_ADEPT.cols for _ in range(8)]
+        narrow = save_layout_json(self.dir / "n.json", Profile("n", rows, [str(i) for i in range(8)], device="adept",
+                                                               custom_config=cfg))
+        first = WIDE.gesture_cells_col
+        p = load_layout_json(narrow, WIDE)
+        self.assertEqual((p.keymap[0][first:], p.keymap[1][first:]), (mine, [0x0001] * 8))
+        self.assertEqual(load_layout_json(narrow, MODEL_ADEPT).custom_config.gestures.keycodes, mine)
+
+        p.keymap[0][first:] = [COPY] + mine[1:7] + [0x0001]
+        p.keymap[4][first] = COPY
+        back = load_layout_json(save_layout_json(self.dir / "w.json", p), MODEL_ADEPT)
+        self.assertEqual(back.custom_config.gestures.keycodes, [COPY] + mine[1:7] + [0])
+        self.assertIn("gestures of layer 4 were", back.import_notes[0])
 
     def test_quiet_when_nothing_is_lost(self):
         self.assertEqual(load_layout_json(self.file(()), MODEL_ADEPT).import_notes, [])
