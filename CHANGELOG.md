@@ -47,7 +47,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   of 0.5.0 is still running. Best quit the old guide before you update.
 - **Flashing keeps your settings, too**: holding a button while plugging the trackball in resets everything on it.
   Kloopy used to put back only buttons and macros after such a flash; now it also restores the settings. Before you
-  flash, it names the settings that the new firmware has no place for.
+  flash, it names the settings and the gestures per layer that the new firmware has no place for.
 - **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
   "Gestures on / off" and another still has it on, the ring opens for that one.
 - **Follow trackball**: a switch beside the layer tabs. When the layer changes on the trackball, the window goes to
