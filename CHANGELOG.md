@@ -59,6 +59,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   up first. The copy can be undone.
 - **Name your trackballs**, for example “Desk” and “Travel”. The gesture guide's tray menu
   uses it, too. The name stays on this computer.
+- **Button test in its own window**: it stays open beside every page and shows all connected trackballs, the
+  buttons you press, the gestures you make, and what they do. Before, it showed nothing on most pages.
 - **Two trackballs of the same model**: Kloopy knows them apart by their serial numbers, also while
   flashing, and never reconnects to the other one by itself.
 - **Back up a trackball's firmware** (Expert mode, Linux and macOS): Kloopy reads all of it, together with its settings,
@@ -100,8 +102,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Presets for media playback**: a layer for the A+, the Adept and the Nano 2.
 - **Fixed: the Calculator action** sent the key for the file manager. Assign it again if you use it.
 - **Quitting Kloopy** asks whether the gesture guide should keep running or quit too, and can remember the answer
-  (Settings). Quitting from the menu or tray during a flash now
-  asks first, as closing the window did.
+  (Settings). Quitting from the menu or tray during a flash now asks first, as closing the window did.
+- **Starting Kloopy again** brings the open window to the front, also from the tray, instead of opening a second one.
+- **Flashing** only takes the drive of a board with the trackball's chip (RP2040), not that of other boards.
+- **Windows**: the gesture guide can't start twice any more and comes back after an update. An update no longer
+  switches start at sign-in on again, and the uninstaller asks you to quit Kloopy first.
+- **macOS**: start at login says so when Kloopy hasn't been moved to the Applications folder yet; it couldn't work.
 - "Read again" next to the trackball list is now called **Find trackballs**, because it also looks for them.
 - **After flashing**, Kloopy also compares the build date, so "Done" isn't shown when the trackball still runs
   an older build of the same firmware.

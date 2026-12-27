@@ -295,6 +295,10 @@ then one on the one to overwrite. Every press lights up in its picture, so you c
 confirm. Kloopy shows what differs, asks, backs up the one to overwrite, and can undo the copy. The firmware isn't
 copied.
 
+**Button test** (View menu, in expert mode also a button) opens a small window that stays beside every page. It shows each
+connected trackball with the buttons you press, the gestures you make, and what they do. They also do it: keep the
+pointer over an empty place.
+
 **Name This Trackball…** (File menu, or the pencil beside the list) tells several trackballs apart. The name belongs to
 the trackball and stays on this computer.
 

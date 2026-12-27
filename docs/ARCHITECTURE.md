@@ -268,6 +268,7 @@ capability byte and still jumps at once.
 │  ├── picoboot.py        Reads the flash in flashing mode         │
 │  ├── copy_dialog.py     The window for copying to another one    │
 │  ├── press_watch.py     Which trackball a button is pressed on   │
+│  ├── button_test.py     Shows presses and gestures as they come  │
 │  ├── trackball_card.py  A trackball's picture, name and port     │
 │  ├── name_dialog.py     Gives a trackball a name                 │
 │  ├── trackball_copy.py  One trackball's setup to another         │
