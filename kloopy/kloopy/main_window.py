@@ -323,19 +323,21 @@ class KdeLayer3Dialog(QDialog):
 
 
 def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
-    """Dropdown labels. Linux shows the short /dev/hidrawN node; Windows and macOS paths are
-    long and unreadable, so there it is the model name, numbered when several are connected."""
-    if platform_support.IS_LINUX:
-        return [f"{d.model.short_name} ({d.path})" for d in discovered]
-    totals: Dict[str, int] = {}
+    """Dropdown labels; for the screen only, as they can hold a part of the serial number.
+
+    Two of a model are told apart by the end of their serial number and their USB port, or if that isn't
+    enough by a number. A single one: Linux shows the short /dev/hidrawN node; Windows and macOS paths are
+    long and unreadable, so there it is only the model name."""
+    models = [d.model.model_id for d in discovered]
+    names = []
     for d in discovered:
-        totals[d.model.model_id] = totals.get(d.model.model_id, 0) + 1
-    seen: Dict[str, int] = {}
-    labels = []
-    for d in discovered:
-        n = seen[d.model.model_id] = seen.get(d.model.model_id, 0) + 1
-        labels.append(d.model.short_name if totals[d.model.model_id] == 1 else f"{d.model.short_name} #{n}")
-    return labels
+        name = d.model.short_name
+        if models.count(d.model.model_id) > 1:
+            name += (f" …{d.short_serial}" if d.short_serial else "") + (f" (USB {d.usb_port})" if d.usb_port else "")
+        elif platform_support.IS_LINUX:
+            name += f" ({d.path})"
+        names.append(name)
+    return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
 class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
@@ -3833,7 +3835,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
                         custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
 
-        dlg = CopyDialog(self.model, source=source, others=self._other_trackballs, open_device=open_device, select=select,
+        def in_window() -> Optional[DiscoveredDevice]:
+            return next((d for d in self._find_trackballs() if d.path == self.device.device_path), None)
+
+        dlg = CopyDialog(self.model, source=source, in_window=in_window, others=self._other_trackballs, open_device=open_device, select=select,
                          before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,
                          parent=self)
         self._show_flash_dialog(dlg)

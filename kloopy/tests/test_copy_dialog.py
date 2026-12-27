@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import copy_dialog as cd  # noqa: E402
+from kloopy import firmware_log  # noqa: E402
 from kloopy import main_window as mw  # noqa: E402
 from kloopy import trackball_copy as tc  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
@@ -26,7 +27,7 @@ YES, NO = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
 
 
 def found(path, serial="", model=MODEL_APLUS):
-    return DiscoveredDevice(path, model, model.name, 0x5043, 0x81DB, serial)
+    return DiscoveredDevice(path, model, model.name, 0x5043, 0x81DB, serial, "3-1.1")
 
 
 class Ball(MockPloopyDevice):
@@ -65,6 +66,9 @@ class CopyCase(unittest.TestCase):
         p = mock.patch.object(QMessageBox, "question", question)
         p.start()
         self.addCleanup(p.stop)
+        p = mock.patch.object(firmware_log, "default_config_dir", lambda: self.tmp)
+        p.start()
+        self.addCleanup(p.stop)
 
     def window(self):
         def save(setup):
@@ -81,6 +85,7 @@ class CopyCase(unittest.TestCase):
 
         dlg = cd.CopyDialog(
             MODEL_APLUS, source=lambda: self.source_now, select=select,
+            in_window=lambda: next(found(p, self.serials[p]) for p, ball in self.connected.items() if ball is self.source_now),
             others=lambda: [found(p, self.serials[p]) for p, ball in self.connected.items() if ball is not self.source_now],
             open_device=lambda f: self.connected[f.path], before=lambda: self.unsaved_ok, save_backup=save)
         dlg.show()
@@ -125,15 +130,15 @@ class WindowTests(CopyCase):
         dlg = self.window()
         self.choose(dlg, self.target)
         self.assertEqual(dlg.stage, "ask")
-        self.assertIn("2 buttons", dlg.lbl_text.text())
-        self.assertIn("Macros", dlg.lbl_text.text())
+        self.assertIn("2 buttons", dlg.lbl_diff.text())
+        self.assertIn("Macros", dlg.lbl_diff.text())
         self.assertTrue(tc.compare(before, tc.read_setup(self.target)).same)  # nothing yet
         self.answers = [NO]
         dlg.btn_copy.click()
         self.assertEqual((dlg.stage, self.saved), ("ask", []))
         self.copy(dlg)
         self.assertTrue(dlg.status.text().startswith("✔ Copied"), dlg.status.text())
-        self.assertIn("pressed SECOND is overwritten", self.questions[-1])
+        self.assertIn("Overwrite: the one on the right (Serial …S-b, USB 3-1.1)", self.questions[-1])
         self.assertTrue(tc.compare(before, self.saved[0]).same)
         self.assertTrue(tc.compare(source, tc.read_setup(self.target)).same)
         self.assertTrue(tc.compare(source, tc.read_setup(self.source)).same)
@@ -194,17 +199,64 @@ class WindowTests(CopyCase):
         self.choose(dlg, self.target)
         self.assertEqual(dlg.stage, "ask")
 
-    def test_the_marks_light_up(self):
+    def test_the_cards(self):
+        firmware_log.record("aplus", "S-b", "x.uf2", "0", firmware_log.READY, None, base=self.tmp)
         dlg = self.window()
-        self.assertTrue(dlg.marks.isHidden())
-        self.choose(dlg, self.target)
-        self.assertFalse(dlg.marks.isHidden())
-        for ball, lit in ((self.source, (True, False)), (self.target, (False, True)), (None, (False, False))):
+        self.assertEqual([c.stack.currentWidget() for c in (dlg.card_from, dlg.card_to)],
+                         [dlg.card_from.lbl_empty, dlg.card_to.lbl_empty])
+        self.press(dlg, self.source)
+        self.assertIs(dlg.card_from.stack.currentWidget(), dlg.card_from.picture)
+        self.assertIs(dlg.card_to.stack.currentWidget(), dlg.card_to.lbl_empty)
+        self.assertIn("Serial …S-a", dlg.card_from.lbl_about.text())
+        self.assertNotIn("Flashed", dlg.card_from.lbl_about.text())
+        self.press(dlg, self.target)
+        self.assertIn("Serial …S-b · USB 3-1.1\nFlashed by Kloopy: 2", dlg.card_to.lbl_about.text())
+        self.assertEqual(dlg.card_from.picture._keycodes, self.source.get_keymap()[0])
+
+        def lit():
+            return any(dlg.card_from.picture._pressed_cols), any(dlg.card_to.picture._pressed_cols)
+        for ball, want in ((self.source, (True, False)), (self.target, (False, True)), (None, (False, False))):
             self.source.held, self.target.held = ball is self.source, ball is self.target
             dlg._poll()
-            self.assertEqual((dlg.mark_from.property("lit"), dlg.mark_to.property("lit")), lit)
+            self.assertEqual(lit(), want)
         self.assertEqual(dlg.stage, "ask")
-        self.assertIn("lights up", dlg.lbl_marks.text())
+        self.assertIn("⚠", dlg.card_to.lbl_title.text())
+
+    def test_swap(self):
+        want, old = tc.read_setup(self.target), tc.read_setup(self.source)
+        dlg = self.window()
+        self.assertFalse(dlg.btn_swap.isEnabled())
+        self.choose(dlg, self.target)
+        dlg.btn_swap.click()
+        dlg._timer.stop()
+        self.assertEqual((dlg.stage, self.source_now, dlg._chosen[1]), ("ask", self.target, self.source))
+        self.assertNotIn("meantime", dlg.lbl_diff.text())
+        self.assertEqual((dlg.card_from.found.serial, dlg.card_to.found.serial), ("S-b", "S-a"))
+        dlg.btn_swap.click()
+        dlg._timer.stop()
+        self.assertEqual((dlg.card_from.found.serial, dlg.card_to.found.serial), ("S-a", "S-b"))
+        self.unsaved_ok = False  # the window stays, and so does the direction
+        dlg.btn_swap.click()
+        dlg._timer.stop()
+        self.assertEqual((dlg.stage, dlg.card_from.found.serial, dlg._chosen[1]), ("ask", "S-a", self.target))
+        self.unsaved_ok = True
+        dlg.btn_swap.click()
+        self.copy(dlg)
+        self.assertTrue(tc.compare(want, tc.read_setup(self.source)).same)
+        self.assertTrue(tc.compare(old, self.saved[0]).same)
+
+    def test_no_serial_number_in_the_log(self):
+        self.serials.update(a="E660SECRET01", b="E660SECRET02")
+        with self.assertLogs(cd.get_logger(), "DEBUG") as log:
+            dlg = self.window()
+            self.choose(dlg, self.target)
+            dlg.btn_swap.click()
+            self.copy(dlg)
+            dlg.btn_back.click()
+            self.wait(dlg)
+        self.assertNotIn("ET01", "".join(log.output))
+        self.assertNotIn("ET02", "".join(log.output))
+        self.assertIn("…ET02", self.questions[-1])
 
     def test_undo_after_a_copy(self):
         before = tc.read_setup(self.target)
@@ -256,7 +308,7 @@ class WindowTests(CopyCase):
         self.source.set_keycode(1, 1, 0x0007)
         dlg.btn_copy.click()  # no question yet: the new difference is shown first
         self.assertEqual((dlg.stage, self.questions, self.saved), ("ask", [], []))
-        self.assertIn("in the meantime", dlg.lbl_text.text())
+        self.assertIn("in the meantime", dlg.lbl_diff.text())
         self.copy(dlg)
         self.assertEqual(self.target.get_keymap()[1][1], 0x0007)
 

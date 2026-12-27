@@ -1961,6 +1961,21 @@ class PlatformSupportTests(unittest.TestCase):
         with mock.patch.object(ps, "IS_LINUX", True):
             self.assertIn("(", device_labels(found[:1])[0])
 
+    def test_two_of_a_model_are_told_apart(self):
+        from kloopy.devices import MODEL_APLUS, MODEL_NANO2
+        from kloopy.hid_device import DiscoveredDevice
+        from kloopy.main_window import device_labels
+
+        def one(path, serial, port, model=MODEL_APLUS):
+            return DiscoveredDevice(path, model, "x", 0x5043, 0x81DB, serial, port)
+
+        a = MODEL_APLUS.short_name
+        two = [one("/dev/hidraw1", "E660AAAA1A2B", "3-1.1"), one("/dev/hidraw2", "E660AAAA3C4D", "3-2")]
+        self.assertEqual(device_labels(two + [one("/dev/hidraw3", "E1", "1-1", MODEL_NANO2)]),
+                         [f"{a} …1A2B (USB 3-1.1)", f"{a} …3C4D (USB 3-2)", f"{MODEL_NANO2.short_name} (/dev/hidraw3)"])
+        self.assertEqual(device_labels([one("p", "", "3-1"), one("q", "", "3-2")]), [f"{a} (USB 3-1)", f"{a} (USB 3-2)"])
+        self.assertEqual(device_labels([one("p", "", ""), one("q", "", "")]), [f"{a} #1", f"{a} #2"])
+
     def test_stock_firmware_tab_stays_browsable_and_kde_tab_hidden_off_kde(self):
         """Stock firmware greys out the settings but keeps sub-tabs and scrolling usable
         (reported from Windows: the whole pane ignored clicks and wheel); the KDE Mouse tab
