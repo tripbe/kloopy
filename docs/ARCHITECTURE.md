@@ -262,6 +262,7 @@ capability byte and still jumps at once.
 │  ├── flash_backup.py    What is on the trackball, as a .uf2 file │
 │  ├── flash_settings.py  Settings a flash reset: put them back    │
 │  ├── flash_window.py    One flash window; the main window waits  │
+│  ├── followed.py        Which of two alike is being flashed      │
 │  ├── picoboot.py        Reads the flash in flashing mode         │
 │  ├── copy_dialog.py     The window for copying to another one    │
 │  ├── trackball_copy.py  One trackball's setup to another         │
