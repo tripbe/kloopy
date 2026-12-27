@@ -1459,7 +1459,8 @@ class HudTray(QObject):
         self.act_learn.triggered.connect(self._learn_clicked)
         ctl.learning_changed.connect(self._learning_changed)
         ctl.learning_result.connect(self._learning_result)
-        menu.addAction("Back to layer 0 (drag scroll off)").triggered.connect(lambda: self.go_to_layer(0))
+        self.act_layer0 = menu.addAction("Back to layer 0 (drag scroll off)")
+        self.act_layer0.triggered.connect(lambda: self.go_to_layer(0))
         self._layers_menu = QMenu("Go to layer", menu)
         menu.addMenu(self._layers_menu)
         self._layers_shown: Optional[list] = None
@@ -1497,6 +1498,13 @@ class HudTray(QObject):
 
     def _fill_layers_menu(self) -> None:
         link = self._menu_link()
+        links = getattr(self._ctl, "links", {})
+        live = sum(1 for v in links.values() if v is not None)
+        # with several trackballs, say which one these entries are for
+        tag = f" ({link_label(links, link)})" if link is not None and live > 1 else ""
+        self.act_learn.setText("Learn gestures" + tag)
+        self.act_layer0.setText("Back to layer 0 (drag scroll off)" + tag)
+        self._layers_menu.setTitle("Go to layer" + tag)
         shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
         if shown != self._layers_shown:  # only then: rebuilding would close an open menu
             self._layers_shown = shown
@@ -1570,7 +1578,7 @@ class HudTray(QObject):
         link = self._followed_link()
         if link is not None:
             layer = link.active_layer
-            text += f"\n{link.device.model.short_name}: L{layer} · {link.layer_title(layer)}"
+            text += f"\n{link_label(self._ctl.links, link)}: L{layer} · {link.layer_title(layer)}"
         return text
 
     def _nothing_found(self) -> None:
@@ -1817,7 +1825,10 @@ class HudController(QObject):
             except Exception:
                 pass
             if link is self._active or link is self._held:
+                was_held = link is self._held
                 self._cancel()
+                if was_held:
+                    self._open_waiting_held()
 
     def renew(self) -> None:
         for key, link in list(self.links.items()):
@@ -2037,6 +2048,7 @@ class HudController(QObject):
         if ev.auto == AUTO_OFF:
             if self._held is link:
                 self.close_held()
+                self._open_waiting_held()
         elif self._held is link:
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
@@ -2092,6 +2104,16 @@ class HudController(QObject):
             self.learning_result.emit(*res)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _open_waiting_held(self) -> None:
+        """Another trackball's mode stayed on while one held the ring (it waited): its turn now.
+        Its repeats were already seen, so they won't open it by themselves."""
+        for key, mode in self._auto_mode.items():
+            other = self.links.get(key)
+            if mode != AUTO_OFF and other is not None and other is not self._held:
+                self.open_held(other, other.active_layer)
+                self.ring.set_hint(LEARN_HINTS.get(mode, ()))
+                return
 
     def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
         """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
@@ -2174,6 +2196,15 @@ def learning_text(ok: bool, name: str, on: bool) -> str:
             "one in Kloopy's Build & Flash), or its gestures are switched off.")
 
 
+def link_label(links: Dict[str, Optional["DeviceLink"]], link: "DeviceLink") -> str:
+    """The trackball's short name; with two of the same model a number too ("Nano 2 (2)"),
+    by their order on the computer (the device path), never the serial number."""
+    name = link.device.model.short_name
+    same = sorted(k for k, v in links.items()
+                  if v is not None and v.device.model.model_id == link.device.model.model_id)
+    return f"{name} ({same.index(link.key) + 1})" if len(same) > 1 and link.key in same else name
+
+
 def _present_paths() -> set:
     from .hid_device import list_connected_ploopy_devices
 
@@ -2186,10 +2217,15 @@ def _present_paths() -> set:
 
 
 def instance_name() -> str:
-    """The guide's single-instance name. Under `python -m unittest` the real one is refused:
-    a test must patch this, so that no test run reaches (or uses up) the user's own guide."""
+    """The guide's single-instance name. Under `python -m unittest` each test run gets its own
+    harmless one, so that no test reaches (or uses up) the user's own guide, also through code
+    that can't let an exception out (a window's closeEvent)."""
     if _running_unittest():
-        raise RuntimeError("a test reached the real gesture guide's name: patch hud.instance_name")
+        return f"kloopy-hud-test-{os.getpid()}"
+    return _real_instance_name()
+
+
+def _real_instance_name() -> str:
     user = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
     return f"kloopy-hud-{user}"
 
