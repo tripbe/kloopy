@@ -629,6 +629,8 @@ class GestureEventTests(unittest.TestCase):
         start = self.event(EVT_GESTURE_START, 0, 40, 3)
         move = self.event(EVT_GESTURE_MOVE, 0xFF, 0xF3, 0, 13, 0xFF)
         dev = self.device([start, move, reply])
+        t, read = dev._t, dev._t.read
+        t.read = lambda timeout_s: read(timeout_s) if t.written else None  # they arrive after the request
         seen = []
         dev.on_event = seen.append
         self.assertEqual(dev.xfer(0x08, 0x50, 0x01), reply)

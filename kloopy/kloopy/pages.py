@@ -410,7 +410,6 @@ class PagesMixin:
         self.btn_wheel_advanced.setVisible(expert)
         self.wheel_ctx_advanced.setVisible(expert and self.btn_wheel_advanced.isChecked())
         if not expert:
-            self.btn_live_test.setChecked(False)
             self.btn_overview.setChecked(False)
             self.log_dock.hide()
         self._on_page_changed(self.right_tabs.currentIndex())

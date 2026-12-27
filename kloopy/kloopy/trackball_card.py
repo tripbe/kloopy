@@ -82,11 +82,16 @@ class TrackballCard(QFrame):
     def show_trackball(self, found: Optional[DiscoveredDevice], keys: List[int]) -> None:
         """keys: its buttons on layer 0."""
         self.found = found
-        self._show_about()
+        self.show_about()
         self.show_keys(keys)
         self.stack.setCurrentWidget(self.picture)
 
-    def _show_about(self) -> None:
+    def set_title(self, title: str) -> None:
+        self._title = title
+        self.lbl_title.setText(title)
+        self.lbl_title.setVisible(bool(title))
+
+    def show_about(self) -> None:
         found = self.found
         name = trackball_names.get(found.serial) if found is not None else ""
         self.btn_name.setVisible(found is not None and bool(found.serial) and not name)
@@ -101,7 +106,7 @@ class TrackballCard(QFrame):
 
     def _ask_name(self) -> None:
         if self.found is not None and ask_name(self.found, self):
-            self._show_about()
+            self.show_about()
             self.named.emit()
 
     def show_keys(self, keys: List[int]) -> None:
@@ -109,4 +114,4 @@ class TrackballCard(QFrame):
 
     def show_pressed(self, pressed: List[bool]) -> None:
         self.picture.set_pressed_cols(pressed or [False] * len(self.picture._pressed_cols))
-        self.setAccessibleName(f"{self._title}: {'pressed' if any(pressed) else 'not pressed'}")
+        self.setAccessibleName(f"{self._title or self._name}: {'pressed' if any(pressed) else 'not pressed'}")

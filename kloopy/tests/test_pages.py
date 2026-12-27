@@ -175,8 +175,8 @@ class PagesTests(unittest.TestCase):
         entries = {a.text(): a for a in bar.menu.actions()}
         self.assertLessEqual({win.btn_export.text(), win.btn_live_test.text(), win.btn_reconnect.text()}, set(entries))
         entries[win.btn_live_test.text()].trigger()
-        self.assertTrue(win.btn_live_test.isChecked())
-        win.btn_live_test.setChecked(False)
+        self.assertTrue(win._button_test.isVisible())
+        win._close_button_test()
         win.set_ui_mode(BASIC)  # nothing left for the menu
         self.app.processEvents()
         self.assertFalse(bar.btn_more.isVisible())

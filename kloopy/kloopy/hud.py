@@ -364,6 +364,8 @@ def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
 class DeviceLink:
     """One open trackball: event lease, event reports, gesture labels."""
 
+    sets_action_names = True  # for the whole process; Kloopy's own window has its own
+
     def __init__(self, device, key: str, serial: str = "") -> None:
         self.device = device
         self.key = key
@@ -436,7 +438,8 @@ class DeviceLink:
         self.macro_names = load_macro_names(self.device.model.model_id)
         self.layer_names = layer_names_with_defaults(
             self.device.model, load_layer_names(self.device.model.model_id))
-        apply_action_names()
+        if self.sets_action_names:
+            apply_action_names()
         self.action_names = load_action_names_per_layer(self.device.model.model_id)
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
