@@ -55,7 +55,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Copy one trackball to another** of the same model (File menu, Profiles page): buttons, gestures, macros, Tap / Hold
   and settings. A button press on each says which is which, you see what differs, and the one to overwrite is backed
   up first. The copy can be undone.
-- **Name your trackballs**, for example “Desk” and “Travel”. The name stays on this computer.
+- **Name your trackballs**, for example “Desk” and “Travel”. The gesture guide's tray menu
+  uses it, too. The name stays on this computer.
 - **Two trackballs of the same model**: Kloopy knows them apart by their serial numbers, also while
   flashing, and never reconnects to the other one by itself.
 - **Back up a trackball's firmware** (Expert mode, Linux and macOS): Kloopy reads all of it, together with its settings,
