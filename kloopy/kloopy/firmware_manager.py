@@ -37,6 +37,7 @@ BUILD_SCHEMA = "kloopy-build-v1"
 KIND_KLOOPY = "kloopy"
 KIND_STOCK = "stock"
 FROM_FILE = "file"  # LibraryEntry source: a file from disk
+FROM_TRACKBALL = "trackball"  # read from a trackball (flash_backup.py); never deleted by itself
 LIBRARY_KEEP = 10  # builds kept per product (flashed ones count too)
 
 # pinned by digest (qmk_cli:latest on 2026-12-19); update together with .github/workflows
@@ -197,11 +198,20 @@ class LibraryEntry:
         return self.meta.get("source") == FROM_FILE
 
     @property
+    def from_trackball(self) -> bool:
+        """A backup read from a trackball: firmware and settings."""
+        return self.meta.get("source") == FROM_TRACKBALL
+
+    @property
     def name(self) -> str:
         """The name the file had when it was added or built."""
         return str(self.meta.get("original_name") or self.uf2.name)
 
     def summary(self) -> str:
+        if self.from_trackball:
+            built = f", built {self.built_at}" if self.built_at else ""
+            what = "firmware, settings, buttons and macros" if self.meta.get("settings") else "firmware only"
+            return f"Backup from the trackball, {self.meta.get('added_at', '?')} ({what}{built})"
         if self.from_file:
             built = f", built {self.built_at}" if self.built_at else ""
             return f"{self.name} — a file from disk{built}, kept since {self.meta.get('added_at', '?')}"
@@ -339,6 +349,7 @@ def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] 
     entries = list_library(model_id, base)
     flashed = [e for e in entries if e.flashed_at]
     last_flashed = max(flashed, key=lambda e: e.flashed_at[-1]) if flashed else None
+    entries = [e for e in entries if not e.from_trackball]  # can't be made again: only the user deletes them
     for group in ([e for e in entries if not e.from_file], [e for e in entries if e.from_file]):
         for e in group[keep:]:
             if e is not last_flashed:

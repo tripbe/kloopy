@@ -256,7 +256,9 @@ capability byte and still jumps at once.
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
 │  ├── firmware_log.py    What was flashed to which trackball      │
+│  ├── flash_backup.py    What is on the trackball, as a .uf2 file │
 │  ├── flash_settings.py  Settings a flash reset: put them back    │
+│  ├── picoboot.py        Reads the flash in flashing mode         │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │
 │  │                      prebuilt/<id>/ + per-folder SHA256SUMS  │
