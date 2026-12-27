@@ -215,6 +215,7 @@ capability byte and still jumps at once.
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
 │  ├── handedness.py      Left hand: mirrored layout; defaults     │
 │  ├── explain.py         The "?" beside a setting, its window     │
+│  ├── fitting.py         Small windows: "More" menu, scrolling    │
 │  ├── explain_pictures.py  Its drawings and animations            │
 │  ├── help_window.py     Help window (data/help), report text     │
 │  ├── reconnect.py       Same trackball back: keep the edits      │
