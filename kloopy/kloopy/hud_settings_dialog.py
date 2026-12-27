@@ -38,15 +38,10 @@ THEME_NAMES = (("Dark", "dark"), ("Like the desktop (light or dark)", "desktop")
 
 
 def guide_running() -> bool:
-    """True when a guide holds its single-instance name."""
-    from PyQt6.QtNetwork import QLocalSocket
+    """True when a guide holds its single-instance name (also one that doesn't answer)."""
+    from .hud import guide_name_taken
 
-    sock = QLocalSocket()
-    sock.connectToServer(platform_support.socket_name(instance_name()))
-    ok = sock.waitForConnected(200)
-    if ok:
-        sock.disconnectFromServer()
-    return ok
+    return guide_name_taken()
 
 
 class GuidePreview(QWidget):

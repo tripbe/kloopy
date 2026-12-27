@@ -154,6 +154,22 @@ def private_run_dir() -> Path:
     return folder
 
 
+def windows_pipe_exists(name: str) -> Optional[bool]:
+    """Windows: is there a named pipe `name` (a QLocalServer listening)? Read from the pipe
+    folder's listing, without connecting: a connection would block for seconds when the
+    server never accepts (the 0.5.0 guide), and each one uses up one of its few pipe
+    instances. A pipe goes away with its process, so it exists only while that runs.
+    None elsewhere, or when the listing can't be read."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        names = os.listdir("\\\\.\\pipe\\")
+    except OSError:
+        return None
+    wanted = name.lower()
+    return any(n.lower() == wanted for n in names)
+
+
 def socket_name(name: str) -> str:
     """The name for a QLocalServer. A bare name would be a file in /tmp, where another user of
     this computer could take it first. Windows has no files for it (see single_window.server)."""

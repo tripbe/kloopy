@@ -169,5 +169,45 @@ class GuideQuitTests(unittest.TestCase):
         self.assertEqual(proc.wait(5), 0)
 
 
+class RealGuideGuardTests(unittest.TestCase):
+    """No test may reach the user's own guide: its real name is refused under unittest."""
+
+    def test_real_name_refused_in_tests(self):
+        if not hud._running_unittest():
+            self.skipTest("only under python -m unittest")
+        with self.assertRaises(RuntimeError):
+            hud.instance_name()
+        from kloopy.hud_settings_dialog import guide_running
+        with self.assertRaises(RuntimeError):
+            guide_running()
+
+    def test_real_name_outside_tests(self):
+        with mock.patch.object(hud, "_running_unittest", return_value=False):
+            self.assertTrue(hud.instance_name().startswith("kloopy-hud-"))
+
+
+class WindowsPipeTests(unittest.TestCase):
+    """On Windows the guide is found from the pipe listing, without connecting."""
+
+    def test_listing_decides_without_connecting(self):
+        name = "kloopy-hud-test"
+        with mock.patch.object(platform_support, "IS_WINDOWS", True), \
+             mock.patch.object(platform_support, "socket_name", lambda n: n), \
+             mock.patch.object(hud, "instance_name", lambda: name), \
+             mock.patch.object(QLocalSocket, "connectToServer", side_effect=AssertionError("connected")):
+            with mock.patch("os.listdir", return_value=["other", "Kloopy-HUD-Test"]) as ls:
+                self.assertTrue(hud.guide_name_taken())  # an old guide that never answers counts
+                self.assertEqual(ls.call_args[0][0], "\\\\.\\pipe\\")
+            with mock.patch("os.listdir", return_value=["other"]):
+                self.assertFalse(hud.guide_name_taken())
+                self.assertTrue(hud.quit_running_guide(300))  # none runs: no connection either
+
+    def test_listing_unreadable_falls_back(self):
+        with mock.patch.object(platform_support, "IS_WINDOWS", True), \
+             mock.patch("os.listdir", side_effect=OSError):
+            self.assertIsNone(platform_support.windows_pipe_exists("x"))
+        self.assertIsNone(platform_support.windows_pipe_exists("x"))  # not Windows
+
+
 if __name__ == "__main__":
     unittest.main()
