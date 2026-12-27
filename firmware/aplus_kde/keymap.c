@@ -112,13 +112,17 @@ uint8_t pk_device_first_layer(void) {
     return (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) ? LAYER_NAV_LEFT_HANDED + 1 : 1;
 }
 
-/* Sync handedness base layer */
+/* Sync handedness base layer. Without the flag layer 1 is a normal layer: only take it away when the
+ * flag has just been cleared, not whenever a setting changes while the user is on it. */
 void pk_device_apply_runtime(void) {
-    if (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) {
+    static bool is_base = false;
+    bool        left    = (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) != 0;
+    if (left) {
         layer_on(LAYER_NAV_LEFT_HANDED);
-    } else {
+    } else if (is_base) {
         layer_off(LAYER_NAV_LEFT_HANDED);
     }
+    is_base = left;
 }
 
 void keyboard_pre_init_user(void) {
