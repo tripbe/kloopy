@@ -54,6 +54,30 @@ def part_names(parts) -> List[str]:
     return [name for part, name in PART_NAMES.items() if part in parts]
 
 
+# single numbers and switches, named as on their page
+VALUE_NAMES = {
+    "accel_enabled": "Acceleration", "accel_takeoff": "Takeoff", "accel_growth": "Growth rate",
+    "accel_offset": "Offset", "accel_limit": "Minimum factor", "sniper_dpi": "Sniper DPI",
+    "sensor_angle_deg": "Sensor rotation angle", "drag_scroll_div_v": "Scroll divisor",
+    "drag_scroll_div_h": "Sideways divisor", "drag_scroll_invert_v": "Invert vertical drag scroll",
+    "drag_scroll_invert_h": "Invert horizontal drag scroll", "drag_scroll_vertical_only": "Vertical only",
+    "straighten_pct": "Straightening", "vert_speed_div": "Vertical scroll divisor",
+    "horiz_speed_div": "Horizontal scroll divisor", "deadzone": "Resting deadzone", "brightness": "LED brightness",
+}
+
+
+def what_changed(old: Dict[str, Any], new: Dict[str, Any]) -> str:
+    """One or two single values with what they were ("Takeoff 2.0 → 1.6"); otherwise the parts they are in."""
+    def show(value) -> str:
+        return ("on" if value else "off") if isinstance(value, bool) else str(value)
+
+    found = [(key, old[p].get(key), value) for p in old if isinstance(old[p], dict) and isinstance(new[p], dict)
+             for key, value in new[p].items() if value != old[p].get(key)]
+    if all(isinstance(old[p], dict) for p in old) and 0 < len(found) <= 2 and all(k in VALUE_NAMES for k, _a, _b in found):
+        return ", ".join(f"{VALUE_NAMES[k]} {show(a)} → {show(b)}" for k, a, b in found)
+    return ", ".join(part_names(old))
+
+
 class PendingBar(QFrame):
     """The bar with changes that wait for Save."""
 
@@ -198,7 +222,7 @@ class SavingMixin:
                 self._settings_failed = now
                 self._report(f"Not saved on the trackball: {exc}", 10000)
                 return False
-            self._report(f"Saved: {', '.join(part_names(parts))}.", 4000)
+            self._report(f"Saved: {what_changed(old, now)}.", 4000)
         self._settings_failed = None
         panel.undo_base = {**now, DRAFT: base[DRAFT]}
         self._push_undo(lambda: self._restore_settings(old))

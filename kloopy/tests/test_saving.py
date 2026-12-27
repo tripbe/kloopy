@@ -397,5 +397,28 @@ class AccelerationHintTests(Base):
         self.assertTrue(self.panel.btn_accel_flat.isHidden())
 
 
+
+class WhatChangedTests(unittest.TestCase):
+    """The log names single values: it is how an accidental change is found later."""
+
+    def test_names_one_or_two_values(self):
+        from kloopy.custom_channel import CustomFwConfig
+        from kloopy.saving import what_changed
+
+        def said(**changes):
+            old, new = CustomFwConfig(), CustomFwConfig()
+            for name, value in changes.items():
+                part = next(getattr(new, p) for p in ("hardware", "leds", "wheels") if hasattr(getattr(new, p), name))
+                setattr(part, name, value)
+            a, b = old.to_dict(), new.to_dict()
+            return what_changed({p: a[p] for p in a if a[p] != b[p]}, b)
+
+        self.assertEqual(said(accel_takeoff=1.6), "Takeoff 2.0 → 1.6")
+        self.assertEqual(said(accel_enabled=True, sniper_dpi=250), "Sniper DPI 300 → 250, Acceleration off → on")
+        self.assertEqual(said(accel_takeoff=1.6, accel_growth=0.5, sniper_dpi=250), "pointer and drag scroll")
+        self.assertEqual(said(dpi_presets=[1, 2, 3, 4, 5]), "pointer and drag scroll")
+        self.assertEqual(said(accel_takeoff=1.6, dpi_presets=[1, 2, 3, 4, 5]), "pointer and drag scroll")
+
+
 if __name__ == "__main__":
     unittest.main()
