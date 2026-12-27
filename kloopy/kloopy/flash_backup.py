@@ -94,6 +94,8 @@ def keep(flash: bytes, model: DeviceModel, base: Optional[Path] = None,
     if all(e.uf2 != entry.uf2 for e in known):
         entry.meta["source"] = fm.FROM_TRACKBALL
         entry.meta["settings"] = has_settings(flash)
+    if entry.from_trackball:  # the same again isn't stored twice, but it is this recent
+        entry.meta["added_at"] = f"{now:%Y-%m-%d %H:%M}"
         entry.meta_path.write_text(json.dumps(entry.meta, indent=2) + "\n")
     if hashlib.sha256(entry.uf2.read_bytes()).hexdigest() != hashlib.sha256(data).hexdigest():
         raise OSError("the backup file could not be read back")

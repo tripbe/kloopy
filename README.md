@@ -175,10 +175,10 @@ The same window is also the firmware manager:
   the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
   (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy
   downloads the result; needs the GitHub CLI `gh`, logged in, and the workflow on the
-  default branch). It builds in the repo your checkout's `origin` points to, so you need
-  write access there: fork this repo (`gh repo fork tripbe/kloopy --clone`), enable
-  workflows in your fork's Actions tab (GitHub turns them off in new forks), and start
-  Kloopy from your fork.
+  default branch). Builds only start in a repo you may write to: fork this one, enable
+  workflows in your fork's Actions tab (GitHub turns them off in new forks), and give Kloopy
+  its name. Without one it uses the repo your checkout's `origin` points to.
+- **Set up building…** shows what is missing for each of these, step by step, with the commands.
 - **Firmware Library…:** every build is kept with its recipe, date, build method and git commit, and
   every file from disk that Kloopy flashed (the newest 10 of each per product, plus the one flashed last).
   Flash any of them again to go back.

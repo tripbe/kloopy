@@ -65,6 +65,12 @@ class FlashBackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bk.keep(self.flash(), MODEL_ADEPT, self.base)
 
+    def test_the_same_again_only_gets_the_new_time(self):
+        for hour in (20, 21):
+            b = bk.keep(self.flash(), MODEL_APLUS, self.base, dt.datetime(2026, 12, 27, hour, 0))
+        self.assertEqual([e.uf2 for e in fm.list_library("aplus", self.base)], [b.entry.uf2])
+        self.assertIn("2026-12-27 21:00", fm.list_library("aplus", self.base)[0].summary())
+
     def test_says_when_the_settings_were_reset_before(self):
         b = bk.keep(self.flash(b"\xbf\x00\xbe\x00"), MODEL_APLUS, self.base)
         self.assertFalse(b.settings)
