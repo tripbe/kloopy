@@ -124,6 +124,22 @@ A layer is a second set of actions for the same buttons, like Shift on a keyboar
 
 **Always keep a way back:** a button or gesture on that layer that leads to layer 0. Kloopy shows ⚠ on the tab when there is none. If you are stuck, unplug the trackball and plug it in again: it starts on layer 0.
 
+<!-- id: led-ring -->
+## LED ring
+
+The ring shows what the trackball is doing without you having to look at the screen: which layer you are on, whether drag scroll or Sniper is on, and that a gesture was made.
+
+**What to try first:** choose a **Theme**. It sets everything here in one go, except the colours and the brightness. Then give the layers you use colours that are easy to tell apart.
+
+- **Brightness:** lower it if the ring is too bright or distracting. Or switch off **LED ring on**: everything else works the same without the ring.
+- **Own colour while...:** drag scroll, Sniper and Caps Lock can each have a colour, so you notice when one is still on.
+- **Blink to confirm a change:** a short blink when a button changes something, for example the pointer speed.
+- **Soft colour changes and blinks:** fades instead of jumping.
+- **Pulse:** the ring gets brighter and darker while one of the ticked states is on. Harder to miss than a colour.
+- **Off when unused:** the ring goes dark when you don't use the trackball. With **Dim instead of off** you still see the layer.
+
+**Colours:** click one to change it. Each layer can also have its own effect. "Follows the ball" is brighter the faster you roll, and can show a colour for each direction.
+
 <!-- id: tap-hold -->
 ## Tap / Hold
 

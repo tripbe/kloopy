@@ -122,6 +122,7 @@ class ExplainTests(unittest.TestCase):
 
     def test_where_they_are(self):
         want = {"buttons": ["layers"], "gestures": ["gestures"], "taphold": ["layers", "tap-hold"],
+                "leds": ["layers", "led-ring"],
                 "pointer": sorted(["sniper", "drag-scroll", "drag-scroll", ACCELERATION, "wheel-turning",
                                    "wheel-resolution", "drag-action", "task-switcher"])}
         for page, topics in want.items():
@@ -133,6 +134,9 @@ class ExplainTests(unittest.TestCase):
                 self.assertEqual(explanation().topic, b.topic)
                 self.assertGreater(len(explanation().view.toPlainText()), 200)
                 self.assertFalse(explanation().grab().isNull())
+                if explanation().picture is None:
+                    self.app.processEvents()
+                    self.assertEqual(explanation().view.verticalScrollBar().maximum(), 0, b.topic)  # all visible
 
     def test_names_in_bold_are_on_screen_and_in_its_order(self):
         self.open("pointer", EXPERT)
@@ -145,8 +149,10 @@ class ExplainTests(unittest.TestCase):
             ("task-switcher", ("Modifier", "Hold after release")),
             ("gestures", ("Gestures on", "Four directions only", "Blink the LED ring", "Flick distance",
                           "“Gestures on / off” ends after")),
+            ("led-ring", ("Brightness", "Own colour while", "Blink to confirm a change",
+                          "Soft colour changes and blinks", "Pulse", "Off when unused")),
         ):
-            self.open("gestures" if topic == "gestures" else "pointer", EXPERT)
+            self.open({"gestures": "gestures", "led-ring": "leds"}.get(topic, "pointer"), EXPERT)
             places = []
             for name in names:
                 self.assertIn(f"- **{name.replace('“', chr(34)).replace('”', chr(34))}", text[topic])

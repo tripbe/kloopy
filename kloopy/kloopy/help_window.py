@@ -47,7 +47,7 @@ MACRO_WRONG = "macro-wrong"
 # in SETTINGS_FILE
 ACCELERATION, SNIPER, DRAG_SCROLL, DRAG_ACTION = "acceleration", "sniper", "drag-scroll", "drag-action"
 TASK_SWITCHER, WHEEL_TURNING, WHEEL_RESOLUTION = "task-switcher", "wheel-turning", "wheel-resolution"
-GESTURES, LAYERS, TAP_HOLD = "gestures", "layers", "tap-hold"
+GESTURES, LAYERS, LED_RING, TAP_HOLD = "gestures", "layers", "led-ring", "tap-hold"
 LINKED_TOPICS = (NOT_FOUND, FLASH_STUCK, MAP_GONE, MACRO_WRONG)
 
 _ID = re.compile(r"<!--\s*id:\s*([\w-]+)\s*-->")

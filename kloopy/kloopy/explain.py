@@ -160,7 +160,14 @@ class ExplainWindow(QDialog):
         row.addWidget(self.btn_close)
         v.addLayout(row)
         self.btn_close.setDefault(True)
-        self.resize(440, 670 if self.picture is not None else 420)
+        self.resize(440, 670)
+        if self.picture is None:  # as high as the text needs
+            doc = self.view.document().clone(self)
+            doc.setTextWidth(400)
+            margins = v.contentsMargins()
+            need = (doc.size().height() + self.btn_close.sizeHint().height() + v.spacing()
+                    + margins.top() + margins.bottom() + 12)
+            self.resize(440, max(300, min(670, round(need))))
 
     def _open_link(self, url: QUrl) -> None:
         if url.scheme() in ("http", "https"):

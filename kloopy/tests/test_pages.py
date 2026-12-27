@@ -21,7 +21,7 @@ from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
 from kloopy import platform_support  # noqa: E402
-from kloopy.custom_channel import CustomChannelClient, LedSettings  # noqa: E402
+from kloopy.custom_channel import CustomChannelClient, LedSettings, color_name  # noqa: E402
 from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 from kloopy.settings_dialog import SettingsDialog  # noqa: E402
@@ -453,6 +453,22 @@ class PagesTests(unittest.TestCase):
             self.assertTrue(shown[-3].text())  # one line, not two
             rule = nav.itemWidget(shown[-2])
             self.assertTrue(rule.isVisible() and rule.geometry().height() > 0)
+
+    def test_ring_colours_have_names_not_codes(self):
+        self.assertEqual([color_name(*hs) for hs in ((0, 255), (85, 255), (170, 255), (0, 0), (250, 255), (0, 100))],
+                         ["red", "green", "blue", "white", "red", "light red"])
+        for mode in (BASIC, EXPERT):
+            win = self.window(mode=mode)
+            panel = win.custom_fw_panel
+            panel.cfg.leds.layer_hs[0] = (170, 255)
+            panel._refresh_color_swatches()
+            buttons = panel._layer_color_btns + [panel.btn_col_drag, panel.btn_col_gest, panel.btn_col_blink,
+                                                 panel.btn_col_sniper, panel.btn_col_caps]
+            for b in buttons:
+                self.assertNotIn("#", b.text() + b.accessibleName() + b.toolTip())
+                self.assertRegex(b.accessibleName(), r", [a-z ]+$")
+            self.assertTrue(buttons[0].accessibleName().endswith(", blue"))
+        self.assertEqual(buttons[0].text(), "Layer 0")
 
     def test_led_themes(self):
         from kloopy.custom_channel import LAYER_FX, LED_THEMES

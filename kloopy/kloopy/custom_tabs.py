@@ -41,7 +41,8 @@ from .devices import MODELS_BY_ID
 from .explain import AccelerationCurve, HelpButton, add_to_title, label_with_help
 from .explain_pictures import DragScrollPicture, GesturePicture, Movie
 from .help_window import (
-    ACCELERATION, DRAG_ACTION, DRAG_SCROLL, GESTURES, SNIPER, TAP_HOLD, TASK_SWITCHER, WHEEL_RESOLUTION, WHEEL_TURNING,
+    ACCELERATION, DRAG_ACTION, DRAG_SCROLL, GESTURES, LED_RING, SNIPER, TAP_HOLD, TASK_SWITCHER, WHEEL_RESOLUTION,
+    WHEEL_TURNING,
 )
 from .handedness import can_mirror, mirror_wheel, mirror_wheels
 from .dragged import dropped_code
@@ -73,6 +74,7 @@ from .custom_channel import (
     DIR_COLORS,
     LedSettings,
     MoreSettings,
+    color_name,
     dir_color_hex,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_LABELS,
@@ -923,6 +925,7 @@ class CustomFirmwarePanel(QWidget):
         v = QVBoxLayout(w)
 
         gen = QGroupBox("Ring")
+        add_to_title(gen, HelpButton(LED_RING, "LED ring"))
         gf = QFormLayout(gen)
         self.chk_led_enabled = QCheckBox("LED ring on")
         self.chk_led_enabled.toggled.connect(self._on_led_live_change)
@@ -2122,8 +2125,7 @@ class CustomFirmwarePanel(QWidget):
 
     def _refresh_swatch_titles(self) -> None:
         for i, btn in enumerate(self._layer_color_btns):
-            hx = qmk_hs_to_hex(*self.cfg.leds.layer_hs[i])
-            self._style_swatch(btn, self._swatch_title(i), hx)
+            self._style_swatch(btn, self._swatch_title(i), self.cfg.leds.layer_hs[i])
             btn.setVisible(self._expert or i not in self._hidden_layers)
             self._layer_fx_cmbs[i].setVisible(not btn.isHidden() and getattr(self, "_layer_fx_ok", True))
             self._layer_fx_cmbs[i].setAccessibleName(f"Effect of {self._swatch_title(i)}")
@@ -2135,7 +2137,7 @@ class CustomFirmwarePanel(QWidget):
 
     def _swatch_title(self, i: int) -> str:
         if self._expert or i >= len(self._layer_titles):
-            return f"L{i}"
+            return f"Layer {i}"
         return self._layer_titles[i].replace("&", "&&")
 
     def sync_selected_layer(self, layer: int) -> None:
@@ -2458,24 +2460,27 @@ class CustomFirmwarePanel(QWidget):
     def _refresh_color_swatches(self) -> None:
         canvas_colors: Dict[int, QColor] = {}
         for i, btn in enumerate(self._layer_color_btns):
-            hx = qmk_hs_to_hex(*self.cfg.leds.layer_hs[i])
-            canvas_colors[i] = QColor(hx)
-            self._style_swatch(btn, self._swatch_title(i), hx)
+            hs = self.cfg.leds.layer_hs[i]
+            canvas_colors[i] = QColor(qmk_hs_to_hex(*hs))
+            self._style_swatch(btn, self._swatch_title(i), hs)
         self._style_state_swatches()
         # devices without LEDs keep the canvas's default layer colours
         self.ledColorsChanged.emit(canvas_colors if getattr(self, "_has_leds", False) else {})
 
     def _style_state_swatches(self) -> None:
-        self._style_swatch(self.btn_col_drag, "Drag Scroll" if self._expert else "Scrolling", qmk_hs_to_hex(*self.cfg.leds.drag_scroll_hs))
-        self._style_swatch(self.btn_col_gest, "Gesture", qmk_hs_to_hex(*self.cfg.leds.gesture_hs))
-        self._style_swatch(self.btn_col_blink, "Blink", qmk_hs_to_hex(*self.cfg.leds.blink_hs))
-        self._style_swatch(self.btn_col_sniper, "Sniper", qmk_hs_to_hex(*self.cfg.leds.sniper_hs))
-        self._style_swatch(self.btn_col_caps, "Caps Lock", qmk_hs_to_hex(*self.cfg.leds.caps_hs))
+        self._style_swatch(self.btn_col_drag, "Drag Scroll" if self._expert else "Scrolling",
+                           self.cfg.leds.drag_scroll_hs)
+        self._style_swatch(self.btn_col_gest, "Gesture", self.cfg.leds.gesture_hs)
+        self._style_swatch(self.btn_col_blink, "Blink", self.cfg.leds.blink_hs)
+        self._style_swatch(self.btn_col_sniper, "Sniper", self.cfg.leds.sniper_hs)
+        self._style_swatch(self.btn_col_caps, "Caps Lock", self.cfg.leds.caps_hs)
 
-    def _style_swatch(self, btn: QPushButton, title: str, hx: str) -> None:
+    def _style_swatch(self, btn: QPushButton, title: str, hs: Tuple[int, int]) -> None:
+        hx = qmk_hs_to_hex(*hs)
         c = QColor(hx)
         fg = "#0f172a" if qGray(c.rgb()) > 150 else "#f8fafc"
-        btn.setText(f"{title} ({hx})" if self._expert else title)
+        btn.setText(title)
+        btn.setAccessibleName(f"{title.replace('&&', '&')}, {color_name(*hs)}")
         btn.setStyleSheet(
             f"background-color: {hx}; color: {fg}; font-weight: bold; padding: 6px; border-radius: 5px; "
             "border: 1px solid palette(mid);"

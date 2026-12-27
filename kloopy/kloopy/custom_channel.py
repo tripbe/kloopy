@@ -467,6 +467,20 @@ class LedSettings:
         )
 
 
+# hues up to so many degrees
+COLOR_NAMES = ((12, "red"), (45, "orange"), (70, "yellow"), (95, "lime"), (150, "green"), (174, "turquoise"),
+               (195, "cyan"), (255, "blue"), (290, "violet"), (318, "magenta"), (348, "pink"), (361, "red"))
+
+
+def color_name(hue: int, sat: int) -> str:
+    """A ring colour in words, for screen readers."""
+    if sat < 40:
+        return "white"
+    degrees = hue * 360 / 256
+    name = next(name for end, name in COLOR_NAMES if degrees < end)
+    return f"light {name}" if sat < 140 else name
+
+
 def dir_color_hex(name: str) -> str:
     """How a DIR_COLORS entry looks; "" for the layer's own colour (dir_color in ploopy_kde.c)."""
     i = DIR_COLORS.index(name)
