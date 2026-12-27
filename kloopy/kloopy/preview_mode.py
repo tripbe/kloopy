@@ -340,7 +340,6 @@ class PreviewMixin:
             return False
         if not self._confirm_unsaved("opening a preview"):
             return False
-        self.btn_live_test.setChecked(False)
         self.log_pane.chk_watch.setChecked(False)
         snapshot = self._snapshot()
         mapping = None
@@ -467,7 +466,7 @@ class PreviewMixin:
 
     def _set_preview_controls(self, on: bool) -> None:
         self.preview_bar.setVisible(on)
-        for w in (self.device_combo, self.btn_reconnect, self.btn_live_test, self.log_pane.chk_watch):
+        for w in (self.device_combo, self.btn_reconnect, self.log_pane.chk_watch):
             w.setEnabled(not on)
         self.computer_section.setEnabled(not on)
         self.canvas.setEnabled(True)

@@ -243,9 +243,7 @@ class PreviewTests(unittest.TestCase):
         dev = self.win.device
         self.win.switch_device_model(MODELS_BY_ID["adept"])
         self.win._open_build_flash_dialog()
-        self.win._toggle_live_test(True)
         self.assertIs(self.win.device, dev)
-        self.assertFalse(self.win._poll_timer.isActive())
         self.assertFalse(self.win.device_combo.isEnabled())
 
     def test_import_window_closes_for_the_preview(self):

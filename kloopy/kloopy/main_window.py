@@ -62,6 +62,7 @@ from .glyphs import CW, rotation_icon
 from . import platform_support, resources, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
+from .button_test import ButtonTestMixin
 from .canvas import TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
@@ -341,7 +342,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -465,9 +466,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         bar.add_extra(self.btn_export)
 
         self.btn_live_test = QPushButton("Button test")
-        self.btn_live_test.setCheckable(True)
-        self.btn_live_test.setToolTip("Highlight physical trackball buttons on screen as you press them")
-        self.btn_live_test.toggled.connect(self._toggle_live_test)
+        self.btn_live_test.setToolTip("A small window that lights up the buttons you press and says what they do")
+        self.btn_live_test.clicked.connect(self._open_button_test)
         bar.add_extra(self.btn_live_test)
 
         self.btn_kde_setup = QPushButton("Quick Setup: KDE Layer…")
@@ -1197,6 +1197,9 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         act_hud = QAction("Gesture guide…", self)
         act_hud.triggered.connect(self._open_hud_settings)
         self.view_menu.addAction(act_hud)
+        act_test = QAction("Button test", self)
+        act_test.triggered.connect(self._open_button_test)
+        self.view_menu.addAction(act_test)
         self.view_menu.addSeparator()
         help_menu = submenu(self.menuBar(), "&Help")
         act_help = QAction("Kloopy &Help", self)
@@ -1392,6 +1395,10 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def _find_trackballs(self) -> List[DiscoveredDevice]:
         return list_connected_ploopy_devices()
 
+    @staticmethod
+    def _device_for(found: DiscoveredDevice) -> PloopyDevice:
+        return PloopyDevice(device_path=found.path, model=found.model)
+
     # ---- the user's names for the trackballs (trackball_names.py) ----
     def _real_device(self):
         """The connected trackball, also behind a preview; None in the offline preview."""
@@ -1468,8 +1475,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         """Switch the active configurator session to a connected HID device or offline model."""
         if self._blocked_in_preview("Switching the trackball"):
             return
-        self._poll_timer.stop()
-        self.btn_live_test.setChecked(False)
+        self._release_button_test()
         self.device.close()
         self._undo_stack.clear()
         self.btn_undo.setEnabled(False)
@@ -1583,8 +1589,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self.status_badge.setText(f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}")
 
     def reconnect_device(self) -> None:
-        self._poll_timer.stop()
-        self.btn_live_test.setChecked(False)
+        self._release_button_test()
         self._own_name = ""
         error: Optional[str] = None
         try:
@@ -2969,37 +2974,6 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             return
         self._apply_keycode_to_selected(kc)
 
-    def _toggle_live_test(self, enabled: bool) -> None:
-        if enabled:
-            if self._blocked_in_preview("The button test"):
-                self.btn_live_test.setChecked(False)
-                return
-            if not self.device.connected:
-                self.btn_live_test.setChecked(False)
-                self._report(
-                    f"Connect your {self.model.short_name} to use the button test.", 4000
-                )
-                return
-            self._poll_timer.start()
-            msg = f"Button test on: press any {self.model.short_name} button!"
-            if not self._has_custom_fw:
-                # Stock QMK VIA reports an all-zero matrix unless built with VIA_INSECURE
-                msg += " (Stock firmware may not report presses; the Kloopy firmware does.)"
-            self._report(msg, 5000)
-        else:
-            self._poll_timer.stop()
-            self.canvas.set_pressed_cols([False] * self.model.cols)
-
-    def _poll_matrix(self) -> None:
-        if not self.device.connected:
-            self._toggle_live_test(False)
-            return
-        try:
-            state = self.device.get_matrix_state()
-            self.canvas.set_pressed_cols(state)
-        except HidDeviceError:
-            self._toggle_live_test(False)
-
     def _run_kde_layer3_wizard(self) -> None:
         base = base_layer(self.model, self._layer_key_cfg())
         dlg = KdeLayer3Dialog(model=self.model, parent=self, left=self._is_left(), base=base)
@@ -3916,6 +3890,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
 
     def _show_flash_dialog(self, dlg) -> None:
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._release_button_test()
         # If the dialog ends without a completed flash (cancelled, or the trackball came back
         # outside the dialog), the window may still show the old firmware: rescan on close.
         dlg.stageChanged.connect(self._on_flash_stage)
@@ -4027,8 +4002,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         mode = tel.boot_mode if tel else "jump"
         if mode == "off":
             return "off"
-        self._poll_timer.stop()
-        self.btn_live_test.setChecked(False)
+        self._release_button_test()
         try:
             self.device.jump_to_bootloader(close=mode == "jump")
         except HidDeviceError:
@@ -4111,7 +4085,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
     def _quit_app(self) -> None:
         if not (self._may_stop_flash() and self._may_quit()):
             return
-        self._poll_timer.stop()
+        self._close_button_test()
         self.device.close()
         if self.tray_icon:
             self.tray_icon.hide()
@@ -4125,6 +4099,7 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
         if not to_tray and not self._may_quit():
             event.ignore()
             return
+        self._close_button_test()
         if to_tray:
             self.hide()
             self.tray_icon.showMessage(

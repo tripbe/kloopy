@@ -577,13 +577,28 @@ class PloopyDevice:
             self._t = None
         self.info = None
 
+    def _clear_waiting(self) -> None:
+        """Before a command: drop what is waiting, but not the event reports somebody listens for."""
+        if self.on_event is None:
+            self._t.drain()
+            return
+        for _ in range(64):
+            try:
+                r = self._t.read(0.0)
+            except OSError:  # the write that follows says so
+                return
+            if not r:
+                return
+            if is_event_report(r):
+                self.on_event(bytes(r))
+
     def _xfer(self, cmd: int, *args: int) -> bytes:
         if self._t is None:
             raise HidDeviceError(f"Not connected to {self.model.name}")
         if len(args) > RAW_REPORT_SIZE - 1:
             raise ValueError("Payload exceeds 32-byte Raw HID report")
 
-        self._t.drain()
+        self._clear_waiting()
         # Leading 0x00 is the report ID for unnumbered reports (hidraw and hidapi alike)
         payload = bytes([0x00, cmd, *args]) + bytes(RAW_REPORT_SIZE - 1 - len(args))
         try:

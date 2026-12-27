@@ -224,11 +224,12 @@ class FollowLayerTests(unittest.TestCase):
 
     def test_button_test_goes_on(self):
         win = self.window()
-        win.btn_live_test.setChecked(True)
+        win.btn_live_test.click()
         self.turn_to(win, 2)
         self.assertTrue(win._poll_timer.isActive())
         self.assertEqual(win.current_layer, 2)
-        win.btn_live_test.setChecked(False)
+        win._close_button_test()
+        self.assertFalse(win._poll_timer.isActive())
 
     def test_no_answer(self):
         win = self.window()
