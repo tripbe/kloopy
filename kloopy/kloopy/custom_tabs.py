@@ -2175,6 +2175,7 @@ class CustomFirmwarePanel(QWidget):
                 cfg.more = None  # no place for them on the trackball
             elif cfg.more is None:  # a file that says nothing about them
                 cfg.more = copy.deepcopy(self.cfg.more) or MoreSettings()
+            cfg.keep_unsaid(self.cfg)
             self.cfg = cfg
             # Wheels global
             w = cfg.wheels

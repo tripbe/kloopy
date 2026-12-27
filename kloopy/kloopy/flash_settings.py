@@ -20,26 +20,15 @@ from .custom_channel import (
     CAP_WHEELS,
     CustomChannelClient,
     CustomFwConfig,
+    Field,
+    LATER_SETTINGS,
     LiveTelemetry,
     MoreSettings,
 )
 from .devices import DeviceModel
 
-Field = Tuple[str, str]  # (part of CustomFwConfig, its field; "" = the part as a whole)
-
 _PARTS = (("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS), ("hardware", CAP_HARDWARE),
           ("extras", CAP_EXTRAS))
-# settings that came later than their part, with the capability that says they are there
-_LATER: Dict[Field, str] = {
-    ("gestures", "auto_off_s"): "has_layer_step",
-    ("leds", "fade"): "has_led_fade",
-    **{("leds", f): "has_led_pulse" for f in
-       ("pulse_style", "pulse_drag_scroll", "pulse_gesture", "pulse_layers", "pulse_sniper")},
-    **{("leds", f): "has_led_ext" for f in
-       ("pulse_speed", "idle_dim", "sniper_color", "sniper_hs", "caps_color", "caps_hs")},
-    ("leds", "layer_fx"): "has_layer_fx",
-    ("leds", "dir_colors"): "has_dirs",
-}
 # The day each of them came into the firmware, for a file that only says when it was built. One built
 # on that very day may have it or not.
 _SINCE = {"has_led_fade": "2026-12-21", "has_led_pulse": "2026-12-21", "has_led_ext": "2026-12-25",
@@ -108,7 +97,7 @@ def stored_fields(tel: LiveTelemetry) -> Set[Field]:
         out.add(("taphold", ""))
     if tel.has_more:
         out.add(("more", ""))
-    return {f for f in out if f not in _LATER or getattr(tel, _LATER[f])}
+    return {f for f in out if f not in LATER_SETTINGS or getattr(tel, LATER_SETTINGS[f])}
 
 
 def changed_parts(old: Optional[CustomFwConfig], new: Optional[CustomFwConfig]) -> str:
@@ -130,7 +119,7 @@ def _get(cfg: CustomFwConfig, field: Field):
 def _names(found: Set[Field]) -> str:
     names: List[str] = []
     for f in sorted(found, key=lambda f: (list(_PART_NAMES).index(f[0]), f[1])):
-        name = _LATER_NAMES[_LATER[f]] if f in _LATER else _PART_NAMES[f[0]]
+        name = _LATER_NAMES[LATER_SETTINGS[f]] if f in LATER_SETTINGS else _PART_NAMES[f[0]]
         if name not in names:
             names.append(name)
     return ", ".join(names)
@@ -147,7 +136,7 @@ def no_place_in_build(kept: KeptSettings, options: Dict[str, object], built: str
     ("": unknown; current: built from this Kloopy's own source). Returns (names, whether that is all)."""
     gone, sure = set(), True
     for f in _in_use(kept):
-        since = _SINCE[_LATER[f]] if f in _LATER else _PARTS_SINCE.get(f[0], "")
+        since = _SINCE[LATER_SETTINGS[f]] if f in LATER_SETTINGS else _PARTS_SINCE.get(f[0], "")
         if f[0] == "more":
             if not options.get("more_settings"):
                 gone.add(f)

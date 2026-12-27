@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import colorsys
+import copy
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from .glyphs import BOTH, CCW, CW
 from .keycodes import (
@@ -759,6 +760,43 @@ class MoreSettings:
         return new
 
 
+Field = Tuple[str, str]  # (part of CustomFwConfig, its field; "" = the part as a whole)
+# settings that came later than their part, with the capability that says they are there
+LATER_SETTINGS: Dict[Field, str] = {
+    ("gestures", "auto_off_s"): "has_layer_step",
+    ("leds", "fade"): "has_led_fade",
+    **{("leds", f): "has_led_pulse" for f in
+       ("pulse_style", "pulse_drag_scroll", "pulse_gesture", "pulse_layers", "pulse_sniper")},
+    **{("leds", f): "has_led_ext" for f in
+       ("pulse_speed", "idle_dim", "sniper_color", "sniper_hs", "caps_color", "caps_hs")},
+    ("leds", "layer_fx"): "has_layer_fx",
+    ("leds", "dir_colors"): "has_dirs",
+}
+
+# where they are in a file, if not under their own name
+_IN_FILE: Dict[Field, Tuple[str, ...]] = {
+    **{("leds", f"pulse_{x}"): ("leds", "pulse", x) for x in
+       ("style", "drag_scroll", "gesture", "layers", "sniper", "speed")},
+    ("leds", "sniper_color"): ("leds", "sniper", "on"), ("leds", "sniper_hs"): ("leds", "sniper", "color"),
+    ("leds", "caps_color"): ("leds", "caps_lock", "on"), ("leds", "caps_hs"): ("leds", "caps_lock", "color"),
+    ("leds", "layer_fx"): ("leds", "layer_effects"), ("leds", "dir_colors"): ("leds", "direction_colors"),
+}
+
+
+def _place_in_file(d: Dict[str, Any], setting: Field) -> Tuple[Dict[str, Any], str]:
+    """The part of the file's settings that holds this one, and its name there."""
+    *parts, name = _IN_FILE.get(setting, setting)
+    for p in parts:
+        d = d.get(p)
+        if not isinstance(d, dict):
+            return {}, name
+    return d, name
+
+
+def _missing(d: Dict[str, Any]) -> FrozenSet[Field]:
+    return frozenset(f for f in LATER_SETTINGS for place, name in [_place_in_file(d, f)] if name not in place)
+
+
 @dataclass
 class CustomFwConfig:
     wheels: WheelSettings = field(default_factory=WheelSettings)
@@ -769,6 +807,22 @@ class CustomFwConfig:
     taphold: List[TapHoldSlot] = field(default_factory=_default_taphold)
     # None: the firmware (or the file) doesn't have them, and writing leaves them alone
     more: Optional[MoreSettings] = None
+    # Settings that the firmware (or the file) doesn't have: their values here mean nothing. Files
+    # leave them out (to_file), and importing leaves the trackball's own alone (keep_unsaid).
+    unsaid: FrozenSet[Field] = field(default_factory=frozenset, compare=False)
+
+    def to_file(self) -> Dict[str, Any]:
+        d = self.to_dict()
+        for setting in self.unsaid:
+            place, name = _place_in_file(d, setting)
+            place.pop(name, None)
+        return d
+
+    def keep_unsaid(self, here: "CustomFwConfig") -> None:
+        """Take what this one doesn't say from `here`, the settings that are about to be replaced."""
+        for part, name in self.unsaid:
+            setattr(getattr(self, part), name, copy.deepcopy(getattr(getattr(here, part), name)))
+        self.unsaid = here.unsaid
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -794,6 +848,7 @@ class CustomFwConfig:
                 + _default_taphold()
             )[:TAPHOLD_SLOTS],
             more=MoreSettings.from_dict(d["more"]) if isinstance(d.get("more"), dict) else None,
+            unsaid=_missing(d),
         )
 
 
@@ -1043,6 +1098,7 @@ class CustomChannelClient:
         self.has_led_ext = self.has_layer_fx = self.has_dirs = self.has_more = False
         self.has_taphold = False
         self.has_sysinfo = False
+        self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
 
     def probe_telemetry(self) -> Optional[LiveTelemetry]:
         try:
@@ -1080,7 +1136,7 @@ class CustomChannelClient:
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
-        return LiveTelemetry(
+        tel = LiveTelemetry(
             protocol_version=resp[6],
             capabilities=resp[7],
             active_layer=resp[8],
@@ -1092,6 +1148,8 @@ class CustomChannelClient:
             current_cpi=_u16_be(resp[11], resp[12]),
             **extra,
         )
+        self._unsaid = frozenset(f for f, has in LATER_SETTINGS.items() if not getattr(tel, has))
+        return tel
 
     def request_events(self, lease_s: int) -> int:
         """Ask for gesture events for `lease_s` seconds (0 stops them); returns the lease the
@@ -1115,6 +1173,7 @@ class CustomChannelClient:
             cfg.taphold = [self.read_taphold(i) for i in range(TAPHOLD_SLOTS)]
         if self.has_more:
             cfg.more = self.read_more()
+        cfg.unsaid = self._unsaid
         return cfg
 
     def write_all(self, cfg: CustomFwConfig, save: bool = True) -> None:

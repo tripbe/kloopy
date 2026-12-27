@@ -258,7 +258,7 @@ class FlashSettingsTests(unittest.TestCase):
         self.assertEqual(no_place(kept, everything, ""), ("", False))  # nothing known: nothing named
 
     def test_every_later_setting_has_its_day(self):
-        self.assertEqual(set(flash_settings._SINCE), set(flash_settings._LATER.values()))
+        self.assertEqual(set(flash_settings._SINCE), set(flash_settings.LATER_SETTINGS.values()))
         for name in flash_settings._SINCE:
             self.assertTrue(hasattr(LiveTelemetry, name))
 

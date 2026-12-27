@@ -15,6 +15,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Drop a file onto the window**: a profile, layer file or VIA layout opens as a preview, macro presets open
   the import window, and firmware (`.uf2`) opens the check page. Nothing is written or flashed by the drop.
 - **Add to My Profiles** in the import window keeps a layout for later without previewing it first.
+- A backup or profile from older firmware no longer changes settings that firmware didn't have, such as the soft
+  colour changes of the LED ring. Yours stay as they are.
 - What reading a file left out is listed in the import window and in the preview.
 - **Importing a profile with gestures per layer** says so when the firmware has no room for them, instead of dropping
   them silently. `--import-json` keeps them when it does have room, and refuses files that hold single layers.

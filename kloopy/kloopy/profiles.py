@@ -149,7 +149,7 @@ class Profile:
         if self.kde_mouse is not None:
             payload["kde_mouse"] = self.kde_mouse.to_dict()
         if self.custom_config is not None:
-            payload["custom_fw"] = self.custom_config.to_dict()
+            payload["custom_fw"] = self.custom_config.to_file()
         if self.macros is not None:
             payload["macros"] = [m.to_dict() for m in self.macros]
         used = self.used_keycodes() if self.action_names else set()
