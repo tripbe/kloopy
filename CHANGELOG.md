@@ -46,7 +46,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Zoom with the ball** (firmware): hold the key and roll. It sends Ctrl + scroll; there is one with Cmd for macOS.
 - **More settings memory** (firmware, experimental): a build option that takes 224 bytes from the macros for a second
   Drag action set, a pause after each Drag action, and layers where the ball makes gestures. The new
-  ready-made variant "All features (experimental)" has it together with gestures per layer.
+  ready-made variant "All features (experimental)" has it together with gestures per layer. Going back to other
+  firmware loses these extra settings, so export a profile first; Help (F1) explains what changes.
 - **Macros page**: "+ Start a Program…" adds the steps that open a program by its name. Keys are chosen from the
   same picker as on the Buttons page, "Edit Step…" changes the selected step, and the texts are clearer.
 - **Recording macros**: recording stops and says so when another window takes the keyboard (for example after

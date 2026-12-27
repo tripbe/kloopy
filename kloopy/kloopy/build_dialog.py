@@ -539,7 +539,8 @@ class BuildFlashDialog(QDialog):
             else "No trackball connected, so there is no button map to restore")
         v.addWidget(self.chk_restore)
         v.addWidget(muted("The trackball's settings (pointer speed, gestures, LEDs, …) stay when you go from one "
-                          "Kloopy firmware to another. If the trackball asks you to confirm, hold one of its "
+                          "Kloopy firmware to another. Settings that the new firmware doesn't have are lost; "
+                          "export a profile first to keep them. If the trackball asks you to confirm, hold one of its "
                           "buttons for 2 seconds. Don't unplug it until Kloopy says it's done."))
         v.addStretch(1)
         scroll = QScrollArea()

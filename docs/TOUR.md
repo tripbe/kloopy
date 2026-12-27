@@ -291,6 +291,13 @@ for 2 seconds without moving the ball. No program on the computer can switch it 
 flashing mode on its own. If the 10 seconds pass, "Ask the Trackball Again" starts over;
 a build option switches the jump off entirely (then: hold a button while plugging in).
 
+### Settings memory: what "All features" changes
+
+The trackball keeps settings, button map and macros in one small memory. The experimental "All features"
+firmware (build option **More settings memory**) takes 224 bytes from the macros for more settings. The button
+map and macros move, so the firmware starts with empty ones and Kloopy puts yours back. Going back to other
+firmware loses the extra settings: export a profile first. Help (F1) has the details.
+
 ## Gestures per layer and the gesture guide
 
 ![A+ with the gestures-per-layer firmware: the Gestures page](screenshots/gesture-layers-aplus.png)

@@ -75,6 +75,18 @@ Kloopy also makes a backup before every import and before every profile switch. 
 
 **Only the macros are missing:** firmware with more settings memory has a little less room for macros. If they no longer fit, Kloopy says so and leaves them in the backup. Shorten or delete some, then try again.
 
+<!-- id: settings-memory -->
+## What changes with the "All features" firmware
+
+The trackball has one small memory for everything: settings, button map and macros. "All features (experimental)" makes the part for settings bigger, by 224 bytes, and takes that from the macros. The extra gestures for each layer need a little of that room too.
+
+- **While flashing:** the button map and macros move to another place, so the firmware starts with empty ones. Kloopy saves them before and puts them back afterwards. Leave **Restore my current button map and macros after flashing** ticked.
+- **Macros:** there is less room. If yours no longer fit, Kloopy says so and leaves them in the backup.
+- **Your other settings** stay: pointer speed, scrolling, LEDs and Tap / Hold.
+- **Going back** to "Standard" or "Gestures per layer" loses the extra settings: the second Drag action set, the pauses, and the layers where the ball makes gestures. Export a profile first. When you flash "All features" again, import it to get them back.
+
+Flash it with Kloopy. Other programs don't save and restore your buttons.
+
 <!-- id: stuck-mode -->
 ## The pointer doesn't move, or the buttons do something else
 

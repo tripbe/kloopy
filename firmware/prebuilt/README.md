@@ -26,6 +26,10 @@ the on-screen guide, the recipe marker, gestures that follow the latest movement
 build date and time, gestures without holding a button, layer up / down keys, zoom with the ball, and on the A+ the LED ring settings: fade and pulse, an effect for each layer, colours for
 Sniper, Caps Lock and the ball's directions, and dimming when unused.
 
+**Settings memory:** `all-features` takes 224 bytes from the macros for more settings and moves the button
+map and macros. They start empty after flashing, in both directions; Kloopy backs them up and restores them,
+other flashing tools don't. Going back to another variant loses the extra settings (a saved profile keeps them).
+
 Flash with Kloopy: Firmware page → **Load a Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
 macros, guides you into the bootloader (on stock firmware: hold the bootloader button
 while plugging the trackball in) and restores them afterwards.
