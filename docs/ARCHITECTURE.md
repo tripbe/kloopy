@@ -260,6 +260,7 @@ capability byte and still jumps at once.
 │  ├── flash_settings.py  Settings a flash reset: put them back    │
 │  ├── flash_window.py    One flash window; the main window waits  │
 │  ├── picoboot.py        Reads the flash in flashing mode         │
+│  ├── trackball_copy.py  One trackball's setup to another         │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │
 │  │                      prebuilt/<id>/ + per-folder SHA256SUMS  │

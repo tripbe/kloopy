@@ -147,7 +147,7 @@ After that:
 - **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
 - **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
 
-## Copy one trackball to another (0.7, agreed 2026-12-27)
+## Copy one trackball to another (0.6, agreed 2026-12-27)
 
 "Copy to another trackball…" for two of the same model that are plugged in. By hand it works today: export all
 layers, choose the other trackball, import.
