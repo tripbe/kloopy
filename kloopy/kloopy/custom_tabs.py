@@ -577,7 +577,7 @@ class CustomFirmwarePanel(QWidget):
         self.btn_flash_ready.clicked.connect(
             lambda: self.flashVariantRequested.emit(self.chosen_variant()))
         v.addWidget(self.btn_flash_ready, alignment=Qt.AlignmentFlag.AlignLeft)
-        v.addWidget(muted("Your buttons and macros are backed up first and put back afterwards. "
+        v.addWidget(muted("Your buttons, macros and settings are backed up first, and what the flash resets is put back. "
                           "The next window shows each step; nothing happens before you confirm."))
         return box
 

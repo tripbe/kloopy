@@ -2700,7 +2700,8 @@ class MainWindow(PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, Follow
             self._report(status_msg, 5000)
             return True
         if changed:
-            self._log(f"Writing the button map: {changed} button(s) changed.")
+            self._log(f"Showing the button map: {changed} button(s) differ." if self._preview is not None
+                      else f"Writing the button map: {changed} button(s) changed.")
         if self.device.connected or isinstance(self.device, PloopyDevice):  # gone: say so
             try:
                 self.device.set_keymap(self.keymap)
