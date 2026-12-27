@@ -1,6 +1,7 @@
 """The "?" beside a setting: its small window, the curve and the Help window's topics about settings."""
 
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -163,6 +164,7 @@ class ExplainTests(unittest.TestCase):
                                min(w.mapTo(self.win, QPoint()).y() for w in box)))
             self.assertEqual(places, sorted(places), topic)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "other systems' fonts are wider or narrower")
     def test_the_buttons_leave_room_for_two_columns(self):
         self.open("pointer", EXPERT)
         self.win.resize(1244, 800)

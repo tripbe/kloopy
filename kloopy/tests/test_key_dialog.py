@@ -105,7 +105,7 @@ class DialogTests(Base):
         self.click(dlg, 0xE2)  # Alt
         self.assertEqual(dlg.got, [])
         self.assertTrue(page.mod_buttons[0x0400].isChecked())
-        self.assertIn("Alt", page.lbl_held.text())
+        self.assertRegex(page.lbl_held.text(), "<b>(Alt|Option)</b>")  # its name on a Mac
         self.click(dlg, 0x3B)  # F2
         self.assertEqual(dlg.got, [0x043B])
         self.assertEqual((page.mods(), page.lbl_held.isHidden(), page.btn_only.isHidden()), (0, True, True))

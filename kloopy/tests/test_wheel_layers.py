@@ -273,7 +273,7 @@ class WheelLayerTests(unittest.TestCase):
                 self.assertFalse(self.entry(win, 7, "Paste turning").isEnabled())
                 self.entry(win, 7, "Copy turning", 3).trigger()
                 paste = self.entry(win, 6, "Paste turning", 5)
-                self.assertIn("Zoom", paste.text())
+                self.assertRegex(paste.text(), r"Zoom|Ctrl\+=")  # it doesn't zoom on a Mac
                 paste.trigger()
                 press, right, left = self.state(win)
                 self.assertEqual(left[5], (KEYS, 0x012E, 0x012D))

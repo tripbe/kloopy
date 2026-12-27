@@ -126,7 +126,9 @@ class WindowTests(unittest.TestCase):
         self.assertIs(w.parentWidget(), win)
         self.assertTrue(w.isVisible())  # still there to read
 
-    def test_report_has_nothing_personal(self):
+    @mock.patch.dict(os.environ, {k: "jane-doe-7" for k in ("USER", "LOGNAME", "USERNAME")}
+                     | {k: os.path.join(os.sep, "home", "jane-doe-7") for k in ("HOME", "USERPROFILE")})
+    def test_report_has_nothing_personal(self):  # not the real name: "test" is a word in the report
         tel = LiveTelemetry(2, 0xFF, 0, False, False, False, False, 0, 800, build_flags=1, build_layer_count=8,
                             recipe_id=0x12345678, build_date="2026-12-25")
         text = hw.report_text(MODEL_APLUS, tel, 8, "connected")
