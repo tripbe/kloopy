@@ -282,6 +282,9 @@ New firmware takes three steps:
 3. **Flash** it: Kloopy backs up your buttons, macros and settings, restarts the trackball into its bootloader,
    copies the firmware, checks that the right firmware came back and puts back what was reset.
 
+**Set Up Building…** (expert mode) shows what is missing for building your own firmware, one step at a time. You
+don't need it for the ready-made firmware.
+
 **Back up this trackball…** (Firmware page, expert mode, Linux and macOS) reads everything the trackball holds into a
 file: the firmware, settings, buttons and macros. Flash that file later to get exactly this state back. Macros are
 readable in it, so think before you share one.

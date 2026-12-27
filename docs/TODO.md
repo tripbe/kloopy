@@ -119,9 +119,8 @@ After copying, the window waits for the trackball to disappear (`_target_present
 second one is there, so it reports a failure although the flash worked (read in the code, not tried). Compare the
 serial numbers before and after instead. It touches the flashing safety checks: test with two real trackballs.
 
-## Firmware backup on Windows, and the build tools setup (0.6, agreed 2026-12-27)
+## Firmware backup on Windows (later)
 
-- **Set up the build tools**: the steps are in `build_setup.py`; the window for them is missing.
 - **Firmware backup** works on Linux and macOS (`picoboot.py`, `flash_backup.py`, `backup_dialog.py`). Windows needs the
   WinUSB driver (Zadig) for the bootloader's second interface, so it is left out there; expert mode only, later.
   Still to try on a Mac.

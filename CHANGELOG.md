@@ -50,6 +50,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   flash, it names the settings and the gestures per layer that the new firmware has no place for.
 - **Several trackballs and the gesture guide**: the tray menu says which trackball its entries are for. When one ends
   "Gestures on / off" and another still has it on, the ring opens for that one.
+- **Set up building** (Expert mode): shows step by step what is missing to build your own firmware, with the commands.
+  The installed app can now build in your own copy of Kloopy on GitHub; before, only the project's owner could.
 - **Copy one trackball to another** of the same model (File menu, Profiles page): buttons, gestures, macros, Tap / Hold
   and settings. You press a button on the one to overwrite, see what differs, and it is backed up first.
 - **Two trackballs of the same model**: Kloopy knows them apart by their serial numbers, also while

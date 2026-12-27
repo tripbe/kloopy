@@ -141,7 +141,8 @@ def _cloud() -> List[Step]:
     out = [
         Step("Install the GitHub CLI", "Kloopy starts the build and fetches the result with it.", gh,
              _GH.get(here, ""), "" if here in _GH else "https://cli.github.com"),
-        Step("Log in to GitHub", f"Logged in as {login}." if login else "You need a free GitHub account.",
+        Step("Log in to GitHub", f"Logged in as {login}." if login else
+             "You need a free GitHub account. If you are logged in already, GitHub can't be reached: check the internet.",
              bool(login) if gh else None, "gh auth login"),
     ]
     writable = _run("gh", "api", f"repos/{repo}", "--jq", ".permissions.push")[1] == "true" if login and repo else False
