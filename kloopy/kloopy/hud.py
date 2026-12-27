@@ -191,8 +191,15 @@ def load_settings(path: Optional[Path] = None) -> HudSettings:
 def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
     path = path or settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    data = asdict(settings)
+    try:  # keys this version doesn't know (a later one's) stay as they were
+        old = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(old, dict):
+            data = {**{k: v for k, v in old.items() if k not in data}, **data}
+    except (OSError, ValueError):
+        pass
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -357,9 +364,10 @@ def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
 class DeviceLink:
     """One open trackball: event lease, event reports, gesture labels."""
 
-    def __init__(self, device, key: str) -> None:
+    def __init__(self, device, key: str, serial: str = "") -> None:
         self.device = device
         self.key = key
+        self.serial = serial  # USB serial number: finds the user's name for it; never logged
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -410,6 +418,10 @@ class DeviceLink:
             return False
         self.active_layer = tel.active_layer
         return True
+
+    def log_name(self) -> str:
+        """For the log: the user's name or the model, never the serial number or the port."""
+        return trackball_name(self.serial) or _only_model(self.device.model.short_name)
 
     def layer_color(self, layer: int) -> str:
         """The layer's colour: the A+ LED colour set for it, else the colour Kloopy shows."""
@@ -660,16 +672,16 @@ def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLin
         dev = PloopyDevice(d.path, d.model)
         try:
             dev.connect()
-            link = DeviceLink(dev, d.path)
+            link = DeviceLink(dev, d.path, getattr(d, "serial", "") or "")
             if link.start():
-                log.info("Gesture guide: %s (%s)", d.model.name, d.path)
+                log.info("Gesture guide: %s", link.log_name())
                 links.append(link)
             else:
-                log.info("%s: firmware without gesture events", d.model.name)
+                log.info("%s: firmware without gesture events", link.log_name())
                 known[d.path] = None  # don't ask again until it is replugged
                 dev.close()
         except (HidDeviceError, OSError) as exc:
-            log.info("%s: %s", d.model.name, exc)
+            log.info("%s: %s", _only_model(d.model.short_name), exc)
             dev.close()
     return links
 
@@ -1468,6 +1480,8 @@ class HudTray(QObject):
         menu.addSeparator()
         menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
         self._menu = menu  # keep it alive
+        # names given in Kloopy meanwhile: read again whenever the menu opens
+        menu.aboutToShow.connect(lambda: self.sync(self._ctl.settings))
         self.icon.setContextMenu(menu)
         self.icon.activated.connect(self._activated)
         self._layer_link: Optional[DeviceLink] = None  # the trackball whose layer the icon shows
@@ -1814,8 +1828,8 @@ class HudController(QObject):
             del self.links[key]
 
     def _drop(self, key: str, exc: Exception) -> None:
-        log.info("Trackball %s gone: %s", key, exc)
         link = self.links.pop(key, None)
+        log.info("Trackball %s gone: %s", link.log_name() if link is not None else "", exc)
         self._auto_seen.pop(key, None)
         if self._auto_mode.pop(key, AUTO_OFF) in LEARN_HINTS:
             self.learning_changed.emit(self.learning)
@@ -2196,9 +2210,32 @@ def learning_text(ok: bool, name: str, on: bool) -> str:
             "one in Kloopy's Build & Flash), or its gestures are switched off.")
 
 
+def trackball_name(serial: str) -> str:
+    """The user's own name for the trackball (trackball_names.py), read each time: Kloopy may
+    have changed it while the guide runs. "" for none, no serial or a damaged file."""
+    if not serial:
+        return ""
+    try:
+        from . import trackball_names
+
+        return trackball_names.get(serial)
+    except Exception:
+        return ""
+
+
+def _only_model(short_name: str) -> str:
+    from . import trackball_names
+
+    return trackball_names.only_model(short_name).log
+
+
 def link_label(links: Dict[str, Optional["DeviceLink"]], link: "DeviceLink") -> str:
-    """The trackball's short name; with two of the same model a number too ("Nano 2 (2)"),
-    by their order on the computer (the device path), never the serial number."""
+    """The user's name for the trackball ("Desk"), else its short name; with two of the same
+    model a number too ("Nano 2 (2)"), by their order on the computer (the device path),
+    never the serial number."""
+    own = trackball_name(getattr(link, "serial", ""))
+    if own:
+        return own
     name = link.device.model.short_name
     same = sorted(k for k, v in links.items()
                   if v is not None and v.device.model.model_id == link.device.model.model_id)
