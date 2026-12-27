@@ -152,6 +152,17 @@ After that:
 - One ring window; it takes the settings of the trackball that sent the event, and keeps them while it is open.
 - The settings window gets "Settings for:" only when two trackballs are known, with a way back to the default.
 
+## Layer, macro and action names per trackball (0.7, agreed 2026-12-27)
+
+- Now they are kept per model (`layer_names.json` and the like), so two Adepts share them: renaming a layer on one
+  renames it on the other, and a profile exported from one holds the other's names.
+- Keep them by serial number, like `trackball_names.py`. The names per model stay as the start for a trackball without
+  its own, and for one that reports no serial number, so nobody loses names in the update.
+- Copying one trackball to another takes them along, and Undo brings the old ones back.
+- The gesture guide reads the names of the trackball that sent the event. Previews, Undo, profiles and backups use the
+  same place. Actions' names for all layers (`action_names`) are the same for every trackball today: decide whether
+  that stays.
+
 ## Two trackballs of the same model: check on macOS
 
 `PloopyDevice.connect()` finds the same trackball again by its USB serial number since 0.6, also when macOS gives
