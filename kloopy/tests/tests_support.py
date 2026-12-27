@@ -1,5 +1,6 @@
 """Shared by several test files."""
 
+import atexit
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,8 +15,25 @@ def qt_app() -> QApplication:
     """The one QApplication, kept for the whole run. Held by a test case only, it would go away with
     each finished test while widgets are still there, and Qt may crash when the next one is made."""
     global _app
+    if _app is None:
+        atexit.register(_close_qt)
     _app = QApplication.instance() or _app or QApplication([])
     return _app
+
+
+def _close_qt() -> None:
+    """Windows first, then the application, while Python is still whole. Left to the interpreter's
+    end, PyQt sometimes crashed there after all tests had passed (exit code 139)."""
+    global _app
+    from PyQt6 import sip
+
+    app, _app = _app, None
+    if app is None or sip.isdeleted(app):
+        return
+    for w in app.topLevelWidgets():
+        if not sip.isdeleted(w):
+            sip.delete(w)
+    sip.delete(app)
 
 
 def wide_font() -> float:
