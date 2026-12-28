@@ -61,6 +61,7 @@ from .custom_channel import (
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    EVT_BALL_MODE,
     EVT_LAYER,
     GESTURE_NONE,
     CustomChannelClient,
@@ -82,6 +83,9 @@ SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
 PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
+BALL_MODE_NAMES = {1: "Drag Scroll", 2: "Drag action", 3: "Drag action 2", 4: "Zoom", 5: "Zoom"}
+BALL_MODE_MARKS = {1: "S", 2: "D", 3: "D", 4: "Z", 5: "Z"}  # on the tray icon
+BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
 HELD_FAINT = 0.25    # ... to this share of its opacity
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
@@ -425,6 +429,8 @@ class DeviceLink:
         self.active_layer = 0  # the trackball's highest active layer (VAL_INFO), for the tray
         self.layer_colors: Dict[int, str] = {}  # "#rrggbb" per layer: the A+ LED colours, else Kloopy's
         self.wheel_cfg = None  # CustomFwConfig with wheels + hardware (A+), for the wheel rows
+        self.long = None  # LongFlicks: the long flicks' actions (firmware with has_long)
+        self.ball_mode = 0  # BALL_* now (EVT_BALL_MODE), 0 = the pointer
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -499,6 +505,12 @@ class DeviceLink:
 
             self.wheel_cfg = CustomFwConfig(wheels=self.client.read_wheels(),
                                             hardware=self.client.read_hardware())
+        if tel is not None and getattr(tel, "has_long", False):
+            try:
+                self.long = self.client.read_long()
+            except Exception as exc:
+                log.info("%s: long flicks not read: %s", self.log_name(), exc)
+                self.long = None
 
     @property
     def base_layer(self) -> int:
@@ -592,6 +604,33 @@ class DeviceLink:
 
     def layer_title(self, layer: int) -> str:
         return self.layer_names.get(layer) or f"Layer {layer}"
+
+    def long_code(self, layer: int, direction: int) -> int:
+        """The long flick's action with `layer` on top, as the firmware looks it up: from the
+        top layer down (with the left-hand base layer), a layer with its own short gesture
+        hides long ones below it, a transparent one lets the next one through. 0 = none."""
+        if self.long is None or not self.cells:
+            return 0
+        top = min(max(layer, 0), len(self.cells) - 1)
+        for n in sorted({i for i in (top, self.base_layer, 0) if i <= top}, reverse=True):
+            code = self.long.keys[n][direction] if n < len(self.long.keys) else 0
+            if code:
+                return code
+            if direction < len(self.cells[n]) and self.cells[n][direction] != KC_TRNS:
+                return 0
+        return 0
+
+    def long_labels_for(self, layer: int, dirs) -> List[Tuple[str, str]]:
+        """The outer band's labels: for the directions the firmware says have a long action
+        now (START/AUTO long_dirs); ("", "") for the others."""
+        out = []
+        for d in range(8):
+            kc = self.long_code(layer, d) if d in dirs else 0
+            if QK_TO <= kc <= QK_TO | 0x1F:
+                out.append((self.layer_title(kc & 0x1F), "Switch layer"))
+            else:
+                out.append(gesture_label(kc, self.macro_names) if kc else ("", ""))
+        return out
 
     def labels_for(self, layer: int) -> List[Tuple[str, str]]:
         """The ring's labels while `layer` is the active one. Per-layer cells that are
@@ -942,6 +981,10 @@ class GestureRing(QWidget):
         self.mode = mode
         self.embedded = mode == "embedded"
         self.target = GESTURE_NONE  # set_target: the direction asked for (training)
+        # long flicks: an outer band for the directions that have a long action now
+        self.long_labels: List[Tuple[str, str]] = []  # per direction, ("", "") = none; [] = no band
+        self.hot_long = False    # the ball is past where long begins (MOVE is_long)
+        self.fired_long = False  # the flash is the long action (END is_long)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
         self.title = ""  # the active layer, when gestures are per layer
@@ -1058,15 +1101,27 @@ class GestureRing(QWidget):
     def begin(self, threshold: int) -> None:
         self.vector, self.threshold = (0, 0), max(1, threshold)
         self.hot = self.fired = GESTURE_NONE
+        self.hot_long = self.fired_long = False
         self.update()
 
-    def move_to(self, x: int, y: int, direction: int) -> None:
-        self.vector, self.hot = (x, y), direction
+    def move_to(self, x: int, y: int, direction: int, is_long: bool = False) -> None:
+        self.vector, self.hot, self.hot_long = (x, y), direction, is_long
         self.update()
 
-    def flash(self, direction: int) -> None:
+    def flash(self, direction: int, is_long: bool = False) -> None:
         self.fired, self.hot = direction, direction
+        self.fired_long = self.hot_long = is_long
         self.update()
+
+    def set_long(self, labels: List[Tuple[str, str]]) -> None:
+        """The long flicks' actions per direction for the outer band; [] or all empty: none
+        (the ring as before)."""
+        labels = list(labels) if any(n for n, _k in labels) else []
+        if labels != self.long_labels:
+            self.long_labels = labels
+            self.update()
+
+    LONG_SCALE = 0.76  # with long flicks, the ring of short ones takes this share of the size
 
     def show_message(self, text: str, center: Optional[QPoint]) -> None:
         """Only `text` in a small pill where the ring would be (after a quick gesture, or a
@@ -1106,6 +1161,7 @@ class GestureRing(QWidget):
     def rest(self) -> None:
         """Back to rest between gestures, for a ring that stays open: no path, nothing lit."""
         self.vector, self.hot, self.fired = (0, 0), GESTURE_NONE, GESTURE_NONE
+        self.hot_long = self.fired_long = False
         self.update()
 
     def dim(self, level: float) -> None:
@@ -1186,11 +1242,16 @@ class GestureRing(QWidget):
             if getattr(self, "message", ""):
                 self._paint_message(self._painter())
                 return
-            self._paint(self._painter())
+            if self.long_labels:  # the short ones move in, the long ones get the outer band
+                self._paint(self._painter(), ring=False)
+                self._paint(self._inner_painter(), panel=False)
+                self._paint_long(self._painter())
+            else:
+                self._paint(self._painter())
             if getattr(self, "hint", ()):
                 self._paint_hint(self._painter())
             if 0 <= self.target < 8:
-                self._paint_target(self._painter())
+                self._paint_target(self._inner_painter() if self.long_labels else self._painter())
         finally:
             took = time.perf_counter() - started
             self.paints = getattr(self, "paints", 0) + 1
@@ -1232,7 +1293,71 @@ class GestureRing(QWidget):
         p.drawPath(path)
         p.end()
 
-    def _paint(self, p: QPainter) -> None:
+    def _inner_painter(self) -> QPainter:
+        """A painter that draws the ring of short flicks smaller, inside the long ones' band."""
+        p = self._painter()
+        c = QPointF(self.ring_x() + self.ring_size / 2, self.ring_size / 2)
+        p.translate(c)
+        p.scale(self.LONG_SCALE, self.LONG_SCALE)
+        p.translate(-c)
+        return p
+
+    def _paint_long(self, p: QPainter) -> None:
+        """The outer band: one field per direction with a long action, its name in it, lit
+        while the ball is past where long begins (the band's inner edge, drawn dashed)."""
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        radius = size / 2 - 2
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        inner = radius * self.LONG_SCALE + 3
+        dirs = self.directions()
+        sweep = 360 / len(dirs) - 4
+        outer_rect = QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2)
+        inner_rect = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
+        p.setPen(QPen(t.faded(120), max(1.5, size / 220), Qt.PenStyle.DashLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, inner - 2, inner - 2)  # where long begins
+        font = QFont(self.font())
+        font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        p.setFont(font)
+        for d in dirs:
+            name = self.long_labels[d][0] if d < len(self.long_labels) else ""
+            if not name:
+                continue
+            start = -45 * d - sweep / 2
+            path = QPainterPath()
+            path.arcMoveTo(inner_rect, start)
+            path.arcTo(outer_rect, start, sweep)
+            path.arcTo(inner_rect, start + sweep, -sweep)
+            path.closeSubpath()
+            fired = d == self.fired and self.fired_long
+            lit = fired or (d == self.hot and self.hot_long)
+            p.setPen(QPen(t.edge or t.faded(70), max(1.2, size / 300)))
+            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.fill(10))
+            p.drawPath(path)
+            angle = math.radians(45 * d)
+            mid = (radius + inner) / 2
+            pt = c + QPointF(math.cos(angle), math.sin(angle)) * mid
+            # along the band, upright: at the sides it reads downwards (E) or upwards (W)
+            width = math.radians(sweep) * mid * 0.92
+            turn = (45 * d + 90) % 360
+            if 90 < turn < 270:
+                turn = (turn + 180) % 360
+            text = fm.elidedText(name, Qt.TextElideMode.ElideRight, width)
+            p.save()
+            p.translate(pt)
+            p.rotate(turn)
+            p.setPen(t.on_accent if lit else t.text)
+            p.drawText(QRectF(-width / 2, -fm.height() / 2, width, fm.height()),
+                       int(Qt.AlignmentFlag.AlignCenter), text)
+            p.restore()
+        p.end()
+
+    def _paint(self, p: QPainter, panel: bool = True, ring: bool = True) -> None:
         t = self.theme()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity * self.max_opacity)
@@ -1240,10 +1365,15 @@ class GestureRing(QWidget):
         size = self.ring_size
         c = QPointF(self.ring_x() + size / 2, size / 2)
         radius = size / 2 - 2
-        if self.picture is not None:
+        if not panel:
+            pass
+        elif self.picture is not None:
             self._paint_picture(p, size, t)
         elif self.buttons:
             self._paint_buttons(p, size, t)
+        if not ring:
+            p.end()
+            return
 
         if self.style == "minimal":
             self._paint_minimal(p, c, size, t)
@@ -1772,6 +1902,19 @@ class HudTray(QObject):
         return link if link is not None and self._ctl.links.get(link.key) is link else None
 
     def _current_icon(self, settings: HudSettings) -> QIcon:
+        icon = self._base_icon(settings)
+        if not settings.enabled:
+            return icon
+        mode = next((v.ball_mode for v in getattr(self._ctl, "links", {}).values()
+                     if v is not None and getattr(v, "ball_mode", 0)), 0)
+        if not mode:
+            return icon
+        key = (id(icon), mode)
+        if getattr(self, "_mode_icon_key", None) != key:
+            self._mode_icon_key, self._mode_icon = key, _with_mark(icon, BALL_MODE_MARKS.get(mode, "•"))
+        return self._mode_icon
+
+    def _base_icon(self, settings: HudSettings) -> QIcon:
         if not settings.enabled:
             return self._icon_paused
         link = self._followed_link()
@@ -1795,6 +1938,10 @@ class HudTray(QObject):
             return ("Kloopy gesture guide: no trackball with gesture events "
                     "(firmware without the guide option?)")
         text = f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
+        links = getattr(self._ctl, "links", {})
+        for other in (v for v in links.values() if v is not None and getattr(v, "ball_mode", 0)):
+            text += (f"\n{link_label(links, other)}: {BALL_MODE_NAMES.get(other.ball_mode, 'Ball mode')} on"
+                     " (any button ends it)")
         link = self._followed_link()
         if link is not None:
             layer = link.active_layer
@@ -1848,6 +1995,25 @@ class HudTray(QObject):
         self._dialog.show()
         self._dialog.raise_()
         self._dialog.activateWindow()
+
+
+def _with_mark(icon: QIcon, letter: str) -> QIcon:
+    """The tray icon with a small round mark in a corner: a ball mode is on."""
+    pm = icon.pixmap(64, 64)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    box = QRectF(34, 34, 29, 29)
+    p.setPen(QPen(QColor("#111111"), 3))
+    p.setBrush(QColor("#ffd166"))
+    p.drawEllipse(box)
+    font = QFont()
+    font.setBold(True)
+    font.setPixelSize(20)
+    p.setFont(font)
+    p.setPen(QColor("#111111"))
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), letter)
+    p.end()
+    return QIcon(pm)
 
 
 class _TrackballEntries:
@@ -2065,6 +2231,30 @@ class HudController(QObject):
             return
         self._show_layer(link, getattr(self, "_active_layer", 0))
 
+    def _set_long(self, link: DeviceLink, layer: int, ev: GestureEvent) -> None:
+        """The outer band from START/AUTO: the firmware says from where a flick is long and
+        which directions have a long action now; older firmware says 0 (no band)."""
+        if ev.long_from and ev.long_dirs and link.long is not None:
+            self.ring.set_long(link.long_labels_for(layer, ev.long_dirs))
+        else:
+            self.ring.set_long([])
+
+    def _on_ball_mode(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The ball scrolls, drags or zooms instead of moving the pointer (BALL_*), or is the
+        pointer again (0). A short message when one goes on, and the tray icon's mark. It is
+        sent again after each lease while on: the same mode changes nothing."""
+        if ev.ball == link.ball_mode:
+            return
+        link.ball_mode = ev.ball
+        self.layer_changed.emit(link)  # the tray icon and its tooltip
+        if not ev.ball or self.paused or not self.settings.enabled:
+            return
+        if not self.settings_for(link).trackball_on or self._ring_busy():
+            return
+        name = BALL_MODE_NAMES.get(ev.ball, "Ball mode")
+        rest = f", or {ev.idle_s} s at rest" if ev.idle_s else ""
+        self._show_message(f"{name} on: any button ends it{rest}", None, BALL_MESSAGE_MS, link)
+
     def _show_layer(self, link: DeviceLink, layer: int) -> None:
         """The ring's labels, colour, name and panel for `layer` of `link`."""
         self._active_layer = layer
@@ -2167,6 +2357,9 @@ class HudController(QObject):
         log.info("Training over: the gesture guide shows again")
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if ev.kind == EVT_BALL_MODE:
+            self._on_ball_mode(link, ev)
+            return
         if ev.kind == EVT_LAYER:  # before everything: it may come during any gesture
             self._on_layer_event(link, ev)
             return
@@ -2185,7 +2378,7 @@ class HudController(QObject):
             return
         elif ev.kind == EVT_GESTURE_MOVE:
             self._stats["moves"] = self._stats.get("moves", 0) + 1
-            self.ring.move_to(ev.x, ev.y, ev.direction)
+            self.ring.move_to(ev.x, ev.y, ev.direction, ev.is_long)
         elif ev.kind == EVT_GESTURE_END:
             self._end(ev)
 
@@ -2208,6 +2401,7 @@ class HudController(QObject):
         self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self._show_layer(link, ev.layer)
+        self._set_long(link, ev.layer, ev)
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
@@ -2245,7 +2439,7 @@ class HudController(QObject):
                 self._show_action_message(link, ev)
             return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
-            self.ring.flash(ev.direction)
+            self.ring.flash(ev.direction, ev.is_long)
             self._flash.start()
         else:
             self.ring.fade_out()
@@ -2326,7 +2520,8 @@ class HudController(QObject):
         eff = self.settings_for(link)
         if not (eff.action_message and ev.sent and 0 <= ev.direction < 8):
             return
-        labels = link.labels_for(getattr(self, "_active_layer", 0))
+        layer = getattr(self, "_active_layer", 0)
+        labels = link.long_labels_for(layer, {ev.direction}) if ev.is_long else link.labels_for(layer)
         name = labels[ev.direction][0] if ev.direction < len(labels) else ""
         if not name:
             return
@@ -2382,9 +2577,11 @@ class HudController(QObject):
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
                 self._show_layer(link, ev.layer)
+            self._set_long(link, ev.layer, ev)
             self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
         elif self._held is None:
             self.open_held(link, ev.layer, ev.threshold)
+            self._set_long(link, ev.layer, ev)
             self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
 
     # -- learn mode (the tray's "Learn gestures") --
@@ -2501,17 +2698,18 @@ class HudController(QObject):
                     link.active_layer = ev.layer
                     self.layer_changed.emit(link)
                 self._show_layer(link, ev.layer)
+            self._set_long(link, ev.layer, ev)
             self.ring.begin(ev.threshold)
         elif ev.kind == EVT_GESTURE_MOVE:
             self._stats["moves"] = self._stats.get("moves", 0) + 1
-            self.ring.move_to(ev.x, ev.y, ev.direction)
+            self.ring.move_to(ev.x, ev.y, ev.direction, ev.is_long)
         elif ev.kind == EVT_GESTURE_END:
             was_active, self._active = self._active is not None, None
             self._poll.setInterval(IDLE_POLL_MS)
             if was_active:
                 self._log_gesture(ev)
             if ev.direction != GESTURE_NONE and ev.direction < 8:
-                self.ring.flash(ev.direction)
+                self.ring.flash(ev.direction, ev.is_long)
                 self._flash.start()
             else:
                 self.ring.rest()
