@@ -56,14 +56,14 @@ class FlashWindowMixin:
         dlg.activateWindow()
 
     def _use_open_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None,
-                               kind: str = "flash") -> bool:
+                               kind: str = "flash", entry=None) -> bool:
         """Bring the open flash window to the front, at what was asked for. False: a new one is needed."""
         dlg = self._open_flash_dialog()
         if dlg is None:
             return False
         if dlg.is_busy():
             self._to_front(dlg)
-            if variant_id or source or file is not None or kind != dlg.kind:
+            if variant_id or source or file is not None or entry is not None or kind != dlg.kind:
                 self._report("The firmware window is still busy: choose again when it is done.", 6000)
             return True
         # after a flash, or with another trackball by now, what it shows is out of date
@@ -76,7 +76,7 @@ class FlashWindowMixin:
             return False
         self._to_front(dlg)
         if kind == "flash":
-            dlg.switch_to(variant_id, source, file)
+            dlg.switch_to(variant_id, source, file, entry)
         return True
 
     def _blocked_by_flash(self, what: str, blocks: bool = True) -> bool:

@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -410,24 +411,6 @@ class ReadingTests(BackupCase):
         self.assertEqual(dlg.stage, "done")
 
 
-class LibraryTests(BackupCase):
-    def test_stands_out_exports_and_asks(self):
-        flash_backup.keep(memory(), MODEL_APLUS)
-        dlg = bd.FirmwareLibraryDialog(MODEL_APLUS)
-        self.addCleanup(dlg.deleteLater)
-        self.assertTrue(dlg.list.item(0).font().bold())
-        out = self.tmp / "copy"
-        with mock.patch.object(bd.file_dialogs, "save_file", return_value=(str(out), "")):
-            dlg.btn_export.click()
-        self.assertEqual((self.tmp / "copy.uf2").read_bytes(), self.library()[0].uf2.read_bytes())
-        self.answers = [NO]
-        dlg.btn_delete.click()
-        self.assertEqual(len(self.library()), 1)
-        self.answers = [YES]
-        dlg.btn_delete.click()
-        self.assertEqual(self.library(), [])
-
-
 class FlashBackupTests(FlashCase):
     """FlashCase: a flash with a simulated trackball and drive."""
 
@@ -564,7 +547,7 @@ class MainWindowTests(BackupCase):
         self.assertFalse(self.win.centralWidget().isEnabled())
         self.assertFalse(self.win.lbl_locked.isHidden())
         self.assertIn("being backed up", self.win.lbl_locked.text())
-        self.win.custom_fw_panel.flashVariantRequested.emit("standard")
+        self.win.custom_fw_panel.flashRowRequested.emit(SimpleNamespace(variant_id="standard", entry=None))
         self.assertIs(self.win._open_flash_dialog(), dlg)
         self.answers = [NO]
         self.assertFalse(self.win.close())

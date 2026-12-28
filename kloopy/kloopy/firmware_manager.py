@@ -28,7 +28,7 @@ from typing import Dict, List, Optional
 import zlib
 
 from . import firmware_builder as fb
-from . import firmware_catalog, platform_support, resources
+from . import firmware_catalog, firmware_log, platform_support, resources
 from .platform_support import make_private
 from .devices import DeviceModel
 from .profiles import default_config_dir
@@ -38,8 +38,10 @@ BUILD_SCHEMA = "kloopy-build-v1"
 KIND_KLOOPY = "kloopy"
 KIND_STOCK = "stock"
 FROM_FILE = "file"  # LibraryEntry source: a file from disk
+FROM_READY = "ready-made"  # a copy of ready-made firmware, kept when it was flashed: an update of Kloopy replaces those
 FROM_TRACKBALL = "trackball"  # read from a trackball (flash_backup.py); never deleted by itself
 LIBRARY_KEEP = 10  # builds kept per product (flashed ones count too)
+READY_KEEP = 3
 
 # pinned by digest (qmk_cli:latest on 2026-12-19); update together with .github/workflows
 CONTAINER_IMAGE = "ghcr.io/qmk/qmk_cli@sha256:b7d7fa8fb4432b569931de5ad59098cb788f440ed61a62c5126746b71aee0f4a"
@@ -157,7 +159,8 @@ def describe_recipe(recipe: Recipe) -> str:
     if recipe.stock:
         return "Ploopy's stock firmware (QMK default keymap with VIA)"
     diff = [
-        f"{o.label}: {recipe.options[o.key]}"
+        f"{o.label}: " + (("on" if recipe.options[o.key] else "off") if o.is_bool
+                          else f"{recipe.options[o.key]}{o.suffix}")
         for o in fb.BUILD_OPTIONS
         if o.key in recipe.options and recipe.options[o.key] != o.default
     ]
@@ -204,9 +207,33 @@ class LibraryEntry:
         return self.meta.get("source") == FROM_TRACKBALL
 
     @property
+    def from_ready(self) -> bool:
+        """A copy of firmware that came ready-made with some version of Kloopy."""
+        return self.meta.get("source") == FROM_READY
+
+    @property
     def name(self) -> str:
         """The name the file had when it was added or built."""
         return str(self.meta.get("original_name") or self.uf2.name)
+
+    @property
+    def pinned(self) -> bool:
+        return bool(self.meta.get("pinned"))
+
+    @property
+    def note(self) -> str:
+        return str(self.meta.get("note") or "")
+
+    @property
+    def title(self) -> str:
+        """The user's own name for it, else the best there is."""
+        own = str(self.meta.get("title") or "")
+        if own:
+            return own
+        if self.from_trackball:
+            return "Backup"
+        recipe = None if self.from_file else self.recipe
+        return recipe.name if recipe is not None and recipe.name else self.name
 
     def summary(self) -> str:
         if self.from_trackball:
@@ -216,6 +243,8 @@ class LibraryEntry:
         if self.from_file:
             built = f", built {self.built_at}" if self.built_at else ""
             return f"{self.name} — a file from disk{built}, kept since {self.meta.get('added_at', '?')}"
+        if self.from_ready:
+            return f"“{self.title}”, ready-made by Kloopy, built {self.built_at or '?'}"
         r = self.recipe
         what = describe_recipe(r) if r else "unknown recipe"
         name = f"“{r.name}”, " if r and r.name else ""
@@ -348,15 +377,30 @@ def delete_from_library(entry: LibraryEntry) -> None:
 
 
 def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] = None) -> None:
-    """Keep the newest `keep` builds and as many files from disk, plus the one flashed most recently."""
+    """Keep the newest `keep` builds, as many files from disk and READY_KEEP copies of ready-made firmware, plus
+    what is pinned, what was flashed most recently, and what a trackball may go back to."""
     entries = list_library(model_id, base)
     flashed = [e for e in entries if e.flashed_at]
     last_flashed = max(flashed, key=lambda e: e.flashed_at[-1]) if flashed else None
-    entries = [e for e in entries if not e.from_trackball]  # can't be made again: only the user deletes them
-    for group in ([e for e in entries if not e.from_file], [e for e in entries if e.from_file]):
-        for e in group[keep:]:
-            if e is not last_flashed:
+    needed = firmware_log.to_keep(base)
+    # backups can't be made again: only the user deletes them
+    entries = [e for e in entries if not e.from_trackball and not e.pinned]
+    for group, count in (([e for e in entries if not e.from_file and not e.from_ready], keep),
+                         ([e for e in entries if e.from_file], keep), ([e for e in entries if e.from_ready], READY_KEEP)):
+        for e in group[count:]:
+            if e is not last_flashed and e.meta.get("uf2_sha256") not in needed:
                 delete_from_library(e)
+
+
+def update_entry(entry: LibraryEntry, **values) -> None:
+    """Change what is noted about a file: title, note, pinned. An empty value takes it out."""
+    meta = {**entry.meta, **values}
+    meta = {k: v for k, v in meta.items() if k not in values or v}
+    tmp = entry.meta_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(meta, indent=2) + "\n")
+    os.replace(tmp, entry.meta_path)
+    entry.meta.clear()
+    entry.meta.update(meta)
 
 
 def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> None:
@@ -368,7 +412,7 @@ def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> Non
 def find_by_recipe_id(model_id: str, recipe_id: int, base: Optional[Path] = None) -> Optional[LibraryEntry]:
     """The newest build with these options; a file from disk or a backup only if no own build has them."""
     same = [e for e in list_library(model_id, base) if e.meta.get("recipe_id") == recipe_id]
-    return next((e for e in same if not (e.from_file or e.from_trackball)), same[0] if same else None)
+    return next((e for e in same if not (e.from_file or e.from_trackball or e.from_ready)), same[0] if same else None)
 
 
 # ---------------------------------------------------------------------------

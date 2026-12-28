@@ -38,6 +38,7 @@ from .plain_text import QMessageBox, plain
 from .pages import set_row_visible
 from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted, short_file_name
 from .devices import MODELS_BY_ID
+from .firmware_page import FirmwareCard
 from .explain import AccelerationCurve, HelpButton, add_to_title, label_with_help
 from .explain_pictures import DragScrollPicture, GesturePicture, Movie
 from .help_window import (
@@ -83,7 +84,7 @@ from .custom_channel import (
     hex_to_qmk_hs,
     qmk_hs_to_hex,
 )
-from . import firmware_log, macro_presets, platform_support
+from . import firmware_list, firmware_log, macro_presets, platform_support
 from .layer_views import layer_short_name
 from .keycodes import (
     PICKER_CATEGORIES,
@@ -480,9 +481,9 @@ class CustomFirmwarePanel(QWidget):
     gestureMenuRequested = pyqtSignal(int, QPoint)  # right-click on a direction
     gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
-    flashFileRequested = pyqtSignal()
+    addFileRequested = pyqtSignal()
     backupRequested = pyqtSignal()
-    flashVariantRequested = pyqtSignal(str)  # a ready-made variant's id
+    flashRowRequested = pyqtSignal(object)  # firmware_list.Row
     firmwareInfoRequested = pyqtSignal()
     pageRequested = pyqtSignal(str)
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
@@ -513,12 +514,13 @@ class CustomFirmwarePanel(QWidget):
         outer.addWidget(heading("Firmware", 1.2))
         outer.addWidget(muted("The program inside the trackball."))
         outer.addWidget(self._build_running_card())
-        self.ready_card = self._build_ready_card()
-        outer.addWidget(self.ready_card)
-        self.file_card = self._build_file_card()
-        outer.addWidget(self.file_card)
-        self.own_build_card = self._build_own_card()
-        outer.addWidget(self.own_build_card)
+        self._fw_model_id, self._fw_serial = "", None
+        self.firmware_card = FirmwareCard()
+        self.firmware_card.flashRequested.connect(self.flashRowRequested.emit)
+        self.firmware_card.addRequested.connect(self.addFileRequested.emit)
+        self.firmware_card.buildRequested.connect(self.buildFlashRequested.emit)
+        self.firmware_card.changed.connect(self.refresh_firmware_list)
+        outer.addWidget(self.firmware_card)
         self.backup_card = self._build_backup_card()
         outer.addWidget(self.backup_card)
 
@@ -546,6 +548,7 @@ class CustomFirmwarePanel(QWidget):
         self.btn_reset_custom = QPushButton("Reset settings to defaults…")
         self.btn_reset_custom.clicked.connect(self._reset_defaults)
         footer.addWidget(self.btn_reset_custom)
+        footer.addWidget(self._build_bootloader_button())
         footer.addStretch(1)
         outer.addLayout(footer)
 
@@ -565,53 +568,27 @@ class CustomFirmwarePanel(QWidget):
         v.addWidget(self.lbl_flashed)
         self.lbl_fw_details = muted("")  # expert mode: build options, protocol, fingerprint
         v.addWidget(self.lbl_fw_details)
+        self.lbl_no_way_back = QLabel()
+        self.lbl_no_way_back.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_no_way_back.setWordWrap(True)
+        self.lbl_no_way_back.hide()
+        v.addWidget(self.lbl_no_way_back)
+        self._update_row = self._back_row = None
+        row = QHBoxLayout()
+        self.btn_update = QPushButton("Update…")
+        self.btn_update.setStyleSheet(MAIN_STYLE)
+        self.btn_update.clicked.connect(lambda: self.flashRowRequested.emit(self._update_row))
+        self.btn_go_back = QPushButton()
+        self.btn_go_back.setToolTip("Shows what would change first. Nothing is flashed before you confirm")
+        self.btn_go_back.clicked.connect(lambda: self.flashRowRequested.emit(self._back_row))
+        for b in (self.btn_update, self.btn_go_back):
+            b.hide()
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
         self.btn_fw_info = QPushButton("See what Kloopy's firmware adds…")
         self.btn_fw_info.clicked.connect(self.firmwareInfoRequested.emit)
         v.addWidget(self.btn_fw_info, alignment=Qt.AlignmentFlag.AlignLeft)
-        return box
-
-    def _build_ready_card(self) -> QWidget:
-        box = QGroupBox("Flash ready-made firmware")
-        v = QVBoxLayout(box)
-        self.variant_rows = QVBoxLayout()
-        v.addLayout(self.variant_rows)
-        self._variant_btns: Dict[str, QRadioButton] = {}
-        self.btn_flash_ready = QPushButton("Flash it…")
-        self.btn_flash_ready.setStyleSheet(MAIN_STYLE)
-        self.btn_flash_ready.clicked.connect(
-            lambda: self.flashVariantRequested.emit(self.chosen_variant()))
-        v.addWidget(self.btn_flash_ready, alignment=Qt.AlignmentFlag.AlignLeft)
-        v.addWidget(muted("Your buttons, macros and settings are backed up first, and what the flash resets is put back. "
-                          "The next window shows each step; nothing happens before you confirm."))
-        return box
-
-    def _build_file_card(self) -> QWidget:
-        box = QGroupBox("Load your own firmware")
-        v = QVBoxLayout(box)
-        v.addWidget(muted("Flash a .uf2 file from this computer, for example one that you built or downloaded. "
-                          "Kloopy checks it and shows what it is first."))
-        self.btn_flash_file = QPushButton("Load a Firmware File…")
-        self.btn_flash_file.clicked.connect(self.flashFileRequested.emit)
-        v.addWidget(self.btn_flash_file, alignment=Qt.AlignmentFlag.AlignLeft)
-        return box
-
-    def _build_own_card(self) -> QWidget:
-        box = QGroupBox("Build firmware, or go back to Ploopy's")
-        v = QVBoxLayout(box)
-        v.addWidget(muted("Choose build options, recipes and the build method, flash an earlier build again, "
-                          "or go back to Ploopy's own firmware."))
-        row = QHBoxLayout()
-        self.btn_build_flash = QPushButton("Build && Flash Firmware…")
-        self.btn_build_flash.clicked.connect(self.buildFlashRequested.emit)
-        row.addWidget(self.btn_build_flash)
-        self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
-        self.btn_bootloader.setToolTip(
-            "Reboot the trackball into RP2040 UF2 bootloader mode to flash a firmware by hand"
-        )
-        self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
-        row.addWidget(self.btn_bootloader)
-        row.addStretch(1)
-        v.addLayout(row)
         return box
 
     def _build_backup_card(self) -> QWidget:
@@ -624,37 +601,29 @@ class CustomFirmwarePanel(QWidget):
         v.addWidget(self.btn_backup, alignment=Qt.AlignmentFlag.AlignLeft)
         return box
 
-    def chosen_variant(self) -> str:
-        return next((vid for vid, b in self._variant_btns.items() if b.isChecked()), "")
+    def _build_bootloader_button(self) -> QPushButton:
+        self.btn_bootloader = QPushButton("Enter Bootloader to Flash…")
+        self.btn_bootloader.setToolTip(
+            "Reboot the trackball into RP2040 UF2 bootloader mode to flash a firmware by hand"
+        )
+        self.btn_bootloader.clicked.connect(self.bootloaderRequested.emit)
+        return self.btn_bootloader
 
-    def _show_variants(self, model_id: str, running: str, running_date: str = "") -> None:
-        """The ready-made firmware that has a file here; the running one (or the default) chosen."""
-        from . import firmware_builder, firmware_variants
-
-        while self.variant_rows.count():
-            w = self.variant_rows.takeAt(0).widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
-        self._variant_btns = {}
-        model = MODELS_BY_ID.get(model_id)
-        found = [] if model is None else [
-            v for v in firmware_variants.variants_for(model_id)
-            if firmware_builder.prebuilt_uf2(model, v.id) is not None]
-        for v in found:
-            btn = QRadioButton(v.name.replace("&", "&&") + ("  (running now)" if v.id == running else ""))
-            btn.setChecked(v.id == running or (v is found[0] and running not in {f.id for f in found}))
-            self.variant_rows.addWidget(btn)
-            ready = firmware_builder.prebuilt_date(model_id, v.id)
-            when = f" Built on {ready}." if ready else ""
-            if ready and running_date and ready < running_date:
-                when += " <b>That is older than what the trackball runs now.</b>"
-            about = muted(html.escape(v.description) + when)
-            about.setContentsMargins(24, 0, 0, 6)
-            self.variant_rows.addWidget(about)
-            self._variant_btns[v.id] = btn
-        self._has_variants = bool(found)
-        self.ready_card.setVisible(bool(found))
+    def refresh_firmware_list(self) -> None:
+        """After connecting, and when the files on this computer have changed."""
+        model = MODELS_BY_ID.get(self._fw_model_id)
+        found = self.firmware_card.load(model, self._installed, self.telemetry)
+        self._update_row = firmware_list.update(found)
+        self.btn_update.setVisible(self._update_row is not None)
+        before = None if model is None else firmware_list.previous(model, self._fw_serial, self._installed, found)
+        self._back_row = before.row if before is not None else None
+        self.btn_go_back.setVisible(self._back_row is not None)
+        self.lbl_no_way_back.setVisible(before is not None and before.row is None)
+        if before is not None:
+            name = short_file_name(before.name)
+            built = before.row.built if before.row is not None else ""
+            self.btn_go_back.setText((f"Go Back to {name}" + (f", Built {built}" if built else "") + "…").replace("&", "&&"))
+            self.lbl_no_way_back.setText(f"Before that it ran {name}. That file is no longer on this computer.")
 
     # ---- 1. Scroll Wheels Tab ----
 
@@ -1794,9 +1763,8 @@ class CustomFirmwarePanel(QWidget):
         self._set_running_text(None)
         self._installed = firmware_log.Installed(firmware_log.UNKNOWN)
         self._show_flashed()
-        self._show_variants(model_id if is_supported else "", "")
-        self.btn_build_flash.setEnabled(is_supported)
-        self.btn_flash_file.setEnabled(is_supported)
+        self._fw_model_id, self._fw_serial = model_id if is_supported else "", serial
+        self.refresh_firmware_list()
         self.btn_fw_info.setVisible(is_supported)
         self.lbl_led_update.hide()
         if not is_supported:
@@ -1812,6 +1780,7 @@ class CustomFirmwarePanel(QWidget):
         if client is not None and serial is not None:
             self._installed = firmware_log.installed(model_id, serial, telemetry)
             self._show_flashed()
+            self.refresh_firmware_list()
         if telemetry is None:
             if client is None:
                 self.fw_banner.setText("No trackball is connected.")
@@ -1840,11 +1809,9 @@ class CustomFirmwarePanel(QWidget):
 
     def _show_running_firmware(self, model_id: str, tel: LiveTelemetry) -> None:
         from . import firmware_builder
-        from .firmware_variants import variant_for_recipe_id
 
         self._set_running_text(running_firmware_text(model_id, tel.recipe_id, tel.build_date, tel.build_time))
-        v = variant_for_recipe_id(model_id, tel.recipe_id) if tel.recipe_id else None
-        self._show_variants(model_id, v.id if v is not None else "", tel.build_date)
+        self.refresh_firmware_list()
         details = [f"Protocol v{tel.protocol_version}"]
         if tel.build_flags is not None:
             details.append(firmware_builder.describe_build_flags(tel.build_flags, tel.build_layer_count or 0))
@@ -2083,8 +2050,9 @@ class CustomFirmwarePanel(QWidget):
     def set_expert(self, on: bool) -> None:
         """Basic mode hides the finer settings; their values stay as they are."""
         self._expert = on
-        self.own_build_card.setVisible(on)
+        self.firmware_card.set_expert(on)
         self.backup_card.setVisible(on and not platform_support.IS_WINDOWS)  # see backup_dialog.available
+        self.btn_bootloader.setVisible(on)
         self.btn_reset_custom.setVisible(on)
         self.lbl_fw_details.setVisible(on and bool(self.lbl_fw_details.text()))
         self._show_flashed()

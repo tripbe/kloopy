@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
+from kloopy import firmware_manager as fm  # noqa: E402
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import firmware_builder as fb  # noqa: E402
 from kloopy import firmware_log, firmware_manager  # noqa: E402
@@ -23,6 +25,10 @@ from kloopy.custom_channel import CustomChannelClient  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
+
+
+def ready(variant_id):
+    return SimpleNamespace(variant_id=variant_id, entry=None)
 
 
 class FlashWindowTests(unittest.TestCase):
@@ -63,6 +69,8 @@ class FlashWindowTests(unittest.TestCase):
         panel, win = self.win.custom_fw_panel, self.win
         copied = self.tmp / "mine.uf2"
         copied.write_bytes(self.file().read_bytes())
+        entry = fm.add_file_to_library(fb.check_firmware_file(copied, MODEL_APLUS), "aplus")
+        kept = SimpleNamespace(variant_id="", entry=entry)
 
         def info_dialog():
             with mock.patch.object(pages, "FirmwareInfoDialog") as dlg:
@@ -70,10 +78,10 @@ class FlashWindowTests(unittest.TestCase):
                 win._show_firmware_info()
 
         return (
-            ("a variant", lambda: panel.flashVariantRequested.emit("layer-gestures"), (bd.PAGE_CHECK, bd.READY)),
-            ("another variant", lambda: panel.flashVariantRequested.emit("standard"), (bd.PAGE_CHECK, bd.READY)),
+            ("a variant", lambda: panel.flashRowRequested.emit(ready("layer-gestures")), (bd.PAGE_CHECK, bd.READY)),
+            ("another variant", lambda: panel.flashRowRequested.emit(ready("standard")), (bd.PAGE_CHECK, bd.READY)),
             ("a dropped file", lambda: win.open_dropped_file(copied), (bd.PAGE_CHECK, bd.FILE)),
-            ("choose a file", lambda: panel.flashFileRequested.emit(), (bd.PAGE_CHOOSE, bd.FILE)),
+            ("something kept", lambda: panel.flashRowRequested.emit(kept), (bd.PAGE_CHECK, bd.LIBRARY)),
             ("build", lambda: panel.buildFlashRequested.emit(), (bd.PAGE_CHOOSE, bd.BUILD)),
             ("the info window", info_dialog, None),
             ("install it", lambda: win._open_build_flash_dialog(), None),
@@ -90,11 +98,11 @@ class FlashWindowTests(unittest.TestCase):
                 self.assertEqual(self.windows(), [first])
                 self.assertTrue(front.called)
                 self.assertEqual((first.pages.currentIndex(), first.source()), want or before)
-        self.win.custom_fw_panel.flashVariantRequested.emit("layer-gestures")
+        self.win.custom_fw_panel.flashRowRequested.emit(ready("layer-gestures"))
         self.assertEqual((first._variant.id, first._uf2), ("layer-gestures", fb.prebuilt_uf2(MODEL_APLUS, "layer-gestures")))
 
     def test_each_way_leaves_a_running_flash_alone(self):
-        self.win.custom_fw_panel.flashVariantRequested.emit("layer-gestures")
+        self.win.custom_fw_panel.flashRowRequested.emit(ready("layer-gestures"))
         (first,) = self.windows()
         for stage in first.BUSY_STAGES:
             first._stage = stage

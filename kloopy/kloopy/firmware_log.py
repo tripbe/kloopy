@@ -14,7 +14,7 @@ import json
 import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Set
 
 from .platform_support import make_private
 from .profiles import default_config_dir
@@ -78,6 +78,16 @@ def history(model_id: str, serial: str = "", base: Optional[Path] = None) -> Lis
         except TypeError:
             continue
     return out
+
+
+def to_keep(base: Optional[Path] = None) -> Set[str]:
+    """Checksums of the files nobody may tidy away: for each trackball the last one, and the one before
+    it to go back to."""
+    out: Set[str] = set()
+    for rows in _load(base).values():
+        shas = [r.get("sha256") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        out.update(shas[:1] + [s for s in shas if s != shas[0]][:1])
+    return out - {None, ""}
 
 
 def record(model_id: str, serial: str, file: str, sha256: str, source: str, tel, name: str = "",
