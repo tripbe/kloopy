@@ -7,7 +7,7 @@ import datetime
 import html
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
 from .plain_text import QMessageBox, plain
 from .pages import set_row_visible
 from .basic_ui import MAIN_STYLE, ActionTiles, heading, muted, short_file_name
+from .canvas import INHERITED, _blend, faded
 from .devices import MODELS_BY_ID
 from .firmware_page import FirmwareCard
 from .explain import AccelerationCurve, HelpButton, add_to_title, label_with_help
@@ -177,6 +178,7 @@ class GestureCompassWidget(QWidget):
         self._sector_paths: Dict[int, QPainterPath] = {}
         self._changed: frozenset = frozenset()
         self._check: frozenset = frozenset()
+        self._inherited: frozenset = frozenset()
 
     def set_check(self, directions) -> None:
         """Directions to look at after converting a setup."""
@@ -206,8 +208,10 @@ class GestureCompassWidget(QWidget):
         return next((i for i, path in self._sector_paths.items() if path.contains(pos)), None)
 
     def set_state(self, keycodes: List[int], four_way: bool, selected: Optional[int] = None,
-                  names: Optional[Dict[int, str]] = None) -> None:
-        """names: the user's action name per direction, where the layer has its own."""
+                  names: Optional[Dict[int, str]] = None, inherited: Iterable[int] = ()) -> None:
+        """names: the user's action name per direction, where the layer has its own. inherited: directions that
+        are transparent on this layer, so the action comes from below: drawn greyed out."""
+        self._inherited = frozenset(inherited)
         self._keycodes = list(keycodes[:8])
         self._names = dict(names or {})
         self._four_way = four_way
@@ -288,13 +292,17 @@ class GestureCompassWidget(QWidget):
 
             if idx in self._check:
                 short_dir += " ?"
+            below = idx in self._inherited and not disabled_diag
+            if below:
+                short_dir += f" {INHERITED}"
+                txt_c = faded(txt_c, _blend(pal.window().color(), fill, fill.alphaF()))
             # Text box scales with the wheel; the font shrinks until both
             # lines fit, so labels never get clipped at any widget size.
             box_w = r_outer * 0.54
             box_h = r_outer * 0.40
             box = QRectF(lx - box_w / 2, ly - box_h / 2, box_w, box_h)
             f = QFont(self.font())
-            f.setBold(True)
+            f.setBold(not below)
             f = self._fit_font(f, f"{short_dir}\n{desc}", box, r_outer * 0.068)
             # At the minimum size a long name may still be too wide: elide it.
             desc = QFontMetricsF(f).elidedText(desc, Qt.TextElideMode.ElideRight, box.width())
@@ -540,6 +548,7 @@ class CustomFirmwarePanel(QWidget):
             "extras": self._build_extras_tab(),
             "taphold": self._build_taphold_tab(),
         }
+        self._gestures_below: Dict[int, int] = {}
         self._sections_on: Dict[str, bool] = {key: True for key in self.sections}
         self._expert = True
         self._model_wheels = self._model_leds = True
@@ -2265,11 +2274,14 @@ class CustomFirmwarePanel(QWidget):
     # ---- Gesture Helpers ----
 
     def set_layer_gestures(self, layer: int, codes: List[int], title: str,
-                           names: Optional[Dict[int, str]] = None, trigger: str = "") -> None:
-        """Per-layer firmware: the 8 gesture actions in effect on `layer` (transparent cells
+                           names: Optional[Dict[int, str]] = None, trigger: str = "",
+                           inherited: Optional[Dict[int, int]] = None) -> None:
+        """inherited: direction → the layer a transparent one takes its action from.
+        Per-layer firmware: the 8 gesture actions in effect on `layer` (transparent cells
         already resolved), shown in the compass instead of the unused global table."""
         self._layer_codes = list(codes[:8])
         self._layer_gesture_names = dict(names or {})
+        self._gestures_below = dict(inherited or {})
         self.lbl_gest_layer.setText(f"<b>Gestures on layer {layer}</b>" + (f" · {html.escape(title)}" if title else "")
                                     + (f"<br>{html.escape(trigger)}." if trigger else ""))
         self._refresh_compass()
@@ -2282,7 +2294,8 @@ class CustomFirmwarePanel(QWidget):
     def _refresh_compass(self) -> None:
         self.compass.set_state(self._compass_codes(), self.chk_gest_4way.isChecked(),
                                self._selected_gesture_dir,
-                               getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {})
+                               getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {},
+                               self._gestures_below if self._per_layer else ())
 
         self._show_gesture_choice()
 
@@ -2293,7 +2306,9 @@ class CustomFirmwarePanel(QWidget):
             idx = self._selected_gesture_dir = 0  # as the wheel does
         code = self._compass_codes()[idx]
         names = getattr(self, "_layer_gesture_names", {}) if self._per_layer else {}
-        self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}: {names.get(idx) or action_label(code)[0]}")
+        self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}: {names.get(idx) or action_label(code)[0]}"
+                                   + (f" (transparent: from layer {self._gestures_below[idx]})"
+                                      if self._per_layer and idx in self._gestures_below else ""))
         self.gest_tiles.set_current(code, True)
 
     def set_gesture(self, idx: int, code: int) -> None:

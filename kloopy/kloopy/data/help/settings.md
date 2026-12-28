@@ -118,7 +118,7 @@ A layer is a second set of actions for the same buttons, like Shift on a keyboar
 
 **When it helps:** you want more actions than you have buttons, or a set for one program, such as a video editor. **When you don't need it:** if the buttons you have are enough, stay on layer 0.
 
-**Transparent** means: on this layer, the button does what it does on the layer below, usually layer 0. So you only change the buttons that should be different, and clicking still works everywhere.
+**Transparent** means: on this layer, the button does what it does on layer 0. (If a second layer is switched on in between, that one comes first.) The picture shows that action greyed out, with a small ▽. So you only change the buttons that should be different, and clicking still works everywhere.
 
 **What to try first:** pick an empty layer, change one or two buttons there and leave the rest transparent. Then give a button on layer 0 the action that leads to it.
 

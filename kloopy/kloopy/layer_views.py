@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from .canvas import INHERITED, faded
 from .plain_text import plain
 from .qt_util import submenu
 
@@ -238,8 +239,10 @@ class LayersOverview(QTableWidget):
         tooltip: Callable[[int, int], str],
         current: tuple,
         extra_rows: Sequence[Tuple[str, List[str], List[str]]] = (),
+        below: Optional[Callable[[int, int], Tuple[int, int]]] = None,
     ) -> None:
-        """label(keycode, layer) → one-line text; tooltip(layer, col) → rich text; current = (layer, col).
+        """below(layer, col) → (keycode, its layer) for a transparent button.
+        label(keycode, layer) → one-line text; tooltip(layer, col) → rich text; current = (layer, col).
         extra_rows: (header, text per layer, tooltip per layer) shown below the buttons."""
         self.blockSignals(True)
         self._button_rows = len(button_names)
@@ -247,13 +250,14 @@ class LayersOverview(QTableWidget):
         self.setColumnCount(len(layer_names))
         self.setVerticalHeaderLabels(list(button_names) + [r[0] for r in extra_rows])
         self.setHorizontalHeaderLabels([f"{i} · {layer_short_name(i, n)}" for i, n in enumerate(layer_names)])
-        grey = self.palette().placeholderText().color()
+        grey = faded(self.palette().text().color(), self.palette().base().color())
+        grey_extra = faded(self.palette().text().color(), self.palette().alternateBase().color())
         for li in range(len(layer_names)):
             row = keymap[li] if li < len(keymap) else []
             for col in range(len(button_names)):
                 kc = row[col] if col < len(row) else 0
                 if kc == TRANSPARENT and li > 0:
-                    it = QTableWidgetItem("▽")
+                    it = QTableWidgetItem(INHERITED + (f" {label(*below(li, col))}" if below is not None else ""))
                     it.setForeground(grey)
                 else:
                     it = QTableWidgetItem(label(kc, li))
@@ -265,6 +269,8 @@ class LayersOverview(QTableWidget):
                 it = QTableWidgetItem(texts[li] if li < len(texts) else "")
                 it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 it.setBackground(tint)
+                if it.text().startswith(INHERITED):
+                    it.setForeground(grey_extra)
                 if li < len(tips):
                     it.setToolTip(tips[li])
                 self.setItem(len(button_names) + k, li, it)

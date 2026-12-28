@@ -39,7 +39,7 @@ from .keycodes import (
 SCROLL_KEYS = {0x7E01, 0x7E45}
 BASIC_NAMES = {
     0x0000: "Nothing",
-    0x0001: "Same as the layer below",
+    0x0001: "Same as on layer 0",
     0x00D1: "Left click",
     0x00D2: "Right click",
     0x00D3: "Middle click",

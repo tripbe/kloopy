@@ -66,7 +66,7 @@ from .convert_start import ConvertMixin
 from .trackball_info_page import TrackballInfoMixin
 from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
-from .canvas import TrackballCanvas
+from .canvas import INHERITED, TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
     CustomChannelClient,
@@ -76,6 +76,7 @@ from .custom_channel import (
     WHEEL_MODE_LABELS,
     CustomFwConfig,
     describe_wheel_turn,
+    turn_inherited,
     wheel_turn,
 )
 from .explain import HelpButton
@@ -83,7 +84,7 @@ from .explain_pictures import LayersPicture
 from .help_window import LAYERS, open_help, report_text
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, layer_gesture_codes, names_in_effect
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, key_in_effect, layer_gesture_codes, names_in_effect, KC_TRNS
 from .file_drop import FileDrop
 from .github_dialog import GitHubFilesDialog, read_capped
 from .github_files import GitHubError
@@ -132,6 +133,7 @@ from .keycodes import (
     remap_layer_key,
     set_action_names,
     short_button_label,
+    TRANSPARENT_LABEL,
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
@@ -1706,12 +1708,13 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         if not (0 <= col < len(self.model.buttons)) or not (0 <= layer < len(self.keymap)):
             return ""
         spec = self.model.buttons[col]
-        kc = self.keymap[layer][col]
+        kc, does = self.keymap[layer][col], self._effective_keycode(layer, col)[0]
         text = (
             f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {layer})<br>"
-            f"{html.escape(describe_keycode(kc, self.layer_action_names.get(layer)))} <code>{html.escape(format_keycode(kc))}</code>"
-            + self._taphold_detail(kc)
-            + self._macro_detail(kc)
+            f"{html.escape(self._transparent_text(layer, col) or describe_keycode(kc, self.layer_action_names.get(layer)))} "
+            f"<code>{html.escape(format_keycode(kc))}</code>"
+            + self._taphold_detail(does)
+            + self._macro_detail(does)
         )
         if self.model.model_id == "aplus" and col in (6, 7):
             ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
@@ -1807,7 +1810,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         self._store_wheel_config(cfg)
 
     def _add_way_back(self, layer: int, col: int, everywhere: bool = False) -> None:
-        base = base_layer(self.model, self._layer_key_cfg())
+        base = self._base_layer()
         new = [list(r) for r in self.keymap]
         if everywhere:  # a transparent gesture takes layer 0's action
             new[0][col] = QK_TO | base
@@ -1825,6 +1828,12 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
             return " ".join(override.split("\n"))
         return short_button_label(kc, self.layer_action_names.get(layer)).replace("\n", " ")
 
+    def _show_layer_on_canvas(self, keymap: List[List[int]], action_names: Dict[int, Dict[int, str]], base: int) -> None:
+        layer = self.current_layer
+        self.canvas.set_layer_state(layer, keymap[layer],
+                                    [key_in_effect(keymap, layer, c, base)[0] for c in range(len(keymap[layer]))])
+        self.canvas.set_button_names(names_in_effect(keymap, layer, action_names, base))
+
     def _overview_wheel_rows(self):
         """The A+ wheel turning per layer, as extra rows of the overview."""
         if self.model.model_id != "aplus":
@@ -1836,7 +1845,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
             for layer in range(len(self.keymap)):
                 short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right,
                                                     layer_names=self.layer_action_names)
-                texts.append(short)
+                texts.append(f"{INHERITED} {short}" if turn_inherited(cfg, layer, right) else short)
                 tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
                             f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
             rows.append((f"{CW} #{col + 1} turning", texts, tips))
@@ -1850,11 +1859,12 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
     def _show_layer_gestures(self, keymap: List[List[int]], action_names: Dict[int, Dict[int, str]]) -> None:
         """The current layer's gestures on the wheel, with those that fall through to layer 0."""
         first, layer = self.model.gesture_cells_col, self.current_layer
-        cells = [row[first:first + 8] for row in keymap]
+        cells, base = [row[first:first + 8] for row in keymap], self._base_layer()
         name = self.layer_names[layer] if layer < len(self.layer_names) else ""
         self.custom_fw_panel.set_layer_gestures(
-            layer, layer_gesture_codes(cells, layer), re.sub(r"^L\d+:\s*", "", name),
-            names_in_effect(cells, layer, action_names), self._gesture_trigger_text(layer))
+            layer, layer_gesture_codes(cells, layer, base), re.sub(r"^L\d+:\s*", "", name),
+            names_in_effect(cells, layer, action_names, base), self._gesture_trigger_text(layer),
+            {d: key_in_effect(cells, layer, d, base)[1] for d, kc in enumerate(cells[layer]) if kc == KC_TRNS and layer})
 
     def _on_gesture_selected(self, direction: int) -> None:
         """A direction of the gesture wheel; with gestures per layer, its cell in the button map."""
@@ -1884,6 +1894,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
             lambda layer, col: self._button_tooltip(col, layer),
             (self.current_layer, self.selected_col),
             extra_rows=self._overview_wheel_rows(),
+            below=self._effective_keycode,
         )
 
     def _on_overview_wheel(self, layer: int, index: int) -> None:
@@ -2124,7 +2135,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
             return
         ans = QMessageBox.question(
             self, "Clear layer",
-            f"Set every button of {self.layer_names[idx]} to transparent (▽, uses the layer below)?\n"
+            f"Set every button of {self.layer_names[idx]} to transparent (▽, does what layer 0 does)?\n"
             "Undo can bring it back.",
         )
         if ans != QMessageBox.StandardButton.Yes:
@@ -2179,7 +2190,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         self._add_copy_actions(m, col, label)
         self._add_macro_actions(m, layer, col)
         m.addSeparator()
-        below = m.addAction("Transparent (layer 0's action)" if gesture else "Transparent (use the layer below)",
+        below = m.addAction(TRANSPARENT_LABEL,
                             lambda: self._write_single_keycode(layer, col, 0x0001))
         below.setEnabled(layer > 0 and code != 0x0001)
         m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
@@ -2547,11 +2558,10 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
                                              layer_names=self.layer_action_names)
             r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True,
                                              layer_names=self.layer_action_names)
-            self.canvas.set_wheel_turn_labels(l_short, r_short)
+            self.canvas.set_wheel_turn_labels(l_short, r_short, (
+                turn_inherited(ext_cfg, self.current_layer, False), turn_inherited(ext_cfg, self.current_layer, True)))
 
-        self.canvas.set_layer_state(self.current_layer, row)
-        layer_names = self.layer_action_names.get(self.current_layer, {})
-        self.canvas.set_button_names({c: layer_names[k] for c, k in enumerate(row) if k in layer_names})
+        self._show_layer_on_canvas(self.keymap, self.layer_action_names, self._base_layer())
         self.canvas.set_selected_col(self.selected_col)
         self.picker.set_tap_only(self.page == "gestures",
                                  wheel_turn=self.page != "gestures" and self.wheel_target() != "press")
@@ -2570,6 +2580,9 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]
         own = self.layer_action_names.get(self.current_layer)
+        says = html.escape(self._transparent_text(self.current_layer, self.selected_col, self.ui_mode == EXPERT)
+                           or describe_keycode(kc, own))
+        does = self._effective_keycode(self.current_layer, self.selected_col)[0]
         is_wheel_btn = is_aplus and self.selected_col in (6, 7)
 
         if is_wheel_btn:
@@ -2584,24 +2597,24 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
             )
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br>"
-                f"<b>Pressing it:</b> {html.escape(describe_keycode(kc, own))}"
+                f"<b>Pressing it:</b> {says}"
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Press (L{self.current_layer}):</b> {html.escape(describe_keycode(kc, own))} "
+                f"<b>Press (L{self.current_layer}):</b> {says} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
             )
             self._populate_wheel_context_box(is_right, turn_detail, kde_sf if self.ui_mode == EXPERT else "")
             self.wheel_context_box.setVisible(True)
         else:
             self.selection_summary.setText(
-                f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br><b>Does:</b> {html.escape(describe_keycode(kc, own))}"
-                + self._taphold_detail(kc) + self._macro_detail(kc)
+                f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br><b>Does:</b> {says}"
+                + self._taphold_detail(does) + self._macro_detail(does)
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Layer {self.current_layer}:</b> {html.escape(describe_keycode(kc, own))} "
+                f"<b>Layer {self.current_layer}:</b> {says} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
-                + self._taphold_detail(kc)
-                + self._macro_detail(kc)
+                + self._taphold_detail(does)
+                + self._macro_detail(does)
             )
             self.wheel_context_box.setVisible(False)
         self._show_macro_buttons()
@@ -2727,11 +2740,8 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
 
     def _gesture_trigger_text(self, layer: int) -> str:
         """Which buttons start gestures with `layer` on top, for the gesture panel."""
-        # a transparent button falls through to the base layer (layers are usually switched
-        # on top of layer 0; the layers in between need not be on)
         def key(c: int) -> int:
-            kc = self.keymap[layer][c] if layer < len(self.keymap) else 0x0001
-            return self.keymap[0][c] if kc == 0x0001 else kc
+            return self._effective_keycode(layer, c)[0]
 
         cols = [c for c in range(self.model.real_cols) if key(c) in self.GESTURE_KEYS]
         if not cols:
@@ -2742,11 +2752,22 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         return f"Hold {names} and move the ball"
 
     def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
-        """Keycode a press on `col` triggers with `layer` on top (transparent keys fall through)."""
-        layer = min(max(layer, 0), len(self.keymap) - 1)
-        while layer > 0 and self.keymap[layer][col] == 0x0001:
-            layer -= 1
-        return self.keymap[layer][col], layer
+        """(keycode, its layer) of a press on `col` with `layer` on top (transparent keys fall through)."""
+        return key_in_effect(self.keymap, layer, col, self._base_layer())
+
+    def _base_layer(self) -> int:
+        return base_layer(self.model, self._layer_key_cfg())
+
+    def _transparent_text(self, layer: int, col: int, expert: bool = True) -> str:
+        """What a transparent button does, in words; "" for one with its own action."""
+        if self.keymap[layer][col] != KC_TRNS:
+            return ""
+        if layer == 0:
+            return "Transparent: nothing lies below layer 0, so it does nothing"
+        code, src = self._effective_keycode(layer, col)
+        names = self.layer_action_names.get(src)
+        does = (describe_keycode(code, names) if expert else self._macro_name(code) or basic_name(code, names))
+        return f"Transparent: does what layer {src} has here, {does}"
 
     def _watch_tick(self) -> None:
         try:
