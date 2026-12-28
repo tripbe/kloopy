@@ -69,8 +69,8 @@ works can only be found out by trying.
    - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
      keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German keyboard. Not agreed yet: it needs a layout for the
      whole trackball.
-   - Recording on a German or French keyboard leaves out keys that have no US key with the same sign, such as + in
-     Ctrl++.
+   - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are
+     left out or recorded as another key.
 3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
    "Try It" with a real trackball, also on Windows and macOS.
 6. **A list of installed programs** (built). Left: open a program from the list with a real trackball on KDE, GNOME,

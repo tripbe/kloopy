@@ -108,6 +108,8 @@ def _keys(lay: Layout) -> Dict[int, int]:
     sign has no key of its own on this layout keeps its place where that is free."""
     digits = range(0x1E, 0x28)
     place = {char: code for char, code in zip(lay.plain, _HID) if code not in digits and char not in "1234567890"}
+    if "=" not in place and "+" in place:  # the key of Ctrl++ (zoom in), which is = on a US keyboard
+        place["="] = place["+"]
     out = {code: place[char] for char, code in zip(_US_PLAIN, _HID) if char in place}
     free = [code for code in _HID if code not in out.values()]
     rest = [code for code in _HID if code not in out]
