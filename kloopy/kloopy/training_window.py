@@ -1464,6 +1464,17 @@ class TrainingMixin:
         dlg.finished.connect(self._training_closed)
         dlg.show()
 
+    def _open_city_shield(self) -> None:
+        """A game with the normal pointer: it needs nothing from the trackball."""
+        from .city_shield_window import STATE_KEY, CityShieldWindow
+
+        dlg = CityShieldWindow(lambda: self.profile_store.load_ui_state().get(STATE_KEY, {}),
+                               lambda state: self.profile_store.update_ui_state(**{STATE_KEY: state}), parent=self)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
+        dlg.show()
+        self._game_window = dlg  # for the tests
+
     def _open_meteors(self) -> None:
         """A game; it borrows the trackball like the training, so both use the same slot."""
         from .meteors_window import STATE_KEY, MeteorsWindow

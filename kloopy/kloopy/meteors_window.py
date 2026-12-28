@@ -8,28 +8,23 @@ All settings are only tried (training.Trial) and put back afterwards."""
 from __future__ import annotations
 
 import copy
-import logging
 import math
 import random
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import (QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QPushButton, QSlider, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import QPainterPath
+from PyQt6.QtWidgets import QComboBox, QSlider, QWidget
 
 from . import meteors as mt
 from . import trackball_names, training
-from .basic_ui import WrappedLabel
 from .custom_channel import CAP_RUNTIME, RT_ACTION_ON, RT_TARGET_DRAG_SCROLL, CustomChannelClient, CustomFwConfig
+from .game_window import CHECK_PUSH, CHECK_TURN, MENU, OVER, PAUSE, PLAY, GameWindow, LineSky
 from .hid_device import DiscoveredDevice, HidDeviceError
 from .hud import RENEW_MS, pause_guide
-from .log_pane import get_logger
 
 BOTH, TURNS, PUSHES = "both", "turns", "pushes"
-MENU, CHECK_TURN, CHECK_PUSH, PLAY, PAUSE, OVER = range(6)
-TICK_MS = 16
 STATE_S = 1.0  # so often it looks whether the ball still scrolls
 LOOK_S = 2.0
 OPEN, SHUT = 1.0, 20.0  # scroll divisors: one step per count of the sensor, and as good as nothing
@@ -37,8 +32,6 @@ TURN_PER_INCH = math.radians(200)  # of ball surface
 PUSH_PER_INCH = 260.0
 CHECK_INCH = 0.35  # rolled so far, the direction is clear
 STATE_KEY = "meteors"
-LINE, FAINT = QColor("#c8ffe6"), QColor("#4f9f86")
-NOT_FOR_FIRING = {Qt.Key.Key_Escape, Qt.Key.Key_P, Qt.Key.Key_unknown, 0}
 
 
 def flying(cfg: CustomFwConfig, role: str) -> CustomFwConfig:
@@ -117,183 +110,69 @@ class Steps:
         return dx * k, dy * k
 
 
-class Sky(QWidget):
-    """Everything drawn as glowing lines, in a field that keeps its shape."""
+class Sky(LineSky):
+    NAME = "Meteors"
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setMinimumSize(500, 350)
-        self.setAccessibleName("Meteors: the game")
-        self.game: Optional[mt.Game] = None
-        self.title, self.line, self.small = "", "", ""
-        self.best = 0
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor("#030807"))
-        k = min(self.width() / mt.WIDTH, self.height() / mt.HEIGHT)
-        p.translate((self.width() - mt.WIDTH * k) / 2, (self.height() - mt.HEIGHT * k) / 2)
-        p.scale(k, k)
-        p.setClipRect(QRectF(0, 0, mt.WIDTH, mt.HEIGHT))
-        things, faint = QPainterPath(), QPainterPath()
-        if self.game is not None:
-            self._things(self.game, things, faint)
-        mid = mt.WIDTH / 2
-        for text, y, h, path in ((self.title, 215, 52, things), (self.line, 305, 20, things), (self.small, 348, 15, faint)):
-            for i, row in enumerate(text.split("\n")):
-                self._text(path, row, mid - mt.width_of(row, h) / 2, y + i * h * 1.9, h)
-        for path, color in ((faint, FAINT), (things, LINE)):
-            glow = QColor(color)
-            glow.setAlpha(50)
-            for pen, width in ((glow, 6.0), (color, 1.7)):
-                p.setPen(QPen(pen, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-                p.drawPath(path)
-        p.end()
-
-    @staticmethod
-    def _text(path: QPainterPath, text: str, x: float, y: float, h: float) -> None:
-        for stroke in mt.letters(text, x, y, h):
-            path.moveTo(*stroke[0])
-            for point in stroke[1:]:
-                path.lineTo(*point)
-
-    @staticmethod
-    def _shape(path: QPainterPath, points, x: float, y: float, angle: float = 0.0, closed: bool = True,
-               reach: float = 60.0) -> None:
-        """Also on the other side where it crosses an edge."""
-        c, s = math.cos(angle), math.sin(angle)
-        turned = [(px * c - py * s, px * s + py * c) for px, py in points]
-        xs = [0.0] + ([mt.WIDTH] if x < reach else [-mt.WIDTH] if x > mt.WIDTH - reach else [])
-        ys = [0.0] + ([mt.HEIGHT] if y < reach else [-mt.HEIGHT] if y > mt.HEIGHT - reach else [])
-        for ox in xs:
-            for oy in ys:
-                path.moveTo(x + ox + turned[0][0], y + oy + turned[0][1])
-                for px, py in turned[1:]:
-                    path.lineTo(x + ox + px, y + oy + py)
-                if closed:
-                    path.closeSubpath()
-
-    def _things(self, g: mt.Game, path: QPainterPath, faint: QPainterPath) -> None:
+    def things(self, g: mt.Game, path: QPainterPath, faint: QPainterPath, hot: QPainterPath) -> None:
         for r in g.rocks:
-            self._shape(path, r.shape, r.x, r.y, r.angle)
+            self.shape(path, r.shape, r.x, r.y, r.angle, reach=60)
         for s in g.shots:
-            path.addEllipse(QPointF(s.x, s.y), 1.6, 1.6)
+            (hot if s.theirs else path).addEllipse(QPointF(s.x, s.y), 1.6, 1.6)
         for s in g.sparks:
-            self._shape(faint, [(-s.length / 2, 0), (s.length / 2, 0)], s.x, s.y, s.angle, closed=False)
+            self.shape(faint, [(-s.length / 2, 0), (s.length / 2, 0)], s.x, s.y, s.angle, closed=False)
         u = g.saucer
         if u is not None:
-            self._shape(path, [(-20, 2), (-8, -6), (8, -6), (20, 2), (8, 9), (-8, 9)], u.x, u.y)
-            self._shape(path, [(-20, 2), (20, 2)], u.x, u.y, closed=False)
-            self._shape(path, [(-8, -6), (-4, -13), (4, -13), (8, -6)], u.x, u.y, closed=False)
+            self.shape(hot, [(-20, 2), (-8, -6), (8, -6), (20, 2), (8, 9), (-8, 9)], u.x, u.y)
+            self.shape(hot, [(-20, 2), (20, 2)], u.x, u.y, closed=False)
+            self.shape(hot, [(-8, -6), (-4, -13), (4, -13), (8, -6)], u.x, u.y, closed=False)
         ship = [(0, -17), (11, 13), (0, 7), (-11, 13)]
         if g.ship is not None and (g.safe <= 0 or int(g.safe * 8) % 2 == 0):
-            self._shape(path, ship, g.ship.x, g.ship.y, g.ship.angle)
+            self.shape(path, ship, g.ship.x, g.ship.y, g.ship.angle, reach=20)
             if g.pushed > 0.05:
                 flame = 14 + 16 * g.pushed * random.uniform(0.7, 1.0)
-                self._shape(path, [(-5, 11), (0, flame), (5, 11)], g.ship.x, g.ship.y, g.ship.angle, closed=False)
-        self._text(path, str(g.score), 24, 22, 26)
-        self._text(faint, f"BEST {max(self.best, g.score)}", mt.WIDTH / 2 - mt.width_of(f"BEST {self.best}", 14) / 2, 22, 14)
+                self.shape(path, [(-5, 11), (0, flame), (5, 11)], g.ship.x, g.ship.y, g.ship.angle, closed=False)
         for i in range(min(8, g.lives - (g.ship is not None))):
-            self._shape(faint, [(x * 0.7, y * 0.7) for x, y in ship], 34 + i * 22, 74)
+            self.shape(faint, [(x * 0.7, y * 0.7) for x, y in ship], 34 + i * 22, 74)
 
 
-class MeteorsWindow(QDialog):
+class MeteorsWindow(GameWindow):
     """device: the main window's connected trackball. find(), open_device(found): the others."""
 
-    changed = pyqtSignal()  # as the training window has it; nothing here changes what is stored
+    TITLE = "Meteors"
 
     def __init__(self, device, called: str, serial: Optional[str], find: Callable[[], List[DiscoveredDevice]],
                  open_device: Callable[[DiscoveredDevice], object], load_state: Callable[[], dict],
                  save_state: Callable[[dict], None], parent: Optional[QWidget] = None,
                  rng: Optional[random.Random] = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Meteors")
+        super().__init__(Sky(), load_state, save_state, parent)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
-        self.resize(1000, 800)
         self._device, self._called, self._serial = device, called, serial
-        self._find, self._open, self._save, self._rng = find, open_device, save_state, rng
-        state = load_state()
-        state = state if isinstance(state, dict) else {}
-        fire, feel, best = state.get("fire"), state.get("feel"), state.get("best")
-        self.fire_key = fire if isinstance(fire, int) and fire not in NOT_FOR_FIRING else int(Qt.Key.Key_Space)
-        self.best: Dict[str, int] = {k: v for k, v in (best if isinstance(best, dict) else {}).items() if isinstance(v, int)}
-        self.part = MENU
-        self.game: Optional[mt.Game] = None
+        self._find, self._open, self._rng = find, open_device, rng
         self.pilots: List[Pilot] = []
         self.steps = Steps()
         self._others: List[DiscoveredDevice] = []
         self._crew = ""  # who the pilots are, so that the check is done again for others
-        self._choosing_key = self._gone = False
         self._rolled = [0.0, 0.0]
         self._last = self._state_at = self._quiet_at = self._look_at = 0.0
         self._held: set = set()  # what fires at the moment
-        v = QVBoxLayout(self)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(0)
-        self.sky = Sky()
-        v.addWidget(self.sky, stretch=1)
-        self.bar = QFrame()  # hidden while playing: the pointer stands still then, and a click must fire
-        b = QVBoxLayout(self.bar)
-        self.note = WrappedLabel()
-        self.note.setTextFormat(Qt.TextFormat.PlainText)
-        b.addWidget(self.note)
-        form = QFormLayout()
         self.cmb_crew = QComboBox()
-        form.addRow("Play with:", self.cmb_crew)
-        self.btn_key = QPushButton()
-        self.btn_key.setToolTip("The trackball's own mouse buttons fire as well")
-        form.addRow("Fire key:", self.btn_key)
+        self.form.insertRow(0, "Play with:", self.cmb_crew)
+        feel = self.state.get("feel")
         self.sld_feel = QSlider(Qt.Orientation.Horizontal)
         self.sld_feel.setRange(40, 250)
         self.sld_feel.setValue(max(40, min(250, feel)) if isinstance(feel, int) else 100)
         self.sld_feel.setAccessibleName("How far the ship turns")
         self.sld_feel.setToolTip("How far the ship turns and how hard it is pushed when you roll the ball")
-        form.addRow("Ball, slow to fast:", self.sld_feel)
-        b.addLayout(form)
-        row = QHBoxLayout()
-        self.btn_go, self.btn_close = QPushButton("Start (Enter)"), QPushButton("Close (Esc)")
-        row.addStretch(1)
-        row.addWidget(self.btn_go)
-        row.addWidget(self.btn_close)
-        b.addLayout(row)
-        v.addWidget(self.bar)
-        for w in (self.btn_key, self.btn_go, self.btn_close):
-            w.setAutoDefault(False)
-            w.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys belong to the game
-        self.btn_go.clicked.connect(self.go)
-        self.btn_close.clicked.connect(self.reject)
-        self.btn_key.clicked.connect(self._choose_key)
-        self._timer = QTimer(self)
-        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._timer.setInterval(TICK_MS)
-        self._timer.timeout.connect(self.tick)
+        self.form.addRow("Ball, slow to fast:", self.sld_feel)
         self._timer.start()
         self._look()
-        self._show_menu("METEORS", "ROLL SIDEWAYS TO TURN, FORWARDS TO FLY", "FIRE WITH A TRACKBALL BUTTON OR THE FIRE KEY")
+        self.show_menu("METEORS", "ROLL SIDEWAYS TO TURN, FORWARDS TO FLY", "FIRE WITH A TRACKBALL BUTTON OR THE FIRE KEY")
 
     # ---- menu ----
-    def _show_menu(self, title: str, line: str = "", small: str = "", go: str = "Start (Enter)", part: int = MENU) -> None:
-        self.part = part
+    def show_menu(self, *args, **kw) -> None:
+        super().show_menu(*args, **kw)
         self._held.clear()
-        self.sky.title, self.sky.line, self.sky.small = title, line, small
-        self.sky.best = self.best.get(self._mode(), 0)
-        self.btn_go.setText(go)
-        self.btn_go.setEnabled(not self._gone)
-        self.cmb_crew.setEnabled(part != PAUSE and not self._gone)
-        self.btn_key.setText(f"{self._key_name()} – change…")
-        self._choosing_key = False
-        self.sky.unsetCursor()
-        self.bar.show()
-        self.sky.update()
-
-    def _key_name(self) -> str:
-        return QKeySequence(self.fire_key).toString(QKeySequence.SequenceFormat.NativeText) or Qt.Key(self.fire_key).name[4:]
-
-    def _choose_key(self) -> None:
-        self._choosing_key = True
-        self.btn_key.setText("Press a key…")
+        self.cmb_crew.setEnabled(self.part != PAUSE)
 
     def _look(self) -> None:
         """Which trackballs could play along."""
@@ -302,7 +181,7 @@ class MeteorsWindow(QDialog):
         try:
             found = list(self._find())
         except Exception as exc:
-            self._log(f"looking for trackballs failed: {type(exc).__name__}")
+            self.log(f"looking for trackballs failed: {type(exc).__name__}")
             return
         others = [f for f in found if f.path != mine and f.model.supports_custom_fw]
         if self.cmb_crew.count() and [f.path for f in others] == [f.path for f in self._others]:
@@ -318,7 +197,7 @@ class MeteorsWindow(QDialog):
         self.note.setText("Your settings are only changed for the game and put back afterwards."
                           + ("" if others else " Plug in a second trackball to turn with one and fly with the other."))
 
-    def _mode(self) -> str:
+    def mode(self) -> str:
         return "two" if self.cmb_crew.currentData() else "one"
 
     # ---- the trackballs ----
@@ -355,7 +234,7 @@ class MeteorsWindow(QDialog):
             try:
                 ok = pilot.end() and ok
             except (HidDeviceError, OSError) as exc:
-                self._log(f"the settings from before couldn't be put back: {exc}")
+                self.log(f"the settings from before couldn't be put back: {exc}")
                 ok = False
         return ok
 
@@ -367,22 +246,18 @@ class MeteorsWindow(QDialog):
         return next((p.dpi for p in self.pilots if p.role in (role, BOTH)), 1600)
 
     def _lost(self, exc: Exception) -> None:
-        self._log(f"stopped, a trackball doesn't answer: {exc}")
+        self.log(f"stopped, a trackball doesn't answer: {exc}")
         second = len(self.pilots) > 1 or self.cmb_crew.currentData() is not None
         ok = self._release()
         self.game = self.sky.game = None
-        self._show_menu("NO ANSWER")
+        self.show_menu("NO ANSWER")
         self.note.setText(f"{'A' if second else 'The'} trackball can't play: {exc}."
                           + ("" if ok else " Plug it in again: Kloopy then offers to put its settings back."))
-
-    @staticmethod
-    def _log(text: str) -> None:
-        get_logger().log(logging.INFO, f"Meteors: {text}")
 
     # ---- playing ----
     def go(self) -> None:
         """Start, go on, or play again."""
-        if self.part not in (MENU, PAUSE, OVER) or self._gone:
+        if self.running:
             return
         if not self.underMouse():  # it will stand still, and clicks and scrolling go to what is under it
             self.note.setText("Move the pointer into this window first.")
@@ -395,7 +270,7 @@ class MeteorsWindow(QDialog):
             return
         if self.part != PAUSE:
             self.game = None
-        self._store()
+        self.store()
         self.setFocus()
         self.bar.hide()
         self.sky.setCursor(Qt.CursorShape.BlankCursor)
@@ -421,12 +296,12 @@ class MeteorsWindow(QDialog):
     def _play(self) -> None:
         if self.game is None:
             self.game = mt.Game(self._rng)
-        self.sky.game, self.sky.best = self.game, self.best.get(self._mode(), 0)
+        self.sky.game, self.sky.best = self.game, self.best.get(self.mode(), 0)
         self.sky.title = self.sky.line = self.sky.small = ""
         self.part, self._last = PLAY, time.monotonic()
 
     def pause(self, why: str = "") -> None:
-        if self.part not in (PLAY, CHECK_TURN, CHECK_PUSH):
+        if not self.running:
             return
         playing = self.part == PLAY
         try:
@@ -435,9 +310,9 @@ class MeteorsWindow(QDialog):
             self._lost(exc)
             return
         if playing:
-            self._show_menu("PAUSED", why, go="Go On (Enter)", part=PAUSE)
+            self.show_menu("PAUSED", why, go="Go On (Enter)", part=PAUSE)
         else:
-            self._show_menu("METEORS")
+            self.show_menu("METEORS")
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         event.accept()
@@ -445,7 +320,7 @@ class MeteorsWindow(QDialog):
         self.rolled(d.x(), d.y())
 
     def rolled(self, dx: int, dy: int) -> None:
-        if self.part not in (CHECK_TURN, CHECK_PUSH, PLAY):
+        if not self.running:
             return
         x, y = self.steps.units(dx, dy)
         x, y = x * OPEN / self._dpi(TURNS), y * OPEN / self._dpi(PUSHES)
@@ -498,74 +373,30 @@ class MeteorsWindow(QDialog):
             self._over()
 
     def _over(self) -> None:
-        g, mode = self.game, self._mode()
-        record = g.score > self.best.get(mode, 0)
-        if record:
-            self.best[mode] = g.score
-        self._store()
+        g = self.game
+        record = self.new_best(g.score)
         try:
             self._rest()
         except (HidDeviceError, OSError) as exc:
             self._lost(exc)
             return
         share = f", {round(100 * g.hit / g.fired)} OF 100 SHOTS HIT" if g.fired else ""
-        self._show_menu("NEW BEST" if record else "GAME OVER", f"{g.score} POINTS", f"WAVE {g.wave}{share}", go="Play Again (Enter)",
+        self.show_menu("NEW BEST" if record else "GAME OVER", f"{g.score} POINTS", f"WAVE {g.wave}{share}", go="Play Again (Enter)",
                         part=OVER)
 
-    def _store(self) -> None:
-        self._save({"fire": self.fire_key, "feel": self.sld_feel.value(), "best": self.best})
+    def to_store(self) -> dict:
+        return {**super().to_store(), "feel": self.sld_feel.value()}
+
+    def fire(self, what, on: bool) -> None:
+        """Held: it goes on firing."""
+        self._held.add(what) if on else self._held.discard(what)
 
     def _quiet(self) -> None:
         """The gesture guide shows nothing meanwhile."""
         self._quiet_at = time.monotonic() + RENEW_MS / 1000
         pause_guide()
 
-    # ---- keys and buttons ----
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        key = int(event.key())
-        if event.isAutoRepeat():
-            return
-        if self._choosing_key:
-            if key == Qt.Key.Key_Escape or key not in NOT_FOR_FIRING:
-                if key != Qt.Key.Key_Escape:
-                    self.fire_key = key
-                    self._store()
-                self._choosing_key = False
-                self.btn_key.setText(f"{self._key_name()} – change…")
-            return
-        flying_now = self.part in (PLAY, CHECK_TURN, CHECK_PUSH)
-        if key == Qt.Key.Key_Escape:
-            self.pause() if flying_now else self.reject()
-        elif self.part == PLAY and key == self.fire_key:
-            self._held.add(key)
-            self.game.firing = True
-        elif self.part == PLAY and key == Qt.Key.Key_P:
-            self.pause()
-        elif not flying_now and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.go()
-
-    def keyReleaseEvent(self, event) -> None:  # noqa: N802
-        if not event.isAutoRepeat():
-            self._held.discard(int(event.key()))
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if self.part == PLAY:
-            self._held.add(event.button())
-
-    mouseDoubleClickEvent = mousePressEvent  # the second of two quick shots  # noqa: N815
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        self._held.discard(event.button())
-
-    def changeEvent(self, event) -> None:  # noqa: N802
-        super().changeEvent(event)
-        if event.type() == event.Type.ActivationChange and not self.isActiveWindow() and self.isVisible():
-            self.pause("ANOTHER WINDOW CAME TO THE FRONT")
-
     def done(self, result: int) -> None:
-        self._timer.stop()
-        self.part = MENU
-        self._store()
         if not self._release():
-            self._log("not all settings are back; Kloopy offers it again when the trackball connects")
+            self.log("not all settings are back; Kloopy offers it again when the trackball connects")
         super().done(result)
