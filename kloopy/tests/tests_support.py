@@ -1,6 +1,7 @@
 """Shared by several test files."""
 
 import atexit
+import itertools
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -9,6 +10,13 @@ from PyQt6.QtGui import QDropEvent, QFontMetrics  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 _app = None
+_numbers = itertools.count(1)
+
+
+def own_name(start: str) -> str:
+    """A name for a guide or window that nothing else uses, also no other test of this run: on Windows a
+    name can still be taken for a moment after its test. Short, for macOS's limit on socket paths."""
+    return f"{start}{os.getpid()}-{next(_numbers)}"
 
 
 def qt_app() -> QApplication:

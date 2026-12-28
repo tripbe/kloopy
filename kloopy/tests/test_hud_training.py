@@ -21,6 +21,7 @@ from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 
+from tests.tests_support import own_name  # noqa: E402
 from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
 
 
@@ -196,7 +197,7 @@ class GuidePauseTests(unittest.TestCase):
 
 class PauseMessageTests(unittest.TestCase):
     def setUp(self):
-        self.name = f"kp{os.getpid()}-{abs(hash(self._testMethodName)) % 1000}"
+        self.name = own_name("kp")
         p = mock.patch.object(hud, "instance_name", return_value=self.name)
         p.start()
         self.addCleanup(p.stop)

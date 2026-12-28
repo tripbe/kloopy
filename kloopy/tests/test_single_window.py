@@ -12,7 +12,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import own_name, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QWidget
 
 from kloopy import platform_support, single_window as sw
@@ -28,7 +28,7 @@ class SingleWindowTests(unittest.TestCase):
 
     def setUp(self):
         # short: with macOS's long temp folder a socket path gets close to its limit (104)
-        self.name = f"kt{os.getpid()}-{abs(hash(self._testMethodName)) % 1000}"
+        self.name = own_name("kt")
 
     def start(self, token="tok", profile=""):
         code = ("import sys; from PyQt6.QtCore import QCoreApplication; a = QCoreApplication([]);"
