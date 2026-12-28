@@ -4,6 +4,30 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
+## Ball modes on a gesture, and long flicks (0.8, agreed 2026-12-28)
+
+Both need new firmware, so they come together. New firmware must work with an older guide and the other way round.
+
+**Ball modes on / off.** Drag Scroll, Drag Action (both sets) and Zoom only work while a button is held, so a gesture,
+which only taps, can't use them. New keys switch them on and off, for gestures and buttons.
+
+- Proposed ways out: any trackball button (it only ends the mode, no click), the same key again, or some seconds
+  without movement (adjustable, or never), as for "Gestures on / off".
+- Open: how the wheels behave while a mode is on, and what a layer change does.
+- The LED ring shows the mode.
+- Guide: a new event for the mode, sent when it changes and after every VAL_EVENTS request, so that a guide started
+  later knows. The guide shows a short message ("Drag Scroll on", with how to end it) and a mark in the tray icon, not
+  the ring.
+
+**Short and long flicks.** What is known is in [EXPERIMENTS.md](EXPERIMENTS.md#short-and-long-flicks).
+
+- First, without new firmware: record real flicks from the gesture events and see whether short and long ones can be
+  told apart. The firmware caps the distance at twice the threshold, which limits what this shows.
+- Gestures without a button fire near that cap: that has to change for long ones.
+- Guide: a second ring outside for the long actions, a line where long begins, and the highlight moving outwards when
+  it is reached. The firmware decides what is long and says so in the move and end events. A direction without a long
+  action does its short one and shows no outer field. Learn gestures needs the long ones too.
+
 ## Gestures per layer: from experimental to tested (started 2026-12-19)
 
 The build option "Gestures per layer (experimental)" (DECISIONS 11) exists for the Nano 2,

@@ -34,6 +34,8 @@ For a new entry, copy this:
 
 ## Short and long flicks
 
+Agreed for 0.8 on 2026-12-28; the plan is in [TODO.md](TODO.md).
+
 **Idea:** the same 8 directions, but a long flick does something else than a short one: up to 16
 actions per layer.
 
