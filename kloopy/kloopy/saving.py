@@ -5,7 +5,7 @@ The user chooses in the Settings window. Either way there is one path per kind o
 * buttons and gestures go through MainWindow._write_single_keycode / _write_full_keymap;
 * the firmware's settings are edited on their pages and picked up by
   _settings_tick() once they have been left alone for a moment;
-* macros and tap/hold slots are drafts until their own "Done", in both modes: half a macro
+* macros and tap/hold slots are drafts until their own Save button, in both modes: half a macro
   must not land on the trackball.
 
 Actions that ask first (importing, moving layers, switching profiles) write when confirmed.
@@ -45,9 +45,10 @@ PART_NAMES = {
     "hardware": "pointer and drag scroll",
     "extras": "drag scroll and drag actions",
     "more": "second drag action, pauses and gesture layers",
+    "long": "long flicks",
     "taphold": "tap/hold slots",
 }
-DRAFT = "taphold"  # written with "Done", like the macros
+DRAFT = "taphold"  # written with its own button, like the macros
 
 
 def part_names(parts) -> List[str]:
@@ -253,7 +254,7 @@ class SavingMixin:
         self._refresh_canvas_and_summary()
 
     def _save_taphold(self) -> bool:
-        """"Done" on the Tap / Hold page."""
+        """"Save Slots" on the Tap / Hold page."""
         panel = self.custom_fw_panel
         if DRAFT not in panel.dirty_parts():
             return True
@@ -273,7 +274,7 @@ class SavingMixin:
 
     def _restore_macros(self, old) -> bool:
         if self.macro_editor.is_dirty():
-            self._report("Finish the macro you are editing first (Done or Cancel).", 6000)
+            self._report("Finish the macro you are editing first (Save Macros or Cancel).", 6000)
             return False
         try:
             self._write_macros(copy.deepcopy(old))

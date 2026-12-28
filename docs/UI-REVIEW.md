@@ -89,7 +89,7 @@ change needs a test in both.
 | Profiles | Save, preview, go back to a backup | Notes, tidy up, export by layer |
 | Macros, Tap / Hold | Shown by name where used | Own pages |
 | Firmware | What runs, ready-made firmware, the unlock page | Own builds, stock firmware, files, bootloader |
-| Memory | | The memory report |
+| Trackball Info | Memory, trackball, USB, firmware | RAM and stacks |
 
 **Rule (decided on 2026-12-25): expert mode has every option.** "Merge" below means one place instead of
 two, and "Remove" only means a button that lost its purpose; no setting disappears. Sketches 6 and 16 to 21
@@ -105,7 +105,7 @@ show the expert pages in full.
 | Button map | keymap, layout |
 | Layout file (VIA only) | layout, for anything else |
 | Layer 0, or its name | L0, base layer |
-| Same as the layer below | transparent, KC_TRNS, ▽ (basic mode) |
+| Same as on layer 0 | transparent, KC_TRNS, ▽ (basic mode) |
 | Nothing | Disabled, No action, KC_NO |
 | Set (an action on a button) | Apply, Assign to Selected Button |
 | Put on trackball (a preview) | Apply to Trackball, Put on Trackball |

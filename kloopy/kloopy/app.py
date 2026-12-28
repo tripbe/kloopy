@@ -25,7 +25,7 @@ from .hid_device import (
     list_connected_ploopy_devices,
 )
 from .keycodes import describe_keycode, format_keycode
-from .macros import MacroNames, MacroSlot, read_slots, write_slots
+from .macros import MACRO_LAYOUTS_FILE, MacroNames, MacroSlot, read_slots, slot_layouts, write_slots
 from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
 
 
@@ -98,7 +98,8 @@ def run_cli_export(
     try:
         info = dev.connect()
         km = dev.get_keymap()
-        macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
+        macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id, getattr(dev, "_serial", "")),
+                            MacroNames(filename=MACRO_LAYOUTS_FILE).get(info.model.model_id, getattr(dev, "_serial", "")))
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -149,7 +150,8 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
         for note in profile.import_notes:
             print(f"Note: {note}", file=sys.stderr)
         current = dev.get_keymap()
-        current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
+        current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id, getattr(dev, "_serial", "")),
+                            MacroNames(filename=MACRO_LAYOUTS_FILE).get(info.model.model_id, getattr(dev, "_serial", "")))
         backup = ProfileStore().save_backup(
             current,
             label=f"cli_import_{in_path.stem}",
@@ -161,7 +163,10 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
             slots = list(profile.macros[: info.macro_count])
             slots += [MacroSlot() for _ in range(info.macro_count - len(slots))]
             write_slots(dev, slots, info.macro_buffer_size)
-            MacroNames().set(info.model.model_id, {i: m.name for i, m in enumerate(slots) if m.name})
+            MacroNames().set(info.model.model_id, {i: m.name for i, m in enumerate(slots) if m.name},
+                             getattr(dev, "_serial", ""))
+            MacroNames(filename=MACRO_LAYOUTS_FILE).set(info.model.model_id, slot_layouts(slots),
+                                                             getattr(dev, "_serial", ""))
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -244,6 +249,7 @@ def run_hud_settings(qt_args) -> int:
     single.showRequested.connect(lambda token: bring_to_front(dialog, token))
     dialog.exec()
     single.close()
+    wheel_guard.remove(app)
     return 0
 
 
@@ -346,6 +352,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Start minimized in the system tray (macOS: menu bar)",
     )
+    parser.add_argument(
+        "--switch-profile",
+        metavar="FILE",
+        help="Put a saved profile on the trackball, after a backup, in Kloopy's window (the gesture guide's "
+        "menu uses this). FILE is its file name in the profiles folder, without a path",
+    )
     # Unknown options are left for Qt (e.g. -style fusion, -platform offscreen)
     args, qt_args = parser.parse_known_args(argv)
     bad = [a for a in qt_args if a.startswith("--")]
@@ -394,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     platform_support.windows_mark_running()
     single = None
     if not (args.offline or args.device):  # a second window would have its own idea of what is saved
-        single = claim(window_name())
+        single = claim(window_name(), args.switch_profile or "")
         if single is None:
             return 0  # already open, perhaps hidden in the tray: it comes to the front
     log_path = setup_file_logging(default_config_dir())
@@ -422,14 +434,21 @@ def main(argv: list[str] | None = None) -> int:
         win = MainWindow()
     if single is not None:
         single.showRequested.connect(lambda token: bring_to_front(win, token))
+        single.profileRequested.connect(win.switch_profile)
+        if args.switch_profile:
+            args.tray = False
+            QTimer.singleShot(0, lambda: win.switch_profile(args.switch_profile))
 
     if args.tray and win.tray_icon is not None:
         win._close_to_tray = True  # for this start only
+        win.update_tray_icon()
     else:
         win.show()
         if "mode" not in ProfileStore().load_ui_state():  # first start, or first after the update
             QTimer.singleShot(0, win.ask_ui_mode)
-    return app.exec()
+    code = app.exec()
+    wheel_guard.remove(app)
+    return code
 
 
 if __name__ == "__main__":

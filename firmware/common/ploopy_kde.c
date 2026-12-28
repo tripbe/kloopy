@@ -145,6 +145,16 @@ static bool    zoom_mod_down = false;
 static int16_t dragact_acc_x  = 0;
 static int16_t dragact_acc_y  = 0;
 
+/* A ball mode (PK_BALL_*): the same three, but switched on instead of held. */
+#define BALL_STILL_MS 40      /* the flick that switched it on must not scroll ... */
+#define BALL_STILL_MAX_MS 600 /* ... but a ball that never rests may, after this long */
+#define ZOOM_LET_GO_MS 300    /* nobody holds a button: don't keep Ctrl down for the keyboard */
+static uint8_t  ball_mode       = PK_BALL_POINTER;
+static bool     ball_wait_still = false;
+static uint32_t ball_since      = 0;
+static uint32_t ball_last_move  = 0;
+static bool     pk_ball_mode_set(uint8_t mode);
+
 #ifndef PK_TAPPING_TERM
 #    define PK_TAPPING_TERM 200
 #endif
@@ -195,7 +205,7 @@ static uint16_t clamp_dpi(uint16_t d) {
 
 static void pk_update_drag_scroll(void) {
     ds_auto_active = ds_lock_on || ds_layer_on;
-    bool active    = ds_key_active || ds_auto_active;
+    bool active    = ds_key_active || ds_auto_active || ball_mode == PK_BALL_DRAG_SCROLL;
     if (active && !custom_drag_scroll_active) {
         custom_scroll_acc_h = 0.0f;
         custom_scroll_acc_v = 0.0f;
@@ -521,7 +531,7 @@ void pk_refresh_leds(void) {
         return;
     }
 
-    if (custom_drag_scroll_active && (ext_cfg.led_flags & 0x04)) {
+    if ((custom_drag_scroll_active || ball_mode != PK_BALL_POINTER) && (ext_cfg.led_flags & 0x04)) {
         led_pulse_set(idle ? 0 : led_pulse_for(LED_PULSE_DRAG_SCROLL));
         pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], bright);
         return;
@@ -634,6 +644,7 @@ static void pk_set_ext2_defaults(void) {
     ext_cfg.ts_key            = KC_TAB;
     ext_cfg.ts_hold_x10ms     = 100; /* 1 s */
     ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg;
+    ext_cfg.mode_idle         = 0;
 }
 
 static void pk_set_led_ext_defaults(void) {
@@ -728,6 +739,7 @@ void pk_save_config(void) {
 
 static void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
+    if (ext_cfg.mode_idle == 0xFF) ext_cfg.mode_idle = 0;
     if (ext_cfg.led_pulse == 0xFF) ext_cfg.led_pulse = 0; /* never written by older firmware */
     if (!(ext_cfg.led_ext & LED_EXT_SET) || ext_cfg.led_ext == 0xFF) {
         pk_set_led_ext_defaults(); /* neither was this; stored with the next save */
@@ -818,7 +830,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[8] = get_highest_layer(layer_state);
                 data[9] = (custom_drag_scroll_active ? 0x01 : 0) |
                           (sniper_active ? 0x02 : 0) |
-                          (gesture_led_active ? 0x04 : 0) |
+                          (gesture_led_active ? 0x04 : 0) | (ball_mode << 4) |
                           ((ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) ? 0x08 : 0);
                 data[10] = ext_cfg.active_dpi_index;
                 write_u16_be(&data[11], pk_current_cpi());
@@ -954,6 +966,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 pk_more_get(data);
                 break;
 #endif
+#if PK_LONG_FLICKS
+            case VAL_LONG:
+                if (!pk_long_get(data)) {
+                    data[0] = id_unhandled;
+                }
+                break;
+#endif
             case VAL_EXTRAS: {
                 data[3] = ext_cfg.ds2_flags;
                 data[4] = ext_cfg.ds_straighten_pct;
@@ -968,6 +987,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 write_u16_be(&data[18], ext_cfg.ts_key);
                 data[20] = ext_cfg.ts_hold_x10ms;
                 write_u16_be(&data[21], (uint16_t)ext_cfg.sensor_angle_full);
+                data[23] = ext_cfg.mode_idle; /* PK_CAP3_MODES */
                 break;
             }
             default:
@@ -1079,6 +1099,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     layer_clear();
                     pk_device_apply_runtime();
                     pk_gesture_auto_off(); /* the way back to a pointer, too */
+                    pk_ball_mode_set(PK_BALL_POINTER);
                     if (data[4] > 0) {
                         layer_on(data[4]);
                     }
@@ -1089,13 +1110,21 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                         pk_gesture_auto_off();
                     } else if ((data[4] == PK_GESTURE_AUTO_LEARN || data[4] == PK_GESTURE_AUTO_PRACTICE) &&
                                pk_events_active() && (ext_cfg.gesture_flags & 0x01)) {
+                        pk_ball_mode_set(PK_BALL_POINTER);
                         pk_gesture_auto_set((pk_gesture_auto_t)data[4]);
                     } else {
                         data[0] = id_unhandled;
                     }
                     break;
                 }
+                if (data[3] == RT_TARGET_BALL_MODE) {
+                    if (!pk_ball_mode_set(data[4])) {
+                        data[0] = id_unhandled;
+                    }
+                    break;
+                }
                 if (data[3] == RT_TARGET_DRAG_SCROLL) {
+                    pk_ball_mode_set(PK_BALL_POINTER);
                     on = data[4] == RT_ACTION_TOGGLE ? !ds_key_active : data[4] == RT_ACTION_ON;
                     pk_ds_key_set(on);
                 } else if (data[3] == RT_TARGET_SNIPER) {
@@ -1117,6 +1146,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 pk_more_set(data);
                 break;
 #endif
+#if PK_LONG_FLICKS
+            case VAL_LONG:
+                if (!pk_long_set(data)) {
+                    data[0] = id_unhandled;
+                }
+                break;
+#endif
             case VAL_EXTRAS: {
                 ext_cfg.ds2_flags         = data[3];
                 ext_cfg.ds_straighten_pct = data[4] > 100 ? 100 : data[4];
@@ -1130,6 +1166,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 ext_cfg.ts_mods       = data[17] ? data[17] : MOD_LALT;
                 ext_cfg.ts_key        = read_u16_be(&data[18]) & 0xFF;
                 ext_cfg.ts_hold_x10ms = data[20];
+                ext_cfg.mode_idle     = data[23] == 0xFF ? 0 : data[23];
                 {
                     int16_t a = (int16_t)read_u16_be(&data[21]);
                     if (a > 180) a = 180;
@@ -1174,7 +1211,7 @@ uint8_t pk_gesture_flags(void) {
 static bool gesture_key_down = false;
 
 static void pk_gesture_led_sync(void) {
-    bool on = gesture_key_down || pk_gesture_auto_get() != PK_GESTURE_AUTO_OFF;
+    bool on = gesture_key_down || (pk_gesture_auto_get() != PK_GESTURE_AUTO_OFF && ball_mode == PK_BALL_POINTER);
     if (on != gesture_led_active) {
         gesture_led_active = on;
         leds_dirty         = true;
@@ -1211,7 +1248,125 @@ static void pk_zoom_set(uint8_t mod) {
     custom_scroll_acc_v = 0.0f;
 }
 
-bool pk_gesture_fire(uint8_t direction) {
+uint8_t pk_ball_mode(void) {
+    return ball_mode;
+}
+
+uint8_t pk_ball_mode_idle_s(void) {
+    if (ext_cfg.mode_idle == PK_BALL_IDLE_NEVER) {
+        return 0;
+    }
+    return ext_cfg.mode_idle ? ext_cfg.mode_idle : PK_BALL_IDLE_DEFAULT_S;
+}
+
+/* False: there is no such mode in this firmware. */
+static bool pk_ball_mode_set(uint8_t mode) {
+    if (mode > PK_BALL_ZOOM_CMD || (mode == PK_BALL_DRAG_ACTION_2 && !PK_OPT_MORE_SETTINGS)) {
+        return false;
+    }
+    if (mode == ball_mode) {
+        return true;
+    }
+    if (mode != PK_BALL_POINTER && pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN) {
+        pk_gesture_auto_off();
+    }
+    /* whatever was on or held; its release changes nothing more */
+    ball_mode = mode;
+    pk_zoom_set(mode == PK_BALL_ZOOM ? MOD_BIT(KC_LCTL) : mode == PK_BALL_ZOOM_CMD ? MOD_BIT(KC_LGUI) : 0);
+    dragact_active  = mode == PK_BALL_DRAG_ACTION || mode == PK_BALL_DRAG_ACTION_2;
+    dragact_set     = mode == PK_BALL_DRAG_ACTION_2 ? 1 : 0;
+    dragact_paused  = false;
+    dragact_acc_x   = 0;
+    dragact_acc_y   = 0;
+    ball_wait_still = mode != PK_BALL_POINTER;
+    ball_since      = timer_read32();
+    ball_last_move  = ball_since;
+    pk_ds_key_set(false); /* also updates drag scroll and the LEDs */
+    pk_gesture_led_sync();
+    pk_trigger_blink(mode != PK_BALL_POINTER ? 1 : 2);
+    return true;
+}
+
+/* With every pointing report, before the ball's movement is used. */
+static void pk_ball_mode_motion(report_mouse_t *mouse_report) {
+    if (ball_mode == PK_BALL_POINTER) {
+        return;
+    }
+    bool moved = mouse_report->x != 0 || mouse_report->y != 0;
+    if (ball_wait_still) {
+        if (timer_elapsed32(ball_since) >= BALL_STILL_MAX_MS ||
+            (!moved && timer_elapsed32(ball_last_move) >= BALL_STILL_MS)) {
+            ball_wait_still = false;
+        } else {
+            mouse_report->x = 0;
+            mouse_report->y = 0;
+        }
+    }
+    if (moved) {
+        ball_last_move = timer_read32();
+    }
+}
+
+static void pk_ball_mode_housekeeping(void) {
+    if (ball_mode == PK_BALL_POINTER) {
+        return;
+    }
+    uint32_t rest = timer_elapsed32(ball_last_move);
+    if (zoom_mod_down && rest >= ZOOM_LET_GO_MS) {
+        unregister_mods(zoom_mod); /* the next movement presses it again */
+        zoom_mod_down = false;
+    }
+    uint8_t idle = pk_ball_mode_idle_s();
+    if (idle != 0 && rest >= (uint32_t)idle * 1000) {
+        pk_ball_mode_set(PK_BALL_POINTER);
+    }
+}
+
+#if PK_LONG_FLICKS
+/* The long action of a direction, or KC_NO. Looked up like the short one, from the top layer down;
+ * a layer with a short action of its own hides the long ones below it. */
+static uint16_t pk_long_key(uint8_t direction) {
+    layer_state_t layers = layer_state | default_layer_state;
+    uint8_t       col    = PK_GESTURE_CELL_COL + direction;
+    if ((ext_cfg.gesture_flags & 0x04) && (direction & 0x01)) {
+        return KC_NO; /* four directions only */
+    }
+    for (int8_t layer = 7; layer >= 0; layer--) {
+        if (layer >= DYNAMIC_KEYMAP_LAYER_COUNT || !((layers >> layer) & 1 || layer == 0)) {
+            continue;
+        }
+        uint16_t kc = pk_more.long_keys[layer][direction];
+        if (kc != KC_NO) {
+            return kc;
+        }
+        if (keymap_key_to_keycode(layer, MAKE_KEYPOS(0, col)) != KC_TRNS) {
+            return KC_NO;
+        }
+    }
+    return KC_NO;
+}
+#endif
+
+uint16_t pk_long_limit(void) {
+#if PK_LONG_FLICKS
+    if (pk_more.long_flags & PK_LONG_ON) {
+        return pk_more.long_limit ? pk_more.long_limit : PK_LONG_DEFAULT;
+    }
+#endif
+    return 0;
+}
+
+uint8_t pk_long_directions(void) {
+    uint8_t mask = 0;
+#if PK_LONG_FLICKS
+    for (uint8_t i = 0; i < 8; i++) {
+        mask |= pk_long_key(i) != KC_NO ? 1 << i : 0;
+    }
+#endif
+    return mask;
+}
+
+bool pk_gesture_fire(uint8_t direction, bool is_long) {
     click_gesture_pending = false; /* a gesture fired (or was filtered): no click */
     pk_taphold_gesture_fired();
     if (!(ext_cfg.gesture_flags & 0x01) || direction >= 8) {
@@ -1221,6 +1376,18 @@ bool pk_gesture_fire(uint8_t direction) {
     if ((ext_cfg.gesture_flags & 0x04) && (direction & 0x01)) {
         return false;
     }
+#if PK_LONG_FLICKS
+    uint16_t long_kc = is_long ? pk_long_key(direction) : KC_NO;
+    if (long_kc != KC_NO) {
+        pk_tap_action(long_kc);
+        if (ext_cfg.gesture_flags & 0x02) {
+            pk_trigger_blink(1);
+        }
+        return true;
+    }
+#else
+    (void)is_long;
+#endif
 #if PK_OPT_LAYER_GESTURES
     /* A tap of the direction's virtual cell, through QMK's normal key handling: layers
      * (TO/TG/MO), transparency, macros and Kloopy's own keycodes all work as gestures. */
@@ -1303,6 +1470,7 @@ void housekeeping_task_user(void) {
     if (pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN && !pk_events_active()) {
         pk_gesture_auto_off(); /* the guide that started it is gone */
     }
+    pk_ball_mode_housekeeping();
     pk_events_housekeeping(); /* after everything that switches the mode or the layer */
     pk_events_layer_task();
     pk_gesture_led_sync();
@@ -1436,6 +1604,19 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
 
+    /* A ball mode: any real button only ends it. Another mode's key switches over. */
+    static uint8_t mode_ended_by = 0xFF;
+    if (real_button && record->event.pressed && ball_mode != PK_BALL_POINTER &&
+        (keycode < PKC_MODE_DRAG_SCROLL || keycode > PKC_MODE_ZOOM_CMD)) {
+        mode_ended_by = record->event.key.col;
+        pk_ball_mode_set(PK_BALL_POINTER);
+        return false;
+    }
+    if (!record->event.pressed && record->event.key.col == mode_ended_by) {
+        mode_ended_by = 0xFF;
+        return false;
+    }
+
     if (!pk_taphold_process(keycode, record)) {
         return false;
     }
@@ -1463,8 +1644,18 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
             }
             return false;
 
+        case PKC_MODE_DRAG_SCROLL ... PKC_MODE_ZOOM_CMD:
+            if (record->event.pressed) {
+                uint8_t want = keycode - PKC_MODE_DRAG_SCROLL + PK_BALL_DRAG_SCROLL;
+                pk_ball_mode_set(ball_mode == want ? PK_BALL_POINTER : want);
+            }
+            return false;
+
         case PKC_ZOOM:
         case PKC_ZOOM_CMD:
+            if (!record->event.pressed && ball_mode != PK_BALL_POINTER) {
+                return false; /* held when a mode was switched on */
+            }
             pk_zoom_set(!record->event.pressed ? 0 : keycode == PKC_ZOOM ? MOD_BIT(KC_LCTL) : MOD_BIT(KC_LGUI));
             return false;
 
@@ -1562,6 +1753,9 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case PKC_DRAG_ACTION_2:
 #endif
         case PKC_DRAG_ACTION:
+            if (!record->event.pressed && ball_mode != PK_BALL_POINTER) {
+                return false; /* as above */
+            }
             dragact_active = record->event.pressed;
             dragact_set    = keycode == PKC_DRAG_ACTION ? 0 : 1;
             dragact_paused = false;
@@ -1696,6 +1890,7 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
     /* Gestures first, as when they were a QMK module (ran before the kb/user hooks): the
      * movement of a gesture never reaches the code below. */
     mouse_report = pk_gesture_task(mouse_report);
+    pk_ball_mode_motion(&mouse_report);
     pk_bootguard_motion(mouse_report.x, mouse_report.y);
     pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {

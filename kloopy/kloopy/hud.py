@@ -16,7 +16,7 @@ Settings (hud.json in Kloopy's settings folder) are read again when the file cha
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 import json
 import logging
 import math
@@ -38,6 +38,7 @@ from PyQt6.QtCore import (
     QPointF,
     QRect,
     QRectF,
+    QSize,
     QThread,
     QTimer,
     QVariantAnimation,
@@ -45,7 +46,7 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
@@ -60,13 +61,14 @@ from .custom_channel import (
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    EVT_BALL_MODE,
     EVT_LAYER,
     GESTURE_NONE,
     CustomChannelClient,
     GestureEvent,
     parse_event,
 )
-from .devices import GESTURE_ARROWS, layer_gesture_codes, names_in_effect
+from .devices import GESTURE_ARROWS, key_in_effect, layer_gesture_codes, names_in_effect
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 
 log = logging.getLogger("kloopy.hud")
@@ -80,6 +82,10 @@ IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5
 SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
+PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
+BALL_MODE_NAMES = {1: "Drag Scroll", 2: "Drag action", 3: "Drag action 2", 4: "Zoom", 5: "Zoom"}
+BALL_MODE_MARKS = {1: "S", 2: "D", 3: "D", 4: "Z", 5: "Z"}  # on the tray icon
+BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
 HELD_FAINT = 0.25    # ... to this share of its opacity
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
@@ -100,6 +106,13 @@ THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
 
 
 LAYER_MESSAGES = ("off", "wheel", "all")
+
+
+# what a trackball can have its own value for (hud.json "trackballs": {serial: {key: value}});
+# everything else (the look, the tray, pausing, the log) is the same for all trackballs
+PER_TRACKBALL_KEYS = ("trackball_on", "delay_ms", "size", "position", "offset", "buttons",
+                      "action_message", "action_message_ms", "layer_message", "layer_message_ms",
+                      "learn_carry_out")
 
 
 @dataclass
@@ -127,6 +140,8 @@ class HudSettings:
     action_message_ms: int = 800   # ... for this long (300-3000)
     layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
     layer_message_ms: int = 800    # ... for this long (300-3000)
+    trackball_on: bool = True      # per trackball only: the guide for this trackball (off: ignored)
+    trackballs: Dict[str, Dict[str, object]] = field(default_factory=dict)  # serial → what differs
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -139,7 +154,8 @@ class HudSettings:
             s.buttons = d["buttons"]
         if isinstance(d.get("debug"), bool):
             s.debug = d["debug"]
-        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message"):
+        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message",
+                    "trackball_on"):
             if isinstance(d.get(key), bool):
                 setattr(s, key, d[key])
         if d.get("style") in STYLES:
@@ -173,7 +189,29 @@ class HudSettings:
             s.layer_message = d["layer_message"]
         if d.get("position") in ("pointer", "center"):
             s.position = d["position"]
+        if isinstance(d.get("trackballs"), dict):
+            s.trackballs = {serial: own for serial, raw in d["trackballs"].items()
+                            if isinstance(serial, str) and serial and isinstance(raw, dict)
+                            and (own := _valid_own(raw))}
         return s
+
+    def for_trackball(self, serial: str) -> "HudSettings":
+        """The settings for one trackball: these, with what it has of its own on top. Without
+        a serial number, or with nothing of its own, these."""
+        own = self.trackballs.get(serial) if serial else None
+        return replace(self, **own) if own else self
+
+
+def _valid_own(raw: dict) -> Dict[str, object]:
+    """A trackball's own values from hud.json: only per-trackball keys, each valid as it is
+    (an invalid or out-of-range one is left out, so the value for all counts)."""
+    own = {}
+    for key in PER_TRACKBALL_KEYS:
+        if key in raw:
+            value = getattr(HudSettings.from_dict({key: raw[key]}), key)
+            if value == raw[key] and type(value) is type(raw[key]):
+                own[key] = value
+    return own
 
 
 def settings_path() -> Path:
@@ -298,12 +336,13 @@ def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] =
 KC_TRNS = 0x0001
 
 
-def load_layer_names(model_id: str) -> Dict[int, str]:
-    """The layer names the user gave in Kloopy (layer_names.json); {} if none."""
+def load_layer_names(model_id: str, serial: str = "") -> Dict[int, str]:
+    """The layer names the user gave in Kloopy (layer_names.json): the trackball's own (by
+    serial number), else its model's; {} if none."""
     from .macros import MacroNames  # late import: keeps the guide's start light
 
     try:
-        return MacroNames(filename="layer_names.json").get(model_id)
+        return MacroNames(filename="layer_names.json").get(model_id, serial)
     except Exception:
         return {}
 
@@ -319,12 +358,13 @@ def layer_names_with_defaults(model, stored: Dict[int, str]) -> Dict[int, str]:
     return names
 
 
-def load_macro_names(model_id: str) -> Dict[int, str]:
-    """The macro names the user gave in Kloopy (macro_names.json); {} if none."""
+def load_macro_names(model_id: str, serial: str = "") -> Dict[int, str]:
+    """The macro names the user gave in Kloopy (macro_names.json): the trackball's own, else
+    its model's; {} if none."""
     from .macros import MacroNames
 
     try:
-        return MacroNames().get(model_id)
+        return MacroNames().get(model_id, serial)
     except Exception:
         return {}
 
@@ -337,11 +377,12 @@ def apply_action_names() -> None:
     set_action_names(load_action_names())
 
 
-def load_action_names_per_layer(model_id: str) -> Dict[int, Dict[int, str]]:
-    """The names the user gave to actions on one layer only: layer → keycode → name."""
+def load_action_names_per_layer(model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
+    """The names the user gave to actions on one layer only: layer → keycode → name, the
+    trackball's own, else its model's."""
     from .macros import load_layer_action_names
 
-    return load_layer_action_names(model_id)
+    return load_layer_action_names(model_id, serial=serial)
 
 
 def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
@@ -372,6 +413,7 @@ class DeviceLink:
         self.device = device
         self.key = key
         self.serial = serial  # USB serial number: finds the user's name for it; never logged
+        self.keep_lease = False  # stop() leaves the event lease running (guide paused for training)
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -387,6 +429,8 @@ class DeviceLink:
         self.active_layer = 0  # the trackball's highest active layer (VAL_INFO), for the tray
         self.layer_colors: Dict[int, str] = {}  # "#rrggbb" per layer: the A+ LED colours, else Kloopy's
         self.wheel_cfg = None  # CustomFwConfig with wheels + hardware (A+), for the wheel rows
+        self.long = None  # LongFlicks: the long flicks' actions (firmware with has_long)
+        self.ball_mode = 0  # BALL_* now (EVT_BALL_MODE), 0 = the pointer
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 
@@ -437,12 +481,13 @@ class DeviceLink:
         self.labels_at = time.monotonic()
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
-        self.macro_names = load_macro_names(self.device.model.model_id)
+        model_id = self.device.model.model_id  # with the serial: this trackball's own names
+        self.macro_names = load_macro_names(model_id, serial=self.serial)
         self.layer_names = layer_names_with_defaults(
-            self.device.model, load_layer_names(self.device.model.model_id))
+            self.device.model, load_layer_names(model_id, serial=self.serial))
         if self.sets_action_names:
             apply_action_names()
-        self.action_names = load_action_names_per_layer(self.device.model.model_id)
+        self.action_names = load_action_names_per_layer(model_id, serial=self.serial)
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col
@@ -460,10 +505,25 @@ class DeviceLink:
 
             self.wheel_cfg = CustomFwConfig(wheels=self.client.read_wheels(),
                                             hardware=self.client.read_hardware())
+        if tel is not None and getattr(tel, "has_long", False):
+            try:
+                self.long = self.client.read_long()
+            except Exception as exc:
+                log.info("%s: long flicks not read: %s", self.log_name(), exc)
+                self.long = None
+
+    @property
+    def base_layer(self) -> int:
+        """1 on an A+ with the older left-hand setting (its layer 1 stays on, so a transparent
+        key takes layer 1's action first), else 0. From the hardware flags read with the
+        wheel settings: no extra USB traffic."""
+        from .way_out import base_layer
+
+        return base_layer(self.device.model, self.wheel_cfg)
 
     def picture(self, layer: int, width: int, height: int, theme: Optional[RingTheme] = None):
         """The trackball as Kloopy draws it (canvas.TrackballCanvas), with `layer`'s actions
-        (transparent buttons from layer 0), its wheel turning and colour, in the guide's theme,
+        (transparent buttons from the layer below that is on), its wheel turning and colour, in the guide's theme,
         for the panel beside the ring. A QPixmap of width x height."""
         from PyQt6.QtGui import QPalette
 
@@ -487,11 +547,10 @@ class DeviceLink:
         c.setPalette(pal)
         c.setMinimumSize(0, 0)
         rows = [r[:model.cols] for r in self.keymap] or [[KC_TRNS] * model.cols]
-        own = rows[layer] if layer < len(rows) else rows[0]
-        keys = [rows[0][i] if i < len(own) and own[i] == KC_TRNS and i < len(rows[0]) else
-                (own[i] if i < len(own) else KC_TRNS) for i in range(model.cols)]
+        base = self.base_layer
+        keys = [key_in_effect(rows, layer, i, base)[0] for i in range(model.cols)]
         c.set_layer_state(layer, keys)
-        c.set_button_names(names_in_effect(rows, layer, self.action_names))
+        c.set_button_names(names_in_effect(rows, layer, self.action_names, base))
         c._selected_col = -1  # nothing selected in the guide's picture
         c.set_label_overrides({QK_MACRO + i: f"M{i}\n{n}" for i, n in self.macro_names.items() if n})
         c.set_custom_ring_colors({i: QColor(self.layer_color(i)) for i in range(8)})
@@ -527,15 +586,15 @@ class DeviceLink:
 
     def buttons_for(self, layer: int) -> List[Tuple[str, str, str]]:
         """(button, action, keys) for each real button with `layer` on top, for the panel
-        beside the ring. A transparent button shows layer 0's action, as for the gestures."""
+        beside the ring. A transparent button shows the action of the layer below that is on
+        (layer 0, or 1 on an A+ with the older left-hand setting), as for the gestures."""
         model = self.device.model
         rows = self.keymap or []
-        names = names_in_effect(rows, layer, self.action_names)
+        base = self.base_layer
+        names = names_in_effect(rows, layer, self.action_names, base) if rows else {}
         out = []
         for c in range(model.real_cols):
-            kc = rows[layer][c] if layer < len(rows) and c < len(rows[layer]) else KC_TRNS
-            if kc == KC_TRNS and rows:
-                kc = rows[0][c] if c < len(rows[0]) else 0
+            kc = key_in_effect(rows, layer, c, base)[0] if rows else 0
             if QK_TO <= kc <= QK_TO | 0x1F:
                 action, keys = self.layer_title(kc & 0x1F), "Switch layer"
             else:
@@ -546,14 +605,42 @@ class DeviceLink:
     def layer_title(self, layer: int) -> str:
         return self.layer_names.get(layer) or f"Layer {layer}"
 
+    def long_code(self, layer: int, direction: int) -> int:
+        """The long flick's action with `layer` on top, as the firmware looks it up: from the
+        top layer down (with the left-hand base layer), a layer with its own short gesture
+        hides long ones below it, a transparent one lets the next one through. 0 = none."""
+        if self.long is None or not self.cells:
+            return 0
+        top = min(max(layer, 0), len(self.cells) - 1)
+        for n in sorted({i for i in (top, self.base_layer, 0) if i <= top}, reverse=True):
+            code = self.long.keys[n][direction] if n < len(self.long.keys) else 0
+            if code:
+                return code
+            if direction < len(self.cells[n]) and self.cells[n][direction] != KC_TRNS:
+                return 0
+        return 0
+
+    def long_labels_for(self, layer: int, dirs) -> List[Tuple[str, str]]:
+        """The outer band's labels: for the directions the firmware says have a long action
+        now (START/AUTO long_dirs); ("", "") for the others."""
+        out = []
+        for d in range(8):
+            kc = self.long_code(layer, d) if d in dirs else 0
+            if QK_TO <= kc <= QK_TO | 0x1F:
+                out.append((self.layer_title(kc & 0x1F), "Switch layer"))
+            else:
+                out.append(gesture_label(kc, self.macro_names) if kc else ("", ""))
+        return out
+
     def labels_for(self, layer: int) -> List[Tuple[str, str]]:
         """The ring's labels while `layer` is the active one. Per-layer cells that are
-        transparent show layer 0's (layers switched with Switch to Layer sit on layer 0)."""
+        transparent show the action from the layer below that is on (devices.key_in_effect)."""
         if not self.per_layer or not self.cells:
             return self.labels
         out = []
-        names = names_in_effect(self.cells, layer, self.action_names)
-        for d, kc in enumerate(layer_gesture_codes(self.cells, layer)):
+        base = self.base_layer
+        names = names_in_effect(self.cells, layer, self.action_names, base)
+        for d, kc in enumerate(layer_gesture_codes(self.cells, layer, base)):
             if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
                 out.append((self.layer_title(kc & 0x1F), "Switch layer"))
             else:
@@ -577,7 +664,8 @@ class DeviceLink:
 
     def stop(self) -> None:
         try:
-            self.client.request_events(0)
+            if not self.keep_lease:  # another program (Kloopy's training) may be using it
+                self.client.request_events(0)
         except Exception:
             pass
         try:
@@ -869,23 +957,34 @@ def make_layer_surface(widget: QWidget) -> Optional[QObject]:
 
 
 class GestureRing(QWidget):
-    """Transparent, click-through ring with the gesture actions."""
+    """Transparent, click-through ring with the gesture actions. Mode "embedded" (with a
+    parent): an ordinary child widget for another window (Kloopy's training), that follows
+    the size its layout gives it, centred, and never fades, hides or moves itself."""
 
-    def __init__(self, mode: str, size: int = 360) -> None:
-        flags = (
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowTransparentForInput
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-        )
-        super().__init__(None, flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        # macOS hides tool windows while their app is inactive, and the guide never is active
-        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        self.setWindowTitle("Kloopy gesture guide")
+    def __init__(self, mode: str, size: int = 360, parent: Optional[QWidget] = None) -> None:
+        if mode == "embedded":
+            super().__init__(parent)
+        else:
+            flags = (
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowStaysOnTopHint
+                | Qt.WindowType.Tool
+                | Qt.WindowType.WindowTransparentForInput
+                | Qt.WindowType.WindowDoesNotAcceptFocus
+            )
+            super().__init__(None, flags)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            # macOS hides tool windows while their app is inactive, and the guide never is active
+            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+            self.setWindowTitle("Kloopy gesture guide")
         self.mode = mode
+        self.embedded = mode == "embedded"
+        self.target = GESTURE_NONE  # set_target: the direction asked for (training)
+        # long flicks: an outer band for the directions that have a long action now
+        self.long_labels: List[Tuple[str, str]] = []  # per direction, ("", "") = none; [] = no band
+        self.hot_long = False    # the ball is past where long begins (MOVE is_long)
+        self.fired_long = False  # the flash is the long action (END is_long)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
         self.title = ""  # the active layer, when gestures are per layer
@@ -919,12 +1018,35 @@ class GestureRing(QWidget):
         self.text_scale = 1.0
         self.offset = "center"
         self.set_ring_size(size)
+        if self.embedded:
+            self.opacity = 1.0
+            self.setMinimumSize(120, 120)
 
     # -- state --
 
     def set_ring_size(self, size: int) -> None:
+        if self.embedded:  # the layout decides (resizeEvent)
+            self.ring_size = max(1, min(self.width(), self.height())) if self.isVisible() else size
+            self.update()
+            return
         self.ring_size = size
         self.resize(size + self.panel_width(), size)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        return QSize(self.ring_size, self.ring_size) if self.embedded else super().sizeHint()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if self.embedded:
+            self.ring_size = max(1, min(self.width(), self.height()))
+        super().resizeEvent(event)
+
+    def set_target(self, direction: int) -> None:
+        """The direction asked for (GESTURE_NONE: none): a thick dashed outline around its
+        part of the ring, without fill, so it can't be taken for where the ball points (hot,
+        fired), also without colour; both show when they meet. Kept by begin() and rest()."""
+        if direction != self.target:
+            self.target = direction
+            self.update()
 
     def panel_width(self) -> int:
         if self.picture is not None:
@@ -979,15 +1101,27 @@ class GestureRing(QWidget):
     def begin(self, threshold: int) -> None:
         self.vector, self.threshold = (0, 0), max(1, threshold)
         self.hot = self.fired = GESTURE_NONE
+        self.hot_long = self.fired_long = False
         self.update()
 
-    def move_to(self, x: int, y: int, direction: int) -> None:
-        self.vector, self.hot = (x, y), direction
+    def move_to(self, x: int, y: int, direction: int, is_long: bool = False) -> None:
+        self.vector, self.hot, self.hot_long = (x, y), direction, is_long
         self.update()
 
-    def flash(self, direction: int) -> None:
+    def flash(self, direction: int, is_long: bool = False) -> None:
         self.fired, self.hot = direction, direction
+        self.fired_long = self.hot_long = is_long
         self.update()
+
+    def set_long(self, labels: List[Tuple[str, str]]) -> None:
+        """The long flicks' actions per direction for the outer band; [] or all empty: none
+        (the ring as before)."""
+        labels = list(labels) if any(n for n, _k in labels) else []
+        if labels != self.long_labels:
+            self.long_labels = labels
+            self.update()
+
+    LONG_SCALE = 0.76  # with long flicks, the ring of short ones takes this share of the size
 
     def show_message(self, text: str, center: Optional[QPoint]) -> None:
         """Only `text` in a small pill where the ring would be (after a quick gesture, or a
@@ -1007,6 +1141,10 @@ class GestureRing(QWidget):
 
     def clear_message(self) -> None:
         """Gone at once (a new gesture replaces it)."""
+        if self.embedded:
+            self.message = ""
+            self.update()
+            return
         if getattr(self, "message", ""):
             self.message = ""
             self._fade.stop()
@@ -1023,11 +1161,12 @@ class GestureRing(QWidget):
     def rest(self) -> None:
         """Back to rest between gestures, for a ring that stays open: no path, nothing lit."""
         self.vector, self.hot, self.fired = (0, 0), GESTURE_NONE, GESTURE_NONE
+        self.hot_long = self.fired_long = False
         self.update()
 
     def dim(self, level: float) -> None:
         """Fade to `level` and stay visible (a ring held open that isn't in use)."""
-        if not self.isVisible():
+        if not self.isVisible() or self.embedded:
             return
         self._fade.stop()
         self._fade.setStartValue(self.opacity)
@@ -1044,6 +1183,10 @@ class GestureRing(QWidget):
     # -- showing --
 
     def show_at(self, center: Optional[QPoint]) -> None:
+        if self.embedded:  # its window places it
+            self.show()
+            self.update()
+            return
         screen = QGuiApplication.screenAt(center) if center is not None else None
         screen = screen or QGuiApplication.primaryScreen()
         geo = screen.geometry() if screen else QRect(0, 0, 1920, 1080)
@@ -1070,7 +1213,7 @@ class GestureRing(QWidget):
         self.update()
 
     def fade_out(self) -> None:
-        if not self.isVisible():
+        if not self.isVisible() or self.embedded:
             return
         self._fade.stop()
         self._fade.setStartValue(self.opacity)
@@ -1097,17 +1240,124 @@ class GestureRing(QWidget):
         started = time.perf_counter()
         try:
             if getattr(self, "message", ""):
-                self._paint_message(QPainter(self))
+                self._paint_message(self._painter())
                 return
-            self._paint(QPainter(self))
+            if self.long_labels:  # the short ones move in, the long ones get the outer band
+                self._paint(self._painter(), ring=False)
+                self._paint(self._inner_painter(), panel=False)
+                self._paint_long(self._painter())
+            else:
+                self._paint(self._painter())
             if getattr(self, "hint", ()):
-                self._paint_hint(QPainter(self))
+                self._paint_hint(self._painter())
+            if 0 <= self.target < 8:
+                self._paint_target(self._inner_painter() if self.long_labels else self._painter())
         finally:
             took = time.perf_counter() - started
             self.paints = getattr(self, "paints", 0) + 1
             self.paint_max = max(getattr(self, "paint_max", 0.0), took)
 
-    def _paint(self, p: QPainter) -> None:
+    def _painter(self) -> QPainter:
+        """A painter for one layer of the picture; embedded, the ring sits in the middle."""
+        p = QPainter(self)
+        if self.embedded:
+            p.translate((self.width() - self.ring_size) / 2, (self.height() - self.ring_size) / 2)
+        return p
+
+    def _paint_target(self, p: QPainter) -> None:
+        """The direction asked for: a thick dashed outline of its part of the ring, no fill."""
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        radius = size / 2 - 2
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        half = (45.0 if self.four_way else 22.5) - 2.0
+        mid = -45.0 * self.target  # E first, clockwise on screen; Qt counts anticlockwise
+        width = max(3.0, size / 70)
+        outer = radius - width / 2
+        inner = radius * 0.5
+        ro = QRectF(c.x() - outer, c.y() - outer, 2 * outer, 2 * outer)
+        ri = QRectF(c.x() - inner, c.y() - inner, 2 * inner, 2 * inner)
+        path = QPainterPath()
+        path.arcMoveTo(ro, mid - half)
+        path.arcTo(ro, mid - half, 2 * half)
+        path.arcTo(ri, mid + half, -2 * half)
+        path.closeSubpath()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(t.back, width + 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(path)  # a halo, so the dashes read on any fill
+        p.setPen(QPen(t.text, width, Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(path)
+        p.end()
+
+    def _inner_painter(self) -> QPainter:
+        """A painter that draws the ring of short flicks smaller, inside the long ones' band."""
+        p = self._painter()
+        c = QPointF(self.ring_x() + self.ring_size / 2, self.ring_size / 2)
+        p.translate(c)
+        p.scale(self.LONG_SCALE, self.LONG_SCALE)
+        p.translate(-c)
+        return p
+
+    def _paint_long(self, p: QPainter) -> None:
+        """The outer band: one field per direction with a long action, its name in it, lit
+        while the ball is past where long begins (the band's inner edge, drawn dashed)."""
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        radius = size / 2 - 2
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        inner = radius * self.LONG_SCALE + 3
+        dirs = self.directions()
+        sweep = 360 / len(dirs) - 4
+        outer_rect = QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2)
+        inner_rect = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
+        p.setPen(QPen(t.faded(120), max(1.5, size / 220), Qt.PenStyle.DashLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, inner - 2, inner - 2)  # where long begins
+        font = QFont(self.font())
+        font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        p.setFont(font)
+        for d in dirs:
+            name = self.long_labels[d][0] if d < len(self.long_labels) else ""
+            if not name:
+                continue
+            start = -45 * d - sweep / 2
+            path = QPainterPath()
+            path.arcMoveTo(inner_rect, start)
+            path.arcTo(outer_rect, start, sweep)
+            path.arcTo(inner_rect, start + sweep, -sweep)
+            path.closeSubpath()
+            fired = d == self.fired and self.fired_long
+            lit = fired or (d == self.hot and self.hot_long)
+            p.setPen(QPen(t.edge or t.faded(70), max(1.2, size / 300)))
+            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.fill(10))
+            p.drawPath(path)
+            angle = math.radians(45 * d)
+            mid = (radius + inner) / 2
+            pt = c + QPointF(math.cos(angle), math.sin(angle)) * mid
+            # along the band, upright: at the sides it reads downwards (E) or upwards (W)
+            width = math.radians(sweep) * mid * 0.92
+            turn = (45 * d + 90) % 360
+            if 90 < turn < 270:
+                turn = (turn + 180) % 360
+            text = fm.elidedText(name, Qt.TextElideMode.ElideRight, width)
+            p.save()
+            p.translate(pt)
+            p.rotate(turn)
+            p.setPen(t.on_accent if lit else t.text)
+            p.drawText(QRectF(-width / 2, -fm.height() / 2, width, fm.height()),
+                       int(Qt.AlignmentFlag.AlignCenter), text)
+            p.restore()
+        p.end()
+
+    def _paint(self, p: QPainter, panel: bool = True, ring: bool = True) -> None:
         t = self.theme()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity * self.max_opacity)
@@ -1115,10 +1365,15 @@ class GestureRing(QWidget):
         size = self.ring_size
         c = QPointF(self.ring_x() + size / 2, size / 2)
         radius = size / 2 - 2
-        if self.picture is not None:
+        if not panel:
+            pass
+        elif self.picture is not None:
             self._paint_picture(p, size, t)
         elif self.buttons:
             self._paint_buttons(p, size, t)
+        if not ring:
+            p.end()
+            return
 
         if self.style == "minimal":
             self._paint_minimal(p, c, size, t)
@@ -1490,22 +1745,26 @@ class HudTray(QObject):
         self.act_show.toggled.connect(self._toggle_shown)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
         menu.addSeparator()
-        self.act_learn = menu.addAction("Learn gestures")
-        self.act_learn.setCheckable(True)
-        self.act_learn.triggered.connect(self._learn_clicked)
+        # one icon for both: Kloopy's entries too; everything that writes stays in Kloopy
+        menu.addAction("Open Kloopy").triggered.connect(self.open_kloopy)
+        self._profiles_menu = QMenu("Switch Profile", menu)
+        menu.addMenu(self._profiles_menu)
+        menu.addSeparator()
+        self._end_of_trackballs = menu.addSeparator()
+        # one trackball: its entries right in the menu; several: a submenu each (_fill_trackballs)
+        self._single = _TrackballEntries(self, menu, self._end_of_trackballs)
+        self.act_learn, self.act_layer0 = self._single.act_learn, self._single.act_layer0
+        self._layers_menu = self._single.layers_menu
+        self._subs: List[Tuple[QAction, "_TrackballEntries"]] = []
+        self._subs_key: Optional[tuple] = None
         ctl.learning_changed.connect(self._learning_changed)
         ctl.learning_result.connect(self._learning_result)
-        self.act_layer0 = menu.addAction("Back to layer 0 (drag scroll off)")
-        self.act_layer0.triggered.connect(lambda: self.go_to_layer(0))
-        self._layers_menu = QMenu("Go to layer", menu)
-        menu.addMenu(self._layers_menu)
-        self._layers_shown: Optional[list] = None
         self.layer_result.connect(self._layer_switched)
-        menu.addSeparator()
         menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
         self._menu = menu  # keep it alive
         # names given in Kloopy meanwhile: read again whenever the menu opens
         menu.aboutToShow.connect(lambda: self.sync(self._ctl.settings))
+        menu.aboutToShow.connect(self._fill_profiles)  # read when the menu opens: they change
         self.icon.setContextMenu(menu)
         self.icon.activated.connect(self._activated)
         self._layer_link: Optional[DeviceLink] = None  # the trackball whose layer the icon shows
@@ -1522,7 +1781,7 @@ class HudTray(QObject):
         self.act_show.blockSignals(False)
         self.icon.setToolTip(self.tooltip(settings))
         self.icon.setIcon(self._current_icon(settings))
-        self._fill_layers_menu()
+        self._fill_trackballs()
         self.icon.setVisible(settings.show_icon)
 
     def _layer_changed(self, link: "DeviceLink") -> None:
@@ -1534,28 +1793,82 @@ class HudTray(QObject):
         links = getattr(self._ctl, "links", {}).values()
         return self._followed_link() or next((v for v in links if v is not None), None)
 
-    def _fill_layers_menu(self) -> None:
-        link = self._menu_link()
-        links = getattr(self._ctl, "links", {})
-        live = sum(1 for v in links.values() if v is not None)
-        # with several trackballs, say which one these entries are for
-        tag = f" ({link_label(links, link)})" if link is not None and live > 1 else ""
-        self.act_learn.setText("Learn gestures" + tag)
-        self.act_layer0.setText("Back to layer 0 (drag scroll off)" + tag)
-        self._layers_menu.setTitle("Go to layer" + tag)
-        shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
-        if shown != self._layers_shown:  # only then: rebuilding would close an open menu
-            self._layers_shown = shown
-            self._layers_menu.clear()
-            for i, text in enumerate(shown):
-                self._layers_menu.addAction(text).triggered.connect(lambda _c=False, i=i: self.go_to_layer(i))
-            self._layers_menu.setEnabled(bool(shown))
+    def open_kloopy(self) -> None:
+        """Kloopy's window; a running Kloopy comes to the front."""
+        platform_support.start_detached(platform_support.kloopy_command())
 
-    def go_to_layer(self, layer: int) -> None:
+    def _profile_entries(self) -> list:
+        """Saved profiles (not backups), only for the models connected, or all when none is."""
+        from . import profile_library
+        from .profiles import ProfileStore
+
+        try:
+            entries = profile_library.entries(ProfileStore())
+        except Exception as exc:
+            log.warning("Can't read the profiles: %s", exc)
+            return []
+        models = {l.device.model.model_id for l in self._live_links()}
+        return [e for e in entries if not models or e.device in models]
+
+    def _fill_profiles(self) -> None:
+        """"Switch Profile": Kloopy writes it (backup, checks, Undo, and which trackball when
+        several fit); the guide only asks it to, with the profile's file name."""
+        command = getattr(platform_support, "switch_profile_command", None)
+        entries = self._profile_entries() if command is not None else []
+        self._profiles_menu.clear()
+        for e in entries:
+            self._profiles_menu.addAction(e.name.replace("&", "&&")).triggered.connect(
+                lambda _c=False, name=e.path.name: platform_support.start_detached(
+                    platform_support.switch_profile_command(name)))
+        if not entries:
+            act = self._profiles_menu.addAction("(No saved profiles)" if command is not None
+                                                else "(Needs a newer Kloopy)")
+            act.setEnabled(False)
+
+    def _live_links(self) -> List["DeviceLink"]:
+        links = getattr(self._ctl, "links", {})
+        live = [v for v in links.values() if v is not None]
+        return sorted(live, key=lambda l: (link_label(links, l).casefold(), l.key))
+
+    def _fill_trackballs(self) -> None:
+        """One trackball (or none): its entries in the menu itself, as before. Several: a
+        submenu each, by name, with the same entries; rebuilt only when the trackballs or
+        their names change (rebuilding would close an open menu)."""
+        links = getattr(self._ctl, "links", {})
+        live = self._live_links()
+        several = len(live) > 1
+        for act in (self.act_learn, self.act_layer0, self._layers_menu.menuAction()):
+            act.setVisible(not several)
+        if not several:
+            self._drop_subs()
+            self._single.fill(live[0] if live else None)
+            return
+        key = tuple((l.key, link_label(links, l)) for l in live)
+        if key != self._subs_key:
+            self._drop_subs()
+            self._subs_key = key
+            for link in live:
+                sub = QMenu(link_label(links, link).replace("&", "&&"), self._menu)
+                entries = _TrackballEntries(self, sub, None)
+                self._subs.append((self._menu.insertMenu(self._end_of_trackballs, sub), entries))
+                entries.sub = sub
+        for (_act, entries), link in zip(self._subs, live):
+            entries.fill(link)
+
+    def _drop_subs(self) -> None:
+        for act, entries in self._subs:
+            self._menu.removeAction(act)
+            entries.sub.deleteLater()
+        self._subs, self._subs_key = [], None
+
+    def _entries(self) -> List["_TrackballEntries"]:
+        return [self._single] + [e for _a, e in self._subs]
+
+    def go_to_layer(self, layer: int, link: Optional["DeviceLink"] = None) -> None:
         """In the background, over an own connection: the reader thread owns the link's."""
         from . import live_layer
 
-        link = self._menu_link()
+        link = link or self._menu_link()
         path = getattr(link.device, "device_path", None) if link is not None else None
 
         def work():
@@ -1567,15 +1880,14 @@ class HudTray(QObject):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _learn_clicked(self, checked: bool) -> None:
+    def _learn_clicked(self, link: Optional["DeviceLink"], checked: bool) -> None:
         """The tick follows the firmware's events, not the click: it ends the mode itself too."""
-        self._learning_changed(self._ctl.learning)
-        self._ctl.set_learning(self._menu_link(), checked)
+        self._learning_changed()
+        self._ctl.set_learning(link or self._menu_link(), checked)
 
-    def _learning_changed(self, on: bool) -> None:
-        self.act_learn.blockSignals(True)
-        self.act_learn.setChecked(on)
-        self.act_learn.blockSignals(False)
+    def _learning_changed(self, _on: bool = False) -> None:
+        for entries in self._entries():
+            entries.tick()
 
     def _learning_result(self, ok: bool, text: str) -> None:
         if not ok:
@@ -1590,6 +1902,19 @@ class HudTray(QObject):
         return link if link is not None and self._ctl.links.get(link.key) is link else None
 
     def _current_icon(self, settings: HudSettings) -> QIcon:
+        icon = self._base_icon(settings)
+        if not settings.enabled:
+            return icon
+        mode = next((v.ball_mode for v in getattr(self._ctl, "links", {}).values()
+                     if v is not None and getattr(v, "ball_mode", 0)), 0)
+        if not mode:
+            return icon
+        key = (id(icon), mode)
+        if getattr(self, "_mode_icon_key", None) != key:
+            self._mode_icon_key, self._mode_icon = key, _with_mark(icon, BALL_MODE_MARKS.get(mode, "•"))
+        return self._mode_icon
+
+    def _base_icon(self, settings: HudSettings) -> QIcon:
         if not settings.enabled:
             return self._icon_paused
         link = self._followed_link()
@@ -1613,6 +1938,10 @@ class HudTray(QObject):
             return ("Kloopy gesture guide: no trackball with gesture events "
                     "(firmware without the guide option?)")
         text = f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
+        links = getattr(self._ctl, "links", {})
+        for other in (v for v in links.values() if v is not None and getattr(v, "ball_mode", 0)):
+            text += (f"\n{link_label(links, other)}: {BALL_MODE_NAMES.get(other.ball_mode, 'Ball mode')} on"
+                     " (any button ends it)")
         link = self._followed_link()
         if link is not None:
             layer = link.active_layer
@@ -1668,6 +1997,65 @@ class HudTray(QObject):
         self._dialog.activateWindow()
 
 
+def _with_mark(icon: QIcon, letter: str) -> QIcon:
+    """The tray icon with a small round mark in a corner: a ball mode is on."""
+    pm = icon.pixmap(64, 64)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    box = QRectF(34, 34, 29, 29)
+    p.setPen(QPen(QColor("#111111"), 3))
+    p.setBrush(QColor("#ffd166"))
+    p.drawEllipse(box)
+    font = QFont()
+    font.setBold(True)
+    font.setPixelSize(20)
+    p.setFont(font)
+    p.setPen(QColor("#111111"))
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), letter)
+    p.end()
+    return QIcon(pm)
+
+
+class _TrackballEntries:
+    """One trackball's entries in the tray menu: Learn gestures, Back to layer 0, Go to layer.
+    Put into `menu` before `before` (None: at the end)."""
+
+    def __init__(self, tray: "HudTray", menu: QMenu, before: Optional[QAction]) -> None:
+        self.tray, self.link, self.shown = tray, None, None
+        self.sub: Optional[QMenu] = None
+        self.act_learn = QAction("Learn gestures", menu)
+        self.act_learn.setCheckable(True)
+        self.act_learn.triggered.connect(lambda checked: tray._learn_clicked(self.link, checked))
+        self.act_layer0 = QAction("Back to layer 0 (drag scroll off)", menu)
+        self.act_layer0.triggered.connect(lambda: tray.go_to_layer(0, self.link))
+        self.layers_menu = QMenu("Go to layer", menu)
+        for act in (self.act_learn, self.act_layer0):
+            menu.insertAction(before, act) if before is not None else menu.addAction(act)
+        if before is not None:
+            menu.insertMenu(before, self.layers_menu)
+        else:
+            menu.addMenu(self.layers_menu)
+
+    def fill(self, link: Optional["DeviceLink"]) -> None:
+        self.link = link
+        shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
+        if shown != self.shown:  # only then: rebuilding would close an open menu
+            self.shown = shown
+            self.layers_menu.clear()
+            for i, text in enumerate(shown):
+                self.layers_menu.addAction(text).triggered.connect(
+                    lambda _c=False, i=i: self.tray.go_to_layer(i, self.link))
+            self.layers_menu.setEnabled(bool(shown))
+        self.tick()
+
+    def tick(self) -> None:
+        is_learning = getattr(self.tray._ctl, "is_learning", None)
+        on = self.link is not None and is_learning is not None and is_learning(self.link)
+        self.act_learn.blockSignals(True)
+        self.act_learn.setChecked(on)
+        self.act_learn.blockSignals(False)
+
+
 def _timer(parent: QObject, ms: int, slot, single: bool = False) -> QTimer:
     t = QTimer(parent)
     t.setInterval(ms)
@@ -1718,6 +2106,9 @@ class HudController(QObject):
         self._auto_seen: Dict[str, tuple] = {}  # last EVT_GESTURE_AUTO per trackball (repeats)
         self._auto_mode: Dict[str, int] = {}    # its AUTO_* now
         self._idle = _timer(self, HELD_IDLE_MS, self._held_idle, single=True)
+        # Kloopy's training asks for quiet ("pause", renewed every few seconds)
+        self._pause_until = 0.0
+        self._unpause = _timer(self, PAUSE_S * 1000, self._pause_over, single=True)
         self._message = _timer(self, self.settings.action_message_ms, self.ring.fade_out, single=True)
 
     def start(self) -> None:
@@ -1770,6 +2161,7 @@ class HudController(QObject):
     def scan(self) -> None:
         for link in self._open_devices(self.links):
             self.links[link.key] = link
+            link.keep_lease = self.paused
             self.layer_changed.emit(link)  # the tray shows its layer from the start
             if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
                 reader = LinkReader(link)
@@ -1803,9 +2195,23 @@ class HudController(QObject):
             self._stats["delay"] = max(self._stats.get("delay", 0.0), time.monotonic() - read_at)
         self.handle(link, ev)
 
+    def settings_for(self, link: Optional[DeviceLink]) -> HudSettings:
+        """The settings for this trackball (its own values on top of those for all)."""
+        return self.settings.for_trackball(getattr(link, "serial", "") or "") if link else self.settings
+
+    def _use(self, link: DeviceLink) -> HudSettings:
+        """Before the ring shows for `link`: its size and placement (never while it is on
+        screen: a held ring keeps its trackball's until it closes)."""
+        eff = self.settings_for(link)
+        if not self.ring.isVisible():
+            if self.ring.ring_size != eff.size:
+                self.ring.set_ring_size(eff.size)
+            self.ring.offset = eff.offset
+        return eff
+
     def _set_panel(self, link: DeviceLink, layer: int) -> None:
         """The panel beside the ring, as the settings want it: off, a list, or a picture."""
-        mode = self.settings.buttons
+        mode = self.settings_for(link).buttons
         if mode == "picture":
             self.ring.set_buttons([], link.layer_title(layer),
                                   picture=lambda w, h: link.picture(layer, w, h, self.ring.theme()))
@@ -1824,6 +2230,34 @@ class HudController(QObject):
         if link is None or (link is not self._active and link is not self._held):
             return
         self._show_layer(link, getattr(self, "_active_layer", 0))
+        said = getattr(self, "_long_said", None)
+        if said is not None and said[0] is link:  # the outer band too: it was made from the old ones
+            self._set_long(*said)
+
+    def _set_long(self, link: DeviceLink, layer: int, ev: GestureEvent) -> None:
+        """The outer band from START/AUTO: the firmware says from where a flick is long and
+        which directions have a long action now; older firmware says 0 (no band)."""
+        self._long_said = (link, layer, ev)
+        if ev.long_from and ev.long_dirs and link.long is not None:
+            self.ring.set_long(link.long_labels_for(layer, ev.long_dirs))
+        else:
+            self.ring.set_long([])
+
+    def _on_ball_mode(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The ball scrolls, drags or zooms instead of moving the pointer (BALL_*), or is the
+        pointer again (0). A short message when one goes on, and the tray icon's mark. It is
+        sent again after each lease while on: the same mode changes nothing."""
+        if ev.ball == link.ball_mode:
+            return
+        link.ball_mode = ev.ball
+        self.layer_changed.emit(link)  # the tray icon and its tooltip
+        if not ev.ball or self.paused or not self.settings.enabled:
+            return
+        if not self.settings_for(link).trackball_on or self._ring_busy():
+            return
+        name = BALL_MODE_NAMES.get(ev.ball, "Ball mode")
+        rest = f", or {ev.idle_s} s at rest" if ev.idle_s else ""
+        self._show_message(f"{name} on: any button ends it{rest}", None, BALL_MESSAGE_MS, link)
 
     def _show_layer(self, link: DeviceLink, layer: int) -> None:
         """The ring's labels, colour, name and panel for `layer` of `link`."""
@@ -1892,13 +2326,52 @@ class HudController(QObject):
 
     # -- gestures --
 
+    @property
+    def paused(self) -> bool:
+        """Kloopy's training runs: show nothing (see pause)."""
+        return time.monotonic() < getattr(self, "_pause_until", 0.0)
+
+    def pause(self, seconds: float = PAUSE_S) -> None:
+        """Show nothing for `seconds`: no ring, no messages, no learn ring. The event lease
+        keeps running (Kloopy's training uses it too; the guide won't end it, not even when it
+        quits meanwhile) and the trackball's modes stay as they are. Sent again every few
+        seconds; when that stops, the guide is back by itself."""
+        first = not self.paused
+        self._pause_until = time.monotonic() + seconds
+        self._unpause.start(int(seconds * 1000))
+        for link in self.links.values():
+            if link is not None:
+                link.keep_lease = True
+        if first:
+            log.info("Paused for Kloopy's training")
+            for t in (self._delay, self._flash, self._message, self._idle):
+                t.stop()
+            self._held = self._active = None
+            self._pending_message = None
+            self.ring.clear_message()
+            self.ring.hide()
+
+    def _pause_over(self) -> None:
+        if self.paused:  # renewed meanwhile
+            self._unpause.start(max(1, int((self._pause_until - time.monotonic()) * 1000)))
+            return
+        for link in self.links.values():
+            if link is not None:
+                link.keep_lease = False
+        log.info("Training over: the gesture guide shows again")
+
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
+        if ev.kind == EVT_BALL_MODE:
+            self._on_ball_mode(link, ev)
+            return
         if ev.kind == EVT_LAYER:  # before everything: it may come during any gesture
             self._on_layer_event(link, ev)
             return
         if ev.kind == EVT_GESTURE_AUTO:
             self._on_auto(link, ev)
             return
+        if self.paused:
+            return  # the training shows the gestures
         if self._held is not None:
             if link is self._held:
                 self._held_event(link, ev)
@@ -1909,12 +2382,13 @@ class HudController(QObject):
             return
         elif ev.kind == EVT_GESTURE_MOVE:
             self._stats["moves"] = self._stats.get("moves", 0) + 1
-            self.ring.move_to(ev.x, ev.y, ev.direction)
+            self.ring.move_to(ev.x, ev.y, ev.direction, ev.is_long)
         elif ev.kind == EVT_GESTURE_END:
             self._end(ev)
 
     def _begin(self, link: DeviceLink, ev: GestureEvent) -> None:
-        if not self.settings.enabled:
+        eff = self.settings_for(link)
+        if not self.settings.enabled or not eff.trackball_on:
             return
         self._message.stop()
         self._pending_message = None
@@ -1931,11 +2405,13 @@ class HudController(QObject):
         self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self._show_layer(link, ev.layer)
+        self._set_long(link, ev.layer, ev)
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
-        self._delay.start(self.settings.delay_ms)
-        if self.settings.position == "pointer":
+        eff = self._use(link)
+        self._delay.start(eff.delay_ms)
+        if eff.position == "pointer":
             self.cursor.request(self._got_pos)
         else:
             self._got_pos(None)
@@ -1967,7 +2443,7 @@ class HudController(QObject):
                 self._show_action_message(link, ev)
             return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
-            self.ring.flash(ev.direction)
+            self.ring.flash(ev.direction, ev.is_long)
             self._flash.start()
         else:
             self.ring.fade_out()
@@ -1999,20 +2475,24 @@ class HudController(QObject):
         if self._held is link and ev.layer != self._held_layer:
             self._held_layer = ev.layer
             self._show_layer(link, ev.layer)
-        mode = self.settings.layer_message
-        if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled:
+        if self.paused:
+            return  # the tray follows the layer; nothing shows
+        eff = self.settings_for(link)
+        mode = eff.layer_message
+        if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled \
+                or not eff.trackball_on:
             return
         if self._ring_busy():
             if self._flash.isActive() and self._held is None and self._active is None:
                 # a flash finishing (e.g. the gesture that left a layer with ball gestures):
                 # the message follows it instead of being lost
                 self._pending_message = (link.layer_title(ev.layer), link.layer_color(ev.layer),
-                                         self.settings.layer_message_ms)
+                                         eff.layer_message_ms, link)
             return  # a ring open, held or on its way wins: no message over it
         # always in its colour: `layer_border` is about the ring's edge, this is about the layer
-        self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), self.settings.layer_message_ms)
+        self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), eff.layer_message_ms, link)
 
-    def _show_message(self, text: str, color: Optional[str], ms: int) -> None:
+    def _show_message(self, text: str, color: Optional[str], ms: int, link: Optional[DeviceLink] = None) -> None:
         """One message at a time: the newer replaces it in place and its time restarts.
         Shown where the ring would be: at the pointer (asked for if not shown yet) or centred."""
         self._pending_message = None
@@ -2024,8 +2504,12 @@ class HudController(QObject):
             self.ring.show_message(text, pos)
             self._message.start(ms)
 
-        if self.ring.isVisible() or self.settings.position != "pointer":
-            show(None)  # in place (or centred): no position needed
+        if self.ring.isVisible():
+            show(None)  # in place: no position needed
+            return
+        eff = self._use(link) if link is not None else self.settings
+        if eff.position != "pointer":
+            show(None)  # centred
         else:
             self.cursor.request(show)
 
@@ -2037,16 +2521,18 @@ class HudController(QObject):
     def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
         something; the same labels and names as the ring."""
-        if not (self.settings.action_message and ev.sent and 0 <= ev.direction < 8):
+        eff = self.settings_for(link)
+        if not (eff.action_message and ev.sent and 0 <= ev.direction < 8):
             return
-        labels = link.labels_for(getattr(self, "_active_layer", 0))
+        layer = getattr(self, "_active_layer", 0)
+        labels = link.long_labels_for(layer, {ev.direction}) if ev.is_long else link.labels_for(layer)
         name = labels[ev.direction][0] if ev.direction < len(labels) else ""
         if not name:
             return
         color = link.layer_color(self._active_layer) if self.settings.layer_border else None
         self.ring.set_layer_color(color)
         self.ring.show_message(f"{GESTURE_ARROWS[ev.direction]} {name}", self._pos if self._pos_ready else None)
-        self._message.start(self.settings.action_message_ms)
+        self._message.start(eff.action_message_ms)
 
     def _cancel(self) -> None:
         self._message.stop()
@@ -2083,6 +2569,10 @@ class HudController(QObject):
         if ev.layer != link.active_layer:
             link.active_layer = ev.layer
             self.layer_changed.emit(link)
+        if self.paused:
+            # a mode started meanwhile (the training's practice) is seen, but opens no ring,
+            # not even after the pause: its repeats are the same, so they are skipped too
+            return
         if ev.auto == AUTO_OFF:
             if self._held is link:
                 self.close_held()
@@ -2091,9 +2581,11 @@ class HudController(QObject):
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
                 self._show_layer(link, ev.layer)
+            self._set_long(link, ev.layer, ev)
             self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
         elif self._held is None:
             self.open_held(link, ev.layer, ev.threshold)
+            self._set_long(link, ev.layer, ev)
             self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
 
     # -- learn mode (the tray's "Learn gestures") --
@@ -2102,13 +2594,18 @@ class HudController(QObject):
     def learning(self) -> bool:
         return any(m in LEARN_HINTS for m in self._auto_mode.values())
 
+    def is_learning(self, link: DeviceLink) -> bool:
+        return self._auto_mode.get(link.key, AUTO_OFF) in LEARN_HINTS
+
     def _set_auto_mode(self, key: Optional[str], mode: int) -> None:
-        before = self.learning
+        """Remember a trackball's mode; learning_changed whenever one starts or stops learning
+        (with several trackballs each has its own tick in the tray)."""
+        before = {k for k, m in self._auto_mode.items() if m in LEARN_HINTS}
         if key is None:
             self._auto_mode.clear()
         else:
             self._auto_mode[key] = mode
-        if self.learning != before:
+        if {k for k, m in self._auto_mode.items() if m in LEARN_HINTS} != before:
             self.learning_changed.emit(self.learning)
 
     def set_learning(self, link: Optional[DeviceLink], on: bool) -> None:
@@ -2120,7 +2617,7 @@ class HudController(QObject):
         if link is None or self.links.get(link.key) is not link:
             self.learning_result.emit(False, "No trackball with gesture events found.")
             return
-        mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings.learn_carry_out else AUTO_PRACTICE)
+        mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings_for(link).learn_carry_out else AUTO_PRACTICE)
         name = link.device.model.short_name
         if link.key not in self.readers:
             try:
@@ -2156,7 +2653,7 @@ class HudController(QObject):
     def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
         """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
         flick distance for the circle; 0 keeps the last one known."""
-        if not self.settings.enabled:
+        if not self.settings.enabled or not self.settings_for(link).trackball_on:
             return
         self._delay.stop()
         self._flash.stop()
@@ -2167,7 +2664,8 @@ class HudController(QObject):
         self._show_layer(link, layer)
         self.ring.begin(threshold or self.ring.threshold)
         self._shown = False
-        if self.settings.position == "pointer":  # the pointer stands still in this mode
+        eff = self._use(link)
+        if eff.position == "pointer":  # the pointer stands still in this mode
             self.cursor.request(self._held_pos)
         else:
             self._held_pos(None)
@@ -2204,17 +2702,18 @@ class HudController(QObject):
                     link.active_layer = ev.layer
                     self.layer_changed.emit(link)
                 self._show_layer(link, ev.layer)
+            self._set_long(link, ev.layer, ev)
             self.ring.begin(ev.threshold)
         elif ev.kind == EVT_GESTURE_MOVE:
             self._stats["moves"] = self._stats.get("moves", 0) + 1
-            self.ring.move_to(ev.x, ev.y, ev.direction)
+            self.ring.move_to(ev.x, ev.y, ev.direction, ev.is_long)
         elif ev.kind == EVT_GESTURE_END:
             was_active, self._active = self._active is not None, None
             self._poll.setInterval(IDLE_POLL_MS)
             if was_active:
                 self._log_gesture(ev)
             if ev.direction != GESTURE_NONE and ev.direction < 8:
-                self.ring.flash(ev.direction)
+                self.ring.flash(ev.direction, ev.is_long)
                 self._flash.start()
             else:
                 self.ring.rest()
@@ -2318,6 +2817,9 @@ def guide_name_taken(timeout_ms: int = 200) -> bool:
 
 
 QUIT_MESSAGE = b"quit\n"
+PAUSE_MESSAGE = b"pause\n"  # Kloopy's training: keep quiet for PAUSE_S, sent again every few seconds
+_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE)
+_MAX_MESSAGE = max(len(m) for m in _MESSAGES)
 MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
 GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
 
@@ -2329,6 +2831,7 @@ class GuideListener(QObject):
     waits on a client: it reads what has arrived and drops a silent one after a while."""
 
     quitRequested = pyqtSignal()
+    pauseRequested = pyqtSignal()  # "pause\n": show nothing for PAUSE_S (Kloopy's training)
 
     def __init__(self, server) -> None:
         super().__init__(server)
@@ -2342,7 +2845,7 @@ class GuideListener(QObject):
                 sock.abort()
                 sock.deleteLater()
                 continue
-            sock.setReadBufferSize(len(QUIT_MESSAGE) + 1)
+            sock.setReadBufferSize(_MAX_MESSAGE + 1)
             self._clients[sock] = bytearray()
             sock.readyRead.connect(lambda s=sock: self._read(s))
             sock.disconnected.connect(lambda s=sock: self._drop(s))
@@ -2354,13 +2857,16 @@ class GuideListener(QObject):
         buf = self._clients.get(sock)
         if buf is None:
             return
-        buf += bytes(sock.read(len(QUIT_MESSAGE) + 1 - len(buf)))
+        buf += bytes(sock.read(_MAX_MESSAGE + 1 - len(buf)))
         if bytes(buf) == QUIT_MESSAGE:
             log.info("Asked to quit by Kloopy")
             self._drop(sock)
             self.quitRequested.emit()
-        elif not QUIT_MESSAGE.startswith(bytes(buf)):
-            self._drop(sock)  # not the message, or too long
+        elif bytes(buf) == PAUSE_MESSAGE:
+            self._drop(sock)
+            self.pauseRequested.emit()
+        elif not any(m.startswith(bytes(buf)) for m in _MESSAGES):
+            self._drop(sock)  # not a message, or too long
 
     def _drop(self, sock) -> None:
         if self._clients.pop(sock, None) is None:
@@ -2398,6 +2904,30 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
         QLocalServer.removeServer(name)  # left behind by a crash
     server.listener = GuideListener(server)
     return server
+
+
+def pause_guide(timeout_ms: int = 200) -> bool:
+    """Ask the running guide to show nothing for PAUSE_S seconds (Kloopy's training, which
+    sends it again every few seconds; the guide comes back by itself when that stops). Its
+    event lease and the trackball's modes stay as they are. True when it was sent; never
+    raises, and waits at most about `timeout_ms` a few times. An older guide drops it."""
+    try:
+        from PyQt6.QtNetwork import QLocalSocket
+
+        if not guide_name_taken(timeout_ms):
+            return False
+        sock = QLocalSocket()
+        sock.connectToServer(platform_support.socket_name(instance_name()))
+        if not sock.waitForConnected(timeout_ms):
+            return False
+        sock.write(PAUSE_MESSAGE)
+        ok = sock.waitForBytesWritten(timeout_ms)
+        sock.disconnectFromServer()
+        sock.abort()
+        return bool(ok)
+    except Exception as exc:  # never let a guide that went away stop the training
+        log.info("Couldn't ask the gesture guide to pause: %s", exc)
+        return False
 
 
 def quit_running_guide(timeout_ms: int = 1500, leaving_ms: int = 8000) -> bool:
@@ -2579,6 +3109,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # Kloopy's "quit" works like the tray's Quit; the name goes last, so once it is free
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
+    server.listener.pauseRequested.connect(ctl.pause)
     app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()

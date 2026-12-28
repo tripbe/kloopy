@@ -99,10 +99,10 @@ class ButtonMenuTests(unittest.TestCase):
         swap = next(a for a in self.actions(0)["Swap with"].menu().actions() if a.text().startswith("#2 "))
         swap.trigger()
         self.assertEqual(self.dev.get_keymap()[0][:2], [K("KC_A") + 1, K("KC_A")])
-        self.actions(2, 6)["Transparent (use the layer below)"].trigger()
+        self.actions(2, 6)["Transparent (does what layer 0 does)"].trigger()
         self.actions(3)["Nothing"].trigger()
         self.assertEqual((self.dev.get_keymap()[6][2], self.dev.get_keymap()[0][3]), (T, 0))
-        self.assertFalse(self.actions(0)["Transparent (use the layer below)"].isEnabled())
+        self.assertFalse(self.actions(0)["Transparent (does what layer 0 does)"].isEnabled())
 
     def test_gestures(self):
         """A transparent gesture takes layer 0's action, so it can't stand for another layer's."""

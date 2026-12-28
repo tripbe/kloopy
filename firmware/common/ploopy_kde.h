@@ -42,6 +42,7 @@ enum aplus_custom_value_id {
     VAL_HARDWARE     = 0x40,
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
     VAL_MORE         = 0x51, /* second drag action set, pauses, gesture layers (pk_more.h, PK_CAP3_MORE) */
+    VAL_LONG         = 0x52, /* long flicks: a layer's actions, or the settings (pk_more.h) */
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
@@ -54,6 +55,7 @@ enum aplus_custom_value_id {
 #define RT_TARGET_GESTURES    0x04 /* data[4] = 0 off, 3 learn, 4 practice (pk_gesture_auto_t); needs a VAL_EVENTS
                                     * lease (PK_CAP3_BALL_KEYS) */
 #define RT_TARGET_LAYER       0x03 /* data[4] = layer to switch to, like TO(n) (PK_CAP2_SET_LAYER) */
+#define RT_TARGET_BALL_MODE   0x05 /* data[4] = PK_BALL_* (PK_CAP3_MODES) */
 #define RT_ACTION_OFF         0x00
 #define RT_ACTION_ON          0x01
 #define RT_ACTION_TOGGLE      0x02
@@ -188,7 +190,13 @@ typedef struct __attribute__((packed)) {
     /* LAYER_FX_MOTION's colour for each way the ball rolls, 4 bits each (DIR_COLOR_*): up and
      * right, down and left. Only valid with LED_EXT_DIRS in led_ext, cleared otherwise. */
     uint8_t           dir_colors[2];
+    /* A ball mode (PK_BALL_*) ends after this many seconds without movement: 0 or 0xFF (settings
+     * from older firmware) = PK_BALL_IDLE_DEFAULT_S, PK_BALL_IDLE_NEVER = never. */
+    uint8_t           mode_idle;
 } pk_config_t;
+
+#define PK_BALL_IDLE_DEFAULT_S 10
+#define PK_BALL_IDLE_NEVER 254
 
 #define PK_EXT2_VERSION 1
 
@@ -281,8 +289,27 @@ enum my_keycodes {
     /* PK_CAP3_LAYER_STEP */
     PKC_LAYER_UP,       /* 0x7E5C: the next layer that has something on it, round to the base layer */
     PKC_LAYER_DOWN,     /* 0x7E5D: the previous one */
-    PKC_LAST = PKC_LAYER_DOWN
+    /* PK_CAP3_MODES: on until any button is pressed, the same key comes again, or the ball rests
+     * (mode_idle). In the order of PK_BALL_*. */
+    PKC_MODE_DRAG_SCROLL,   /* 0x7E5E */
+    PKC_MODE_DRAG_ACTION,   /* 0x7E5F */
+    PKC_MODE_DRAG_ACTION_2, /* 0x7E60: PK_CAP3_MORE builds */
+    PKC_MODE_ZOOM,          /* 0x7E61 */
+    PKC_MODE_ZOOM_CMD,      /* 0x7E62 */
+    PKC_LAST = PKC_MODE_ZOOM_CMD
 };
+
+/* What the ball does until it is switched off again */
+enum pk_ball_mode {
+    PK_BALL_POINTER = 0,
+    PK_BALL_DRAG_SCROLL,
+    PK_BALL_DRAG_ACTION,
+    PK_BALL_DRAG_ACTION_2,
+    PK_BALL_ZOOM,
+    PK_BALL_ZOOM_CMD,
+};
+uint8_t pk_ball_mode(void);        /* also in VAL_INFO data[9], bits 4-6 */
+uint8_t pk_ball_mode_idle_s(void); /* 0 = never */
 
 /* ---- Core API used by device keymaps ----------------------------------- */
 
@@ -311,11 +338,14 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP3_DIRS     0x04 /* ... and the colour for each way the ball rolls */
 #define PK_CAP3_BALL_KEYS 0x08 /* PKC_GESTURE_LOCK, PKC_GESTURE_ONCE, PKC_ZOOM, PKC_ZOOM_CMD */
 #define PK_CAP3_LAYER_STEP 0x20 /* PKC_LAYER_UP/DOWN, gesture_flags bits 3-7, any key on the wheels */
+/* PKC_MODE_*, RT_TARGET_BALL_MODE, PK_EVT_BALL_MODE, VAL_EXTRAS byte 23. Together with PK_CAP3_MORE
+ * and PK_CAP2_LAYER_GESTURES also VAL_LONG. */
+#define PK_CAP3_MODES   0x40
 #define PK_CAP3_VALID   0x80
 #ifdef RGBLIGHT_ENABLE
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MORE_IF_BUILT | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MODES | PK_CAP3_MORE_IF_BUILT | PK_CAP3_LED_EXT | PK_CAP3_LAYER_FX | PK_CAP3_DIRS)
 #else
-#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MORE_IF_BUILT)
+#    define PK_CAP3 (PK_CAP3_VALID | PK_CAP3_BALL_KEYS | PK_CAP3_LAYER_STEP | PK_CAP3_MODES | PK_CAP3_MORE_IF_BUILT)
 #endif
 #ifdef RGBLIGHT_ENABLE
 #    define PK_CAP2_LED_FADE_IF_BUILT (PK_CAP2_LED_FADE | PK_CAP2_LED_PULSE)
@@ -337,6 +367,9 @@ void pk_led_fade_task(void);
 #else
 #    define PK_CAP2_LAYER_GESTURES_IF_BUILT 0
 #endif
+/* Long flicks need the extra memory for their actions and work next to the gesture cells. */
+#define PK_LONG_FLICKS (PK_OPT_LAYER_GESTURES && PK_OPT_MORE_SETTINGS)
+
 uint16_t pk_current_cpi(void);  /* effective CPI, including a software-scaled sniper */
 void     pk_apply_cpi(void);    /* push pk_current_cpi() to the sensor (+ software scale) */
 

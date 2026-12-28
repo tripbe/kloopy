@@ -52,4 +52,40 @@ void pk_more_set(const uint8_t *data) {
     }
 }
 
+bool pk_long_get(uint8_t *data) {
+    if (data[3] == PK_LONG_SETTINGS) {
+        uint16_t limit = pk_more.long_limit ? pk_more.long_limit : PK_LONG_DEFAULT;
+        data[4]        = pk_more.long_flags;
+        data[5]        = limit >> 8;
+        data[6]        = limit & 0xFF;
+        return true;
+    }
+    if (data[3] >= 8) {
+        return false;
+    }
+    for (uint8_t i = 0; i < 8; i++) {
+        uint16_t kc     = pk_more.long_keys[data[3]][i];
+        data[4 + i * 2] = kc >> 8;
+        data[5 + i * 2] = kc & 0xFF;
+    }
+    return true;
+}
+
+bool pk_long_set(const uint8_t *data) {
+    if (data[3] == PK_LONG_SETTINGS) {
+        uint16_t limit     = ((uint16_t)data[5] << 8) | data[6];
+        pk_more.long_flags = data[4] & PK_LONG_ON;
+        pk_more.long_limit = limit < PK_LONG_MIN ? PK_LONG_MIN : limit > PK_LONG_MAX ? PK_LONG_MAX : limit;
+        return true;
+    }
+    if (data[3] >= 8) {
+        return false;
+    }
+    for (uint8_t i = 0; i < 8; i++) {
+        uint16_t kc                    = ((uint16_t)data[4 + i * 2] << 8) | data[5 + i * 2];
+        pk_more.long_keys[data[3]][i] = kc == 1 /* KC_TRNS */ ? 0 : kc;
+    }
+    return true;
+}
+
 #endif

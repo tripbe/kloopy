@@ -51,6 +51,8 @@ class CopyDialog(QDialog):
     stageChanged = pyqtSignal(str)
     flashed = pyqtSignal()  # never emitted: nothing is flashed
     named = pyqtSignal()  # one of the two got a name
+    arrived = pyqtSignal(str, bool)  # serial number of the trackball written to; True: its backup, put back
+    convertRequested = pyqtSignal(object)  # DiscoveredDevice: the one that was written to
     _written = pyqtSignal(object, object)
 
     def __init__(
@@ -128,6 +130,13 @@ class CopyDialog(QDialog):
         v.addWidget(self.bar)
         v.addWidget(muted("Buttons, gestures, macros, Tap / Hold and settings are copied. The firmware isn't: flash that on "
                           "the Firmware page."))
+        self.lbl_convert = QLabel("Is it for a computer with another system? Its shortcuts can be converted.")
+        self.lbl_convert.setWordWrap(True)
+        self.btn_convert = QPushButton("Convert for Another System…")
+        self.btn_convert.setAutoDefault(False)
+        self.btn_convert.clicked.connect(self._convert)
+        v.addWidget(self.lbl_convert)
+        v.addWidget(self.btn_convert, alignment=Qt.AlignmentFlag.AlignLeft)
         row = QHBoxLayout()
         row.addStretch(1)
         self.btn_back = QPushButton("Put the Backup Back")
@@ -410,6 +419,8 @@ class CopyDialog(QDialog):
 
     def _on_written(self, lost: str, error: Optional[Exception]) -> None:
         self._thread = None
+        if error is None and self._chosen is not None:
+            self.arrived.emit(self._chosen[0].serial, self._putting_back)
         name = trackball_names.get(self._chosen[0].serial) if self._chosen is not None else ""
         where = f"Its old setup is in the backup {self._backup.name} (Profiles page, Backups)."
         if error is not None:
@@ -427,6 +438,11 @@ class CopyDialog(QDialog):
             self.card_to.show_keys(self._setup.keymap[0])
             self._end(f"✔ Copied to {name}" if name else "✔ Copied", f"Everything was read again and is the same. {where} Was it the wrong one? Undo puts its "
                                   "old setup back.", can_put_back=True)
+
+    @property
+    def target_serial(self) -> str:
+        """Of the trackball that is overwritten; never shown or logged."""
+        return self._chosen[0].serial if self._chosen is not None else ""
 
     def put_back(self) -> None:
         """The backup, onto the trackball it is from: found again by its serial number after a replug."""
@@ -447,6 +463,10 @@ class CopyDialog(QDialog):
                       can_put_back=True)
             return
         self._write(self._old, putting_back=True)
+
+    def _convert(self) -> None:
+        if self.stage == "done" and self._chosen is not None:
+            self.convertRequested.emit(self._chosen[0])
 
     # ---- the end ----
     def _end(self, title: str, text: str, can_put_back: bool = False) -> None:
@@ -477,6 +497,9 @@ class CopyDialog(QDialog):
         self.btn_close.setVisible(stage != "copying")
         self.btn_close.setText("Close" if stage == "done" else "Cancel")
         self.btn_back.setVisible(stage == "done" and self._can_put_back)
+        same = stage == "done" and self._chosen is not None and self.status.text().startswith("✔") and not self._putting_back
+        self.lbl_convert.setVisible(same)
+        self.btn_convert.setVisible(same)
         # Enter never starts to overwrite
         self.btn_copy.setAutoDefault(False)
         self.btn_close.setDefault(True)

@@ -33,8 +33,19 @@ typedef struct __attribute__((packed)) {
     uint8_t  dragact_pause[2];  /* x10 ms the ball is ignored after a key; one per set */
     uint8_t  gesture_layers;    /* a bit per layer: the ball makes gestures there (never layer 0) */
     uint16_t dragact2_keys[4];  /* up, down, left, right */
-    uint8_t  reserved[PK_MORE_SIZE - 16]; /* zero */
+    /* Long flicks (0.7): 0 everywhere = off, nothing set */
+    uint8_t  long_flags;         /* PK_LONG_* */
+    uint8_t  long_unused;
+    uint16_t long_limit;         /* sensor counts from which a flick is long; 0 = PK_LONG_DEFAULT */
+    uint16_t long_keys[8][8];    /* layer, direction (pk_gesture_direction); 0 = the short one */
+    uint8_t  reserved[PK_MORE_SIZE - 148]; /* zero */
 } pk_more_t;
+
+#define PK_LONG_ON 0x01
+#define PK_LONG_DEFAULT 150
+#define PK_LONG_MIN 40
+#define PK_LONG_MAX 1000
+#define PK_LONG_SETTINGS 0xFF /* VAL_LONG data[3]: flags and limit instead of a layer */
 
 _Static_assert(sizeof(pk_more_t) == PK_MORE_SIZE, "pk_more_t layout is part of the settings storage");
 _Static_assert(PK_MORE_OFFSET + PK_MORE_SIZE == EECONFIG_USER_DATA_SIZE, "pk_more_t must fill the datablock");
@@ -42,6 +53,10 @@ _Static_assert(PK_MORE_OFFSET + PK_MORE_SIZE == EECONFIG_USER_DATA_SIZE, "pk_mor
 extern pk_more_t pk_more;
 
 void     pk_more_load(void);
+/* VAL_LONG: data[3] = layer 0..7: [4..19] its eight keys; PK_LONG_SETTINGS: [4] flags, [5..6] limit. All BE.
+ * False: no such layer. */
+bool     pk_long_get(uint8_t *data);
+bool     pk_long_set(const uint8_t *data);
 void     pk_more_reset(void); /* defaults, and saves them */
 void     pk_more_save(void);
 /* VIA custom channel VAL_MORE: [3] set 2's step, [4..5] pauses, [6] gesture layers,

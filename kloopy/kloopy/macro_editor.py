@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -26,12 +27,15 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox, plain
-from .basic_ui import WrappedLabel
+from .basic_ui import MAIN_STYLE, WrappedLabel
+from . import keyboard_layouts as layouts
 from . import macro_presets, platform_support
+from .program_picker import ask_program
 from .qt_util import submenu
 from .help_window import MACRO_WRONG, open_help
 from .key_dialog import KeyDialog
-from .keycodes import format_keycode
+from .dragged import ActionList
+from .keycodes import QK_MACRO, format_keycode
 from .macro_recorder import MacroRecorderButton
 from .macros import (
     macro_title,
@@ -63,14 +67,21 @@ class MacroEditor(QWidget):
     statusMessage = pyqtSignal(str)
     TEXT_LABEL = "Text to type. A new line here is the Enter key there."
 
+    layoutChosen = pyqtSignal(str)  # the keyboard layout for text, to suggest it for the next macro
+    edited = pyqtSignal()  # the draft changed
     githubRequested = pyqtSignal()  # "Import Presets…" in the presets menu (the Import window)
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, single: bool = False) -> None:
+        """single: for one macro in a window of its own, which saves it (macro_dialogs.py)."""
         super().__init__(parent)
+        self._single = single
+        self.uses: Callable[[int], List[str]] = lambda _index: []  # what runs a macro, in words
         self._device = None
         self._buffer_size = 0
+        # while they are here, text is as it will appear; what the trackball holds comes from stored_slot()
         self._saved: List[MacroSlot] = []
         self._slots: List[MacroSlot] = []
+        self.default_layout = layouts.US  # for macros that are the same on every layout so far
         self._current = -1
         self._loading = False
 
@@ -83,7 +94,8 @@ class MacroEditor(QWidget):
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        self.slot_list = QListWidget()
+        self.slot_list = ActionList(QK_MACRO)
+        self.slot_list.setToolTip("Drag a macro onto a button in the picture, or onto the gesture wheel")
         self.slot_list.currentRowChanged.connect(self._on_slot_changed)
         lv.addWidget(self.slot_list, stretch=1)
         self.usage = QProgressBar()
@@ -101,6 +113,10 @@ class MacroEditor(QWidget):
         self.edt_name.textEdited.connect(self._on_name_edited)
         name_row.addWidget(self.edt_name, stretch=1)
         rv.addLayout(name_row)
+        self.lbl_uses = WrappedLabel()
+        self.lbl_uses.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_uses.setVisible(not single)
+        rv.addWidget(self.lbl_uses)
 
         self.step_list = QListWidget()
         self.step_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -200,27 +216,42 @@ class MacroEditor(QWidget):
         split.setSizes([220, 360])
         v.addWidget(split, stretch=1)
 
-        note = WrappedLabel("Text is typed as on a US keyboard. If your computer is set to another layout, some "
-                            "characters come out different, for example y and z on a German one.")
+        lay_row = QHBoxLayout()
+        lay_row.addWidget(QLabel("Keyboard layout of the computer:"))
+        self.cmb_layout = QComboBox()
+        for lay in layouts.LAYOUTS.values():
+            self.cmb_layout.addItem(lay.name, lay.key)
+        self.cmb_layout.activated.connect(self._on_layout_chosen)
+        lay_row.addWidget(self.cmb_layout, stretch=1)
+        rv.insertLayout(2, lay_row)
+        note = WrappedLabel("Text and shortcuts come out right only on a computer with the keyboard layout chosen for the macro. "
+                            "Macros can be read from the trackball and from backups, so don't put passwords in them.")
         note.setStyleSheet("color: gray;")
         v.addWidget(note)
 
         bottom = QHBoxLayout()
         self.btn_assign = QPushButton("Set on selected button")
-        self.btn_assign.setToolTip("Give this macro to the button that is selected in the picture")
+        self.btn_assign.setToolTip("Write the macros to the trackball and give this one to the button that is selected in the picture")
         self.btn_assign.clicked.connect(self._assign)
         self.btn_revert = QPushButton("Cancel")
-        self.btn_revert.setToolTip("Drop the changes since the last Done")
+        self.btn_revert.setToolTip("Drop the changes that aren't saved yet")
         self.btn_revert.clicked.connect(self.revert)
-        self.btn_save = QPushButton("Done")
+        self.lbl_unsaved = QLabel("Not saved yet")
+        self.lbl_unsaved.setStyleSheet("font-weight: bold;")
+        self.btn_save = QPushButton("Save Macros")
         self.btn_save.setToolTip("Write the macros to the trackball")
         self.btn_save.clicked.connect(self.save_to_device)
         bottom.addWidget(self.btn_assign)
         bottom.addStretch(1)
+        bottom.addWidget(self.lbl_unsaved)
         bottom.addWidget(self.btn_revert)
         bottom.addWidget(self.btn_save)
         v.addLayout(bottom)
 
+        if single:
+            v.insertWidget(1, self.usage)
+            for w in (self.lbl_state, left, self.btn_assign, self.btn_revert, self.btn_save):
+                w.hide()
         self.set_slots(None, [], 0)
 
     # ---- presets ----------------------------------------------------------
@@ -232,7 +263,7 @@ class MacroEditor(QWidget):
             self._add_preset_action(tests, preset)
         here = macro_presets.system_for_this_computer()
         demo = macro_presets.demo_set(here)
-        if demo is not None:
+        if demo is not None and not self._single:
             act = menu.addAction("Demo set: fill the empty slots")
             act.setToolTip("Macros that show what macros can do; slot 0 pairs with the Tap / Hold demo set")
             act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
@@ -242,12 +273,16 @@ class MacroEditor(QWidget):
             sub = submenu(menu, name + (" (this computer)" if name == here else ""))
             for preset in macro_presets.SYSTEM_PRESETS[name]:
                 self._add_preset_action(sub, preset)
+            if self._single:
+                continue
             sub.addSeparator()
             act = sub.addAction("Fill the empty slots with all of these")
             act.triggered.connect(lambda _c=False, n=name: self.fill_empty_slots(macro_presets.SYSTEM_PRESETS[n]))
         menu.addSeparator()
         mine = submenu(menu, "My Presets")
         mine.aboutToShow.connect(lambda m=mine: self._fill_user_preset_menu(m))
+        if self._single:
+            return menu
         get = menu.addAction("Import Presets… (file or GitHub)")
         get.triggered.connect(self.githubRequested.emit)
         return menu
@@ -265,7 +300,7 @@ class MacroEditor(QWidget):
             for preset in presets:
                 self._add_preset_action(sub, preset)
             demo = f.demos.get(here)
-            if demo is not None and demo.macros:
+            if demo is not None and demo.macros and not self._single:
                 sub.addSeparator()
                 act = sub.addAction("Demo set: fill the empty slots")
                 act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
@@ -274,6 +309,8 @@ class MacroEditor(QWidget):
         else:
             note = menu.addAction("No presets added yet.")
             note.setEnabled(False)
+        if self._single:
+            return
         get = menu.addAction("Import Presets… (file or GitHub)")
         get.triggered.connect(self.githubRequested.emit)
 
@@ -295,11 +332,11 @@ class MacroEditor(QWidget):
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return False
-        self._slots[self._current] = preset.slot()
+        self._slots[self._current] = self._from_preset(preset)
         self.edt_name.setText(preset.name)
         self._refresh_steps()
         self._after_edit()
-        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Click Done to use it.")
+        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Click Save Macros to use it.")
         return True
 
     def fill_empty_slots(self, presets) -> int:
@@ -310,11 +347,11 @@ class MacroEditor(QWidget):
             if not queue:
                 break
             if not slot.steps and not slot.name:
-                self._slots[i] = queue.pop(0).slot()
+                self._slots[i] = self._from_preset(queue.pop(0))
                 placed += 1
         self._rebuild_slot_list(select=max(0, self._current))
         self._update_dirty()
-        msg = f"Placed {placed} preset macros in empty slots. Click Done to use them."
+        msg = f"Placed {placed} preset macros in empty slots. Click Save Macros to use them."
         if queue:
             msg += f" {len(queue)} did not fit (no empty slot left)."
         self.statusMessage.emit(msg)
@@ -323,7 +360,7 @@ class MacroEditor(QWidget):
     def stored_usage(self):
         """(bytes used, buffer size, slots used, slot count) of the macros on the trackball."""
         try:
-            used = len(encode_buffer([s.steps for s in self._saved], 1 << 30))
+            used = len(encode_buffer([s.steps for s in self.saved_slots()], 1 << 30))
         except MacroError:
             used = 0
         in_use = sum(1 for s in self._saved if s.steps)
@@ -336,36 +373,36 @@ class MacroEditor(QWidget):
         self._show_rec_notice("")
         self._device = device
         self._buffer_size = buffer_size
-        self._saved = copy.deepcopy(slots)
-        self._slots = copy.deepcopy(slots)
+        self._saved = [layouts.typed_slot(s) for s in slots]
+        self._slots = copy.deepcopy(self._saved)
         enabled = device is not None and bool(slots)
         # not findChildren: PyQt can return a deleted widget's old wrapper there, and that crashes
         for w in [b for b in vars(self).values() if isinstance(b, QPushButton)] + [
-                self.edt_name, self.step_list, self.slot_list]:
+                self.edt_name, self.step_list, self.slot_list, self.cmb_layout]:
             w.setEnabled(enabled)
         if not enabled:
             self.lbl_state.setText("Connect a trackball to edit its macros.")
         else:
             self.lbl_state.setText(
                 "A macro plays keys, text and waits, one after the other. Choose one of the "
-                f"{len(slots)} slots, add steps and click Done. Then give the macro to a button: "
+                f"{len(slots)} slots, add steps and click Save Macros. Then give the macro to a button: "
                 "with the button below, or on the Buttons page under Macros."
             )
         self._rebuild_slot_list(select=max(0, self._current))
         self._update_dirty()
 
     def slots(self) -> List[MacroSlot]:
-        return copy.deepcopy(self._slots)
+        return [layouts.stored_slot(s) for s in self._slots]
 
     def saved_slots(self) -> List[MacroSlot]:
-        return copy.deepcopy(self._saved)
+        return [layouts.stored_slot(s) for s in self._saved]
 
     def names(self) -> Dict[int, str]:
         return {i: s.name for i, s in enumerate(self._saved) if s.name}
 
     def titles(self) -> Dict[int, str]:
         """Name, or the start of the steps, for every saved macro that is not empty."""
-        return {i: macro_title(i, s) for i, s in enumerate(self._saved) if s.name or s.steps}
+        return {i: macro_title(i, s) for i, s in enumerate(self.saved_slots()) if s.name or s.steps}
 
     def is_dirty(self) -> bool:
         return [s.to_dict() for s in self._slots] != [s.to_dict() for s in self._saved]
@@ -380,17 +417,25 @@ class MacroEditor(QWidget):
             return False
         self.recorder.stop()
         try:
-            data = encode_buffer([s.steps for s in self._slots], self._buffer_size)
+            data = encode_buffer([s.steps for s in self.slots()], self._buffer_size)
             self._device.write_macro_buffer(data)
         except (MacroError, Exception) as exc:  # HidDeviceError comes from the device layer
             QMessageBox.warning(self, "Macros Not Saved", str(exc))
             return False
-        self.macrosReplaced.emit(self._saved)
+        self.macrosReplaced.emit(self.saved_slots())
         self._saved = copy.deepcopy(self._slots)
         self._update_dirty()
         self.statusMessage.emit(f"Saved {len(self._slots)} macros ({len(data)} bytes) to the trackball.")
         self.macrosSaved.emit()
         return True
+
+    def show_uses(self) -> None:
+        """Under the name: which buttons run this macro."""
+        if self._single:
+            return
+        uses = self.uses(self._current) if self._current >= 0 and self._device is not None else []
+        more = f" and {len(uses) - 6} more" if len(uses) > 6 else ""
+        self.lbl_uses.setText(f"Used by: {'; '.join(uses[:6])}{more}" if uses else "Used by: nothing yet")
 
     def current_slot(self) -> int:
         return self._current
@@ -398,12 +443,57 @@ class MacroEditor(QWidget):
     def select_slot(self, idx: int) -> None:
         self.slot_list.setCurrentRow(idx)
 
+    def _from_preset(self, preset: "macro_presets.MacroPreset") -> MacroSlot:
+        slot = preset.slot()
+        text = "".join(str(s.value) for s in slot.steps if s.kind == "text")
+        if not layouts.cannot_type(text, self.default_layout):
+            slot.layout = self.default_layout
+        return slot
+
+    # ---- keyboard layout --------------------------------------------------
+    def _show_layout(self) -> None:
+        if 0 <= self._current < len(self._slots):
+            slot = self._slots[self._current]
+            if not layouts.depends_on_layout(slot.steps):
+                slot.layout = self.default_layout
+            self.cmb_layout.setCurrentIndex(self.cmb_layout.findData(slot.layout))
+
+    def _on_layout_chosen(self, _index: int) -> None:
+        """Text and shortcuts stay as they are; what the trackball holds for them changes."""
+        if not (0 <= self._current < len(self._slots)):
+            return
+        slot, key = self._slots[self._current], self.cmb_layout.currentData()
+        try:
+            for step in slot.steps:
+                self._check(step, key)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Changed", str(exc))
+        else:
+            slot.layout = self.default_layout = key
+            self.layoutChosen.emit(key)
+        self._refresh_steps(select=self.step_list.currentRow())
+
+    @staticmethod
+    def _check(step: MacroStep, layout: str) -> None:
+        """MacroError if a macro can't hold this step."""
+        for part in layouts.to_stored([step], layout):
+            validate_step(part)
+
     def append_steps(self, steps: List[MacroStep]) -> None:
         if not (0 <= self._current < len(self._slots)):
             return
         row = self.step_list.currentRow()
         at = row + 1 if row >= 0 else len(self._slots[self._current].steps)
-        self._slots[self._current].steps[at:at] = steps
+        slot = self._slots[self._current]
+        if not layouts.depends_on_layout(slot.steps):
+            slot.layout = self.default_layout
+        try:
+            for step in steps:
+                self._check(step, slot.layout)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Added", str(exc))
+            return
+        slot.steps[at:at] = steps
         self._refresh_steps(select=at + len(steps) - 1)
 
     # ---- slots ------------------------------------------------------------
@@ -433,6 +523,7 @@ class MacroEditor(QWidget):
             return
         self._current = row
         self.edt_name.setText(self._slots[row].name)
+        self.show_uses()
         self._refresh_steps()
 
     def _on_name_edited(self, text: str) -> None:
@@ -467,13 +558,14 @@ class MacroEditor(QWidget):
         self._after_edit()
 
     def _after_edit(self) -> None:
+        self._show_layout()
         if 0 <= self._current < self.slot_list.count():
             self.slot_list.item(self._current).setText(self._slot_text(self._current))
         self._update_dirty()
 
     def _update_dirty(self) -> None:
         try:
-            used = len(encode_buffer([s.steps for s in self._slots], 1 << 30))
+            used = len(encode_buffer([s.steps for s in self.slots()], 1 << 30))
         except MacroError:
             used = 0
         self._update_step_buttons()
@@ -484,7 +576,10 @@ class MacroEditor(QWidget):
         dirty = self.is_dirty()
         self.btn_save.setEnabled(self._device is not None and dirty and not too_big)
         self.btn_revert.setEnabled(self._device is not None and dirty)
-        self.btn_save.setText("Done •" if dirty else "Done")
+        self.btn_save.setStyleSheet(MAIN_STYLE if self.btn_save.isEnabled() else "")
+        self.lbl_unsaved.setText("Too long to save" if too_big else "Not saved yet")
+        self.lbl_unsaved.setVisible(dirty and not self._single)
+        self.edited.emit()
         if too_big:
             self.statusMessage.emit(f"Macros need {used} bytes; the trackball has {self._buffer_size}.")
 
@@ -495,12 +590,10 @@ class MacroEditor(QWidget):
             b.setEnabled(self._device is not None and on)
 
     def _add_launch(self) -> None:
-        label = macro_presets.LAUNCHERS[macro_presets.system_for_this_computer()][0]
-        name, ok = QInputDialog.getText(
-            self, "Start a Program",
-            f"The program's name, as you would type it after {label}, for example vlc:")
-        if not ok or not name.strip():
+        found = ask_program(self, "Start a Program")
+        if found is None:
             return
+        name, title = found
         try:
             steps = macro_presets.launch_steps(name)
         except MacroError as exc:
@@ -508,7 +601,7 @@ class MacroEditor(QWidget):
             return
         slot = self._slots[self._current]
         if not slot.steps and not slot.name:
-            slot.name = f"Start {name.strip()}"
+            slot.name = f"Start {title}"
             self.edt_name.setText(slot.name)
         self.append_steps(steps)
 
@@ -522,13 +615,7 @@ class MacroEditor(QWidget):
         text, ok = QInputDialog.getMultiLineText(self, "Add Text", self.TEXT_LABEL)
         if not ok or not text:
             return
-        step = MacroStep("text", text)
-        try:
-            validate_step(step)
-        except MacroError as exc:
-            QMessageBox.warning(self, "Not Added", str(exc))
-            return
-        self.append_steps([step])
+        self.append_steps([MacroStep("text", text)])
 
     def _add_delay(self) -> None:
         ms, ok = QInputDialog.getInt(self, "Add Wait", "Wait in milliseconds (1000 = 1 second):", 100, 0, 60000, 10)
@@ -563,7 +650,7 @@ class MacroEditor(QWidget):
             self._refresh_steps(select=row + len(steps) - 1)
             return
         try:
-            validate_step(new)
+            self._check(new, self._slots[self._current].layout)
         except MacroError as exc:
             QMessageBox.warning(self, "Not Changed", str(exc))
             return
@@ -594,7 +681,8 @@ class MacroEditor(QWidget):
 
     def _on_recorded(self, steps: List[MacroStep]) -> None:
         self.append_steps(steps)
-        self.statusMessage.emit(f"Recorded {len(steps)} steps into M{self._current}.")
+        self.statusMessage.emit(f"Recorded {len(steps)} steps into M{self._current}. Click "
+                                f"{'Save' if self._single else 'Save Macros'} to keep them.")
 
     def _show_rec_notice(self, text: str) -> None:
         """Under the Record button until the next recording; one can add to another. "" clears it."""
@@ -614,8 +702,9 @@ class MacroEditor(QWidget):
 
     def _assign(self) -> None:
         if 0 <= self._current < len(self._slots):
-            if self.is_dirty():
-                self.statusMessage.emit("Assigned. Click Done to write the macro to the trackball.")
+            # the macro first: a button must not run what the slot held before
+            if self.is_dirty() and not self.save_to_device():
+                return
             self.assignRequested.emit(self._current)
 
     def _sync_recorder_options(self) -> None:

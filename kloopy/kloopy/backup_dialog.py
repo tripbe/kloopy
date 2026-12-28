@@ -509,7 +509,7 @@ class BackupDialog(BootHoldMixin, QDialog):
         if self._result is not None:
             if not self._result.settings:
                 parts.append("The settings, buttons and macros are not in this backup. To keep those, save a profile.")
-            parts.append("Find it on the Firmware page: Build & Flash Firmware…, “An earlier build, file or backup”. There "
+            parts.append("Find it in the list on the Firmware page. There "
                          "you can flash it, or export it to a file.")
         self._note(" ".join(parts + ([said] if said else [])))
 

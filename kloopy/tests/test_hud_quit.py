@@ -11,7 +11,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import own_name, qt_app  # noqa: E402
 from PyQt6.QtCore import QCoreApplication
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
@@ -44,7 +44,7 @@ class GuideQuitTests(unittest.TestCase):
 
     def setUp(self):
         # never the user's own guide: a name of our own (short, for macOS's socket path limit)
-        self.name = f"kq{os.getpid()}-{abs(hash(self._testMethodName)) % 1000}"
+        self.name = own_name("kq")
         patcher = mock.patch.object(hud, "instance_name", return_value=self.name)
         patcher.start()
         self.addCleanup(patcher.stop)

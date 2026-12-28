@@ -141,6 +141,7 @@ class WindowTests(Base):
     def test_firmware_stops_at_the_check(self):
         first = self.file("first.uf2", uf2(pid=0x81DB))
         with mock.patch.object(bd.BuildFlashDialog, "_begin_flash", side_effect=AssertionError("flashed")):
+            self.win._open_build_flash_dialog()
             self.drop(first)
             dlg = self.win._build_flash_dialog
             self.assertEqual((dlg.pages.currentIndex(), dlg._uf2, dlg.source()), (bd.PAGE_CHECK, first, bd.FILE))

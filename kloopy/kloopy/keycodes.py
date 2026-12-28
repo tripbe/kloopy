@@ -155,6 +155,11 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E5B: ("PKC_DRAG_ACTION_2", "Drag Action 2 (ball sends keys)"),
     0x7E5C: ("PKC_LAYER_UP", "Layer Up (next layer in use)"),
     0x7E5D: ("PKC_LAYER_DOWN", "Layer Down (previous layer in use)"),
+    0x7E5E: ("PKC_MODE_DRAG_SCROLL", "Drag Scroll On/Off"),
+    0x7E5F: ("PKC_MODE_DRAG_ACTION", "Drag Action On/Off"),
+    0x7E60: ("PKC_MODE_DRAG_ACTION_2", "Drag Action 2 On/Off"),
+    0x7E61: ("PKC_MODE_ZOOM", "Zoom with the Ball On/Off (Ctrl)"),
+    0x7E62: ("PKC_MODE_ZOOM_CMD", "Zoom with the Ball On/Off (Cmd)"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -328,8 +333,7 @@ def gesture_tap_problem(code: int) -> Optional[str]:
         return "Tap-Toggle tells a tap from a hold; use Toggle"
     if 0x7E4F <= code < 0x7E4F + 8:
         return "a tap/hold slot tells a tap from a hold"
-    reason = _HOLD_ONLY_PLOOPY.get(code)
-    return reason
+    return _HOLD_ONLY_PLOOPY.get(code)
 
 
 def wheel_turn_problem(code: int, any_action: bool) -> Optional[str]:
@@ -343,7 +347,7 @@ def wheel_turn_problem(code: int, any_action: bool) -> Optional[str]:
         return problem
     if not any_action:
         return "on the wheels it needs the firmware from Kloopy 0.6 or newer"
-    if (code in (0x7E00, 0x7E01) or 0x7E40 <= code <= LAYER_DOWN or QK_MACRO <= code < QK_MACRO + 128
+    if (code in (0x7E00, 0x7E01) or 0x7E40 <= code <= LAST_KLOOPY_KEY or QK_MACRO <= code < QK_MACRO + 128
             or QK_TO <= code < QK_TO + 0x20 or QK_TG <= code < QK_TG + 0x20):
         return None
     return "the firmware can't do it when a wheel turns"
@@ -598,6 +602,7 @@ def action_names() -> Dict[int, str]:
 
 # In the functions below, `names` are the names for one layer only (keycode → name). They win over
 # the names used everywhere: Space can be "Play / Pause" on a VLC layer and nothing elsewhere.
+TRANSPARENT_LABEL = "Transparent (does what layer 0 does)"  # exactly: devices.key_in_effect
 LayerNames = Optional[Dict[int, str]]
 
 
@@ -725,6 +730,11 @@ def short_button_label(code: int, names: LayerNames = None) -> str:
         0x7E5B: "Drag\nAction 2",
         0x7E5C: "Layer\nUp",
         0x7E5D: "Layer\nDown",
+        0x7E5E: "Scroll\nOn/Off",
+        0x7E5F: "Action\nOn/Off",
+        0x7E60: "Action 2\nOn/Off",
+        0x7E61: "Zoom\nOn/Off",
+        0x7E62: "Zoom Cmd\nOn/Off",
         QK_LGUI | 0x001A: "KDE\nOverview",
         QK_LCTL | QK_LGUI | 0x0050: "Prev\nDesktop",
         QK_LCTL | QK_LGUI | 0x004F: "Next\nDesktop",
@@ -1251,6 +1261,13 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
 
 
 LAYER_UP, LAYER_DOWN = 0x7E5C, 0x7E5D
+LAST_KLOOPY_KEY = 0x7E62  # firmware PKC_LAST
+MODE_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_MODES (0.7): any button ends them
+    ("Drag Scroll On/Off (without holding)", 0x7E5E),
+    ("Drag Action On/Off (without holding)", 0x7E5F),
+    ("Zoom with the Ball On/Off (Ctrl + scroll)", 0x7E61),
+    ("Zoom with the Ball On/Off (Cmd + scroll, macOS)", 0x7E62),
+)
 LAYER_STEP_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_LAYER_STEP (0.6)
     ("Layer up: next layer in use", LAYER_UP),
     ("Layer down: previous layer in use", LAYER_DOWN),
@@ -1265,7 +1282,8 @@ BALL_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_BALL_KEYS (0.6)
 
 
 def ploopy_mouse_items_for_model(
-    model_id: str, has_custom_fw: bool = False, has_ball_keys: bool = False, has_more: bool = False
+    model_id: str, has_custom_fw: bool = False, has_ball_keys: bool = False, has_more: bool = False,
+    has_modes: bool = False,
 ) -> List[Tuple[str, int]]:
     """Return model-specific Ploopy & Mouse keycode options for the active device."""
     common_mouse: List[Tuple[str, int]] = [
@@ -1340,6 +1358,10 @@ def ploopy_mouse_items_for_model(
         model_specific += BALL_KEYS
     if has_custom_fw and has_more:
         model_specific.append(("Drag Action 2: Ball Sends Keys (second set)", 0x7E5B))
+    if has_custom_fw and has_modes:
+        model_specific += MODE_KEYS
+        if has_more:
+            model_specific.append(("Drag Action 2 On/Off (without holding)", 0x7E60))
     return common_mouse + model_specific + tail
 
 

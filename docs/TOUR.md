@@ -10,8 +10,8 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 ![Basic mode](screenshots/basic-buttons.png)
 
 The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
-(A+), Profiles and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Memory
-(firmware and memory), and every other setting and key code. The switch is at the top right and in
+(A+), Profiles, Trackball Info and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros
+and Tap / Hold, and every other setting and key code. The switch is at the top right and in
 Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
 settings that are in use. The pictures below show expert mode.
 
@@ -48,8 +48,11 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 
 ![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
 
-Drag an action onto any button in the picture, or click the button and then the action. Gestures are set
-the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action.
+Drag an action onto any button in the picture, or click the button and then the action. Macros and Tap / Hold slots can
+be dragged from their lists in the same way. Drag one button onto another to swap them. **Show gestures** under the
+picture adds the gesture wheel: drag actions and macros onto it, or one direction onto another to swap. Gestures are set
+the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action. With the
+"All features" firmware, a long flick can have its own action: switch it on there and choose "Long flicks" above the wheel.
 
 Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
 and type it into the **Name** field below the list, or right-click an action in the list. The name
@@ -92,7 +95,7 @@ are typing, and it only changes what you see. It needs the Kloopy firmware.
 **Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
 right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
 click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
-In both cases macros and tap/hold slots are written with **Done**, so half a macro never lands on
+In both cases macros and tap/hold slots have a Save button of their own (**Save Macros**, **Save Slots**), so half a macro never lands on
 the trackball, and closing Kloopy or switching the trackball asks about anything still waiting.
 
 ### Scroll wheels (A+)
@@ -110,14 +113,27 @@ Wheels.
 
 ![Macros page](screenshots/macros.png)
 
-There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
-shortcuts, text (typed as on a US layout), waits and mouse buttons. "+ Key / Shortcut…" opens
+Select a button, a gesture or a wheel and choose "Type a text…" or "Open a program…" (basic mode: under "More"; expert
+mode: "New Macro"). "Several steps…" opens the full editor with keys, waits and recording. Kloopy stores the macro and
+gives it to the button in one go, and Undo takes both back. For a button that runs a macro, "Edit Macro…" changes it.
+With "Save and Try It" you press the button and see whether the text arrives as you wrote it. Macros can be read from
+the trackball and from backups, so don't put passwords in them.
+
+For "Open a program…", choose one of the programs installed on this computer, or type any name that opens the program
+after Alt+F2 (Linux), Win+R (Windows) or Cmd+Space (macOS). The list is only read, and it stays on your computer. The
+macro itself, with the program's name, is on the trackball and in backups.
+
+The Macros page in expert mode shows all slots, and what runs each one. There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
+shortcuts, text, waits and mouse buttons. "+ Key / Shortcut…" opens
 the same picker as on the Buttons page, and "Edit Step…" or a double click changes a step. Drag
 steps to reorder them, and assign the macro to a button when it is done. Kloopy keeps macro names,
 and profiles and backups include macros.
 
 "+ Start a Program…" adds all the steps that open a program by its name: Alt+F2 on Linux, Win+R on
 Windows, Cmd+Space on macOS, then the name and Enter. If the program doesn't start, make the waits longer.
+
+**Keyboard layout of the computer** makes text come out as you wrote it: US, German (with or without dead keys), UK or
+French, for Linux and Windows. A macro's text is right only on a computer with that layout.
 
 "Record Keys" records what you type while Kloopy's window is in front, and turns typed words into one
 text step. When a shortcut opens another window, recording stops and the page says so.
@@ -158,20 +174,28 @@ sends the tap only if nothing happened while it was held, so middle click on tap
 hold (Ctrl + wheel to zoom) don't delay each other. Assign "Tap / Hold → Slot n" to a button;
 clicking that button opens its slot here. Presets and a demo set fill the slots.
 
-### Memory
+### Trackball Info
 
-![Memory page](screenshots/fw-device.png)
+![Trackball Info page](screenshots/fw-device.png)
 
-What the trackball's RP2040 reports: RAM in use, the peak use of both stacks, settings and
-macro storage, and how long it has been running.
+What a trackball is and what it runs: model, sensor, USB port, firmware with its features, active layer, DPI and how
+full its memory is. With more than one connected, choose one under **Show**; the rest of the window stays with its
+trackball. **Copy for a Report** copies it as text without the serial number, your names or your own file names.
+Expert mode adds RAM and stacks.
 
 ### Firmware
 
 ![Firmware page](screenshots/fw-firmware.png)
 
-Which firmware the trackball runs, and when it was built (firmware from before 2026-12-25 can't
-say when). Below it, the ready-made firmware to flash: Kloopy says when a file is newer or older
-than what the trackball runs. Expert mode adds your own builds, stock firmware and .uf2 files.
+The top shows what the trackball runs now. "Update…" appears when Kloopy has a newer build of the same firmware,
+"Go Back to …" when the firmware flashed before is still on this computer. Below is all firmware on this computer in
+one list. Select an entry and click "Flash…": Kloopy first shows what would change, and nothing is flashed before you
+confirm.
+
+"Add File…" keeps a copy of a .uf2 file in the list. With "More" or a right click you can rename, pin or delete what
+Kloopy keeps. Without a pin, the last 10 builds, 10 files and 3 ready-made copies per model stay; backups and the
+firmware you may go back to are never deleted automatically. Expert mode adds a filter, notes, export, technical
+details, "Build New…", backups of the trackball and the bootloader button.
 
 ## Import and export
 
@@ -217,6 +241,7 @@ In the picture, on the gesture wheel, or in the "All layers" table:
 - **Copy action**, **Paste action**, **Swap with** another button on this layer.
 - **Transparent** and **No action**; **Show layer n** for a button that leads to a layer.
 
+Buttons in grey with a small ▽ are transparent: the picture and the table show what they really do.
 Transparent means: what the next layer below *that is switched on* does, usually layer 0. A
 transparent gesture always takes layer 0's action.
 
@@ -312,6 +337,42 @@ for 2 seconds without moving the ball. No program on the computer can switch it 
 flashing mode on its own. If the 10 seconds pass, "Ask the Trackball Again" starts over;
 a build option switches the jump off entirely (then: hold a button while plugging in).
 
+### Training
+
+**Training…** (Help menu, and a button on the Gestures page) leads you through six short exercises, each with
+five steps at most:
+
+1. **Directions:** flick the ball the way the wheel shows.
+2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
+3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
+4. **Sniper:** click small targets, first at your normal speed, then with Sniper.
+5. **Acceleration:** click the same targets with pointer acceleration on and off. Then leave it as it was, or keep the
+   other one.
+6. **Short and long** (an experiment): flick into the inner or the outer ring. No firmware can use this yet; it shows whether
+   the two can be told apart. Choose 5 to 40 flicks for a round; the rounds add up. From 40 flicks on it says whether this
+   can work for you, or how many more are needed. The flick distance is raised for it and put back.
+
+There are also three **games**. The exercises and games are listed at the top: click one, or press its number, to go
+straight to it.
+
+- **Blind test:** two settings as A and B, without knowing which is which: pointer acceleration on and off, or two speeds for
+  the pointer or for Sniper. Say which felt better, then see what it was.
+- **Find your speed:** five targets, each with another pointer speed. After three rounds Kloopy suggests one.
+- **Maze:** follow a path that gets narrower and narrower: a zigzag, stairs, waves, a snake or a spiral. Good for practising Sniper.
+
+Before each exercise, a page shows with a moving picture what it is for and how to set it up, and tells you if one of your
+buttons does it already. The last page compares your results with earlier rounds: your best, what still goes wrong (it is
+asked more often next time), and how long you took. These statistics stay on your computer, and you can delete them there.
+
+![Training: flick the ball the way the wheel shows](screenshots/training.png)
+
+Kloopy saves a backup first. In the first two exercises the pointer stands still and no action is carried out. You don't
+need to hold a button, but holding one works too. Space or Enter skips the whole exercise and Esc ends the training. To get the
+pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored unless you choose to keep a setting
+that you tried. If you press a button
+that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile. If the
+acceleration or the short and long exercise, or a game, is cut off, Kloopy offers to put your settings back the next time the trackball connects.
+
 ### Settings memory: what "All features" changes
 
 The trackball keeps settings, button map and macros in one small memory. The experimental "All features"
@@ -362,8 +423,32 @@ setting decides whether their actions are carried out meanwhile. The guide can a
 quick gesture, and the layer's name when a wheel switches layers, each for a moment; both are in its settings.
 
 **Several trackballs:** the guide listens to all of them, each with its own gestures and layers. There is one ring; it
-shows the trackball whose gesture started last. The tray menu says which one its entries are for, with a number for
-two of the same model. Layer names and your own action names are kept per model, so two of the same model share them.
+shows the trackball whose gesture started last. The tray menu then has a submenu for each, by the name you gave it (or its model), with its own Go to layer,
+Back to layer 0 and Learn gestures. Names of layers and macros belong to one trackball, so two of the same model can
+have different ones.
+
+With two or more trackballs, choose at the top of the guide's settings which one they are for. A trackball keeps only
+what you change for it (shown in bold): whether the guide shows for it, the delay, size and placement, the panel, the
+messages and learning. "Use the settings for all trackballs" forgets its own.
+
+Kloopy and the gesture guide share one tray icon, the guide's. **Open Kloopy** and **Switch Profile** are in its menu;
+switching backs up the trackball first and shows the result in Kloopy, where Undo takes it back. Kloopy has an icon of
+its own while the guide isn't running or its icon is switched off, and always with **Keep running in the system tray
+when closed** (Settings).
+
+## Convert for another system
+
+**Convert for Another System…** (File menu) is for a trackball that moves to a computer with another system. Choose what
+the setup was made for and what it is for now, and whether to convert the whole setup or one layer into another. The
+preview then shows three lists:
+
+- **Please check** has the shortcuts without a single clear match. Take one of the suggestions with a click, change the
+  action yourself, or tick it off. These buttons have a "?" in the picture.
+- **Converted** shows the old and the new shortcut.
+- **Unchanged** is what works the same everywhere.
+
+Nothing is on the trackball until you click "Put on trackball…". Kloopy knows the usual shortcuts of each system, not
+the ones you changed there.
 
 ## Log and live watch
 

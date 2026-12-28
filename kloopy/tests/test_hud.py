@@ -63,7 +63,7 @@ def setUpModule():
     patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
-    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: {})
+    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None, serial="": {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -82,7 +82,7 @@ class HudTests(unittest.TestCase):
     def setUp(self):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
         self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {}  # never the user's own names
+        hud.load_macro_names = lambda model_id, serial="": {}  # never the user's own names
         self.ring = hud.GestureRing("window", 300)
         self.cursor = FakeCursor()
 
@@ -236,7 +236,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
         self.patch.start()
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
         self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {}
+        hud.load_macro_names = lambda model_id, serial="": {}
         self.ring = hud.GestureRing("window", 300)
 
         def open_devices(known):
@@ -252,7 +252,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
             self.opened += 1
             return orig(known)
 
-        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="gestures"),
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="gestures", size=300),
                                      open_devices=counting, present_keys=lambda: {"mock"})
         self.ctl.start()
 
@@ -276,7 +276,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
         button, action, _keys = self.ring.buttons[0]
         self.assertTrue(button.startswith("#1 "))
         self.assertTrue(action)
-        self.assertEqual(self.ring.width(), 300 + self.ring.panel_width())
+        self.assertEqual(self.ring.width(), self.ring.ring_size + self.ring.panel_width())
         self.ring.grab()  # paints the panel
         # near the right edge of the screen the panel goes left of the ring
         geo = self.ring.screen().geometry()
@@ -521,7 +521,7 @@ class ReaderThreadTests(unittest.TestCase):
         dev = self.WaitingMock(model=MODEL_NANO2)
         ring = hud.GestureRing("window", 300)
         hud_load = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {}
+        hud.load_macro_names = lambda model_id, serial="": {}
 
         def open_devices(known):
             if "mock" in known:
@@ -539,7 +539,8 @@ class ReaderThreadTests(unittest.TestCase):
                 self.assertFalse(ctl._renew.isActive())
                 got = []
                 orig = ctl.handle
-                ctl.handle = lambda link, ev: (got.append(ev.kind), orig(link, ev))
+                # each renewal is answered with the mode, too
+                ctl.handle = lambda link, ev: (ev.kind != cc.EVT_GESTURE_AUTO and got.append(ev.kind), orig(link, ev))
                 dev.simulate_gesture([(60, 0, 0)])
                 self.assertTrue(self._wait_for(lambda: len(got) == 3), "the events reached the controller")
                 self.assertEqual(got, [cc.EVT_GESTURE_START, cc.EVT_GESTURE_MOVE, cc.EVT_GESTURE_END])
@@ -737,8 +738,8 @@ class GuideLookTests(unittest.TestCase):
 
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"})]
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"})]
         for p in self.patches:
             p.start()
 
@@ -818,8 +819,8 @@ class GuideLookTests(unittest.TestCase):
 class GuidePictureAndMinimalTests(unittest.TestCase):
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m: {})]
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {})]
         for p in self.patches:
             p.start()
 
@@ -892,8 +893,8 @@ class GuidePictureAndMinimalTests(unittest.TestCase):
 class GuideLayerBadgeTests(unittest.TestCase):
     def test_layer_in_the_middle_and_picture_without_gesture_cells(self):
         from unittest import mock
-        with mock.patch.object(hud, "load_macro_names", lambda m: {}), \
-             mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"}):
+        with mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}), \
+             mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"}):
             dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
             link = hud.DeviceLink(dev, "n")
             self.assertTrue(link.start())

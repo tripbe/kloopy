@@ -23,7 +23,14 @@ void raw_hid_send(uint8_t *data, uint8_t length) {
 uint8_t pk_gesture_flags(void) { return 0x03; }
 static uint8_t layer = 2;
 uint8_t pk_gesture_layer(void) { return layer; }
-bool pk_gesture_fire(uint8_t direction) { fired = direction; return fire_result; }
+static uint16_t long_limit = 0;
+static uint8_t  long_dirs = 0, ball = 0;
+uint16_t pk_long_limit(void) { return long_limit; }
+uint8_t pk_long_directions(void) { return long_dirs; }
+uint8_t pk_ball_mode(void) { return ball; }
+uint8_t pk_ball_mode_idle_s(void) { return 10; }
+static bool fired_long;
+bool pk_gesture_fire(uint8_t direction, bool is_long) { fired = direction; fired_long = is_long; return fire_result; }
 
 #define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL %s (line %d)\n", msg, __LINE__); failures++; } } while (0)
 
@@ -211,6 +218,43 @@ int main(void) {
     CHECK(sent_count == before + 4, "nobody asked: nothing sent");
     pk_gesture_auto_off();
 
+    /* long flicks */
+    printf("GESTURE long\n");
+    lease(10);
+    long_limit = 150; long_dirs = 0x01; /* east only */
+    gesture(10, 0, 9);
+    CHECK(fired == 0 && !fired_long, "90 counts: short");
+    gesture(10, 0, 16);
+    CHECK(fired == 0 && fired_long, "160 counts: long");
+    CHECK(last_report[2] == PK_EVT_GESTURE_END && last_report[6] == 1, "the end says long");
+    gesture(0, 10, 16);
+    CHECK(fired == 2 && !fired_long, "south has no long action");
+    CHECK(last_report[6] == 0, "and is not called long");
+    /* too far, and back again before letting go: short */
+    pk_gesture_start();
+    for (int i = 0; i < 40; i++) motion(10, 0);
+    for (int i = 0; i < 9; i++) motion(-10, 0); /* capped at 190: 100 left */
+    pk_gesture_end();
+    motion(0, 0);
+    CHECK(fired == 0 && !fired_long, "rolled back: short");
+    /* a limit at or below the flick distance leaves room for a short one */
+    long_limit = 40;
+    gesture(9, 0, 5);
+    CHECK(fired == 0 && !fired_long, "45 counts stay short");
+    gesture(10, 0, 5);
+    CHECK(fired_long, "50 are long");
+    long_limit = 0;
+    gesture(10, 0, 30);
+    CHECK(!fired_long, "switched off");
+    printf("GESTURE mode\n");
+    pk_events_housekeeping();
+    ball = 1;
+    pk_events_housekeeping();
+    pk_events_housekeeping(); /* told once */
+    lease(10);
+    pk_events_housekeeping(); /* and again after a request */
+    ball = 0;
+    pk_events_housekeeping();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

@@ -59,20 +59,26 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .glyphs import CW, rotation_icon
-from . import platform_support, resources, trackball_names
+from . import own_names, platform_support, resources, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
+from .convert_start import ConvertMixin
+from .trackball_info_page import TrackballInfoMixin
+from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
-from .canvas import TrackballCanvas
+from .training_window import TrainingMixin
+from .canvas import INHERITED, TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
     CustomChannelClient,
+    LongFlicks,
     MoreSettings,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_INHERIT,
     WHEEL_MODE_LABELS,
     CustomFwConfig,
     describe_wheel_turn,
+    turn_inherited,
     wheel_turn,
 )
 from .explain import HelpButton
@@ -80,10 +86,12 @@ from .explain_pictures import LayersPicture
 from .help_window import LAYERS, open_help, report_text
 from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
 from .app_icon import make_app_icon
-from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, layer_gesture_codes, names_in_effect
+from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons_only, custom_uf2_name, key_in_effect, layer_gesture_codes, names_in_effect, KC_TRNS
 from .file_drop import FileDrop
 from .github_dialog import GitHubFilesDialog, read_capped
 from .github_files import GitHubError
+from .keyboard_layouts import detect as detect_layout
+from .keyboard_layouts import known as known_layout
 from .preset_preview import KIND_PRESETS, PreviewContext, detect_kind, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
@@ -127,12 +135,15 @@ from .keycodes import (
     remap_layer_key,
     set_action_names,
     short_button_label,
+    TRANSPARENT_LABEL,
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
+from .macro_start import MacroStartMixin
 from .macros import (
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
+    MACRO_LAYOUTS_FILE,
     MacroNames,
     MacroSlot,
     load_action_names,
@@ -142,6 +153,8 @@ from .macros import (
     read_slots,
     risky_steps,
     save_layer_action_names,
+    shown_steps,
+    slot_layouts,
     summarize,
     write_slots,
 )
@@ -342,7 +355,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -492,6 +505,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         top_bar.addWidget(self.mode_switch)
 
         main_layout.addWidget(bar)
+        main_layout.addWidget(self._build_training_hint())
         main_layout.addWidget(self._build_locked_bar())
         main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
@@ -520,6 +534,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.layer_bar.moveRequested.connect(self._move_layer)
         self.layer_bar.saveRequested.connect(self._save_layer)
         self.layer_bar.exportRequested.connect(self._export_layer)
+        self.layer_bar.convertRequested.connect(self.convert_from_trackball)
         self.layer_bar.loadRequested.connect(self._load_layer)
         self.layer_bar.restoreRequested.connect(self._restore_layer)
         self.layer_bar.activateRequested.connect(self._activate_layer)
@@ -599,6 +614,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
         self.picker.nameChanged.connect(self._set_action_name)
+        self.picker.macroRequested.connect(self.new_macro)
+        self.picker.macroEditRequested.connect(lambda: self.edit_macro())
+        self.picker.macroTryRequested.connect(lambda: self.try_macro())
 
         # Custom Shortcut / Raw QMK tab
         custom_tab = QWidget()
@@ -710,6 +728,10 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.layer_names_store = MacroNames(self.store.base_dir, "layer_names.json")
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
+        self.macro_editor.uses = self._uses_of_macro
+        self.macro_editor.default_layout = known_layout(
+            self.profile_store.load_ui_state().get("macro_layout") or detect_layout())
+        self.macro_editor.layoutChosen.connect(lambda key: self.profile_store.update_ui_state(macro_layout=key))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
         self.macro_editor.macrosReplaced.connect(self._on_macros_replaced)
         self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
@@ -721,6 +743,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.profiles_tab.copyRequested.connect(self._open_copy_dialog)
         self.profiles_tab.previewRequested.connect(lambda p: self._load_and_apply_profile(p, preview=True))
         self.profiles_tab.exportRequested.connect(self._export_saved_profile)
+        self.profiles_tab.convertRequested.connect(self.convert_saved_profile)
         self.profiles_tab.filesChanged.connect(self._rebuild_tray_menu)
         self.profiles_tab.statusMessage.connect(lambda m: self._report(m, 5000))
         btn_factory = QPushButton("Reset button map…")
@@ -736,6 +759,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.canvas.ballClicked.connect(self._on_ball_clicked)
         self.canvas.keycodeDropped.connect(self._on_keycode_dropped)
+        self.canvas.buttonsSwapped.connect(self._on_buttons_swapped)
+        self.canvas.movable = True
         self.custom_fw_panel.flatProfileRequested.connect(self._set_flat_profile)
         self.custom_fw_panel.chk_accel_en.toggled.connect(lambda _on: self._update_accel_hints())
         self._init_left_hand()
@@ -756,9 +781,13 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
+        self.custom_fw_panel.gestureCellsSwapped.connect(
+            lambda a, b: self._on_buttons_swapped(self.model.gesture_cells_col + a, self.model.gesture_cells_col + b))
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
+        self.custom_fw_panel.trainingRequested.connect(self._open_training)
         self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog(source="build"))
         self._build_pages(kde_mouse_tab)
+        self._build_side_wheel(self.left_panel.layout())
 
         self.setStatusBar(QStatusBar(self))
 
@@ -1179,6 +1208,11 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.act_copy.triggered.connect(self._open_copy_dialog)
         self.act_copy.setVisible(False)
         file_menu.addAction(self.act_copy)
+
+        self.act_convert = QAction("Con&vert for Another System…", self)
+        self.act_convert.setStatusTip("The shortcuts of your setup for Windows, macOS or KDE / Linux, previewed first")
+        self.act_convert.triggered.connect(lambda: self.convert_from_trackball())
+        file_menu.addAction(self.act_convert)
         file_menu.aboutToShow.connect(self._offer_copy)
 
         file_menu.addSeparator()
@@ -1207,6 +1241,15 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         act_help.setShortcut(QKeySequence("F1"))
         act_help.triggered.connect(lambda: open_help(parent=self))
         help_menu.addAction(act_help)
+        act_training = QAction("&Training…", self)
+        act_training.triggered.connect(self._open_training)
+        help_menu.addAction(act_training)
+        games = submenu(help_menu, "&Games")
+        for text, opens in (("&City Shield…", self._open_city_shield), ("Marble &Run…", self._open_marble),
+                            ("&Meteors…", self._open_meteors)):
+            act_game = QAction(text, self)
+            act_game.triggered.connect(lambda _c=False, f=opens: f())
+            games.addAction(act_game)
         help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu
@@ -1271,7 +1314,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.tray_icon.setToolTip("Kloopy")
         self.tray_icon.activated.connect(self._on_tray_activated)
         self._rebuild_tray_menu()
-        self.tray_icon.show()
+        self._watch_guide_icon()
 
     def _rebuild_tray_menu(self) -> None:
         if self.tray_icon is None:
@@ -1496,12 +1539,18 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.reconnect_device()
         self.refresh_kde_mouse()
 
-    def _names_of_layers(self, count: int) -> List[str]:
-        stored = self.layer_names_store.get(self.model.model_id)
+    @property
+    def _names_of(self) -> str:
+        """Whose names of layers, macros and actions count: the serial number of the trackball in the window,
+        "" for those of its model (previews, no serial number, or another one that didn't connect)."""
+        return (self._serial or "") if self._was_connected is self.device else ""
+
+    def _names_of_layers(self, count: int, serial: Optional[str] = None) -> List[str]:
+        stored = self.layer_names_store.get(self.model.model_id, self._names_of if serial is None else serial)
         return [f"L{i}: {stored[i]}" if i in stored else self._default_layer_name(i) for i in range(count)]
 
     def _sync_layer_combo(self, layer_count: int) -> None:
-        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of)
         self.layer_names = self._names_of_layers(layer_count)
         self.layer_combo.blockSignals(True)
         self.layer_combo.clear()
@@ -1512,15 +1561,20 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.layer_combo.blockSignals(False)
         self._refresh_layer_bar()
 
+    @property
+    def _macro_layouts(self) -> MacroNames:
+        """The keyboard layout each macro's text is for; a preview has its own, with its own store."""
+        return MacroNames(self.store.base_dir, MACRO_LAYOUTS_FILE)
+
     def _load_macros(self, info) -> None:
         """Read the trackball's macros into the Macros tab (names come from the app)."""
         try:
-            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id))
+            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id, self._names_of),
+                               self._macro_layouts.get(self.model.model_id, self._names_of))
         except HidDeviceError as exc:
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
-        self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
 
     def _current_macros(self) -> Optional[List[MacroSlot]]:
         """Saved macros for profiles/backups; None when there are none to keep."""
@@ -1533,13 +1587,14 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         slots = list(slots[:n]) + [MacroSlot() for _ in range(n - min(n, len(slots)))]
         size = self.device.info.macro_buffer_size if getattr(self.device, "info", None) else 0
         write_slots(self.device, slots, size)
-        self.macro_names_store.set(self.model.model_id, {i: s.name for i, s in enumerate(slots) if s.name})
+        self.macro_names_store.set(self.model.model_id, {i: s.name for i, s in enumerate(slots) if s.name}, self._names_of)
+        self._macro_layouts.set(self.model.model_id, slot_layouts(slots), self._names_of)
         self.macro_editor.set_slots(self.device, slots, size)
         self._on_macros_saved()
 
     def _on_macros_saved(self) -> None:
-        self.macro_names_store.set(self.model.model_id, self.macro_editor.names())
-        self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
+        self.macro_names_store.set(self.model.model_id, self.macro_editor.names(), self._names_of)
+        self._macro_layouts.set(self.model.model_id, slot_layouts(self.macro_editor.saved_slots()), self._names_of)
         self._update_picker_context()
         self._refresh_canvas_and_summary()
 
@@ -1548,6 +1603,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         # 1. The pages this trackball and firmware have
         self._refresh_pages()
         self._refresh_follow_layer()
+        self._update_training_hint()
 
         # 2. Assign pane: this model's actions, layer names and macro slots
         self._update_picker_context()
@@ -1601,12 +1657,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             self.canvas.set_model(buttons_only(self.model))
             self.keymap = self.device.get_keymap()
             self._saved_keymap = [list(r) for r in self.keymap]
+            self._serial = self._look_up_serial()  # before the names, which belong to it
+            self._was_connected = self.device
             self._sync_layer_combo(len(self.keymap))
             self._load_macros(info)
             is_mock = isinstance(self.device, MockPloopyDevice)
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
-            self._serial = self._look_up_serial()
-            self._was_connected = self.device
             self._own_name = trackball_names.get(self._serial)
             self._has_custom_fw = self.custom_fw_panel.attach_client(
                 client,
@@ -1661,9 +1717,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             return ""
         slot = slots[i]
         if not slot.steps:
-            return f"<br><b>Macro {i}:</b> empty: record it in the Macros tab"
+            return f"<br><b>Macro {i}:</b> empty. “Edit Macro…” fills it"
         name = f"{html.escape(slot.name)}: " if slot.name else ""
-        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(slot.steps, limit=160))}"
+        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(shown_steps(slot), limit=160))}"
 
     def _button_tooltip(self, col: int, layer: Optional[int] = None) -> str:
         """Tooltip for a button: everything it does on `layer` (default: the shown layer)."""
@@ -1671,12 +1727,13 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         if not (0 <= col < len(self.model.buttons)) or not (0 <= layer < len(self.keymap)):
             return ""
         spec = self.model.buttons[col]
-        kc = self.keymap[layer][col]
+        kc, does = self.keymap[layer][col], self._effective_keycode(layer, col)[0]
         text = (
             f"<b>#{spec.col + 1} {html.escape(spec.name)}</b> (layer {layer})<br>"
-            f"{html.escape(describe_keycode(kc, self.layer_action_names.get(layer)))} <code>{html.escape(format_keycode(kc))}</code>"
-            + self._taphold_detail(kc)
-            + self._macro_detail(kc)
+            f"{html.escape(self._transparent_text(layer, col) or describe_keycode(kc, self.layer_action_names.get(layer)))} "
+            f"<code>{html.escape(format_keycode(kc))}</code>"
+            + self._taphold_detail(does)
+            + self._macro_detail(does)
         )
         if self.model.model_id == "aplus" and col in (6, 7):
             ext_cfg = self.custom_fw_panel.cfg if self._has_custom_fw else None
@@ -1772,7 +1829,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self._store_wheel_config(cfg)
 
     def _add_way_back(self, layer: int, col: int, everywhere: bool = False) -> None:
-        base = base_layer(self.model, self._layer_key_cfg())
+        base = self._base_layer()
         new = [list(r) for r in self.keymap]
         if everywhere:  # a transparent gesture takes layer 0's action
             new[0][col] = QK_TO | base
@@ -1790,6 +1847,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             return " ".join(override.split("\n"))
         return short_button_label(kc, self.layer_action_names.get(layer)).replace("\n", " ")
 
+    def _show_layer_on_canvas(self, keymap: List[List[int]], action_names: Dict[int, Dict[int, str]], base: int) -> None:
+        layer = self.current_layer
+        self.canvas.set_layer_state(layer, keymap[layer],
+                                    [key_in_effect(keymap, layer, c, base)[0] for c in range(len(keymap[layer]))])
+        self.canvas.set_button_names(names_in_effect(keymap, layer, action_names, base))
+
     def _overview_wheel_rows(self):
         """The A+ wheel turning per layer, as extra rows of the overview."""
         if self.model.model_id != "aplus":
@@ -1801,7 +1864,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             for layer in range(len(self.keymap)):
                 short, detail = describe_wheel_turn(cfg, layer, is_right_wheel=right,
                                                     layer_names=self.layer_action_names)
-                texts.append(short)
+                texts.append(f"{INHERITED} {short}" if turn_inherited(cfg, layer, right) else short)
                 tips.append(f"<b>#{col + 1} {html.escape(self.model.buttons[col].name)}: turning</b> "
                             f"(layer {layer})<br>{html.escape(detail)}<br><i>Click to change it</i>")
             rows.append((f"{CW} #{col + 1} turning", texts, tips))
@@ -1815,11 +1878,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
     def _show_layer_gestures(self, keymap: List[List[int]], action_names: Dict[int, Dict[int, str]]) -> None:
         """The current layer's gestures on the wheel, with those that fall through to layer 0."""
         first, layer = self.model.gesture_cells_col, self.current_layer
-        cells = [row[first:first + 8] for row in keymap]
+        cells, base = [row[first:first + 8] for row in keymap], self._base_layer()
         name = self.layer_names[layer] if layer < len(self.layer_names) else ""
         self.custom_fw_panel.set_layer_gestures(
-            layer, layer_gesture_codes(cells, layer), re.sub(r"^L\d+:\s*", "", name),
-            names_in_effect(cells, layer, action_names), self._gesture_trigger_text(layer))
+            layer, layer_gesture_codes(cells, layer, base), re.sub(r"^L\d+:\s*", "", name),
+            names_in_effect(cells, layer, action_names, base), self._gesture_trigger_text(layer),
+            {d: key_in_effect(cells, layer, d, base)[1] for d, kc in enumerate(cells[layer]) if kc == KC_TRNS and layer})
 
     def _on_gesture_selected(self, direction: int) -> None:
         """A direction of the gesture wheel; with gestures per layer, its cell in the button map."""
@@ -1835,6 +1899,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.picker.note_recent(code)
 
     def _popup_gesture_menu(self, direction: int, pos) -> None:
+        if self.custom_fw_panel.shows_long:
+            return  # the menu copies and moves button-map cells; the long ones aren't there
         if self.model.gesture_cells_col >= 0:  # one set for all layers: nothing to copy between them
             self._popup_button_menu(self.model.gesture_cells_col + direction, pos)
 
@@ -1849,6 +1915,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             lambda layer, col: self._button_tooltip(col, layer),
             (self.current_layer, self.selected_col),
             extra_rows=self._overview_wheel_rows(),
+            below=self._effective_keycode,
         )
 
     def _on_overview_wheel(self, layer: int, index: int) -> None:
@@ -1856,6 +1923,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         col = (6, 7)[index] if index in (0, 1) else None
         if col is None:
             return
+        self._side_gesture = False
         self.selected_col = col
         if self._has_custom_fw and self.wheel_target() == "press":
             self.wheel_target_buttons["cw"].setChecked(True)  # picks now change the turning
@@ -1869,6 +1937,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
 
     def _on_overview_cell(self, layer: int, col: int) -> None:
         """Select that button on that layer and open where its action is set up."""
+        self._side_gesture = False
         self.selected_col = col
         if self.model.model_id == "aplus" and col in (6, 7) and self._has_custom_fw:
             self.wheel_target_buttons["press"].setChecked(True)  # the button row is the press
@@ -1900,13 +1969,13 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
 
     def _set_layer_name(self, idx: int, name: str) -> None:
         name = name.strip()
-        stored = self.layer_names_store.get(self.model.model_id)
+        stored = self.layer_names_store.get(self.model.model_id, self._names_of)
         default = self._default_layer_name(idx)
         if name and name != layer_short_name(idx, default):
             stored[idx] = name
         else:
             stored.pop(idx, None)  # empty or the default name: back to the default
-        self.layer_names_store.set(self.model.model_id, stored)
+        self.layer_names_store.set(self.model.model_id, stored, self._names_of)
         self.layer_names[idx] = f"L{idx}: {stored[idx]}" if idx in stored else default
         self.layer_combo.setItemText(idx, self.layer_names[idx])
         self._update_picker_context()
@@ -1946,8 +2015,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
 
     def _save_layer_action_names(self, by_layer: Dict[int, Dict[int, str]]) -> None:
         for layer, names in by_layer.items():
-            save_layer_action_names(self.model.model_id, layer, names, self.store.base_dir)
-        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
+            save_layer_action_names(self.model.model_id, layer, names, self.store.base_dir, self._names_of)
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of)
         self._update_picker_context()
         self._refresh_canvas_and_summary()
 
@@ -2089,7 +2158,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             return
         ans = QMessageBox.question(
             self, "Clear layer",
-            f"Set every button of {self.layer_names[idx]} to transparent (▽, uses the layer below)?\n"
+            f"Set every button of {self.layer_names[idx]} to transparent (▽, does what layer 0 does)?\n"
             "Undo can bring it back.",
         )
         if ans != QMessageBox.StandardButton.Yes:
@@ -2131,6 +2200,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         m.addSeparator()
         if self.ui_mode != EXPERT:
             self._add_copy_actions(m, col, label)
+            self._add_macro_actions(m, layer, col)
             m.addSeparator()
             m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
             return m
@@ -2141,8 +2211,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             code != 0x0001 or bool(self._wheel_side(col)))
         m.addSeparator()
         self._add_copy_actions(m, col, label)
+        self._add_macro_actions(m, layer, col)
         m.addSeparator()
-        below = m.addAction("Transparent (layer 0's action)" if gesture else "Transparent (use the layer below)",
+        below = m.addAction(TRANSPARENT_LABEL,
                             lambda: self._write_single_keycode(layer, col, 0x0001))
         below.setEnabled(layer > 0 and code != 0x0001)
         m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
@@ -2396,16 +2467,35 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         if self._wheel_side(a) and self._wheel_side(b):
             self._swap_wheels()
             return
-        new = [list(r) for r in self.keymap]
-        row = new[self.current_layer]
-        row[a], row[b] = row[b], row[a]
+        new, layer = [list(r) for r in self.keymap], self.current_layer
+        does = {c: self._effective_keycode(layer, c)[0] for c in (a, b)}
+        for c, other in ((a, b), (b, a)):  # what one sees moves, also where it comes from a lower layer
+            new[layer][c] = 0x0001
+            if not layer or key_in_effect(new, layer, c, self._base_layer())[0] != does[other]:
+                new[layer][c] = does[other]
         self._write_full_keymap(new, status_msg=f"Swapped {self._cell_name(a)} and {self._cell_name(b)} "
                                                 f"on layer {self.current_layer}.")
 
+    def _on_buttons_swapped(self, a: int, b: int) -> None:
+        """One button was dragged onto another, or one gesture of this layer."""
+        if self._preview is not None and self._preview.show_now:
+            self._report("The picture shows the trackball as it is now: nothing to change here.", 5000)
+            return
+        if not self.model.is_gesture_cell(b):
+            self._side_gesture = False
+        self.selected_col = b
+        self._swap_buttons(a, b)
+        self._refresh_canvas_and_summary()
+
     def _on_keycode_dropped(self, col: int, code: int) -> None:
-        """An action dragged from the Assign pane onto a button in the picture."""
+        """An action dragged onto a button in the picture: from the Assign pane, a list or the gesture wheel."""
+        self._side_gesture = False
         self.selected_col = col
         self._refresh_canvas_and_summary()
+        if self.page != "buttons":  # what turning a wheel does is only seen and chosen there
+            self._write_single_keycode(self.current_layer, col, code)
+            self.picker.note_recent(code)
+            return
         self._apply_keycode_to_selected(code)
 
     def _leds_editable(self) -> bool:
@@ -2449,6 +2539,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             layer_names=self.layer_names,
             has_ball_keys=self._fw_has("has_ball_keys"),
             has_more=self._fw_has("has_more"),
+            has_modes=self._fw_has("has_modes"),
             has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
@@ -2473,6 +2564,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             layer_names=self.layer_names,
             has_ball_keys=self._fw_has("has_ball_keys"),
             has_more=self._fw_has("has_more"),
+            has_modes=self._fw_has("has_modes"),
             has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
@@ -2510,18 +2602,21 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                                              layer_names=self.layer_action_names)
             r_short, _ = describe_wheel_turn(ext_cfg, self.current_layer, is_right_wheel=True,
                                              layer_names=self.layer_action_names)
-            self.canvas.set_wheel_turn_labels(l_short, r_short)
+            self.canvas.set_wheel_turn_labels(l_short, r_short, (
+                turn_inherited(ext_cfg, self.current_layer, False), turn_inherited(ext_cfg, self.current_layer, True)))
 
-        self.canvas.set_layer_state(self.current_layer, row)
-        layer_names = self.layer_action_names.get(self.current_layer, {})
-        self.canvas.set_button_names({c: layer_names[k] for c, k in enumerate(row) if k in layer_names})
-        self.canvas.set_selected_col(self.selected_col)
-        self.picker.set_tap_only(self.page == "gestures",
-                                 wheel_turn=self.page != "gestures" and self.wheel_target() != "press")
+        self._show_layer_on_canvas(self.keymap, self.layer_action_names, self._base_layer())
+        if self._side_gesture:
+            self.canvas.clear_selected()
+        else:
+            self.canvas.set_selected_col(self.selected_col)
+        self.picker.set_tap_only(self.gesture_chosen,
+                                 wheel_turn=not self.gesture_chosen and self.wheel_target() != "press")
         if self.model.gesture_cells_col >= 0:
             self._show_layer_gestures(self.keymap, self.layer_action_names)
+        self._show_side_wheel()
         target = self.wheel_target()
-        if self.page == "gestures":
+        if self.gesture_chosen:
             self.picker.set_current_code(self.custom_fw_panel.gesture_code(), self.current_layer)
         elif target == "press":
             self.picker.set_current_code(row[self.selected_col], self.current_layer)
@@ -2533,6 +2628,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         spec = self.model.buttons[self.selected_col]
         kc = row[self.selected_col]
         own = self.layer_action_names.get(self.current_layer)
+        says = html.escape(self._transparent_text(self.current_layer, self.selected_col, self.ui_mode == EXPERT)
+                           or describe_keycode(kc, own))
+        does = self._effective_keycode(self.current_layer, self.selected_col)[0]
         is_wheel_btn = is_aplus and self.selected_col in (6, 7)
 
         if is_wheel_btn:
@@ -2547,26 +2645,31 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             )
             self.selection_summary.setText(
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br>"
-                f"<b>Pressing it:</b> {html.escape(describe_keycode(kc, own))}"
+                f"<b>Pressing it:</b> {says}"
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Press (L{self.current_layer}):</b> {html.escape(describe_keycode(kc, own))} "
+                f"<b>Press (L{self.current_layer}):</b> {says} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
             )
             self._populate_wheel_context_box(is_right, turn_detail, kde_sf if self.ui_mode == EXPERT else "")
             self.wheel_context_box.setVisible(True)
         else:
             self.selection_summary.setText(
-                f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br><b>Does:</b> {html.escape(describe_keycode(kc, own))}"
-                + self._taphold_detail(kc) + self._macro_detail(kc)
+                f"<b>Selected:</b> #{spec.col + 1} {spec.name}<br><b>Does:</b> {says}"
+                + self._taphold_detail(does) + self._macro_detail(does)
                 if self.ui_mode != EXPERT else
                 f"<b>Selected:</b> #{spec.col + 1} {spec.name} ({spec.position}, matrix 0,{spec.col})<br>"
-                f"<b>Layer {self.current_layer}:</b> {html.escape(describe_keycode(kc, own))} "
+                f"<b>Layer {self.current_layer}:</b> {says} "
                 f"— <code>{format_keycode(kc)}</code> (<code>0x{kc:04X}</code>)"
-                + self._taphold_detail(kc)
-                + self._macro_detail(kc)
+                + self._taphold_detail(does)
+                + self._macro_detail(does)
             )
             self.wheel_context_box.setVisible(False)
+        if self._side_gesture:
+            self.selection_summary.setText(
+                f"<b>Selected:</b> gesture {html.escape(self.custom_fw_panel.lbl_gest_pick.text())}")
+            self.wheel_context_box.setVisible(False)
+        self._show_macro_buttons()
         self._refresh_preview()
 
         self._sync_all_shortcut_fields_from_keycode(kc)
@@ -2627,14 +2730,17 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             return
         prev = self._undo_stack.pop()
         self.btn_undo.setEnabled(bool(self._undo_stack))
+        if not self._undo_step(prev):  # not possible now: keep the step
+            self._push_undo(prev)
+
+    def _undo_step(self, prev) -> bool:
         if callable(prev):
-            if prev() is False:  # not possible now: keep the step
-                self._push_undo(prev)
-            return
+            return prev() is not False
         if isinstance(prev, TrackballSnapshot):
             self._restore_snapshot(prev)
-            return
-        self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
+        else:
+            self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
+        return True
 
     # ------------------------------------------------------------------
     # Log helpers
@@ -2686,11 +2792,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
 
     def _gesture_trigger_text(self, layer: int) -> str:
         """Which buttons start gestures with `layer` on top, for the gesture panel."""
-        # a transparent button falls through to the base layer (layers are usually switched
-        # on top of layer 0; the layers in between need not be on)
         def key(c: int) -> int:
-            kc = self.keymap[layer][c] if layer < len(self.keymap) else 0x0001
-            return self.keymap[0][c] if kc == 0x0001 else kc
+            return self._effective_keycode(layer, c)[0]
 
         cols = [c for c in range(self.model.real_cols) if key(c) in self.GESTURE_KEYS]
         if not cols:
@@ -2701,11 +2804,22 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         return f"Hold {names} and move the ball"
 
     def _effective_keycode(self, layer: int, col: int) -> Tuple[int, int]:
-        """Keycode a press on `col` triggers with `layer` on top (transparent keys fall through)."""
-        layer = min(max(layer, 0), len(self.keymap) - 1)
-        while layer > 0 and self.keymap[layer][col] == 0x0001:
-            layer -= 1
-        return self.keymap[layer][col], layer
+        """(keycode, its layer) of a press on `col` with `layer` on top (transparent keys fall through)."""
+        return key_in_effect(self.keymap, layer, col, self._base_layer())
+
+    def _base_layer(self) -> int:
+        return base_layer(self.model, self._layer_key_cfg())
+
+    def _transparent_text(self, layer: int, col: int, expert: bool = True) -> str:
+        """What a transparent button does, in words; "" for one with its own action."""
+        if self.keymap[layer][col] != KC_TRNS:
+            return ""
+        if layer == 0:
+            return "Transparent: nothing lies below layer 0, so it does nothing"
+        code, src = self._effective_keycode(layer, col)
+        names = self.layer_action_names.get(src)
+        does = (describe_keycode(code, names) if expert else self._macro_name(code) or basic_name(code, names))
+        return f"Transparent: does what layer {src} has here, {does}"
 
     def _watch_tick(self) -> None:
         try:
@@ -2753,7 +2867,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 self.device.set_keycode(layer, col, kc)
                 self._saved_keymap[layer][col] = kc & 0xFFFF
                 self._report(
-                    f"Saved: {self._basic_cell(col)} is now “{basic_name(kc)}”." if self.ui_mode != EXPERT else
+                    f"Saved: {self._basic_cell(col)} is now “{self._macro_name(kc) or basic_name(kc)}”." if self.ui_mode != EXPERT else
                     f"L{layer} #{col + 1} {btn_name}: {describe_keycode(old)} → "
                     f"{describe_keycode(kc)} [{format_keycode(kc)}]",
                     4000,
@@ -2817,6 +2931,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         if self.model.is_gesture_cell(col):
             self._show_gesture(col - self.model.gesture_cells_col)
             return
+        self._side_gesture = False
         self.selected_col = col
         if self.page in ("changes", "gestures"):
             self.show_page("buttons")
@@ -2824,7 +2939,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self._open_taphold_editor_for(self.keymap[self.current_layer][col])
 
     def _apply_keycode_to_selected(self, kc: int) -> None:
-        if self.page == "gestures":
+        if self.gesture_chosen:
             self.custom_fw_panel.set_gesture(self.custom_fw_panel.selected_gesture, kc)
             self.picker.note_recent(kc)
             self._refresh_canvas_and_summary()
@@ -3183,9 +3298,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 profile.custom_config = copy.deepcopy(self.custom_fw_panel.cfg)
         return TrackballSnapshot(
             profile=profile,
-            layer_names=self.layer_names_store.get(self.model.model_id),
+            layer_names=self.layer_names_store.get(self.model.model_id, self._names_of),
             action_names=load_action_names(self.store.base_dir),
-            layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir),
+            layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of),
         )
 
     def _backup_and_push_undo(self, label: str) -> Path:
@@ -3225,6 +3340,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 elif profile.custom_config.more not in (None, MoreSettings()) and not self._fw_has("has_more"):
                     left_out.append("second drag action, pauses and gesture layers "
                                     "(they need the firmware with more settings memory)")
+                if profile.custom_config.long not in (None, LongFlicks()) and not self._fw_has("has_long"):
+                    left_out.append("long flicks (they need the firmware with all features, from Kloopy 0.7 or newer)")
             else:
                 left_out.append("settings (they need the Kloopy firmware)")
         return left_out
@@ -3258,7 +3375,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             if not self._is_default_name(i, short):
                 names[i] = short
         if names:
-            self.layer_names_store.set(self.model.model_id, names)
+            self.layer_names_store.set(self.model.model_id, names, self._names_of)
             self._sync_layer_combo(len(self.keymap))
             self._update_picker_context()
 
@@ -3277,9 +3394,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
     def _store_names(self, snap: "TrackballSnapshot") -> None:
         """Replace the stored layer and action names with the snapshot's."""
         model_id, base = self.model.model_id, self.store.base_dir
-        self.layer_names_store.set(model_id, snap.layer_names)
+        self.layer_names_store.set(model_id, snap.layer_names, self._names_of)
         for layer in set(self.layer_action_names) | set(snap.layer_action_names):
-            save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base)
+            save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base, self._names_of)
         self._sync_layer_combo(len(self.keymap))
         self._save_action_names(snap.action_names)
 
@@ -3305,7 +3422,10 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             if not self.model.supports_custom_fw:
                 self._report(f"Kloopy can't flash firmware to the {self.model.short_name}.", 6000)
                 return
-            self._open_build_flash_dialog(file=path)
+            if self._flash_dialog_open():
+                self._open_build_flash_dialog(file=path)
+            else:
+                self._add_firmware_file(path)
             return
         try:
             data = read_capped(path)
@@ -3360,12 +3480,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         if not self._confirm_unsaved("applying the presets"):
             return False
         notes: List[str] = []
-        empty_m = [i for i, s in enumerate(ed._slots) if not s.steps and not s.name]
+        empty_m = [i for i, s in enumerate(ed.slots()) if not s.steps and not s.name]
         fit_m = macros[: len(empty_m)]
         if len(macros) > len(fit_m):
             notes.append(f"{len(macros) - len(fit_m)} macro(s) don't fit: no empty macro slot left.")
         if fit_m:
-            trial = [s.steps for s in ed._slots]
+            trial = [s.steps for s in ed.slots()]
             for i, p in zip(empty_m, fit_m):
                 trial[i] = p.slot().steps
             try:
@@ -3679,17 +3799,38 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             10000,
         )
 
-    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None) -> None:
+    def _add_firmware_file(self, path: Optional[Path] = None) -> None:
+        """Keep a .uf2 file in the list on the Firmware page, without flashing it."""
+        from . import file_dialogs, firmware_list
+
+        if path is None:
+            chosen = file_dialogs.open_file(
+                self, "firmware", f"Firmware for the {self.model.short_name}", "UF2 firmware (*.uf2)")
+            if not chosen:
+                return
+            path = Path(chosen)
+        try:
+            key = firmware_list.add_file(path, self.model)
+        except (OSError, ValueError) as exc:
+            self._warn("Not Usable Firmware", str(exc))
+            return
+        self.custom_fw_panel.refresh_firmware_list()
+        self.custom_fw_panel.firmware_card.select(key)
+        self.show_page("firmware")
+        self._report(f"{path.name} is in the list now. Nothing was flashed.", 6000)
+
+    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None,
+                                 entry=None) -> None:
         """variant_id: go straight to the check of this ready-made firmware. source: what to
         choose first (build_dialog.READY, FILE, LIBRARY or BUILD). file: go straight to the check
-        of this file."""
-        from .build_dialog import FILE, BuildFlashDialog
+        of this file. entry: the same for something in the firmware library."""
+        from .build_dialog import FILE, LIBRARY, BuildFlashDialog
 
         if self._blocked_in_preview("Build & Flash"):
             return
         if not self.model.supports_custom_fw:
             return
-        if self._use_open_flash_dialog(variant_id, source, file):
+        if self._use_open_flash_dialog(variant_id, source, file, entry=entry):
             return
         if not self._confirm_unsaved("opening the firmware window"):
             return
@@ -3713,15 +3854,18 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             parent=self,
             variant_id=variant_id,
             basic=self.ui_mode == BASIC,
-            source=FILE if file is not None else source,
+            source=FILE if file is not None else LIBRARY if entry is not None else source,
+            macro_use=lambda: self.macro_editor.stored_usage()[:2] if connected() and self._macro_count else None,
         )
         self._show_flash_dialog(dlg)
         if file is not None:
             dlg.check_file(str(file))
+        elif entry is not None:
+            dlg.check_entry(entry)
         elif variant_id:
             dlg.next()
 
-    def _flash_tools(self):
+    def _flash_tools(self, what: str = "flashing", label: str = "pre_flash"):
         """For the flash and the backup window, about the trackball chosen now: (what was backed up,
         connected(), read_settings(), backup())."""
         model_id = self.model.model_id
@@ -3748,18 +3892,19 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             # VIA resets the button map when the firmware's build date changes, and holding a button
             # while plugging in resets everything: keep what the trackball holds now, not when the
             # window opened
-            if not self._confirm_unsaved("flashing"):
+            if not self._confirm_unsaved(what):
                 return None
             keymap = [list(r) for r in self.device.get_keymap()]
             macros = None
             if self._macro_count:
-                names = self.macro_names_store.get(self.model.model_id)
-                slots = read_slots(self.device, self._macro_count, names)
+                names = self.macro_names_store.get(self.model.model_id, self._names_of)
+                slots = read_slots(self.device, self._macro_count, names,
+                                   self._macro_layouts.get(self.model.model_id, self._names_of))
                 macros = slots if any(m.steps or m.name for m in slots) else None
             settings = read_settings()  # can't be read: no backup, so no flash
             path = self.store.save_full_backup(
-                replace(self._full_profile("pre_flash"), keymap=keymap, macros=macros,
-                        custom_config=copy.deepcopy(settings.config) if settings else None), "pre_flash")
+                replace(self._full_profile(label), keymap=keymap, macros=macros,
+                        custom_config=copy.deepcopy(settings.config) if settings else None), label)
             kept.update(keymap=keymap, macros=macros, settings=settings)
             return str(path)
 
@@ -3868,20 +4013,42 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 raise
             return dev
 
+        old_names = own_names.OwnNames()  # of the trackball that is overwritten
+
+        def names_follow(serial: str, putting_back: bool) -> None:
+            model_id, base = self.model.model_id, self.store.base_dir
+            own_names.write(old_names if putting_back else own_names.read(model_id, self._names_of, base),
+                            model_id, serial, base)
+
         def save_backup(setup) -> Path:
-            names = self.macro_names_store.get(self.model.model_id)
-            macros = [MacroSlot(names.get(i, ""), steps)
+            nonlocal old_names
+            old_names = own_names.read(self.model.model_id, dlg.target_serial, self.store.base_dir)
+            macros = [MacroSlot(old_names.macros.get(i, ""), steps, known_layout(old_names.macro_layouts.get(i)))
                       for i, steps in enumerate(decode_buffer(setup.macros, setup.macro_count))]
             return self.store.save_full_backup(
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
+                        layer_names=self._names_of_layers(len(setup.keymap), dlg.target_serial),
+                        layer_action_names=old_names.actions,
                         custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
 
         dlg = CopyDialog(self.model, source=source, in_window=lambda: self._in_window()[0], others=self._other_trackballs, open_device=open_device, select=select,
                          before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,
                          parent=self)
         dlg.named.connect(self._names_changed)
+        dlg.arrived.connect(names_follow)
+        dlg.convertRequested.connect(self._convert_other_trackball)
         self._show_flash_dialog(dlg)
         dlg.start()
+
+    def _convert_other_trackball(self, found: DiscoveredDevice) -> None:
+        """After copying to it: the window switches to that one, then asks as always."""
+        dlg = self._build_flash_dialog
+        if dlg is not None:
+            dlg.close()
+        if self._select_trackball(found):
+            self.convert_from_trackball()
+        else:
+            self._report("Choose the other trackball in the list, then use File › Convert for Another System….", 10000)
 
     def _reconnect_after_reading(self) -> str:
         """Nothing was written, or what was flashed brought its own settings: only connect."""
@@ -3900,6 +4067,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         dlg.flashed.connect(lambda: flashed.update(ok=True))
         if dlg.kind != "copy":  # that one never touches the trackball in the window
             dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
+        dlg.finished.connect(lambda _r: self.custom_fw_panel.refresh_firmware_list())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
 
@@ -4059,6 +4227,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
     def set_close_to_tray(self, on: bool) -> None:
         self._close_to_tray = on
         self.profile_store.update_ui_state(close_to_tray=on)
+        self.update_tray_icon()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
@@ -4085,15 +4254,19 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         return busy.confirm_stop()
 
     def _quit_app(self) -> None:
+        self._close_training()
         if not (self._may_stop_flash() and self._may_quit()):
             return
         self._close_button_test()
+        self.info_page.stop()
+        self._stop_watching_icon()
         self.device.close()
         if self.tray_icon:
             self.tray_icon.hide()
         QApplication.quit()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        self._close_training()
         if not self._may_stop_flash():
             event.ignore()
             return
@@ -4102,6 +4275,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             event.ignore()
             return
         self._close_button_test()
+        self.info_page.stop()
         if to_tray:
             self.hide()
             self.tray_icon.showMessage(
@@ -4115,6 +4289,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self._poll_timer.stop()
         self._watch_timer.stop()
         self._follow_timer.stop()
+        self._stop_watching_icon()
         self.log_pane.detach()
         self.device.close()
         if self.tray_icon:

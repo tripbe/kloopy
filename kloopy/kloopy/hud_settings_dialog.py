@@ -6,7 +6,7 @@ the trackball.
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
@@ -29,7 +29,8 @@ from PyQt6.QtWidgets import (
 from . import platform_support
 from .canvas import LAYER_RING_COLORS
 from .custom_channel import recommended_gestures
-from .hud import GestureRing, HudSettings, gesture_label, instance_name, load_settings, save_settings
+from .hud import (PER_TRACKBALL_KEYS, GestureRing, HudSettings, gesture_label, instance_name, load_settings,
+                  save_settings)
 from .plain_text import QMessageBox
 
 THEME_NAMES = (("Dark", "dark"), ("Like the desktop (light or dark)", "desktop"), ("Light", "light"),
@@ -83,6 +84,32 @@ class GuidePreview(QWidget):
         self.ring._paint(p)
 
 
+def known_trackballs(settings: HudSettings) -> List[Tuple[str, str]]:
+    """(serial, title) of the trackballs the window can have settings for: those connected that
+    report a serial number, then those with settings of their own that aren't connected. The
+    title is the user's name or the model (with what tells two apart); never logged."""
+    from . import trackball_names
+
+    out: List[Tuple[str, str]] = []
+    try:
+        from .hid_device import list_connected_ploopy_devices
+
+        found = [d for d in list_connected_ploopy_devices() if d.model.supports_custom_fw and d.serial]
+    except Exception:
+        found = []
+    for d in found:
+        alone = sum(1 for o in found if o.model.model_id == d.model.model_id) == 1
+        if all(d.serial != k for k, _t in out):
+            out.append((d.serial, trackball_names.title(d, alone)))
+    away = 0
+    for serial in settings.trackballs:
+        if all(serial != k for k, _t in out):
+            name = trackball_names.get(serial)
+            away += not name
+            out.append((serial, f"{name} (not connected)" if name else f"Another trackball {away} (not connected)"))
+    return out
+
+
 class HudSettingsDialog(QDialog):
     """On/off, start at login, delay, size, placement and opacity of the guide."""
 
@@ -95,6 +122,7 @@ class HudSettingsDialog(QDialog):
         start: Callable[[], None] = lambda: platform_support.start_detached(
             platform_support.hud_command()
         ),
+        trackballs: Optional[Callable[[HudSettings], List[Tuple[str, str]]]] = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("On-screen gesture guide")
@@ -113,20 +141,47 @@ class HudSettingsDialog(QDialog):
         lay.addWidget(intro)
 
         form = QFormLayout()
+        self._form = form
+        # settings per trackball: shown when there are at least two to choose from
+        self._base = s
+        self._own: Dict[str, Dict[str, object]] = {k: dict(v) for k, v in s.trackballs.items()}
+        self._view = ""  # "" = for all trackballs, else a serial number
+        self.cmb_for = QComboBox()
+        self.cmb_for.addItem("All trackballs", "")
+        for serial, title in (trackballs or known_trackballs)(s):
+            self.cmb_for.addItem(title, serial)
+        self.cmb_for.setToolTip("A trackball keeps only what you change for it; everything else "
+                                "follows the settings for all trackballs")
+        self.btn_for_all = QPushButton("Use the settings for all trackballs")
+        self.btn_for_all.setToolTip("Forget what this trackball has of its own")
+        self.btn_for_all.clicked.connect(self._forget_own)
+        for_row = QHBoxLayout()
+        for_row.addWidget(self.cmb_for, 1)
+        for_row.addWidget(self.btn_for_all)
+        form.addRow("Settings for:", for_row)
+        self._for_row = for_row
+        self.chk_trackball_on = QCheckBox("Show the guide for this trackball")
+        form.addRow(self.chk_trackball_on)
+        self.lbl_for_hint = QLabel("Bold: this trackball's own. Greyed: the same for all trackballs.")
+        self.lbl_for_hint.setWordWrap(True)
+        form.addRow(self.lbl_for_hint)
+
         self.chk_enabled = QCheckBox("Show the guide")
         self.chk_enabled.setChecked(s.enabled)
         form.addRow(self.chk_enabled)
         self.chk_autostart = QCheckBox("Start the guide when I log in")
         self.chk_autostart.setChecked(platform_support.autostart_enabled())
         form.addRow(self.chk_autostart)
-        self.chk_icon = QCheckBox("Show an icon in the system tray (pause, settings, quit)")
+        self.chk_icon = QCheckBox("Show an icon in the system tray (layers, profiles, Kloopy, pause, quit)")
         self.chk_icon.setChecked(s.show_icon)
         self.chk_tray_layer = QCheckBox("Show the active layer on the tray icon (\u201cL1\u201d in its colour)")
         self.chk_tray_layer.setChecked(s.tray_layer)
         self.chk_tray_layer.setToolTip("Read with each lease renewal, so up to 4 s after a layer "
                                        "switch; at once when a gesture starts")
         self.chk_icon.setToolTip(
-            "Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
+            "One icon for the guide and Kloopy: while it shows, Kloopy hides its own (unless "
+            "\u201cKeep running in the system tray when closed\u201d is on). Off: Kloopy shows its icon "
+            "again. Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
             "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons."
         )
         form.addRow(self.chk_icon)
@@ -292,6 +347,42 @@ class HudSettingsDialog(QDialog):
             sld.valueChanged.connect(self._update_preview)
         for chk in (self.chk_keys, self.chk_border):
             chk.toggled.connect(self._update_preview)
+        # per-trackball controls: key -> (read, write, widget whose font marks "its own")
+        self._pt = {
+            "trackball_on": (self.chk_trackball_on.isChecked, self.chk_trackball_on.setChecked, self.chk_trackball_on),
+            "delay_ms": (self.spin_delay.value, self.spin_delay.setValue, self.spin_delay),
+            "size": (self.sld_size.value, self.sld_size.setValue, self.spin_size),
+            "position": (self.cmb_position.currentData,
+                         lambda v: self.cmb_position.setCurrentIndex(max(0, self.cmb_position.findData(v))),
+                         self.cmb_position),
+            "offset": (self.cmb_offset.currentData,
+                       lambda v: self.cmb_offset.setCurrentIndex(max(0, self.cmb_offset.findData(v))),
+                       self.cmb_offset),
+            "buttons": (self.cmb_buttons.currentData,
+                        lambda v: self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(v))),
+                        self.cmb_buttons),
+            "action_message": (self.chk_message.isChecked, self.chk_message.setChecked, self.chk_message),
+            "action_message_ms": (self.spin_message.value, self.spin_message.setValue, self.spin_message),
+            "layer_message": (self.cmb_layer_message.currentData,
+                              lambda v: self.cmb_layer_message.setCurrentIndex(
+                                  max(0, self.cmb_layer_message.findData(v))),
+                              self.cmb_layer_message),
+            "layer_message_ms": (self.spin_layer_message.value, self.spin_layer_message.setValue,
+                                 self.spin_layer_message),
+            "learn_carry_out": (self.chk_learn_carry.isChecked, self.chk_learn_carry.setChecked,
+                                self.chk_learn_carry),
+        }
+        for _r, _w, widget in self._pt.values():
+            for name in ("toggled", "valueChanged", "currentIndexChanged"):
+                if hasattr(widget, name):
+                    getattr(widget, name).connect(self._mark)
+                    break
+        # read now: building the window may have adjusted `s` (no pointer placement here)
+        self._base_pt: Dict[str, object] = {k: getattr(s, k) for k in PER_TRACKBALL_KEYS}
+        self.cmb_for.currentIndexChanged.connect(self._switch_view)
+        several = self.cmb_for.count() > 2  # "All" and at least two trackballs
+        form.setRowVisible(self._for_row, several)
+        self._show_view()
         self._update_preview()
 
         self.lbl_status = QLabel()
@@ -328,7 +419,81 @@ class HudSettingsDialog(QDialog):
         return w
 
     def _update_preview(self, *_args) -> None:
-        self.preview.show_look(self.chosen())
+        if hasattr(self, "_pt"):
+            self.preview.show_look(self.chosen().for_trackball(self._view))
+        else:
+            self.preview.show_look(self.chosen())
+
+    # -- settings per trackball --
+
+    def _common_widgets(self) -> List[QWidget]:
+        pt = {w for _r, _w, w in self._pt.values()} | {self.sld_size, self.chk_trackball_on}
+        out = []
+        for i in range(self._form.rowCount()):
+            for role in (QFormLayout.ItemRole.FieldRole, QFormLayout.ItemRole.SpanningRole):
+                item = self._form.itemAt(i, role)
+                w = item.widget() if item is not None else None
+                if w is not None and w not in pt and w not in (self.cmb_for, self.lbl_for_hint) \
+                        and not any(w.isAncestorOf(x) for x in pt):  # e.g. the size row's box
+                    out.append(w)
+        return out
+
+    def _commit_view(self) -> None:
+        """What the controls show goes into the working copy: the values for all, or what the
+        chosen trackball has of its own (only what differs from the values for all)."""
+        if not hasattr(self, "_pt"):
+            return
+        values = {k: read() for k, (read, _w, _x) in self._pt.items()}
+        if not self._view:
+            values["trackball_on"] = True
+            self._base_pt = values
+            return
+        own = {k: v for k, v in values.items() if v != self._base_pt.get(k)}
+        if own:
+            self._own[self._view] = own
+        else:
+            self._own.pop(self._view, None)
+
+    def _show_view(self) -> None:
+        values = dict(self._base_pt)
+        values.update(self._own.get(self._view, {}))
+        self._loading = True
+        for k, (_r, write, _x) in self._pt.items():
+            write(values[k])
+        self._loading = False
+        one = bool(self._view)
+        self._form.setRowVisible(self.chk_trackball_on, one)
+        self._form.setRowVisible(self.lbl_for_hint, one)
+        self.btn_for_all.setEnabled(one)
+        for w in self._common_widgets():
+            w.setEnabled(not one)  # the look, the tray, pausing: the same for all trackballs
+        if one:
+            self.spin_message.setEnabled(self.chk_message.isChecked())
+            self.spin_layer_message.setEnabled(self.cmb_layer_message.currentData() != "off")
+        self._mark()
+
+    def _switch_view(self, _i: int = 0) -> None:
+        self._commit_view()
+        self._view = self.cmb_for.currentData() or ""
+        self._show_view()
+        self._update_preview()
+
+    def _mark(self, *_args) -> None:
+        """In a trackball's view, its own values are bold."""
+        if getattr(self, "_loading", False) or not hasattr(self, "_pt"):
+            return
+        self._commit_view()
+        own = self._own.get(self._view, {}) if self._view else {}
+        for k, (_r, _w, widget) in self._pt.items():
+            font = widget.font()
+            font.setBold(k in own)
+            widget.setFont(font)
+
+    def _forget_own(self) -> None:
+        if self._view:
+            self._own.pop(self._view, None)
+            self._show_view()
+            self._update_preview()
 
     def _show_color(self, key: str) -> None:
         pm = QPixmap(16, 16)
@@ -348,26 +513,41 @@ class HudSettingsDialog(QDialog):
         )
 
     def chosen(self) -> HudSettings:
+        """The settings to save: the common ones and those for all trackballs from the
+        controls (or the working copy, in a trackball's view), plus each trackball's own."""
+        self._commit_view()
+        pt = getattr(self, "_base_pt", None)
+        if pt is None:  # still building the window
+            pt = {"delay_ms": self.spin_delay.value(), "size": self.sld_size.value(),
+                  "position": self.cmb_position.currentData(), "offset": self.cmb_offset.currentData(),
+                  "buttons": self.cmb_buttons.currentData(),
+                  "learn_carry_out": self.chk_learn_carry.isChecked(),
+                  "action_message": self.chk_message.isChecked(),
+                  "action_message_ms": self.spin_message.value(),
+                  "layer_message": self.cmb_layer_message.currentData(),
+                  "layer_message_ms": self.spin_layer_message.value()}
+        pt = {k: v for k, v in pt.items() if k != "trackball_on"}
         return HudSettings(
             enabled=self.chk_enabled.isChecked(),
-            delay_ms=self.spin_delay.value(),
-            size=self.sld_size.value(),
-            position=self.cmb_position.currentData(),
+            delay_ms=pt["delay_ms"],
+            size=pt["size"],
+            position=pt["position"],
             opacity=self.sld_opacity.value() / 100,
             show_icon=self.chk_icon.isChecked(),
-            buttons=self.cmb_buttons.currentData(),
+            buttons=pt["buttons"],
             debug=self.chk_debug.isChecked(),
             style=self.cmb_style.currentData(),
             layer_border=self.chk_border.isChecked(),
             show_keys=self.chk_keys.isChecked(),
             text_size=self.sld_text.value(),
-            offset=self.cmb_offset.currentData(),
+            offset=pt["offset"],
             tray_layer=self.chk_tray_layer.isChecked(),
-            learn_carry_out=self.chk_learn_carry.isChecked(),
-            action_message=self.chk_message.isChecked(),
-            action_message_ms=self.spin_message.value(),
-            layer_message=self.cmb_layer_message.currentData(),
-            layer_message_ms=self.spin_layer_message.value(),
+            learn_carry_out=pt["learn_carry_out"],
+            action_message=pt["action_message"],
+            action_message_ms=pt["action_message_ms"],
+            layer_message=pt["layer_message"],
+            layer_message_ms=pt["layer_message_ms"],
+            trackballs={k: dict(v) for k, v in getattr(self, "_own", {}).items()},
             theme=self.cmb_theme.currentData(),
             **self._colors,
         )

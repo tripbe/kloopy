@@ -24,6 +24,7 @@ While drag scroll is on, the ball scrolls instead of moving the pointer. It is q
 - **Vertical only:** never scrolls sideways.
 - **Straightening:** keeps you on a straight line, but still lets you scroll sideways on purpose. Try 75 %.
 - **End drag scroll when any other button is pressed:** handy with "Toggle", so you don't stay in it by mistake.
+- **"… On/Off" ends after:** the actions **Drag Scroll On/Off**, **Drag Action On/Off** and **Zoom On/Off** work without holding a button, so a gesture can start them too. Any trackball button ends them, or this long without movement.
 
 **Starting by itself:** drag scroll can also come on with a wiggle of the ball, with Caps, Num or Scroll Lock, or while a layer is active. That saves a button, which helps most on the Nano 2.
 
@@ -109,6 +110,8 @@ Hold the gesture button and flick the ball: each of the eight directions does so
 - **Flick distance:** how far the ball has to roll. Gestures happen by accident? Raise it. You have to flick too hard? Lower it.
 - **"Gestures on / off" ends after:** that key lets you make gestures without holding a button. This is how long the ball may rest before the pointer is back.
 
+**Long flicks:** with "A long flick can do something else" on, a flick that goes further has its own action. Choose **Long flicks** above the wheel to set them. **Long from** is the distance where long begins; the exercise "Short and long flicks" in the training finds yours. A direction without a long action does its short one.
+
 **Gestures on a layer:** on the layers you tick, the ball always makes gestures and the pointer stays where it is. Make sure something on that layer leads back.
 
 <!-- id: layers -->
@@ -118,7 +121,7 @@ A layer is a second set of actions for the same buttons, like Shift on a keyboar
 
 **When it helps:** you want more actions than you have buttons, or a set for one program, such as a video editor. **When you don't need it:** if the buttons you have are enough, stay on layer 0.
 
-**Transparent** means: on this layer, the button does what it does on the layer below, usually layer 0. So you only change the buttons that should be different, and clicking still works everywhere.
+**Transparent** means: on this layer, the button does what it does on layer 0. (If a second layer is switched on in between, that one comes first.) The picture shows that action greyed out, with a small ▽. So you only change the buttons that should be different, and clicking still works everywhere.
 
 **What to try first:** pick an empty layer, change one or two buttons there and leave the rest transparent. Then give a button on layer 0 the action that leads to it.
 
@@ -147,7 +150,7 @@ One button, up to four actions: one for a tap, one for holding it, one for a dou
 
 **What to try first:** middle click on tap and Ctrl on hold. A tap still clicks; holding the button while you turn a wheel zooms.
 
-1. Choose a slot and set its actions, then click **Done**. An action can be anything: a mouse button, a key, a macro, a layer, gestures or drag scroll.
+1. Choose a slot and set its actions, then click **Save Slots**. An action can be anything: a mouse button, a key, a macro, a layer, gestures or drag scroll.
 2. On the Buttons page, give a button the action **Tap / Hold → Slot 1**.
 
 **Hold means:**

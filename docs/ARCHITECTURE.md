@@ -118,7 +118,9 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02), 16-17 the colour for each direction of the ball (bit 0x04) |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness (flag 0x40: Kloopy mirrored the layout, only remembered; 0x01: the older layer 1 way), drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
-| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
+| 0x51 | `VAL_MORE` | get/set | "More settings memory" builds: second Drag Action set, pauses, gesture layers (`pk_more.h`) |
+| 0x52 | `VAL_LONG` | get/set | Long flicks: data[3] = layer → its eight keys (0 = none), 0xFF → on/off and from how many counts. Needs "more settings memory" and gestures per layer |
+| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24); target 5 switches a ball mode (data[4], 0 = pointer) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
@@ -132,7 +134,10 @@ its own request (`reply_verdict`: command byte plus the leading argument bytes t
 leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
 `--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
 Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
-whether turning a scroll wheel did it, so the guide can show it. The gesture guide gives each trackball a
+whether turning a scroll wheel did it, so the guide can show it. Type 0x06 tells a ball mode and after how many
+seconds at rest it ends; it is also sent after each request while a mode is on. For long flicks, start carries from how
+many counts a flick is long (bytes 8-9, 0 = off) and which directions have a long action (byte 10), move and end whether
+it is long now (bytes 9 and 6). The gesture guide gives each trackball a
 reader thread that owns its device: it blocks in `PloopyDevice.wait_event` until a report
 comes, renews the lease every 4 s and reads the labels when a gesture starts, so the guide
 costs almost nothing while waiting (measurements in [hud-performance.md](hud-performance.md)).
@@ -149,7 +154,8 @@ Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 
 `VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`, 0x08 the ball keys:
 gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`; 0x20 layer up / down,
-`VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels); when it is valid,
+`VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels; 0x40 ball modes: the keys 0x7E5E-0x7E62, `VAL_EXTRAS`
+byte 23 = seconds at rest that end one, `VAL_INFO` byte 9 bits 4-6 = the mode that is on); when it is valid,
 bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it), bytes 30–31 the build
 time (hour with bit 0x80 set, minute; 0 before 0.6). The firmware file has the same after the marker `KLBD`,
 so `firmware_log.py` can tell whether the trackball still runs the file Kloopy flashed.
@@ -226,6 +232,7 @@ capability byte and still jumps at once.
 │  │                      copy, notes, which backups are old       │
 │  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
+│  ├── tray_icons.py      When Kloopy shows its own icon           │
 │  ├── plain_text.py      Names from files shown as plain text     │
 │  ├── dragged.py         Actions dragged inside Kloopy            │
 │  ├── file_drop.py       Files dropped onto the window            │
@@ -256,6 +263,8 @@ capability byte and still jumps at once.
 │  Firmware build & flash                                          │
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
+│  ├── firmware_list.py   All firmware here, go back, compare      │
+│  ├── firmware_page.py   The Firmware page's list                 │
 │  ├── firmware_log.py    What was flashed to which trackball      │
 │  ├── backup_dialog.py   The window for a firmware backup         │
 │  ├── boot_hold.py       The 2 s hold, and letting go again       │
@@ -272,7 +281,14 @@ capability byte and still jumps at once.
 │  ├── trackball_card.py  A trackball's picture, name and port     │
 │  ├── name_dialog.py     Gives a trackball a name                 │
 │  ├── trackball_copy.py  One trackball's setup to another         │
+│  ├── training.py        Trying settings, putting them back      │
+│  ├── training_window.py The training's window and exercises     │
+│  ├── training_stats.py  Its results, on this computer           │
+│  ├── long_flicks.py     Short and long flicks, an experiment    │
+│  ├── training_games.py  Blind test, find your speed, maze       │
+│  ├── training_targets.py Targets to click on                    │
 │  ├── trackball_names.py The user's names for their trackballs    │
+│  ├── own_names.py       Layer, macro, action names of one        │
 │  ├── wheel_guard.py     Scrolling a page changes no field on it  │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │
@@ -283,6 +299,25 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
+│  ├── keyboard_layouts.py Text for German, UK, French keys        │
+│  ├── macro_start.py     Macros made at the button                │
+│  ├── macro_dialogs.py   Windows for one macro, Try It            │
+│  ├── macro_try.py       What arrived against what was meant      │
+│  ├── installed_programs.py Programs, and what to type            │
+│  ├── program_picker.py  Field with the program list              │
+│  ├── trackball_info.py  What a trackball reports, in words       │
+│  ├── speed_test.py      How fast the firmware answers            │
+│  ├── meteors.py         A game for one or two trackballs         │
+│  ├── marble.py          A game for the ball: courses, physics    │
+│  ├── city_shield.py     A game for the pointer                   │
+│  ├── ball_game.py       Games in which the ball is the control   │
+│  ├── mac_scroll.py      macOS: how far a wheel really turned     │
+│  ├── game_window.py     What the games' windows share            │
+│  ├── trackball_info_page.py Page: Trackball Info                 │
+│  ├── convert_system.py  Setup for another system                 │
+│  ├── convert_start.py   Conversion in the preview                │
+│  ├── convert_dialog.py  Window: what to convert                  │
+│  ├── convert_lists.py   Lists: check, converted, same            │
 │  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
@@ -368,7 +403,7 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
   Only changed parts are written, so a DPI step chosen on the trackball isn't set back by another setting.
 - A commit stores everything the firmware holds at that moment, so LED changes that are only shown step
   aside for it (`_commit`).
-- **Macros and tap/hold slots** are drafts until "Done", in both modes.
+- **Macros and tap/hold slots** are drafts until "Save Macros" / "Save Slots", in both modes.
 - **Imports, layer moves, profile switches and resets** ask, settle what waits first
   (`_confirm_unsaved`), and write when confirmed.
 - The undo stack holds button maps, snapshots (imports) and functions (settings, macros).

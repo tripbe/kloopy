@@ -1,4 +1,4 @@
-"""Drawn pictures for the "?" windows (explain.py): drag scroll and gestures move, layers stand still.
+"""Drawn pictures for the "?" windows (explain.py) and the training: most of them move, layers stand still.
 
 Drawn in the app's colours, so they are sharp at every size and fit light and dark themes.
 """
@@ -88,6 +88,12 @@ class Picture(QWidget):
         p.setPen(self.color(QPalette.ColorRole.HighlightedText if lit else QPalette.ColorRole.WindowText))
         self.text(p, box, text)
 
+    def pointer_at(self, p: QPainter, at: QPointF) -> None:
+        shape = ((0, 0), (0, 17), (4, 13), (7, 19), (10, 18), (7, 12), (12, 12))
+        p.setPen(QPen(self.color(QPalette.ColorRole.Base), 1.2))
+        p.setBrush(self.color())
+        p.drawPolygon(QPolygonF([at + QPointF(x, y) for x, y in shape]))
+
     def text(self, p: QPainter, box: QRectF, text: str, align=Qt.AlignmentFlag.AlignCenter) -> None:
         f = self.font()
         f.setPixelSize(12)
@@ -98,11 +104,13 @@ class Picture(QWidget):
 # ---- moving pictures -----------------------------------------------------------------------
 
 class Movie(QWidget):
-    """Plays a picture once when it is first seen, and again on request. With the desktop's
-    animations switched off it waits for the click."""
+    """Plays a picture once when it is first seen, and again on request; with `loop` over and over, whenever it is
+    seen. The button plays and stops; `key` is only shown on it. With the desktop's animations switched off it waits
+    for the click."""
 
-    def __init__(self, picture: "MovingPicture") -> None:
+    def __init__(self, picture: "MovingPicture", loop: bool = False, key: str = "") -> None:
         super().__init__()
+        self._loop, self._key = loop, f" ({key})" if key else ""
         self.picture = picture
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -110,9 +118,9 @@ class Movie(QWidget):
         row = QHBoxLayout()
         self.caption = muted("")
         row.addWidget(self.caption, stretch=1)
-        self.btn_play = QPushButton("Play")
+        self.btn_play = QPushButton("Play" + self._key)
         self.btn_play.setAutoDefault(False)
-        self.btn_play.clicked.connect(self.play)
+        self.btn_play.clicked.connect(self.toggle)
         row.addWidget(self.btn_play)
         v.addLayout(row)
         self._timer = QTimer(self)
@@ -134,26 +142,35 @@ class Movie(QWidget):
         self.caption.setText(self.picture.caption())
         self.picture.update()
 
+    def toggle(self) -> None:
+        if self.playing:
+            self._stop()
+        else:
+            self.play()
+
     def play(self) -> None:
+        self.btn_play.setText("Stop" + self._key)
         self._clock.start()
         self._timer.start()
         self.show_at(0.0)
 
     def _tick(self) -> None:
         t = self._clock.elapsed() / 1000 / self.picture.SECONDS
-        if t >= 1:
+        if t >= 1 and self._loop:
+            self.play()
+        elif t >= 1:
             self._stop()
         else:
             self.show_at(t)
 
     def _stop(self) -> None:
         self._timer.stop()
-        self.btn_play.setText("Play Again")
+        self.btn_play.setText(("Play" if self._loop else "Play Again") + self._key)
         self.show_at(self.picture.STILL)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if not self._seen and not self.animations_off():
+        if (self._loop or not self._seen) and not self.animations_off():
             self.play()
         self._seen = True
 
@@ -216,10 +233,7 @@ class DragScrollPicture(MovingPicture):
         p.setBrush(self.color(QPalette.ColorRole.Text, 110))
         p.drawRoundedRect(QRectF(340, 18 + self.scrolled * 0.9, 4, 46), 2, 2)
         p.restore()
-        arrow = QPolygonF([at + QPointF(x, y) for x, y in ((0, 0), (0, 17), (4, 13), (7, 19), (10, 18), (7, 12), (12, 12))])
-        p.setPen(QPen(self.color(QPalette.ColorRole.Base), 1.2))
-        p.setBrush(self.color())
-        p.drawPolygon(arrow)
+        self.pointer_at(p, at)
 
 
 class GesturePicture(MovingPicture):
@@ -273,6 +287,189 @@ class GesturePicture(MovingPicture):
             for sign in (1, -1):
                 p.drawLine(tip, tip - way * 7 + side * 6 * sign)
         self.ball(p, center, 42, self.rolled)
+
+
+class _OnScreen(MovingPicture):
+    """The ball on the left and a pointer on a screen on the right, that goes its own way."""
+
+    SCREEN = QRectF(160, 12, 188, 166)
+    TARGET = QPointF(300, 95)
+
+    @property
+    def rolled(self) -> float:
+        raise NotImplementedError
+
+    @property
+    def pointer(self) -> float:
+        """How far right on the screen."""
+        raise NotImplementedError
+
+    def screen(self, p: QPainter, target: float) -> None:
+        self.ball(p, QPointF(80, 112), 52, (self.rolled, 0))
+        p.setPen(QPen(self.color(alpha=170), 1.5))
+        p.setBrush(self.color(QPalette.ColorRole.Base))
+        p.drawRoundedRect(self.SCREEN, 5, 5)
+        at = QPointF(self.pointer, self.TARGET.y())
+        hit = abs(at.x() - self.TARGET.x()) <= target
+        p.setPen(QPen(self.color(QPalette.ColorRole.Highlight), 1.5))
+        p.setBrush(self.color(QPalette.ColorRole.Highlight, 255 if hit else 60))
+        p.drawEllipse(self.TARGET, target, target)
+        self.pointer_at(p, at)
+
+
+class SniperPicture(_OnScreen):
+    WORDS = ("Without the button the pointer shoots past a small target, and past it again on the way back. While the "
+             "button is held it moves slowly and stops on the target.")
+    CAPTIONS = ((0.0, "At full speed, a small target is easy to miss."),
+                (0.46, "Button held: the ball turns as far, the pointer goes a third of the way."),
+                (0.90, "Let go: full speed again."))
+    SECONDS = 7.0
+    STILL = 0.80
+    SLOW = 1 / 3
+
+    @property
+    def held(self) -> bool:
+        return 0.46 <= self.t < 0.90
+
+    @property
+    def _fast(self) -> float:
+        return 146 * between(self.t, 0.04, 0.20) - 40 * between(self.t, 0.26, 0.36)
+
+    @property
+    def _fine(self) -> float:
+        return 72 * between(self.t, 0.52, 0.76)
+
+    @property
+    def rolled(self) -> float:
+        return self._fast + self._fine
+
+    @property
+    def pointer(self) -> float:
+        return 170 + self._fast + self._fine * self.SLOW
+
+    def draw(self, p: QPainter) -> None:
+        self.key(p, QRectF(28, 14, 104, 28), "Sniper", lit=self.held)
+        self.screen(p, 6)
+
+
+class AccelerationPicture(_OnScreen):
+    WORDS = ("The ball is rolled quickly and the pointer crosses the screen. Then it is rolled as far again, but slowly, "
+             "and the pointer moves only a little, onto the target.")
+    CAPTIONS = ((0.0, "Roll quickly: the pointer crosses the screen."),
+                (0.34, "Roll slowly: just as far, but the pointer moves only a little."),
+                (0.86, "No button needed."))
+    SECONDS = 7.0
+    STILL = 0.60
+
+    @property
+    def rolled(self) -> float:
+        return 110 * between(self.t, 0.08, 0.20) + 110 * between(self.t, 0.36, 0.84)
+
+    @property
+    def pointer(self) -> float:
+        return 170 + 104 * between(self.t, 0.08, 0.20) + 26 * between(self.t, 0.36, 0.84)
+
+    def draw(self, p: QPainter) -> None:
+        self.screen(p, 6)
+
+
+class SpeedPicture(_OnScreen):
+    WORDS = "The ball is rolled twice, as far each time. With a low speed the pointer goes a short way, with a high one far."
+    CAPTIONS = ((0.0, "Low speed: precise, but a long way to roll."), (0.50, "High speed: quick, but easy to overshoot."))
+    SECONDS = 6.0
+    STILL = 0.40
+    FAR = (60.0, 130.0)
+
+    @property
+    def _second(self) -> bool:
+        return self.t >= 0.50
+
+    @property
+    def _go(self) -> float:
+        start = 0.56 if self._second else 0.08
+        return between(self.t, start, start + 0.26)
+
+    @property
+    def rolled(self) -> float:
+        return 110 * self._go
+
+    @property
+    def pointer(self) -> float:
+        return 175 + self.FAR[self._second] * self._go
+
+    def draw(self, p: QPainter) -> None:
+        self.screen(p, 6)
+
+
+class BlindPicture(SpeedPicture):
+    WORDS = "The ball is rolled twice. The pointer moves differently with setting A and setting B."
+    CAPTIONS = ((0.0, "Setting A…"), (0.50, "…or setting B? You don't know which is which."))
+
+    def draw(self, p: QPainter) -> None:
+        super().draw(p)
+        self.key(p, QRectF(38, 14, 36, 28), "A", lit=not self._second)
+        self.key(p, QRectF(86, 14, 36, 28), "B", lit=self._second)
+
+
+class MazePicture(MovingPicture):
+    WORDS = "The pointer follows a path with corners that gets narrower and narrower, without leaving it."
+    CAPTIONS = ((0.0, "Follow the path without leaving it."), (0.60, "It gets narrower: Sniper helps."))
+    SECONDS = 6.0
+    STILL = 0.55
+    PATH = ((168, 150), (212, 40), (256, 140), (296, 60), (336, 130))
+    WIDTHS = (26, 20, 14, 9)
+
+    @property
+    def at(self) -> QPointF:
+        way = between(self.t, 0.06, 0.92) * (len(self.PATH) - 1)
+        i = min(int(way), len(self.PATH) - 2)
+        a, b = QPointF(*self.PATH[i]), QPointF(*self.PATH[i + 1])
+        return a + (b - a) * (way - i)
+
+    def draw(self, p: QPainter) -> None:
+        at = self.at
+        self.ball(p, QPointF(80, 95), 52, (at.x(), at.y()))
+        for i, width in enumerate(self.WIDTHS):
+            pen = QPen(self.color(QPalette.ColorRole.Mid), width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(*self.PATH[i]), QPointF(*self.PATH[i + 1]))
+        self.pointer_at(p, at)
+
+
+class LongFlickPicture(MovingPicture):
+    WORDS = ("The ball is flicked a short way and the inner of two rings lights up. Flicked further in the same direction, "
+             "the outer ring lights up.")
+    CAPTIONS = ((0.0, "A short flick: the inner ring."), (0.48, "Roll further: the outer ring."))
+    SECONDS = 5.0
+    STILL = 0.80
+    FLICKS = ((0.10, 46.0), (0.56, 78.0))  # when, and how far on the rings
+
+    @property
+    def reach(self) -> float:
+        start, far = self.FLICKS[self.t >= 0.48]
+        return far * between(self.t, start, start + 0.14) if self.t < start + 0.34 else 0.0
+
+    def draw(self, p: QPainter) -> None:
+        self.ball(p, QPointF(66, 95), 48, (self.reach * 1.2, 0))
+        center = QPointF(240, 95)
+        for outer, inner in ((88, 60), (58, 30)):
+            for d in range(8):
+                box, hole = (QRectF(center.x() - x, center.y() - x, 2 * x, 2 * x) for x in (outer, inner))
+                wedge = QPainterPath()
+                wedge.arcMoveTo(box, 45 * d - 20)
+                wedge.arcTo(box, 45 * d - 20, 40)
+                wedge.arcTo(hole, 45 * d + 20, -40)
+                wedge.closeSubpath()
+                on = d == 0 and inner <= self.reach < outer
+                p.setPen(QPen(self.color(alpha=120), 1))
+                p.setBrush(self.color(QPalette.ColorRole.Highlight if on else QPalette.ColorRole.Button))
+                p.drawPath(wedge)
+        p.setPen(QPen(self.color(), 2.5))
+        at = center + QPointF(self.reach, 0)
+        p.drawLine(center, at)
+        p.setBrush(self.color())
+        p.drawEllipse(at, 4, 4)
 
 
 # ---- still ---------------------------------------------------------------------------------

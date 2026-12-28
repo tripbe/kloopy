@@ -3,6 +3,86 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.7.0 (not released yet)
+
+- **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures, scroll
+  with the ball and stop on a mark, hit small targets with Sniper, compare pointer acceleration on and off, and try short and long flicks. Three games go with it: a blind test of
+  two settings, finding your pointer speed, and a maze. It is in the
+  Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
+  the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep a
+  setting that you tried. Exercises that the trackball's firmware can't do are locked and say why.
+- **Drag and drop everywhere**: drag macros and Tap / Hold slots onto a button, macros also onto a gesture. Drag one
+  button onto another, or one gesture onto another, and they swap; between the picture and the gesture wheel it copies.
+- **Show gestures** under the picture: the gesture wheel also on the Buttons, Macros and Tap / Hold pages.
+- **City Shield, a game for the pointer** (Help → Games): stop falling rockets by pointing ahead of them. It practises
+  moving far and stopping exactly, with your own pointer speed, and works with any firmware.
+- **Marble Run, a game for the ball** (Help → Games): roll a marble over slopes, bridges, jumps and vanishing floors
+  before the time is up. Five courses; needs Kloopy's firmware.
+- **Meteors, a game for the ball** (Help → Games): roll sideways to turn the ship, forwards to fly, and fire with a trackball
+  button or a key you choose. With two trackballs, one turns and the other flies. Settings are only changed while you
+  play. No new firmware is needed.
+- **Long flicks** (firmware, "All features"): a flick that goes further can do something else, so each layer has up to 16
+  gestures. Off by default; switch it on and choose the actions on the Gestures page. The training finds out from where
+  a flick is long for your hand.
+- **Drag Scroll, Drag Action and Zoom on / off, without holding a button** (firmware): new actions, also for gestures.
+  Any trackball button ends them, and so do some seconds without movement (adjustable).
+- **Gesture guide: long flicks and on / off actions.** Directions with a long action get an outer field, which lights up
+  when the flick is long enough. A short message says when Drag Scroll, a Drag Action or Zoom goes on and how to end it,
+  and the tray icon has a mark meanwhile.
+- **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
+  actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.
+  The gesture guide shows the names of the trackball you're using.
+- **Gesture guide: every trackball in the tray menu.** With more than one connected, each has its own submenu by name,
+  with its layers, Back to layer 0 and Learn gestures. Before, the entries were only for the one used last.
+- **One tray icon instead of two.** While the gesture guide shows its icon, Kloopy no longer adds its own. The guide's
+  menu can open Kloopy and switch the profile (Kloopy does it, with its backup and Undo). With "Keep running in the
+  system tray when closed", Kloopy keeps its icon.
+- **Gesture guide: settings per trackball.** With several trackballs, each can have its own delay, size, placement,
+  panel, messages and learning, or have the guide off. The look, tray icon and pausing stay the same for all.
+- **Firmware page: one list.** Ready-made firmware, files, your own builds and backups are now in one list, which shows
+  what is on the trackball and what is newer.
+- **Go back to the firmware before.** Kloopy keeps the ready-made firmware you flash (the last three per model) and
+  offers the one before it with one button. This works for firmware flashed with 0.7 or later.
+- **See what changes before flashing.** The check step lists the build options that differ and warns if you lose layers
+  or your macros no longer fit.
+- **Add firmware without flashing it**, with "Add File…" or by dropping a .uf2 file on the window. Kept firmware can be
+  renamed, pinned so it is never tidied away, and deleted; expert mode also has notes, export and a filter.
+- **See what a layer really changes.** Buttons, gestures and wheels that are transparent on a layer show what they do
+  there, in grey with a small ▽, in the picture and in the All layers table. The layer's own ones stay in strong text.
+- **Fixed:** the log and the button test could name the action of a layer that isn't switched on.
+- **Trackball Info.** The Memory page now shows everything about a trackball: model, sensor, USB, firmware and its
+  features, active layer, DPI and memory. It is in basic mode too and also works with Ploopy's own firmware. With several
+  trackballs connected you can look at each one. "Copy for a Report" copies it without serial number or names.
+- **Speed test.** On the Trackball Info page: how fast the firmware answers at rest and while the ball rolls, to compare
+  firmwares. Results are kept on this computer. It also works with Ploopy's own firmware.
+- **Convert a setup for another system.** Kloopy changes the shortcuts of your buttons, gestures, wheels, Tap / Hold
+  slots and macros from KDE / Linux, Windows or macOS to one of the others: the whole setup, or one layer into another
+  for a trackball you use on two computers. You see the result first, with a list of what to check.
+- **Macros right at the button.** "Type a text…", "Open a program…" and "Several steps…" make a macro for the selected
+  button, gesture or wheel, in basic mode too. Undo takes back the macro and the button together.
+- **Open a program: choose from the programs installed** on this computer, or type a name as before.
+- **Saving macros is easier to find.** The Macros page has a blue **Save Macros** button instead of "Done", and says when
+  something isn't saved yet. On the Tap / Hold page it is **Save Slots**.
+- **Edit a macro where it is used.** "Edit Macro…" opens just that macro, and asks first if other buttons run it too.
+  The Macros page shows what runs each macro.
+- **Try a macro after saving it.** Press the button, and Kloopy checks whether the text arrives as you wrote it. If your
+  computer uses another keyboard layout, it offers to change the macro. For macros that open programs, "Wait Longer"
+  gives slow computers more time.
+- **Text in macros comes out right on German, UK and French keyboards**, with @, brackets and umlauts. Choose the
+  computer's keyboard layout for each macro on the Macros page; Kloopy suggests one. Macros you have stay as they are
+  until you choose. No new firmware is needed. Not on Macs yet, where some characters are on other keys.
+- **Shortcuts in macros follow the keyboard layout too:** a recorded Ctrl+Z is Ctrl+Z on a German keyboard, no longer
+  Ctrl+Y. This doesn't change shortcuts directly on a button.
+- **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
+  recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
+- **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.
+
+Known problems, planned for 0.7.1:
+
+- "Open a program…" may not work on Windows and macOS. If the launcher doesn't open or stays empty, try "Wait Longer" in
+  the Try It window, or add short waits between the first steps.
+- Recording a macro was reported not to work on Windows. "+ Text…" and "+ Key / Shortcut…" add the same steps by hand.
+
 ## 0.6.0 (2026-12-28)
 
 - **A "?" beside eleven settings**, from pointer acceleration to the LED ring, opens a small window that says what the setting

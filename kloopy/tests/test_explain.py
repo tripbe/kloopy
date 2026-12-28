@@ -18,7 +18,9 @@ from PyQt6.QtWidgets import QAbstractButton, QLabel, QWidget  # noqa: E402
 from kloopy import help_window as hw  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.explain import ACCELERATION, HelpButton, acceleration_factor, explanation  # noqa: E402
-from kloopy.explain_pictures import DragScrollPicture, GesturePicture, Movie  # noqa: E402
+from kloopy.explain_pictures import (  # noqa: E402
+    AccelerationPicture, BlindPicture, DragScrollPicture, GesturePicture, LongFlickPicture, MazePicture, Movie, SniperPicture,
+    SpeedPicture)  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
 from kloopy.pages import BASIC, EXPERT  # noqa: E402
@@ -185,7 +187,8 @@ class ExplainTests(unittest.TestCase):
         self.assertLessEqual(with_them - needed(), 2 * (buttons[0].width() + 6))
 
     def test_moving_pictures(self):
-        for picture in (DragScrollPicture, GesturePicture):
+        for picture in (DragScrollPicture, GesturePicture, SniperPicture, AccelerationPicture, LongFlickPicture,
+                        BlindPicture, SpeedPicture, MazePicture):
             m = Movie(picture())
             self.addCleanup(m.deleteLater)
             still = m.picture.t
@@ -214,7 +217,7 @@ class ExplainTests(unittest.TestCase):
             self.addCleanup(m.deleteLater)
             m.show()
             self.assertFalse(m.playing)
-            self.assertEqual(m.btn_play.text(), "Play")
+            self.assertEqual(m.btn_play.text(), "Play")  # animations off
             m.btn_play.click()  # on request it still plays
             self.assertTrue(m.playing)
             m.hide()

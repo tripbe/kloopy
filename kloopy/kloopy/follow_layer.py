@@ -77,7 +77,7 @@ class FollowLayerMixin:
             self.layer_bar.set_active(None)
             return
         if (not self._has_custom_fw or not self.device.connected or not self.isVisible() or self.isMinimized()
-                or self._flash_dialog_open()):
+                or self._trackball_taken()):
             return
         now = time.monotonic()
         if self._fl_device is not self.device:

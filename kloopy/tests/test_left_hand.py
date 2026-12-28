@@ -196,6 +196,7 @@ class SwitchTests(HandCase):
 class OfferTests(HandCase):
     def connect(self, setup, **kw):
         win = self.window(setup=setup, **kw)
+        win._offer_timer.setInterval(10 ** 8)  # the tests call _offer_tick(); a slow computer must not be first
         win.show()
         self.app.processEvents()
         return win

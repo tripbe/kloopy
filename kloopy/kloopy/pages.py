@@ -11,6 +11,7 @@ from typing import Dict, List, Set, Tuple
 
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QFormLayout,
     QFrame,
     QInputDialog,
@@ -45,10 +46,11 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("profiles", "Profiles", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
-    ("memory", "Memory", True),
-    ("firmware", "Firmware", False),  # last and set apart: not a setting
+    ("memory", "Trackball Info", False),  # this and the last one are set apart: no settings
+    ("firmware", "Firmware", False),
 )
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
+SIDE_WHEEL_PAGES = {"buttons", "macros", "taphold"}  # where the gesture wheel can stand under it
 PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
 
 NOTE_STYLE = ("#expertNote { border: 1px solid #c58b1b; border-radius: 4px; background: #fdf4dd; }"
@@ -129,6 +131,7 @@ class PagesMixin:
         col.addStretch(1)
         self.pointer_scroll = self._scroll(pointer)
         self.changes_page = ChangesPage()
+        self._connect_conversion()
         buttons = QWidget()
         self._buttons_slot = QVBoxLayout(buttons)
         self._buttons_slot.setContentsMargins(0, 0, 0, 0)
@@ -144,7 +147,7 @@ class PagesMixin:
             "macros": HeightScroll(self.macro_editor, wrapped=True),
             "taphold": self._scroll(s["taphold"]),
             "firmware": self._scroll(panel),
-            "memory": self._scroll(s["device"]),
+            "memory": self._build_info_page(),
         }
         self.page_index: Dict[str, int] = {}
         self._nav_items: Dict[str, QListWidgetItem] = {}
@@ -152,9 +155,9 @@ class PagesMixin:
         self._lock_sides: Dict[str, Tuple[QWidget, QWidget]] = {}
         for key, title, _expert in PAGES:
             body = bodies[key]
-            if key in ("pointer", "gestures", "leds", "taphold", "memory"):
+            if key in ("pointer", "gestures", "leds", "taphold"):
                 body = self._with_lock_bar(key, body)
-            if key in ("macros", "firmware"):  # a line before the expert pages, and before the firmware
+            if key in ("macros", "memory"):  # a line before the expert pages, and before what is no setting
                 line = QListWidgetItem("")
                 line.setFlags(Qt.ItemFlag.NoItemFlags)
                 line.setSizeHint(QSize(10, 20))  # the style's item padding and margin take 18
@@ -166,7 +169,7 @@ class PagesMixin:
                 if key == "macros":
                     self._nav_line = line
                 else:
-                    self._firmware_line = line
+                    self._about_line = line
             self.page_index[key] = self.right_tabs.addTab(body, title)
             item = QListWidgetItem(title.replace("&&", "&"))
             item.setData(Qt.ItemDataRole.UserRole, key)
@@ -180,11 +183,12 @@ class PagesMixin:
         self.custom_fw_panel.chk_guide.clicked.connect(self._set_guide)
         self.custom_fw_panel.pageRequested.connect(self.show_page)
         self.custom_fw_panel.firmwareInfoRequested.connect(self._show_firmware_info)
-        self.custom_fw_panel.flashVariantRequested.connect(
-            lambda vid: self._open_build_flash_dialog(variant_id=vid))
-        self.custom_fw_panel.flashFileRequested.connect(
-            lambda: self._open_build_flash_dialog(source="file"))
+        self.custom_fw_panel.flashRowRequested.connect(
+            lambda row: self._open_build_flash_dialog(variant_id=row.variant_id, entry=row.entry))
+        self.custom_fw_panel.addFileRequested.connect(self._add_firmware_file)
         self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
+        self.custom_fw_panel.gest_tiles.macroRequested.connect(self.new_macro)
+        self.custom_fw_panel.gest_tiles.macroEditRequested.connect(lambda: self.edit_macro())
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -294,6 +298,7 @@ class PagesMixin:
         self.nav.blockSignals(False)
 
     def _on_page_changed(self, _index: int) -> None:
+        self._side_gesture = False
         self._mark_page()
         self._show_picture()
         moved, other = self._place_picker(), self._sync_selection()
@@ -312,7 +317,83 @@ class PagesMixin:
         per_layer = self.page == "gestures" and self.model.gesture_cells_col >= 0
         self.left_panel.setVisible(self.page in PICTURE_PAGES)
         self.layer_row.setVisible(self.page in PICTURE_PAGES or per_layer)
+        self._show_side_wheel()
         self.splitter.share_width()
+
+    # ---- the gesture wheel beside the picture ------------------------------
+    _side_gesture = False  # a direction of it is selected, not a button
+
+    @property
+    def gesture_chosen(self) -> bool:
+        """An action that is chosen now goes to the selected gesture."""
+        return self.page == "gestures" or self._side_gesture
+
+    def _build_side_wheel(self, layout) -> None:
+        """Under the picture: the switch, and the wheel itself."""
+        panel = self.custom_fw_panel
+        wheel = panel.side_compass
+        wheel.directionSelected.connect(self._on_side_gesture)
+        wheel.actionDropped.connect(self._on_side_drop)
+        layout.insertWidget(layout.indexOf(self.canvas) + 1, wheel, stretch=1)
+        layout.setStretchFactor(self.canvas, 2)
+        self.side_row = QWidget()
+        h = QHBoxLayout(self.side_row)
+        h.setContentsMargins(6, 0, 6, 0)
+        self.chk_side_wheel = QCheckBox("Show gestures")
+        self.chk_side_wheel.setToolTip("The gesture wheel under the picture, for this layer. Drag actions and macros onto it")
+        self.chk_side_wheel.setChecked(self.profile_store.load_ui_state().get("side_wheel") is True)
+        self.chk_side_long = QCheckBox("Long flicks")
+        self.chk_side_long.setToolTip("Show what the gestures do when the ball goes further")
+        h.addWidget(self.chk_side_wheel)
+        h.addWidget(self.chk_side_long)
+        h.addStretch(1)
+        layout.addWidget(self.side_row)
+        self.chk_side_wheel.toggled.connect(self._on_side_wheel_toggled)
+        self.chk_side_long.clicked.connect(self._on_side_long)
+        self._show_side_wheel()
+
+    def _on_side_wheel_toggled(self, on: bool) -> None:
+        self.profile_store.update_ui_state(side_wheel=on)
+        self._leave_side_gesture()
+        self._show_picture()
+        self._refresh_canvas_and_summary()
+
+    def _on_side_long(self, on: bool) -> None:
+        self.custom_fw_panel.show_long(on)
+        self._refresh_canvas_and_summary()
+
+    def _show_side_wheel(self) -> None:
+        if not hasattr(self, "side_row"):
+            return
+        panel = self.custom_fw_panel
+        can = self.page in SIDE_WHEEL_PAGES and self._has_custom_fw and self._page_available("gestures")
+        on = can and self.chk_side_wheel.isChecked()
+        self.side_row.setVisible(can)
+        panel.side_compass.setVisible(on)
+        # in the smallest window, all of it fits where the picture alone does
+        self.canvas.setMinimumHeight(135 if on else 262 if can else 290)
+        panel.side_compass.set_marked(self._side_gesture)
+        self.chk_side_long.setVisible(on and panel._has_long and panel.cfg.long.on)
+        self.chk_side_long.setChecked(panel.shows_long)
+
+    def _leave_side_gesture(self) -> None:
+        """Back to the button that was selected before."""
+        if self._side_gesture:
+            self._side_gesture = False
+            if self.model.is_gesture_cell(self.selected_col):
+                self.selected_col = min(self._button_col, self.model.real_cols - 1)
+
+    def _on_side_gesture(self, direction: int) -> None:
+        """A direction is selected: actions go there now, on this page too."""
+        if not self.model.is_gesture_cell(self.selected_col):
+            self._button_col = self.selected_col
+        self._side_gesture = True
+        self._on_gesture_selected(self.custom_fw_panel.select_gesture(direction))
+
+    def _on_side_drop(self, direction: int, code: int) -> None:
+        self._on_side_gesture(direction)
+        self.custom_fw_panel.set_gesture(direction, code)
+        self._refresh_canvas_and_summary()
 
     def _place_picker(self) -> bool:
         """Expert mode's list of actions is on the Buttons page and on the Gestures page. True: it moved."""
@@ -355,8 +436,6 @@ class PagesMixin:
             return custom and self.model.has_leds and panel.section_on(key)
         if key == "firmware":
             return custom
-        if key == "memory":
-            return custom and panel.section_on("device")
         return True
 
     def _refresh_pages(self) -> None:
@@ -369,7 +448,6 @@ class PagesMixin:
             self.right_tabs.setTabVisible(index, on)
             self._nav_items[key].setHidden(not on)
         self._nav_line.setHidden(not expert)
-        self._firmware_line.setHidden(not self._page_available("firmware"))
         if not self._page_available(before):
             self.right_tabs.setCurrentIndex(self.page_index["buttons"])
         locked = self.model.supports_custom_fw and not self._has_custom_fw
@@ -394,6 +472,7 @@ class PagesMixin:
         self.experimental_note.setVisible(self.model.experimental)
         self.computer_section.setVisible(self._kde_mouse_supported and expert)
         self.custom_fw_panel.set_expert(expert)
+        self.info_page.changed(expert)
         self.picker.set_expert(expert)
         self.profiles_tab.set_expert(expert)
         self.status_badge.set_expert(expert)
@@ -507,7 +586,7 @@ class PagesMixin:
     def _basic_title(self, col: int) -> str:
         cell = self._basic_cell(col)
         code = self.keymap[self.current_layer][col]
-        text = basic_name(code, self.layer_action_names.get(self.current_layer))
+        text = self._macro_name(code) or basic_name(code, self.layer_action_names.get(self.current_layer))
         return f"{cell[0].upper()}{cell[1:]}: {text}"
 
     def _refresh_basic(self) -> None:
@@ -521,15 +600,19 @@ class PagesMixin:
             title = f"Wheel {col + 1}, turning {'↻' if target == 'cw' else '↺'}"
             side = "right" if col == 7 else "left"
             code = getattr(self.custom_fw_panel.cfg.wheels.layers[layer], f"{side}_{target}")
+        gesture = self.model.is_gesture_cell(col)
+        if self._side_gesture:
+            panel, target, gesture = self.custom_fw_panel, f"gesture {self.custom_fw_panel.selected_gesture}", True
+            title, code = f"Gesture {panel.lbl_gest_pick.text()}", panel.gesture_code()
         note = ("Click an action, or drag it onto any button. "
                 + ("Nothing is on the trackball yet." if self._preview is not None
                    else "It waits until you click Save." if self._holding() else "Saved on the trackball at once.")
                 + self._taphold_detail(code) + self._macro_detail(code))
-        self.picker.tiles.set_trackball(self.model.real_cols == 1 and not self.model.is_gesture_cell(col),
+        self.picker.tiles.set_trackball(self.model.real_cols == 1 and not gesture,
                                         self._has_custom_fw, self.model.model_id,
                                         self.custom_fw_panel.cmb_drag_mode.currentIndex() == 1,
                                         self._fw_has("has_ball_keys"))
-        self.picker.tiles.set_current(code, self.model.is_gesture_cell(col), wheel_turn=target != "press")
+        self.picker.tiles.set_current(code, gesture, wheel_turn=target in ("cw", "ccw"))
         self.picker.set_selection((layer, col, target), title, note)
 
     def _set_guide(self, on: bool) -> None:
@@ -546,7 +629,7 @@ class PagesMixin:
     def _unused_layers(self) -> Set[int]:
         """Layers basic mode leaves out: empty and unnamed ones, and the base layer for the other
         hand."""
-        named = self.layer_names_store.get(self.model.model_id)
+        named = self.layer_names_store.get(self.model.model_id, self._names_of)
         out = {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
         if 1 in self._fixed_layers():
             out.add(1 - base_layer(self.model, self._layer_key_cfg()))

@@ -241,7 +241,7 @@ class Profile:
                              "Ploopy trackball. Its buttons are read in order and may make no sense here.")
             if len(data["layers"]) < model.default_layer_count:
                 notes.append(f"The file has {len(data['layers'])} layers. The others are transparent: they do "
-                             "what the layer below does.")
+                             "what layer 0 does.")
 
         for idx, entry in enumerate(data["layers"]):
             default_layer_name = (

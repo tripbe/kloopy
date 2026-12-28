@@ -11,6 +11,10 @@
  * after passing the threshold, or keeps rolling for PK_GESTURE_STROKE_MS. After
  * a gesture the ball is ignored until it has been still for a moment, so that rolling on
  * or back doesn't fire a second one.
+ *
+ * Long flicks (build options "gestures per layer" with "more settings memory", off until switched
+ * on): a flick that went at least a set distance does the direction's long action. A direction
+ * without one does its short action, however far the ball went.
  */
 #pragma once
 
@@ -53,6 +57,17 @@ void              pk_gesture_auto_off(void); /* does nothing when it is off alre
 /* Direction slice 0..7 of a movement, or PK_GESTURE_NONE below the threshold. */
 uint8_t pk_gesture_direction(int32_t x, int32_t y);
 
+/* The counts from which a flick is long, 0 = no long flicks, and the directions that have a long
+ * action on the active layers, a bit each. */
+uint16_t pk_gesture_long(uint8_t *directions);
+
+/* Implemented by the core (ploopy_kde.c). The setting for the above: 0 = off. */
+uint16_t pk_long_limit(void);
+uint8_t  pk_long_directions(void);
+/* What the ball does instead of moving the pointer (PK_BALL_*), 0 = nothing else. Gestures without a
+ * button rest meanwhile. */
+uint8_t  pk_ball_mode(void);
+
 /* Implemented by the core (ploopy_kde.c): act on a recognised direction. Returns true
  * if a keycode was sent (false: gestures off, filtered diagonal or KC_NO). */
-bool pk_gesture_fire(uint8_t direction);
+bool pk_gesture_fire(uint8_t direction, bool is_long);

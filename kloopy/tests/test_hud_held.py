@@ -24,7 +24,7 @@ def setUpModule():
     _hud_setup()
     from tests import test_hud
     unittest.addModuleCleanup(test_hud.tearDownModule)  # its patches are started again by the next module
-    p = mock.patch.object(hud, "load_macro_names", lambda model_id: {})
+    p = mock.patch.object(hud, "load_macro_names", lambda model_id, serial="": {})
     p.start()
     unittest.addModuleCleanup(p.stop)
 

@@ -31,12 +31,90 @@ class HudSettingsDialogTests(unittest.TestCase):
             self.addCleanup(p.stop)
         self.addCleanup(self.tmp.cleanup)
 
-    def _dialog(self, running=False):
+    def _dialog(self, running=False, trackballs=()):
         from kloopy.hud_settings_dialog import HudSettingsDialog
 
         self.started = []
         return HudSettingsDialog(settings_path=self.path, running=lambda: running,
-                                 start=lambda: self.started.append(True))
+                                 start=lambda: self.started.append(True),
+                                 trackballs=lambda s: list(trackballs))  # never the real ones
+
+    # -- settings per trackball --
+
+    TWO = (("SER-A", "Desk (A+)"), ("SER-B", "Travel (A+)"))
+
+    def _view(self, d, serial):
+        d.cmb_for.setCurrentIndex(d.cmb_for.findData(serial))
+
+    def test_one_trackball_looks_as_before(self):
+        d = self._dialog(trackballs=self.TWO[:1])
+        self.assertFalse(d._form.isRowVisible(d._for_row))
+        self.assertFalse(d._form.isRowVisible(d.chk_trackball_on))
+        d = self._dialog()
+        self.assertFalse(d._form.isRowVisible(d._for_row))
+
+    def test_own_values_for_a_trackball(self):
+        d = self._dialog(running=True, trackballs=self.TWO)
+        self.assertTrue(d._form.isRowVisible(d._for_row))
+        base_size = d.sld_size.value()
+        self._view(d, "SER-A")
+        self.assertTrue(d._form.isRowVisible(d.chk_trackball_on))
+        self.assertFalse(d.cmb_theme.isEnabled())  # the look stays common
+        self.assertFalse(d.chk_enabled.isEnabled())
+        self.assertTrue(d.sld_size.isEnabled())
+        d.sld_size.setValue(300)
+        self.assertTrue(d.spin_size.font().bold())  # its own value
+        self.assertFalse(d.spin_delay.font().bold())
+        d.spin_delay.setValue(d._base_pt["delay_ms"])  # the same as for all: not its own
+        self._view(d, "")
+        self.assertEqual(d.sld_size.value(), base_size)  # back to the values for all
+        self.assertTrue(d.cmb_theme.isEnabled())
+        d.spin_delay.setValue(400)
+        d.accept()
+        s = hud.load_settings(self.path)
+        self.assertEqual((s.size, s.delay_ms), (base_size, 400))
+        self.assertEqual(s.trackballs, {"SER-A": {"size": 300}})
+        self.assertEqual(s.for_trackball("SER-A").delay_ms, 400)  # follows the value for all
+
+    def test_guide_off_for_one_and_back_to_all(self):
+        d = self._dialog(running=True, trackballs=self.TWO)
+        self._view(d, "SER-B")
+        d.chk_trackball_on.setChecked(False)
+        d.cmb_layer_message.setCurrentIndex(d.cmb_layer_message.findData("off"))
+        self.assertTrue(d.chk_trackball_on.font().bold())
+        self._view(d, "SER-A")
+        self._view(d, "SER-B")  # kept while switching
+        self.assertFalse(d.chk_trackball_on.isChecked())
+        d.btn_for_all.click()  # "Use the settings for all trackballs"
+        self.assertTrue(d.chk_trackball_on.isChecked())
+        self.assertFalse(d.chk_trackball_on.font().bold())
+        d.accept()
+        self.assertEqual(hud.load_settings(self.path).trackballs, {})
+
+    def test_existing_own_values_are_shown_and_kept(self):
+        hud.save_settings(hud.HudSettings(trackballs={"SER-A": {"buttons": "picture"},
+                                                      "SER-GONE": {"size": 500}}), self.path)
+        d = self._dialog(running=True, trackballs=self.TWO)
+        self._view(d, "SER-A")
+        self.assertEqual(d.cmb_buttons.currentData(), "picture")
+        self.assertTrue(d.cmb_buttons.font().bold())
+        d.accept()
+        self.assertEqual(hud.load_settings(self.path).trackballs,
+                         {"SER-A": {"buttons": "picture"}, "SER-GONE": {"size": 500}})
+
+    def test_known_trackballs(self):
+        from types import SimpleNamespace
+        from kloopy import hud_settings_dialog as hsd
+        model = SimpleNamespace(supports_custom_fw=True, model_id="aplus", short_name="Ploopy A+")
+        devs = [SimpleNamespace(serial="S1", model=model, usb_port="", short_serial="0001"),
+                SimpleNamespace(serial="", model=model, usb_port="", short_serial="")]
+        with mock.patch("kloopy.hid_device.list_connected_ploopy_devices", return_value=devs), \
+             mock.patch("kloopy.trackball_names.get", lambda serial, base=None: {"S9": "Old"}.get(serial, "")):
+            got = hsd.known_trackballs(hud.HudSettings(trackballs={"S9": {"size": 300}, "S8": {"size": 400}}))
+        self.assertEqual([k for k, _t in got], ["S1", "S9", "S8"])  # no serial number: not listed
+        self.assertEqual(got[0][1], "A+")
+        self.assertEqual(got[1][1], "Old (not connected)")
+        self.assertEqual(got[2][1], "Another trackball 1 (not connected)")
 
     def test_saves_settings_and_starts_guide(self):
         d = self._dialog(running=False)

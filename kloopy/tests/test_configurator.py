@@ -293,7 +293,7 @@ class ProfileStoreTests(unittest.TestCase):
                 # Adept has a KDE custom firmware too; the offline preview simulates it
                 self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
                 self.assertTrue(win._has_custom_fw)
-                self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
+                self.assertTrue(win.custom_fw_panel.firmware_card.btn_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
 
                 adept_labels = mouse_labels()
@@ -657,6 +657,7 @@ class GestureEventTests(unittest.TestCase):
 
     def test_mock_lease_and_gesture(self):
         from kloopy.custom_channel import (
+            EVT_GESTURE_AUTO,
             EVT_GESTURE_END,
             EVT_GESTURE_MOVE,
             EVT_GESTURE_START,
@@ -670,6 +671,7 @@ class GestureEventTests(unittest.TestCase):
         dev.simulate_gesture([(50, 0, 0)], fired=0)
         self.assertIsNone(dev.read_event(), "nothing without a lease")
         self.assertEqual(client.request_events(10), 10)
+        self.assertEqual(parse_event(dev.read_event()).kind, EVT_GESTURE_AUTO)  # the answer says the mode
         dev.simulate_gesture([(-5, 3, GESTURE_NONE), (-60, 2, 4)], fired=4)
         events = []
         while (r := dev.read_event()) is not None:
@@ -2326,7 +2328,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
             panel = win.custom_fw_panel
-            self.assertTrue(panel.section_on("taphold") and panel.section_on("device"))
+            self.assertTrue(panel.section_on("taphold"))
             # slot 1 from a preset, then assign slot 1 to button 2 on layer 0
             panel.th_list.setCurrentRow(0)
             gi = [n for n, _p in TAPHOLD_PRESETS].index("Click, hold and flick for gestures")
@@ -2365,10 +2367,6 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             win._on_button_selected(1)
             self.assertEqual(panel.th_list.currentRow(), 2)
             self.assertEqual(win.page, "taphold")
-            # memory monitor
-            panel.refresh_sysinfo()
-            self.assertIn("bytes", panel.sys_bars["ram"].format())
-            self.assertIn("272 of 288", panel.sys_bars["settings"].format())
             win.close()
             app.processEvents()
 
@@ -2515,9 +2513,11 @@ class MacroPresetTests(unittest.TestCase):
             self.assertTrue(ed.save_to_device())
             used, size, in_use, count = ed.stored_usage()
             self.assertEqual(in_use, 1 + placed)
-            fmt = win.custom_fw_panel.sys_bars["macros"].format()
-            self.assertIn(f"{used:,} of {size:,} bytes", fmt)
-            self.assertIn(f"{in_use} of {count} macros in use", fmt)
+            page = win.info_page
+            page.read_again()
+            shown = next(r for s in page._parts for r in s.rows if r.label == "Macros")
+            self.assertEqual(shown.used, (used, size))
+            self.assertIn(f"{in_use} of {count} macros", shown.value)
             win.close()
             app.processEvents()
 
@@ -3233,7 +3233,7 @@ class LayerBarAndOverviewTests(unittest.TestCase):
         # every button, plus the two A+ wheels' turning
         self.assertEqual((t.rowCount(), t.columnCount()), (win.model.cols + 2, len(win.keymap)))
         self.assertIn("Git status", t.item(1, 2).text())
-        self.assertEqual(t.item(0, 4).text(), "▽")  # transparent on an upper layer
+        self.assertEqual(t.item(0, 4).text(), "▽ Left Click")  # transparent: layer 0's action
         t.cellChosen.emit(2, 1)  # layer 2, button #2
         self.assertEqual((win.current_layer, win.selected_col), (2, 1))
         self.assertIn("Git status", t.item(1, 2).toolTip())

@@ -14,7 +14,7 @@ from test_trackball_copy import configured  # noqa: E402
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtGui import QTextDocument  # noqa: E402
-from PyQt6.QtWidgets import QMessageBox  # noqa: E402
+from PyQt6.QtWidgets import QInputDialog, QMessageBox  # noqa: E402
 
 from kloopy import backup_dialog
 from kloopy import build_dialog as bd  # noqa: E402
@@ -482,6 +482,28 @@ class MainWindowTests(CopyCase):
         self.assertEqual(kept.keymap, before.keymap)
         self.assertEqual(kept.custom_config, before.settings.config)
 
+    def test_the_names_go_along_and_come_back(self):
+        layers = mw.MacroNames(self.win.store.base_dir, "layer_names.json")
+        self.win._serial = "S-a"  # not looked up for a simulated trackball
+        layers.set("aplus", {3: "Music"}, "S-a")
+        layers.set("aplus", {4: "Old"}, "S-b")
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.choose(dlg, self.target)
+        self.copy(dlg)
+        self.assertEqual(layers.get("aplus", "S-b"), {3: "Music"})
+        (path,) = (self.tmp / "s").rglob("*pre*copy*.json")
+        self.assertIn("Old", load_layout_json(path, expected_model=MODEL_APLUS).layer_names[4])
+        self.assertNotIn("S-b", path.read_text(encoding="utf-8"))
+        self.answers = [QMessageBox.StandardButton.Yes]
+        dlg.put_back()
+        if dlg._thread is not None:
+            dlg._thread.join(20)
+        self.app.processEvents()
+        self.assertEqual(layers.get("aplus", "S-b"), {4: "Old"})
+        self.assertEqual(layers.get("aplus", "S-a"), {3: "Music"})
+
     def test_the_first_press_is_on_the_unselected_one(self):
         want = tc.read_setup(self.target)
         self.win._open_copy_dialog()
@@ -497,6 +519,58 @@ class MainWindowTests(CopyCase):
         self.assertTrue(dlg.status.text().startswith("✔ Copied"), dlg.lbl_text.text())
         self.assertTrue(tc.compare(want, tc.read_setup(self.source)).same)
         self.assertEqual(self.win.keymap, want.keymap)
+
+    def profile_of(self, ball, name="Desk"):
+        """A profile with what is on `ball`, and button 1 of layer 3 changed."""
+        profile = self.win._full_profile(name)
+        profile.keymap = [list(r) for r in ball.get_keymap()]
+        profile.keymap[3][0] = 0x0010
+        return self.win.store.save_profile(profile).name
+
+    def test_the_guide_switches_the_profile(self):
+        """Its menu names the file; with two trackballs that fit, Kloopy asks which one."""
+        name, before = self.profile_of(self.target), tc.read_setup(self.source)
+        backups = len(list((self.tmp / "s").rglob("*pre_profile*")))
+        with mock.patch.object(QInputDialog, "getItem", lambda _s, _t, _l, labels, now, _e: (labels[1 - now], True)):
+            self.assertTrue(self.win.switch_profile(name))
+        self.assertIs(self.win.device, self.target)
+        self.assertEqual(self.target.get_keymap()[3][0], 0x0010)
+        self.assertTrue(tc.compare(before, tc.read_setup(self.source)).same)
+        self.assertEqual(len(list((self.tmp / "s").rglob("*pre_profile*"))), backups + 1)
+        self.win._undo()
+        self.assertNotEqual(self.target.get_keymap()[3][0], 0x0010)
+
+    def test_the_guide_asks_for_what_cannot_be_done(self):
+        name = self.profile_of(self.source)
+        with mock.patch.object(self.win, "_warn") as told, mock.patch.object(self.win, "_load_and_apply_profile") as write:
+            for wrong in ("gone.json", "../profiles/" + name, ""):
+                self.assertFalse(self.win.switch_profile(wrong))
+            with mock.patch.object(QInputDialog, "getItem", return_value=("", False)):
+                self.assertFalse(self.win.switch_profile(name))
+            self.assertEqual(told.call_count, 3)
+            self.list = []
+            self.assertFalse(self.win.switch_profile(name))
+            self.assertIn("none is connected", told.call_args[0][1])
+            self.list = [found("a", "S-a")]
+            with mock.patch("kloopy.tray_icons.QApplication.activeModalWidget", return_value=self.win):
+                self.assertFalse(self.win.switch_profile(name))
+            write.assert_not_called()
+            self.assertTrue(self.win.switch_profile(name))
+            write.assert_called_once()
+
+    def test_converting_after_the_copy(self):
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.press(dlg, self.source)
+        self.press(dlg, self.target)
+        self.assertTrue(dlg.btn_convert.isHidden())
+        self.copy(dlg)
+        self.assertFalse(dlg.btn_convert.isHidden())
+        asked = []
+        with mock.patch.object(self.win, "convert_from_trackball", lambda: asked.append(self.win.device)):
+            dlg.btn_convert.click()
+        self.assertEqual(asked, [self.target])
 
     def name(self, text, ok=True):
         with mock.patch.object(name_dialog.QInputDialog, "getText", return_value=(text, ok)):

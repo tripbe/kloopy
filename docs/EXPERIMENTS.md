@@ -34,6 +34,9 @@ For a new entry, copy this:
 
 ## Short and long flicks
 
+Built in 0.7, off by default: see DECISIONS 20. Measured first with the training: 65 of 73 flicks told apart
+(89 %), in the last round 36 of 40.
+
 **Idea:** the same 8 directions, but a long flick does something else than a short one: up to 16
 actions per layer.
 
@@ -54,7 +57,8 @@ actions per layer.
 **Against it:** the distance has to be learned, and a fast short flick can come out long.
 
 **Cheapest test:** no new firmware. Read the gesture events of normal use and see whether short
-and long flicks can be told apart; the cap limits what can be seen to twice the threshold.
+and long flicks can be told apart; the cap limits what can be seen to twice the threshold. Built into the training in 0.7,
+with the threshold raised while it runs.
 
 **Review when:** 8 gestures per layer have been in daily use for a while and aren't enough.
 

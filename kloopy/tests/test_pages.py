@@ -31,7 +31,7 @@ from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 from kloopy.settings_dialog import SettingsDialog  # noqa: E402
 
-COMMON = {"buttons", "pointer", "gestures", "profiles", "firmware"}
+COMMON = {"buttons", "pointer", "gestures", "profiles", "memory", "firmware"}
 
 
 class PagesTests(unittest.TestCase):
@@ -67,21 +67,22 @@ class PagesTests(unittest.TestCase):
             self.assertEqual(self.shown(other), everything - {"leds"}, model)
 
     def test_every_setting_can_be_reached_in_expert_mode(self):
-        win = self.window(EXPERT, more_settings=True)
-        win.resize(1400, 900)
-        win.show()
-        panel = win.custom_fw_panel
-        panel.btn_wheel_adv.setChecked(True)
-        seen = set()
-        for key in win.page_index:
-            self.assertEqual(win.show_page(key), key != "changes")
-            self.app.processEvents()
-            seen |= {name for name, w in vars(panel).items()
-                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
-        controls = {name for name, w in vars(panel).items()
-                    if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
+        seen, controls = set(), set()
+        for per_layer in (False, True):  # each firmware has settings the other one lacks
+            win = self.window(EXPERT, more_settings=True, layer_gestures=per_layer)
+            win.resize(1400, 900)
+            win.show()
+            panel = win.custom_fw_panel
+            panel.btn_wheel_adv.setChecked(True)
+            for key in win.page_index:
+                self.assertEqual(win.show_page(key), key != "changes")
+                self.app.processEvents()
+                seen |= {name for name, w in vars(panel).items()
+                         if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
+            controls |= {name for name, w in vars(panel).items()
+                         if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
         # these show only in some situations, whatever the mode
-        sometimes = {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"}
+        sometimes = {"btn_fw_info", "btn_accel_flat", "cmb_led_idle", "btn_update", "btn_go_back"}
         if not backup_dialog.available():  # Windows
             sometimes.add("btn_backup")
         self.assertLessEqual(controls - seen, sometimes)
@@ -235,7 +236,7 @@ class PagesTests(unittest.TestCase):
 
     def test_guide_settings_have_numbers_too(self):
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.base)}):
-            dlg = HudSettingsDialog(running=lambda: False)  # never the real guide
+            dlg = HudSettingsDialog(running=lambda: False, trackballs=lambda s: [])  # never the real guide or trackballs
         self.addCleanup(dlg.deleteLater)
         for spin, slider in ((dlg.spin_size, dlg.sld_size), (dlg.spin_opacity, dlg.sld_opacity),
                              (dlg.spin_text, dlg.sld_text)):
@@ -421,19 +422,18 @@ class PagesTests(unittest.TestCase):
             self.assertEqual(panel.fw_banner.text(), "Kloopy's firmware")
             self.assertIn(variant.name, panel.lbl_running.text())
             self.assertIn("2026-12-25", panel.lbl_running.text())
-            self.assertEqual(panel.chosen_variant(), "layer-gestures")
-            self.assertIn("running now", panel._variant_btns["layer-gestures"].text())
-            for ready, older in (("2026-12-23", True), ("2026-12-25", False)):
-                with mock.patch("kloopy.firmware_builder.prebuilt_date", return_value=ready):
-                    panel._show_running_firmware("aplus", panel.telemetry)
-                texts = [panel.variant_rows.itemAt(i).widget().text() for i in range(panel.variant_rows.count())]
-                self.assertEqual(any("older than" in t for t in texts), older)
-            self.assertEqual(panel.own_build_card.isHidden(), mode == BASIC)
+            card = panel.firmware_card
+            self.assertEqual(card.selected().variant_id, "layer-gestures")
+            self.assertFalse(panel.btn_update.isHidden())  # what ships is newer
+            with mock.patch.object(win, "_open_build_flash_dialog") as flash:
+                panel.btn_update.click()
+            flash.assert_called_once_with(variant_id="layer-gestures", entry=None)
+            self.assertEqual((card.btn_build.isHidden(), card.filter_row.isHidden()), (mode == BASIC,) * 2)
             self.assertEqual(panel.lbl_fw_details.isHidden(), mode == BASIC)
             with mock.patch.object(win, "_open_build_flash_dialog") as flash:
-                panel._variant_btns["standard"].setChecked(True)
-                panel.btn_flash_ready.click()
-            flash.assert_called_once_with(variant_id="standard")
+                card.select("variant:standard")
+                card.btn_flash.click()
+            flash.assert_called_once_with(variant_id="standard", entry=None)
 
     def test_firmware_page_on_stock_firmware_and_without_a_trackball(self):
         win = self.window(BASIC, custom=False)
@@ -441,7 +441,8 @@ class PagesTests(unittest.TestCase):
         self.assertTrue(win.show_page("firmware"))
         self.assertEqual(panel.fw_banner.text(), "Ploopy's own firmware")
         self.assertFalse(panel.btn_fw_info.isHidden())
-        self.assertEqual(panel.chosen_variant(), "standard")
+        self.assertEqual(panel.firmware_card.selected().variant_id, "standard")
+        self.assertTrue(panel.btn_update.isHidden() and panel.btn_go_back.isHidden())
         panel.attach_client(None, True, True, model_id="aplus")
         self.assertIn("No trackball", panel.fw_banner.text())
 
@@ -476,10 +477,12 @@ class PagesTests(unittest.TestCase):
     def test_load_a_firmware_file_from_the_page(self):
         for mode in (BASIC, EXPERT):
             win = self.window(mode)
-            self.assertFalse(win.custom_fw_panel.file_card.isHidden())
-            with mock.patch.object(win, "_open_build_flash_dialog") as flash:
-                win.custom_fw_panel.btn_flash_file.click()
-            flash.assert_called_once_with(source="file")
+            self.assertFalse(win.custom_fw_panel.firmware_card.btn_add.isHidden())
+            with mock.patch.object(win, "_open_build_flash_dialog") as flash, \
+                    mock.patch("kloopy.file_dialogs.open_file", return_value="") as ask:
+                win.custom_fw_panel.firmware_card.btn_add.click()
+            ask.assert_called_once()
+            flash.assert_not_called()  # only kept
 
     def test_newer_led_settings(self):
         win = self.window(EXPERT)
@@ -558,9 +561,9 @@ class PagesTests(unittest.TestCase):
             win.show()
             self.app.processEvents()
             shown = [nav.item(i) for i in range(nav.count()) if not nav.item(i).isHidden()]
-            self.assertEqual([i.text() for i in shown[-2:]], ["", "Firmware"])
-            self.assertTrue(shown[-3].text())  # one line, not two
-            rule = nav.itemWidget(shown[-2])
+            self.assertEqual([i.text() for i in shown[-3:]], ["", "Trackball Info", "Firmware"])
+            self.assertTrue(shown[-4].text())  # one line, not two
+            rule = nav.itemWidget(shown[-3])
             self.assertTrue(rule.isVisible() and rule.geometry().height() > 0)
 
     def test_ring_colours_have_names_not_codes(self):

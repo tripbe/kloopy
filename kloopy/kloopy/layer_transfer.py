@@ -226,6 +226,8 @@ def swap_layers(profile, a: int, b: int) -> None:
     cfg.leds.layer_fx = swapped(cfg.leds.layer_fx)
     if cfg.more is not None:  # where the ball makes gestures
         cfg.more.gesture_layers = sorted(moves.get(i, i) for i in cfg.more.gesture_layers)
+    if cfg.long is not None:
+        cfg.long.keys = swapped([remap_layer_key(kc, moves) if kc else 0 for kc in row] for row in cfg.long.keys)
     cfg.gestures.keycodes = [remap_layer_key(kc, moves) for kc in cfg.gestures.keycodes]
     cfg.extras.drag_action_keys = [remap_layer_key(kc, moves) for kc in cfg.extras.drag_action_keys]
     cfg.extras.layer_a = moves.get(cfg.extras.layer_a, cfg.extras.layer_a)

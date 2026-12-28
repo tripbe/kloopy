@@ -17,7 +17,7 @@ STUB_PLOOPY = """#pragma once
 #define PKC_DRAG_SCROLL 0x7E45
 #define PKC_TH_0 0x7E4F
 #define PKC_TH_7 0x7E56
-#define PKC_LAST 0x7E5D
+#define PKC_LAST 0x7E62
 void pk_trigger_blink(uint8_t count);
 """
 
@@ -91,7 +91,7 @@ typedef struct { uint8_t buttons; int16_t x, y; int8_t v, h; } report_mouse_t;
 """,
     "raw_hid.h": "#pragma once\n#include <stdint.h>\nvoid raw_hid_send(uint8_t *data, uint8_t length);\n",
     "usb_descriptor.h": "#pragma once\n#define RAW_EPSIZE 32\n",
-    "ploopy_kde.h": "#pragma once\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\n",
+    "ploopy_kde.h": "#pragma once\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\nuint8_t pk_ball_mode(void);\nuint8_t pk_ball_mode_idle_s(void);\n",
 }
 
 
@@ -158,7 +158,7 @@ class FirmwareEventsTests(unittest.TestCase):
         self.assertEqual([(e.kind, e.layer, e.by_wheel) for e in told],
                          [(cc.EVT_LAYER, 5, True), (cc.EVT_LAYER, 2, False)])
         auto = [cc.parse_event(bytes.fromhex(line.split()[1]))
-                for line in lines[lines.index("GESTURE auto") + 1:] if line.startswith("EVT")]
+                for line in lines[lines.index("GESTURE auto") + 1:lines.index("GESTURE long")] if line.startswith("EVT")]
         self.assertEqual({e.threshold for e in auto}, {40})
         self.assertEqual([(e.kind, e.auto, e.layer) for e in auto],
                          [(cc.EVT_GESTURE_AUTO, a, n) for a, n in (

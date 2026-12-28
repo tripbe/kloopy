@@ -1,6 +1,7 @@
 """Shared by several test files."""
 
 import atexit
+import itertools
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -9,6 +10,13 @@ from PyQt6.QtGui import QDropEvent, QFontMetrics  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 _app = None
+_numbers = itertools.count(1)
+
+
+def own_name(start: str) -> str:
+    """A name for a guide or window that nothing else uses, also no other test of this run: on Windows a
+    name can still be taken for a moment after its test. Short, for macOS's limit on socket paths."""
+    return f"{start}{os.getpid()}-{next(_numbers)}"
 
 
 def qt_app() -> QApplication:
@@ -48,3 +56,16 @@ class OwnDrop(QDropEvent):
 
     def source(self):
         return self.mimeData()
+
+
+# Kloopy suggests this computer's keyboard layout for macros; the tests must not depend on it.
+from kloopy import keyboard_layouts  # noqa: E402
+
+real_detect_layout = keyboard_layouts.detect
+keyboard_layouts.detect = lambda: None
+
+# Nor must they read which programs are installed here.
+from kloopy import platform_support  # noqa: E402
+
+real_program_sources = platform_support.program_sources
+platform_support.program_sources = lambda: platform_support.ProgramSources("linux", [])

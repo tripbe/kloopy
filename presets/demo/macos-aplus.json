@@ -400,7 +400,8 @@
       "drag_action_step": 60,
       "taskswitch_mods": 4,
       "taskswitch_key": "KC_TAB",
-      "taskswitch_hold_ms": 1000
+      "taskswitch_hold_ms": 1000,
+      "mode_idle_s": 10
     },
     "taphold": [
       {

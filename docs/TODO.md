@@ -4,6 +4,83 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
+## For 0.7.1 (agreed 2026-12-28)
+
+- **"Open a program…" doesn't work on Windows and macOS** (reported by the user, both on 2026-12-28). On the M1 the macro
+  was written and put on a button, then undone. The stored steps are right, and the dialog works there in a test. Not
+  known yet: what happens when the button is pressed. Suspected, not confirmed: the firmware sends Cmd+Space / Win+R
+  without a pause between the keys (`TAP_CODE_DELAY` is 0). Short waits around the tap would need no new firmware.
+- **Recording a macro on Windows** (reported at the same time). Perhaps only never saved: the button was called "Done"
+  until `1bea817`. Test with real keys on Windows. Shortcuts with the Windows key can't be recorded.
+- **Windows app: leave out Qt's OpenSSL plugin** (`qopensslbackend.dll`, with `libssl-3-x64.dll` and
+  `libcrypto-3-x64.dll`, 8 MB). GitHub's build takes them from the build machine, not from our pinned packages, and
+  Kloopy uses Qt's network only for local sockets. Afterwards test downloads and the GitHub build from the app.
+- Still to test on Windows: speed test, training, a macro with umlauts, tray icon, quitting.
+
+## Ball modes and long flicks: what is left (0.7)
+
+Firmware, app, training and gesture guide are built (DECISIONS 19 and 20). Left: try both on a real trackball. So far
+only the builds, the host tests and the simulated trackball.
+
+## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
+
+Shortcuts directly on a button, gesture or wheel mean US keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German
+keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware needed.
+
+- One layout for the whole trackball, kept on the computer by serial number, like the names. The trackball keeps the keys.
+- Names and the picker show what the key does with that layout; the guide too, from the same file.
+- Choosing a layout must not change what is stored without asking: offer to convert, with a preview, as
+  "Convert for another system" does.
+- Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
+
+## Guided training: learn the trackball by playing (0.7, agreed 2026-12-28)
+
+A window of its own that leads through gestures, scrolling and the experimental settings in short exercises.
+Window: ui. Rings and gesture drawing: shared with the guide.
+
+**Nothing is stored while training.** The firmware already allows this:
+
+- Practice mode (`AUTO_PRACTICE`) reports gestures and carries nothing out. Any trackball button ends it, so exercises with
+  buttons run outside it.
+- Drag Scroll, Sniper and the layer can be switched live (`VAL_RUNTIME`).
+- Other custom settings work as soon as they are set and are only stored by `SAVE_OP_COMMIT`; `SAVE_OP_RELOAD` brings the
+  stored ones back, and so does unplugging.
+- But some trackball buttons store everything that is set at that moment: Cycle DPI, and switching how Drag Scroll works.
+  So `training.py` (built, tested with the mock only) compares at the end and writes the old settings back if needed,
+  also after a crash. To check on a real trackball.
+- The button map is different: VIA stores each change at once. So the exercises use the user's own buttons, and never
+  change the map.
+- Saving from the main window meanwhile would store the trial values: block it while training runs.
+
+**Before the start:** save a backup profile anyway (button map, macros, settings); check the firmware's capabilities, not its
+version. An exercise the firmware can't do is shown locked, with the reason and a way to the firmware manager. Never flash
+from here. Unsaved changes in the main window: save or discard first.
+
+**Built:** exercises 1 to 5, with five steps at most each; Space skips a whole exercise (`training_window.py`; the running
+guide keeps quiet). To try on real trackballs: practice mode and Drag Scroll in the window, how far one movement scrolls,
+the size of the targets, putting acceleration back and keeping it, pausing the guide, unplugging; Windows and macOS.
+
+Before each exercise: a moving picture and how to set it up. Results stay in `training-results.json` (`training_stats.py`),
+without anything about the trackball.
+
+Games (`training_games.py`): blind test, find your speed, maze. To try on real trackballs: is the maze too narrow, and do
+the suggested speeds make sense?
+
+**Next:** A help topic.
+
+**Exercises** (each: one sentence why, a try, a result, "Skip"):
+
+1. Flick in the eight directions, then the directions shown in random order. Counts hits.
+2. Your own gestures: "Copy": which way? From the real setup, in practice mode.
+3. Scroll with the ball to a mark, then stop on it.
+4. Sniper: hit small targets, with and without.
+5. Pointer acceleration: the same targets with two settings, times side by side, then "Keep this one" or "Put back".
+6. Short and long flicks, which can set the limit. Still to come: Drag Scroll on / off.
+
+"Keep this one" is the only thing that stores, and it asks. Results stay on the computer. Goals and own best times, no
+points for speed alone: small, relaxed movements are the aim. Always a way out: Esc, closing the window and
+unplugging all put everything back.
+
 ## Gestures per layer: from experimental to tested (started 2026-12-19)
 
 The build option "Gestures per layer (experimental)" (DECISIONS 11) exists for the Nano 2,
@@ -25,26 +102,36 @@ The code is in `file_drop.py`. To test by hand: KDE and GNOME on Wayland, the Ap
 drops when Kloopy runs as administrator), macOS. Left for later: files dropped on the Dock or taskbar
 icon, and opening by double-click.
 
-## One tray icon instead of two (agreed 2026-12-26, after 0.6)
+## One tray icon instead of two (built for 0.7)
 
-Kloopy and the gesture guide each have an icon with almost the same menu. The guide's stays, because it is the
-part that runs all the time.
+Left: start and quit the guide while Kloopy is open, and switch a profile from the guide's menu, on KDE, GNOME,
+Windows and macOS.
 
-- The guide's menu also gets "Open Kloopy" and "Switch Profile". Switching writes to the trackball, so it needs
-  the same backup and checks as in Kloopy.
-- Kloopy shows its own icon only when the guide isn't running or its icon is hidden, or when "Keep running in the
-  system tray when closed" is on.
-- The help text names both icons; change it too.
+## Macros: easier to make, and right on every keyboard (proposed 2026-12-28)
 
-## Layout-aware text macros (e.g. German QWERTZ)
+What was hard in 0.6: basic mode has no way to make a macro; expert mode starts at 16 empty slots instead of at the
+button; "Set on selected button" doesn't save the macro; text comes out wrong on other keyboard layouts; whether it
+works can only be found out by trying.
 
-Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not
-characters). On German QWERTZ, y and z swap and most symbols move, so "Hello from
-Kloopy!" comes out as "Hello from Kloopz" with a wrong last character, and the presets
-"KRunner: system settings" and "Spotlight: Activity Monitor" type a z for the y. Idea:
-pick the computer's layout in the Macros tab and translate text to keycodes for it when
-saving. Until then, new text presets use letters without y/z only (see
-`kloopy/kloopy/data/presets.json`).
+1. **Three small traps** (built): saving with "Set on selected button", a leftover modifier in an interrupted
+   recording, the layout check on Windows.
+2. **Keyboard layout for text** (built, `keyboard_layouts.py`): US, German, UK, French, for Linux and Windows, chosen for
+   each macro. The trackball holds the keys; the layout is kept beside the macro's name. Left:
+   - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
+   - Macs: tables of their own (@ is Option+L on a German one).
+   - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
+     keys: planned for 0.8, see above.
+   - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are
+     left out or recorded as another key.
+3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
+   "Try It" with a real trackball, also on Windows and macOS.
+6. **A list of installed programs** (built). Left: open a program from the list with a real trackball on KDE, GNOME,
+   Windows (one on the PATH, one from App Paths, one with a shortcut path, a German keyboard) and macOS. Store
+   apps on Windows without a Start menu shortcut aren't in the list yet.
+
+Both windows say that macros are readable on the trackball and in backups: no passwords.
+**Not planned:** a command that runs macros from the computer (any program could make the trackball type), recording
+outside Kloopy's window (a key logger), Alt codes, loops and conditions, more than 16 slots.
 
 ## Hardware tests for the experimental products
 
@@ -113,11 +200,10 @@ Flash gets the variant choice anyway; about half a day with tests.
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
 
-## Flashing with two trackballs of the same model plugged in
+## Two trackballs of the same model: try flashing (built for 0.6)
 
-After copying, the window waits for the trackball to disappear (`_target_present()`), which never happens while the
-second one is there, so it reports a failure although the flash worked (read in the code, not tried). Compare the
-serial numbers before and after instead. It touches the flashing safety checks: test with two real trackballs.
+Flashing and backups follow one trackball by its serial number (`followed.py`). Left: flash one of two with both
+plugged in.
 
 ## Firmware backup on Windows (later)
 
@@ -127,65 +213,26 @@ serial numbers before and after instead. It touches the flashing safety checks: 
 
 ## Firmware manager: one list for all firmware (0.7, agreed 2026-12-26)
 
-0.6 records what was flashed to each trackball (`firmware_log.py`) and keeps files from disk in the library
-(`firmware_manager.add_file_to_library`). Next, on the Firmware page instead of the small library window:
-
-- **One list**: ready-made variants, own builds and files from disk, with name, date, source, and marks for
-  "installed" and "newer available". Flash, rename or add a note, show in folder, export, delete.
-  "Add file…" and dropping a `.uf2` keep a copy without flashing; "Build new…" opens the recipe and build steps.
-- **Go back to the previous firmware** in one click, from the flash record.
-- **Pin** an entry: the library keeps the last 10 builds and 10 files and deletes older ones without asking.
-- **Compare** with what is installed before flashing: options that differ, and whether macros or layers would no
-  longer fit. Today that is only said after the flash.
-
-After that:
+Built for 0.7: one list on the Firmware page, going back, pinning, comparing before a flash. Left:
 
 - **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
 - **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
 
-## Gesture guide: settings per trackball (0.7, agreed 2026-12-27)
+## Gesture guide: settings per trackball (built for 0.7)
 
-- **Per trackball:** guide on/off, delay, ring size, position and offset, button panel, action and layer messages, Learn
-  mode running the actions. **The same for all:** colours, style, text size, tray, autostart, pause.
-- `hud.json` keeps today's keys as the default and gets `"trackballs": {serial: {only what differs}}`. No serial number or
-  no entry: the default. Whatever rewrites `hud.json` must keep that key.
-- One ring window; it takes the settings of the trackball that sent the event, and keeps them while it is open.
-- The settings window gets "Settings for:" only when two trackballs are known, with a way back to the default.
+Left: try it with two real trackballs, on Windows and macOS too, where it depends on the serial numbers they report.
 
-## Gesture guide: every trackball in the tray menu (0.7, agreed 2026-12-28)
+## Layer, macro and action names per trackball (built for 0.7)
 
-- With two trackballs the menu's "Go to layer", "Back to layer 0" and "Learn gestures" are only for the one whose layer
-  changed last. The other one seems to be missing.
-- With more than one connected, give each its own submenu, by name, with its layers and these entries. With one, the
-  menu stays as it is. The icon goes on showing the layer of the one used last.
+Kept by serial number in the same files (`macros.MacroNames`, `own_names.py`); a trackball without its own shows its
+model's. Copying a trackball takes them along, putting the backup back restores them. Action names for all layers stay
+the same for every trackball, because a shortcut does the same on this computer whichever trackball sends it.
+The gesture guide reads the names of the trackball that sent the event.
 
-## Layer, macro and action names per trackball (0.7, agreed 2026-12-27)
+## Convert a setup for another system (built for 0.7)
 
-- Now they are kept per model (`layer_names.json` and the like), so two Adepts share them: renaming a layer on one
-  renames it on the other, and a profile exported from one holds the other's names.
-- Keep them by serial number, like `trackball_names.py`. The names per model stay as the start for a trackball without
-  its own, and for one that reports no serial number, so nobody loses names in the update.
-- Copying one trackball to another takes them along, and Undo brings the old ones back.
-- The gesture guide reads the names of the trackball that sent the event. Previews, Undo, profiles and backups use the
-  same place. Actions' names for all layers (`action_names`) are the same for every trackball today: decide whether
-  that stays.
-
-## Convert a setup for another system (0.7, agreed 2026-12-27)
-
-"Convert for another system…": from and to, each KDE / Linux, Windows or macOS. The user picks both; Kloopy only suggests,
-since the same keys mean different things (Ctrl+Left: previous desktop on macOS, a word to the left on Windows).
-
-- **What:** the whole setup, or one layer into another (one trackball on two computers: a layer per system). Buttons,
-  gestures, scroll wheels, Tap / Hold, simple macros. Also as a step when copying one trackball to another.
-- **How:** one table of actions with their keys per system (copy, switch desktop, overview, lock, …), used in every
-  direction. Start from what is there: `mac_shortcut` and the names in `keycodes.py`, `basic_ui.py`'s desktop keys,
-  the starters in `macro_presets.py`. That table could then feed those places too.
-- **Left alone:** mouse buttons, scrolling, media keys, layers, Kloopy's own actions (but Zoom with the Ball has a Cmd form).
-- **Never guessed:** no match, or more than one, stays as it is and is listed under "please check", as are shortcuts of
-  single programs and macros that start a program (its name often differs). Shortcuts the user changed in their
-  system can't be known; the window says so.
-- The result opens in the normal preview, sorted into converted, unchanged and please check. Nothing is written before.
-- Tests: there and back gives the same setup for every action in the table that has one key per system.
+Left: try the converted shortcuts on Windows and macOS (the table is `ACTIONS` in `convert_system.py`), and with a real
+trackball. A file with single layers can't be converted directly yet.
 
 ## Two trackballs of the same model: check on macOS
 
