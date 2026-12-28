@@ -290,6 +290,7 @@ capability byte and still jumps at once.
 │  ├── macro_start.py     Macros made at the button                │
 │  ├── macro_dialogs.py   Windows for one macro, Try It            │
 │  ├── macro_try.py       What arrived against what was meant      │
+│  ├── convert_system.py  Setup for another system                 │
 │  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
