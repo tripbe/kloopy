@@ -28,6 +28,51 @@ which only taps, can't use them. New keys switch them on and off, for gestures a
   it is reached. The firmware decides what is long and says so in the move and end events. A direction without a long
   action does its short one and shows no outer field. Learn gestures needs the long ones too.
 
+## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
+
+Shortcuts directly on a button, gesture or wheel mean US keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German
+keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware needed.
+
+- One layout for the whole trackball, kept on the computer by serial number, like the names. The trackball keeps the keys.
+- Names and the picker show what the key does with that layout; the guide too, from the same file.
+- Choosing a layout must not change what is stored without asking: offer to convert, with a preview, as
+  "Convert for another system" does.
+- Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
+
+## Guided training: learn the trackball by playing (proposed 2026-12-28)
+
+A window of its own that leads through gestures, scrolling and the experimental settings in short exercises.
+Window: ui. Rings and gesture drawing: shared with the guide.
+
+**Nothing is stored while training.** The firmware already allows this:
+
+- Practice mode (`AUTO_PRACTICE`) reports gestures and carries nothing out. Any trackball button ends it, so exercises with
+  buttons run outside it.
+- Drag Scroll, Sniper and the layer can be switched live (`VAL_RUNTIME`).
+- Other custom settings work as soon as they are set and are only stored by `SAVE_OP_COMMIT`; `SAVE_OP_RELOAD` brings the
+  stored ones back, and so does unplugging. To check: that every setting used comes back, and from which firmware on
+  reload works.
+- The button map is different: VIA stores each change at once. So the exercises use the user's own buttons, and never
+  change the map.
+- Saving from the main window meanwhile would store the trial values: block it while training runs.
+
+**Before the start:** save a backup profile anyway (button map, macros, settings); check the firmware's capabilities, not its
+version. An exercise the firmware can't do is shown locked, with the reason and a way to the firmware manager. Never flash
+from here. Unsaved changes in the main window: save or discard first.
+
+**Exercises** (each: one sentence why, a try, a result, "Skip"):
+
+1. Flick in the eight directions, then the directions shown in random order. Counts hits.
+2. Your own gestures: "Copy": which way? From the real setup, in practice mode.
+3. Scroll with the ball to a mark, then stop on it.
+4. Sniper: hit small targets, with and without.
+5. Pointer acceleration: the same targets with two settings, times side by side, then "Keep this one" or "Put back".
+6. Later, with the 0.8 firmware: Drag Scroll on / off, long flicks.
+
+"Keep this one" is the only thing that stores, and it asks. Results stay on the computer. Goals and own best times, no
+points for speed alone: small, relaxed movements are the aim. Always a way out: Esc, closing the window and
+unplugging all put everything back.
+
 ## Gestures per layer: from experimental to tested (started 2026-12-19)
 
 The build option "Gestures per layer (experimental)" (DECISIONS 11) exists for the Nano 2,
@@ -67,8 +112,7 @@ works can only be found out by trying.
    - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
    - Macs: tables of their own (@ is Option+L on a German one).
    - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
-     keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German keyboard. Not agreed yet: it needs a layout for the
-     whole trackball.
+     keys: planned for 0.8, see above.
    - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are
      left out or recorded as another key.
 3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
