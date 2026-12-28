@@ -249,6 +249,7 @@ def run_hud_settings(qt_args) -> int:
     single.showRequested.connect(lambda token: bring_to_front(dialog, token))
     dialog.exec()
     single.close()
+    wheel_guard.remove(app)
     return 0
 
 
@@ -445,7 +446,9 @@ def main(argv: list[str] | None = None) -> int:
         win.show()
         if "mode" not in ProfileStore().load_ui_state():  # first start, or first after the update
             QTimer.singleShot(0, win.ask_ui_mode)
-    return app.exec()
+    code = app.exec()
+    wheel_guard.remove(app)
+    return code
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   until you choose. No new firmware is needed. Not on Macs yet, where some characters are on other keys.
 - **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
+- **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.
 
 ## 0.6.0 (2026-12-28)
 

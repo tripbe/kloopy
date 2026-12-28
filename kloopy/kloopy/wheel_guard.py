@@ -24,3 +24,11 @@ class WheelGuard(QObject):
 def install(app: QApplication) -> None:
     if app.findChild(WheelGuard) is None:
         app.installEventFilter(WheelGuard(app))
+
+
+def remove(app: QApplication) -> None:
+    """Before the application object goes: Qt still asked the guard while it was being
+    deleted, and Kloopy crashed at every quit, after its window had closed."""
+    guard = app.findChild(WheelGuard)
+    if guard is not None:
+        app.removeEventFilter(guard)
