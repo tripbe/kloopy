@@ -287,6 +287,9 @@ capability byte and still jumps at once.
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
 │  ├── keyboard_layouts.py Text for German, UK, French keys        │
+│  ├── macro_start.py     Macros made at the button                │
+│  ├── macro_dialogs.py   Windows for one macro, Try It            │
+│  ├── macro_try.py       What arrived against what was meant      │
 │  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │

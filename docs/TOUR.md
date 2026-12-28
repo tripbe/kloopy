@@ -110,7 +110,13 @@ Wheels.
 
 ![Macros page](screenshots/macros.png)
 
-There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
+Select a button, a gesture or a wheel and choose "Type a text…" or "Open a program…" (basic mode: under "More"; expert
+mode: "New Macro"). "Several steps…" opens the full editor with keys, waits and recording. Kloopy stores the macro and
+gives it to the button in one go, and Undo takes both back. For a button that runs a macro, "Edit Macro…" changes it.
+With "Save and Try It" you press the button and see whether the text arrives as you wrote it. Macros can be read from
+the trackball and from backups, so don't put passwords in them.
+
+The Macros page in expert mode shows all slots, and what runs each one. There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
 shortcuts, text, waits and mouse buttons. "+ Key / Shortcut…" opens
 the same picker as on the Buttons page, and "Edit Step…" or a double click changes a step. Drag
 steps to reorder them, and assign the macro to a button when it is done. Kloopy keeps macro names,

@@ -38,7 +38,7 @@ part that runs all the time.
 
 ## Macros: easier to make, and right on every keyboard (proposed 2026-12-28)
 
-What is hard today: basic mode has no way to make a macro; expert mode starts at 16 empty slots instead of at the
+What was hard in 0.6: basic mode has no way to make a macro; expert mode starts at 16 empty slots instead of at the
 button; "Set on selected button" doesn't save the macro; text comes out wrong on other keyboard layouts; whether it
 works can only be found out by trying.
 
@@ -50,14 +50,8 @@ works can only be found out by trying.
    - Macs: tables of their own (@ is Option+L on a German one).
    - Recording and "+ Key / Shortcut…" still mean US keys: Ctrl+Z recorded on a German keyboard becomes Ctrl+Y.
      The same goes for shortcuts on buttons.
-3. **Start at the button or gesture**, in both modes, under "More": "Type a text…" and "Open a program…", one small
-   window each. Kloopy takes the first empty slot, names the macro, writes the macro first and then the button, as one
-   Undo step. All slots full: show the unused ones and ask. Comes after 2, or basic mode offers something that types
-   wrong characters.
-4. **"Several steps…" and "Edit…" at the button**: today's editor for this one macro, without the slot list. If it is
-   used elsewhere: "Also on button 5. Change both?" The Macros page stays in expert mode, with "used by".
-5. **"Try it"** after saving: a text field and "Now press button 3". Kloopy compares what arrives with what was meant,
-   and so notices a wrong layout. For programs it can only ask, with "Wait longer" as an answer.
+3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
+   "Try It" with a real trackball, also on Windows and macOS.
 6. **A list of installed programs** to pick from. On Windows Win+R stays the way; Store apps through
    `shell:AppsFolder` (to be tested), the Start menu's search only as a second choice.
 

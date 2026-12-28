@@ -20,6 +20,13 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   or your macros no longer fit.
 - **Add firmware without flashing it**, with "Add File…" or by dropping a .uf2 file on the window. Kept firmware can be
   renamed, pinned so it is never tidied away, and deleted; expert mode also has notes, export and a filter.
+- **Macros right at the button.** "Type a text…", "Open a program…" and "Several steps…" make a macro for the selected
+  button, gesture or wheel, in basic mode too. Undo takes back the macro and the button together.
+- **Edit a macro where it is used.** "Edit Macro…" opens just that macro, and asks first if other buttons run it too.
+  The Macros page shows what runs each macro.
+- **Try a macro after saving it.** Press the button, and Kloopy checks whether the text arrives as you wrote it. If your
+  computer uses another keyboard layout, it offers to change the macro. For macros that open programs, "Wait Longer"
+  gives slow computers more time.
 - **Text in macros comes out right on German, UK and French keyboards**, with @, brackets and umlauts. Choose the
   computer's keyboard layout for each macro on the Macros page; Kloopy suggests one. Macros you have stay as they are
   until you choose. No new firmware is needed. Not on Macs yet, where some characters are on other keys.
