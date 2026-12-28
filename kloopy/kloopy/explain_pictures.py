@@ -104,11 +104,13 @@ class Picture(QWidget):
 # ---- moving pictures -----------------------------------------------------------------------
 
 class Movie(QWidget):
-    """Plays a picture once when it is first seen, and again on request. With the desktop's
-    animations switched off it waits for the click."""
+    """Plays a picture once when it is first seen, and again on request; with `loop` over and over, whenever it is
+    seen. The button plays and stops; `key` is only shown on it. With the desktop's animations switched off it waits
+    for the click."""
 
-    def __init__(self, picture: "MovingPicture") -> None:
+    def __init__(self, picture: "MovingPicture", loop: bool = False, key: str = "") -> None:
         super().__init__()
+        self._loop, self._key = loop, f" ({key})" if key else ""
         self.picture = picture
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -116,9 +118,9 @@ class Movie(QWidget):
         row = QHBoxLayout()
         self.caption = muted("")
         row.addWidget(self.caption, stretch=1)
-        self.btn_play = QPushButton("Play")
+        self.btn_play = QPushButton("Play" + self._key)
         self.btn_play.setAutoDefault(False)
-        self.btn_play.clicked.connect(self.play)
+        self.btn_play.clicked.connect(self.toggle)
         row.addWidget(self.btn_play)
         v.addLayout(row)
         self._timer = QTimer(self)
@@ -140,26 +142,35 @@ class Movie(QWidget):
         self.caption.setText(self.picture.caption())
         self.picture.update()
 
+    def toggle(self) -> None:
+        if self.playing:
+            self._stop()
+        else:
+            self.play()
+
     def play(self) -> None:
+        self.btn_play.setText("Stop" + self._key)
         self._clock.start()
         self._timer.start()
         self.show_at(0.0)
 
     def _tick(self) -> None:
         t = self._clock.elapsed() / 1000 / self.picture.SECONDS
-        if t >= 1:
+        if t >= 1 and self._loop:
+            self.play()
+        elif t >= 1:
             self._stop()
         else:
             self.show_at(t)
 
     def _stop(self) -> None:
         self._timer.stop()
-        self.btn_play.setText("Play Again")
+        self.btn_play.setText(("Play" if self._loop else "Play Again") + self._key)
         self.show_at(self.picture.STILL)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if not self._seen and not self.animations_off():
+        if (self._loop or not self._seen) and not self.animations_off():
             self.play()
         self._seen = True
 

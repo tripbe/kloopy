@@ -104,13 +104,97 @@ def first_limit(shortest: float) -> float:
     return min(0.75 * FARTHEST, max(150.0, 3 * shortest))
 
 
-def verdict(flicks: Sequence[Sample], shortest: float) -> str:
-    found = best_limit(flicks, shortest)
-    if found is None:
-        return "A few more rounds will show where short should end."
-    limit, wrong = found
-    right = round(100 * (len(flicks) - wrong) / len(flicks))
-    return f"All {len(flicks)} flicks: {right} % can be told apart, with the limit at {limit:.0f}"
+GOOD = 0.90  # so many have to be told apart, or it would be annoying in daily use
+LEAST = 40  # flicks before anything is said
+LATEST = 200  # flicks that count
+FOLDS = 10
+
+
+def told_apart(flicks: Sequence[Sample], shortest: float) -> Optional[int]:
+    """How many land on the right side of a limit that was learned from the others: judged by a limit learned from
+    themselves they would look better than they are."""
+    right = 0
+    for fold in range(FOLDS):
+        found = best_limit([f for i, f in enumerate(flicks) if i % FOLDS != fold], shortest)
+        if found is None:
+            return None
+        right += sum(is_long == (d >= found[0]) for i, (is_long, d) in enumerate(flicks) if i % FOLDS == fold)
+    return right
+
+
+def surely(right: int, count: int) -> Tuple[float, float]:
+    """Between which shares the true one lies, with 95 % certainty (Wilson)."""
+    z, p = 1.96, right / count
+    mid, half = p + z * z / (2 * count), z * math.sqrt(p * (1 - p) / count + z * z / (4 * count * count))
+    return (mid - half) / (1 + z * z / count), (mid + half) / (1 + z * z / count)
+
+
+def verdict(flicks: Sequence[Sample], shortest: float) -> Tuple[str, str]:
+    """Can it work? In a few words, and why."""
+    flicks = flicks[-LATEST:]
+    count, right = len(flicks), told_apart(flicks, shortest) if len(flicks) >= FOLDS else None
+    if right is None:
+        return "Too few flicks to say", f"{count} so far. At least {LEAST} are needed, better 100."
+    low, high = surely(right, count)
+    said = f"{right} of {count} flicks could be told apart ({right / count:.0%}; surely between {low:.0%} and {high:.0%})."
+    if count < LEAST:
+        return "Too few flicks to say", f"{said} At least {LEAST} are needed."
+    if low >= GOOD:
+        return "Yes, this can work for you", said
+    if high < GOOD:
+        return "No, they are mixed up too often", f"{said} At least {GOOD:.0%} would be needed."
+    for more in range(10, LATEST + 1, 10):
+        l, h = surely(round(right / count * (count + more)), count + more)
+        if l >= GOOD or h < GOOD:
+            return "Not sure yet", f"{said} About {more} more flicks will tell."
+    return "On the edge", f"{said} It is close to the {GOOD:.0%} that would be needed."
+
+
+class Spread(QWidget):
+    """How far the flicks went: a dot for each, short ones above, long ones below, and the limit between them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.flicks: List[Sample] = []
+        self.limit = 150.0
+
+    def show_flicks(self, flicks: Sequence[Sample], limit: float) -> None:
+        self.flicks, self.limit = list(flicks)[-LATEST:], limit
+        for is_long, name in ((False, "short"), (True, "long")):
+            far = [d for asked, d in self.flicks if asked == is_long]
+            if far:
+                name += f": {min(far):.0f} to {max(far):.0f}"
+            self.setAccessibleDescription((self.accessibleDescription() + "; " if is_long else "") + name)
+        self.setAccessibleName("How far the short and the long flicks went")
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pal = self.palette()
+        ink, accent = pal.windowText().color(), pal.highlight().color()
+        left, right, middle = 90.0, self.width() - 30.0, self.height() / 2
+
+        def x(far: float) -> float:
+            return left + (right - left) * min(1.0, far / FARTHEST)
+        for is_long, y, name in ((False, middle - 55, "Short"), (True, middle + 55, "Long")):
+            p.setPen(ink)
+            p.drawText(QRectF(0, y - 12, left - 16, 24), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, name)
+            for i, (_asked, far) in enumerate(f for f in self.flicks if f[0] == is_long):
+                wrong = is_long != (far >= self.limit)
+                dot = QColor(ink if wrong else accent)
+                dot.setAlpha(230 if wrong else 130)
+                at = QPointF(x(far), y + (i * 7 % 5 - 2) * 7)  # apart, so that they don't hide each other
+                p.setPen(QPen(dot, 2))
+                p.setBrush(Qt.BrushStyle.NoBrush if wrong else dot)
+                p.drawEllipse(at, 5, 5)
+        p.setPen(QPen(ink, 2, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x(self.limit), middle - 100), QPointF(x(self.limit), middle + 100))
+        p.setPen(ink)
+        p.drawText(QRectF(x(self.limit) - 110, middle - 124, 220, 22), Qt.AlignmentFlag.AlignCenter, f"Limit: {self.limit:.0f}")
+        p.drawText(QRectF(left, middle + 104, right - left, 22), Qt.AlignmentFlag.AlignCenter,
+                   "How far the ball went, in sensor counts. Empty dots are on the wrong side.")
+        p.end()
 
 
 class TwoRings(QWidget):

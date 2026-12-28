@@ -1,6 +1,7 @@
 """Telling short from long flicks by the firmware's positions."""
 
 import os
+import random
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -38,9 +39,26 @@ class LongFlickTests(unittest.TestCase):
         self.assertIsNone(lf.best_limit([(False, 80), (True, 300)], 40))
         clear = [(False, d) for d in (70, 90, 120)] + [(True, d) for d in (240, 300, 400)]
         self.assertEqual(lf.best_limit(clear, 40), (180, 0))
-        self.assertIn("100 %", lf.verdict(clear, 40))
         self.assertEqual(lf.best_limit(clear + [(False, 350)], 40), (180, 1))
         self.assertIsNone(lf.best_limit([(i < 3, 200.0) for i in range(6)], 40))
+
+    def test_can_it_work(self):
+        rng = random.Random(1)
+
+        def flicks(count, spread):
+            return [(i % 2 == 1, max(41, rng.gauss(300 if i % 2 else 110, spread))) for i in range(count)]
+        self.assertIn("Too few", lf.verdict([], 40)[0])
+        self.assertIn("Too few", lf.verdict(flicks(20, 10), 40)[0])
+        self.assertIn("Yes", lf.verdict(flicks(100, 20), 40)[0])
+        self.assertIn("No,", lf.verdict(flicks(100, 150), 40)[0])
+        title, why = lf.verdict(flicks(100, 20)[:28] + flicks(12, 20), 40)
+        self.assertNotIn("Too few", title)
+        noise = [(rng.random() < 0.5, rng.uniform(50, 400)) for _ in range(120)]
+        self.assertLess(lf.told_apart(noise, 40) / 120, 0.65)  # no better than guessing
+
+    def test_how_sure(self):
+        low, high = lf.surely(95, 100)
+        self.assertTrue(0.88 < low < 0.90 and 0.97 < high < 0.99)
 
     def test_only_the_same_dpi(self):
         runs = [{"dpi": 800, "flicks": [[1, 300], [0, 90], "x", [1]]}, {"dpi": 1600, "flicks": [[1, 480]]}, {}]

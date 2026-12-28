@@ -67,7 +67,7 @@ from .hud import LEASE_S, RENEW_MS, DeviceLink, GestureRing, HudSettings, pause_
 from .log_pane import get_logger
 from .plain_text import QMessageBox
 from .training import ACCELERATION, BLIND, DIRECTIONS, GAMES, LONG, MAZE, NEWER, NO_KLOOPY, OWN_GESTURES, SCROLL, SNIPER, SPEED
-from .training_games import GAME_INTROS, GAME_NAMES, GamesMixin, MazeField, SpeedBars, game_pictures
+from .training_games import FLICKS, GAME_INTROS, GAME_NAMES, GamesMixin, MazeField, SpeedBars, game_pictures
 from .training_targets import Round, TargetField, spots
 
 SEEN_KEY = "training_seen"  # in the UI state: the line in the main window is done with
@@ -95,7 +95,8 @@ INTROS = {
                    "the one in your system, so that only one of them works.", "pointer"),
     LONG: ("Experiment: short and long flicks", "The same directions, but a long flick could do something else than a short "
            "one: twice as many gestures.", "Not possible yet, this is only a test. Your results show whether the two can be "
-           "told apart, and where short should end. Kloopy raises the flick distance for it and puts it back.", ""),
+           "told apart, and where short should end. Kloopy raises the flick distance for it and puts it back.\n\nHow many in "
+           "one round (C):", ""),
     **GAME_INTROS,
 }
 PAGE_NAMES = {"buttons": "Buttons", "gestures": "Gestures", "pointer": "Pointer & Scrolling"}
@@ -172,9 +173,9 @@ def direction_tasks(four_way: bool, rng: random.Random, weak: Sequence[str] = ()
     return [(WAYS[d], frozenset({d}), True) for d in mixed]
 
 
-def long_tasks(four_way: bool, rng: random.Random) -> List[Tuple[str, FrozenSet[int], bool]]:
+def long_tasks(four_way: bool, rng: random.Random, count: int = STEPS) -> List[Tuple[str, FrozenSet[int], bool]]:
     """Short and long ones mixed. The answer is the direction, and 8 more for a long flick."""
-    longs = [True, True, False, False, rng.random() < 0.5]
+    longs = [i < count // 2 for i in range(count - count % 2)] + [rng.random() < 0.5] * (count % 2)
     rng.shuffle(longs)
     ways = [rng.randrange(0, 8, 2 if four_way else 1) for _ in longs]
     return [(f"{'long' if is_long else 'short'} {WAYS[d]}", frozenset({d + 8 * is_long}), True)
@@ -331,6 +332,7 @@ class TrainingWindow(GamesMixin, QDialog):
         self._mine_first = self._rng.random() < 0.5  # which setting comes first; the second round is easier
         self._times: List[float] = []  # seconds for each right answer or mark
         self._asked_at = 0.0
+        self._ready = False  # a backup was saved, so an exercise can start
         self._hold_sniper = False  # switched on again when a Sniper button is let go of
         self._stroke = long_flicks.Stroke()
         self._flown: List[Tuple[bool, float]] = []  # short and long: this round's flicks
@@ -354,9 +356,7 @@ class TrainingWindow(GamesMixin, QDialog):
         v = QVBoxLayout(self)
         v.setContentsMargins(24, 18, 24, 18)
         v.setSpacing(10)
-        self.lbl_steps = QLabel()
-        self.lbl_steps.setTextFormat(Qt.TextFormat.PlainText)
-        v.addWidget(self.lbl_steps)
+        v.addLayout(self._build_nav())
         self.lbl_title = heading("", 1.7)
         self.lbl_title.setTextFormat(Qt.TextFormat.PlainText)
         v.addWidget(self.lbl_title)
@@ -384,8 +384,6 @@ class TrainingWindow(GamesMixin, QDialog):
         self._checks = QVBoxLayout()
         self._checks.setSpacing(12)
         side.addLayout(self._checks)
-        side.addSpacing(10)
-        side.addWidget(self._build_games())
         side.addStretch()
         row.addLayout(side, stretch=3)
         self.stack.addWidget(self.start_page)
@@ -399,7 +397,7 @@ class TrainingWindow(GamesMixin, QDialog):
         self._movie: Dict[str, QWidget] = {}
         for e, kind in ((DIRECTIONS, GesturePicture), (SCROLL, DragScrollPicture), (SNIPER, SniperPicture),
                         (ACCELERATION, AccelerationPicture), (LONG, LongFlickPicture), *game_pictures()):
-            self._movie[e] = Movie(kind())
+            self._movie[e] = Movie(kind(), loop=True, key="P")
         self.overview = GestureRing("embedded", 360, parent=self)  # one's own gestures, to look at
         self.overview.apply_look(look)
         self._movie[OWN_GESTURES] = self.overview
@@ -424,7 +422,7 @@ class TrainingWindow(GamesMixin, QDialog):
         line.addWidget(self.btn_setup)
         line.addStretch()
         words.addLayout(line)
-        words.addWidget(self._build_choice())
+        words.addWidget(self._build_choices())
         words.addStretch()
         row.addLayout(words, stretch=2)
         self.stack.addWidget(self.intro)
@@ -435,6 +433,8 @@ class TrainingWindow(GamesMixin, QDialog):
         self.stack.addWidget(self.ring)
         self.rings = long_flicks.TwoRings()
         self.stack.addWidget(self.rings)
+        self.spread = long_flicks.Spread()
+        self.stack.addWidget(self.spread)
         self.strip = ScrollStrip(self._rng)
         self.stack.addWidget(self.strip)
         self.field = TargetField()
@@ -472,7 +472,6 @@ class TrainingWindow(GamesMixin, QDialog):
         line.addWidget(self.btn_clear)
         end.addSpacing(8)
         end.addLayout(line)
-        end.addWidget(self._build_games())
         end.addStretch()
         self.stack.addWidget(self.end_page)
 
@@ -521,6 +520,49 @@ class TrainingWindow(GamesMixin, QDialog):
         buttons.addWidget(self.btn_go)
         v.addLayout(buttons)
 
+    def _build_nav(self) -> QGridLayout:
+        """Every exercise and game, to go straight to it. The number is its key: in some of them the pointer stands
+        still."""
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(4)
+        grid.setVerticalSpacing(2)
+        self._nav: Dict[str, QPushButton] = {}
+        for row, (name, which) in enumerate((("Exercises", ORDER), ("Games", GAMES))):
+            title = QLabel(name)
+            grid.addWidget(title, row, 0)
+            line = QHBoxLayout()
+            line.setSpacing(4)
+            for e in which:
+                b = self._nav[e] = QPushButton()
+                b.setCheckable(True)
+                b.setFlat(True)
+                b.setAutoDefault(False)
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Space is for the big button
+                b.clicked.connect(lambda _c=False, k=e: self._select(k))
+                line.addWidget(b)
+            line.addStretch()
+            grid.addLayout(line, row, 1)
+        grid.setColumnStretch(1, 1)
+        return grid
+
+    def _show_nav(self) -> None:
+        for i, (e, b) in enumerate(self._nav.items()):
+            b.setText(f"{i + 1} {NAMES[e]}" + (" ✓" if e in self.results and e != self.now else ""))
+            b.setChecked(e == self.now)
+            b.setEnabled(self._ready and not self.locked[e] and not self._gone)
+            b.setToolTip(self.locked[e])
+            b.setStyleSheet("font-weight: 600;" if e == self.now else "")
+
+    def _select(self, exercise: str) -> None:
+        """Straight to this one; after an exercise the ones behind it follow that weren't done yet."""
+        if not self._nav[exercise].isEnabled():
+            return
+        self._todo = [exercise]
+        if exercise in ORDER:
+            behind = ORDER[ORDER.index(exercise) + 1:]
+            self._todo += [e for e in self._planned() if e in behind and e not in self.results]
+        self._next_exercise()
+
     def _page(self, page: QWidget, title: str, text: str, go: str, end: str = "End Training", hint: str = "") -> None:
         self.stack.setCurrentWidget(page)
         self.lbl_title.setText(title)
@@ -540,14 +582,7 @@ class TrainingWindow(GamesMixin, QDialog):
             b.hide()  # _ask_blind() shows them
         self.btn_skip.setVisible(page is self.intro)
         self.btn_page.setVisible(page is self.end_page and not self._gone)
-        steps = []
-        for e in self._planned():
-            sign = "●" if e == self.now else "✓" if e in self.results else "○"
-            steps.append(f"{sign} {NAMES[e]}")
-        if self.now in GAMES:
-            steps = [f"Game: {NAMES[self.now]}"]
-        self.lbl_steps.setText("     ".join(steps))
-        self.lbl_steps.setVisible(page is not self.start_page)
+        self._show_nav()
         self.btn_go.setFocus()
 
     def _planned(self) -> List[str]:
@@ -584,10 +619,9 @@ class TrainingWindow(GamesMixin, QDialog):
             self._check(not why, NAMES[e], why or "Ready", page, locked=bool(why))
         ready = bool(saved and self._planned())
         self.btn_go.setEnabled(ready)
-        for b, game in self._game_buttons:
-            b.setEnabled(bool(saved) and not self.locked[game])
+        self._ready = ready
         self._page(self.start_page, "Get to know your trackball",
-                   "Short exercises, with five steps at most. Your buttons and settings stay as they are, unless "
+                   "Short exercises, with five steps at most, and three games. Start, or choose one above. Your buttons and settings stay as they are, unless "
                    "you choose to keep something." if self._planned()
                    else "No exercise works at the moment. Below it says why.", "Start", "Close")
 
@@ -622,10 +656,15 @@ class TrainingWindow(GamesMixin, QDialog):
         are QDialog's."""
         key = event.key()
         again = next((b for k, b in self._again if k == key), None)
+        number = key - Qt.Key.Key_1
         if event.isAutoRepeat() or event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
             super().keyPressEvent(event)
         elif key == Qt.Key.Key_Space and self.btn_go.isEnabled() and not self.btn_go.isHidden():
             self._go()
+        elif key == Qt.Key.Key_P and self.stack.currentWidget() is self.intro:
+            film = self._movies.currentWidget()
+            if isinstance(film, Movie):
+                film.toggle()
         elif key == Qt.Key.Key_P and self.stack.currentWidget() in (self.ring, self.rings, self.strip) and not self._gone:
             self._toggle_pause()
         elif key == Qt.Key.Key_S and not self.btn_skip.isHidden():
@@ -642,6 +681,8 @@ class TrainingWindow(GamesMixin, QDialog):
             self.btn_keep.click()
         elif again is not None and self.stack.currentWidget() is self.end_page and not self._gone:
             again.click()
+        elif 0 <= number < len(self._nav) and not self._gone:
+            self._select(list(self._nav)[number])
         else:
             super().keyPressEvent(event)
 
@@ -668,7 +709,7 @@ class TrainingWindow(GamesMixin, QDialog):
             self._go_on()
         elif page is self.compare and self._asking:
             self._blind_choice(None)
-        elif page in (self.compare, self.bars):
+        elif page in (self.compare, self.bars, self.spread):
             self._exercise_done()
         else:
             self._skip()
@@ -716,7 +757,7 @@ class TrainingWindow(GamesMixin, QDialog):
         self.lbl_have.setText(words)
         self.lbl_have.setVisible(bool(words))
         self.btn_setup.setVisible(bool(page))
-        self.choice.setVisible(e == BLIND)
+        self._show_choice(e)
         self.lbl_setup.setText(setup)
         self.btn_setup.setText(f"Open the {PAGE_NAMES.get(page, '')} Page (B)".replace("&", "&&"))
         what = GAME_INTROS[e][4] if e in GAMES else {
@@ -725,7 +766,8 @@ class TrainingWindow(GamesMixin, QDialog):
             SCROLL: f"Exercise: scroll until the mark lies in the dashed band and stop there, {STEPS} times.",
             SNIPER: "Exercise: click small targets, two at your normal speed and three with Sniper.",
             ACCELERATION: "Exercise: click the same two targets with acceleration on and off, then decide.",
-            LONG: "Exercise: flick into the ring that is marked, the inner or the outer one, five times. No button needed.",
+            LONG: "Exercise: flick into the ring that is marked, the inner or the outer one. No button needed. More flicks give a "
+                  "surer answer; the rounds add up.",
         }[e]
         self._page(self.intro, title, why, "Start", hint=what)
 
@@ -809,13 +851,19 @@ class TrainingWindow(GamesMixin, QDialog):
 
     def _skip(self) -> None:
         """The whole exercise. What was done so far still counts."""
+        if self.now == LONG and self.flicks is not None and self.flicks.at:  # a long round may end early
+            self.flicks.tasks = self.flicks.tasks[:self.flicks.at]
+            self._long_result()
+            return
         self._skipped = True
         self._exercise_done()
 
     def _next_task(self) -> None:
         self._next_at = None
         self.flicks.next()
-        if self.flicks.done:
+        if self.flicks.done and self.now == LONG:
+            self._long_result()
+        elif self.flicks.done:
             self._exercise_done()
         else:
             self._ask()
@@ -924,7 +972,7 @@ class TrainingWindow(GamesMixin, QDialog):
             return True
         if not self._try(raise_distance):
             return
-        self.flicks = Flicks(long_tasks(self.link.four_way, self._rng))
+        self.flicks = Flicks(long_tasks(self.link.four_way, self._rng, FLICKS[self._choices[LONG].checkedId()]))
         self._ask()
         self._go_on()
 
@@ -949,17 +997,36 @@ class TrainingWindow(GamesMixin, QDialog):
             return
         way, is_long = part
         asked = min(f.right)
-        self._flown.append((asked >= 8, round(math.hypot(x, y))))
+        if len(self._flown) <= f.at:  # only the first try: after "stop sooner" it says less
+            self._flown.append((asked >= 8, round(math.hypot(x, y))))
         self.rings.flash(way, is_long)
         if f.answer(way + 8 * is_long):
             self._times.append(time.monotonic() - self._asked_at)
             self.lbl_last.setText(f"✓ Correct.   {f.at + 1} of {len(f.tasks)}")
-            self._next_at = time.monotonic() + SHOW_S
+            self._next_at = time.monotonic() + (SHOW_S if len(f.tasks) <= STEPS else SHOW_S / 2)
         elif way != asked % 8:
             self.lbl_last.setText(f"✗ That was {GESTURE_ARROWS[way]}. Try it once more.")
         else:
             self.lbl_last.setText("✗ That was a long one. Stop sooner." if is_long else
                                   "✗ That was a short one. Roll further.")
+
+    def _long_result(self) -> None:
+        """Can it work? All flicks so far, not only this round's."""
+        f, now = self.flicks, float(self.before.gestures.threshold)
+        each = sum(self._times) / len(self._times) if self._times else 0.0
+        self._record({"right": f.first_try, "of": len(f.tasks), "seconds": round(each, 2), "missed": [],
+                      "flicks": [[int(a), d] for a, d in self._flown[:len(f.tasks)]], "dpi": self._dpi})
+        self._try(self._end_trial)
+        self._try(lambda: training.live_off(self.client, self._start_layer))
+        if self._gone:
+            return
+        flown = long_flicks.samples(training_stats.load().get(LONG, []), self._dpi)
+        found = long_flicks.best_limit(flown, now)
+        self.spread.show_flicks(flown, found[0] if found else self.rings.limit)
+        title, why = long_flicks.verdict(flown, now)
+        self._page(self.spread, f"Can it work? {title}", why, "Done")
+        self.btn_repeat.setText("Another Round (T)")
+        self.btn_repeat.show()
 
     # ---- targets: Sniper and Acceleration ----
     def _start_sniper(self) -> None:
@@ -1099,10 +1166,9 @@ class TrainingWindow(GamesMixin, QDialog):
             elif self.now == SNIPER:
                 self._record({"pair": {n: [round(x.each, 2), len(x.times), x.missed]
                                        for n, x in zip(("without", "with Sniper"), self._rounds)}})
-            elif self.flicks is not None and self.now not in GAMES:
-                more = {"flicks": [[int(a), d] for a, d in self._flown], "dpi": self._dpi} if self.now == LONG else {}
+            elif self.flicks is not None and self.now not in (LONG, *GAMES):
                 self._record({"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": round(each, 2),
-                              "missed": self.flicks.missed, **more})
+                              "missed": self.flicks.missed})
         took = f", {each:.1f} s each" if each else ""
         if self.now == SCROLL:
             self.results[SCROLL] = ((f"{self._marks} of {STEPS} marks, {self._stops} at the first stop{took}"
@@ -1114,7 +1180,7 @@ class TrainingWindow(GamesMixin, QDialog):
             self.results[self.now] = ("Skipped" if self._skipped else "Done", "\n".join(done))
         else:
             f = self.flicks
-            left = ", ".join(f.missed) if f is not None else ""
+            left = ", ".join(f.missed) if f is not None and self.now != LONG else ""
             if f is None or self._skipped and not f.at:
                 result = "Skipped"
             else:
@@ -1242,17 +1308,20 @@ class TrainingWindow(GamesMixin, QDialog):
         for row, e in enumerate(e for e in ORDER + GAMES if e in self.results):
             name = QLabel(NAMES[e])
             name.setStyleSheet("font-weight: 600;")
-            b = QPushButton(f"Again ({row + 1})")
-            self._again.append((Qt.Key.Key_1 + row, b))
+            number = list(self._nav).index(e)  # the same as above
+            b = QPushButton(f"Again ({number + 1})")
+            self._again.append((Qt.Key.Key_1 + number, b))
             b.setAutoDefault(False)
             b.setAccessibleName(f"{NAMES[e]} again")
             b.clicked.connect(lambda _c=False, k=e: self.again(k))
             runs = kept.get(e, [])
+            if e == MAZE:
+                runs = [x for x in runs if runs[-1].get("maze") == x.get("maze")]  # one is harder than the other
             said = training_stats.summary(runs)
             result, left = (QLabel(t) for t in self.results[e])
             if e == LONG and runs:
-                said += "\n" + long_flicks.verdict(long_flicks.samples(runs, runs[-1].get("dpi", 0)),
-                                                   float(self.before.gestures.threshold))
+                said += "\n" + ": ".join(long_flicks.verdict(long_flicks.samples(runs, runs[-1].get("dpi", 0)),
+                                                             float(self.before.gestures.threshold)))
             left.setText("\n".join(t for t in (left.text(), said) if t))
             for lbl in (result, left):
                 lbl.setTextFormat(Qt.TextFormat.PlainText)

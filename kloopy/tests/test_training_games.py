@@ -17,7 +17,7 @@ from PyQt6.QtTest import QTest  # noqa: E402
 import test_training_window as ttw  # noqa: E402
 from kloopy import training, training_games as tg, training_stats  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402
-from kloopy.training import BLIND, MAZE, SPEED  # noqa: E402
+from kloopy.training import BLIND, LONG, MAZE, SPEED  # noqa: E402
 
 
 class RuleTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class GameTests(ttw.WindowTests):
         return CustomChannelClient(self.main.xfer)
 
     def play(self, dlg, choice=0):
-        dlg._choices.button(choice).setChecked(True)
+        dlg._choices[BLIND].button(choice).setChecked(True)
         self.begin(dlg, BLIND)
         self.targets(dlg, 2)
         self.targets(dlg, 2)
@@ -126,22 +126,20 @@ class GameTests(ttw.WindowTests):
         self.client().reload_eeprom()
         self.assertEqual(self.client().read_all().hardware.dpi_presets[at], max(used))
 
-    def walk(self, dlg, leave_in=None):
+    def walk(self, dlg, leave_at=None):
         m = dlg.maze
-        QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.corner(0).toPoint())
+        QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.points[0].toPoint())
         self.assertTrue(m.running)
-        for i in range(1, len(m.path)):
-            if leave_in == i - 1:
-                middle = (m.corner(i - 1) + m.corner(i)) / 2
-                m.go_to(middle)
-                m.go_to(middle + QPointF(90, 0))
+        for i in range(1, 101):
+            if leave_at == i:
+                m.go_to(m.dot + QPointF(0, 1000))
                 self.assertTrue(m.outside)
                 self.step(dlg)
                 self.assertIn("Go back", dlg.lbl_last.text())
                 m.go_to(m.dot)
                 self.assertFalse(m.outside)
-            self.now += 1
-            m.go_to(m.corner(i))
+            self.now += 0.05
+            m.go_to(m.point_at(m.length * i / 100))
             if m.running:
                 self.step(dlg)
 
@@ -153,10 +151,27 @@ class GameTests(ttw.WindowTests):
         self.walk(dlg)
         self.assertIn("5 of 5 parts", dlg.results[MAZE][0])
         self.begin(dlg, MAZE)
-        self.walk(dlg, leave_in=1)
+        self.walk(dlg, leave_at=30)
         self.assertIn("4 of 5 parts", dlg.results[MAZE][0])
         self.assertFalse(self.main._rt_sniper)
         self.assertEqual(self.client().read_all(), before)
+
+    def test_choosing_a_maze(self):
+        dlg = self.open()
+        for i, kind in enumerate(tg.MAZES):
+            dlg._choices[MAZE].button(i + 1).setChecked(True)
+            self.begin(dlg, MAZE)
+            self.assertIn(kind, dlg.lbl_title.text())
+            self.walk(dlg)
+            self.assertIn(kind, dlg.results[MAZE][0])
+        self.assertEqual([x["maze"] for x in training_stats.load()[MAZE]], list(tg.MAZES))
+        self.assertEqual(len(dlg.end_page.findChildren(ttw.tw.Trend)[-1].values), 1)  # compared with its own kind
+        dlg._choices[MAZE].button(0).setChecked(True)
+        before = tg.SPIRAL
+        for _ in range(6):
+            self.begin(dlg, MAZE)
+            self.assertNotEqual(dlg._kind, before)
+            before = dlg._kind
 
     def test_maze_sniper(self):
         dlg = self.open()
@@ -168,35 +183,64 @@ class GameTests(ttw.WindowTests):
                 self.walk(dlg)
             self.assertEqual(on.called, not own)
 
-    def test_mazes_can_be_walked(self):
+    def field(self, kind, seed, size=(860, 420)):
         field = tg.MazeField()
-        field.resize(860, 420)
-        for seed in range(40):
-            field.begin(tg.maze_path(random.Random(seed)))
-            field.running = True
-            for i in range(len(field.path)):
-                field.go_to(field.corner(i))
-            self.assertEqual((field.running, field.left_in), (False, []), seed)
+        field.resize(*size)
+        field.begin(tg.maze_path(kind, random.Random(seed)))
+        field.running = True
+        return field
+
+    def test_mazes_can_be_walked(self):
+        for size in ((860, 420), (500, 270)):
+            for kind in tg.MAZES:
+                for seed in range(8):
+                    field = self.field(kind, seed, size)
+                    r = field.rect()
+                    self.assertTrue(all(r.contains(p.toPoint()) for p in field.points), kind)
+                    for i in range(201):
+                        field.go_to(field.point_at(field.length * i / 200))
+                    self.assertEqual((field.running, field.left_in), (False, []), (kind, seed, size))
+
+    def test_loops_keep_apart(self):
+        """Another part of the path is never so close that both are one."""
+        for size in ((860, 420), (500, 270)):
+            for kind in (tg.SNAKE, tg.SPIRAL, tg.WAVES):
+                f = self.field(kind, 3, size)
+                for i in range(0, len(f.points), 5):
+                    for j in range(i, len(f.points), 5):
+                        if f.at[j] - f.at[i] > 150:
+                            d = f.points[j] - f.points[i]
+                            wide = (f.width_in(f.section_at(f.at[i])) + f.width_in(f.section_at(f.at[j]))) / 2
+                            self.assertGreater((d.x() ** 2 + d.y() ** 2) ** 0.5, wide, (kind, size, i, j))
 
     def test_no_short_cut(self):
-        field = tg.MazeField()
-        field.resize(860, 420)
-        field.begin(tg.maze_path(random.Random(1)))
-        field.running = True
-        field.go_to(field.corner(0))
-        field.go_to(field.corner(2))
-        self.assertTrue(field.outside)
-        self.assertEqual(field.section, 0)
+        for kind in tg.MAZES:
+            field = self.field(kind, 1)
+            field.go_to(field.points[0])
+            field.go_to(field.points[-1])
+            self.assertTrue(field.outside, kind)
+            self.assertLess(field.far, field.length / 2, kind)
+
+    def test_resizing_keeps_the_place(self):
+        field = self.field(tg.WAVES, 1)
+        for i in range(51):
+            field.go_to(field.point_at(field.length * i / 100))
+        field.resize(500, 300)
+        field.show()
+        self.assertAlmostEqual(field.far / field.length, 0.5, places=1)
 
     def test_keys_on_the_first_page(self):
         dlg = self.open()
-        QTest.keyClick(dlg, Qt.Key.Key_M)
+        QTest.keyClick(dlg, Qt.Key.Key_9)
         self.assertEqual((dlg.now, dlg.stack.currentWidget()), (MAZE, dlg.intro))
         QTest.keyClick(dlg, Qt.Key.Key_S)
         self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
-        QTest.keyClick(dlg, Qt.Key.Key_B)
-        QTest.keyClick(dlg, Qt.Key.Key_3)
-        self.assertEqual(dlg._choices.checkedId(), 2)
+        QTest.keyClick(dlg, Qt.Key.Key_7)
+        for expected in (1, 2, 0):
+            QTest.keyClick(dlg, Qt.Key.Key_C)
+            self.assertEqual(dlg._choices[BLIND].checkedId(), expected)
+        dlg.again(LONG)
+        self.assertIs(dlg.choice.currentWidget(), dlg._choice_box[LONG])
 
     def test_leaving_a_game_puts_all_back(self):
         before = self.client().read_all()

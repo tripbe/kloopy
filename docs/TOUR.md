@@ -346,14 +346,16 @@ five steps at most:
 5. **Acceleration:** click the same targets with pointer acceleration on and off. Then leave it as it was, or keep the
    other one.
 6. **Short and long** (an experiment): flick into the inner or the outer ring. No firmware can use this yet; it shows whether
-   the two can be told apart. The flick distance is raised for it and put back.
+   the two can be told apart. Choose 5 to 40 flicks for a round; the rounds add up. From 40 flicks on it says whether this
+   can work for you, or how many more are needed. The flick distance is raised for it and put back.
 
-There are also three **games**, on the first and the last page:
+There are also three **games**. The exercises and games are listed at the top: click one, or press its number, to go
+straight to it.
 
 - **Blind test:** two settings as A and B, without knowing which is which: pointer acceleration on and off, or two speeds for
   the pointer or for Sniper. Say which felt better, then see what it was.
 - **Find your speed:** five targets, each with another pointer speed. After three rounds Kloopy suggests one.
-- **Maze:** follow a path that gets narrower and narrower. Good for practising Sniper.
+- **Maze:** follow a path that gets narrower and narrower: a zigzag, stairs, waves, a snake or a spiral. Good for practising Sniper.
 
 Before each exercise, a page shows with a moving picture what it is for and how to set it up, and tells you if one of your
 buttons does it already. The last page compares your results with earlier rounds: your best, what still goes wrong (it is

@@ -217,7 +217,7 @@ class ExplainTests(unittest.TestCase):
             self.addCleanup(m.deleteLater)
             m.show()
             self.assertFalse(m.playing)
-            self.assertEqual(m.btn_play.text(), "Play")
+            self.assertEqual(m.btn_play.text(), "Play")  # animations off
             m.btn_play.click()  # on request it still plays
             self.assertTrue(m.playing)
             m.hide()

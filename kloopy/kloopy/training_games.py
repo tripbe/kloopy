@@ -6,6 +6,7 @@ training window that belongs to them.
 
 from __future__ import annotations
 
+import bisect
 import copy
 import math
 import random
@@ -13,31 +14,31 @@ import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt6.QtWidgets import QButtonGroup, QFrame, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from . import training, training_stats
 from .canvas import faded
 from .custom_channel import CustomFwConfig
 from .explain_pictures import BlindPicture, MazePicture, SpeedPicture
-from .training import BLIND, GAMES, MAZE, SNIPER, SPEED
+from .training import BLIND, GAMES, LONG, MAZE, SNIPER, SPEED
 from .training_targets import Round, Spot, spots
 
 GAME_NAMES = {BLIND: "Blind test", SPEED: "Find your speed", MAZE: "Maze"}
-KEYS = {BLIND: ("B", Qt.Key.Key_B), SPEED: ("F", Qt.Key.Key_F), MAZE: ("M", Qt.Key.Key_M)}
 # title, what it is for, more about it, the page for the setting, what to do
 GAME_INTROS = {
     BLIND: ("Blind test: A or B?", "Two settings, and you don't know which is which. So you judge by the feel, not by what "
-            "you expect.", "Choose what to compare:", "",
+            "you expect.", "Choose what to compare (C):", "",
             "Two targets with A, the same two with B. Then say which felt better, and see what it was."),
     SPEED: ("Find your speed", "Which pointer speed are you quickest and surest with? Five targets, each with another speed.",
             "Play it three times or more, better on different days: Kloopy adds the rounds up and then suggests a speed.",
             "pointer", "For each target, click the dot in the middle first, then the target. Quick, but without missing."),
     MAZE: ("Maze", "A path in five parts, each narrower than the one before. For a steady hand, and for practising Sniper.",
-           "", "buttons", "Click the dot at the start, then follow the path without holding a button. Outside? Go back to the dot."),
+           "", "buttons", "Choose a path (C). Click the dot at the start, then follow the path without holding a button. Outside? Go back to the dot."),
 }
 ACCEL, POINTER, SLOW = "Pointer acceleration", "Pointer speed", "Sniper speed"
-CHOICES = (ACCEL, POINTER, SLOW)
+COMPARED = (ACCEL, POINTER, SLOW)
+FLICKS = (5, 10, 20, 40)  # short and long flicks in one round
 SPEEDS = (400, 600, 800, 1000, 1200, 1600, 2000, 2400, 3200)  # always the same ones, so that rounds add up
 ROUNDS = 3  # of a speed before it counts
 CLEARLY = 1.05  # so much better than the speed now, or it isn't worth changing
@@ -112,31 +113,66 @@ class SpeedBars(QWidget):
         p.end()
 
 
-# ---- the maze ----
-def maze_path(rng: random.Random) -> List[Spot]:
-    """Corners from left to right, up and down in turn, so that the parts never cross."""
-    up = rng.random() < 0.5
-    path = []
-    for i in range(len(WIDTHS) + 1):
-        y = rng.uniform(0.12, 0.38) if up else rng.uniform(0.62, 0.88)
-        path.append((0.07 + 0.86 * i / len(WIDTHS), y))
-        up = not up
+# ---- the mazes ----
+SURPRISE, ZIGZAG, STAIRS, WAVES, SNAKE, SPIRAL = "Surprise", "Zigzag", "Stairs", "Waves", "Snake", "Spiral"
+MAZES = (ZIGZAG, STAIRS, WAVES, SNAKE, SPIRAL)
+
+
+def _straight(corners: Sequence[Spot], each: int = 24) -> List[Spot]:
+    points = [corners[0]]
+    for (x, y), (u, v) in zip(corners, corners[1:]):
+        points += [(x + (u - x) * i / each, y + (v - y) * i / each) for i in range(1, each + 1)]
+    return points
+
+
+def maze_path(kind: str, rng: random.Random) -> List[Spot]:
+    """Points close together, from the start to the end; the loops of a path keep apart. Mirrored by chance."""
+    if kind == ZIGZAG:
+        path = _straight([(0.07 + 0.86 * i / 5, rng.uniform(0.62, 0.88) if i % 2 else rng.uniform(0.12, 0.38))
+                          for i in range(6)])
+    elif kind == STAIRS:
+        corners, high = [(0.07, rng.uniform(0.15, 0.3))], False
+        for i in range(1, 6):
+            x = 0.07 + 0.86 * i / 5
+            corners.append((x, corners[-1][1]))
+            if i < 5:
+                corners.append((x, rng.uniform(0.12, 0.35) if high else rng.uniform(0.65, 0.88)))
+            high = not high
+        path = _straight(corners)
+    elif kind == WAVES:
+        turns, high = rng.choice((2, 2.5, 3)), rng.uniform(0.24, 0.34)
+        path = [(0.07 + 0.86 * i / 240, 0.5 - high * math.sin(2 * math.pi * turns * i / 240)) for i in range(241)]
+    elif kind == SNAKE:
+        path, left, right = [], 0.16, 0.84
+        for row, y in enumerate((0.15, 0.5, 0.85)):
+            a, b = (left, right) if row % 2 == 0 else (right, left)
+            path += [(a + (b - a) * i / 50, y) for i in range(51)]
+            if row < 2:  # half a circle to the next row
+                out = 1 if b == right else -1
+                path += [(b + out * 0.09 * math.sin(math.pi * i / 30), y + 0.175 * (1 - math.cos(math.pi * i / 30)))
+                         for i in range(1, 30)]
+    elif kind == SPIRAL:
+        turns, path = 2.25, []
+        for i in range(301):
+            t = i / 300
+            a, away = 2 * math.pi * turns * t, 0.44 - 0.38 * t
+            path.append((0.5 + away * math.cos(a), 0.5 + away * math.sin(a)))
+    else:
+        raise ValueError(kind)
+    if rng.random() < 0.5:
+        path = [(x, 1 - y) for x, y in path]
+    if rng.random() < 0.5:
+        path = [(1 - x, y) for x, y in path]
     return path
 
 
-def along(p: QPointF, a: QPointF, b: QPointF) -> Tuple[float, float]:
-    """How far along the line from a to b (0…1), and how far beside it."""
-    d = b - a
-    t = max(0.0, min(1.0, QPointF.dotProduct(p - a, d) / max(1e-6, QPointF.dotProduct(d, d))))
-    off = p - (a + d * t)
-    return t, math.hypot(off.x(), off.y())
-
-
 class MazeField(QFrame):
-    """The pointer has to stay on the path. Where it left, a dot waits for it."""
+    """The pointer has to stay on the path. Where it left, a dot waits for it. The path has five parts of the same
+    length; places on it are pixels from its start."""
 
     finished = pyqtSignal()
     section_changed = pyqtSignal(int)
+    WINDOW = 36  # only so much of the path around the last place counts: no jumping to the next loop
 
     def __init__(self) -> None:
         super().__init__()
@@ -149,21 +185,44 @@ class MazeField(QFrame):
     def begin(self, path: Sequence[Spot]) -> None:
         self.path = list(path)
         self.running = self.outside = False
-        self.section, self.far = 0, 0.0  # how far on it, 0…1
+        self.place, self.far, self.section = 0.0, 0.0, 0
         self.left_in: List[int] = []  # the part, each time the path was left
         self.seconds = 0.0
         self._since = 0.0
         self._last: Optional[QPointF] = None
+        self._lay()
         self.update()
 
-    def corner(self, i: int) -> QPointF:
-        x, y = self.path[i]
-        return QPointF(x * self.width(), y * self.height())
+    def _lay(self) -> None:
+        """The path in pixels of this size."""
+        w, h = self.width(), self.height()
+        self.points = [QPointF(x * w, y * h) for x, y in self.path]
+        self.at = [0.0]
+        for a, b in zip(self.points, self.points[1:]):
+            self.at.append(self.at[-1] + math.hypot(b.x() - a.x(), b.y() - a.y()))
+        self.length = self.at[-1]
+        self.scale = max(0.6, min(1.0, h / 400))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        done = self.far / self.length if self.length else 0.0
+        self._lay()
+        self.far = self.place = done * self.length
+        super().resizeEvent(event)
+
+    def width_in(self, section: int) -> float:
+        return WIDTHS[section] * self.scale
+
+    def section_at(self, place: float) -> int:
+        return min(len(WIDTHS) - 1, int(place / self.length * len(WIDTHS)))
+
+    def point_at(self, place: float) -> QPointF:
+        i = max(1, min(len(self.at) - 1, bisect.bisect_left(self.at, place)))
+        a, b, start, end = self.points[i - 1], self.points[i], self.at[i - 1], self.at[i]
+        return a + (b - a) * ((place - start) / (end - start) if end > start else 0.0)
 
     @property
     def dot(self) -> QPointF:
-        a, b = self.corner(self.section), self.corner(self.section + 1)
-        return a + (b - a) * self.far
+        return self.point_at(self.far)
 
     @property
     def clean(self) -> int:
@@ -171,8 +230,8 @@ class MazeField(QFrame):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if self.path and not self.running and event.button() == Qt.MouseButton.LeftButton:
-            off = event.position() - self.corner(0)
-            if math.hypot(off.x(), off.y()) <= WIDTHS[0] / 2:
+            off = event.position() - self.points[0]
+            if math.hypot(off.x(), off.y()) <= self.width_in(0) / 2:
                 self.running, self._since, self._last = True, time.monotonic(), event.position()
                 self.update()
 
@@ -193,32 +252,44 @@ class MazeField(QFrame):
         self._last = to
         self.update()
 
-    def _on(self, p: QPointF, section: int) -> Optional[float]:
-        t, beside = along(p, self.corner(section), self.corner(section + 1))
-        return t if beside <= WIDTHS[section] / 2 else None
+    def nearest(self, p: QPointF) -> Tuple[float, float]:
+        """The nearest place on the path around the last one, and how far beside it."""
+        first = max(0, bisect.bisect_left(self.at, self.place - self.WINDOW) - 1)
+        last = min(len(self.points) - 1, bisect.bisect_right(self.at, self.place + self.WINDOW))
+        best = (self.place, math.inf)
+        for i in range(first, last):
+            a, d = self.points[i], self.points[i + 1] - self.points[i]
+            t = max(0.0, min(1.0, QPointF.dotProduct(p - a, d) / max(1e-6, QPointF.dotProduct(d, d))))
+            off = p - (a + d * t)
+            beside = math.hypot(off.x(), off.y())
+            if beside < best[1]:
+                best = (self.at[i] + t * (self.at[i + 1] - self.at[i]), beside)
+        return best
 
     def _step(self, p: QPointF) -> None:
         if self.outside:
             off = p - self.dot
-            self.outside = math.hypot(off.x(), off.y()) > max(8.0, WIDTHS[self.section] / 2)
+            if math.hypot(off.x(), off.y()) <= max(8.0, self.width_in(self.section) / 2):
+                self.outside, self.place = False, self.far
             return
-        t = self._on(p, self.section)
-        last = self.section == len(WIDTHS) - 1
-        if not last and self.far > 0.8:
-            further = self._on(p, self.section + 1)
-            if further is not None and (t is None or t > 0.99):
-                self.section, self.far = self.section + 1, further
-                self.section_changed.emit(self.section)
-                return
-        if t is None:
+        place, beside = self.nearest(p)
+        if beside > self.width_in(self.section_at(place)) / 2:
             self.outside = True
             self.left_in.append(self.section)
             return
-        self.far = max(self.far, t)
-        if last and self.far >= 0.98:
+        self.place, self.far = place, max(self.far, place)
+        now = self.section_at(self.far)
+        if now != self.section:
+            self.section = now
+            self.section_changed.emit(now)
+        if self.far >= self.length - 4:
             self.running = False
             self.seconds = time.monotonic() - self._since
             self.finished.emit()
+
+    def _part(self, start: float, end: float) -> QPolygonF:
+        inner = self.points[bisect.bisect_right(self.at, start):bisect.bisect_left(self.at, end)]
+        return QPolygonF([self.point_at(start), *inner, self.point_at(end)])
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
@@ -228,27 +299,34 @@ class MazeField(QFrame):
         p.fillRect(self.rect(), base)
         if not self.path:
             return
-        soft = faded(ink, base)
         cap, join = Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin
-        for color, more in ((soft, 3), (pal.window().color(), 0)):  # an edge, then the path itself
-            for i, width in enumerate(WIDTHS):
-                p.setPen(QPen(color, width + more, Qt.PenStyle.SolidLine, cap, join))
-                p.drawLine(self.corner(i), self.corner(i + 1))
-        p.setPen(QPen(accent, 3, Qt.PenStyle.SolidLine, cap, join))
-        for i in range(self.section):
-            p.drawLine(self.corner(i), self.corner(i + 1))
-        p.drawLine(self.corner(self.section), self.dot)
-        p.setPen(ink)
-        end = self.corner(len(WIDTHS))
-        p.drawText(QRectF(end.x() - 40, end.y() + 12, 80, 20), Qt.AlignmentFlag.AlignCenter, "End")
-        if not self.running and self.section == 0 and self.far == 0:
-            at = self.corner(0)
-            p.setPen(QPen(accent, 2))
-            p.drawEllipse(at, 14, 14)
+        part = self.length / len(WIDTHS)
+        for color, more in ((faded(ink, base), 3), (pal.window().color(), 0)):  # an edge, then the path itself
+            for i in range(len(WIDTHS)):
+                p.setPen(QPen(color, self.width_in(i) + more, Qt.PenStyle.SolidLine, cap, join))
+                p.drawPolyline(self._part(i * part, (i + 1) * part))
+        if self.far > 0:
+            p.setPen(QPen(accent, 3, Qt.PenStyle.SolidLine, cap, join))
+            p.drawPolyline(self._part(0, self.far))
+
+        def label(at: QPointF, text: str) -> None:
+            f = p.fontMetrics()
+            w = f.horizontalAdvance(text) + 10
+            y = at.y() + 26 if at.y() + 48 < self.height() else at.y() - 46
+            box = QRectF(max(4.0, min(self.width() - w - 4.0, at.x() - w / 2)), y, w, f.height() + 2)
+            back = QColor(base)
+            back.setAlpha(210)
+            p.fillRect(box, back)
             p.setPen(ink)
-            p.drawText(QRectF(max(2.0, at.x() - 60), at.y() + 26, 160, 20),
-                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Click here to begin")
-        elif self.outside:
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        if not self.running and self.far == 0:
+            p.setPen(QPen(accent, 2))
+            p.drawEllipse(self.points[0], 14 * self.scale, 14 * self.scale)
+            label(self.points[-1], "End")
+            label(self.points[0], "Click here to begin")
+        else:
+            label(self.points[-1], "End")
+        if self.outside:
             p.setPen(QPen(base, 2))
             p.setBrush(accent)
             p.drawEllipse(self.dot, 9, 9)
@@ -260,41 +338,37 @@ class GamesMixin:
     _asking = False
     _small = False
 
-    def _build_games(self) -> QWidget:
-        """The buttons that start a game, for the first and the last page."""
-        if not hasattr(self, "_game_buttons"):
-            self._game_buttons: List[Tuple[QPushButton, str]] = []
-            self._game_result = ("", "")
-        box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("Games:")
-        title.setStyleSheet("font-weight: 600;")
-        row.addWidget(title)
-        for game in GAMES:
-            b = QPushButton(f"{GAME_NAMES[game]} ({KEYS[game][0]})")
-            b.setAutoDefault(False)
-            b.clicked.connect(lambda _c=False, g=game: self.again(g))
-            self._game_buttons.append((b, game))
-            row.addWidget(b)
-        row.addStretch()
-        return box
-
-    def _build_choice(self) -> QWidget:
-        """What the blind test compares."""
-        self.choice = QWidget()
-        v = QVBoxLayout(self.choice)
-        v.setContentsMargins(0, 0, 0, 0)
-        self._choices = QButtonGroup(self)
-        for i, what in enumerate(CHOICES):
-            b = QPushButton(f"{what} ({i + 1})")
-            b.setCheckable(True)
-            b.setAutoDefault(False)
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Space starts
-            self._choices.addButton(b, i)
-            v.addWidget(b)
-        self._choices.button(0).setChecked(True)
+    def _build_choices(self) -> QWidget:
+        """What to choose before some of them: what the blind test compares, which maze, how many flicks."""
+        self.choice = QStackedWidget()
+        self._choices: Dict[str, QButtonGroup] = {}
+        self._choice_box: Dict[str, QWidget] = {}
+        self._game_result = ("", "")
+        last = training_stats.load().get(LONG, [])
+        flicks = min(FLICKS, key=lambda n: abs(n - last[-1]["of"])) if last else FLICKS[0]
+        for e, names, first in ((BLIND, COMPARED, 0), (MAZE, (SURPRISE, *MAZES), 0),
+                                (LONG, [f"{n} flicks" for n in FLICKS], FLICKS.index(flicks))):
+            box, group = QWidget(), QButtonGroup(self)
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(3)
+            for i, name in enumerate(names):
+                b = QPushButton(name)
+                b.setCheckable(True)
+                b.setAutoDefault(False)
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Space starts
+                group.addButton(b, i)
+                v.addWidget(b)
+            v.addStretch()
+            group.button(first).setChecked(True)
+            self._choices[e], self._choice_box[e] = group, box
+            self.choice.addWidget(box)
         return self.choice
+
+    def _show_choice(self, exercise: str) -> None:
+        self.choice.setVisible(exercise in self._choices)
+        if exercise in self._choices:
+            self.choice.setCurrentWidget(self._choice_box[exercise])
 
     def _build_answers(self) -> List[QPushButton]:
         self.btn_a, self.btn_b = QPushButton("A Felt Better (A)"), QPushButton("B Felt Better (B)")
@@ -307,14 +381,9 @@ class GamesMixin:
         page = self.stack.currentWidget()
         if self._asking and page is self.compare and key in (Qt.Key.Key_A, Qt.Key.Key_B):
             self._blind_choice(0 if key == Qt.Key.Key_A else 1)
-        elif page is self.intro and self.now == BLIND and Qt.Key.Key_1 <= key <= Qt.Key.Key_3:
-            self._choices.button(key - Qt.Key.Key_1).setChecked(True)
-        elif page in (self.start_page, self.end_page) and not self._gone:
-            for b, game in self._game_buttons:
-                if key == KEYS[game][1] and b.isEnabled() and not b.window().isHidden() and page.isAncestorOf(b):
-                    b.click()
-                    return True
-            return False
+        elif page is self.intro and self.now in self._choices and key == Qt.Key.Key_C:
+            group = self._choices[self.now]
+            group.button((group.checkedId() + 1) % len(group.buttons())).setChecked(True)
         else:
             return False
         return True
@@ -335,8 +404,11 @@ class GamesMixin:
         self._small = False
         self._game_result = ("", "")
         if self.now == MAZE:
-            self.maze.begin(maze_path(self._rng))
-            self._page(self.maze, "Follow the path", "Stay on it. Each part is narrower than the one before.", "Stop the Game",
+            chosen = self._choices[MAZE].checkedId()
+            others = [m for m in MAZES if m != getattr(self, "_kind", None)]  # a surprise isn't the same one twice
+            self._kind = MAZES[chosen - 1] if chosen else self._rng.choice(others)
+            self.maze.begin(maze_path(self._kind, self._rng))
+            self._page(self.maze, f"Follow the path: {self._kind}", "Stay on it. Each part is narrower than the one before.", "Stop the Game",
                        hint=self._game_have(MAZE) + " Space or Enter stops the game, Esc ends the training.")
             self.lbl_last.setText("")
             return
@@ -357,7 +429,7 @@ class GamesMixin:
 
     def _deal_blind(self) -> None:
         """The own setting and another one, as A and B in any order."""
-        self._what = CHOICES[self._choices.checkedId()]
+        self._what = COMPARED[self._choices[BLIND].checkedId()]
         mine, hw = self._trial.before, self._trial.before.hardware
         higher = self._rng.random() < 0.5
         if self._what == ACCEL:
@@ -408,6 +480,8 @@ class GamesMixin:
     def _repeat(self) -> None:
         if self.now in GAMES:
             self._start_game()
+        elif self.now == LONG:
+            self._start_long()
         else:
             self._start_acceleration()
 
@@ -495,6 +569,6 @@ class GamesMixin:
 
     def _maze_done(self) -> None:
         m = self.maze
-        self._record({"right": m.clean, "of": len(WIDTHS), "seconds": round(m.seconds / len(WIDTHS), 2), "missed": []})
-        self._game_result = (f"{m.clean} of {len(WIDTHS)} parts without leaving the path, {m.seconds:.1f} s", "")
+        self._record({"right": m.clean, "of": len(WIDTHS), "seconds": round(m.seconds / len(WIDTHS), 2), "missed": [], "maze": self._kind})
+        self._game_result = (f"{self._kind}: {m.clean} of {len(WIDTHS)} parts without leaving the path, {m.seconds:.1f} s", "")
         self._exercise_done()

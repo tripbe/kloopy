@@ -179,9 +179,10 @@ class WindowTests(tb.ButtonTestCase):
         self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
         dlg.btn_go.click()
         self.assertEqual(CustomChannelClient(self.main.xfer).read_all().gestures.threshold, 240)
-        while dlg.now == LONG:
+        while dlg.stack.currentWidget() is dlg.rings:
             self.far(dlg, 300 if min(dlg.flicks.right) >= 8 else 80)
             self.step(dlg, tw.SHOW_S)
+        dlg.btn_go.click()
         self.assertTrue(dlg.results[LONG][0].startswith("5 of 5"))
         self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
         self.assertFalse((self.tmp / training.FILE_NAME).exists())
@@ -299,7 +300,7 @@ class WindowTests(tb.ButtonTestCase):
         self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
         QTest.keyClick(dlg, Qt.Key.Key_P)  # nothing to pause
         self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
-        QTest.keyClick(dlg, Qt.Key.Key_1)
+        QTest.keyClick(dlg, Qt.Key.Key_3)  # the number it has at the top
         self.assertEqual(dlg.now, SCROLL)
         dlg._finish()
         with mock.patch.object(dlg, "_open_page") as page:
@@ -388,18 +389,90 @@ class WindowTests(tb.ButtonTestCase):
         self.assertIn("✗ That was", dlg.lbl_last.text())
         self.far(dlg, 20)
         self.assertIn("too little", dlg.lbl_last.text())
-        for _ in range(3):
-            self.begin(dlg, LONG) if dlg.now != LONG else None
-            while dlg.now == LONG:
+        self.assertEqual(len(dlg._flown), 1)  # only the first try counts
+        for n in range(3):
+            if n:
+                QTest.keyClick(dlg, Qt.Key.Key_T)
+            while dlg.stack.currentWidget() is dlg.rings:
                 self.far(dlg, 260 if min(dlg.flicks.right) >= 8 else 100)
                 self.step(dlg, tw.SHOW_S)
-        self.assertIn("can be told apart", dlg.findChildren(tw.QLabel)[-2].text() +
-                      " ".join(w.text() for w in dlg.end_page.findChildren(tw.QLabel)))
+            self.assertIs(dlg.stack.currentWidget(), dlg.spread)
+            self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
+        self.assertIn("Too few", dlg.lbl_title.text())
+        self.assertEqual(len(dlg.spread.flicks), 15)
+        dlg.grab()
+        QTest.keyClick(dlg, Qt.Key.Key_Space)
+        self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
+        self.assertEqual(len(training_stats.load()[LONG]), 3)
         self.begin(dlg, LONG)
         self.assertTrue(100 < dlg.rings.limit < 260)  # learned
         self.assertEqual(self.main._auto_state[0], AUTO_PRACTICE)
         dlg.reject()
         self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
+
+    def test_a_long_round_can_end_early(self):
+        dlg = self.open()
+        dlg.again(LONG)
+        for _ in range(3):
+            QTest.keyClick(dlg, Qt.Key.Key_C)
+        dlg.btn_go.click()
+        self.assertEqual(len(dlg.flicks.tasks), 40)
+        self.assertEqual(sum(min(t[1]) >= 8 for t in dlg.flicks.tasks), 20)
+        for _ in range(7):
+            self.far(dlg, 260 if min(dlg.flicks.right) >= 8 else 100)
+            self.step(dlg, tw.SHOW_S)
+        QTest.keyClick(dlg, Qt.Key.Key_Space)
+        self.assertIs(dlg.stack.currentWidget(), dlg.spread)
+        self.assertEqual((training_stats.load()[LONG][0]["of"], len(dlg.spread.flicks)), (7, 7))
+        dlg.btn_go.click()
+        self.assertTrue(dlg.results[LONG][0].startswith("7 of 7"))
+
+    def test_choosing_at_the_top(self):
+        dlg = self.open()
+        dlg._nav[SCROLL].click()
+        self.assertEqual((dlg.now, dlg.stack.currentWidget()), (SCROLL, dlg.intro))
+        self.assertTrue(dlg._nav[SCROLL].isChecked())
+        dlg._nav[DIRECTIONS].click()
+        dlg.btn_go.click()
+        self.step(dlg)
+        self.assertEqual(self.main._auto_state[0], AUTO_PRACTICE)
+        QTest.keyClick(dlg, Qt.Key.Key_4)  # out of an exercise in which the pointer stands still
+        self.assertEqual((dlg.now, self.main._auto_state[0]), (SNIPER, AUTO_OFF))
+        self.assertNotIn(DIRECTIONS, dlg.results)
+        dlg._skip()
+        self.assertEqual(dlg.now, ACCELERATION)  # the next one follows
+        self.assertIn("✓", dlg._nav[SNIPER].text())
+        dlg.btn_go.click()
+        self.targets(dlg, 2)
+        before = dlg._trial.before
+        dlg._nav[OWN_GESTURES].click()
+        self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
+        for _ in range(9):
+            if dlg.now is not None:
+                dlg._skip()
+        self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
+
+    def test_nothing_to_choose_without_a_backup(self):
+        with mock.patch.object(self.win.store, "save_full_backup", side_effect=OSError("disk full")):
+            dlg = self.open()
+        self.assertFalse(any(b.isEnabled() for b in dlg._nav.values()))
+        QTest.keyClick(dlg, Qt.Key.Key_1)
+        self.assertIs(dlg.stack.currentWidget(), dlg.start_page)
+
+    def test_the_film_plays_and_stops(self):
+        dlg = self.open()
+        dlg.again(SNIPER)
+        film = dlg._movies.currentWidget()
+        self.assertTrue(film.playing)
+        self.assertEqual(film.btn_play.text(), "Stop (P)")
+        film.btn_play.click()
+        self.assertEqual((film.playing, film.btn_play.text()), (False, "Play (P)"))
+        QTest.keyClick(dlg, Qt.Key.Key_P)
+        self.assertTrue(film.playing)
+        dlg.again(ACCELERATION)
+        self.assertFalse(film.playing)
+        dlg.again(SNIPER)
+        self.assertTrue(film.playing)  # each time it is seen
 
     def test_the_page_before_an_exercise(self):
         self.main.set_keycode(0, 3, 0x7E48)
