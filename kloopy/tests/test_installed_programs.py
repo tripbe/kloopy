@@ -94,6 +94,27 @@ class WindowsTests(Case):
             "Office": r'"%AppData%\Menu\Office.lnk"', "Broken": r'"%AppData%\Menu\Broken.lnk"'})
 
 
+    def test_the_right_program_or_the_shortcut_itself(self):
+        def args(data):
+            return data[:0x14] + bytes([data[0x14] | 0x20]) + data[0x15:]
+
+        cmd, steam = r"C:\Windows\System32\cmd.exe", r"C:\Steam\steam.exe"
+        for name, data in {
+            "a/Task Manager": lnk(), "a/Command Prompt": lnk(cmd), "a/Tools Prompt": args(lnk(cmd)),
+            "a/VLC": lnk(r"C:\VLC\vlc.exe"), "a/VLC - reset": args(lnk(r"C:\VLC\vlc.exe")),
+            "a/Ollama": lnk(r"C:\Windows\System32\ollama app.exe"), "a/Startup/Kloopy": lnk(r"C:\K\Kloopy.exe"),
+            "a/Steam/Steam": lnk(steam), "b/Steam": lnk(steam),
+        }.items():
+            self.put(f"{name}.lnk", data)
+        src = ProgramSources("windows", [(self.tmp / "a", "%A%"), (self.tmp / "b", "%B%")],
+                             path_dirs=(r"C:\Windows\System32",),
+                             app_paths={"vlc.exe": r"C:\VLC\vlc.exe", "setup.exe": "", "OneDriveFileLauncher.exe": ""})
+        self.assertEqual([(p.name, p.typed) for p in ip.read(src)], [
+            ("Command Prompt", "cmd"), ("Ollama", r'"%A%\Ollama.lnk"'), ("Steam", r'"%A%\Steam\Steam.lnk"'),
+            ("Task Manager", r'"%A%\Task Manager.lnk"'), ("Tools Prompt", r'"%A%\Tools Prompt.lnk"'), ("VLC", "vlc"),
+            ("VLC - reset", r'"%A%\VLC - reset.lnk"')])
+
+
 class MacTests(Case):
     def test_apps(self):
         for app in ("Safari.app/Contents/Helper.app", "Utilities/Terminal.app", ".Hidden.app"):

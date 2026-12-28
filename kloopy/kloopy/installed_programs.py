@@ -136,29 +136,38 @@ def shortcut_target(data: bytes) -> str:
         return ""
 
 
+def _with_arguments(data: bytes) -> bool:
+    """The shortcut starts its program with arguments: the program alone would do something else."""
+    return len(data) >= 0x18 and bool(data[0x14] & 0x20)
+
+
 def _windows(src: ProgramSources) -> List[Program]:
     """Win+R knows the programs on the PATH and those registered under App Paths; for the others it gets the
     Start menu's shortcut itself."""
-    out = []
-    known = {target.lower(): name for name, target in src.app_paths.items()}
+    out, seen = [], set()
+    known = {target.lower(): name for name, target in src.app_paths.items() if target}  # some have no path
     path = {str(p).rstrip("\\").lower() for p in src.path_dirs}
     for folder, prefix in src.folders:
         for file in _files(folder, ".lnk"):
-            if re.search(r"(?i)uninstall|deinstall", file.stem):
+            parts = file.relative_to(folder).parts
+            if re.search(r"(?i)uninstall|deinstall", file.stem) or parts[0].lower() == "startup":
                 continue
             try:
-                target = shortcut_target(_read(file)).lower()
+                data = _read(file)
+                target = shortcut_target(data).lower()
             except OSError:
                 continue
             parent, _, exe = target.rpartition("\\")
             if target and not exe.endswith(".exe"):
                 continue  # a manual or a web page
-            if target in known:
-                typed = known[target]
-            elif target and parent in path:
-                typed = exe
-            else:
-                typed = '"' + "\\".join((prefix, *file.relative_to(folder).parts)) + '"'
+            typed = ""
+            if target and not _with_arguments(data):
+                if (file.stem.lower(), target) in seen:
+                    continue  # in the user's menu and in the one for all users
+                seen.add((file.stem.lower(), target))
+                typed = known.get(target) or (exe if parent in path else "")
+            if not typed or " " in typed:  # Win+R takes what follows a space for an argument
+                typed = '"' + "\\".join((prefix, *parts)) + '"'
             out.append(Program(file.stem, typed[:-4] if typed.lower().endswith(".exe") else typed))
     return out
 

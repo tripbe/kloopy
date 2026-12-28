@@ -43,6 +43,7 @@ class Action:
     keys: Dict[str, Tuple[int, ...]]
     offer: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
     shift: bool = False  # with Shift it selects, on every system alike
+    alike: bool = False  # not quite the same everywhere: offered, never converted without asking
 
 
 def _codes(text: str) -> Tuple[int, ...]:
@@ -50,10 +51,10 @@ def _codes(text: str) -> Tuple[int, ...]:
 
 
 def _a(name: str, linux: str, windows: str, macos: str, shift: bool = False,
-       **offer: str) -> Action:
+       alike: bool = False, **offer: str) -> Action:
     names = {"on_linux": LINUX, "on_windows": WINDOWS, "on_macos": MACOS}
     return Action(name, {LINUX: _codes(linux), WINDOWS: _codes(windows), MACOS: _codes(macos)},
-                  {names[k]: _codes(v) for k, v in offer.items()}, shift)
+                  {names[k]: _codes(v) for k, v in offer.items()}, shift, alike)
 
 
 def _same_letter(name: str, key: str) -> Action:
@@ -99,10 +100,11 @@ ACTIONS: Tuple[Action, ...] = (
     _a("Full screen", "KC_F11", "KC_F11", "LCG(KC_F)"),
     _a("Window to the left half", "LGUI(KC_LEFT)", "LGUI(KC_LEFT)", ""),
     _a("Window to the right half", "LGUI(KC_RGHT)", "LGUI(KC_RGHT)", ""),
-    _a("Window to the top half", "LGUI(KC_UP)", "", ""),
-    _a("Window to the bottom half", "LGUI(KC_DOWN)", "", ""),
+    _a("Window to the top half", "LGUI(KC_UP)", "LGUI(LALT(KC_UP))", "", alike=True),  # not on Windows 10
+    _a("Window to the bottom half", "LGUI(KC_DOWN)", "LGUI(LALT(KC_DOWN))", "", alike=True),
     _a("Maximize", "LGUI(KC_PGUP)", "LGUI(KC_UP)", ""),
-    _a("Minimize", "LGUI(KC_PGDN)", "LGUI(KC_DOWN)", "LGUI(KC_M)"),
+    # Windows first restores a maximized window and minimizes it the second time
+    _a("Minimize", "LGUI(KC_PGDN)", "LGUI(KC_DOWN)", "LGUI(KC_M)", alike=True),
     _a("Window to the next screen", "LSG(KC_RGHT)", "LSG(KC_RGHT)", ""),
     _a("Window to the previous screen", "LSG(KC_LEFT)", "LSG(KC_LEFT)", ""),
     _a("Lock screen", "LGUI(KC_L) LCA(KC_L)", "LGUI(KC_L)", "LCG(KC_Q)"),
@@ -218,7 +220,7 @@ def convert_key(code: int, source: str, target: str) -> Found:
         if any(code & ~held in a.keys[target] for a, held in hits):
             return Found(UNCHANGED, code, name)
         there = tuple(dict.fromkeys(a.keys[target][0] | held for a, held in hits if a.keys[target]))
-        if len(there) == 1:
+        if len(there) == 1 and not any(a.alike for a, _held in hits):
             return Found(CONVERTED, there[0], name)
         there += tuple(c for a, held in hits if not a.keys[target] for c in a.offer.get(target, ()))
         return Found(CHECK, code, name, SEVERAL if len(there) > 1 else NO_MATCH, there)
