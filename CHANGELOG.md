@@ -5,6 +5,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.7.0 (not released yet)
 
+- **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures, scroll
+  with the ball and stop on a mark. It is in the Help menu and on the Gestures page. A backup is saved first, and nothing
+  you do there is stored. Exercises that the trackball's firmware can't do are locked and say why.
 - **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
   actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.
   The gesture guide shows the names of the trackball you're using.

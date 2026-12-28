@@ -334,6 +334,20 @@ for 2 seconds without moving the ball. No program on the computer can switch it 
 flashing mode on its own. If the 10 seconds pass, "Ask the Trackball Again" starts over;
 a build option switches the jump off entirely (then: hold a button while plugging in).
 
+### Training
+
+**Training…** (Help menu, and a button on the Gestures page) leads you through three short exercises:
+
+1. **Directions:** flick the ball the way the wheel shows, first once round, then mixed.
+2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
+3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
+
+![Training: flick the ball the way the wheel shows](screenshots/training.png)
+
+Kloopy saves a backup first. In the first two exercises the pointer stands still and no action is carried out. Space or
+Enter skips a task, Esc ends the training, and any trackball button pauses it. Nothing is stored; if you press a button
+that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile.
+
 ### Settings memory: what "All features" changes
 
 The trackball keeps settings, button map and macros in one small memory. The experimental "All features"
