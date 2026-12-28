@@ -39,8 +39,8 @@ class SettingsDialog(QDialog):
             b.addWidget(rb)
             b.addWidget(self._note(text))
         b.addWidget(self._note(
-            "In both cases macros and tap/hold slots are written with “Done”, and imports, "
-            "layer moves and resets after you confirm them."))
+            "In both cases macros and tap/hold slots have a Save button of their own, and imports, "
+            "layer moves and resets are written after you confirm them."))
         v.addWidget(box)
         self._show_mode()
         self.rb_on_save.clicked.connect(lambda: self._choose(ON_SAVE))

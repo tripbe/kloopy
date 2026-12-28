@@ -403,7 +403,7 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
   Only changed parts are written, so a DPI step chosen on the trackball isn't set back by another setting.
 - A commit stores everything the firmware holds at that moment, so LED changes that are only shown step
   aside for it (`_commit`).
-- **Macros and tap/hold slots** are drafts until "Done", in both modes.
+- **Macros and tap/hold slots** are drafts until "Save Macros" / "Save Slots", in both modes.
 - **Imports, layer moves, profile switches and resets** ask, settle what waits first
   (`_confirm_unsaved`), and write when confirmed.
 - The undo stack holds button maps, snapshots (imports) and functions (settings, macros).

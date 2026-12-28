@@ -61,6 +61,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Macros right at the button.** "Type a text…", "Open a program…" and "Several steps…" make a macro for the selected
   button, gesture or wheel, in basic mode too. Undo takes back the macro and the button together.
 - **Open a program: choose from the programs installed** on this computer, or type a name as before.
+- **Saving macros is easier to find.** The Macros page has a blue **Save Macros** button instead of "Done", and says when
+  something isn't saved yet. On the Tap / Hold page it is **Save Slots**.
 - **Edit a macro where it is used.** "Edit Macro…" opens just that macro, and asks first if other buttons run it too.
   The Macros page shows what runs each macro.
 - **Try a macro after saving it.** Press the button, and Kloopy checks whether the text arrives as you wrote it. If your

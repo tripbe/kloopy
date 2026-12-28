@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox, plain
-from .basic_ui import WrappedLabel
+from .basic_ui import MAIN_STYLE, WrappedLabel
 from . import keyboard_layouts as layouts
 from . import macro_presets, platform_support
 from .program_picker import ask_program
@@ -234,13 +234,16 @@ class MacroEditor(QWidget):
         self.btn_assign.setToolTip("Write the macros to the trackball and give this one to the button that is selected in the picture")
         self.btn_assign.clicked.connect(self._assign)
         self.btn_revert = QPushButton("Cancel")
-        self.btn_revert.setToolTip("Drop the changes since the last Done")
+        self.btn_revert.setToolTip("Drop the changes that aren't saved yet")
         self.btn_revert.clicked.connect(self.revert)
-        self.btn_save = QPushButton("Done")
+        self.lbl_unsaved = QLabel("Not saved yet")
+        self.lbl_unsaved.setStyleSheet("font-weight: bold;")
+        self.btn_save = QPushButton("Save Macros")
         self.btn_save.setToolTip("Write the macros to the trackball")
         self.btn_save.clicked.connect(self.save_to_device)
         bottom.addWidget(self.btn_assign)
         bottom.addStretch(1)
+        bottom.addWidget(self.lbl_unsaved)
         bottom.addWidget(self.btn_revert)
         bottom.addWidget(self.btn_save)
         v.addLayout(bottom)
@@ -333,7 +336,7 @@ class MacroEditor(QWidget):
         self.edt_name.setText(preset.name)
         self._refresh_steps()
         self._after_edit()
-        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Click Done to use it.")
+        self.statusMessage.emit(f"Macro {self._current}: “{preset.name}” ({preset.description}). Click Save Macros to use it.")
         return True
 
     def fill_empty_slots(self, presets) -> int:
@@ -348,7 +351,7 @@ class MacroEditor(QWidget):
                 placed += 1
         self._rebuild_slot_list(select=max(0, self._current))
         self._update_dirty()
-        msg = f"Placed {placed} preset macros in empty slots. Click Done to use them."
+        msg = f"Placed {placed} preset macros in empty slots. Click Save Macros to use them."
         if queue:
             msg += f" {len(queue)} did not fit (no empty slot left)."
         self.statusMessage.emit(msg)
@@ -382,7 +385,7 @@ class MacroEditor(QWidget):
         else:
             self.lbl_state.setText(
                 "A macro plays keys, text and waits, one after the other. Choose one of the "
-                f"{len(slots)} slots, add steps and click Done. Then give the macro to a button: "
+                f"{len(slots)} slots, add steps and click Save Macros. Then give the macro to a button: "
                 "with the button below, or on the Buttons page under Macros."
             )
         self._rebuild_slot_list(select=max(0, self._current))
@@ -573,7 +576,9 @@ class MacroEditor(QWidget):
         dirty = self.is_dirty()
         self.btn_save.setEnabled(self._device is not None and dirty and not too_big)
         self.btn_revert.setEnabled(self._device is not None and dirty)
-        self.btn_save.setText("Done •" if dirty else "Done")
+        self.btn_save.setStyleSheet(MAIN_STYLE if self.btn_save.isEnabled() else "")
+        self.lbl_unsaved.setText("Too long to save" if too_big else "Not saved yet")
+        self.lbl_unsaved.setVisible(dirty and not self._single)
         self.edited.emit()
         if too_big:
             self.statusMessage.emit(f"Macros need {used} bytes; the trackball has {self._buffer_size}.")
@@ -676,7 +681,8 @@ class MacroEditor(QWidget):
 
     def _on_recorded(self, steps: List[MacroStep]) -> None:
         self.append_steps(steps)
-        self.statusMessage.emit(f"Recorded {len(steps)} steps into M{self._current}.")
+        self.statusMessage.emit(f"Recorded {len(steps)} steps into M{self._current}. Click "
+                                f"{'Save' if self._single else 'Save Macros'} to keep them.")
 
     def _show_rec_notice(self, text: str) -> None:
         """Under the Record button until the next recording; one can add to another. "" clears it."""

@@ -144,7 +144,7 @@ class MacroStartMixin:
         if self._blocked_in_preview("Making a macro") or not self._macro_count:
             return False
         if self.macro_editor.is_dirty():
-            self._warn("Unfinished Macro", "Finish the macro you are editing on the Macros page first (Done or Cancel).")
+            self._warn("Unfinished Macro", "Finish the macro you are editing on the Macros page first (Save Macros or Cancel).")
             return False
         problem = self._back_for_saving()
         if problem:

@@ -95,7 +95,7 @@ are typing, and it only changes what you see. It needs the Kloopy firmware.
 **Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
 right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
 click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
-In both cases macros and tap/hold slots are written with **Done**, so half a macro never lands on
+In both cases macros and tap/hold slots have a Save button of their own (**Save Macros**, **Save Slots**), so half a macro never lands on
 the trackball, and closing Kloopy or switching the trackball asks about anything still waiting.
 
 ### Scroll wheels (A+)

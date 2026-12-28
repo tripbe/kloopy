@@ -340,7 +340,7 @@ class ConvertMixin:
         index = conv.entries[number].index
         old = self.macro_editor.saved_slots()
         if self.macro_editor.is_dirty():
-            self._warn("Unfinished Macro", "Finish the macro you are editing on the Macros page first (Done or Cancel).")
+            self._warn("Unfinished Macro", "Finish the macro you are editing on the Macros page first (Save Macros or Cancel).")
             return
         try:
             slots = copy.deepcopy(old)

@@ -1571,12 +1571,12 @@ class CustomFirmwarePanel(QWidget):
         row.addWidget(box, stretch=1)
         v.addLayout(row)
         note_row = QHBoxLayout()
-        note = QLabel("The slots are written to the trackball with <b>Done</b>.")
+        note = QLabel("The slots are written to the trackball with <b>Save Slots</b>.")
         note_row.addWidget(note, stretch=1)
         self.btn_th_cancel = QPushButton("Cancel")
-        self.btn_th_cancel.setToolTip("Drop the changes since the last Done")
+        self.btn_th_cancel.setToolTip("Drop the changes that aren't saved yet")
         self.btn_th_cancel.clicked.connect(lambda: self.discard_changes(["taphold"]))
-        self.btn_th_done = QPushButton("Done")
+        self.btn_th_done = QPushButton("Save Slots")
         self.btn_th_done.clicked.connect(self.tapHoldDone.emit)
         note_row.addWidget(self.btn_th_cancel)
         note_row.addWidget(self.btn_th_done)
@@ -1715,7 +1715,7 @@ class CustomFirmwarePanel(QWidget):
             if slot.empty:
                 self.cfg.taphold[i] = queue.pop(0).slot()
                 placed += 1
-        msg = f"Placed {placed} tap/hold presets in empty slots. Click Done to use them."
+        msg = f"Placed {placed} tap/hold presets in empty slots. Click Save Slots to use them."
         if queue:
             msg += f" {len(queue)} did not fit (no empty slot left)."
         self.statusMessage.emit(msg)
@@ -2010,8 +2010,8 @@ class CustomFirmwarePanel(QWidget):
 
     def _show_taphold_state(self) -> None:
         dirty = "taphold" in self.dirty_parts()
-        self.btn_th_done.setText("Done •" if dirty else "Done")
         self.btn_th_done.setEnabled(dirty)
+        self.btn_th_done.setStyleSheet(MAIN_STYLE if dirty else "")
         self.btn_th_cancel.setEnabled(dirty)
 
     def _on_pulse_style_changed(self, *_args) -> None:

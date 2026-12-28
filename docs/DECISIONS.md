@@ -203,7 +203,7 @@ a 3×3 panel next to (wide window) or below the device; the Nano 2 keeps them ar
 
 Until now buttons were written at once, firmware settings with "Apply & Save", macros with their own
 button, and Undo covered only some of it. Now a setting decides for all of them: at once with Undo (the
-default), or waiting for Save. Macros and tap/hold slots keep a "Done" in both, because a half-finished
+default), or waiting for Save. Macros and tap/hold slots keep a button of their own in both ("Done", since 0.7 "Save Macros" and "Save Slots"), because a half-finished
 one must not run. Settings are stored a moment after the last change, not on every slider step, to spare
 the flash. Names and the computer's own mouse settings aren't on the trackball and are stored directly.
 

@@ -150,7 +150,7 @@ One button, up to four actions: one for a tap, one for holding it, one for a dou
 
 **What to try first:** middle click on tap and Ctrl on hold. A tap still clicks; holding the button while you turn a wheel zooms.
 
-1. Choose a slot and set its actions, then click **Done**. An action can be anything: a mouse button, a key, a macro, a layer, gestures or drag scroll.
+1. Choose a slot and set its actions, then click **Save Slots**. An action can be anything: a mouse button, a key, a macro, a layer, gestures or drag scroll.
 2. On the Buttons page, give a button the action **Tap / Hold → Slot 1**.
 
 **Hold means:**
