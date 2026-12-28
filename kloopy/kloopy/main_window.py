@@ -63,6 +63,7 @@ from . import own_names, platform_support, resources, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
 from .convert_start import ConvertMixin
+from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
 from .canvas import TrackballCanvas
 from .custom_channel import (
@@ -349,7 +350,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -1292,7 +1293,7 @@ class MainWindow(ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, S
         self.tray_icon.setToolTip("Kloopy")
         self.tray_icon.activated.connect(self._on_tray_activated)
         self._rebuild_tray_menu()
-        self.tray_icon.show()
+        self._watch_guide_icon()
 
     def _rebuild_tray_menu(self) -> None:
         if self.tray_icon is None:
@@ -4151,6 +4152,7 @@ class MainWindow(ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, S
     def set_close_to_tray(self, on: bool) -> None:
         self._close_to_tray = on
         self.profile_store.update_ui_state(close_to_tray=on)
+        self.update_tray_icon()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
@@ -4180,6 +4182,7 @@ class MainWindow(ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, S
         if not (self._may_stop_flash() and self._may_quit()):
             return
         self._close_button_test()
+        self._stop_watching_icon()
         self.device.close()
         if self.tray_icon:
             self.tray_icon.hide()
@@ -4207,6 +4210,7 @@ class MainWindow(ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, S
         self._poll_timer.stop()
         self._watch_timer.stop()
         self._follow_timer.stop()
+        self._stop_watching_icon()
         self.log_pane.detach()
         self.device.close()
         if self.tray_icon:

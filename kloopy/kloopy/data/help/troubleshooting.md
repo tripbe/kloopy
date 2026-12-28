@@ -99,7 +99,7 @@ Flash it with Kloopy. Other programs don't save and restore your buttons.
 The trackball is probably in another layer, in drag scroll, or making gestures.
 
 1. Unplug the trackball and plug it back in. It then starts in its normal state.
-2. If you have another mouse or a touchpad, you don't need to unplug it: right-click Kloopy's icon next to the clock (macOS: in the menu bar) and choose **Back to layer 0 (drag scroll off)**. The gesture guide's icon has the same entry.
+2. If you have another mouse or a touchpad, you don't need to unplug it: right-click the icon of Kloopy or of the gesture guide next to the clock (macOS: in the menu bar) and choose **Back to layer 0 (drag scroll off)**.
 3. If it still scrolls, check whether Caps Lock, Num Lock or Scroll Lock is on. They can switch drag scroll on.
 
 So that it doesn't happen again:

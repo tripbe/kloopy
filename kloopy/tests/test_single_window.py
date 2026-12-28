@@ -30,11 +30,11 @@ class SingleWindowTests(unittest.TestCase):
         # short: with macOS's long temp folder a socket path gets close to its limit (104)
         self.name = f"kt{os.getpid()}-{abs(hash(self._testMethodName)) % 1000}"
 
-    def start(self, token="tok"):
+    def start(self, token="tok", profile=""):
         code = ("import sys; from PyQt6.QtCore import QCoreApplication; a = QCoreApplication([]);"
-                "from kloopy.single_window import claim; sys.exit(0 if claim(sys.argv[1]) is None else 3)")
+                "from kloopy.single_window import claim; sys.exit(0 if claim(*sys.argv[1:]) is None else 3)")
         env = {**os.environ, "PYTHONPATH": ROOT, sw.TOKEN: token}
-        return subprocess.Popen([sys.executable, "-c", code, self.name], env=env)
+        return subprocess.Popen([sys.executable, "-c", code, self.name, profile], env=env)
 
     def wait(self, *procs):
         end = time.monotonic() + 20
@@ -53,6 +53,25 @@ class SingleWindowTests(unittest.TestCase):
         self.assertEqual(sorted(asked), ["abc", "def"])
         first.close()
         self.assertEqual(self.wait(self.start()), [3])  # closed: the next start opens again
+
+    def test_a_profile_is_handed_over(self):
+        first = sw.claim(self.name)
+        self.addCleanup(first.close)
+        asked = []
+        first.showRequested.connect(asked.append)
+        first.profileRequested.connect(asked.append)
+        self.assertEqual(self.wait(self.start("abc", "Büro & Co.json")), [0])
+        self.app.processEvents()
+        self.assertEqual(asked, ["abc", "Büro & Co.json"])
+
+    def test_what_a_message_may_be(self):
+        for raw, want in (
+            (b"abc", ("abc", "")), (b"-", ("", "")), (b"-\nprofile a.json\n", ("", "a.json")),
+            (b"abc\nprofile a.json", ("abc", "")), (b"abc\nquit\n", ("abc", "")), (b"-\nprofile ../a.json\n", ("", "")),
+            (b"-\nprofile C:\\a.json\n", ("", "")), (b"-\nprofile a\nb\n", ("", "")), (b"-\nprofile \xff\n", ("", "")),
+            (b"-\nprofile " + b"a" * 5000 + b"\n", ("", "")),
+        ):
+            self.assertEqual(sw.clean_message(raw), want, raw[:40])
 
     def test_minimized_window_comes_back(self):
         w = QWidget()

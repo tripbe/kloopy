@@ -351,6 +351,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Start minimized in the system tray (macOS: menu bar)",
     )
+    parser.add_argument(
+        "--switch-profile",
+        metavar="FILE",
+        help="Put a saved profile on the trackball, after a backup, in Kloopy's window (the gesture guide's "
+        "menu uses this). FILE is its file name in the profiles folder, without a path",
+    )
     # Unknown options are left for Qt (e.g. -style fusion, -platform offscreen)
     args, qt_args = parser.parse_known_args(argv)
     bad = [a for a in qt_args if a.startswith("--")]
@@ -399,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     platform_support.windows_mark_running()
     single = None
     if not (args.offline or args.device):  # a second window would have its own idea of what is saved
-        single = claim(window_name())
+        single = claim(window_name(), args.switch_profile or "")
         if single is None:
             return 0  # already open, perhaps hidden in the tray: it comes to the front
     log_path = setup_file_logging(default_config_dir())
@@ -427,9 +433,14 @@ def main(argv: list[str] | None = None) -> int:
         win = MainWindow()
     if single is not None:
         single.showRequested.connect(lambda token: bring_to_front(win, token))
+        single.profileRequested.connect(win.switch_profile)
+        if args.switch_profile:
+            args.tray = False
+            QTimer.singleShot(0, lambda: win.switch_profile(args.switch_profile))
 
     if args.tray and win.tray_icon is not None:
         win._close_to_tray = True  # for this start only
+        win.update_tray_icon()
     else:
         win.show()
         if "mode" not in ProfileStore().load_ui_state():  # first start, or first after the update

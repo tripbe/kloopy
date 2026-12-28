@@ -64,6 +64,8 @@ class SettingsDialog(QDialog):
             self.chk_tray.setToolTip("This desktop has no system tray")
         self.chk_tray.toggled.connect(win.set_close_to_tray)
         w.addWidget(self.chk_tray)
+        w.addWidget(self._note("Then Kloopy always has an icon of its own there. Otherwise it only has one while the "
+                               "gesture guide shows none."))
         v.addWidget(window)
 
         guide = QGroupBox("Gesture guide")
