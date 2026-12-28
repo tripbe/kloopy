@@ -34,7 +34,8 @@ from .program_picker import ask_program
 from .qt_util import submenu
 from .help_window import MACRO_WRONG, open_help
 from .key_dialog import KeyDialog
-from .keycodes import format_keycode
+from .dragged import ActionList
+from .keycodes import QK_MACRO, format_keycode
 from .macro_recorder import MacroRecorderButton
 from .macros import (
     macro_title,
@@ -93,7 +94,8 @@ class MacroEditor(QWidget):
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        self.slot_list = QListWidget()
+        self.slot_list = ActionList(QK_MACRO)
+        self.slot_list.setToolTip("Drag a macro onto a button in the picture, or onto the gesture wheel")
         self.slot_list.currentRowChanged.connect(self._on_slot_changed)
         lv.addWidget(self.slot_list, stretch=1)
         self.usage = QProgressBar()

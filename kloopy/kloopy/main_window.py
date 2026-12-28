@@ -759,6 +759,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
         self.canvas.ballClicked.connect(self._on_ball_clicked)
         self.canvas.keycodeDropped.connect(self._on_keycode_dropped)
+        self.canvas.buttonsSwapped.connect(self._on_buttons_swapped)
+        self.canvas.movable = True
         self.custom_fw_panel.flatProfileRequested.connect(self._set_flat_profile)
         self.custom_fw_panel.chk_accel_en.toggled.connect(lambda _on: self._update_accel_hints())
         self._init_left_hand()
@@ -779,10 +781,13 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
+        self.custom_fw_panel.gestureCellsSwapped.connect(
+            lambda a, b: self._on_buttons_swapped(self.model.gesture_cells_col + a, self.model.gesture_cells_col + b))
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.trainingRequested.connect(self._open_training)
         self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog(source="build"))
         self._build_pages(kde_mouse_tab)
+        self._build_side_wheel(self.left_panel.layout())
 
         self.setStatusBar(QStatusBar(self))
 
@@ -1918,6 +1923,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         col = (6, 7)[index] if index in (0, 1) else None
         if col is None:
             return
+        self._side_gesture = False
         self.selected_col = col
         if self._has_custom_fw and self.wheel_target() == "press":
             self.wheel_target_buttons["cw"].setChecked(True)  # picks now change the turning
@@ -1931,6 +1937,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
     def _on_overview_cell(self, layer: int, col: int) -> None:
         """Select that button on that layer and open where its action is set up."""
+        self._side_gesture = False
         self.selected_col = col
         if self.model.model_id == "aplus" and col in (6, 7) and self._has_custom_fw:
             self.wheel_target_buttons["press"].setChecked(True)  # the button row is the press
@@ -2460,16 +2467,35 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         if self._wheel_side(a) and self._wheel_side(b):
             self._swap_wheels()
             return
-        new = [list(r) for r in self.keymap]
-        row = new[self.current_layer]
-        row[a], row[b] = row[b], row[a]
+        new, layer = [list(r) for r in self.keymap], self.current_layer
+        does = {c: self._effective_keycode(layer, c)[0] for c in (a, b)}
+        for c, other in ((a, b), (b, a)):  # what one sees moves, also where it comes from a lower layer
+            new[layer][c] = 0x0001
+            if not layer or key_in_effect(new, layer, c, self._base_layer())[0] != does[other]:
+                new[layer][c] = does[other]
         self._write_full_keymap(new, status_msg=f"Swapped {self._cell_name(a)} and {self._cell_name(b)} "
                                                 f"on layer {self.current_layer}.")
 
+    def _on_buttons_swapped(self, a: int, b: int) -> None:
+        """One button was dragged onto another, or one gesture of this layer."""
+        if self._preview is not None and self._preview.show_now:
+            self._report("The picture shows the trackball as it is now: nothing to change here.", 5000)
+            return
+        if not self.model.is_gesture_cell(b):
+            self._side_gesture = False
+        self.selected_col = b
+        self._swap_buttons(a, b)
+        self._refresh_canvas_and_summary()
+
     def _on_keycode_dropped(self, col: int, code: int) -> None:
-        """An action dragged from the Assign pane onto a button in the picture."""
+        """An action dragged onto a button in the picture: from the Assign pane, a list or the gesture wheel."""
+        self._side_gesture = False
         self.selected_col = col
         self._refresh_canvas_and_summary()
+        if self.page != "buttons":  # what turning a wheel does is only seen and chosen there
+            self._write_single_keycode(self.current_layer, col, code)
+            self.picker.note_recent(code)
+            return
         self._apply_keycode_to_selected(code)
 
     def _leds_editable(self) -> bool:
@@ -2580,13 +2606,17 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 turn_inherited(ext_cfg, self.current_layer, False), turn_inherited(ext_cfg, self.current_layer, True)))
 
         self._show_layer_on_canvas(self.keymap, self.layer_action_names, self._base_layer())
-        self.canvas.set_selected_col(self.selected_col)
-        self.picker.set_tap_only(self.page == "gestures",
-                                 wheel_turn=self.page != "gestures" and self.wheel_target() != "press")
+        if self._side_gesture:
+            self.canvas.clear_selected()
+        else:
+            self.canvas.set_selected_col(self.selected_col)
+        self.picker.set_tap_only(self.gesture_chosen,
+                                 wheel_turn=not self.gesture_chosen and self.wheel_target() != "press")
         if self.model.gesture_cells_col >= 0:
             self._show_layer_gestures(self.keymap, self.layer_action_names)
+        self._show_side_wheel()
         target = self.wheel_target()
-        if self.page == "gestures":
+        if self.gesture_chosen:
             self.picker.set_current_code(self.custom_fw_panel.gesture_code(), self.current_layer)
         elif target == "press":
             self.picker.set_current_code(row[self.selected_col], self.current_layer)
@@ -2634,6 +2664,10 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 + self._taphold_detail(does)
                 + self._macro_detail(does)
             )
+            self.wheel_context_box.setVisible(False)
+        if self._side_gesture:
+            self.selection_summary.setText(
+                f"<b>Selected:</b> gesture {html.escape(self.custom_fw_panel.lbl_gest_pick.text())}")
             self.wheel_context_box.setVisible(False)
         self._show_macro_buttons()
         self._refresh_preview()
@@ -2897,6 +2931,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         if self.model.is_gesture_cell(col):
             self._show_gesture(col - self.model.gesture_cells_col)
             return
+        self._side_gesture = False
         self.selected_col = col
         if self.page in ("changes", "gestures"):
             self.show_page("buttons")
@@ -2904,7 +2939,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self._open_taphold_editor_for(self.keymap[self.current_layer][col])
 
     def _apply_keycode_to_selected(self, kc: int) -> None:
-        if self.page == "gestures":
+        if self.gesture_chosen:
             self.custom_fw_panel.set_gesture(self.custom_fw_panel.selected_gesture, kc)
             self.picker.note_recent(kc)
             self._refresh_canvas_and_summary()

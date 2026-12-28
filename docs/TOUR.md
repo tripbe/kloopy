@@ -48,7 +48,9 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 
 ![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
 
-Drag an action onto any button in the picture, or click the button and then the action. Gestures are set
+Drag an action onto any button in the picture, or click the button and then the action. Macros and Tap / Hold slots can
+be dragged from their lists in the same way. Drag one button onto another to swap them. **Show gestures** under the
+picture adds the gesture wheel: drag actions and macros onto it, or one direction onto another to swap. Gestures are set
 the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action. With the
 "All features" firmware, a long flick can have its own action: switch it on there and choose "Long flicks" above the wheel.
 

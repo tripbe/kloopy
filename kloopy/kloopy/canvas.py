@@ -21,9 +21,9 @@ from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from .glyphs import CW
 from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
-from .keycodes import format_keycode, short_button_label, user_action_name
+from .keycodes import action_label, format_keycode, short_button_label, user_action_name
 from .basic_ui import basic_button_label
-from .dragged import KEYCODE_MIME, dropped_code  # noqa: F401
+from .dragged import KEYCODE_MIME, drag_label, dropped_cell, dropped_code, far_enough  # noqa: F401
 
 
 def wrap_name(text: str, fm: QFontMetricsF, width: float, max_lines: int) -> List[str]:
@@ -80,7 +80,8 @@ class TrackballCanvas(QWidget):
     buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
     menuRequested = pyqtSignal(int, QPoint)  # right-click: col, global position
     ballClicked = pyqtSignal()  # the ball or its LED ring was clicked
-    keycodeDropped = pyqtSignal(int, int)  # col, keycode dragged from the Assign pane
+    keycodeDropped = pyqtSignal(int, int)  # col, keycode dragged from the Assign pane or a list
+    buttonsSwapped = pyqtSignal(int, int)  # col dragged onto another col (with `movable`)
 
     def __init__(
         self,
@@ -93,6 +94,9 @@ class TrackballCanvas(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
+
+        self.movable = False  # buttons can be dragged
+        self._press: Optional[Tuple[int, QPointF]] = None
 
         self._model: DeviceModel = model
         self._layer: int = 0
@@ -205,6 +209,12 @@ class TrackballCanvas(QWidget):
     def set_selected_col(self, col: int) -> None:
         if 0 <= col < self._model.cols and col != self._selected_col:
             self._selected_col = col
+            self.update()
+
+    def clear_selected(self) -> None:
+        """Something else is selected, for example a gesture."""
+        if self._selected_col != -1:
+            self._selected_col = -1
             self.update()
 
     def set_pressed_cols(self, pressed: List[bool]) -> None:
@@ -1107,6 +1117,12 @@ class TrackballCanvas(QWidget):
         return super().event(ev)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            col, start = self._press
+            if far_enough(start, event.position()):
+                self._press = None
+                self._drag_button(col)
+            return
         hit = self._hit_test(event.position())
         on_ball = hit is None and self._ball_clickable and self._on_ball(event.position())
         self.setCursor(
@@ -1116,9 +1132,18 @@ class TrackballCanvas(QWidget):
             self._hovered_col = hit
             self.update()
 
-    # ---- drag and drop from the Assign pane --------------------------------
+    # ---- drag and drop: an action, or one button onto another --------------
+    def _drag_button(self, col: int) -> None:
+        code = self._below[col] if self.is_inherited(col) else self._keycodes[col]
+        text = getattr(self, "_label_overrides", {}).get(code) or action_label(code)[0]
+        drag_label(self, f"#{col + 1} {text}", code if code > 0x0001 else None, col)
+
+    def _takes(self, event, hit: Optional[int]) -> bool:
+        cell = dropped_cell(event, self)
+        return hit is not None and (cell != hit if cell is not None else dropped_code(event) is not None)
+
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if dropped_code(event) is not None:
+        if dropped_code(event) is not None or dropped_cell(event, self) is not None:
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
@@ -1126,7 +1151,7 @@ class TrackballCanvas(QWidget):
         if hit != self._hovered_col:
             self._hovered_col = hit
             self.update()
-        if hit is not None and dropped_code(event) is not None:
+        if self._takes(event, hit):
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1137,13 +1162,16 @@ class TrackballCanvas(QWidget):
 
     def dropEvent(self, event) -> None:  # noqa: N802
         hit = self._hit_test(event.position())
-        code = dropped_code(event)
+        cell, code = dropped_cell(event, self), dropped_code(event)
         self._hovered_col = None
-        if hit is None or code is None:
+        if not self._takes(event, hit):
             event.ignore()
             return
         event.acceptProposedAction()
-        self.keycodeDropped.emit(hit, code)
+        if cell is not None:
+            self.buttonsSwapped.emit(cell, hit)
+        else:
+            self.keycodeDropped.emit(hit, code)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         if self._hovered_col is not None:
@@ -1166,6 +1194,7 @@ class TrackballCanvas(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self._hit_test(event.position())
             if hit is not None:
+                self._press = (hit, event.position()) if self.movable else None
                 self._selected_col = hit
                 self.update()
                 self.buttonSelected.emit(hit)
@@ -1180,3 +1209,7 @@ def _blend(base: QColor, overlay: QColor, alpha: float) -> QColor:
         int(base.green() * inv + overlay.green() * alpha),
         int(base.blue() * inv + overlay.blue() * alpha),
     )
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._press = None
+        super().mouseReleaseEvent(event)

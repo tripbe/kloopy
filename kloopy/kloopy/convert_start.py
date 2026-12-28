@@ -265,6 +265,7 @@ class ConvertMixin:
                     cols.add(6 + e.index)
         self.canvas.set_check_cols(cols)
         self.custom_fw_panel.compass.set_check(directions)
+        self.custom_fw_panel.side_compass.set_check(directions)
 
     # ---- what the lists do ----
     def _connect_conversion(self) -> None:

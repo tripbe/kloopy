@@ -47,7 +47,7 @@ class MacroStartMixin:
     def _macro_target(self) -> Target:
         """What the Assign pane changes now."""
         layer, panel = self.current_layer, self.custom_fw_panel
-        if self.page == "gestures":
+        if self.gesture_chosen:
             idx = panel.selected_gesture
             if self.model.gesture_cells_col >= 0:
                 return self._target_for_cell(layer, self.model.gesture_cells_col + idx)

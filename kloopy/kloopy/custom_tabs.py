@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -47,7 +46,7 @@ from .help_window import (
     WHEEL_TURNING,
 )
 from .handedness import can_mirror, mirror_wheel, mirror_wheels
-from .dragged import dropped_code
+from .dragged import ActionList, drag_label, dropped_cell, dropped_code, far_enough
 from .custom_channel import (
     LED_THEMES,
     CustomFwConfig,
@@ -167,6 +166,8 @@ class GestureCompassWidget(QWidget):
 
     directionSelected = pyqtSignal(int)
     actionDropped = pyqtSignal(int, int)  # direction, keycode
+    swapped = pyqtSignal(int, int)  # a direction dragged onto another one
+    refused = pyqtSignal(str)  # why the action being dragged can't be a gesture
     menuRequested = pyqtSignal(int, QPoint)  # direction, where on the screen
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -175,6 +176,8 @@ class GestureCompassWidget(QWidget):
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
         self._drop_on: Optional[int] = None
+        self._press: Optional[Tuple[int, QPointF]] = None
+        self._marked = True
         self._keycodes: List[int] = list(DEFAULT_KDE_GESTURES)
         self._names: Dict[int, str] = {}
         self._four_way: bool = False
@@ -184,6 +187,12 @@ class GestureCompassWidget(QWidget):
         self._changed: frozenset = frozenset()
         self._check: frozenset = frozenset()
         self._inherited: frozenset = frozenset()
+
+    def set_marked(self, on: bool) -> None:
+        """Whether its selected direction is what an action goes to now."""
+        if on != self._marked:
+            self._marked = on
+            self.update()
 
     def set_check(self, directions) -> None:
         """Directions to look at after converting a setup."""
@@ -263,7 +272,7 @@ class GestureCompassWidget(QWidget):
                 fill.setAlpha(90)
                 border = QColor("#333942") if is_dark else QColor("#cbd5e1")
                 txt_c = QColor("#64748b")
-            elif idx == self._drop_on or (idx == self._selected and self._drop_on is None):
+            elif idx == self._drop_on or (idx == self._selected and self._marked and self._drop_on is None):
                 fill = QColor(accent)
                 fill.setAlpha(170 if idx == self._drop_on else 100)
                 border = accent
@@ -277,7 +286,7 @@ class GestureCompassWidget(QWidget):
                 border = QColor("#4b5363") if is_dark else QColor("#94a3b8")
                 txt_c = QColor("#e2e8f0") if is_dark else QColor("#1e293b")
 
-            p.setPen(QPen(border, 2.2 if idx == self._selected else 1.2))
+            p.setPen(QPen(border, 2.2 if idx == self._selected and self._marked else 1.2))
             p.setBrush(QBrush(fill))
             p.drawPath(path)
             if idx in self._changed:
@@ -342,9 +351,12 @@ class GestureCompassWidget(QWidget):
                 return f
             size = max(6.0, size - 0.5)
 
-    # ---- an action dragged onto a direction ----
+    # ---- an action dragged onto a direction, or one direction onto another ----
     def _drop_target(self, event) -> Optional[int]:
-        code = dropped_code(event)
+        cell, code = dropped_cell(event, self), dropped_code(event)
+        if cell is not None:
+            hit = self._sector_at(event.position())
+            return None if hit == cell else hit
         if code is None or gesture_tap_problem(code):
             return None
         return self._sector_at(event.position())
@@ -355,8 +367,12 @@ class GestureCompassWidget(QWidget):
             self.update()
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if dropped_code(event) is not None:
+        code = dropped_code(event)
+        if code is not None or dropped_cell(event, self) is not None:
             event.acceptProposedAction()
+        problem = gesture_tap_problem(code) if code is not None else None
+        if problem:
+            self.refused.emit(f"A gesture only taps its action: {describe_keycode(code)} won't work ({problem}).")
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
         self._set_drop_on(self._drop_target(event))
@@ -369,17 +385,32 @@ class GestureCompassWidget(QWidget):
         self._set_drop_on(None)
 
     def dropEvent(self, event) -> None:  # noqa: N802
-        hit, code = self._drop_target(event), dropped_code(event)
+        hit, cell, code = self._drop_target(event), dropped_cell(event, self), dropped_code(event)
         self._set_drop_on(None)
-        if hit is None or code is None:
+        if hit is None:
             event.ignore()
             return
         event.acceptProposedAction()
+        if cell is not None:
+            self.swapped.emit(cell, hit)
+            return
         self._selected = hit
         self.update()
         self.actionDropped.emit(hit, code)
 
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._press = None
+        super().mouseReleaseEvent(event)
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            idx, start = self._press
+            if far_enough(start, event.position()):
+                self._press = None
+                code = self._keycodes[idx]
+                text = self._names.get(idx) or action_label(code)[0]
+                drag_label(self, f"{GESTURE_DIRECTIONS[idx][1]} {text}", code if code > 0x0001 else None, idx)
+            return
         hit = self._sector_at(event.position())
         if hit != self._hovered:
             self._hovered = hit
@@ -392,6 +423,7 @@ class GestureCompassWidget(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self._sector_at(event.position())
             if hit is not None:
+                self._press = (hit, event.position())
                 self._selected = hit
                 self.update()
                 self.directionSelected.emit(hit)
@@ -499,6 +531,7 @@ class CustomFirmwarePanel(QWidget):
     gestureSelected = pyqtSignal(int)  # a direction of the wheel clicked
     gestureMenuRequested = pyqtSignal(int, QPoint)  # right-click on a direction
     gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
+    gestureCellsSwapped = pyqtSignal(int, int)  # two directions: per-layer firmware
     buildFlashRequested = pyqtSignal()
     trainingRequested = pyqtSignal()
     addFileRequested = pyqtSignal()
@@ -803,6 +836,13 @@ class CustomFirmwarePanel(QWidget):
         self.compass.directionSelected.connect(self._on_gesture_dir_selected)
         self.compass.actionDropped.connect(self._on_gesture_dropped)
         self.compass.menuRequested.connect(self.gestureMenuRequested.emit)
+        # the same wheel once more, beside the picture on other pages (pages.py); who shows it connects the rest
+        self.side_compass = GestureCompassWidget()
+        self.side_compass.setMinimumSize(210, 118)
+        self.side_compass.menuRequested.connect(self.gestureMenuRequested.emit)
+        for wheel in (self.compass, self.side_compass):
+            wheel.swapped.connect(self.swap_gestures)
+            wheel.refused.connect(self.statusMessage.emit)
         self._gest_left = QVBoxLayout()  # expert mode: the options are under the wheel
         self._gest_left.addWidget(self._build_long_switch())
         self._gest_left.addWidget(self.compass, stretch=1)
@@ -1479,7 +1519,8 @@ class CustomFirmwarePanel(QWidget):
         v.addWidget(label_with_help("Eight slots, each with up to four actions for one button.",
                                     HelpButton(TAP_HOLD, "Tap / Hold", press_patterns)))
         row = QHBoxLayout()
-        self.th_list = QListWidget()
+        self.th_list = ActionList(0x7E4F)
+        self.th_list.setToolTip("Drag a slot onto a button in the picture")
         self.th_list.setMaximumWidth(330)
         for i in range(TAPHOLD_SLOTS):
             self.th_list.addItem(f"Slot {i + 1}")
@@ -2406,15 +2447,16 @@ class CustomFirmwarePanel(QWidget):
         if self.shows_long:
             own = self._compass_codes()
             codes = [code or self._long_below(i) for i, code in enumerate(own)]
-            self.compass.set_state(codes, self.chk_gest_4way.isChecked(), self._selected_gesture_dir,
-                                   {i: "as short" for i, code in enumerate(codes) if not code},
-                                   [i for i, code in enumerate(own) if not code])
+            for wheel in (self.compass, self.side_compass):
+                wheel.set_state(codes, self.chk_gest_4way.isChecked(), self._selected_gesture_dir,
+                                {i: "as short" for i, code in enumerate(codes) if not code},
+                                [i for i, code in enumerate(own) if not code])
             self._show_gesture_choice()
             return
-        self.compass.set_state(self._compass_codes(), self.chk_gest_4way.isChecked(),
-                               self._selected_gesture_dir,
-                               getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {},
-                               self._gestures_below if self._per_layer else ())
+        for wheel in (self.compass, self.side_compass):
+            wheel.set_state(self._compass_codes(), self.chk_gest_4way.isChecked(), self._selected_gesture_dir,
+                            getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {},
+                            self._gestures_below if self._per_layer else ())
 
         self._show_gesture_choice()
 
@@ -2460,6 +2502,30 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.gestures.keycodes[idx] = code
         self._refresh_compass()
 
+    def swap_gestures(self, a: int, b: int) -> None:
+        """One direction was dragged onto another."""
+        self._selected_gesture_dir = b
+        if self._per_layer and not self.shows_long:
+            self.gestureCellsSwapped.emit(a, b)
+            return
+        if self.shows_long:
+            keys = self.cfg.long.keys[self._current_layer]
+            does = {i: keys[i] or self._long_below(i) for i in (a, b)}
+            for i, other in ((a, b), (b, a)):
+                keys[i] = 0 if does[other] == self._long_below(i) else does[other]
+        else:
+            keys = self.cfg.gestures.keycodes
+            keys[a], keys[b] = keys[b], keys[a]
+        self._refresh_compass()
+        self.configEdited.emit()
+        self.statusMessage.emit(f"Swapped the {'long ' if self.shows_long else ''}gestures "
+                                f"{GESTURE_DIRECTIONS[a][2]} and {GESTURE_DIRECTIONS[b][2]}.")
+
+    def show_long(self, on: bool) -> None:
+        """What the wheels show, chosen beside the picture."""
+        self._long_group.button(1 if on else 0).setChecked(True)
+        self._refresh_compass()
+
     def _on_gesture_dropped(self, idx: int, code: int) -> None:
         self.set_gesture(idx, code)
 
@@ -2497,6 +2563,7 @@ class CustomFirmwarePanel(QWidget):
         # only what shows names: walking all children also met Qt's internal ones, which can be
         # deleted meanwhile (a rare crash)
         self.compass.update()
+        self.side_compass.update()
 
     def _on_gesture_opts_changed(self) -> None:
         if self._syncing:

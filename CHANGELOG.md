@@ -11,6 +11,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
   the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep a
   setting that you tried. Exercises that the trackball's firmware can't do are locked and say why.
+- **Drag and drop everywhere**: drag macros and Tap / Hold slots onto a button, macros also onto a gesture. Drag one
+  button onto another, or one gesture onto another, and they swap; between the picture and the gesture wheel it copies.
+- **Show gestures** under the picture: the gesture wheel also on the Buttons, Macros and Tap / Hold pages.
 - **City Shield, a game for the pointer** (Help → Games): stop falling rockets by pointing ahead of them. It practises
   moving far and stopping exactly, with your own pointer speed, and works with any firmware.
 - **Marble Run, a game for the ball** (Help → Games): roll a marble over slopes, bridges, jumps and vanishing floors

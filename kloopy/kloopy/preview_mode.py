@@ -587,6 +587,7 @@ class PreviewMixin:
         if st is None or st.baseline is None:
             self.canvas.set_changed_cols(set())
             self.custom_fw_panel.compass.set_changed(())
+            self.custom_fw_panel.side_compass.set_changed(())
             self.layer_bar.set_changed(set())
             self._show_check_marks(None, False)
             return
@@ -609,7 +610,9 @@ class PreviewMixin:
             cols = set()
         self.canvas.set_changed_cols(cols)
         first = self.model.gesture_cells_col
-        self.custom_fw_panel.compass.set_changed(c - first for c in cols if self.model.is_gesture_cell(c))
+        directions = [c - first for c in cols if self.model.is_gesture_cell(c)]
+        self.custom_fw_panel.compass.set_changed(directions)
+        self.custom_fw_panel.side_compass.set_changed(directions)
 
     def _paint_now(self) -> None:
         """Show the trackball's current layer in the picture, instead of the preview's."""
