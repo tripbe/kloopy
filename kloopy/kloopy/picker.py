@@ -599,6 +599,9 @@ class KeyPickerWidget(QWidget):
     """Category tree + action list + search; emits keycodeChosen(code)."""
 
     keycodeChosen = pyqtSignal(int)
+    macroRequested = pyqtSignal(str)  # a new macro for the selection: macro_start.TEXT, PROGRAM or STEPS
+    macroEditRequested = pyqtSignal()
+    macroTryRequested = pyqtSignal()
     nameChanged = pyqtSignal(int, str, int)  # keycode, the user's name ("" = remove), layer (-1 = all)
 
     def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
@@ -636,7 +639,29 @@ class KeyPickerWidget(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._refresh_list)
         self.search.returnPressed.connect(self._apply_first_match)
-        v.addWidget(self.search)
+        row = QHBoxLayout()
+        row.addWidget(self.search, stretch=1)
+        self.btn_new_macro = QPushButton("New Macro")
+        self.btn_new_macro.setToolTip("Make a macro for what is selected: a text, a program or several steps")
+        new = QMenu(self.btn_new_macro)
+        for kind, text in (("text", "Type a text…"), ("program", "Open a program…"), ("steps", "Several steps…")):
+            new.addAction(text, lambda k=kind: self.macroRequested.emit(k))
+        self.btn_new_macro.setMenu(new)
+        row.addWidget(self.btn_new_macro)
+        v.addLayout(row)
+        self.macro_row = QWidget()
+        row = QHBoxLayout(self.macro_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.btn_edit_macro = QPushButton("Edit Macro…")
+        self.btn_edit_macro.clicked.connect(self.macroEditRequested.emit)
+        self.btn_try_macro = QPushButton("Try It…")
+        self.btn_try_macro.clicked.connect(self.macroTryRequested.emit)
+        for b in (self.btn_edit_macro, self.btn_try_macro):
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addWidget(self.macro_row)
+        self._macros = False
+        self.macro_row.hide()
         self.btn_back = QPushButton("← Back")
         self.btn_back.clicked.connect(self.go_home)
         v.addWidget(self.btn_back, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -644,6 +669,7 @@ class KeyPickerWidget(QWidget):
         self.tiles.chosen.connect(self._choose)
         self.tiles.layerRequested.connect(lambda: self._browse("layers"))
         self.tiles.shortcutRequested.connect(self._browse_shortcut)
+        self.tiles.macroRequested.connect(self.macroRequested.emit)
         v.addWidget(self.tiles, stretch=1)
 
         split = self.split = QSplitter(Qt.Orientation.Horizontal)
@@ -740,6 +766,13 @@ class KeyPickerWidget(QWidget):
             self.search.setPlaceholderText(self._search_hint if on else "Search, for example “copy” or “volume”")
             self._rebuild_tree()
 
+    def set_macro_buttons(self, there: bool, current: bool, can_try: bool) -> None:
+        """there: macros can be made. current: the selection runs one."""
+        self._macros = there
+        self.macro_row.setVisible(current)
+        self.btn_try_macro.setVisible(can_try)
+        self.btn_new_macro.setVisible(there and self._expert)
+
     def set_selection(self, key: object, title: str, note: str) -> None:
         """Basic mode's heading. `key`: what is selected; a new selection shows the tiles again."""
         self.lbl_title.setText(title)
@@ -769,6 +802,7 @@ class KeyPickerWidget(QWidget):
         for w in (self.lbl_title, self.lbl_note):
             w.setVisible(basic)
         self.btn_back.setVisible(basic and not home)
+        self.btn_new_macro.setVisible(self._macros and not basic)
         self.name_box.setVisible(not basic)
         if home:
             self.hint.hide()

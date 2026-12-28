@@ -32,8 +32,8 @@ from PyQt6.QtWidgets import (
 from .dragged import KEYCODE_MIME, run_drag
 from . import platform_support
 from .keycodes import (
-    LAYER_DOWN, LAYER_UP, describe_keycode, gesture_tap_problem, layer_of_key, short_button_label, user_action_name,
-    wheel_turn_problem,
+    LAYER_DOWN, LAYER_UP, QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, layer_of_key,
+    short_button_label, user_action_name, wheel_turn_problem,
 )
 
 SCROLL_KEYS = {0x7E01, 0x7E45}
@@ -98,7 +98,8 @@ QPushButton:disabled { color: palette(mid); }
 CARD_STYLE = "#card { border: 1px solid palette(mid); border-radius: 6px; background: palette(alternate-base); }"
 MAIN_STYLE = ("QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; "
               "border: 1px solid palette(highlight); border-radius: 4px; padding: 6px 13px; }"
-              "QPushButton:focus { border-color: palette(text); }")
+              "QPushButton:focus { border-color: palette(text); }"
+              "QPushButton:disabled { background: palette(button); color: gray; border-color: gray; }")
 
 
 def heading(text: str, size: float = 1.2) -> QLabel:
@@ -275,6 +276,8 @@ class ActionTiles(QWidget):
     chosen = pyqtSignal(int)
     shortcutRequested = pyqtSignal()
     layerRequested = pyqtSignal()
+    macroRequested = pyqtSignal(str)  # macro_start.TEXT, PROGRAM or STEPS
+    macroEditRequested = pyqtSignal()
 
     def __init__(self, parent=None, gestures: bool = False) -> None:
         """gestures: the tiles next to the gesture wheel, for what a flick can do."""
@@ -328,12 +331,22 @@ class ActionTiles(QWidget):
             first = ("Desktop", [self._tile(t, c) for t, c in desktop_actions()])
         self.step_tiles = [self._tile(BASIC_NAMES[c], c) for c in (LAYER_UP, LAYER_DOWN)]
         more.append(self._tile("Nothing", 0))
+        self.macro_tiles: List[QPushButton] = []
+        for kind, text in (("text", "Type a text…"), ("program", "Open a program…"), ("steps", "Several steps…")):
+            b = QPushButton(text)
+            b.clicked.connect(lambda _c=False, k=kind: self.macroRequested.emit(k))
+            self.macro_tiles.append(b)
+        self.btn_edit_macro = QPushButton("Edit Macro…")
+        self.btn_edit_macro.clicked.connect(self.macroEditRequested.emit)
+        self._macros = False
         while len(more) % 3:
             more.append(None)  # layer up / down in a row of their own: older firmware lacks them
+        more += self.macro_tiles
+        self._gestures = gestures
         for title, buttons in (
             first,
             ("Everyday", [self._tile(t, c) for t, c in everyday_actions()]),
-            ("More", more + self.step_tiles),
+            ("More", more + self.step_tiles + ([self.btn_edit_macro] if gestures else [])),  # elsewhere above the tiles
         ):
             cv.addWidget(heading(title, 1.0))
             grid = QGridLayout()
@@ -388,6 +401,13 @@ class ActionTiles(QWidget):
             b.setVisible(on)
         self._mark()
 
+    def set_macros(self, on: bool) -> None:
+        """The trackball has room for macros."""
+        self._macros = on
+        for b in self.macro_tiles:
+            b.setVisible(on)
+        self._mark()
+
     def home(self) -> None:
         self._more = False
         self._show_part()
@@ -397,6 +417,8 @@ class ActionTiles(QWidget):
         self._mark()
 
     def _mark(self) -> None:
+        if self._gestures:
+            self.btn_edit_macro.setVisible(self._macros and QK_MACRO <= (self._code or 0) <= QK_MACRO_MAX)
         for b, _c in self.tiles:
             code = int(b.property("code"))
             b.setChecked(code == self._code or {code, self._code} == SCROLL_KEYS)  # two codes, one action
