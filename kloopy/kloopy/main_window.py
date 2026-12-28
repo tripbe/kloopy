@@ -1240,7 +1240,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         act_training.triggered.connect(self._open_training)
         help_menu.addAction(act_training)
         games = submenu(help_menu, "&Games")
-        for text, opens in (("&City Shield…", self._open_city_shield), ("&Meteors…", self._open_meteors)):
+        for text, opens in (("&City Shield…", self._open_city_shield), ("Marble &Run…", self._open_marble),
+                            ("&Meteors…", self._open_meteors)):
             act_game = QAction(text, self)
             act_game.triggered.connect(lambda _c=False, f=opens: f())
             games.addAction(act_game)

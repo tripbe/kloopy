@@ -13,6 +13,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   setting that you tried. Exercises that the trackball's firmware can't do are locked and say why.
 - **City Shield, a game for the pointer** (Help → Games): stop falling rockets by pointing ahead of them. It practises
   moving far and stopping exactly, with your own pointer speed, and works with any firmware.
+- **Marble Run, a game for the ball** (Help → Games): roll a marble over slopes, bridges, jumps and vanishing floors
+  before the time is up. Five courses; needs Kloopy's firmware.
 - **Meteors, a game for the ball** (Help → Games): roll sideways to turn the ship, forwards to fly, and fire with a trackball
   button or a key you choose. With two trackballs, one turns and the other flies. Settings are only changed while you
   play. No new firmware is needed.

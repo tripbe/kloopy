@@ -48,6 +48,9 @@ class LineSky(QWidget):
     def things(self, game, path: QPainterPath, faint: QPainterPath, hot: QPainterPath) -> None:
         """Add the game's lines: bright, in the background, or in the warning colour."""
 
+    def solid(self, p: QPainter, game) -> None:
+        """What isn't only lines, drawn before them, in the field's measures."""
+
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -58,6 +61,7 @@ class LineSky(QWidget):
         p.setClipRect(QRectF(0, 0, WIDTH, HEIGHT))
         path, faint, hot = QPainterPath(), QPainterPath(), QPainterPath()
         if self.game is not None:
+            self.solid(p, self.game)
             self.things(self.game, path, faint, hot)
             best = f"BEST {max(self.best, self.game.score)}"
             self.text(path, str(self.game.score), 24, 22, 26)
@@ -103,6 +107,7 @@ class GameWindow(QDialog):
 
     changed = pyqtSignal()  # as the training window has it; a game changes nothing that is stored
     TITLE = "Game"
+    FIRES = True
     KEY_TIP = "The trackball's own mouse buttons fire as well"
 
     def __init__(self, sky: LineSky, load_state: Callable[[], dict], save_state: Callable[[dict], None],
@@ -133,7 +138,8 @@ class GameWindow(QDialog):
         self.form = QFormLayout()
         self.btn_key = QPushButton()
         self.btn_key.setToolTip(self.KEY_TIP)
-        self.form.addRow("Fire key:", self.btn_key)
+        if self.FIRES:
+            self.form.addRow("Fire key:", self.btn_key)
         b.addLayout(self.form)
         row = QHBoxLayout()
         self.btn_go, self.btn_close = QPushButton(), QPushButton("Close (Esc)")

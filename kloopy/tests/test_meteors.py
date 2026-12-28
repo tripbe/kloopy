@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import test_button_test as tb  # noqa: E402
-from kloopy import meteors as mt, meteors_window as mw, training  # noqa: E402
+from kloopy import ball_game as bg, game_window as gw, meteors as mt, meteors_window as mw, training  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, CustomFwConfig  # noqa: E402
 from kloopy.hid_device import HidDeviceError  # noqa: E402
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
@@ -104,12 +104,16 @@ class RuleTests(unittest.TestCase):
             self.assertTrue(mt.letters(char, 0, 0, 40), char)
 
 
-class WindowTests(tb.ButtonTestCase):
+class BallGameCase(tb.ButtonTestCase):
+    """What the tests of all games with the ball need."""
+
+    OPENS = "_open_meteors"
+
     def setUp(self):
         super().setUp()
-        self.patch(mock.patch.object(mw, "pause_guide", lambda: True))
+        self.patch(mock.patch.object(bg, "pause_guide", lambda: True))
         self.patch(mock.patch.object(training, "default_config_dir", lambda: self.tmp))
-        self.patch(mock.patch.object(mw.MeteorsWindow, "underMouse", lambda _s: self.over_it))
+        self.patch(mock.patch.object(bg.BallGameWindow, "underMouse", lambda _s: self.over_it))
         self.over_it = True
         for b, model in ((self.main, "own"), (self.other, "second")):
             c = CustomChannelClient(b.xfer)
@@ -122,9 +126,8 @@ class WindowTests(tb.ButtonTestCase):
 
     def open(self):
         self.stored = [dict(b._ext_stored) for b in (self.main, self.other)]
-        self.win._open_meteors()
+        getattr(self.win, self.OPENS)()
         dlg = self.win._training
-        self.assertIsInstance(dlg, mw.MeteorsWindow)
         dlg._timer.stop()  # the tests tick
         self.addCleanup(lambda: self.win._close_training())
         return dlg
@@ -140,16 +143,18 @@ class WindowTests(tb.ButtonTestCase):
 
     def ready(self, dlg):
         dlg.go()
-        self.assertEqual(dlg.part, mw.CHECK_TURN)
+        self.assertEqual(dlg.part, gw.CHECK_TURN)
         self.roll(dlg, -21, 3)  # right is minus on this system
-        self.assertEqual(dlg.part, mw.CHECK_PUSH)
+        self.assertEqual(dlg.part, gw.CHECK_PUSH)
         self.roll(dlg, 2, -21)
-        self.assertEqual((dlg.part, dlg.steps.right, dlg.steps.forwards), (mw.PLAY, -1, -1))
+        self.assertEqual((dlg.part, dlg.steps.right, dlg.steps.forwards), (gw.PLAY, -1, -1))
 
     def key(self, dlg, key, down=True, repeat=False):
         kind = QEvent.Type.KeyPress if down else QEvent.Type.KeyRelease
         self.app.sendEvent(dlg, QKeyEvent(kind, key, Qt.KeyboardModifier.NoModifier, "", repeat))
 
+
+class WindowTests(BallGameCase):
     def test_one_trackball(self):
         dlg = self.open()
         self.assertEqual(dlg.cmb_crew.count(), 1)
@@ -181,21 +186,21 @@ class WindowTests(tb.ButtonTestCase):
         dlg.cmb_crew.setCurrentIndex(1)  # the window's one turns
         self.ready(dlg)
         turns, flies = (self.settings(b)[0].hardware for b in (self.main, self.other))
-        self.assertEqual((turns.drag_scroll_div_h, turns.drag_scroll_div_v), (mw.OPEN, mw.SHUT))
+        self.assertEqual((turns.drag_scroll_div_h, turns.drag_scroll_div_v), (bg.OPEN, bg.SHUT))
         self.assertTrue(flies.drag_scroll_vertical_only and self.settings(self.other)[1])
         dlg.rolled(-100, -40)  # both at once
         self.assertGreater(math.hypot(dlg.game.ship.vx, dlg.game.ship.vy), 1)
         dlg.pause()
         self.assertFalse(self.settings(self.main)[1] or self.settings(self.other)[1])
         dlg.go()
-        self.assertEqual(dlg.part, mw.PLAY)  # not asked again
+        self.assertEqual(dlg.part, gw.PLAY)  # not asked again
         dlg.game.lives, dlg.game.ship, dlg.game.sparks, dlg.game.score = 0, None, [], 1230
         self.now += 0.02
         dlg.tick()
-        self.assertEqual((dlg.part, dlg.best), (mw.OVER, {"two": 1230}))
+        self.assertEqual((dlg.part, dlg.best), (gw.OVER, {"two": 1230}))
         dlg.cmb_crew.setCurrentIndex(2)
         dlg.go()
-        self.assertEqual(dlg.part, mw.CHECK_TURN)  # the other way round: asked again
+        self.assertEqual(dlg.part, gw.CHECK_TURN)  # the other way round: asked again
         self.assertTrue(self.settings(self.main)[0].hardware.drag_scroll_vertical_only)
         dlg.reject()
         self.assertEqual([self.main._ext_stored, self.other._ext_stored], self.stored)
@@ -225,7 +230,7 @@ class WindowTests(tb.ButtonTestCase):
         QTest.mouseRelease(dlg.sky, Qt.MouseButton.LeftButton)
         self.assertFalse(dlg._held)
         self.key(dlg, Qt.Key.Key_Escape)
-        self.assertEqual(dlg.part, mw.PAUSE)
+        self.assertEqual(dlg.part, gw.PAUSE)
         dlg.reject()
         self.assertEqual(self.open().fire_key, Qt.Key.Key_X)
 
@@ -235,7 +240,7 @@ class WindowTests(tb.ButtonTestCase):
         self.main._rt_drag_scroll = False
         self.now += 1.1
         dlg.tick()
-        self.assertEqual(dlg.part, mw.PAUSE)
+        self.assertEqual(dlg.part, gw.PAUSE)
         self.assertFalse(dlg.bar.isHidden())
 
     def test_unplugged(self):
@@ -244,7 +249,7 @@ class WindowTests(tb.ButtonTestCase):
         with mock.patch.object(dlg.pilots[0].client, "_xfer", side_effect=HidDeviceError("Timed out")):
             self.now += 1.1
             dlg.tick()
-        self.assertEqual((dlg.part, dlg.pilots), (mw.MENU, []))
+        self.assertEqual((dlg.part, dlg.pilots), (gw.MENU, []))
         self.assertIn("can't play", dlg.note.text())
         self.assertTrue(training.cut_off("E660SERIALa"))  # so Kloopy offers to put them back
 
@@ -252,17 +257,17 @@ class WindowTests(tb.ButtonTestCase):
         dlg = self.open()
         self.over_it = False
         dlg.go()
-        self.assertEqual((dlg.part, dlg.pilots), (mw.MENU, []))
+        self.assertEqual((dlg.part, dlg.pilots), (gw.MENU, []))
 
     def test_systems_with_whole_notches(self):
-        s = mw.Steps()
+        s = bg.Steps()
         self.assertEqual(s.units(0, 240), (0, 2))
         self.assertEqual(s.units(-7, 120), (-7, 120))
 
     def test_settings_of_older_firmware(self):
         cfg = CustomFwConfig()
         cfg.more = None
-        self.assertTrue(mw.flying(cfg, mw.PUSHES).hardware.drag_scroll_vertical_only)
+        self.assertTrue(bg.flying(cfg, bg.PUSHES).hardware.drag_scroll_vertical_only)
         self.assertFalse(cfg.hardware.drag_scroll_vertical_only)
 
 
