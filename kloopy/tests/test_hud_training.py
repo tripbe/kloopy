@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -211,9 +212,14 @@ class PauseMessageTests(unittest.TestCase):
         got = []
         server.listener.pauseRequested.connect(lambda: got.append("pause"))
         server.listener.quitRequested.connect(lambda: got.append("quit"))
-        # the sender blocks briefly; the listener answers on the next event round
-        self.assertTrue(hud.pause_guide())
-        self.assertTrue(spin_until(lambda: got, 2000))
+        # sent from beside the listener, as Kloopy and the guide are two programs: a Windows pipe finishes
+        # sending only while somebody reads
+        sent = []
+        sender = threading.Thread(target=lambda: sent.append(hud.pause_guide()), daemon=True)
+        sender.start()
+        self.assertTrue(spin_until(lambda: got and sent, 5000))
+        sender.join(1)
+        self.assertEqual(sent, [True])
         self.assertEqual(got, ["pause"])
 
     def test_raises_nothing(self):
