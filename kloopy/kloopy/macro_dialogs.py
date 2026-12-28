@@ -26,6 +26,7 @@ from .basic_ui import MAIN_STYLE, WrappedLabel, heading
 from .macro_editor import MacroEditor
 from .macros import MacroError, MacroSlot, MacroStep
 from .plain_text import QMessageBox
+from .program_picker import ProgramPicker
 
 NAME_MAX = 40
 NO_PASSWORDS = "Macros can be read from the trackball and from backups, so don't put passwords in them."
@@ -167,27 +168,26 @@ class ProgramMacroDialog(_TypedDialog):
                  parent=None) -> None:
         super().__init__("Open a Program", problem, can_try, parent)
         self.v.addWidget(heading(f"Program that {where} opens"))
-        self.edt_program = QLineEdit()
-        self.edt_program.setPlaceholderText("for example vlc")
-        self.edt_program.textChanged.connect(self.check)
-        self.v.addWidget(self.edt_program)
+        self.picker = ProgramPicker()
+        self.edt_program = self.picker.edit
+        self.picker.changed.connect(self.check)
+        self.v.addWidget(self.picker, stretch=1)
         label = macro_presets.LAUNCHERS[macro_presets.system_for_this_computer()][0]
-        self.v.addWidget(_gray(f"Write its name the way you would after pressing {label}. The trackball presses "
-                               f"{label}, types the name and presses Enter."))
+        self.v.addWidget(_gray(f"The trackball presses {label}, types what is in the field and presses Enter. Any name "
+                               "works that opens the program this way."))
         self._add_rows(layout)
-        self.v.addStretch(1)
         self._finish_layout()
-        self.resize(460, 280)
+        self.resize(460, 520)
         self.check()
         self.edt_program.setFocus()
 
     def make(self) -> Optional[MacroSlot]:
-        name = self.edt_program.text().strip()
+        name = self.picker.text
         if not name:
             return None
         # launch_steps itself only takes US characters
         steps = [MacroStep("text", name) if s.kind == "text" else s for s in macro_presets.launch_steps("x")]
-        return self._slot(f"Open {text_name(name)}", steps)
+        return self._slot(f"Open {text_name(self.picker.name)}", steps)
 
 
 class StepsMacroDialog(_MacroDialog):

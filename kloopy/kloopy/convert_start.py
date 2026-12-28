@@ -118,7 +118,8 @@ def item_of(model, e: cs.Entry, choice: Choice) -> Item:
     elif e.status == cs.CONVERTED and old == new:  # a macro shows its name
         old, new = "shortcuts", f"those of {choice.new}"
     return Item(STATES[e.status], where, old, new, reason_text(e, choice.new) if e.status == cs.CHECK else "",
-                e.choices if e.status == cs.CHECK else (), e.program if e.status == cs.CHECK else "")
+                e.choices if e.status == cs.CHECK else (), e.program if e.status == cs.CHECK else "",
+                choice.new == system_for_this_computer())
 
 
 def typing_note(profile) -> str:

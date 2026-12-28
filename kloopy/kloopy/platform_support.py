@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -689,3 +690,62 @@ def macos_background_app() -> bool:
         return ok
     except (OSError, AttributeError, TypeError):
         return False
+
+
+# ---- installed programs (installed_programs.py reads them) ----
+
+@dataclass
+class ProgramSources:
+    """Where this system keeps its list of programs."""
+
+    system: str  # as os_name()
+    folders: List[Tuple[Path, str]]  # and how the folder is written in Win+R
+    desktop: str = ""
+    languages: Tuple[str, ...] = ()  # for names in .desktop files, the best first
+    path_dirs: Tuple[Path, ...] = ()
+    app_paths: Dict[str, str] = field(default_factory=dict)  # Windows: "vlc.exe" → its file
+
+
+def _languages() -> Tuple[str, ...]:
+    text = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    out: List[str] = []
+    for lang in [*os.environ.get("LANGUAGE", "").split(":"), text]:
+        lang = re.split(r"[.@]", lang)[0]
+        if lang in ("", "C", "POSIX"):
+            continue
+        out += [lang, lang.split("_")[0]]
+    return tuple(dict.fromkeys(out))
+
+
+def _windows_app_paths() -> Dict[str, str]:
+    """The programs Win+R knows by name besides those on the PATH."""
+    import winreg
+
+    out: Dict[str, str] = {}
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\App Paths") as key:
+                for i in range(winreg.QueryInfoKey(key)[0]):
+                    name = winreg.EnumKey(key, i)
+                    try:
+                        out[name] = os.path.expandvars(str(winreg.QueryValue(key, name))).strip('"')
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return out
+
+
+def program_sources() -> ProgramSources:
+    path_dirs = tuple(Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+    if IS_WINDOWS:
+        menu = r"Microsoft\Windows\Start Menu\Programs"
+        folders = [(Path(os.environ[var]) / menu, f"%{var}%\\{menu}") for var in ("ProgramData", "AppData") if os.environ.get(var)]
+        return ProgramSources("windows", folders, "windows", path_dirs=path_dirs, app_paths=_windows_app_paths())
+    if IS_MACOS:
+        names = ("/Applications", "/System/Applications", str(Path.home() / "Applications"))
+        return ProgramSources("macos", [(Path(p), "") for p in names], "macos")
+    data = [os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share"),
+            *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
+    folders = [(Path(d) / "applications", "") for d in dict.fromkeys(data) if d]
+    return ProgramSources("linux", folders, desktop(), _languages(), path_dirs)

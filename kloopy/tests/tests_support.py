@@ -55,3 +55,9 @@ from kloopy import keyboard_layouts  # noqa: E402
 
 real_detect_layout = keyboard_layouts.detect
 keyboard_layouts.detect = lambda: None
+
+# Nor must they read which programs are installed here.
+from kloopy import platform_support  # noqa: E402
+
+real_program_sources = platform_support.program_sources
+platform_support.program_sources = lambda: platform_support.ProgramSources("linux", [])

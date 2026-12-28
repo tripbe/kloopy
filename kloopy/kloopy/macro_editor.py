@@ -30,6 +30,7 @@ from .plain_text import QMessageBox, plain
 from .basic_ui import WrappedLabel
 from . import keyboard_layouts as layouts
 from . import macro_presets, platform_support
+from .program_picker import ask_program
 from .qt_util import submenu
 from .help_window import MACRO_WRONG, open_help
 from .key_dialog import KeyDialog
@@ -586,12 +587,10 @@ class MacroEditor(QWidget):
             b.setEnabled(self._device is not None and on)
 
     def _add_launch(self) -> None:
-        label = macro_presets.LAUNCHERS[macro_presets.system_for_this_computer()][0]
-        name, ok = QInputDialog.getText(
-            self, "Start a Program",
-            f"The program's name, as you would type it after {label}, for example vlc:")
-        if not ok or not name.strip():
+        found = ask_program(self, "Start a Program")
+        if found is None:
             return
+        name, title = found
         try:
             steps = macro_presets.launch_steps(name)
         except MacroError as exc:
@@ -599,7 +598,7 @@ class MacroEditor(QWidget):
             return
         slot = self._slots[self._current]
         if not slot.steps and not slot.name:
-            slot.name = f"Start {name.strip()}"
+            slot.name = f"Start {title}"
             self.edt_name.setText(slot.name)
         self.append_steps(steps)
 

@@ -269,11 +269,11 @@ class PageTests(unittest.TestCase):
             macro_presets.launch_steps("größe")
 
     def test_start_a_program_button(self):
-        with mock.patch.object(me.QInputDialog, "getText", return_value=("vlc", True)):
+        with mock.patch.object(me, "ask_program", return_value=("vlc", "VLC")):
             self.ed.btn_launch.click()
         self.assertIn(("text", "vlc"), self.slot())
-        self.assertEqual(self.ed.slots()[0].name, "Start vlc")
-        with mock.patch.object(me.QInputDialog, "getText", return_value=("  ", True)):
+        self.assertEqual(self.ed.slots()[0].name, "Start VLC")
+        with mock.patch.object(me, "ask_program", return_value=None):
             self.ed.select_slot(1)
             self.ed.btn_launch.click()
         self.assertEqual(self.slot(1), [])
