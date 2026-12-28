@@ -43,6 +43,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Text in macros comes out right on German, UK and French keyboards**, with @, brackets and umlauts. Choose the
   computer's keyboard layout for each macro on the Macros page; Kloopy suggests one. Macros you have stay as they are
   until you choose. No new firmware is needed. Not on Macs yet, where some characters are on other keys.
+- **Shortcuts in macros follow the keyboard layout too:** a recorded Ctrl+Z is Ctrl+Z on a German keyboard, no longer
+  Ctrl+Y. This doesn't change shortcuts directly on a button.
 - **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 - **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.

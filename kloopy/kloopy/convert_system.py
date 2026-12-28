@@ -320,21 +320,24 @@ def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot,
         if rest[0].kind == "delay":
             rest[0] = MacroStep("delay", max(wait, int(rest[0].value)))
         return replace(slot, steps=steps_for_keycode(parse_keycode(keys)) + rest), CHECK, PROGRAM, program
+    from .keyboard_layouts import to_stored, typed_slot
+
+    typed = typed_slot(slot)  # the table goes by what a shortcut means, not by where its key is
     out, at, changed, reason = [], 0, False, ""
-    for first, after, code in _shortcuts(slot.steps):
+    for first, after, code in _shortcuts(typed.steps):
         found = convert_key(code, source, target) if code > 0 else None
         if code == -1 and source != target:
             reason = reason or OWN_SHORTCUT
         if found is not None and found.status == CHECK:
             reason = reason or found.reason
         if found is not None and found.status == CONVERTED:
-            out += list(slot.steps[at:first]) + steps_for_keycode(found.code)
+            out += list(typed.steps[at:first]) + steps_for_keycode(found.code)
             at, changed = after, True
     if reason:
         return slot, CHECK, reason, ""
     if not changed:
         return slot, UNCHANGED, "", ""
-    return replace(slot, steps=out + list(slot.steps[at:])), CONVERTED, "", ""
+    return replace(slot, steps=to_stored(out + list(typed.steps[at:]), typed.layout)), CONVERTED, "", ""
 
 
 # ---- a whole setup ---------------------------------------------------------------------------

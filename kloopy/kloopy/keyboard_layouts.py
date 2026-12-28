@@ -7,6 +7,8 @@ they are stored ("stored"), both ways. The firmware knows nothing about it.
 
 - A key alone or with Shift stays one character of text (1 byte).
 - The key beside the left Shift that US keyboards don't have, and characters with AltGr, become key steps.
+- A key or shortcut means the letter or sign on it: Ctrl+Z is stored as Ctrl+Y for a German computer. Digits keep
+  their place (on a French keyboard they need Shift, but shortcuts go by the key).
 - A dead key (^ on a German keyboard) is followed by a space, which makes it appear at once.
 
 The tables are for Linux and Windows. Macs place some characters elsewhere (@ on a German Mac is Option+L).
@@ -101,6 +103,32 @@ def _atoms(lay: Layout) -> Dict[str, Atom]:
 _ATOMS = {key: _atoms(lay) for key, lay in LAYOUTS.items()}
 
 
+def _keys(lay: Layout) -> Dict[int, int]:
+    """Key as meant, by its US name → key to press. Each key is used once, so it can be read back; a key whose
+    sign has no key of its own on this layout keeps its place where that is free."""
+    digits = range(0x1E, 0x28)
+    place = {char: code for char, code in zip(lay.plain, _HID) if code not in digits and char not in "1234567890"}
+    out = {code: place[char] for char, code in zip(_US_PLAIN, _HID) if char in place}
+    free = [code for code in _HID if code not in out.values()]
+    rest = [code for code in _HID if code not in out]
+    out.update({code: code for code in rest if code in free})
+    out.update(zip([c for c in rest if c not in free], [c for c in free if c not in rest]))
+    return out
+
+
+_KEYS = {key: _keys(lay) for key, lay in LAYOUTS.items()}
+_KEYS_BACK = {key: {to: code for code, to in keys.items()} for key, keys in _KEYS.items()}
+
+
+def _key_step(step: MacroStep, keys: Dict[int, int]) -> MacroStep:
+    return MacroStep(step.kind, keys.get(int(step.value), step.value)) if step.kind in ("tap", "down", "up") else step
+
+
+def depends_on_layout(steps: Iterable[MacroStep]) -> bool:
+    """Whether what these steps do can differ from one keyboard layout to another."""
+    return any(s.kind == "text" or s.kind in ("tap", "down", "up") and int(s.value) in _KEYS[US] for s in steps)
+
+
 def known(key: object) -> str:
     """The layout's key, or US for one this version doesn't have."""
     return key if isinstance(key, str) and key in LAYOUTS else US
@@ -116,7 +144,7 @@ def to_stored(steps: Iterable[MacroStep], key: str) -> List[MacroStep]:
     atoms, out = _ATOMS[known(key)], []
     for step in steps:
         if step.kind != "text":
-            out.append(step)
+            out.append(_key_step(step, _KEYS[known(key)]))
             continue
         missing = cannot_type(str(step.value), key)
         if missing:
@@ -160,7 +188,7 @@ def to_typed(steps: Sequence[MacroStep], key: str) -> Optional[List[MacroStep]]:
                 i += len(atom)
                 break
         else:
-            out.append(MacroStep(*parts[i]))
+            out.append(_key_step(MacroStep(*parts[i]), _KEYS_BACK[known(key)]))
             i += 1
     out = _joined(out)
     try:
@@ -218,4 +246,4 @@ def detect() -> Optional[str]:
     return _from_xkb(found.get("Layout", ""), found.get("Variant", ""))
 
 
-__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "detect", "known", "stored_slot", "to_stored", "to_typed", "typed_slot"]
+__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "known", "stored_slot", "to_stored", "to_typed", "typed_slot"]

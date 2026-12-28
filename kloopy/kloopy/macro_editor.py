@@ -80,7 +80,7 @@ class MacroEditor(QWidget):
         # while they are here, text is as it will appear; what the trackball holds comes from stored_slot()
         self._saved: List[MacroSlot] = []
         self._slots: List[MacroSlot] = []
-        self.default_layout = layouts.US  # for macros without text so far
+        self.default_layout = layouts.US  # for macros that are the same on every layout so far
         self._current = -1
         self._loading = False
 
@@ -222,7 +222,7 @@ class MacroEditor(QWidget):
         self.cmb_layout.activated.connect(self._on_layout_chosen)
         lay_row.addWidget(self.cmb_layout, stretch=1)
         rv.insertLayout(2, lay_row)
-        note = WrappedLabel("The text of a macro comes out right only on a computer with the keyboard layout chosen for it. "
+        note = WrappedLabel("Text and shortcuts come out right only on a computer with the keyboard layout chosen for the macro. "
                             "Macros can be read from the trackball and from backups, so don't put passwords in them.")
         note.setStyleSheet("color: gray;")
         v.addWidget(note)
@@ -446,19 +446,15 @@ class MacroEditor(QWidget):
         return slot
 
     # ---- keyboard layout --------------------------------------------------
-    @staticmethod
-    def _has_text(slot: MacroSlot) -> bool:
-        return any(s.kind == "text" for s in slot.steps)
-
     def _show_layout(self) -> None:
         if 0 <= self._current < len(self._slots):
             slot = self._slots[self._current]
-            if not self._has_text(slot):
+            if not layouts.depends_on_layout(slot.steps):
                 slot.layout = self.default_layout
             self.cmb_layout.setCurrentIndex(self.cmb_layout.findData(slot.layout))
 
     def _on_layout_chosen(self, _index: int) -> None:
-        """The text stays as it is; what the trackball holds for it changes."""
+        """Text and shortcuts stay as they are; what the trackball holds for them changes."""
         if not (0 <= self._current < len(self._slots)):
             return
         slot, key = self._slots[self._current], self.cmb_layout.currentData()
@@ -484,7 +480,7 @@ class MacroEditor(QWidget):
         row = self.step_list.currentRow()
         at = row + 1 if row >= 0 else len(self._slots[self._current].steps)
         slot = self._slots[self._current]
-        if not self._has_text(slot):
+        if not layouts.depends_on_layout(slot.steps):
             slot.layout = self.default_layout
         try:
             for step in steps:

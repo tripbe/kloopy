@@ -66,8 +66,11 @@ works can only be found out by trying.
    each macro. The trackball holds the keys; the layout is kept beside the macro's name. Left:
    - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
    - Macs: tables of their own (@ is Option+L on a German one).
-   - Recording and "+ Key / Shortcut…" still mean US keys: Ctrl+Z recorded on a German keyboard becomes Ctrl+Y.
-     The same goes for shortcuts on buttons.
+   - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
+     keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German keyboard. Not agreed yet: it needs a layout for the
+     whole trackball.
+   - Recording on a German or French keyboard leaves out keys that have no US key with the same sign, such as + in
+     Ctrl++.
 3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
    "Try It" with a real trackball, also on Windows and macOS.
 6. **A list of installed programs** (built). Left: open a program from the list with a real trackball on KDE, GNOME,
@@ -145,11 +148,10 @@ Flash gets the variant choice anyway; about half a day with tests.
   GPL-2.0), erikhoggard/adept-combo-scroll (Adept, MIT), michielz/ploopy_adept_mouse_flick
   (Adept, no license), slaufer/qmk_firmware_ploopy_adept_accel (Adept, acceleration).
 
-## Flashing with two trackballs of the same model plugged in
+## Two trackballs of the same model: try flashing (built for 0.6)
 
-After copying, the window waits for the trackball to disappear (`_target_present()`), which never happens while the
-second one is there, so it reports a failure although the flash worked (read in the code, not tried). Compare the
-serial numbers before and after instead. It touches the flashing safety checks: test with two real trackballs.
+Flashing and backups follow one trackball by its serial number (`followed.py`). Left: flash one of two with both
+plugged in.
 
 ## Firmware backup on Windows (later)
 

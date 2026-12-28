@@ -62,6 +62,34 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(kl.to_typed(steps, "de"), steps)
         self.assertEqual(kl.to_stored(steps, "de"), steps)
 
+    def test_shortcuts_mean_the_letter(self):
+        def pressed(code, key):
+            return kl.to_stored([MacroStep("tap", code)], key)[0].value
+
+        self.assertEqual([pressed(c, "de") for c in (0x1D, 0x1C, 0x2D, 0x36, 0x1E)], [0x1C, 0x1D, 0x38, 0x36, 0x1E])
+        self.assertEqual([pressed(c, "fr") for c in (0x04, 0x14, 0x1A, 0x1D, 0x10, 0x36, 0x33)],  # a q w z m , ;
+                         [0x14, 0x04, 0x1D, 0x1A, 0x33, 0x10, 0x36])
+        for key in kl.LAYOUTS:
+            self.assertEqual([pressed(c, key) for c in range(0x1E, 0x28)], list(range(0x1E, 0x28)), key)  # digits
+            self.assertEqual(pressed(0x15, key), 0x15, key)  # Win+R, which opens programs
+            steps = [MacroStep("tap", c) for c in range(0x04, 0xE8)]
+            stored_steps = kl.to_stored(steps, key)
+            self.assertEqual(len({s.value for s in stored_steps}), len(steps), key)  # no two on one key
+            self.assertEqual(kl.to_typed(steps, "us"), steps)
+            for step in (s for s in steps if s.value != kl.ISO_KEY):  # that one is shown as its character
+                chord = [MacroStep("down", 0xE0), step, MacroStep("up", 0xE0)]
+                self.assertEqual(kl.to_typed(kl.to_stored(chord, key), key), chord, (key, step))
+
+    def test_converting_goes_by_the_meaning(self):
+        from kloopy.convert_system import CONVERTED, LINUX, MACOS, convert_macro
+
+        def undo(mod):
+            return [MacroStep("down", mod), MacroStep("tap", 0x1D), MacroStep("up", mod)]
+
+        new, status, _reason, _program = convert_macro(kl.stored_slot(MacroSlot("", undo(0xE0), "de")), LINUX, MACOS)
+        self.assertEqual((status, new.layout, new.steps[1].value), (CONVERTED, "de", 0x1C))
+        self.assertEqual(kl.typed_slot(new).steps, undo(0xE3))
+
     def test_what_cannot_be_shown_unchanged(self):
         self.assertIsNone(kl.to_typed(text("`a"), "de"))  # ^ and a: an â, which has no key of its own
 
@@ -142,6 +170,26 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.ed.cmb_layout.currentData(), "de")
         self.assertFalse(self.ed.is_dirty())
         self.assertEqual(self.store.load_ui_state()["macro_layout"], "de")
+
+    def test_a_recorded_shortcut(self):
+        undo = [MacroStep("down", 0xE0), MacroStep("tap", 0x1D), MacroStep("up", 0xE0)]
+        self.choose("de")
+        self.ed._on_recorded(undo)
+        self.assertTrue(self.ed.save_to_device())
+        self.assertEqual(self.held()[1], MacroStep("tap", 0x1C))
+        self.win.reconnect_device()
+        self.assertEqual(self.ed._slots[0].steps, undo)  # still shown as Ctrl+Z
+
+    def test_looking_at_an_older_macro_does_not_change_it(self):
+        undo = [MacroStep("down", 0xE0), MacroStep("tap", 0x1D), MacroStep("up", 0xE0)]
+        self.ed.append_steps(undo)
+        self.ed.save_to_device()
+        self.ed.select_slot(3)
+        self.choose("de")
+        self.ed.select_slot(0)
+        self.assertEqual(self.ed.cmb_layout.currentData(), "us")
+        self.assertFalse(self.ed.is_dirty())
+        self.assertEqual(self.ed.slots()[0].steps, undo)
 
     def test_a_character_without_a_key(self):
         with mock.patch.object(me.QMessageBox, "warning") as warned:
