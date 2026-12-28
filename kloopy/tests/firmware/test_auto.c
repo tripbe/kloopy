@@ -6,7 +6,13 @@
 
 uint32_t fake_now = 1000;
 static int fired_count = 0, last = -1;
-bool pk_gesture_fire(uint8_t d) { fired_count++; last = d; return true; }
+static uint16_t long_limit = 0;
+static uint8_t  long_dirs = 0, ball = 0;
+uint16_t pk_long_limit(void) { return long_limit; }
+uint8_t pk_long_directions(void) { return long_dirs; }
+uint8_t pk_ball_mode(void) { return ball; }
+static bool was_long = false;
+bool pk_gesture_fire(uint8_t d, bool is_long) { fired_count++; last = d; was_long = is_long; return true; }
 
 static int failures = 0;
 #define CHECK(c, m) do { if (!(c)) { failures++; printf("FAIL line %d: %s\n", __LINE__, m); } } while (0)
@@ -135,6 +141,32 @@ int main(void) {
     CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON, "a gesture layer has no rest");
     pk_gesture_auto_off();
     expect(0, -1, "end");
+    /* long flicks: the end of the flick decides, or a roll far beyond the limit */
+    pk_gesture_auto_set(PK_GESTURE_AUTO_ON);
+    long_limit = 150; long_dirs = 0xFF;
+    still(500);
+    roll(5, 0, 20); still(70);
+    expect(1, 0, "100 counts"); CHECK(!was_long, "short");
+    still(400);
+    roll(5, 0, 34); still(70);
+    expect(1, 0, "170 counts"); CHECK(was_long, "long");
+    still(400);
+    roll(2, 0, 300);
+    expect(1, 0, "a long roll fires while rolling"); CHECK(was_long, "as a long one");
+    still(400);
+
+    /* a ball mode: the ball is free, and the gestures go on after it */
+    ball = 1;
+    r = step(5, 0);
+    CHECK(r.x == 5, "the ball works during a ball mode");
+    for (int i = 0; i < 100; i++) step(5, 0);
+    still(400);
+    expect(0, -1, "no gestures meanwhile");
+    ball = 0;
+    roll(5, 0, 20); still(70);
+    expect(1, 0, "gestures again after it");
+    pk_gesture_auto_set(PK_GESTURE_AUTO_OFF);
+
     printf("%d failures\n", failures);
     return failures != 0;
 }

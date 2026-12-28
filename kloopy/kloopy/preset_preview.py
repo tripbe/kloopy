@@ -26,7 +26,7 @@ from .profiles import Profile, load_layout_json
 KIND_PRESETS = "presets"
 KIND_PROFILE = "profile"
 
-KLOOPY_KEYCODES = range(0x7E40, 0x7E5C)  # custom firmware functions, incl. tap/hold slots and ball keys
+KLOOPY_KEYCODES = range(0x7E40, 0x7E63)  # custom firmware functions, incl. tap/hold slots and ball keys
 TAPHOLD_KEYCODES = range(0x7E4F, 0x7E57)
 US_SAFE_TEXT = set("abcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX0123456789 \n\t")
 

@@ -268,3 +268,18 @@ firmware does nothing with it, so this works with older Kloopy firmware too.
 The older `HW_FLAG_LEFT_HANDED` stays in the firmware and keeps working, so that nobody's buttons change sides after a
 flash; the app offers to turn it into a mirrored layout. The key for it (`PKC_TGL_MIRROR`) still works where it is set,
 but is no longer on layer 2 by default: the trackball can't mirror a layout by itself.
+
+## 19. Ball modes: Drag Scroll, Drag Action and Zoom without holding (2026-12)
+
+A gesture only taps its action, so it couldn't use the keys that work while held. Five keys (`PKC_MODE_*`) switch the
+same things on and off, for buttons, gestures and wheels. Because the pointer stands still meanwhile, there are several
+ways out: any trackball button (it only ends the mode and does nothing else), the same key again, and a rest, 10 seconds
+unless changed. A change of layer alone doesn't end a mode, so that the wheels and layer keys stay usable. The ball is
+ignored until it has come to rest after the flick that switched the mode on. "Gestures on" waits while a mode is on.
+
+## 20. Long flicks: off by default, in the extra settings memory (2026-12)
+
+A flick that goes further can have its own action. The actions are in the settings memory of the "All features"
+firmware (`pk_more.h`) and not in more button-map cells: a wider button map would have touched every backup, file and
+flash. The switch is off by default, and a direction without a long action does its short one, however far the ball goes.
+The firmware decides what is long; the guide only draws it. The limit is measured in the training, as hands differ.

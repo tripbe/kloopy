@@ -12,6 +12,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
 from PyQt6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -72,6 +73,10 @@ from .custom_channel import (
     HardwareSettings,
     DIR_COLORS,
     LedSettings,
+    LONG_MAX,
+    LONG_MIN,
+    LongFlicks,
+    MODE_IDLE_MAX_S,
     MoreSettings,
     color_name,
     dir_color_hex,
@@ -799,6 +804,7 @@ class CustomFirmwarePanel(QWidget):
         self.compass.actionDropped.connect(self._on_gesture_dropped)
         self.compass.menuRequested.connect(self.gestureMenuRequested.emit)
         self._gest_left = QVBoxLayout()  # expert mode: the options are under the wheel
+        self._gest_left.addWidget(self._build_long_switch())
         self._gest_left.addWidget(self.compass, stretch=1)
         top.addLayout(self._gest_left, stretch=1)
 
@@ -850,6 +856,7 @@ class CustomFirmwarePanel(QWidget):
         of.addRow("Flick distance:", self.spn_gest_thresh)
         of.addRow("“Gestures on / off” ends after:", self.spn_gest_off)
         opts.addWidget(opt_box)
+        opts.addWidget(self._build_long_box())
 
         # the set for this computer's desktop (Windows 11 or KDE Plasma 6); app-side only
         gest_name, _ = recommended_gestures(platform_support.desktop())
@@ -874,6 +881,78 @@ class CustomFirmwarePanel(QWidget):
         top.addWidget(self.gest_right, stretch=1)
         v.addLayout(top)
         return w
+
+    def _build_long_switch(self) -> QWidget:
+        """Which actions the wheel shows: those of short or of long flicks."""
+        self.long_switch = QWidget()
+        h = QHBoxLayout(self.long_switch)
+        h.setContentsMargins(0, 0, 0, 0)
+        self._long_group = QButtonGroup(self)
+        for i, (text, tip) in enumerate((("Short flicks", "What the gestures do as usual"),
+                                         ("Long flicks", "What they do when the ball goes further"))):
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            self._long_group.addButton(b, i)
+            h.addWidget(b)
+        h.addStretch()
+        self._long_group.button(0).setChecked(True)
+        self._long_group.idClicked.connect(self._on_long_shown)
+        self.long_switch.hide()
+        return self.long_switch
+
+    def _build_long_box(self) -> QWidget:
+        """Firmware with long flicks only (LongFlicks)."""
+        self.long_box = QGroupBox("Long flicks")
+        f = QFormLayout(self.long_box)
+        self.chk_long = QCheckBox("A long flick can do something else")
+        self.chk_long.setToolTip("Off: a flick does the same, however far the ball goes. Your long actions are kept.")
+        self.chk_long.toggled.connect(self._on_long_changed)
+        self.spn_long = QSpinBox()
+        self.spn_long.setRange(LONG_MIN, LONG_MAX)
+        self.spn_long.setSingleStep(10)
+        self.spn_long.setSuffix(" counts")
+        self.spn_long.setToolTip("How far the ball has to go. “Short and long” in the training finds your value.\n"
+                                 "It depends on the pointer speed (DPI), like the flick distance.")
+        self.spn_long.valueChanged.connect(self._on_long_changed)
+        f.addRow(self.chk_long)
+        f.addRow("Long from:", self.spn_long)
+        self.lbl_long = muted("Choose “Long flicks” above the wheel, then an action for a direction. A direction without "
+                              "a long action does its short one.")
+        f.addRow(self.lbl_long)
+        return self.long_box
+
+    @property
+    def _has_long(self) -> bool:
+        return bool(getattr(getattr(self, "client", None), "has_long", False)) and self.cfg.long is not None
+
+    @property
+    def shows_long(self) -> bool:
+        """The wheel shows the long flicks' actions, and choosing one changes those."""
+        return self._has_long and self.cfg.long.on and self._long_group.checkedId() == 1
+
+    def _long_below(self, idx: int) -> int:
+        """Layer 0's long action, which the firmware takes where this layer's direction is transparent; else 0."""
+        return self.cfg.long.keys[0][idx] if self._current_layer and self._gestures_below.get(idx) == 0 else 0
+
+    def _show_long(self) -> None:
+        self.long_box.setVisible(self._has_long)
+        self.long_switch.setVisible(self._has_long and self.cfg.long.on)
+        self.spn_long.setEnabled(self.chk_long.isChecked())
+
+    def _on_long_changed(self) -> None:
+        if self._syncing or not self._has_long:
+            return
+        self.cfg.long.on, self.cfg.long.limit = self.chk_long.isChecked(), self.spn_long.value()
+        if not self.cfg.long.on:
+            self._long_group.button(0).setChecked(True)
+        self._show_long()
+        self._refresh_compass()
+        self.configEdited.emit()
+
+    def _on_long_shown(self) -> None:
+        self._refresh_compass()
+        self.gestureSelected.emit(self._selected_gesture_dir)  # the list marks the action that is set
 
     def _build_gesture_layers_box(self) -> QWidget:
         """Layers on which the ball makes gestures by itself (firmware with more settings memory)."""
@@ -1320,9 +1399,16 @@ class CustomFirmwarePanel(QWidget):
             for i in range(8):
                 cmb.addItem(f"Layer {i}", i)
 
+        self.spn_mode_idle = QSpinBox()
+        self.spn_mode_idle.setRange(0, MODE_IDLE_MAX_S)
+        self.spn_mode_idle.setSpecialValueText("never")
+        self.spn_mode_idle.setSuffix(" s without movement")
+        self.spn_mode_idle.setToolTip("For “Drag Scroll On/Off”, “Drag Action On/Off” and “Zoom On/Off”. Any button of the\n"
+                                      "trackball ends them too; it does nothing else then.")
         tf.addRow("Straightening:", straighten_row)
         tf.addRow("", self.chk_ds_end_on_key)
         tf.addRow("", self.chk_ds_wiggle)
+        tf.addRow("“… On/Off” ends after:", self.spn_mode_idle)
         tf.addRow("Caps Lock:", self.cmb_ds_caps)
         tf.addRow("Num Lock:", self.cmb_ds_num)
         tf.addRow("Scroll Lock:", self.cmb_ds_scroll)
@@ -1613,6 +1699,11 @@ class CustomFirmwarePanel(QWidget):
         for edt, kc in zip(self._dragact_edits, e.drag_action_keys):
             edt.setText(format_keycode(kc))
         self.spn_dragact_step.setValue(e.drag_action_step)
+        self.spn_mode_idle.setValue(e.mode_idle_s)
+        if self._has_long:
+            self.chk_long.setChecked(self.cfg.long.on)
+            self.spn_long.setValue(self.cfg.long.limit)
+        self._show_long()
         if self._has_more:
             m = self.cfg.more
             for edt, kc in zip(self._dragact2_edits, m.dragact2_keys):
@@ -1642,6 +1733,8 @@ class CustomFirmwarePanel(QWidget):
         e.layer_b = int(self.cmb_ds_layer_b.currentData())
         e.drag_action_keys = self._keys_from(self._dragact_edits, e.drag_action_keys)
         e.drag_action_step = self.spn_dragact_step.value()
+        if self.telemetry is not None and self.telemetry.has_modes:  # else keep the value
+            e.mode_idle_s = self.spn_mode_idle.value()
         if self._has_more:  # else keep the values
             m = self.cfg.more
             m.dragact2_keys = self._keys_from(self._dragact2_edits, m.dragact2_keys)
@@ -1844,6 +1937,8 @@ class CustomFirmwarePanel(QWidget):
             client.write_extras(cfg.extras, cfg.hardware.sensor_angle_deg)
         if "more" in parts and client.has_more:
             client.write_more(cfg.more)
+        if "long" in parts and client.has_long:
+            client.write_long(cfg.long)
         if "taphold" in parts and client.has_taphold:
             for i, slot in enumerate(cfg.taphold[:TAPHOLD_SLOTS]):
                 client.write_taphold(i, slot)
@@ -2002,6 +2097,8 @@ class CustomFirmwarePanel(QWidget):
         self.gest_layers_box.setVisible(on and self._has_more)
         self.dragact2_box.setVisible(self._has_more)
         set_row_visible(self.spn_dragact_pause, self._has_more)
+        set_row_visible(self.spn_mode_idle, tel is not None and tel.has_modes)
+        self._show_long()
         for w in (self.chk_gest_4way, self.spn_gest_thresh):
             set_row_visible(w, on)
         step = tel is not None and tel.has_layer_step
@@ -2072,6 +2169,10 @@ class CustomFirmwarePanel(QWidget):
                 cfg.more = None  # no place for them on the trackball
             elif cfg.more is None:  # a file that says nothing about them
                 cfg.more = copy.deepcopy(self.cfg.more) or MoreSettings()
+            if not getattr(getattr(self, "client", None), "has_long", False):
+                cfg.long = None
+            elif cfg.long is None:
+                cfg.long = copy.deepcopy(self.cfg.long) or LongFlicks()
             cfg.keep_unsaid(self.cfg)
             self.cfg = cfg
             # Wheels global
@@ -2295,11 +2396,21 @@ class CustomFirmwarePanel(QWidget):
         self._refresh_compass()
 
     def _compass_codes(self) -> List[int]:
+        if self.shows_long:
+            return self.cfg.long.keys[self._current_layer]
         if getattr(self, "_per_layer", False) and getattr(self, "_layer_codes", None):
             return self._layer_codes
         return self.cfg.gestures.keycodes
 
     def _refresh_compass(self) -> None:
+        if self.shows_long:
+            own = self._compass_codes()
+            codes = [code or self._long_below(i) for i, code in enumerate(own)]
+            self.compass.set_state(codes, self.chk_gest_4way.isChecked(), self._selected_gesture_dir,
+                                   {i: "as short" for i, code in enumerate(codes) if not code},
+                                   [i for i, code in enumerate(own) if not code])
+            self._show_gesture_choice()
+            return
         self.compass.set_state(self._compass_codes(), self.chk_gest_4way.isChecked(),
                                self._selected_gesture_dir,
                                getattr(self, "_layer_gesture_names", {}) if getattr(self, "_per_layer", False) else {},
@@ -2313,6 +2424,13 @@ class CustomFirmwarePanel(QWidget):
         if self.chk_gest_4way.isChecked() and idx & 1:
             idx = self._selected_gesture_dir = 0  # as the wheel does
         code = self._compass_codes()[idx]
+        if self.shows_long:
+            self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}, long: "
+                                       + (action_label(code)[0] if code else
+                                          f"{action_label(self._long_below(idx))[0]} (from layer 0)" if self._long_below(idx)
+                                          else "does the same as a short one"))
+            self.gest_tiles.set_current(code, True)
+            return
         names = getattr(self, "_layer_gesture_names", {}) if self._per_layer else {}
         self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}: {names.get(idx) or action_label(code)[0]}"
                                    + (f" (transparent: from layer {self._gestures_below[idx]})"
@@ -2324,6 +2442,16 @@ class CustomFirmwarePanel(QWidget):
         problem = gesture_tap_problem(code)
         if problem:
             self.statusMessage.emit(f"A gesture only taps its action: {describe_keycode(code)} won't work ({problem}).")
+            return
+        if self.shows_long:
+            problem = wheel_turn_problem(code, True)  # sent the same way
+            if problem:
+                self.statusMessage.emit(f"{describe_keycode(code)} won't work for a long flick ({problem}).")
+                return
+            self._selected_gesture_dir = idx
+            self.cfg.long.keys[self._current_layer][idx] = 0 if code == 0x0001 else code
+            self._refresh_compass()
+            self.configEdited.emit()
             return
         self._selected_gesture_dir = idx
         if self._per_layer:

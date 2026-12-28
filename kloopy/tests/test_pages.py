@@ -67,19 +67,20 @@ class PagesTests(unittest.TestCase):
             self.assertEqual(self.shown(other), everything - {"leds"}, model)
 
     def test_every_setting_can_be_reached_in_expert_mode(self):
-        win = self.window(EXPERT, more_settings=True)
-        win.resize(1400, 900)
-        win.show()
-        panel = win.custom_fw_panel
-        panel.btn_wheel_adv.setChecked(True)
-        seen = set()
-        for key in win.page_index:
-            self.assertEqual(win.show_page(key), key != "changes")
-            self.app.processEvents()
-            seen |= {name for name, w in vars(panel).items()
-                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
-        controls = {name for name, w in vars(panel).items()
-                    if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
+        seen, controls = set(), set()
+        for per_layer in (False, True):  # each firmware has settings the other one lacks
+            win = self.window(EXPERT, more_settings=True, layer_gestures=per_layer)
+            win.resize(1400, 900)
+            win.show()
+            panel = win.custom_fw_panel
+            panel.btn_wheel_adv.setChecked(True)
+            for key in win.page_index:
+                self.assertEqual(win.show_page(key), key != "changes")
+                self.app.processEvents()
+                seen |= {name for name, w in vars(panel).items()
+                         if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
+            controls |= {name for name, w in vars(panel).items()
+                         if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
         # these show only in some situations, whatever the mode
         sometimes = {"btn_fw_info", "btn_accel_flat", "cmb_led_idle", "btn_update", "btn_go_back"}
         if not backup_dialog.available():  # Windows

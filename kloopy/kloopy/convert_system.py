@@ -30,6 +30,7 @@ PROGRAM = "starts a program"
 NO_SLOT = "no free slot"
 
 TH_FIRST, TH_COUNT = 0x7E4F, 8
+MODE_ZOOM, MODE_ZOOM_CMD = 0x7E61, 0x7E62
 ZOOM, ZOOM_CMD, TASK_NEXT, TASK_PREV = 0x7E59, 0x7E5A, 0x7E4C, 0x7E4D
 MODS = QK_LCTL | QK_LSFT | QK_LALT | QK_LGUI
 
@@ -200,6 +201,8 @@ def convert_key(code: int, source: str, target: str) -> Found:
         return Found(UNCHANGED, code)
     if code == (ZOOM if target == MACOS else ZOOM_CMD) and mac:
         return Found(CONVERTED, ZOOM_CMD if target == MACOS else ZOOM, "Zoom with the ball")
+    if code == (MODE_ZOOM if target == MACOS else MODE_ZOOM_CMD) and mac:
+        return Found(CONVERTED, MODE_ZOOM_CMD if target == MACOS else MODE_ZOOM, "Zoom with the ball on / off")
     if code in (TASK_NEXT, TASK_PREV) and mac:  # which key they hold is one setting for all layers
         return Found(CHECK, code, "Switch window", NO_MATCH, 
                      (parse_keycode("LGUI(KC_TAB)"),) if target == MACOS else ())
@@ -431,6 +434,9 @@ def convert_setup(profile, source: str, target: str) -> Result:
         if cfg.more is not None:
             cfg.more.dragact2_keys = [job.key(c, "drag", -1, i, "dragact2_keys")
                                       for i, c in enumerate(cfg.more.dragact2_keys)]
+        if cfg.long is not None:
+            cfg.long.keys = [[job.key(c, "long", n, i) if c else 0 for i, c in enumerate(row)]
+                             for n, row in enumerate(cfg.long.keys)]
     if p.macros:
         p.macros = [job.macro(i, m) if m.steps else m for i, m in enumerate(p.macros)]
     job.names()

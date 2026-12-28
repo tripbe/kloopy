@@ -45,6 +45,7 @@ PART_NAMES = {
     "hardware": "pointer and drag scroll",
     "extras": "drag scroll and drag actions",
     "more": "second drag action, pauses and gesture layers",
+    "long": "long flicks",
     "taphold": "tap/hold slots",
 }
 DRAFT = "taphold"  # written with "Done", like the macros

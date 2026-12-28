@@ -49,6 +49,7 @@ CAP3_LAYER_FX = 0x02      # VAL_LEDS_EXT bytes 8-15: the effect of each layer
 CAP3_BALL_KEYS = 0x08     # Gestures on/off, next flick is a gesture, zoom with the ball (0x7E57-0x7E5A)
 CAP3_LAYER_STEP = 0x20    # layer up/down (0x7E5C, 0x7E5D), "Gestures on/off" ends at rest, any key on the wheels
 CAP3_MORE = 0x10          # VAL_MORE: build option "More settings memory"
+CAP3_MODES = 0x40         # ball modes (0x7E5E-0x7E62), VAL_EXTRAS byte 23; with CAP3_MORE and gestures per layer also VAL_LONG
 CAP3_VALID = 0x80
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
@@ -85,6 +86,9 @@ VAL_LEDS_EXT = 0x31
 VAL_HARDWARE = 0x40
 VAL_EXTRAS = 0x50
 VAL_MORE = 0x51  # second drag action set, pauses, gesture layers (CAP3_MORE)
+VAL_LONG = 0x52  # long flicks: data[3] = layer (its eight keys), or LONG_SETTINGS (flags, limit)
+LONG_SETTINGS = 0xFF
+LONG_DEFAULT, LONG_MIN, LONG_MAX = 150, 40, 1000  # sensor counts
 VAL_RUNTIME = 0x60  # set only; live state, not saved
 VAL_TAPHOLD = 0x70  # data[3] = slot 0..7
 VAL_SYSINFO = 0x71  # get only
@@ -95,11 +99,15 @@ VAL_EVENTS = 0x72  # get only: data[3] = lease in seconds (0 = stop); reply data
 # receives them, so request/response readers must skip them (is_event_report).
 EVT_MARKER = 0xEC
 EVT_MAX_LEASE_S = 30
-EVT_GESTURE_START = 0x01  # [4..5] threshold, [6] gesture flags
-EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [8] direction or 0xFF
-EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent
+EVT_GESTURE_START = 0x01  # [4..5] threshold, [6] gesture flags, [7] layer, [8..9] long from, [10] directions with a long action
+EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [8] direction or 0xFF, [9] 1 = long
+EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent, [6] 1 = the long action
 EVT_GESTURE_AUTO = 0x04   # [4] AUTO_*, [6] gesture flags, [7] active layer, [8..9] threshold; on a change and after each lease
 EVT_LAYER = 0x05          # [4] active layer, [5] 1 = by turning a scroll wheel; on a change only
+EVT_BALL_MODE = 0x06      # [4] BALL_*, [5] seconds at rest that end it (0 = never); on a change, while on after each lease
+# what the ball does until it is switched off again (the keys from MODE_KEY on, in this order)
+BALL_POINTER, BALL_DRAG_SCROLL, BALL_DRAG_ACTION, BALL_DRAG_ACTION_2, BALL_ZOOM, BALL_ZOOM_CMD = range(6)
+MODE_IDLE_DEFAULT_S, MODE_IDLE_MAX_S, _MODE_IDLE_NEVER = 10, 120, 254
 # gestures without a held button: off, until switched off, next flick; and started by the guide
 # (RT_TARGET_GESTURES): learn carries the gestures out, practice only reports them
 AUTO_OFF, AUTO_ON, AUTO_ONCE, AUTO_LEARN, AUTO_PRACTICE = range(5)
@@ -113,6 +121,7 @@ RT_TARGET_DRAG_SCROLL = 0x01
 RT_TARGET_SNIPER = 0x02
 RT_TARGET_LAYER = 0x03  # the "action" is the layer (CAP2_SET_LAYER)
 RT_TARGET_GESTURES = 0x04  # the "action" is AUTO_OFF, AUTO_LEARN or AUTO_PRACTICE (CAP3_BALL_KEYS)
+RT_TARGET_BALL_MODE = 0x05  # the "action" is BALL_* (CAP3_MODES)
 RT_ACTION_OFF = 0x00
 RT_ACTION_ON = 0x01
 RT_ACTION_TOGGLE = 0x02
@@ -607,6 +616,7 @@ class ExtrasSettings:
     taskswitch_mods: int = MOD_LALT
     taskswitch_key: int = 0x002B  # KC_TAB
     taskswitch_hold_ms: int = 1000
+    mode_idle_s: int = MODE_IDLE_DEFAULT_S  # a ball mode ends after this many seconds at rest, 0 = never (CAP3_MODES)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -623,6 +633,7 @@ class ExtrasSettings:
             "taskswitch_mods": self.taskswitch_mods,
             "taskswitch_key": format_keycode(self.taskswitch_key),
             "taskswitch_hold_ms": self.taskswitch_hold_ms,
+            "mode_idle_s": self.mode_idle_s,
         }
 
     @classmethod
@@ -672,6 +683,7 @@ class ExtrasSettings:
             taskswitch_mods=(int(d.get("taskswitch_mods", MOD_LALT)) & 0xFF) or MOD_LALT,
             taskswitch_key=kc(d.get("taskswitch_key"), 0x002B) & 0xFF or 0x002B,
             taskswitch_hold_ms=max(0, min(2550, int(d.get("taskswitch_hold_ms", 1000)))),
+            mode_idle_s=max(0, min(MODE_IDLE_MAX_S, int(d.get("mode_idle_s", MODE_IDLE_DEFAULT_S)))),
         )
 
 
@@ -760,10 +772,34 @@ class MoreSettings:
         return new
 
 
+@dataclass
+class LongFlicks:
+    """A flick that goes further does something else (firmware pk_more.h, LiveTelemetry.has_long)."""
+
+    on: bool = False
+    limit: int = LONG_DEFAULT  # sensor counts from which a flick is long
+    # per layer and direction; 0 = none, a long flick does the short action
+    keys: List[List[int]] = field(default_factory=lambda: [[0] * 8 for _ in range(8)])
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"on": self.on, "limit": self.limit,
+                "keys": {str(i): [format_keycode(k) for k in row] for i, row in enumerate(self.keys) if any(row)}}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "LongFlicks":
+        new = cls(on=bool(d.get("on", False)), limit=max(LONG_MIN, min(LONG_MAX, int(d.get("limit", LONG_DEFAULT)))))
+        rows = d.get("keys")
+        for i, row in (rows.items() if isinstance(rows, dict) else ()):
+            if str(i) in "01234567" and len(str(i)) == 1 and isinstance(row, list) and len(row) == 8:
+                new.keys[int(i)] = [0 if k == 1 else k for k in (parse_keycode(str(x)) for x in row)]
+        return new
+
+
 Field = Tuple[str, str]  # (part of CustomFwConfig, its field; "" = the part as a whole)
 # settings that came later than their part, with the capability that says they are there
 LATER_SETTINGS: Dict[Field, str] = {
     ("gestures", "auto_off_s"): "has_layer_step",
+    ("extras", "mode_idle_s"): "has_modes",
     ("leds", "fade"): "has_led_fade",
     **{("leds", f): "has_led_pulse" for f in
        ("pulse_style", "pulse_drag_scroll", "pulse_gesture", "pulse_layers", "pulse_sniper")},
@@ -807,6 +843,7 @@ class CustomFwConfig:
     taphold: List[TapHoldSlot] = field(default_factory=_default_taphold)
     # None: the firmware (or the file) doesn't have them, and writing leaves them alone
     more: Optional[MoreSettings] = None
+    long: Optional[LongFlicks] = None
     # Settings that the firmware (or the file) doesn't have: their values here mean nothing. Files
     # leave them out (to_file), and importing leaves the trackball's own alone (keep_unsaid).
     unsaid: FrozenSet[Field] = field(default_factory=frozenset, compare=False)
@@ -833,6 +870,7 @@ class CustomFwConfig:
             "extras": self.extras.to_dict(),
             "taphold": [s.to_dict() for s in self.taphold],
             **({"more": self.more.to_dict()} if self.more is not None else {}),
+            **({"long": self.long.to_dict()} if self.long is not None else {}),
         }
 
     @classmethod
@@ -848,6 +886,7 @@ class CustomFwConfig:
                 + _default_taphold()
             )[:TAPHOLD_SLOTS],
             more=MoreSettings.from_dict(d["more"]) if isinstance(d.get("more"), dict) else None,
+            long=LongFlicks.from_dict(d["long"]) if isinstance(d.get("long"), dict) else None,
             unsaid=_missing(d),
         )
 
@@ -894,6 +933,16 @@ class LiveTelemetry:
     def has_more(self) -> bool:
         """Built with "More settings memory": the second Drag action set, pauses, gesture layers."""
         return bool(self.caps3 and self.caps3 & CAP3_MORE)
+
+    @property
+    def has_modes(self) -> bool:
+        """Drag Scroll, Drag Action and Zoom can be switched on and off (ball modes)."""
+        return bool(self.caps3 and self.caps3 & CAP3_MODES)
+
+    @property
+    def has_long(self) -> bool:
+        """Long flicks can have their own action."""
+        return self.has_modes and self.has_more and self.has_layer_gestures
 
     @property
     def has_layer_step(self) -> bool:
@@ -966,6 +1015,11 @@ class GestureEvent:
     layer: int = 0  # START: the active layer (older firmware sends 0); AUTO and LAYER too
     auto: int = 0  # AUTO: the ball makes gestures without a held button (AUTO_*)
     by_wheel: bool = False  # LAYER: turning a scroll wheel changed it
+    is_long: bool = False  # MOVE: it would be the long action now; END: it was
+    long_from: int = 0  # START, AUTO: a flick is long from here on; 0 = no long flicks
+    long_dirs: FrozenSet[int] = frozenset()  # START, AUTO: the directions with a long action now
+    ball: int = 0  # BALL_MODE: BALL_*
+    idle_s: int = 0  # BALL_MODE: seconds at rest that end it, 0 = never
 
 
 def is_event_report(report: bytes) -> bool:
@@ -978,24 +1032,31 @@ def _i16_be(hi: int, lo: int) -> int:
     return v - 0x10000 if v & 0x8000 else v
 
 
+def _directions(mask: int) -> FrozenSet[int]:
+    return frozenset(i for i in range(8) if mask >> i & 1)
+
+
 def parse_event(report: bytes) -> Optional[GestureEvent]:
     """Decode an event report; None for anything else (or an unknown event type)."""
-    if not is_event_report(report) or len(report) < 10:
+    if not is_event_report(report) or len(report) < 32:
         return None
     kind, seq = report[2], report[3]
     if kind == EVT_GESTURE_START:
         return GestureEvent(kind, seq, threshold=_u16_be(report[4], report[5]), flags=report[6],
-                            layer=report[7])
+                            layer=report[7], long_from=_u16_be(report[8], report[9]), long_dirs=_directions(report[10]))
     if kind == EVT_GESTURE_MOVE:
         return GestureEvent(kind, seq, x=_i16_be(report[4], report[5]), y=_i16_be(report[6], report[7]),
-                            direction=report[8])
+                            direction=report[8], is_long=bool(report[9]))
     if kind == EVT_GESTURE_END:
-        return GestureEvent(kind, seq, direction=report[4], sent=bool(report[5]))
+        return GestureEvent(kind, seq, direction=report[4], sent=bool(report[5]), is_long=bool(report[6]))
     if kind == EVT_GESTURE_AUTO:
         return GestureEvent(kind, seq, auto=report[4], flags=report[6], layer=report[7],
-                            threshold=_u16_be(report[8], report[9]))
+                            threshold=_u16_be(report[8], report[9]), long_from=_u16_be(report[10], report[11]),
+                            long_dirs=_directions(report[12]))
     if kind == EVT_LAYER:
         return GestureEvent(kind, seq, layer=report[4], by_wheel=bool(report[5]))
+    if kind == EVT_BALL_MODE:
+        return GestureEvent(kind, seq, ball=report[4], idle_s=report[5])
     return None
 
 
@@ -1103,7 +1164,7 @@ class CustomChannelClient:
         self._xfer = xfer_fn
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
-        self.has_led_ext = self.has_layer_fx = self.has_dirs = self.has_more = False
+        self.has_led_ext = self.has_layer_fx = self.has_dirs = self.has_more = self.has_long = False
         self.has_taphold = False
         self.has_sysinfo = False
         self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
@@ -1156,6 +1217,7 @@ class CustomChannelClient:
             current_cpi=_u16_be(resp[11], resp[12]),
             **extra,
         )
+        self.has_long = tel.has_long
         self._unsaid = frozenset(f for f, has in LATER_SETTINGS.items() if not getattr(tel, has))
         return tel
 
@@ -1181,6 +1243,8 @@ class CustomChannelClient:
             cfg.taphold = [self.read_taphold(i) for i in range(TAPHOLD_SLOTS)]
         if self.has_more:
             cfg.more = self.read_more()
+        if self.has_long:
+            cfg.long = self.read_long()
         cfg.unsaid = self._unsaid
         return cfg
 
@@ -1197,6 +1261,8 @@ class CustomChannelClient:
                 self.write_taphold(i, slot)
         if self.has_more and cfg.more is not None:
             self.write_more(cfg.more)
+        if self.has_long and cfg.long is not None:
+            self.write_long(cfg.long)
         if save:
             self.commit_eeprom()
 
@@ -1571,6 +1637,21 @@ class CustomChannelClient:
             *keys,
         )
 
+    def read_long(self) -> LongFlicks:
+        r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, LONG_SETTINGS)
+        keys = []
+        for layer in range(8):
+            row = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, layer)
+            keys.append([_u16_be(row[4 + i * 2], row[5 + i * 2]) for i in range(8)])
+        return LongFlicks(on=bool(r[4] & 1), limit=_u16_be(r[5], r[6]), keys=keys)
+
+    def write_long(self, m: LongFlicks) -> None:
+        self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, LONG_SETTINGS, 1 if m.on else 0,
+                   *_put_u16_be(max(LONG_MIN, min(LONG_MAX, m.limit))))
+        for layer, row in enumerate(m.keys[:8]):
+            self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, layer,
+                       *(b for kc in row[:8] for b in _put_u16_be(0 if kc == 1 else kc)))
+
     def read_extras(self) -> Tuple[ExtrasSettings, int]:
         """Returns (extras, full-range sensor angle in degrees)."""
         r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_EXTRAS)
@@ -1592,6 +1673,7 @@ class CustomChannelClient:
             taskswitch_mods=r[17] or MOD_LALT,
             taskswitch_key=_u16_be(r[18], r[19]) or 0x002B,
             taskswitch_hold_ms=r[20] * 10,
+            mode_idle_s=0 if r[23] == _MODE_IDLE_NEVER else r[23] or MODE_IDLE_DEFAULT_S,
         )
         return extras, max(-180, min(180, angle))
 
@@ -1615,4 +1697,5 @@ class CustomChannelClient:
             *_put_u16_be(e.taskswitch_key & 0xFF),
             max(0, min(255, e.taskswitch_hold_ms // 10)),
             *_put_u16_be(max(-180, min(180, sensor_angle_deg))),
+            min(MODE_IDLE_MAX_S, e.mode_idle_s) if e.mode_idle_s > 0 else _MODE_IDLE_NEVER,
         )

@@ -15,17 +15,24 @@
  *   [0] PK_EVT_MARKER  [1] PLOOPY_CUSTOM_CHANNEL  [2] event type  [3] sequence number
  *   PK_EVT_GESTURE_START: [4..5] threshold (BE)  [6] gesture flags (pk_config_t)
  *                         [7] active layer (highest; firmware before 2026-12 sends 0)
+ *                         [8..9] counts from which a flick is long (BE), 0 = no long flicks
+ *                         [10] directions with a long action now, a bit each
  *   PK_EVT_GESTURE_MOVE:  [4..5] x  [6..7] y (int16 BE, total since the press, clamped)
  *                         [8] direction 0..7 it would fire now, or PK_GESTURE_NONE
+ *                         [9] 1 if that would be its long action
  *   PK_EVT_GESTURE_END:   [4] direction recognised, or PK_GESTURE_NONE
  *                         [5] 1 if a keycode was sent (0: gestures off, filtered, KC_NO)
+ *                         [6] 1 if it was the long action
  *   PK_EVT_GESTURE_AUTO:  gestures without a held button (pk_gestures.h) were switched on or
  *                         off, or the layer changed while on; also after every VAL_EVENTS
  *                         request, so a guide that starts later knows
  *                         [4] pk_gesture_auto_t  [6] gesture flags  [7] active layer
- *                         [8..9] threshold (BE)
+ *                         [8..9] threshold (BE)  [10..11] long from (BE)  [12] directions, as above
  *   PK_EVT_LAYER:         the active layer changed, by whatever means
  *                         [4] active layer (highest)  [5] 1 if turning a scroll wheel did it
+ *   PK_EVT_BALL_MODE:     what the ball does was switched on or off (PK_BALL_*, ploopy_kde.h); while one
+ *                         is on also after every VAL_EVENTS request
+ *                         [4] mode, 0 = the pointer  [5] seconds without movement that end it, 0 = never
  *
  * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
  * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.
@@ -57,6 +64,7 @@ enum pk_event_type {
     PK_EVT_GESTURE_END   = 0x03,
     PK_EVT_GESTURE_AUTO  = 0x04,
     PK_EVT_LAYER         = 0x05,
+    PK_EVT_BALL_MODE     = 0x06,
 };
 
 #if PK_OPT_GESTURE_EVENTS
@@ -67,8 +75,8 @@ void pk_events_request(uint8_t *data);
 bool pk_events_active(void);
 
 void pk_events_gesture_start(uint16_t threshold);
-void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction);
-void pk_events_gesture_end(uint8_t direction, bool sent);
+void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction, bool is_long);
+void pk_events_gesture_end(uint8_t direction, bool sent, bool is_long);
 void pk_events_housekeeping(void); /* reports the mode when it changed */
 void pk_events_wheel(void);        /* a wheel is about to run its action */
 void pk_events_layer_task(void);   /* reports the active layer when it changed */
@@ -81,12 +89,14 @@ static inline bool pk_events_active(void) {
 static inline void pk_events_gesture_start(uint16_t threshold) {
     (void)threshold;
 }
-static inline void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction) {
+static inline void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction, bool is_long) {
+    (void)is_long;
     (void)x;
     (void)y;
     (void)direction;
 }
-static inline void pk_events_gesture_end(uint8_t direction, bool sent) {
+static inline void pk_events_gesture_end(uint8_t direction, bool sent, bool is_long) {
+    (void)is_long;
     (void)direction;
     (void)sent;
 }

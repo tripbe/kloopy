@@ -30,6 +30,8 @@ FEATURES: Tuple[Tuple[object, str], ...] = (
     ("can_set_layer", "layer switched from the computer"),
     ("has_layer_step", "layer up / down, layer keys on the wheels"),
     ("has_more", "more settings memory"),
+    ("has_modes", "drag scroll, drag action and zoom on / off"),
+    ("has_long", "long flicks"),
     (cc.CAP_SYSINFO, "memory report"),
 )
 LED_FEATURES: Tuple[Tuple[object, str], ...] = (

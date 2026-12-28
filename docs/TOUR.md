@@ -49,7 +49,8 @@ on the selected button is highlighted; "Numpad" adds the number pad.
 ![Own names on the buttons and in the Assign pane](screenshots/assign-names.png)
 
 Drag an action onto any button in the picture, or click the button and then the action. Gestures are set
-the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action.
+the same way on the Gestures page: drag an action onto the wheel, or click a direction and then the action. With the
+"All features" firmware, a long flick can have its own action: switch it on there and choose "Long flicks" above the wheel.
 
 Give a shortcut a name, for example Shift+Meta+S → "Screenshot": select the button or gesture
 and type it into the **Name** field below the list, or right-click an action in the list. The name

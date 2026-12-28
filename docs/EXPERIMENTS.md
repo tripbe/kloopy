@@ -34,7 +34,8 @@ For a new entry, copy this:
 
 ## Short and long flicks
 
-Agreed for 0.8 on 2026-12-28; the plan is in [TODO.md](TODO.md).
+Built in 0.7, off by default: see DECISIONS 20. Measured first with the training: 65 of 73 flicks told apart
+(89 %), in the last round 36 of 40.
 
 **Idea:** the same 8 directions, but a long flick does something else than a short one: up to 16
 actions per layer.

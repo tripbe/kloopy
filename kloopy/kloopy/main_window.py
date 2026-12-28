@@ -71,6 +71,7 @@ from .canvas import INHERITED, TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
     CustomChannelClient,
+    LongFlicks,
     MoreSettings,
     WHEEL_MODE_CUSTOM_KEYS,
     WHEEL_MODE_INHERIT,
@@ -1887,6 +1888,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.picker.note_recent(code)
 
     def _popup_gesture_menu(self, direction: int, pos) -> None:
+        if self.custom_fw_panel.shows_long:
+            return  # the menu copies and moves button-map cells; the long ones aren't there
         if self.model.gesture_cells_col >= 0:  # one set for all layers: nothing to copy between them
             self._popup_button_menu(self.model.gesture_cells_col + direction, pos)
 
@@ -2504,6 +2507,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             layer_names=self.layer_names,
             has_ball_keys=self._fw_has("has_ball_keys"),
             has_more=self._fw_has("has_more"),
+            has_modes=self._fw_has("has_modes"),
             has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.titles(),
@@ -2528,6 +2532,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             layer_names=self.layer_names,
             has_ball_keys=self._fw_has("has_ball_keys"),
             has_more=self._fw_has("has_more"),
+            has_modes=self._fw_has("has_modes"),
             has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
@@ -3294,6 +3299,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 elif profile.custom_config.more not in (None, MoreSettings()) and not self._fw_has("has_more"):
                     left_out.append("second drag action, pauses and gesture layers "
                                     "(they need the firmware with more settings memory)")
+                if profile.custom_config.long not in (None, LongFlicks()) and not self._fw_has("has_long"):
+                    left_out.append("long flicks (they need the firmware with all features, from Kloopy 0.7 or newer)")
             else:
                 left_out.append("settings (they need the Kloopy firmware)")
         return left_out

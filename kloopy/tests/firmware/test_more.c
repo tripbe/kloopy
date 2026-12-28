@@ -34,6 +34,23 @@ int main(void) {
     set[3] = 1;
     pk_more_set(set);
     CHECK(pk_more.dragact2_step == 5);
+
+    /* long flicks: off and empty at first, also with the zeros of the first firmware with this part */
+    uint8_t l[32] = {0x08, 0x50, 0x52, 0xFF};
+    CHECK(pk_long_get(l) && l[4] == 0 && l[5] == 0 && l[6] == PK_LONG_DEFAULT);
+    l[4] = 0xFF; l[5] = 0; l[6] = 10;
+    CHECK(pk_long_set(l) && pk_more.long_flags == 1 && pk_more.long_limit == PK_LONG_MIN);
+    uint8_t keys[32] = {0x07, 0x50, 0x52, 7, 0x12, 0x34, 0x00, 0x01};
+    keys[18] = 0x56; keys[19] = 0x78;
+    CHECK(pk_long_set(keys));
+    CHECK(pk_more.long_keys[7][0] == 0x1234 && pk_more.long_keys[7][1] == 0 && pk_more.long_keys[7][7] == 0x5678);
+    pk_more_save();
+    pk_more_load();
+    uint8_t back[32] = {0x08, 0x50, 0x52, 7};
+    CHECK(pk_long_get(back) && back[4] == 0x12 && back[19] == 0x78);
+    back[3] = 8;
+    CHECK(!pk_long_get(back) && !pk_long_set(back));
+    for (int i = 288 + 148; i < 512; i++) CHECK(ee[i] == 0);
     printf("%d failures\n", failures);
     return failures != 0;
 }

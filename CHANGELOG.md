@@ -6,11 +6,16 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 ## 0.7.0 (not released yet)
 
 - **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures, scroll
-  with the ball and stop on a mark, hit small targets with Sniper, and compare pointer acceleration on and off, and as an experiment try short and long flicks. Three games go with it: a blind test of
+  with the ball and stop on a mark, hit small targets with Sniper, and compare pointer acceleration on and off, and try short and long flicks. Three games go with it: a blind test of
   two settings, finding your pointer speed, and a maze. It is in the
   Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
   the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep a
   setting that you tried. Exercises that the trackball's firmware can't do are locked and say why.
+- **Long flicks** (firmware, "All features"): a flick that goes further can do something else, so each layer has up to 16
+  gestures. Off by default; switch it on and choose the actions on the Gestures page. The training finds out from where
+  a flick is long for your hand.
+- **Drag Scroll, Drag Action and Zoom on / off, without holding a button** (firmware): new actions, also for gestures.
+  Any trackball button ends them, and so do some seconds without movement (adjustable).
 - **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
   actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.
   The gesture guide shows the names of the trackball you're using.

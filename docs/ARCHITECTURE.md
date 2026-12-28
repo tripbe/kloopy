@@ -118,7 +118,9 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x31 | `VAL_LEDS_EXT` | get/set | A+: Sniper and Caps Lock colours, dimming, pulse speed (bit 0x01 of `VAL_INFO` byte 26); bytes 8-15 the effect of each layer (bit 0x02), 16-17 the colour for each direction of the ball (bit 0x04) |
 | 0x40 | `VAL_HARDWARE` | get/set | Handedness (flag 0x40: Kloopy mirrored the layout, only remembered; 0x01: the older layer 1 way), drag scroll tuning, DPI presets, sniper, rotation, acceleration |
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
-| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24) |
+| 0x51 | `VAL_MORE` | get/set | "More settings memory" builds: second Drag Action set, pauses, gesture layers (`pk_more.h`) |
+| 0x52 | `VAL_LONG` | get/set | Long flicks: data[3] = layer → its eight keys (0 = none), 0xFF → on/off and from how many counts. Needs "more settings memory" and gestures per layer |
+| 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24); target 5 switches a ball mode (data[4], 0 = pointer) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
@@ -132,7 +134,10 @@ its own request (`reply_verdict`: command byte plus the leading argument bytes t
 leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
 `--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
 Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
-whether turning a scroll wheel did it, so the guide can show it. The gesture guide gives each trackball a
+whether turning a scroll wheel did it, so the guide can show it. Type 0x06 tells a ball mode and after how many
+seconds at rest it ends; it is also sent after each request while a mode is on. For long flicks, start carries from how
+many counts a flick is long (bytes 8-9, 0 = off) and which directions have a long action (byte 10), move and end whether
+it is long now (bytes 9 and 6). The gesture guide gives each trackball a
 reader thread that owns its device: it blocks in `PloopyDevice.wait_event` until a report
 comes, renews the lease every 4 s and reads the labels when a gesture starts, so the guide
 costs almost nothing while waiting (measurements in [hud-performance.md](hud-performance.md)).
@@ -149,7 +154,8 @@ Commands: `CMD_CUSTOM_SET_VALUE` (0x07), `CMD_CUSTOM_GET_VALUE` (0x08),
 
 `VAL_INFO` byte 26 is a third capability byte (0x80 valid, 0x01 `VAL_LEDS_EXT`, 0x08 the ball keys:
 gestures on/off, next flick, zoom; 0x10 `VAL_MORE`, the settings of `pk_more.h`; 0x20 layer up / down,
-`VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels); when it is valid,
+`VAL_GESTURES` flags bits 3-7 = the rest after which gestures on/off ends, any key on the wheels; 0x40 ball modes: the keys 0x7E5E-0x7E62, `VAL_EXTRAS`
+byte 23 = seconds at rest that end one, `VAL_INFO` byte 9 bits 4-6 = the mode that is on); when it is valid,
 bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it), bytes 30–31 the build
 time (hour with bit 0x80 set, minute; 0 before 0.6). The firmware file has the same after the marker `KLBD`,
 so `firmware_log.py` can tell whether the trackball still runs the file Kloopy flashed.

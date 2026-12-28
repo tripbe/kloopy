@@ -23,6 +23,7 @@ from .custom_channel import (
     Field,
     LATER_SETTINGS,
     LiveTelemetry,
+    LongFlicks,
     MoreSettings,
 )
 from .devices import DeviceModel
@@ -32,12 +33,12 @@ _PARTS = (("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS)
 # The day each of them came into the firmware, for a file that only says when it was built. One built
 # on that very day may have it or not.
 _SINCE = {"has_led_fade": "2026-12-21", "has_led_pulse": "2026-12-21", "has_led_ext": "2026-12-25",
-          "has_layer_fx": "2026-12-25", "has_dirs": "2026-12-25", "has_layer_step": "2026-12-26"}
-_PARTS_SINCE = {"extras": "2026-12-15", "taphold": "2026-12-18"}
+          "has_layer_fx": "2026-12-25", "has_dirs": "2026-12-25", "has_layer_step": "2026-12-26", "has_modes": "2026-12-28"}
+_PARTS_SINCE = {"extras": "2026-12-15", "taphold": "2026-12-18", "long": "2026-12-28"}
 _PART_NAMES = {"wheels": "scroll wheels", "gestures": "gestures", "leds": "LED ring", "hardware": "pointer and drag scroll",
                "extras": "extra drag scroll settings and task switcher", "taphold": "tap/hold slots",
-               "more": "second drag action, pauses and gesture layers"}
-_LATER_NAMES = {"has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
+               "more": "second drag action, pauses and gesture layers", "long": "long flicks"}
+_LATER_NAMES = {"has_modes": "when drag scroll and other ball modes end by themselves", "has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
                 "has_led_pulse": "LED pulse", "has_led_ext": "LED colours for Sniper and Caps Lock, dimming and pulse speed",
                 "has_layer_fx": "LED effects per layer", "has_dirs": "LED colours for each direction"}
 
@@ -97,6 +98,8 @@ def stored_fields(tel: LiveTelemetry) -> Set[Field]:
         out.add(("taphold", ""))
     if tel.has_more:
         out.add(("more", ""))
+    if tel.has_long:
+        out.add(("long", ""))
     return {f for f in out if f not in LATER_SETTINGS or getattr(tel, LATER_SETTINGS[f])}
 
 
@@ -126,7 +129,7 @@ def _names(found: Set[Field]) -> str:
 
 
 def _in_use(kept: KeptSettings) -> Set[Field]:
-    default = CustomFwConfig(more=MoreSettings())
+    default = CustomFwConfig(more=MoreSettings(), long=LongFlicks())
     return {f for f in stored_fields(kept.telemetry) if _get(kept.config, f) != _get(default, f)}
 
 
@@ -140,6 +143,8 @@ def no_place_in_build(kept: KeptSettings, options: Dict[str, object], built: str
         if f[0] == "more":
             if not options.get("more_settings"):
                 gone.add(f)
+        elif f[0] == "long" and not (options.get("more_settings") and options.get("layer_gestures")):
+            gone.add(f)
         elif current or not since or built[:10] > since:
             continue
         elif built and built[:10] < since:

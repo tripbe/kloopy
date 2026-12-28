@@ -58,6 +58,11 @@ BASIC_NAMES = {
     0x7E58: "Next flick is a gesture",
     0x7E59: "Zoom with the ball",
     0x7E5A: "Zoom with the ball (Cmd)",
+    0x7E5E: "Scroll with the ball on / off",
+    0x7E5F: "Drag action on / off",
+    0x7E60: "Second drag action on / off",
+    0x7E61: "Zoom with the ball on / off",
+    0x7E62: "Zoom with the ball on / off (Cmd)",
     LAYER_UP: "Layer up",
     LAYER_DOWN: "Layer down",
 }

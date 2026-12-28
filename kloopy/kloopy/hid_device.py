@@ -37,6 +37,7 @@ from .custom_channel import (
     CAP3_LAYER_FX,
     CAP3_LAYER_STEP,
     CAP3_LED_EXT,
+    CAP3_MODES,
     CAP3_MORE,
     CAP3_VALID,
     CustomFwConfig,
@@ -45,6 +46,7 @@ from .custom_channel import (
     CMD_CUSTOM_SET_VALUE,
     CUSTOM_MAGIC,
     EVT_GESTURE_AUTO,
+    EVT_BALL_MODE,
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
@@ -69,6 +71,10 @@ from .custom_channel import (
     VAL_LEDS_LAYERS,
     VAL_RUNTIME,
     VAL_SYSINFO,
+    LONG_DEFAULT,
+    LONG_SETTINGS,
+    RT_TARGET_BALL_MODE,
+    VAL_LONG,
     VAL_MORE,
     VAL_TAPHOLD,
     VAL_WHEEL_GLOBAL,
@@ -803,6 +809,8 @@ class MockPloopyDevice:
         self._rt_drag_scroll = False
         self._rt_sniper = False
         self.build_date = "2026-12-25"  # "": firmware from before the third capability byte
+        self.modes = True  # False: firmware from before CAP3_MODES (0.7)
+        self.ball_mode = 0  # BALL_*
         self.build_time = ""  # "23:43"; "": firmware from before 0.6
         self.can_set_layer = True  # False: firmware from before CAP2_SET_LAYER
         # bootloader guard: jump allowed (build option), state, and whether polling confirms
@@ -922,6 +930,9 @@ class MockPloopyDevice:
             if target == RT_TARGET_LAYER and self.can_set_layer and action < len(self._keymap):
                 self.active_layer = action
                 return bytes(pkt)
+            if target == RT_TARGET_BALL_MODE and self.modes and action <= 5:
+                self.simulate_ball_mode(action)
+                return bytes(pkt)
             if target == RT_TARGET_GESTURES and (action == 0 or (action in (3, 4) and self.events_active())):
                 self.simulate_auto_gestures(action)
                 return bytes(pkt)
@@ -934,7 +945,10 @@ class MockPloopyDevice:
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_SET_VALUE:
-            sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
+            sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD, VAL_LONG) else 0
+            if val_id == VAL_LONG and not self._has_long:
+                pkt[0] = 0xFF
+                raise DeviceRejected("Device rejected VIA command 0x07")
             self._ext_buf[(val_id, sub_idx)] = bytearray(pkt)
             return bytes(pkt)
 
@@ -964,6 +978,7 @@ class MockPloopyDevice:
                 pkt[25] = self.boot_state
                 if self.build_date:
                     pkt[26] = CAP3_VALID | CAP3_BALL_KEYS | CAP3_LAYER_STEP | (CAP3_MORE if self.more_settings else 0) | (
+                        CAP3_MODES if self.modes else 0) | (
                         CAP3_LED_EXT | CAP3_LAYER_FX | CAP3_DIRS if leds else 0)
                     pkt[27:30] = bytes.fromhex(self.build_date.replace("-", "")[2:])
                     if self.build_time:
@@ -983,7 +998,7 @@ class MockPloopyDevice:
                 pkt[14], pkt[15] = (dpi_min >> 8) & 0xFF, dpi_min & 0xFF
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = self.active_layer & 0xFF
-                pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0)
+                pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0) | self.ball_mode << 4
                 pkt[18] = 0x03  # build flags: hi-res + matrix test
                 pkt[19] = 8  # layer count
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
@@ -1000,9 +1015,11 @@ class MockPloopyDevice:
                 lease = min(pkt[3], EVT_MAX_LEASE_S)
                 self._events_until = time.monotonic() + lease if lease else 0.0
                 pkt[3], pkt[4] = lease, 0x01
+                if self.ball_mode:
+                    self._emit(EVT_BALL_MODE, bytes([self.ball_mode, 10]))
                 self.simulate_auto_gestures(*self._auto_state)  # told after each request, also when it is off
                 return bytes(pkt)
-            sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
+            sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD, VAL_LONG) else 0
             if val_id == VAL_SYSINFO:
                 # plausible RP2040 numbers (pk_sysinfo.c)
                 vals = [(3, 270336, 4), (7, 11016, 4), (11, 250608, 4), (15, 1024, 2), (17, 760, 2),
@@ -1013,6 +1030,13 @@ class MockPloopyDevice:
             stored = self._ext_buf.get((val_id, sub_idx))
             if stored is None and val_id == VAL_TAPHOLD and sub_idx < 8:
                 return bytes(pkt[:4]) + bytes(len(pkt) - 4)  # empty slot
+            if val_id == VAL_LONG:
+                if not self._has_long:
+                    stored = None
+                elif stored is None:
+                    if sub_idx == LONG_SETTINGS:
+                        pkt[5], pkt[6] = LONG_DEFAULT >> 8, LONG_DEFAULT & 0xFF
+                    return bytes(pkt)
             if val_id == VAL_MORE and not self.more_settings:
                 stored = None
             elif stored is None and val_id == VAL_MORE:  # firmware defaults (pk_more_reset)
@@ -1030,6 +1054,32 @@ class MockPloopyDevice:
 
     # ---- gesture events (what the firmware sends while a VAL_EVENTS lease runs) ----
 
+    @property
+    def _has_long(self) -> bool:
+        return self.modes and self.more_settings and self.layer_gestures
+
+    def _long(self, layer: int) -> Tuple[int, int]:
+        """What the firmware says about long flicks: from how many counts, and the directions' bits."""
+        settings = self._ext_buf.get((VAL_LONG, LONG_SETTINGS)) if self._has_long else None
+        if not settings or not settings[4] & 1:
+            return 0, 0
+        mask = 0
+        for d in range(8):
+            for n in dict.fromkeys((layer, 0)):
+                row = self._ext_buf.get((VAL_LONG, n))
+                if row and (row[4 + d * 2] or row[5 + d * 2]):
+                    mask |= 1 << d
+                    break
+                if self._keymap[n][self.model.gesture_cells_col + d] != 1:
+                    break
+        return settings[5] << 8 | settings[6], mask
+
+    def simulate_ball_mode(self, mode: int, idle_s: int = 10) -> None:
+        """A ball mode (custom_channel.BALL_*) switched on, or off with 0."""
+        if mode != self.ball_mode:
+            self.ball_mode = mode
+            self._emit(EVT_BALL_MODE, bytes([mode, idle_s]))
+
     def events_active(self) -> bool:
         return time.monotonic() < self._events_until
 
@@ -1042,18 +1092,26 @@ class MockPloopyDevice:
 
     def simulate_gesture(self, moves: List[Tuple[int, int, int]], fired: int = GESTURE_NONE,
                          sent: bool = True, threshold: int = 40, flags: int = 0x03) -> None:
+        # as the firmware does it: a direction without a long action is never long
         """Queue the reports of one gesture: start, each (x, y, direction) move, end."""
-        self._emit(EVT_GESTURE_START,
-                   bytes([(threshold >> 8) & 0xFF, threshold & 0xFF, flags, self.active_layer & 0xFF]))
+        long_from, mask = self._long(self.active_layer)
+        self._emit(EVT_GESTURE_START, bytes([(threshold >> 8) & 0xFF, threshold & 0xFF, flags, self.active_layer & 0xFF,
+                                             long_from >> 8, long_from & 0xFF, mask]))
+
+        def far(x: int, y: int, d: int) -> int:
+            return int(bool(long_from) and d < 8 and bool(mask >> d & 1) and x * x + y * y >= long_from * long_from)
         for x, y, d in moves:
-            self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d]))
-        self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0]))
+            self._emit(EVT_GESTURE_MOVE, bytes([(x >> 8) & 0xFF, x & 0xFF, (y >> 8) & 0xFF, y & 0xFF, d, far(x, y, d)]))
+        last = moves[-1] if moves else (0, 0, 0)
+        self._emit(EVT_GESTURE_END, bytes([fired, 1 if sent and fired != GESTURE_NONE else 0, far(last[0], last[1], fired)]))
 
     def simulate_auto_gestures(self, mode: int, flags: int = 0x03, threshold: int = 40) -> None:
         """Gestures without a held button switched on or off (custom_channel.AUTO_*)."""
         self._auto_state = (mode, flags, threshold)
+        long_from, mask = self._long(self.active_layer)
         self._emit(EVT_GESTURE_AUTO, bytes([mode, 0, flags, self.active_layer & 0xFF,
-                                             (threshold >> 8) & 0xFF, threshold & 0xFF]))
+                                             (threshold >> 8) & 0xFF, threshold & 0xFF,
+                                             long_from >> 8, long_from & 0xFF, mask]))
 
     def simulate_layer(self, layer: int, by_wheel: bool = False) -> None:
         """The active layer changes on the trackball, by a button or by turning a wheel."""

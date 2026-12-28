@@ -52,6 +52,8 @@ from .custom_channel import (
     EVT_GESTURE_END,
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
+    LONG_MAX,
+    LONG_MIN,
     GESTURE_NONE,
     RT_ACTION_ON,
     RT_TARGET_DRAG_SCROLL,
@@ -93,9 +95,9 @@ INTROS = {
     ACCELERATION: ("Pointer acceleration", "One speed for both: roll slowly and the pointer gets precise, roll fast and it "
                    "crosses the screen.", "On the Pointer & Scrolling page, switch on “Pointer acceleration”. Switch off "
                    "the one in your system, so that only one of them works.", "pointer"),
-    LONG: ("Experiment: short and long flicks", "The same directions, but a long flick could do something else than a short "
-           "one: twice as many gestures.", "Not possible yet, this is only a test. Your results show whether the two can be "
-           "told apart, and where short should end. Kloopy raises the flick distance for it and puts it back.\n\nHow many in "
+    LONG: ("Short and long flicks", "The same directions, but a long flick can do something else than a short "
+           "one: twice as many gestures.", "Your results show whether the two can be told apart, and where short should end. Firmware "
+           "with all features, from Kloopy 0.7 on, can use it. Kloopy raises the flick distance for it and puts it back.\n\nHow many in "
            "one round (C):", ""),
     **GAME_INTROS,
 }
@@ -1025,6 +1027,10 @@ class TrainingWindow(GamesMixin, QDialog):
         self.spread.show_flicks(flown, found[0] if found else self.rings.limit)
         title, why = long_flicks.verdict(flown, now)
         self._page(self.spread, f"Can it work? {title}", why, "Done")
+        self._long_found = round(found[0]) if found and self.client.has_long and len(flown) >= long_flicks.LEAST else 0
+        if self._long_found:
+            self.btn_keep.setText(f"Use {self._long_found} as the Limit (K)")
+            self.btn_keep.show()
         self.btn_repeat.setText("Another Round (T)")
         self.btn_repeat.show()
 
@@ -1125,6 +1131,10 @@ class TrainingWindow(GamesMixin, QDialog):
             self._keep_tried()
             return
 
+        if self.now == LONG:
+            self._keep_limit()
+            return
+
         def keep() -> bool:
             self._trial.keep(self._other)
             self.before = copy.deepcopy(self._trial.before)
@@ -1135,6 +1145,20 @@ class TrainingWindow(GamesMixin, QDialog):
         if stored:
             self._kept = f"Pointer acceleration is now {'on' if self._other.hardware.accel_enabled else 'off'}."
         self._exercise_done()
+
+    def _keep_limit(self) -> None:
+        """Switch long flicks on, with the limit that was measured."""
+        def store() -> bool:
+            cfg = self.client.read_all()
+            cfg.long.on, cfg.long.limit = True, max(LONG_MIN, min(LONG_MAX, self._long_found))
+            self.client.write_long(cfg.long)
+            self.client.commit_eeprom()
+            self.before = self.client.read_all()
+            return self.before.long == cfg.long
+        if self._try(store):
+            self._kept = f"Long flicks are on, from {self._long_found} counts. Give them actions on the Gestures page."
+        if not self._gone:
+            self._exercise_done()
 
     def _end_trial(self) -> None:
         """Back to the settings from before, or to the ones that were kept."""

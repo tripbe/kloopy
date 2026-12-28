@@ -91,6 +91,9 @@ class MacroStartMixin:
             add(("drag",), code, "a drag action")
         for code in set(cfg.more.dragact2_keys if cfg.more is not None else ()):
             add(("drag2",), code, "the second drag action")
+        for layer, row in enumerate(cfg.long.keys if cfg.long is not None else ()):
+            for i, code in enumerate(row):
+                add(("long", layer, i), code, f"the long gesture {GESTURE_DIRECTIONS[i][2]}{self._on_layer(layer)}")
         return out
 
     def _macro_name(self, code: int) -> str:

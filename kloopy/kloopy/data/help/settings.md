@@ -24,6 +24,7 @@ While drag scroll is on, the ball scrolls instead of moving the pointer. It is q
 - **Vertical only:** never scrolls sideways.
 - **Straightening:** keeps you on a straight line, but still lets you scroll sideways on purpose. Try 75 %.
 - **End drag scroll when any other button is pressed:** handy with "Toggle", so you don't stay in it by mistake.
+- **"… On/Off" ends after:** the actions **Drag Scroll On/Off**, **Drag Action On/Off** and **Zoom On/Off** work without holding a button, so a gesture can start them too. Any trackball button ends them, or this long without movement.
 
 **Starting by itself:** drag scroll can also come on with a wiggle of the ball, with Caps, Num or Scroll Lock, or while a layer is active. That saves a button, which helps most on the Nano 2.
 
@@ -108,6 +109,8 @@ Hold the gesture button and flick the ball: each of the eight directions does so
 - **Blink the LED ring:** confirms that a gesture was made.
 - **Flick distance:** how far the ball has to roll. Gestures happen by accident? Raise it. You have to flick too hard? Lower it.
 - **"Gestures on / off" ends after:** that key lets you make gestures without holding a button. This is how long the ball may rest before the pointer is back.
+
+**Long flicks:** with "A long flick can do something else" on, a flick that goes further has its own action. Choose **Long flicks** above the wheel to set them. **Long from** is the distance where long begins; the exercise "Short and long flicks" in the training finds yours. A direction without a long action does its short one.
 
 **Gestures on a layer:** on the layers you tick, the ball always makes gestures and the pointer stays where it is. Make sure something on that layer leads back.
 

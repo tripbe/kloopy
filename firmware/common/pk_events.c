@@ -20,6 +20,9 @@ static uint8_t  last_dir    = PK_GESTURE_NONE;
 static bool     auto_due    = false; /* tell the mode even if it is the same */
 static uint8_t  auto_sent   = PK_GESTURE_AUTO_OFF;
 static uint8_t  auto_layer  = 0;
+static bool     last_long   = false;
+static uint8_t  mode_sent   = 0;
+static bool     mode_due    = false;
 static uint8_t  layer_sent  = 0;
 static bool     wheel_acted = false;
 
@@ -31,6 +34,7 @@ void pk_events_request(uint8_t *data) {
     lease_ms     = (uint32_t)secs * 1000;
     lease_start  = timer_read32();
     auto_due     = true;
+    mode_due     = pk_ball_mode() != 0;
     data[3]      = secs;
     data[4]      = PK_EVT_VERSION;
 }
@@ -66,41 +70,54 @@ static void send_event(uint8_t type, const uint8_t *payload, uint8_t len) {
 
 void pk_events_gesture_start(uint16_t threshold) {
     last_dir  = PK_GESTURE_NONE;
+    last_long = false;
     last_move = timer_read32();
     if (!pk_events_active()) {
         return;
     }
-    uint8_t p[4] = {(uint8_t)(threshold >> 8), (uint8_t)threshold, pk_gesture_flags(), pk_gesture_layer()};
+    uint8_t  mask;
+    uint16_t from = pk_gesture_long(&mask);
+    uint8_t  p[7] = {(uint8_t)(threshold >> 8), (uint8_t)threshold, pk_gesture_flags(), pk_gesture_layer(),
+                     (uint8_t)(from >> 8), (uint8_t)from, mask};
     send_event(PK_EVT_GESTURE_START, p, sizeof(p));
 }
 
-void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction) {
+void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction, bool is_long) {
     if (!pk_events_active()) {
         return;
     }
-    if (direction == last_dir && timer_elapsed32(last_move) < PK_EVT_MOVE_INTERVAL_MS) {
+    if (direction == last_dir && is_long == last_long && timer_elapsed32(last_move) < PK_EVT_MOVE_INTERVAL_MS) {
         return; /* a direction change always goes out at once */
     }
     last_dir  = direction;
+    last_long = is_long;
     last_move = timer_read32();
-    uint8_t p[5];
+    uint8_t p[6];
     put_i16(&p[0], x);
     put_i16(&p[2], y);
     p[4] = direction;
+    p[5] = is_long ? 1 : 0;
     send_event(PK_EVT_GESTURE_MOVE, p, sizeof(p));
 }
 
-void pk_events_gesture_end(uint8_t direction, bool sent) {
+void pk_events_gesture_end(uint8_t direction, bool sent, bool is_long) {
     if (!pk_events_active()) {
         return;
     }
-    uint8_t p[2] = {direction, sent ? 1 : 0};
+    uint8_t p[3] = {direction, sent ? 1 : 0, is_long ? 1 : 0};
     send_event(PK_EVT_GESTURE_END, p, sizeof(p));
 }
 
 void pk_events_housekeeping(void) {
     if (!pk_events_active()) {
         return;
+    }
+    uint8_t ball = pk_ball_mode();
+    if (mode_due || ball != mode_sent) {
+        mode_due     = false;
+        mode_sent    = ball;
+        uint8_t p[2] = {ball, pk_ball_mode_idle_s()};
+        send_event(PK_EVT_BALL_MODE, p, sizeof(p));
     }
     uint8_t mode  = pk_gesture_auto_get();
     uint8_t layer = pk_gesture_layer();
@@ -111,7 +128,10 @@ void pk_events_housekeeping(void) {
     auto_sent  = mode;
     auto_layer = layer;
     uint16_t threshold = pk_gesture_get_threshold();
-    uint8_t  p[6]      = {mode, 0, pk_gesture_flags(), layer, (uint8_t)(threshold >> 8), (uint8_t)threshold};
+    uint8_t  mask;
+    uint16_t from = pk_gesture_long(&mask);
+    uint8_t  p[9] = {mode, 0, pk_gesture_flags(), layer, (uint8_t)(threshold >> 8), (uint8_t)threshold,
+                     (uint8_t)(from >> 8), (uint8_t)from, mask};
     send_event(PK_EVT_GESTURE_AUTO, p, sizeof(p));
 }
 

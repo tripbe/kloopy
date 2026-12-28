@@ -4,33 +4,15 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
-## Ball modes on a gesture, and long flicks (0.8, agreed 2026-12-28)
+## Ball modes and long flicks: what is left (0.7)
 
-Both need new firmware, so they come together. New firmware must work with an older guide and the other way round.
+Firmware, app and training are built (DECISIONS 19 and 20). Left:
 
-**Ball modes on / off.** Drag Scroll, Drag Action (both sets) and Zoom only work while a button is held, so a gesture,
-which only taps, can't use them. New keys switch them on and off, for gestures and buttons.
-
-- Proposed ways out: any trackball button (it only ends the mode, no click), the same key again, or some seconds
-  without movement (adjustable, or never), as for "Gestures on / off".
-- Open: how the wheels behave while a mode is on, and what a layer change does.
-- The LED ring shows the mode.
-- Guide: a new event for the mode, sent when it changes and after every VAL_EVENTS request, so that a guide started
-  later knows. The guide shows a short message ("Drag Scroll on", with how to end it) and a mark in the tray icon, not
-  the ring.
-- When the ring is open anyway, a direction whose mode is on has a small mark, so that on and off can be told apart.
-
-**Short and long flicks.** What is known is in [EXPERIMENTS.md](EXPERIMENTS.md#short-and-long-flicks).
-
-- First, without new firmware: see whether short and long ones can be told apart. The training has an exercise for that
-  (`long_flicks.py`): it raises the flick distance to 240 without storing it, so that up to 480 counts can be seen, and
-  measures by itself. It says whether 90 % can be told apart, with a limit learned from the other flicks, and how sure that is. Move events come every 30 ms, so
-  the last bit of a flick is missing.
-- Gestures without a button fire near that cap: that has to change for long ones.
-- Guide: a second ring outside for the long actions, a line where long begins, and the highlight moving outwards when
-  it is reached. The firmware decides what is long. The end event must say short or long, so that the right field
-  flashes; for the move events the distance they already carry may do. A direction without a long
-  action does its short one and shows no outer field. Learn gestures needs the long ones too.
+- Try both on a real trackball: so far only the builds, the host tests and the simulated trackball.
+- Guide: a second ring outside for the long actions (START and AUTO say from where, and which directions have one; MOVE
+  and END say whether it is long), and a direction without one shows no outer field. A short message and a mark in the
+  tray icon for a ball mode (event 0x06).
+- Learn gestures with the long ones.
 
 ## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
 
@@ -85,7 +67,7 @@ the suggested speeds make sense?
 3. Scroll with the ball to a mark, then stop on it.
 4. Sniper: hit small targets, with and without.
 5. Pointer acceleration: the same targets with two settings, times side by side, then "Keep this one" or "Put back".
-6. In 0.8, with its new firmware: Drag Scroll on / off, long flicks.
+6. Short and long flicks, which can set the limit. Still to come: Drag Scroll on / off.
 
 "Keep this one" is the only thing that stores, and it asks. Results stay on the computer. Goals and own best times, no
 points for speed alone: small, relaxed movements are the aim. Always a way out: Esc, closing the window and

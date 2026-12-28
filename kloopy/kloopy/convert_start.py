@@ -49,6 +49,8 @@ def value_at(profile, e: cs.Entry) -> object:
             return profile.keymap[e.layer][e.index]
         if e.kind == "gesture":
             return cfg.gestures.keycodes[e.index]
+        if e.kind == "long":
+            return cfg.long.keys[e.layer][e.index]
         if e.kind == "wheel":
             return getattr(cfg.wheels.layers[e.layer], e.part)
         if e.kind == "taphold":
@@ -67,6 +69,8 @@ def put_at(profile, e: cs.Entry, value) -> None:
         profile.keymap[e.layer][e.index] = value
     elif e.kind == "gesture":
         cfg.gestures.keycodes[e.index] = value
+    elif e.kind == "long":
+        cfg.long.keys[e.layer][e.index] = value
     elif e.kind == "wheel":
         setattr(cfg.wheels.layers[e.layer], e.part, value)
     elif e.kind == "taphold":
@@ -84,6 +88,8 @@ def place_text(model, e: cs.Entry, choice: Choice) -> str:
     if e.kind == "gesture":
         direction = e.index - model.gesture_cells_col if e.layer >= 0 else e.index
         return f"Gesture {GESTURE_DIRECTIONS[direction][2]}{on}"
+    if e.kind == "long":
+        return f"Long gesture {GESTURE_DIRECTIONS[e.index][2]}{on}"
     if e.kind == "wheel":
         return f"Wheel {7 + e.index} {'↺' if e.part.endswith('ccw') else '↻'}{on}"
     if e.kind == "taphold":
