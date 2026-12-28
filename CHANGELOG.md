@@ -10,6 +10,17 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   The gesture guide shows the names of the trackball you're using.
 - **Gesture guide: every trackball in the tray menu.** With more than one connected, each has its own submenu by name,
   with its layers, Back to layer 0 and Learn gestures. Before, the entries were only for the one used last.
+- **Firmware page: one list.** Ready-made firmware, files, your own builds and backups are now in one list, which shows
+  what is on the trackball and what is newer.
+- **Go back to the firmware before.** Kloopy keeps the ready-made firmware you flash (the last three per model) and
+  offers the one before it with one button. This works for firmware flashed with 0.7 or later.
+- **See what changes before flashing.** The check step lists the build options that differ and warns if you lose layers
+  or your macros no longer fit.
+- **Add firmware without flashing it**, with "Add File…" or by dropping a .uf2 file on the window. Kept firmware can be
+  renamed, pinned so it is never tidied away, and deleted; expert mode also has notes, export and a filter.
+- **Text in macros comes out right on German, UK and French keyboards**, with @, brackets and umlauts. Choose the
+  computer's keyboard layout for each macro on the Macros page; Kloopy suggests one. Macros you have stay as they are
+  until you choose. No new firmware is needed. Not on Macs yet, where some characters are on other keys.
 - **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 
