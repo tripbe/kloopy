@@ -38,6 +38,7 @@ from PyQt6.QtCore import (
     QPointF,
     QRect,
     QRectF,
+    QSize,
     QThread,
     QTimer,
     QVariantAnimation,
@@ -80,6 +81,7 @@ IDLE_POLL_MS = 50   # ... and while waiting for one (8 ms all the time cost ~4.5
 SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 FADE_MS = 160
+PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
 HELD_FAINT = 0.25    # ... to this share of its opacity
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
@@ -407,6 +409,7 @@ class DeviceLink:
         self.device = device
         self.key = key
         self.serial = serial  # USB serial number: finds the user's name for it; never logged
+        self.keep_lease = False  # stop() leaves the event lease running (guide paused for training)
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -622,7 +625,8 @@ class DeviceLink:
 
     def stop(self) -> None:
         try:
-            self.client.request_events(0)
+            if not self.keep_lease:  # another program (Kloopy's training) may be using it
+                self.client.request_events(0)
         except Exception:
             pass
         try:
@@ -914,23 +918,30 @@ def make_layer_surface(widget: QWidget) -> Optional[QObject]:
 
 
 class GestureRing(QWidget):
-    """Transparent, click-through ring with the gesture actions."""
+    """Transparent, click-through ring with the gesture actions. Mode "embedded" (with a
+    parent): an ordinary child widget for another window (Kloopy's training), that follows
+    the size its layout gives it, centred, and never fades, hides or moves itself."""
 
-    def __init__(self, mode: str, size: int = 360) -> None:
-        flags = (
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowTransparentForInput
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-        )
-        super().__init__(None, flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        # macOS hides tool windows while their app is inactive, and the guide never is active
-        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        self.setWindowTitle("Kloopy gesture guide")
+    def __init__(self, mode: str, size: int = 360, parent: Optional[QWidget] = None) -> None:
+        if mode == "embedded":
+            super().__init__(parent)
+        else:
+            flags = (
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowStaysOnTopHint
+                | Qt.WindowType.Tool
+                | Qt.WindowType.WindowTransparentForInput
+                | Qt.WindowType.WindowDoesNotAcceptFocus
+            )
+            super().__init__(None, flags)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            # macOS hides tool windows while their app is inactive, and the guide never is active
+            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+            self.setWindowTitle("Kloopy gesture guide")
         self.mode = mode
+        self.embedded = mode == "embedded"
+        self.target = GESTURE_NONE  # set_target: the direction asked for (training)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
         self.title = ""  # the active layer, when gestures are per layer
@@ -964,12 +975,35 @@ class GestureRing(QWidget):
         self.text_scale = 1.0
         self.offset = "center"
         self.set_ring_size(size)
+        if self.embedded:
+            self.opacity = 1.0
+            self.setMinimumSize(120, 120)
 
     # -- state --
 
     def set_ring_size(self, size: int) -> None:
+        if self.embedded:  # the layout decides (resizeEvent)
+            self.ring_size = max(1, min(self.width(), self.height())) if self.isVisible() else size
+            self.update()
+            return
         self.ring_size = size
         self.resize(size + self.panel_width(), size)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt)
+        return QSize(self.ring_size, self.ring_size) if self.embedded else super().sizeHint()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if self.embedded:
+            self.ring_size = max(1, min(self.width(), self.height()))
+        super().resizeEvent(event)
+
+    def set_target(self, direction: int) -> None:
+        """The direction asked for (GESTURE_NONE: none): a thick dashed outline around its
+        part of the ring, without fill, so it can't be taken for where the ball points (hot,
+        fired), also without colour; both show when they meet. Kept by begin() and rest()."""
+        if direction != self.target:
+            self.target = direction
+            self.update()
 
     def panel_width(self) -> int:
         if self.picture is not None:
@@ -1052,6 +1086,10 @@ class GestureRing(QWidget):
 
     def clear_message(self) -> None:
         """Gone at once (a new gesture replaces it)."""
+        if self.embedded:
+            self.message = ""
+            self.update()
+            return
         if getattr(self, "message", ""):
             self.message = ""
             self._fade.stop()
@@ -1072,7 +1110,7 @@ class GestureRing(QWidget):
 
     def dim(self, level: float) -> None:
         """Fade to `level` and stay visible (a ring held open that isn't in use)."""
-        if not self.isVisible():
+        if not self.isVisible() or self.embedded:
             return
         self._fade.stop()
         self._fade.setStartValue(self.opacity)
@@ -1089,6 +1127,10 @@ class GestureRing(QWidget):
     # -- showing --
 
     def show_at(self, center: Optional[QPoint]) -> None:
+        if self.embedded:  # its window places it
+            self.show()
+            self.update()
+            return
         screen = QGuiApplication.screenAt(center) if center is not None else None
         screen = screen or QGuiApplication.primaryScreen()
         geo = screen.geometry() if screen else QRect(0, 0, 1920, 1080)
@@ -1115,7 +1157,7 @@ class GestureRing(QWidget):
         self.update()
 
     def fade_out(self) -> None:
-        if not self.isVisible():
+        if not self.isVisible() or self.embedded:
             return
         self._fade.stop()
         self._fade.setStartValue(self.opacity)
@@ -1142,15 +1184,53 @@ class GestureRing(QWidget):
         started = time.perf_counter()
         try:
             if getattr(self, "message", ""):
-                self._paint_message(QPainter(self))
+                self._paint_message(self._painter())
                 return
-            self._paint(QPainter(self))
+            self._paint(self._painter())
             if getattr(self, "hint", ()):
-                self._paint_hint(QPainter(self))
+                self._paint_hint(self._painter())
+            if 0 <= self.target < 8:
+                self._paint_target(self._painter())
         finally:
             took = time.perf_counter() - started
             self.paints = getattr(self, "paints", 0) + 1
             self.paint_max = max(getattr(self, "paint_max", 0.0), took)
+
+    def _painter(self) -> QPainter:
+        """A painter for one layer of the picture; embedded, the ring sits in the middle."""
+        p = QPainter(self)
+        if self.embedded:
+            p.translate((self.width() - self.ring_size) / 2, (self.height() - self.ring_size) / 2)
+        return p
+
+    def _paint_target(self, p: QPainter) -> None:
+        """The direction asked for: a thick dashed outline of its part of the ring, no fill."""
+        t = self.theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity * self.max_opacity)
+        size = self.ring_size
+        radius = size / 2 - 2
+        c = QPointF(self.ring_x() + size / 2, size / 2)
+        half = (45.0 if self.four_way else 22.5) - 2.0
+        mid = -45.0 * self.target  # E first, clockwise on screen; Qt counts anticlockwise
+        width = max(3.0, size / 70)
+        outer = radius - width / 2
+        inner = radius * 0.5
+        ro = QRectF(c.x() - outer, c.y() - outer, 2 * outer, 2 * outer)
+        ri = QRectF(c.x() - inner, c.y() - inner, 2 * inner, 2 * inner)
+        path = QPainterPath()
+        path.arcMoveTo(ro, mid - half)
+        path.arcTo(ro, mid - half, 2 * half)
+        path.arcTo(ri, mid + half, -2 * half)
+        path.closeSubpath()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(t.back, width + 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(path)  # a halo, so the dashes read on any fill
+        p.setPen(QPen(t.text, width, Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(path)
+        p.end()
 
     def _paint(self, p: QPainter) -> None:
         t = self.theme()
@@ -1860,6 +1940,9 @@ class HudController(QObject):
         self._auto_seen: Dict[str, tuple] = {}  # last EVT_GESTURE_AUTO per trackball (repeats)
         self._auto_mode: Dict[str, int] = {}    # its AUTO_* now
         self._idle = _timer(self, HELD_IDLE_MS, self._held_idle, single=True)
+        # Kloopy's training asks for quiet ("pause", renewed every few seconds)
+        self._pause_until = 0.0
+        self._unpause = _timer(self, PAUSE_S * 1000, self._pause_over, single=True)
         self._message = _timer(self, self.settings.action_message_ms, self.ring.fade_out, single=True)
 
     def start(self) -> None:
@@ -1912,6 +1995,7 @@ class HudController(QObject):
     def scan(self) -> None:
         for link in self._open_devices(self.links):
             self.links[link.key] = link
+            link.keep_lease = self.paused
             self.layer_changed.emit(link)  # the tray shows its layer from the start
             if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
                 reader = LinkReader(link)
@@ -2048,6 +2132,40 @@ class HudController(QObject):
 
     # -- gestures --
 
+    @property
+    def paused(self) -> bool:
+        """Kloopy's training runs: show nothing (see pause)."""
+        return time.monotonic() < getattr(self, "_pause_until", 0.0)
+
+    def pause(self, seconds: float = PAUSE_S) -> None:
+        """Show nothing for `seconds`: no ring, no messages, no learn ring. The event lease
+        keeps running (Kloopy's training uses it too; the guide won't end it, not even when it
+        quits meanwhile) and the trackball's modes stay as they are. Sent again every few
+        seconds; when that stops, the guide is back by itself."""
+        first = not self.paused
+        self._pause_until = time.monotonic() + seconds
+        self._unpause.start(int(seconds * 1000))
+        for link in self.links.values():
+            if link is not None:
+                link.keep_lease = True
+        if first:
+            log.info("Paused for Kloopy's training")
+            for t in (self._delay, self._flash, self._message, self._idle):
+                t.stop()
+            self._held = self._active = None
+            self._pending_message = None
+            self.ring.clear_message()
+            self.ring.hide()
+
+    def _pause_over(self) -> None:
+        if self.paused:  # renewed meanwhile
+            self._unpause.start(max(1, int((self._pause_until - time.monotonic()) * 1000)))
+            return
+        for link in self.links.values():
+            if link is not None:
+                link.keep_lease = False
+        log.info("Training over: the gesture guide shows again")
+
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
         if ev.kind == EVT_LAYER:  # before everything: it may come during any gesture
             self._on_layer_event(link, ev)
@@ -2055,6 +2173,8 @@ class HudController(QObject):
         if ev.kind == EVT_GESTURE_AUTO:
             self._on_auto(link, ev)
             return
+        if self.paused:
+            return  # the training shows the gestures
         if self._held is not None:
             if link is self._held:
                 self._held_event(link, ev)
@@ -2157,6 +2277,8 @@ class HudController(QObject):
         if self._held is link and ev.layer != self._held_layer:
             self._held_layer = ev.layer
             self._show_layer(link, ev.layer)
+        if self.paused:
+            return  # the tray follows the layer; nothing shows
         eff = self.settings_for(link)
         mode = eff.layer_message
         if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled \
@@ -2248,6 +2370,10 @@ class HudController(QObject):
         if ev.layer != link.active_layer:
             link.active_layer = ev.layer
             self.layer_changed.emit(link)
+        if self.paused:
+            # a mode started meanwhile (the training's practice) is seen, but opens no ring,
+            # not even after the pause: its repeats are the same, so they are skipped too
+            return
         if ev.auto == AUTO_OFF:
             if self._held is link:
                 self.close_held()
@@ -2489,6 +2615,9 @@ def guide_name_taken(timeout_ms: int = 200) -> bool:
 
 
 QUIT_MESSAGE = b"quit\n"
+PAUSE_MESSAGE = b"pause\n"  # Kloopy's training: keep quiet for PAUSE_S, sent again every few seconds
+_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE)
+_MAX_MESSAGE = max(len(m) for m in _MESSAGES)
 MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
 GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
 
@@ -2500,6 +2629,7 @@ class GuideListener(QObject):
     waits on a client: it reads what has arrived and drops a silent one after a while."""
 
     quitRequested = pyqtSignal()
+    pauseRequested = pyqtSignal()  # "pause\n": show nothing for PAUSE_S (Kloopy's training)
 
     def __init__(self, server) -> None:
         super().__init__(server)
@@ -2513,7 +2643,7 @@ class GuideListener(QObject):
                 sock.abort()
                 sock.deleteLater()
                 continue
-            sock.setReadBufferSize(len(QUIT_MESSAGE) + 1)
+            sock.setReadBufferSize(_MAX_MESSAGE + 1)
             self._clients[sock] = bytearray()
             sock.readyRead.connect(lambda s=sock: self._read(s))
             sock.disconnected.connect(lambda s=sock: self._drop(s))
@@ -2525,13 +2655,16 @@ class GuideListener(QObject):
         buf = self._clients.get(sock)
         if buf is None:
             return
-        buf += bytes(sock.read(len(QUIT_MESSAGE) + 1 - len(buf)))
+        buf += bytes(sock.read(_MAX_MESSAGE + 1 - len(buf)))
         if bytes(buf) == QUIT_MESSAGE:
             log.info("Asked to quit by Kloopy")
             self._drop(sock)
             self.quitRequested.emit()
-        elif not QUIT_MESSAGE.startswith(bytes(buf)):
-            self._drop(sock)  # not the message, or too long
+        elif bytes(buf) == PAUSE_MESSAGE:
+            self._drop(sock)
+            self.pauseRequested.emit()
+        elif not any(m.startswith(bytes(buf)) for m in _MESSAGES):
+            self._drop(sock)  # not a message, or too long
 
     def _drop(self, sock) -> None:
         if self._clients.pop(sock, None) is None:
@@ -2569,6 +2702,30 @@ def _single_instance(app: QApplication) -> Optional[QObject]:
         QLocalServer.removeServer(name)  # left behind by a crash
     server.listener = GuideListener(server)
     return server
+
+
+def pause_guide(timeout_ms: int = 200) -> bool:
+    """Ask the running guide to show nothing for PAUSE_S seconds (Kloopy's training, which
+    sends it again every few seconds; the guide comes back by itself when that stops). Its
+    event lease and the trackball's modes stay as they are. True when it was sent; never
+    raises, and waits at most about `timeout_ms` a few times. An older guide drops it."""
+    try:
+        from PyQt6.QtNetwork import QLocalSocket
+
+        if not guide_name_taken(timeout_ms):
+            return False
+        sock = QLocalSocket()
+        sock.connectToServer(platform_support.socket_name(instance_name()))
+        if not sock.waitForConnected(timeout_ms):
+            return False
+        sock.write(PAUSE_MESSAGE)
+        ok = sock.waitForBytesWritten(timeout_ms)
+        sock.disconnectFromServer()
+        sock.abort()
+        return bool(ok)
+    except Exception as exc:  # never let a guide that went away stop the training
+        log.info("Couldn't ask the gesture guide to pause: %s", exc)
+        return False
 
 
 def quit_running_guide(timeout_ms: int = 1500, leaving_ms: int = 8000) -> bool:
@@ -2750,6 +2907,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # Kloopy's "quit" works like the tray's Quit; the name goes last, so once it is free
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
+    server.listener.pauseRequested.connect(ctl.pause)
     app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
