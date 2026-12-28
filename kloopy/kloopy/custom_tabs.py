@@ -495,6 +495,7 @@ class CustomFirmwarePanel(QWidget):
     gestureMenuRequested = pyqtSignal(int, QPoint)  # right-click on a direction
     gestureCellAssigned = pyqtSignal(int, int)  # direction, keycode: per-layer firmware
     buildFlashRequested = pyqtSignal()
+    trainingRequested = pyqtSignal()
     addFileRequested = pyqtSignal()
     backupRequested = pyqtSignal()
     flashRowRequested = pyqtSignal(object)  # firmware_list.Row
@@ -859,6 +860,13 @@ class CustomFirmwarePanel(QWidget):
         self.chk_guide = QCheckBox("Show the gestures on the screen")
         self.chk_guide.setToolTip("The gesture guide: they appear at the pointer while the gesture button is held")
         opts.addWidget(self.chk_guide)
+        self.btn_training = QPushButton("Training…")
+        self.btn_training.setToolTip("Short exercises: the directions, your own gestures, and scrolling with the ball")
+        self.btn_training.clicked.connect(self.trainingRequested.emit)
+        line = QHBoxLayout()
+        line.addWidget(self.btn_training)
+        line.addStretch()
+        opts.addLayout(line)
         opts.addWidget(self._build_gesture_layers_box())
         right.addWidget(self.gest_options)
         right.addStretch(0)

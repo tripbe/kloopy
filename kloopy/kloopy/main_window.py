@@ -66,6 +66,7 @@ from .convert_start import ConvertMixin
 from .trackball_info_page import TrackballInfoMixin
 from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
+from .training_window import TrainingMixin
 from .canvas import INHERITED, TrackballCanvas
 from .custom_channel import (
     CAP_TAPHOLD,
@@ -353,7 +354,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -503,6 +504,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         top_bar.addWidget(self.mode_switch)
 
         main_layout.addWidget(bar)
+        main_layout.addWidget(self._build_training_hint())
         main_layout.addWidget(self._build_locked_bar())
         main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
@@ -777,6 +779,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
+        self.custom_fw_panel.trainingRequested.connect(self._open_training)
         self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog(source="build"))
         self._build_pages(kde_mouse_tab)
 
@@ -1232,6 +1235,9 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         act_help.setShortcut(QKeySequence("F1"))
         act_help.triggered.connect(lambda: open_help(parent=self))
         help_menu.addAction(act_help)
+        act_training = QAction("&Training…", self)
+        act_training.triggered.connect(self._open_training)
+        help_menu.addAction(act_training)
         help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu
@@ -1585,6 +1591,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         # 1. The pages this trackball and firmware have
         self._refresh_pages()
         self._refresh_follow_layer()
+        self._update_training_hint()
 
         # 2. Assign pane: this model's actions, layer names and macro slots
         self._update_picker_context()
@@ -3810,7 +3817,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         elif variant_id:
             dlg.next()
 
-    def _flash_tools(self):
+    def _flash_tools(self, what: str = "flashing", label: str = "pre_flash"):
         """For the flash and the backup window, about the trackball chosen now: (what was backed up,
         connected(), read_settings(), backup())."""
         model_id = self.model.model_id
@@ -3837,7 +3844,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
             # VIA resets the button map when the firmware's build date changes, and holding a button
             # while plugging in resets everything: keep what the trackball holds now, not when the
             # window opened
-            if not self._confirm_unsaved("flashing"):
+            if not self._confirm_unsaved(what):
                 return None
             keymap = [list(r) for r in self.device.get_keymap()]
             macros = None
@@ -3848,8 +3855,8 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
                 macros = slots if any(m.steps or m.name for m in slots) else None
             settings = read_settings()  # can't be read: no backup, so no flash
             path = self.store.save_full_backup(
-                replace(self._full_profile("pre_flash"), keymap=keymap, macros=macros,
-                        custom_config=copy.deepcopy(settings.config) if settings else None), "pre_flash")
+                replace(self._full_profile(label), keymap=keymap, macros=macros,
+                        custom_config=copy.deepcopy(settings.config) if settings else None), label)
             kept.update(keymap=keymap, macros=macros, settings=settings)
             return str(path)
 
@@ -4199,6 +4206,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         return busy.confirm_stop()
 
     def _quit_app(self) -> None:
+        self._close_training()
         if not (self._may_stop_flash() and self._may_quit()):
             return
         self._close_button_test()
@@ -4210,6 +4218,7 @@ class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixi
         QApplication.quit()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        self._close_training()
         if not self._may_stop_flash():
             event.ignore()
             return

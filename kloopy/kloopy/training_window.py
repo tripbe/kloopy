@@ -1,0 +1,819 @@
+"""The training: a window that shows in short exercises what the ball can do. What the trackball's side needs
+(what the firmware can do, putting things back) is in training.py.
+
+These exercises only switch things that are never stored: practice mode, where gestures are reported and not
+carried out, and Drag Scroll. The button map and the settings aren't touched. Some trackball buttons change a
+setting themselves (Cycle DPI), so the last page reads the settings again and says what is different.
+
+The window blocks the main window. That holds back everything there that would write: _settings_tick(), Save, Undo,
+switching the profile, also from the guide's menu, all of them look for an open modal window. It uses the main
+window's connection, so the button test and the Trackball Info page have to let go of theirs meanwhile.
+
+In practice mode the pointer stands still: Space or Enter skips, Esc ends, and any trackball button pauses.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import time
+from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
+
+from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import trackball_names, training
+from .basic_ui import heading
+from .canvas import TrackballCanvas, faded
+from .custom_channel import (
+    AUTO_LEARN,
+    AUTO_PRACTICE,
+    EVT_GESTURE_AUTO,
+    EVT_GESTURE_END,
+    EVT_GESTURE_MOVE,
+    EVT_GESTURE_START,
+    GESTURE_NONE,
+    RT_ACTION_ON,
+    RT_TARGET_DRAG_SCROLL,
+    CustomFwConfig,
+)
+from .devices import GESTURE_ARROWS, buttons_only
+from .flash_settings import changed_parts
+from .hid_device import HidDeviceError
+from .hud import LEASE_S, RENEW_MS, DeviceLink, GestureRing, HudSettings, pause_guide
+from .log_pane import get_logger
+from .training import DIRECTIONS, NEWER, NO_KLOOPY, OWN_GESTURES, SCROLL
+
+SEEN_KEY = "training_seen"  # in the UI state: the line in the main window is done with
+NAMES = {DIRECTIONS: "Directions", OWN_GESTURES: "Your gestures", SCROLL: "Scrolling"}
+ORDER = (DIRECTIONS, OWN_GESTURES, SCROLL)
+WAYS = ("to the right", "down and to the right", "down", "down and to the left", "to the left",
+        "up and to the left", "up", "up and to the right")
+CLOCKWISE = (6, 7, 0, 1, 2, 3, 4, 5)  # from the top
+MARKS = 5
+TICK_MS = 25
+SHOW_S = 0.7  # how long a right answer is shown before the next task
+STATE_S = 0.5  # between two looks whether Drag Scroll is still on
+STILL_S = 0.6  # without movement for this long: stopped
+
+
+def own_labels(link: DeviceLink) -> Dict[int, str]:
+    """Direction → what the gesture does on layer 0, without the empty ones."""
+    ways = range(0, 8, 2) if link.four_way else range(8)
+    labels = link.labels_for(0)
+    return {d: labels[d][0] for d in ways if labels[d][0]}
+
+
+class Flicks:
+    """Tasks answered with a flick: (what is asked, the directions that are right, whether the ring shows
+    them from the start). A wrong one shows the way and is asked for again."""
+
+    def __init__(self, tasks: Sequence[Tuple[str, FrozenSet[int], bool]]) -> None:
+        self.tasks, self.at = list(tasks), 0
+        self.first_try = 0
+        self._tried = False  # a wrong answer to this one already
+        self.missed: List[str] = []  # what was asked, not right at the first try
+        self.shown = self._ask()
+
+    def _ask(self) -> bool:
+        return not self.done and self.tasks[self.at][2]
+
+    @property
+    def done(self) -> bool:
+        return self.at >= len(self.tasks)
+
+    @property
+    def asked(self) -> str:
+        return self.tasks[self.at][0]
+
+    @property
+    def right(self) -> FrozenSet[int]:
+        return self.tasks[self.at][1]
+
+    def miss(self) -> None:
+        if self.asked not in self.missed:
+            self.missed.append(self.asked)
+
+    def answer(self, direction: int) -> bool:
+        if direction in self.right:
+            self.first_try += not self._tried
+            return True
+        self._tried = self.shown = True
+        self.miss()
+        return False
+
+    def next(self) -> None:
+        self.at, self._tried = self.at + 1, False
+        self.shown = self._ask()
+
+
+def direction_tasks(four_way: bool, rng: random.Random) -> List[Tuple[str, FrozenSet[int], bool]]:
+    """Once round from the top, then the same mixed."""
+    ways = [d for d in CLOCKWISE if not (four_way and d & 1)]
+    mixed = list(ways)
+    while mixed == ways:
+        rng.shuffle(mixed)
+    return [(WAYS[d], frozenset({d}), True) for d in ways + mixed]
+
+
+def gesture_tasks(labels: Dict[int, str], rng: random.Random) -> List[Tuple[str, FrozenSet[int], bool]]:
+    """Each action once; one that is on two directions is right with either."""
+    names = list(dict.fromkeys(labels.values()))
+    rng.shuffle(names)
+    return [(name, frozenset(d for d, n in labels.items() if n == name), False) for name in names]
+
+
+class ScrollStrip(QFrame):
+    """A long sheet with a mark on it. Scroll until the mark lies in the band, then stop."""
+
+    HALF = 26  # of the band
+    STEP = 40  # pixels for one notch of a wheel
+
+    def __init__(self, rng: random.Random) -> None:
+        super().__init__()
+        self._rng = rng
+        self.offset, self.mark = 0.0, 0.0
+        self.moved_at: Optional[float] = None  # since this mark was set
+        self.setMinimumSize(320, 260)
+        self.setAccessibleName("A sheet to scroll, with a mark on it")
+
+    def new_mark(self) -> None:
+        away = self._rng.choice((-1, 1)) * self._rng.uniform(500, 1400)
+        self.mark, self.moved_at = self.offset + away, None
+        self.update()
+
+    def scroll_by(self, pixels: float) -> None:
+        if pixels:
+            self.offset -= pixels  # up shows what lies above
+            self.moved_at = time.monotonic()
+            self.update()
+
+    @property
+    def away(self) -> float:
+        """From the middle of the band to the mark; positive: further down."""
+        return self.mark - self.offset
+
+    def stopped(self) -> bool:
+        return self.moved_at is not None and time.monotonic() - self.moved_at >= STILL_S
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pal = self.palette()
+        base, text, accent = pal.base().color(), pal.text().color(), pal.highlight().color()
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), base)
+        mid = h / 2
+        band = QRectF(8, mid - self.HALF, w - 16, 2 * self.HALF)
+        tint = QColor(accent)
+        tint.setAlpha(45)
+        p.setBrush(tint)
+        p.setPen(QPen(accent, 2, Qt.PenStyle.DashLine))
+        p.drawRoundedRect(band, 8, 8)
+        # lines and numbers on the sheet, so that the movement can be seen
+        soft = faded(text, base)
+        p.setPen(soft)
+        gap = 60
+        first = int((self.offset - mid) // gap)
+        for i in range(first, first + h // gap + 3):
+            y = i * gap - self.offset + mid
+            p.drawLine(24, int(y), 60 if i % 5 else 100, int(y))
+            if i % 5 == 0:
+                p.drawText(QRectF(108, y - 10, 80, 20), Qt.AlignmentFlag.AlignVCenter, str(i))
+        y = mid + self.away
+        f = QFont(self.font())
+        f.setBold(True)
+        p.setFont(f)
+        if -20 < y < h + 20:
+            p.setPen(QPen(text, 3))
+            p.drawLine(int(w * 0.3), int(y), int(w * 0.7), int(y))
+            p.drawText(QRectF(w * 0.71, y - 12, w * 0.25, 24), Qt.AlignmentFlag.AlignVCenter, "◀ Mark")
+        else:
+            up = y < 0
+            p.setPen(text)
+            p.drawText(QRectF(0, 6 if up else h - 30, w, 24), Qt.AlignmentFlag.AlignCenter,
+                       "▲ The mark is further up" if up else "▼ The mark is further down")
+        p.end()
+
+
+class _Link(DeviceLink):
+    """The guide's reader, over the main window's connection. Its stop() is never called: that would end the event
+    lease, and there is only one, the guide's too. It runs out by itself."""
+
+    sets_action_names = False
+
+
+class TrainingWindow(QDialog):
+    """device: the main window's connected trackball. backup(): saves one and returns its path. open_page(key):
+    a page of the main window, after closing this one. changed: settings aren't what they were at the start."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, device, called: str, backup: Callable[[], Optional[str]], open_page: Callable[[str], None],
+                 parent: Optional[QWidget] = None, rng: Optional[random.Random] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Training")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.resize(900, 640)
+        self.setMinimumSize(560, 520)
+        self.device, self._open_page, self._rng = device, open_page, rng or random.Random()
+        self.link = _Link(device, "training")
+        self.client = self.link.client
+        self.before: Optional[CustomFwConfig] = None
+        self.locked = {e: NO_KLOOPY for e in ORDER}
+        self.results: Dict[str, Tuple[str, str]] = {}  # exercise → (result, what is left to learn)
+        self.now: Optional[str] = None  # the exercise on screen
+        self.flicks: Optional[Flicks] = None
+        self._todo: List[str] = []
+        self._start_layer: Optional[int] = None
+        self._events = self._paused = self._gone = self._ended = False
+        self._next_at: Optional[float] = None  # a right answer is being shown until then
+        self._renew_at = self._state_at = self._pause_at = 0.0
+        self._build()
+        self._prepare(called, backup)
+        self._timer = QTimer(self)
+        self._timer.setInterval(TICK_MS)
+        self._timer.timeout.connect(self.tick)
+        self._timer.start()
+
+    # ---- the pages ----
+    def _build(self) -> None:
+        v = QVBoxLayout(self)
+        v.setContentsMargins(24, 18, 24, 18)
+        v.setSpacing(10)
+        self.lbl_steps = QLabel()
+        self.lbl_steps.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.lbl_steps)
+        self.lbl_title = heading("", 1.7)
+        self.lbl_title.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.lbl_title)
+        self.lbl_text = QLabel()
+        self.lbl_text.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_text.setWordWrap(True)
+        v.addWidget(self.lbl_text)
+        self.stack = QStackedWidget()
+        v.addWidget(self.stack, stretch=1)
+
+        self.start_page = QWidget()
+        row = QHBoxLayout(self.start_page)
+        model = buttons_only(self.device.model)
+        picture = self.picture = TrackballCanvas(model=model)
+        picture.set_model(model)
+        picture.setMinimumSize(180, 200)
+        picture.set_show_codes(False)
+        picture.set_wheel_turn_labels("", "")
+        picture._selected_col = -1
+        picture.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        picture.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        row.addWidget(picture, stretch=2)
+        side = QVBoxLayout()
+        side.addStretch()
+        self._checks = QVBoxLayout()
+        self._checks.setSpacing(12)
+        side.addLayout(self._checks)
+        side.addStretch()
+        row.addLayout(side, stretch=3)
+        self.stack.addWidget(self.start_page)
+
+        self.ring = GestureRing("embedded", 360, parent=self)
+        self.ring.setMinimumSize(240, 240)
+        dark = self.palette().window().color().lightness() < 128
+        self.ring.apply_look(HudSettings(style="pie", theme="dark" if dark else "light", show_keys=False))
+        self.stack.addWidget(self.ring)
+        self.strip = ScrollStrip(self._rng)
+        self.stack.addWidget(self.strip)
+        self.end_page = QWidget()
+        end = QVBoxLayout(self.end_page)
+        end.addStretch()
+        self._results = QGridLayout()
+        self._results.setHorizontalSpacing(20)
+        self._results.setVerticalSpacing(14)
+        self._results.setColumnStretch(2, 1)
+        end.addLayout(self._results)
+        end.addStretch()
+        self.stack.addWidget(self.end_page)
+
+        self.lbl_last = QLabel()  # how it is going, in words
+        self.lbl_last.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_last.setWordWrap(True)
+        self.lbl_last.setStyleSheet("font-weight: 600;")
+        v.addWidget(self.lbl_last)
+        self.lbl_hint = QLabel()
+        self.lbl_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_hint.setWordWrap(True)
+        v.addWidget(self.lbl_hint)
+        buttons = QHBoxLayout()
+        self.btn_end = QPushButton("Close")
+        self.btn_end.setAutoDefault(False)
+        self.btn_end.clicked.connect(self._end_clicked)
+        self.btn_page = QPushButton("Open the Gestures Page")
+        self.btn_page.setAutoDefault(False)
+        self.btn_page.clicked.connect(lambda: self._leave_for("gestures"))
+        self.btn_go = QPushButton("Start")
+        self.btn_go.setDefault(True)
+        self.btn_go.setMinimumWidth(130)
+        self.btn_go.clicked.connect(self._go)
+        buttons.addWidget(self.btn_end)
+        buttons.addStretch()
+        buttons.addWidget(self.btn_page)
+        buttons.addWidget(self.btn_go)
+        v.addLayout(buttons)
+
+    def _page(self, page: QWidget, title: str, text: str, go: str, end: str = "End Training", hint: str = "") -> None:
+        self.stack.setCurrentWidget(page)
+        self.lbl_title.setText(title)
+        self.lbl_text.setText(text)
+        self.lbl_hint.setText(hint)
+        self.lbl_hint.setVisible(bool(hint))
+        self.lbl_last.setVisible(page in (self.ring, self.strip))
+        self.btn_go.setText(go)
+        self.btn_go.setVisible(bool(go))
+        self.btn_end.setText(end)
+        self.btn_end.setVisible(bool(end))
+        self.btn_page.setVisible(page is self.end_page and not self._gone)
+        steps = []
+        for e in self._planned():
+            sign = "●" if e == self.now else "✓" if e in self.results else "○"
+            steps.append(f"{sign} {NAMES[e]}")
+        self.lbl_steps.setText("     ".join(steps))
+        self.lbl_steps.setVisible(page is not self.start_page)
+        self.btn_go.setFocus()
+
+    def _planned(self) -> List[str]:
+        return [e for e in ORDER if not self.locked[e]]
+
+    # ---- before the start ----
+    def _prepare(self, called: str, backup: Callable[[], Optional[str]]) -> None:
+        saved = problem = ""
+        try:
+            tel = self.client.probe_telemetry()
+            if tel is not None:
+                self.before = self.client.read_all()
+                self._start_layer = tel.active_layer
+                self._events = tel.has_events and self.link.start()
+            own = len(own_labels(self.link)) if self._events else 8
+            self.locked = {e: why for e, why in training.locked(tel, self.before, own).items() if e in ORDER}
+            keys = [list(r) for r in self.device.get_keymap()]
+            self.picture.set_layer_state(0, keys[0])
+            if self._planned():
+                saved = backup() or ""
+                problem = "" if saved else "No backup was saved."
+        except (HidDeviceError, OSError) as exc:
+            problem = str(exc)
+            self._log(f"can't start: {exc}")
+        self._check(True, called, f"{self.device.model.name}, connected")
+        if saved:
+            self._check(True, "Backup saved", "Buttons, macros and settings, in the list of profiles and backups")
+        elif problem:
+            self._check(False, "Not ready", problem)
+        for e in ORDER:
+            why = self.locked[e]
+            page = "" if not why else "firmware" if why in (NEWER, NO_KLOOPY) else "gestures"
+            self._check(not why, NAMES[e], why or "Ready", page, locked=bool(why))
+        ready = bool(saved and self._planned())
+        self.btn_go.setEnabled(ready)
+        self._page(self.start_page, "Get to know your trackball",
+                   "Short exercises, a few minutes in all. Your buttons and settings stay as they are." if self._planned()
+                   else "No exercise works at the moment. Below it says why.", "Start", "Close")
+
+    def _check(self, ok: bool, title: str, text: str, page: str = "", locked: bool = False) -> None:
+        box = QVBoxLayout()
+        box.setSpacing(1)
+        sign = "✓" if ok else "🔒" if locked else "✗"
+        top = QLabel(f"{sign}  {title}")
+        top.setTextFormat(Qt.TextFormat.PlainText)
+        top.setStyleSheet("font-weight: 600;")
+        box.addWidget(top)
+        sub = QLabel(text)
+        sub.setTextFormat(Qt.TextFormat.PlainText)
+        sub.setWordWrap(True)
+        box.addWidget(sub)
+        if page:
+            b = QPushButton("Open the Firmware Page" if page == "firmware" else "Open the Gestures Page")
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _c=False, k=page: self._leave_for(k))
+            line = QHBoxLayout()
+            line.addWidget(b)
+            line.addStretch()
+            box.addLayout(line)
+        self._checks.addLayout(box)
+
+    def _leave_for(self, page: str) -> None:
+        self.reject()
+        self._open_page(page)
+
+    # ---- one exercise after the other ----
+    def _go(self) -> None:
+        """Start, Skip, Go On, Start Scrolling or Close: whatever the button says now."""
+        page = self.stack.currentWidget()
+        if self._gone or page is self.end_page:
+            self.accept()
+        elif page is self.start_page:
+            self._todo = self._planned()
+            self._next_exercise()
+        elif self._paused:
+            self._go_on()
+        else:
+            self._skip()
+
+    def again(self, exercise: str) -> None:
+        self._todo = [exercise]
+        self._next_exercise()
+
+    def _next_exercise(self) -> None:
+        self._next_at, self._paused = None, False
+        if not self._todo:
+            self._finish()
+            return
+        self.now = self._todo.pop(0)
+        self.results.pop(self.now, None)
+        self.lbl_last.setText("")
+        if self.now == SCROLL:
+            self.flicks = None
+            self._marks = self._stops = 0
+            self._first_stop = True
+            self.strip.new_mark()
+            self._try(lambda: training.live_off(self.client, self._start_layer))
+            if not self._gone:
+                self._paused = True
+                self._page(self.strip, "Scroll with the ball",
+                           "Moving the ball scrolls, and the pointer stands still. Bring the mark into the dashed band and "
+                           "stop there, five times.", "Start Scrolling",
+                           hint="This is what a “Drag Scroll” button does while you hold it.")
+            return
+        tasks = (direction_tasks(self.link.four_way, self._rng) if self.now == DIRECTIONS else
+                 gesture_tasks(own_labels(self.link), self._rng))
+        self.flicks = Flicks(tasks)
+        self._ask()
+        self._go_on()
+
+    def _go_on(self) -> None:
+        """Switch on what the exercise needs; a trackball button may have ended it."""
+        def on() -> bool:
+            if self.now == SCROLL:
+                self.client.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_ON)
+                return True
+            self._keep_guide_quiet()  # before it hears of practice mode
+            self.link.poll()  # what is left from before the pause
+            self.client.request_events(LEASE_S)
+            return self.client.set_learning(AUTO_PRACTICE)
+        if self.now == SCROLL and not self.underMouse():
+            self.lbl_last.setText("Move the pointer into this window first, then click the button.")
+            return
+        done = self._try(on)
+        if self._gone:
+            return
+        if not done:
+            self._pause("The trackball didn't start practice mode.")
+            return
+        self._paused, self._state_at = False, time.monotonic() + STATE_S
+        if self.now == SCROLL:
+            self._page(self.strip, "Bring the mark into the band, then stop", "The ball scrolls now. Small movements are enough.",
+                       "Skip", hint="Space or Enter skips, Esc ends the training.")
+            self._count_marks("")
+        else:
+            self._ask()
+
+    def _pause(self, why: str) -> None:
+        self._paused = True
+        self._page(self.stack.currentWidget(), "Paused", f"{why} The pointer moves again.", "Go On")
+
+    def _skip(self) -> None:
+        """One task; for scrolling, the whole exercise."""
+        if self.now == SCROLL:
+            self._exercise_done()
+            return
+        if self._next_at is None:
+            self.flicks.miss()
+            self.lbl_last.setText(f"Skipped: {self._answer_text()}")
+        self._next_task()
+
+    def _next_task(self) -> None:
+        self._next_at = None
+        self.flicks.next()
+        if self.flicks.done:
+            self._exercise_done()
+        else:
+            self._ask()
+
+    def _ask(self) -> None:
+        f = self.flicks
+        own = self.now == OWN_GESTURES
+        if own:
+            title, text = f"“{f.asked}”: which way?", "Flick the ball the way you would for this action. Nothing is carried out."
+        else:
+            title = f"Flick the ball {f.asked}"
+            text = "A short, relaxed movement is enough. The pointer stands still, and nothing is carried out."
+        self._page(self.ring, title, text, "Skip", hint="Space or Enter skips, Esc ends the training, a trackball button pauses.")
+        self._show_way()
+
+    def _show_way(self) -> None:
+        f, labels = self.flicks, [("", "")] * 8
+        if f.shown:
+            for d in f.right:
+                labels[d] = (f.asked if self.now == OWN_GESTURES else GESTURE_ARROWS[d], "")
+        self.ring.set_labels(labels, self.link.four_way)
+        self.ring.rest()
+        self.ring.set_target(min(f.right) if f.shown else GESTURE_NONE)
+        self.ring.setAccessibleName(self.lbl_title.text())
+
+    def _answer_text(self) -> str:
+        arrows = " or ".join(GESTURE_ARROWS[d] for d in sorted(self.flicks.right))
+        return f"“{self.flicks.asked}” is {arrows}" if self.now == OWN_GESTURES else arrows
+
+    def _flicked(self, direction: int) -> None:
+        f = self.flicks
+        if self._next_at is not None:
+            return  # the next task isn't on screen yet
+        if direction >= 8:
+            self.lbl_last.setText("Moved too little. Flick a bit further.")
+            self.ring.rest()
+            return
+        arrow = GESTURE_ARROWS[direction]
+        if f.answer(direction):
+            self.ring.flash(direction)
+            self.lbl_last.setText(f"✓ {arrow} is correct.   {f.at + 1} of {len(f.tasks)}")
+            self._next_at = time.monotonic() + SHOW_S
+            return
+        self._show_way()
+        self.lbl_last.setText(f"✗ That was {arrow}. " + (f"{self._answer_text()}. " if self.now == OWN_GESTURES else "")
+                              + "Try it once more.")
+
+    # ---- scrolling ----
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        """From anywhere in the window: the pointer can't be moved onto the sheet now."""
+        event.accept()
+        if self.now != SCROLL or self._paused or self.stack.currentWidget() is not self.strip:
+            return
+        d = event.pixelDelta().y() or event.angleDelta().y() / 120 * ScrollStrip.STEP
+        self.strip.scroll_by(d)
+
+    def _count_marks(self, text: str) -> None:
+        self.lbl_last.setText(f"{text}   {self._marks} of {MARKS} marks".strip())
+
+    def _check_stop(self) -> None:
+        s = self.strip
+        if not s.stopped():
+            return
+        if abs(s.away) <= s.HALF:
+            self._marks += 1
+            self._stops += self._first_stop
+            self._first_stop = True
+            if self._marks >= MARKS:
+                self._exercise_done()
+                return
+            s.new_mark()
+            self._count_marks("✓ Stopped on the mark.")
+        else:
+            s.moved_at = None  # said once per stop
+            self._first_stop = False
+            self._count_marks("Not in the band yet: the mark is further " + ("down." if s.away > 0 else "up."))
+
+    def _exercise_done(self) -> None:
+        if self.now == SCROLL:
+            self.results[SCROLL] = ((f"{self._marks} of {MARKS} marks, {self._stops} at the first stop"
+                                     if self._marks else "Skipped"), "")
+        else:
+            f = self.flicks
+            left = ", ".join(f.missed[:3]) + ("…" if len(f.missed) > 3 else "")
+            self.results[self.now] = (f"{f.first_try} of {len(f.tasks)} at the first try",
+                                      f"To practise: {left}" if left else "")
+        self._next_exercise()
+
+    # ---- the trackball ----
+    def _try(self, what: Callable[[], object]) -> object:
+        try:
+            return what()
+        except (HidDeviceError, OSError) as exc:
+            self._lost(exc)
+            return None
+
+    def _lost(self, exc: Exception) -> None:
+        """Unplugged: that ends every live mode on the trackball, too."""
+        if self._gone:
+            return
+        self._gone = True
+        self._log(f"stopped, the trackball doesn't answer: {exc}")
+        self.now = None
+        self._page(self.end_page, "The trackball is gone", "Unplugging it also ended the exercise there; nothing was stored. "
+                   "Plug it in again and open the training once more.", "Close", "")
+
+    def tick(self) -> None:
+        if self._gone or self._ended:
+            return
+        self._try(self._tick)
+
+    def _keep_guide_quiet(self) -> None:
+        """Its ring would open over this window. It comes back by itself when nobody asks any more."""
+        self._pause_at = time.monotonic() + RENEW_MS / 1000
+        pause_guide()
+
+    def _tick(self) -> None:
+        now = time.monotonic()
+        if now >= self._pause_at and self.now is not None:
+            self._keep_guide_quiet()
+        if self._events:
+            if now >= self._renew_at:
+                self._renew_at = now + RENEW_MS / 1000
+                self.client.request_events(LEASE_S)
+            for ev in self.link.poll():
+                self._event(ev)
+        if self._gone or self.now is None or self._paused:
+            return
+        if self.now == SCROLL:
+            if now >= self._state_at:
+                self._state_at = now + STATE_S
+                tel = self.client.probe_telemetry()
+                if tel is not None and not tel.drag_scroll_active:
+                    self._pause("A trackball button switched scrolling off.")
+                    return
+            self._check_stop()
+        elif self._next_at is not None and now >= self._next_at:
+            self._next_task()
+
+    def _event(self, ev) -> None:
+        if self.flicks is None or self.now not in (DIRECTIONS, OWN_GESTURES) or self._paused:
+            return
+        if ev.kind == EVT_GESTURE_AUTO:
+            if ev.auto < AUTO_LEARN:
+                self._pause("A trackball button was pressed, or the ball rested for some minutes.")
+        elif ev.kind == EVT_GESTURE_START and self._next_at is None:
+            self.ring.begin(ev.threshold)
+        elif ev.kind == EVT_GESTURE_MOVE and self._next_at is None:
+            self.ring.move_to(ev.x, ev.y, ev.direction)
+        elif ev.kind == EVT_GESTURE_END:
+            self._flicked(ev.direction)
+
+    # ---- the end ----
+    def _live_off(self) -> None:
+        training.live_off(self.client, self._start_layer)
+
+    def _finish(self) -> None:
+        self.now = self.flicks = None
+
+        def look() -> str:
+            self._live_off()
+            return changed_parts(self.before, self.client.read_all())
+        different = self._try(look)
+        if self._gone:
+            return
+        while self._results.count():
+            w = self._results.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        for row, e in enumerate(e for e in ORDER if e in self.results):
+            name = QLabel(NAMES[e])
+            name.setStyleSheet("font-weight: 600;")
+            b = QPushButton("Again")
+            b.setAutoDefault(False)
+            b.setAccessibleName(f"{NAMES[e]} again")
+            b.clicked.connect(lambda _c=False, k=e: self.again(k))
+            result, left = (QLabel(t) for t in self.results[e])
+            for lbl in (result, left):
+                lbl.setTextFormat(Qt.TextFormat.PlainText)
+                lbl.setWordWrap(lbl is left)
+            for col, w in enumerate((name, result, left, b)):
+                self._results.addWidget(w, row, col)
+        if different:
+            self._page(self.end_page, "Done", f"Something is different from the start: {different}. A trackball button such as "
+                       "“Cycle DPI” does that. It was left as it is; the backup has the settings from before.", "Close", "")
+        else:
+            self._page(self.end_page, "Done. Everything is as it was before",
+                       "Your settings were read again and compared with the start: no difference.", "Close", "",
+                       hint="Next: give a gesture you don't use another action, or show the gestures on the screen while you work.")
+
+    def _end_clicked(self) -> None:
+        self.reject()
+
+    def done(self, result: int) -> None:
+        """Every way out comes through here, Esc and the window's X too."""
+        if not self._ended:
+            self._ended = True
+            self._timer.stop()
+            different = ""
+            if not self._gone:
+                try:
+                    self._live_off()
+                    if self.before is not None:
+                        different = changed_parts(self.before, self.client.read_all())
+                except (HidDeviceError, OSError) as exc:
+                    self._log(f"the trackball didn't answer at the end: {exc}")
+            self.device.on_event = None
+            if different:
+                self._log(f"changed by a trackball button meanwhile: {different}")
+                self.changed.emit()
+        super().done(result)
+
+    @staticmethod
+    def _log(text: str) -> None:
+        get_logger().log(logging.INFO, f"Training: {text}")
+
+
+class TrainingHint(QFrame):
+    """The line in the main window that says once that there is a training."""
+
+    opened = pyqtSignal()
+    closed = pyqtSignal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("trainingHint")
+        self.setStyleSheet("#trainingHint { border: 1px solid palette(highlight); border-radius: 6px; }")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 4, 6, 4)
+        lbl = QLabel("New here? A few short exercises show what the ball can do.")
+        lbl.setWordWrap(True)
+        row.addWidget(lbl, stretch=1)
+        self.btn_open = QPushButton("Training…")
+        self.btn_open.clicked.connect(self.opened.emit)
+        self.btn_close = QPushButton("✕")
+        self.btn_close.setAccessibleName("Don't show this again")
+        self.btn_close.setToolTip("Don't show this again. The training stays in the Help menu.")
+        self.btn_close.setFixedWidth(32)
+        self.btn_close.clicked.connect(self.closed.emit)
+        row.addWidget(self.btn_open)
+        row.addWidget(self.btn_close)
+        self.hide()
+
+
+class TrainingMixin:
+    """For the main window."""
+
+    _training: Optional[TrainingWindow] = None
+
+    def _build_training_hint(self) -> TrainingHint:
+        hint = self.training_hint = TrainingHint()
+        hint.opened.connect(self._open_training)
+        hint.closed.connect(self._training_seen)
+        return hint
+
+    def _training_seen(self) -> None:
+        self.profile_store.update_ui_state(**{SEEN_KEY: True})
+        self.training_hint.hide()
+
+    def _update_training_hint(self) -> None:
+        """After connecting: only for a real trackball that can do something in there."""
+        show = False
+        if self._real_device() is not None and self._preview is None and not self.profile_store.load_ui_state().get(SEEN_KEY):
+            panel = self.custom_fw_panel
+            cfg = panel.cfg if self._has_custom_fw else None
+            locked = training.locked(panel.telemetry if self._has_custom_fw else None, cfg)
+            show = any(not locked[e] for e in ORDER)
+        self.training_hint.setVisible(show)
+
+    def _open_training(self) -> None:
+        if self._training is not None:
+            self._to_front(self._training)
+            return
+        if self._blocked_in_preview("The training") or self._blocked_by_flash("The training"):
+            return
+        if self._real_device() is None:
+            self._report("Connect a trackball for the training.", 6000)
+            return
+        if not self._confirm_unsaved("the training"):
+            return
+        device = self._real_device()  # saving may have found that it is gone
+        if device is None:
+            self._report("The trackball is no longer connected.", 6000)
+            return
+        self._training_seen()
+        self._close_button_test()
+        self.info_page.release()
+        dlg = self._training = TrainingWindow(
+            device, self._called().screen,
+            backup=self._flash_tools("the training", "pre_training")[3], open_page=self.show_page, parent=self)
+        dlg.changed.connect(self._training_changed)
+        dlg.finished.connect(self._training_closed)
+        dlg.show()
+
+    def _training_closed(self, _result: int = 0) -> None:
+        dlg, self._training = self._training, None
+        if dlg is not None:
+            dlg.deleteLater()
+
+    def _close_training(self) -> None:
+        if self._training is not None:
+            self._training.close()
+
+    def _training_changed(self) -> None:
+        QTimer.singleShot(0, self._read_after_training)
+
+    def _read_after_training(self) -> None:
+        """A trackball button changed a setting: show it, or the next save would undo it."""
+        if self.device.connected:  # not while Kloopy is closing
+            self.refresh_device_list(connect_initial=True)
+
+    def _trackball_taken(self) -> bool:
+        """A window is open that the other readers have to wait for."""
+        return self._training is not None or self._flash_dialog_open()

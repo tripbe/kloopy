@@ -377,7 +377,7 @@ class TrackballInfoMixin:
         self.info_page = TrackballInfoPage(
             find=lambda: self._find_trackballs(), in_window=self._info_device, belongs=self._is_window_trackball,
             macros=lambda: self.macro_editor.stored_usage() if self._preview is None else None,
-            open_device=lambda found: self._device_for(found), paused=self._flash_dialog_open)
+            open_device=lambda found: self._device_for(found), paused=self._trackball_taken)
         return self.info_page
 
     def _info_device(self):
