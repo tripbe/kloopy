@@ -34,7 +34,8 @@ from .profiles import default_config_dir
 
 DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION = "directions", "own", "scroll", "sniper", "acceleration"
 LONG = "long"  # short and long flicks: an experiment, measured here (long_flicks.py)
-EXERCISES = (DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION, LONG)
+BLIND, SPEED, MAZE = GAMES = ("blind", "speed", "maze")  # training_games.py
+EXERCISES = (DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION, LONG, *GAMES)
 MIN_GESTURES = 3  # fewer of one's own: nothing to practise
 
 NO_KLOOPY = "Needs Kloopy's firmware on the trackball."
@@ -53,7 +54,8 @@ def locked(tel: Optional[LiveTelemetry], cfg: Optional[CustomFwConfig], own_gest
     gestures = NEWER if not (tel.has_events and tel.has_ball_keys) else "" if cfg.gestures.enabled else GESTURES_OFF
     live = "" if tel.has(CAP_RUNTIME) else NEWER
     return {DIRECTIONS: gestures, OWN_GESTURES: gestures or (FEW_GESTURES if own_gestures < MIN_GESTURES else ""),
-            SCROLL: live, SNIPER: live, ACCELERATION: "", LONG: gestures}
+            SCROLL: live, SNIPER: live, ACCELERATION: "", LONG: gestures, BLIND: "", SPEED: "",
+            MAZE: ""}
 
 
 # Actions that start what an exercise is about, and what they are called in the list of actions

@@ -73,6 +73,9 @@ the size of the targets, putting acceleration back and keeping it, pausing the g
 Before each exercise: a moving picture and how to set it up. Results stay in `training-results.json` (`training_stats.py`),
 without anything about the trackball.
 
+Games (`training_games.py`): blind test, find your speed, maze. To try on real trackballs: is the maze too narrow, and do
+the suggested speeds make sense?
+
 **Next:** A help topic.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):

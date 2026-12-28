@@ -362,6 +362,70 @@ class AccelerationPicture(_OnScreen):
         self.screen(p, 6)
 
 
+class SpeedPicture(_OnScreen):
+    WORDS = "The ball is rolled twice, as far each time. With a low speed the pointer goes a short way, with a high one far."
+    CAPTIONS = ((0.0, "Low speed: precise, but a long way to roll."), (0.50, "High speed: quick, but easy to overshoot."))
+    SECONDS = 6.0
+    STILL = 0.40
+    FAR = (60.0, 130.0)
+
+    @property
+    def _second(self) -> bool:
+        return self.t >= 0.50
+
+    @property
+    def _go(self) -> float:
+        start = 0.56 if self._second else 0.08
+        return between(self.t, start, start + 0.26)
+
+    @property
+    def rolled(self) -> float:
+        return 110 * self._go
+
+    @property
+    def pointer(self) -> float:
+        return 175 + self.FAR[self._second] * self._go
+
+    def draw(self, p: QPainter) -> None:
+        self.screen(p, 6)
+
+
+class BlindPicture(SpeedPicture):
+    WORDS = "The ball is rolled twice. The pointer moves differently with setting A and setting B."
+    CAPTIONS = ((0.0, "Setting A…"), (0.50, "…or setting B? You don't know which is which."))
+
+    def draw(self, p: QPainter) -> None:
+        super().draw(p)
+        self.key(p, QRectF(38, 14, 36, 28), "A", lit=not self._second)
+        self.key(p, QRectF(86, 14, 36, 28), "B", lit=self._second)
+
+
+class MazePicture(MovingPicture):
+    WORDS = "The pointer follows a path with corners that gets narrower and narrower, without leaving it."
+    CAPTIONS = ((0.0, "Follow the path without leaving it."), (0.60, "It gets narrower: Sniper helps."))
+    SECONDS = 6.0
+    STILL = 0.55
+    PATH = ((168, 150), (212, 40), (256, 140), (296, 60), (336, 130))
+    WIDTHS = (26, 20, 14, 9)
+
+    @property
+    def at(self) -> QPointF:
+        way = between(self.t, 0.06, 0.92) * (len(self.PATH) - 1)
+        i = min(int(way), len(self.PATH) - 2)
+        a, b = QPointF(*self.PATH[i]), QPointF(*self.PATH[i + 1])
+        return a + (b - a) * (way - i)
+
+    def draw(self, p: QPainter) -> None:
+        at = self.at
+        self.ball(p, QPointF(80, 95), 52, (at.x(), at.y()))
+        for i, width in enumerate(self.WIDTHS):
+            pen = QPen(self.color(QPalette.ColorRole.Mid), width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(*self.PATH[i]), QPointF(*self.PATH[i + 1]))
+        self.pointer_at(p, at)
+
+
 class LongFlickPicture(MovingPicture):
     WORDS = ("The ball is flicked a short way and the inner of two rings lights up. Flicked further in the same direction, "
              "the outer ring lights up.")

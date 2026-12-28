@@ -4,6 +4,7 @@ it was right, how long it took, what still goes wrong. No serial number and noth
 A run is {"day", "right", "of", "seconds", "missed"} for exercises with tasks, and {"day", "pair"} for the ones that
 compare two settings: pair = {name: [seconds for a target, targets, missed]}. Skipped exercises aren't kept.
 Short and long flicks also keep "flicks": [[a long one was asked for, how far it went]] and "dpi" (long_flicks.py).
+Games: {"what", "chose"} for the blind test, {"speeds": [[DPI, score]]} for Find your speed.
 """
 
 from __future__ import annotations
@@ -37,6 +38,12 @@ def _good(run: Any) -> bool:
     if pair is not None:
         return isinstance(pair, dict) and len(pair) == 2 and all(
             isinstance(v, list) and len(v) == 3 and all(number(x) for x in v) and v[1] for v in pair.values())
+    if "chose" in run:
+        return isinstance(run["chose"], str) and isinstance(run.get("what"), str)
+    speeds = run.get("speeds")
+    if speeds is not None:
+        return isinstance(speeds, list) and all(
+            isinstance(v, list) and len(v) == 2 and all(number(x) for x in v) for v in speeds)
     missed = run.get("missed", [])
     return (all(number(run.get(k)) for k in ("right", "of", "seconds")) and run["of"] > 0
             and isinstance(missed, list) and all(isinstance(m, str) for m in missed))
@@ -68,6 +75,15 @@ def clear(base: Optional[Path] = None) -> None:
     _path(base).unlink(missing_ok=True)
 
 
+def speed_scores(runs: List[dict]) -> Dict[int, List[float]]:
+    """DPI → its scores."""
+    found: Dict[int, List[float]] = {}
+    for run in runs:
+        for dpi, score in run.get("speeds", []):
+            found.setdefault(int(dpi), []).append(float(score))
+    return found
+
+
 def weak(runs: List[dict]) -> List[str]:
     """What went wrong in the last runs, most often first."""
     return [name for name, _n in Counter(m for r in runs[-RECENT:] for m in r.get("missed", [])).most_common()]
@@ -82,6 +98,12 @@ def summary(runs: List[dict]) -> str:
     """The last run against the ones before it."""
     if not runs:
         return ""
+    if "speeds" in runs[-1]:
+        return ""  # the game says it
+    if "chose" in runs[-1]:
+        what = runs[-1]["what"]
+        chosen = Counter(r["chose"] or "no difference" for r in runs if r.get("what") == what)
+        return "So far: " + ", ".join(f"{name} {n}×" for name, n in chosen.most_common(4))
     count = f"{len(runs)} round{'s' if len(runs) > 1 else ''}"
     if "pair" in runs[-1]:
         names = list(runs[-1]["pair"])

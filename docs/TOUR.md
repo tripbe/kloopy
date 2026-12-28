@@ -348,6 +348,13 @@ five steps at most:
 6. **Short and long** (an experiment): flick into the inner or the outer ring. No firmware can use this yet; it shows whether
    the two can be told apart. The flick distance is raised for it and put back.
 
+There are also three **games**, on the first and the last page:
+
+- **Blind test:** two settings as A and B, without knowing which is which: pointer acceleration on and off, or two speeds for
+  the pointer or for Sniper. Say which felt better, then see what it was.
+- **Find your speed:** five targets, each with another pointer speed. After three rounds Kloopy suggests one.
+- **Maze:** follow a path that gets narrower and narrower. Good for practising Sniper.
+
 Before each exercise, a page shows with a moving picture what it is for and how to set it up, and tells you if one of your
 buttons does it already. The last page compares your results with earlier rounds: your best, what still goes wrong (it is
 asked more often next time), and how long you took. These statistics stay on your computer, and you can delete them there.
@@ -356,10 +363,10 @@ asked more often next time), and how long you took. These statistics stay on you
 
 Kloopy saves a backup first. In the first two exercises the pointer stands still and no action is carried out. You don't
 need to hold a button, but holding one works too. Space or Enter skips the whole exercise and Esc ends the training. To get the
-pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored unless you choose to keep the acceleration
-setting. If you press a button
+pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored unless you choose to keep a setting
+that you tried. If you press a button
 that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile. If the
-acceleration or the short and long exercise is cut off, Kloopy offers to put your settings back the next time the trackball connects.
+acceleration or the short and long exercise, or a game, is cut off, Kloopy offers to put your settings back the next time the trackball connects.
 
 ### Settings memory: what "All features" changes
 
