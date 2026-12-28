@@ -158,7 +158,7 @@ class WindowTests(tb.ButtonTestCase):
         dlg.btn_go.click()
         for _ in range(60):
             self.step(dlg)
-            self.assertEqual(dlg.btn_go.text(), "Skip")
+            self.assertEqual(dlg.btn_go.text(), "Skip (Space)")
 
     def test_holding_a_button_out_of_habit_works_too(self):
         dlg = self.open()
@@ -167,7 +167,7 @@ class WindowTests(tb.ButtonTestCase):
         for _ in range(4):
             at = dlg.flicks.at
             self.press(dlg)
-            self.assertEqual(dlg.btn_go.text(), "Skip")
+            self.assertEqual(dlg.btn_go.text(), "Skip (Space)")
             self.assertIn("don't need a button", dlg.lbl_last.text())
             self.assertEqual(self.main._auto_state[0], AUTO_PRACTICE)
             self.right(dlg)
@@ -182,7 +182,7 @@ class WindowTests(tb.ButtonTestCase):
         self.main._events_until = self.now + 10
         self.main.simulate_auto_gestures(AUTO_OFF)
         self.step(dlg)
-        self.assertEqual(dlg.btn_go.text(), "Go On")
+        self.assertEqual(dlg.btn_go.text(), "Go On (Space)")
 
     def test_two_quick_presses_pause(self):
         dlg = self.open()
@@ -190,14 +190,14 @@ class WindowTests(tb.ButtonTestCase):
         self.step(dlg)
         self.press(dlg)
         self.press(dlg)
-        self.assertEqual((dlg.lbl_title.text(), dlg.btn_go.text()), ("Paused", "Go On"))
+        self.assertEqual((dlg.lbl_title.text(), dlg.btn_go.text()), ("Paused", "Go On (Space)"))
         dlg.btn_go.click()
         self.step(dlg)
-        self.assertEqual(dlg.btn_go.text(), "Skip")
+        self.assertEqual(dlg.btn_go.text(), "Skip (Space)")
         self.to_scrolling(dlg)
         self.main._rt_drag_scroll = False
         self.step(dlg, 1)
-        self.assertEqual(dlg.btn_go.text(), "Go On")
+        self.assertEqual(dlg.btn_go.text(), "Go On (Space)")
 
     def test_keys(self):
         dlg = self.open()
@@ -207,6 +207,44 @@ class WindowTests(tb.ButtonTestCase):
         self.assertEqual(len(dlg.flicks.missed), 1)
         QTest.keyClick(dlg, Qt.Key.Key_Escape)
         self.assertIsNone(self.win._training)
+
+    def test_p_gives_the_pointer_back(self):
+        dlg = self.open()
+        self.assertTrue(dlg.btn_pause.isHidden())
+        dlg.btn_go.click()
+        self.step(dlg)
+        self.assertFalse(dlg.btn_pause.isHidden())
+        QTest.keyClick(dlg, Qt.Key.Key_P)
+        self.assertEqual((self.main._auto_state[0], dlg.btn_go.text()), (AUTO_OFF, "Go On (Space)"))
+        self.assertTrue(dlg.btn_pause.isHidden())
+        for _ in range(5):
+            self.step(dlg)
+        self.assertTrue(dlg._paused)
+        dlg.setFocus()  # not on a button
+        QTest.keyClick(dlg, Qt.Key.Key_Space)
+        self.step(dlg)
+        self.assertEqual((self.main._auto_state[0], dlg.btn_go.text()), (AUTO_PRACTICE, "Skip (Space)"))
+        self.assertEqual(dlg.flicks.missed, [])  # going on isn't skipping
+        self.to_scrolling(dlg)
+        QTest.keyClick(dlg, Qt.Key.Key_P)
+        self.assertFalse(self.main._rt_drag_scroll)
+        with mock.patch.object(dlg, "underMouse", lambda: True):
+            QTest.keyClick(dlg, Qt.Key.Key_P)
+        self.assertTrue(self.main._rt_drag_scroll)
+
+    def test_keys_on_the_last_page(self):
+        dlg = self.open()
+        self.to_scrolling(dlg)
+        dlg._skip()
+        self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
+        QTest.keyClick(dlg, Qt.Key.Key_P)  # nothing to pause
+        self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
+        QTest.keyClick(dlg, Qt.Key.Key_1)
+        self.assertEqual(dlg.now, SCROLL)
+        dlg._finish()
+        with mock.patch.object(dlg, "_open_page") as page:
+            QTest.keyClick(dlg, Qt.Key.Key_G)
+            page.assert_called_once_with("gestures")
 
     def test_every_way_out_switches_it_off(self):
         for way in ("reject", "close"):

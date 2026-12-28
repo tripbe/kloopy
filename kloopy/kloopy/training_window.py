@@ -11,7 +11,7 @@ window's connection, so the button test and the Trackball Info page have to let 
 
 In practice mode the pointer stands still: Space or Enter skips, Esc ends. The firmware ends that mode at any
 trackball button. Most people hold one for a gesture out of habit, so it is switched on again at once and holding a
-button works just as well; two quick presses pause and give the pointer back.
+button works just as well; two quick presses pause and give the pointer back. So does P. Each button shows its key.
 """
 
 from __future__ import annotations
@@ -240,6 +240,7 @@ class TrainingWindow(QDialog):
         self.now: Optional[str] = None  # the exercise on screen
         self.flicks: Optional[Flicks] = None
         self._todo: List[str] = []
+        self._again: List[Tuple[int, QPushButton]] = []  # on the last page: key → button
         self._start_layer: Optional[int] = None
         self._events = self._paused = self._gone = self._ended = False
         self._practising = False  # the trackball has said that practice mode is on
@@ -323,7 +324,11 @@ class TrainingWindow(QDialog):
         self.btn_end = QPushButton("Close")
         self.btn_end.setAutoDefault(False)
         self.btn_end.clicked.connect(self._end_clicked)
-        self.btn_page = QPushButton("Open the Gestures Page")
+        self.btn_pause = QPushButton("Pause (P)")
+        self.btn_pause.setAutoDefault(False)
+        self.btn_pause.setToolTip("Gives the pointer back")
+        self.btn_pause.clicked.connect(self._toggle_pause)
+        self.btn_page = QPushButton("Open the Gestures Page (G)")
         self.btn_page.setAutoDefault(False)
         self.btn_page.clicked.connect(lambda: self._leave_for("gestures"))
         self.btn_go = QPushButton("Start")
@@ -333,6 +338,7 @@ class TrainingWindow(QDialog):
         buttons.addWidget(self.btn_end)
         buttons.addStretch()
         buttons.addWidget(self.btn_page)
+        buttons.addWidget(self.btn_pause)
         buttons.addWidget(self.btn_go)
         v.addLayout(buttons)
 
@@ -343,9 +349,10 @@ class TrainingWindow(QDialog):
         self.lbl_hint.setText(hint)
         self.lbl_hint.setVisible(bool(hint))
         self.lbl_last.setVisible(page in (self.ring, self.strip))
-        self.btn_go.setText(go)
+        self.btn_go.setText(f"{go} (Space)")
         self.btn_go.setVisible(bool(go))
-        self.btn_end.setText(end)
+        self.btn_end.setText(f"{end} (Esc)")
+        self.btn_pause.setVisible(page in (self.ring, self.strip) and not self._paused)
         self.btn_end.setVisible(bool(end))
         self.btn_page.setVisible(page is self.end_page and not self._gone)
         steps = []
@@ -419,6 +426,32 @@ class TrainingWindow(QDialog):
         self.reject()
         self._open_page(page)
 
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        """The keys on the buttons, wherever the focus is. A button that has it takes Space itself; Enter and Esc
+        are QDialog's."""
+        key = event.key()
+        again = next((b for k, b in self._again if k == key), None)
+        if event.isAutoRepeat() or event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            super().keyPressEvent(event)
+        elif key == Qt.Key.Key_Space and self.btn_go.isEnabled() and not self.btn_go.isHidden():
+            self._go()
+        elif key == Qt.Key.Key_P and self.stack.currentWidget() in (self.ring, self.strip) and not self._gone:
+            self._toggle_pause()
+        elif key == Qt.Key.Key_G and not self.btn_page.isHidden():
+            self.btn_page.click()
+        elif again is not None and self.stack.currentWidget() is self.end_page and not self._gone:
+            again.click()
+        else:
+            super().keyPressEvent(event)
+
+    def _toggle_pause(self) -> None:
+        if self._paused:
+            self._go_on()
+            return
+        self._try(lambda: training.live_off(self.client))
+        if not self._gone:
+            self._pause("")
+
     # ---- one exercise after the other ----
     def _go(self) -> None:
         """Start, Skip, Go On, Start Scrolling or Close: whatever the button says now."""
@@ -472,7 +505,7 @@ class TrainingWindow(QDialog):
                 return True
             return self._practice_on()
         if self.now == SCROLL and not self.underMouse():
-            self.lbl_last.setText("Move the pointer into this window first, then click the button.")
+            self.lbl_last.setText("Move the pointer into this window first, then press Space or click the button.")
             return
         done = self._try(on)
         if self._gone:
@@ -483,7 +516,7 @@ class TrainingWindow(QDialog):
         self._paused, self._state_at = False, time.monotonic() + STATE_S
         if self.now == SCROLL:
             self._page(self.strip, "Bring the mark into the band, then stop", "The ball scrolls now. Small movements are enough.",
-                       "Skip", hint="Space or Enter skips, Esc ends the training.")
+                       "Skip", hint="Space or Enter skips, Esc ends the training, P gives the pointer back.")
             self._count_marks("")
         else:
             self._ask()
@@ -514,7 +547,7 @@ class TrainingWindow(QDialog):
 
     def _pause(self, why: str) -> None:
         self._paused = True
-        self._page(self.stack.currentWidget(), "Paused", f"{why} The pointer moves again. Click “Go On” to continue.", "Go On")
+        self._page(self.stack.currentWidget(), "Paused", f"{why} The pointer moves again. Press Space or click “Go On” to continue.".strip(), "Go On")
 
     def _skip(self) -> None:
         """One task; for scrolling, the whole exercise."""
@@ -542,7 +575,7 @@ class TrainingWindow(QDialog):
         else:
             title = f"Flick the ball {f.asked}"
             text = "You don't need to hold a button here. A short, relaxed movement is enough. The pointer stands still."
-        self._page(self.ring, title, text, "Skip", hint="Space or Enter skips, Esc ends the training. To get the pointer back, press any trackball button twice quickly.")
+        self._page(self.ring, title, text, "Skip", hint="Space or Enter skips, Esc ends the training. To get the pointer back, press P, or any trackball button twice quickly.")
         self._show_way()
 
     def _show_way(self) -> None:
@@ -705,10 +738,12 @@ class TrainingWindow(QDialog):
             w = self._results.takeAt(0).widget()
             w.hide()
             w.deleteLater()
+        self._again = []
         for row, e in enumerate(e for e in ORDER if e in self.results):
             name = QLabel(NAMES[e])
             name.setStyleSheet("font-weight: 600;")
-            b = QPushButton("Again")
+            b = QPushButton(f"Again ({row + 1})")
+            self._again.append((Qt.Key.Key_1 + row, b))
             b.setAutoDefault(False)
             b.setAccessibleName(f"{NAMES[e]} again")
             b.clicked.connect(lambda _c=False, k=e: self.again(k))

@@ -346,7 +346,7 @@ a build option switches the jump off entirely (then: hold a button while pluggin
 
 Kloopy saves a backup first. In the first two exercises the pointer stands still and no action is carried out. You don't
 need to hold a button, but holding one works too. Space or Enter skips a task and Esc ends the training. To get the
-pointer back, press any trackball button twice quickly. Nothing is stored; if you press a button
+pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored; if you press a button
 that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile.
 
 ### Settings memory: what "All features" changes
