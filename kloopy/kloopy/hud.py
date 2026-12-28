@@ -298,12 +298,13 @@ def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] =
 KC_TRNS = 0x0001
 
 
-def load_layer_names(model_id: str) -> Dict[int, str]:
-    """The layer names the user gave in Kloopy (layer_names.json); {} if none."""
+def load_layer_names(model_id: str, serial: str = "") -> Dict[int, str]:
+    """The layer names the user gave in Kloopy (layer_names.json): the trackball's own (by
+    serial number), else its model's; {} if none."""
     from .macros import MacroNames  # late import: keeps the guide's start light
 
     try:
-        return MacroNames(filename="layer_names.json").get(model_id)
+        return MacroNames(filename="layer_names.json").get(model_id, serial)
     except Exception:
         return {}
 
@@ -319,12 +320,13 @@ def layer_names_with_defaults(model, stored: Dict[int, str]) -> Dict[int, str]:
     return names
 
 
-def load_macro_names(model_id: str) -> Dict[int, str]:
-    """The macro names the user gave in Kloopy (macro_names.json); {} if none."""
+def load_macro_names(model_id: str, serial: str = "") -> Dict[int, str]:
+    """The macro names the user gave in Kloopy (macro_names.json): the trackball's own, else
+    its model's; {} if none."""
     from .macros import MacroNames
 
     try:
-        return MacroNames().get(model_id)
+        return MacroNames().get(model_id, serial)
     except Exception:
         return {}
 
@@ -337,11 +339,12 @@ def apply_action_names() -> None:
     set_action_names(load_action_names())
 
 
-def load_action_names_per_layer(model_id: str) -> Dict[int, Dict[int, str]]:
-    """The names the user gave to actions on one layer only: layer → keycode → name."""
+def load_action_names_per_layer(model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
+    """The names the user gave to actions on one layer only: layer → keycode → name, the
+    trackball's own, else its model's."""
     from .macros import load_layer_action_names
 
-    return load_layer_action_names(model_id)
+    return load_layer_action_names(model_id, serial=serial)
 
 
 def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
@@ -437,12 +440,13 @@ class DeviceLink:
         self.labels_at = time.monotonic()
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
-        self.macro_names = load_macro_names(self.device.model.model_id)
+        model_id = self.device.model.model_id  # with the serial: this trackball's own names
+        self.macro_names = load_macro_names(model_id, serial=self.serial)
         self.layer_names = layer_names_with_defaults(
-            self.device.model, load_layer_names(self.device.model.model_id))
+            self.device.model, load_layer_names(model_id, serial=self.serial))
         if self.sets_action_names:
             apply_action_names()
-        self.action_names = load_action_names_per_layer(self.device.model.model_id)
+        self.action_names = load_action_names_per_layer(model_id, serial=self.serial)
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col
