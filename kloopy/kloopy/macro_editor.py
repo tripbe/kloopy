@@ -207,7 +207,7 @@ class MacroEditor(QWidget):
 
         bottom = QHBoxLayout()
         self.btn_assign = QPushButton("Set on selected button")
-        self.btn_assign.setToolTip("Give this macro to the button that is selected in the picture")
+        self.btn_assign.setToolTip("Write the macros to the trackball and give this one to the button that is selected in the picture")
         self.btn_assign.clicked.connect(self._assign)
         self.btn_revert = QPushButton("Cancel")
         self.btn_revert.setToolTip("Drop the changes since the last Done")
@@ -614,8 +614,9 @@ class MacroEditor(QWidget):
 
     def _assign(self) -> None:
         if 0 <= self._current < len(self._slots):
-            if self.is_dirty():
-                self.statusMessage.emit("Assigned. Click Done to write the macro to the trackball.")
+            # the macro first: a button must not run what the slot held before
+            if self.is_dirty() and not self.save_to_device():
+                return
             self.assignRequested.emit(self._current)
 
     def _sync_recorder_options(self) -> None:

@@ -170,6 +170,38 @@ class PageTests(unittest.TestCase):
         self.assertTrue(self.ed.lbl_rec_notice.isHidden())
         rec.setChecked(False)
 
+    def test_an_unfinished_shortcut_leaves_no_modifier_behind(self):
+        rec, meta, key = self.ed.recorder, int(Qt.Key.Key_Meta), int(Qt.Key.Key_A)
+        for before, want in (([], []), ([("down", key), ("up", key)], [("tap", kc("a"))])):
+            self.ed.revert()
+            rec.setChecked(True)
+            for t, (kind, k) in enumerate(before + [("down", int(Qt.Key.Key_Shift)), ("down", meta)]):
+                rec.feed(kind, k, t)
+            self.focus_goes_to(None)
+            self.assertEqual(self.slot(), want)
+        self.ed.revert()
+        rec.setChecked(True)  # Win pressed and let go is meant
+        rec.feed("down", meta, 0)
+        rec.feed("up", meta, 20)
+        self.focus_goes_to(None)
+        self.assertEqual([k for k, _v in self.slot()], ["down", "up"])
+
+    def test_set_on_selected_button_saves_the_macro_first(self):
+        self.ed.append_steps([MacroStep("text", "hello")])
+        order = []
+        with mock.patch.object(self.dev, "write_macro_buffer", side_effect=lambda _d: order.append("macro")), \
+                mock.patch.object(self.win, "_apply_keycode_to_selected", side_effect=lambda _k: order.append("button")):
+            self.ed.btn_assign.click()
+        self.assertEqual(order, ["macro", "button"])
+        self.assertFalse(self.ed.is_dirty())
+        self.ed.append_steps([MacroStep("text", "more")])
+        with mock.patch.object(self.dev, "write_macro_buffer", side_effect=OSError("gone")), \
+                mock.patch.object(me.QMessageBox, "warning") as warned, \
+                mock.patch.object(self.win, "_apply_keycode_to_selected") as assigned:
+            self.ed.btn_assign.click()
+        warned.assert_called_once()
+        assigned.assert_not_called()
+
     def test_own_dialog_stops_without_the_note(self):
         dlg = QDialog(self.win)
         dlg.show()
