@@ -147,12 +147,49 @@ class WindowTests(tb.ButtonTestCase):
         self.step(dlg, 1)
         self.assertEqual((dlg._marks, dlg._stops), (1, 0))
 
-    def test_a_button_pauses(self):
+    def press(self, dlg):
+        self.main.simulate_auto_gestures(AUTO_OFF)
+        self.step(dlg)
+        self.step(dlg)
+
+    def test_it_doesnt_pause_by_itself(self):
+        """The firmware answers each request for events with the mode, first with "off"."""
+        dlg = self.open()
+        dlg.btn_go.click()
+        for _ in range(60):
+            self.step(dlg)
+            self.assertEqual(dlg.btn_go.text(), "Skip")
+
+    def test_holding_a_button_out_of_habit_works_too(self):
         dlg = self.open()
         dlg.btn_go.click()
         self.step(dlg)
+        for _ in range(4):
+            at = dlg.flicks.at
+            self.press(dlg)
+            self.assertEqual(dlg.btn_go.text(), "Skip")
+            self.assertIn("don't need a button", dlg.lbl_last.text())
+            self.assertEqual(self.main._auto_state[0], AUTO_PRACTICE)
+            self.right(dlg)
+            self.assertEqual(dlg.flicks.at, at + 1)
+        self.assertEqual(dlg.flicks.first_try, 4)
+
+    def test_a_long_rest_pauses(self):
+        dlg = self.open()
+        dlg.btn_go.click()
+        self.step(dlg)
+        self.now += 180
+        self.main._events_until = self.now + 10
         self.main.simulate_auto_gestures(AUTO_OFF)
         self.step(dlg)
+        self.assertEqual(dlg.btn_go.text(), "Go On")
+
+    def test_two_quick_presses_pause(self):
+        dlg = self.open()
+        dlg.btn_go.click()
+        self.step(dlg)
+        self.press(dlg)
+        self.press(dlg)
         self.assertEqual((dlg.lbl_title.text(), dlg.btn_go.text()), ("Paused", "Go On"))
         dlg.btn_go.click()
         self.step(dlg)

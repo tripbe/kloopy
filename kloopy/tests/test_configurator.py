@@ -657,6 +657,7 @@ class GestureEventTests(unittest.TestCase):
 
     def test_mock_lease_and_gesture(self):
         from kloopy.custom_channel import (
+            EVT_GESTURE_AUTO,
             EVT_GESTURE_END,
             EVT_GESTURE_MOVE,
             EVT_GESTURE_START,
@@ -670,6 +671,7 @@ class GestureEventTests(unittest.TestCase):
         dev.simulate_gesture([(50, 0, 0)], fired=0)
         self.assertIsNone(dev.read_event(), "nothing without a lease")
         self.assertEqual(client.request_events(10), 10)
+        self.assertEqual(parse_event(dev.read_event()).kind, EVT_GESTURE_AUTO)  # the answer says the mode
         dev.simulate_gesture([(-5, 3, GESTURE_NONE), (-60, 2, 4)], fired=4)
         events = []
         while (r := dev.read_event()) is not None:

@@ -539,7 +539,8 @@ class ReaderThreadTests(unittest.TestCase):
                 self.assertFalse(ctl._renew.isActive())
                 got = []
                 orig = ctl.handle
-                ctl.handle = lambda link, ev: (got.append(ev.kind), orig(link, ev))
+                # each renewal is answered with the mode, too
+                ctl.handle = lambda link, ev: (ev.kind != cc.EVT_GESTURE_AUTO and got.append(ev.kind), orig(link, ev))
                 dev.simulate_gesture([(60, 0, 0)])
                 self.assertTrue(self._wait_for(lambda: len(got) == 3), "the events reached the controller")
                 self.assertEqual(got, [cc.EVT_GESTURE_START, cc.EVT_GESTURE_MOVE, cc.EVT_GESTURE_END])

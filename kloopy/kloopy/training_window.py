@@ -9,7 +9,9 @@ The window blocks the main window. That holds back everything there that would w
 switching the profile, also from the guide's menu, all of them look for an open modal window. It uses the main
 window's connection, so the button test and the Trackball Info page have to let go of theirs meanwhile.
 
-In practice mode the pointer stands still: Space or Enter skips, Esc ends, and any trackball button pauses.
+In practice mode the pointer stands still: Space or Enter skips, Esc ends. The firmware ends that mode at any
+trackball button. Most people hold one for a gesture out of habit, so it is switched on again at once and holding a
+button works just as well; two quick presses pause and give the pointer back.
 """
 
 from __future__ import annotations
@@ -64,6 +66,8 @@ CLOCKWISE = (6, 7, 0, 1, 2, 3, 4, 5)  # from the top
 MARKS = 5
 TICK_MS = 25
 SHOW_S = 0.7  # how long a right answer is shown before the next task
+TWICE_S = 0.5  # two presses within this time pause
+REST_S = 170  # the firmware ends practice mode after 180 s without movement (PK_GESTURE_LEARN_MS)
 STATE_S = 0.5  # between two looks whether Drag Scroll is still on
 STILL_S = 0.6  # without movement for this long: stopped
 
@@ -238,6 +242,8 @@ class TrainingWindow(QDialog):
         self._todo: List[str] = []
         self._start_layer: Optional[int] = None
         self._events = self._paused = self._gone = self._ended = False
+        self._practising = False  # the trackball has said that practice mode is on
+        self._pressed_at = self._moved_at = -1000.0
         self._next_at: Optional[float] = None  # a right answer is being shown until then
         self._renew_at = self._state_at = self._pause_at = 0.0
         self._build()
@@ -464,10 +470,7 @@ class TrainingWindow(QDialog):
             if self.now == SCROLL:
                 self.client.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_ON)
                 return True
-            self._keep_guide_quiet()  # before it hears of practice mode
-            self.link.poll()  # what is left from before the pause
-            self.client.request_events(LEASE_S)
-            return self.client.set_learning(AUTO_PRACTICE)
+            return self._practice_on()
         if self.now == SCROLL and not self.underMouse():
             self.lbl_last.setText("Move the pointer into this window first, then click the button.")
             return
@@ -485,9 +488,33 @@ class TrainingWindow(QDialog):
         else:
             self._ask()
 
+    def _practice_on(self) -> bool:
+        self._keep_guide_quiet()  # before it hears of practice mode
+        self.link.poll()  # what is left from before
+        # The answer to this request says "off", and comes when practice mode is on already: _event()
+        # doesn't take that for a button.
+        self._practising, self._moved_at = False, time.monotonic()
+        self.client.request_events(LEASE_S)
+        return bool(self.client.set_learning(AUTO_PRACTICE))
+
+    def _button_pressed(self) -> None:
+        """Practice mode went off: a button, or a long rest."""
+        now = time.monotonic()
+        twice, self._pressed_at = now - self._pressed_at < TWICE_S, now
+        if now - self._moved_at >= REST_S:
+            self._pause("The ball rested for some minutes.")
+        elif twice:
+            self._pause("You pressed a trackball button twice.")
+        else:
+            self.ring.rest()
+            if self._next_at is None:
+                self.lbl_last.setText("You don't need a button here, just flick. Holding one is fine too.")
+            if not self._practice_on():
+                self._pause("The trackball didn't start practice mode.")
+
     def _pause(self, why: str) -> None:
         self._paused = True
-        self._page(self.stack.currentWidget(), "Paused", f"{why} The pointer moves again.", "Go On")
+        self._page(self.stack.currentWidget(), "Paused", f"{why} The pointer moves again. Click “Go On” to continue.", "Go On")
 
     def _skip(self) -> None:
         """One task; for scrolling, the whole exercise."""
@@ -511,11 +538,11 @@ class TrainingWindow(QDialog):
         f = self.flicks
         own = self.now == OWN_GESTURES
         if own:
-            title, text = f"“{f.asked}”: which way?", "Flick the ball the way you would for this action. Nothing is carried out."
+            title, text = f"“{f.asked}”: which way?", "Flick the ball the way you would for this action, without a button. Nothing is carried out."
         else:
             title = f"Flick the ball {f.asked}"
-            text = "A short, relaxed movement is enough. The pointer stands still, and nothing is carried out."
-        self._page(self.ring, title, text, "Skip", hint="Space or Enter skips, Esc ends the training, a trackball button pauses.")
+            text = "You don't need to hold a button here. A short, relaxed movement is enough. The pointer stands still."
+        self._page(self.ring, title, text, "Skip", hint="Space or Enter skips, Esc ends the training. To get the pointer back, press any trackball button twice quickly.")
         self._show_way()
 
     def _show_way(self) -> None:
@@ -646,9 +673,15 @@ class TrainingWindow(QDialog):
         if self.flicks is None or self.now not in (DIRECTIONS, OWN_GESTURES) or self._paused:
             return
         if ev.kind == EVT_GESTURE_AUTO:
-            if ev.auto < AUTO_LEARN:
-                self._pause("A trackball button was pressed, or the ball rested for some minutes.")
-        elif ev.kind == EVT_GESTURE_START and self._next_at is None:
+            if ev.auto >= AUTO_LEARN:
+                self._practising = True
+            elif self._practising:
+                self._button_pressed()
+            return
+        self._moved_at = time.monotonic()
+        if not self._practising:
+            return  # a stroke from before
+        if ev.kind == EVT_GESTURE_START and self._next_at is None:
             self.ring.begin(ev.threshold)
         elif ev.kind == EVT_GESTURE_MOVE and self._next_at is None:
             self.ring.move_to(ev.x, ev.y, ev.direction)

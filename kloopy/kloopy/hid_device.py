@@ -819,6 +819,7 @@ class MockPloopyDevice:
         self._events_until = 0.0
         self._events: List[bytes] = []
         self._evt_seq = 0
+        self._auto_state = (0, 0x03, 40)  # what simulate_auto_gestures set: mode, flags, threshold
         self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
         self._ext_stored: Dict[Tuple[int, int], bytes] = {}  # what SAVE_OP_COMMIT stored
         self._init_mock_custom_channel()
@@ -999,6 +1000,7 @@ class MockPloopyDevice:
                 lease = min(pkt[3], EVT_MAX_LEASE_S)
                 self._events_until = time.monotonic() + lease if lease else 0.0
                 pkt[3], pkt[4] = lease, 0x01
+                self.simulate_auto_gestures(*self._auto_state)  # told after each request, also when it is off
                 return bytes(pkt)
             sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD) else 0
             if val_id == VAL_SYSINFO:
@@ -1049,6 +1051,7 @@ class MockPloopyDevice:
 
     def simulate_auto_gestures(self, mode: int, flags: int = 0x03, threshold: int = 40) -> None:
         """Gestures without a held button switched on or off (custom_channel.AUTO_*)."""
+        self._auto_state = (mode, flags, threshold)
         self._emit(EVT_GESTURE_AUTO, bytes([mode, 0, flags, self.active_layer & 0xFF,
                                              (threshold >> 8) & 0xFF, threshold & 0xFF]))
 
