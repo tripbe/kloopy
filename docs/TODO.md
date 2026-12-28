@@ -4,6 +4,19 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
+## For 0.7.1 (agreed 2026-12-28)
+
+- **"Open a program…" doesn't work on Windows and macOS** (reported by the user, both on 2026-12-28). On the M1 the macro
+  was written and put on a button, then undone. The stored steps are right, and the dialog works there in a test. Not
+  known yet: what happens when the button is pressed. Suspected, not confirmed: the firmware sends Cmd+Space / Win+R
+  without a pause between the keys (`TAP_CODE_DELAY` is 0). Short waits around the tap would need no new firmware.
+- **Recording a macro on Windows** (reported at the same time). Perhaps only never saved: the button was called "Done"
+  until `1bea817`. Test with real keys on Windows. Shortcuts with the Windows key can't be recorded.
+- **Windows app: leave out Qt's OpenSSL plugin** (`qopensslbackend.dll`, with `libssl-3-x64.dll` and
+  `libcrypto-3-x64.dll`, 8 MB). GitHub's build takes them from the build machine, not from our pinned packages, and
+  Kloopy uses Qt's network only for local sockets. Afterwards test downloads and the GitHub build from the app.
+- Still to test on Windows: speed test, training, a macro with umlauts, tray icon, quitting.
+
 ## Ball modes and long flicks: what is left (0.7)
 
 Firmware, app, training and gesture guide are built (DECISIONS 19 and 20). Left: try both on a real trackball. So far

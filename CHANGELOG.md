@@ -6,7 +6,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 ## 0.7.0 (not released yet)
 
 - **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures, scroll
-  with the ball and stop on a mark, hit small targets with Sniper, and compare pointer acceleration on and off, and try short and long flicks. Three games go with it: a blind test of
+  with the ball and stop on a mark, hit small targets with Sniper, compare pointer acceleration on and off, and try short and long flicks. Three games go with it: a blind test of
   two settings, finding your pointer speed, and a maze. It is in the
   Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
   the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep a
@@ -76,6 +76,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 - **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.
+
+Known problems, planned for 0.7.1:
+
+- "Open a program…" may not work on Windows and macOS. If the launcher doesn't open or stays empty, try "Wait Longer" in
+  the Try It window, or add short waits between the first steps.
+- Recording a macro was reported not to work on Windows. "+ Text…" and "+ Key / Shortcut…" add the same steps by hand.
 
 ## 0.6.0 (2026-12-28)
 
