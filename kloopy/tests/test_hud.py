@@ -82,7 +82,7 @@ class HudTests(unittest.TestCase):
     def setUp(self):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
         self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {}  # never the user's own names
+        hud.load_macro_names = lambda model_id, serial="": {}  # never the user's own names
         self.ring = hud.GestureRing("window", 300)
         self.cursor = FakeCursor()
 
@@ -236,7 +236,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
         self.patch.start()
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
         self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {}
+        hud.load_macro_names = lambda model_id, serial="": {}
         self.ring = hud.GestureRing("window", 300)
 
         def open_devices(known):
@@ -521,7 +521,7 @@ class ReaderThreadTests(unittest.TestCase):
         dev = self.WaitingMock(model=MODEL_NANO2)
         ring = hud.GestureRing("window", 300)
         hud_load = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {}
+        hud.load_macro_names = lambda model_id, serial="": {}
 
         def open_devices(known):
             if "mock" in known:
@@ -737,8 +737,8 @@ class GuideLookTests(unittest.TestCase):
 
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"})]
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"})]
         for p in self.patches:
             p.start()
 
@@ -818,8 +818,8 @@ class GuideLookTests(unittest.TestCase):
 class GuidePictureAndMinimalTests(unittest.TestCase):
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m: {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m: {})]
+        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {})]
         for p in self.patches:
             p.start()
 
@@ -892,8 +892,8 @@ class GuidePictureAndMinimalTests(unittest.TestCase):
 class GuideLayerBadgeTests(unittest.TestCase):
     def test_layer_in_the_middle_and_picture_without_gesture_cells(self):
         from unittest import mock
-        with mock.patch.object(hud, "load_macro_names", lambda m: {}), \
-             mock.patch.object(hud, "load_layer_names", lambda m: {1: "Browsing"}):
+        with mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}), \
+             mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"}):
             dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
             link = hud.DeviceLink(dev, "n")
             self.assertTrue(link.start())
