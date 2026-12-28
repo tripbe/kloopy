@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -66,10 +66,14 @@ class MacroEditor(QWidget):
     TEXT_LABEL = "Text to type. A new line here is the Enter key there."
 
     layoutChosen = pyqtSignal(str)  # the keyboard layout for text, to suggest it for the next macro
+    edited = pyqtSignal()  # the draft changed
     githubRequested = pyqtSignal()  # "Import Presets…" in the presets menu (the Import window)
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, single: bool = False) -> None:
+        """single: for one macro in a window of its own, which saves it (macro_dialogs.py)."""
         super().__init__(parent)
+        self._single = single
+        self.uses: Callable[[int], List[str]] = lambda _index: []  # what runs a macro, in words
         self._device = None
         self._buffer_size = 0
         # while they are here, text is as it will appear; what the trackball holds comes from stored_slot()
@@ -106,6 +110,10 @@ class MacroEditor(QWidget):
         self.edt_name.textEdited.connect(self._on_name_edited)
         name_row.addWidget(self.edt_name, stretch=1)
         rv.addLayout(name_row)
+        self.lbl_uses = WrappedLabel()
+        self.lbl_uses.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_uses.setVisible(not single)
+        rv.addWidget(self.lbl_uses)
 
         self.step_list = QListWidget()
         self.step_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -212,7 +220,7 @@ class MacroEditor(QWidget):
             self.cmb_layout.addItem(lay.name, lay.key)
         self.cmb_layout.activated.connect(self._on_layout_chosen)
         lay_row.addWidget(self.cmb_layout, stretch=1)
-        rv.insertLayout(1, lay_row)
+        rv.insertLayout(2, lay_row)
         note = WrappedLabel("The text of a macro comes out right only on a computer with the keyboard layout chosen for it. "
                             "Macros can be read from the trackball and from backups, so don't put passwords in them.")
         note.setStyleSheet("color: gray;")
@@ -234,6 +242,10 @@ class MacroEditor(QWidget):
         bottom.addWidget(self.btn_save)
         v.addLayout(bottom)
 
+        if single:
+            v.insertWidget(1, self.usage)
+            for w in (self.lbl_state, left, self.btn_assign, self.btn_revert, self.btn_save):
+                w.hide()
         self.set_slots(None, [], 0)
 
     # ---- presets ----------------------------------------------------------
@@ -245,7 +257,7 @@ class MacroEditor(QWidget):
             self._add_preset_action(tests, preset)
         here = macro_presets.system_for_this_computer()
         demo = macro_presets.demo_set(here)
-        if demo is not None:
+        if demo is not None and not self._single:
             act = menu.addAction("Demo set: fill the empty slots")
             act.setToolTip("Macros that show what macros can do; slot 0 pairs with the Tap / Hold demo set")
             act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
@@ -255,12 +267,16 @@ class MacroEditor(QWidget):
             sub = submenu(menu, name + (" (this computer)" if name == here else ""))
             for preset in macro_presets.SYSTEM_PRESETS[name]:
                 self._add_preset_action(sub, preset)
+            if self._single:
+                continue
             sub.addSeparator()
             act = sub.addAction("Fill the empty slots with all of these")
             act.triggered.connect(lambda _c=False, n=name: self.fill_empty_slots(macro_presets.SYSTEM_PRESETS[n]))
         menu.addSeparator()
         mine = submenu(menu, "My Presets")
         mine.aboutToShow.connect(lambda m=mine: self._fill_user_preset_menu(m))
+        if self._single:
+            return menu
         get = menu.addAction("Import Presets… (file or GitHub)")
         get.triggered.connect(self.githubRequested.emit)
         return menu
@@ -278,7 +294,7 @@ class MacroEditor(QWidget):
             for preset in presets:
                 self._add_preset_action(sub, preset)
             demo = f.demos.get(here)
-            if demo is not None and demo.macros:
+            if demo is not None and demo.macros and not self._single:
                 sub.addSeparator()
                 act = sub.addAction("Demo set: fill the empty slots")
                 act.triggered.connect(lambda _c=False, d=demo: self.fill_empty_slots(d.macros))
@@ -287,6 +303,8 @@ class MacroEditor(QWidget):
         else:
             note = menu.addAction("No presets added yet.")
             note.setEnabled(False)
+        if self._single:
+            return
         get = menu.addAction("Import Presets… (file or GitHub)")
         get.triggered.connect(self.githubRequested.emit)
 
@@ -405,6 +423,14 @@ class MacroEditor(QWidget):
         self.macrosSaved.emit()
         return True
 
+    def show_uses(self) -> None:
+        """Under the name: which buttons run this macro."""
+        if self._single:
+            return
+        uses = self.uses(self._current) if self._current >= 0 and self._device is not None else []
+        more = f" and {len(uses) - 6} more" if len(uses) > 6 else ""
+        self.lbl_uses.setText(f"Used by: {'; '.join(uses[:6])}{more}" if uses else "Used by: nothing yet")
+
     def current_slot(self) -> int:
         return self._current
 
@@ -495,6 +521,7 @@ class MacroEditor(QWidget):
             return
         self._current = row
         self.edt_name.setText(self._slots[row].name)
+        self.show_uses()
         self._refresh_steps()
 
     def _on_name_edited(self, text: str) -> None:
@@ -548,6 +575,7 @@ class MacroEditor(QWidget):
         self.btn_save.setEnabled(self._device is not None and dirty and not too_big)
         self.btn_revert.setEnabled(self._device is not None and dirty)
         self.btn_save.setText("Done •" if dirty else "Done")
+        self.edited.emit()
         if too_big:
             self.statusMessage.emit(f"Macros need {used} bytes; the trackball has {self._buffer_size}.")
 

@@ -132,6 +132,7 @@ from .keycodes import (
 )
 from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
+from .macro_start import MacroStartMixin
 from .macros import (
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
@@ -347,7 +348,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -604,6 +605,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
         self.picker.nameChanged.connect(self._set_action_name)
+        self.picker.macroRequested.connect(self.new_macro)
+        self.picker.macroEditRequested.connect(lambda: self.edit_macro())
+        self.picker.macroTryRequested.connect(lambda: self.try_macro())
 
         # Custom Shortcut / Raw QMK tab
         custom_tab = QWidget()
@@ -715,6 +719,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.layer_names_store = MacroNames(self.store.base_dir, "layer_names.json")
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
+        self.macro_editor.uses = self._uses_of_macro
         self.macro_editor.default_layout = known_layout(
             self.profile_store.load_ui_state().get("macro_layout") or detect_layout())
         self.macro_editor.layoutChosen.connect(lambda key: self.profile_store.update_ui_state(macro_layout=key))
@@ -1683,7 +1688,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             return ""
         slot = slots[i]
         if not slot.steps:
-            return f"<br><b>Macro {i}:</b> empty: record it in the Macros tab"
+            return f"<br><b>Macro {i}:</b> empty. “Edit Macro…” fills it"
         name = f"{html.escape(slot.name)}: " if slot.name else ""
         return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(shown_steps(slot), limit=160))}"
 
@@ -2153,6 +2158,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         m.addSeparator()
         if self.ui_mode != EXPERT:
             self._add_copy_actions(m, col, label)
+            self._add_macro_actions(m, layer, col)
             m.addSeparator()
             m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
             return m
@@ -2163,6 +2169,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             code != 0x0001 or bool(self._wheel_side(col)))
         m.addSeparator()
         self._add_copy_actions(m, col, label)
+        self._add_macro_actions(m, layer, col)
         m.addSeparator()
         below = m.addAction("Transparent (layer 0's action)" if gesture else "Transparent (use the layer below)",
                             lambda: self._write_single_keycode(layer, col, 0x0001))
@@ -2589,6 +2596,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 + self._macro_detail(kc)
             )
             self.wheel_context_box.setVisible(False)
+        self._show_macro_buttons()
         self._refresh_preview()
 
         self._sync_all_shortcut_fields_from_keycode(kc)
@@ -2649,14 +2657,17 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             return
         prev = self._undo_stack.pop()
         self.btn_undo.setEnabled(bool(self._undo_stack))
+        if not self._undo_step(prev):  # not possible now: keep the step
+            self._push_undo(prev)
+
+    def _undo_step(self, prev) -> bool:
         if callable(prev):
-            if prev() is False:  # not possible now: keep the step
-                self._push_undo(prev)
-            return
+            return prev() is not False
         if isinstance(prev, TrackballSnapshot):
             self._restore_snapshot(prev)
-            return
-        self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
+        else:
+            self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
+        return True
 
     # ------------------------------------------------------------------
     # Log helpers
@@ -2775,7 +2786,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 self.device.set_keycode(layer, col, kc)
                 self._saved_keymap[layer][col] = kc & 0xFFFF
                 self._report(
-                    f"Saved: {self._basic_cell(col)} is now “{basic_name(kc)}”." if self.ui_mode != EXPERT else
+                    f"Saved: {self._basic_cell(col)} is now “{self._macro_name(kc) or basic_name(kc)}”." if self.ui_mode != EXPERT else
                     f"L{layer} #{col + 1} {btn_name}: {describe_keycode(old)} → "
                     f"{describe_keycode(kc)} [{format_keycode(kc)}]",
                     4000,

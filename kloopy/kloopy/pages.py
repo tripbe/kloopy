@@ -184,6 +184,8 @@ class PagesMixin:
             lambda row: self._open_build_flash_dialog(variant_id=row.variant_id, entry=row.entry))
         self.custom_fw_panel.addFileRequested.connect(self._add_firmware_file)
         self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
+        self.custom_fw_panel.gest_tiles.macroRequested.connect(self.new_macro)
+        self.custom_fw_panel.gest_tiles.macroEditRequested.connect(lambda: self.edit_macro())
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -506,7 +508,7 @@ class PagesMixin:
     def _basic_title(self, col: int) -> str:
         cell = self._basic_cell(col)
         code = self.keymap[self.current_layer][col]
-        text = basic_name(code, self.layer_action_names.get(self.current_layer))
+        text = self._macro_name(code) or basic_name(code, self.layer_action_names.get(self.current_layer))
         return f"{cell[0].upper()}{cell[1:]}: {text}"
 
     def _refresh_basic(self) -> None:
