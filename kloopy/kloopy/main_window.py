@@ -3327,7 +3327,10 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             if not self.model.supports_custom_fw:
                 self._report(f"Kloopy can't flash firmware to the {self.model.short_name}.", 6000)
                 return
-            self._open_build_flash_dialog(file=path)
+            if self._flash_dialog_open():
+                self._open_build_flash_dialog(file=path)
+            else:
+                self._add_firmware_file(path)
             return
         try:
             data = read_capped(path)
@@ -3701,17 +3704,38 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             10000,
         )
 
-    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None) -> None:
+    def _add_firmware_file(self, path: Optional[Path] = None) -> None:
+        """Keep a .uf2 file in the list on the Firmware page, without flashing it."""
+        from . import file_dialogs, firmware_list
+
+        if path is None:
+            chosen = file_dialogs.open_file(
+                self, "firmware", f"Firmware for the {self.model.short_name}", "UF2 firmware (*.uf2)")
+            if not chosen:
+                return
+            path = Path(chosen)
+        try:
+            key = firmware_list.add_file(path, self.model)
+        except (OSError, ValueError) as exc:
+            self._warn("Not Usable Firmware", str(exc))
+            return
+        self.custom_fw_panel.refresh_firmware_list()
+        self.custom_fw_panel.firmware_card.select(key)
+        self.show_page("firmware")
+        self._report(f"{path.name} is in the list now. Nothing was flashed.", 6000)
+
+    def _open_build_flash_dialog(self, variant_id: str = "", source: str = "", file: Optional[Path] = None,
+                                 entry=None) -> None:
         """variant_id: go straight to the check of this ready-made firmware. source: what to
         choose first (build_dialog.READY, FILE, LIBRARY or BUILD). file: go straight to the check
-        of this file."""
-        from .build_dialog import FILE, BuildFlashDialog
+        of this file. entry: the same for something in the firmware library."""
+        from .build_dialog import FILE, LIBRARY, BuildFlashDialog
 
         if self._blocked_in_preview("Build & Flash"):
             return
         if not self.model.supports_custom_fw:
             return
-        if self._use_open_flash_dialog(variant_id, source, file):
+        if self._use_open_flash_dialog(variant_id, source, file, entry=entry):
             return
         if not self._confirm_unsaved("opening the firmware window"):
             return
@@ -3735,11 +3759,14 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             parent=self,
             variant_id=variant_id,
             basic=self.ui_mode == BASIC,
-            source=FILE if file is not None else source,
+            source=FILE if file is not None else LIBRARY if entry is not None else source,
+            macro_use=lambda: self.macro_editor.stored_usage()[:2] if connected() and self._macro_count else None,
         )
         self._show_flash_dialog(dlg)
         if file is not None:
             dlg.check_file(str(file))
+        elif entry is not None:
+            dlg.check_entry(entry)
         elif variant_id:
             dlg.next()
 
@@ -3934,6 +3961,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         dlg.flashed.connect(lambda: flashed.update(ok=True))
         if dlg.kind != "copy":  # that one never touches the trackball in the window
             dlg.finished.connect(lambda _r: None if flashed["ok"] else self._rescan_after_flash_dialog())
+        dlg.finished.connect(lambda _r: self.custom_fw_panel.refresh_firmware_list())
         self._build_flash_dialog = dlg  # keep a reference while it is open
         dlg.show()
 

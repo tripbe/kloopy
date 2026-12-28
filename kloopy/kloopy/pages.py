@@ -180,10 +180,9 @@ class PagesMixin:
         self.custom_fw_panel.chk_guide.clicked.connect(self._set_guide)
         self.custom_fw_panel.pageRequested.connect(self.show_page)
         self.custom_fw_panel.firmwareInfoRequested.connect(self._show_firmware_info)
-        self.custom_fw_panel.flashVariantRequested.connect(
-            lambda vid: self._open_build_flash_dialog(variant_id=vid))
-        self.custom_fw_panel.flashFileRequested.connect(
-            lambda: self._open_build_flash_dialog(source="file"))
+        self.custom_fw_panel.flashRowRequested.connect(
+            lambda row: self._open_build_flash_dialog(variant_id=row.variant_id, entry=row.entry))
+        self.custom_fw_panel.addFileRequested.connect(self._add_firmware_file)
         self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
 
     _LOCK_CARDS = {

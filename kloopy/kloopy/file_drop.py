@@ -96,7 +96,7 @@ class FileDrop(QObject):
 
     def _show_hint(self, mime) -> None:
         path, problem = dropped_file(mime)
-        self.hint.setText(problem or ("Drop to check this firmware. Nothing is flashed yet."
+        self.hint.setText(problem or ("Drop to add this firmware to Kloopy's list. Nothing is flashed."
                                       if path.suffix.lower() == ".uf2" else "Drop to preview"))
         self.hint.setGeometry(self._win.rect().adjusted(40, 40, -40, -40))
         self.hint.raise_()

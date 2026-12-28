@@ -18,8 +18,6 @@ from PyQt6.QtGui import QFont, QTextCursor
 from PyQt6.QtWidgets import (
     QComboBox,
     QInputDialog,
-    QListWidget,
-    QListWidgetItem,
     QCheckBox,
     QDialog,
     QFormLayout,
@@ -44,11 +42,12 @@ from .setup_dialog import BuildSetupDialog
 from . import file_dialogs
 from . import firmware_builder as fb
 from . import flash_backup
-from . import firmware_log
+from . import firmware_list, firmware_log
 from . import firmware_manager as fm
 from . import firmware_variants as fv
 from . import platform_support, resources, trackball_names
 from .basic_ui import MAIN_STYLE, heading, muted, short_file_name
+from .firmware_page import FirmwareTable
 from .help_window import FLASH_STUCK, MAP_GONE, open_help
 from .boot_hold import LET_GO, LET_GO_S, BootHoldMixin
 from .custom_channel import BOOT_CONFIRMED, CustomChannelClient, LiveTelemetry
@@ -94,108 +93,6 @@ _children = platform_support.child_pids
 kill_process_tree = platform_support.kill_process_tree
 
 
-class FirmwareLibraryDialog(QDialog):
-    """Earlier builds and flashed files for one product: pick one to flash again, or delete it."""
-
-    def __init__(self, model: DeviceModel, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.model = model
-        self.chosen: Optional[fm.LibraryEntry] = None
-        self.setWindowTitle(f"Firmware Library — {model.short_name}")
-        self.resize(760, 420)
-        v = QVBoxLayout(self)
-        info = QLabel(
-            "Kloopy keeps the firmware built here and the files from disk that it flashed (the newest "
-            f"{fm.LIBRARY_KEEP} of each, plus the one flashed last). Flash one again to go back to it. Backups from the "
-            "trackball are in bold and stay until you delete them."
-        )
-        info.setWordWrap(True)
-        v.addWidget(info)
-        self.list = QListWidget()
-        self.list.itemDoubleClicked.connect(lambda _i: self._flash())
-        v.addWidget(self.list, stretch=1)
-        row = QHBoxLayout()
-        self.btn_flash = QPushButton("Flash Selected")
-        self.btn_flash.clicked.connect(self._flash)
-        self.btn_export = QPushButton("Export…")
-        self.btn_export.setToolTip("Save a copy as a .uf2 file. A backup also holds your macros: check what they type "
-                                   "before you give it to anyone")
-        self.btn_export.clicked.connect(self._export)
-        self.btn_delete = QPushButton("Delete")
-        self.btn_delete.clicked.connect(self._delete)
-        close = QPushButton("Close")
-        close.clicked.connect(self.reject)
-        row.addStretch(1)
-        for b in (self.btn_flash, self.btn_export, self.btn_delete, close):
-            row.addWidget(b)
-        v.addLayout(row)
-        self._reload()
-
-    def _reload(self) -> None:
-        self.list.clear()
-        for e in fm.list_library(self.model.model_id):
-            text = e.summary()
-            if e.flashed_at:
-                text += f" — last flashed {e.flashed_at[-1]}"
-            item = QListWidgetItem(text)
-            item.setData(Qt.ItemDataRole.UserRole, e)
-            item.setToolTip(str(e.uf2))
-            if e.from_trackball:
-                font = item.font()
-                font.setBold(True)
-                item.setFont(font)
-            self.list.addItem(item)
-        if self.list.count():
-            self.list.setCurrentRow(0)
-        else:
-            self.list.addItem(QListWidgetItem("Nothing kept yet."))
-        has = self._selected() is not None
-        self.btn_flash.setEnabled(has)
-        self.btn_export.setEnabled(has)
-        self.btn_delete.setEnabled(has)
-
-    def _selected(self) -> Optional[fm.LibraryEntry]:
-        item = self.list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-
-    def _flash(self) -> None:
-        e = self._selected()
-        if e is not None:
-            self.chosen = e
-            self.accept()
-
-    def _export(self) -> None:
-        e = self._selected()
-        if e is None:
-            return
-        name = e.name if e.name.lower().endswith(".uf2") else f"{e.name}.uf2"
-        fn, _ = file_dialogs.save_file(self, "firmware", "Export Firmware", name, "UF2 firmware (*.uf2)")
-        if not fn:
-            return
-        target = Path(fn if fn.lower().endswith(".uf2") else f"{fn}.uf2")
-        try:
-            data = e.uf2.read_bytes()
-            target.write_bytes(data)
-            if target.read_bytes() != data:
-                raise OSError("the file differs from the original")
-        except OSError as exc:
-            QMessageBox.warning(self, "Export Failed", f"{target.name} could not be written: {exc}")
-
-    def _delete(self) -> None:
-        e = self._selected()
-        if e is None:
-            return
-        text = f"Delete this firmware from the library?\n\n{e.summary()}"
-        if e.from_trackball:
-            text += "\n\nThis backup can't be made again once the trackball has changed."
-        ans = QMessageBox.question(
-            self, "Delete Firmware", text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)
-        if ans == QMessageBox.StandardButton.Yes:
-            fm.delete_from_library(e)
-            self._reload()
-
-
 PAGE_CHOOSE, PAGE_CHECK, PAGE_FLASH = range(3)
 READY, FILE, LIBRARY, BUILD = "ready", "file", "library", "build"  # where the firmware comes from
 
@@ -233,6 +130,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         read_settings: Optional[Callable[[], Optional[KeptSettings]]] = None,
         target_path: Optional[Callable[[], Optional[str]]] = None,
         called: Optional[trackball_names.Called] = None,
+        macro_use: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
     ) -> None:
         """backup() keeps the trackball's button map and macros right before flashing and returns
         where (None: the user cancelled; an exception stops the flash). can_backup: whether a
@@ -240,7 +138,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         result line. variant_id: the ready-made firmware to choose. basic: no building.
         read_settings(): what is on the trackball, to say what the new firmware has no place for.
         source: what to choose first. withdraw(): the trackball stops waiting for the hold.
-        target_path(): where the trackball in the main window is, None if it isn't connected."""
+        target_path(): where the trackball in the main window is, None if it isn't connected.
+        macro_use(): bytes its macros use, and bytes there are for them."""
         super().__init__(parent)
         self.model = model
         self.telemetry = telemetry  # of the firmware "on the trackball now"
@@ -251,6 +150,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._boot_last = None
         self._backup = backup
         self._read_settings = read_settings
+        self._macro_use = macro_use
         self._called = called or trackball_names.only_model(model.short_name)
         self._target_path = target_path or (lambda: None)
         self._followed = Followed()
@@ -375,7 +275,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         panels = {READY: self._ready_panel, FILE: self._file_panel, LIBRARY: self._library_panel,
                   BUILD: self._build_panel}
         for key, title in ((READY, "Ready-made by Kloopy"), (FILE, "A firmware file (.uf2) on this computer"),
-                           (LIBRARY, "An earlier build, file or backup"),
+                           (LIBRARY, "Something kept on this computer: a build, file or backup"),
                            (BUILD, "Build your own, or Ploopy's original firmware")):
             btn = QRadioButton(title)
             self._sources[key] = btn
@@ -385,7 +285,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             btn.toggled.connect(lambda on, w=panel: on and self._show_source(w))
         self._sources[READY].setVisible(self._prebuilt is not None)
         self._sources[READY].setEnabled(self._prebuilt is not None)
-        builds = bool(fm.list_library(self.model.model_id))
+        builds = self.table.row() is not None
         self._sources[LIBRARY].setVisible(builds or not basic)
         self._sources[LIBRARY].setEnabled(builds)
         self._sources[LIBRARY].setToolTip("" if builds else "Nothing kept on this computer yet")
@@ -433,12 +333,16 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
     def offers(self, source: str) -> bool:
         return not source or not self._sources[source].isHidden()
 
-    def switch_to(self, variant_id: str = "", source: str = "", file: Optional[Path] = None) -> None:
+    def switch_to(self, variant_id: str = "", source: str = "", file: Optional[Path] = None,
+                  entry: Optional[fm.LibraryEntry] = None) -> None:
         """Something else was asked for while this window is open: never leaves the check page at the
         choice before. Without any, it stays where it is."""
-        if self.is_busy() or not (variant_id or source or file is not None):
+        if self.is_busy() or not (variant_id or source or file is not None or entry is not None):
             return
         self._go(PAGE_CHOOSE)
+        if entry is not None:
+            self.check_entry(entry)
+            return
         key = FILE if file is not None else READY if variant_id else source
         if not self._sources[key].isEnabled():
             return
@@ -450,6 +354,15 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             if index >= 0:
                 self.cmb_variant.setCurrentIndex(index)
                 self.next()
+
+    def check_entry(self, entry: fm.LibraryEntry) -> None:
+        """Straight to the check of something in the firmware library."""
+        self.table.show_rows([r for r in firmware_list.rows(self.model, tel=self.telemetry) if r.entry is not None],
+                             entry.uf2.name)
+        self._sources[LIBRARY].setEnabled(True)
+        self._sources[LIBRARY].show()
+        self._sources[LIBRARY].setChecked(True)
+        self.check_file(str(entry.uf2), entry=entry)
 
     def source(self) -> str:
         return next((k for k, b in self._sources.items() if b.isChecked()), FILE)
@@ -471,8 +384,16 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             "and shows what it finds before anything is flashed.")
 
     def _library_panel(self) -> QWidget:
-        return self._text_panel("Kloopy keeps the firmware built on this computer and the files from disk that it flashed. "
-                                "Flash one again to go back to it.")
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 6, 0, 0)
+        self.table = FirmwareTable()
+        self.table.show_rows([r for r in firmware_list.rows(self.model, tel=self.telemetry) if r.entry is not None])
+        self.table.itemDoubleClicked.connect(lambda *_: self.next())
+        v.addWidget(self.table)
+        v.addWidget(muted("To rename, pin or delete them, use the Firmware page."))
+        v.addStretch(1)
+        return w
 
     def _ready_panel(self) -> QWidget:
         w = QWidget()
@@ -684,6 +605,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.lbl_new = QLabel()
         self.lbl_new.setWordWrap(True)
         wl.addWidget(self.lbl_new)
+        self.lbl_changes = QLabel()
+        self.lbl_changes.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_changes.setWordWrap(True)
+        wl.addWidget(self.lbl_changes)
         self.lbl_warn = QLabel()
         self.lbl_warn.setWordWrap(True)
         wl.addWidget(self.lbl_warn)
@@ -794,7 +719,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.btn_close.setText("Close" if page == PAGE_FLASH else "Cancel")
         self.btn_next.setVisible(page != PAGE_FLASH)
         if page == PAGE_CHOOSE:
-            self.btn_next.setText({FILE: "Choose a File…", LIBRARY: "Choose…"}.get(self.source(), "Next"))
+            self.btn_next.setText({FILE: "Choose a File…"}.get(self.source(), "Next"))
         else:
             self.btn_next.setText("Flash" if not building else
                                   "Build && Flash" if self.chk_flash.isChecked() else "Build")
@@ -814,7 +739,9 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             if self._prebuilt is not None:
                 self.check_file(str(self._prebuilt), note=self.variant_flash_note())
         elif source == LIBRARY:
-            self._open_library()
+            row = self.table.row()
+            if row is not None:
+                self.check_file(str(row.uf2), entry=row.entry)
         elif source == BUILD:
             self._check_build()
         else:
@@ -836,6 +763,18 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
 
     def _show_check(self, about: str, warnings: list, unsure: bool = False, building: bool = False) -> None:
         self.lbl_new.setText(about)
+        found = firmware_list.compare(self.model, self.telemetry, *self._new_build[:2], macros=self._macro_use)
+        if self._own_settings:  # its own macros and layers replace what is there
+            found.warnings.clear()
+        warnings = [f"<b>{html.escape(w)}</b>" for w in found.warnings] + warnings
+        if found.known:
+            self.lbl_changes.setText("What changes\n" + "\n".join(f"  •  {c}" for c in found.changes))
+        elif self.telemetry is not None and not self._expect_stock:
+            self.lbl_changes.setText("Kloopy can't compare this one with what the trackball runs now: it isn't known which "
+                                     "options it was built with.")
+        else:
+            self.lbl_changes.setText("")
+        self.lbl_changes.setVisible(bool(self.lbl_changes.text()))
         self.lbl_warn.setText("<br><br>".join(warnings))
         self.lbl_warn.setVisible(bool(warnings))
         self.chk_sure.setChecked(False)
@@ -990,11 +929,6 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
     def _recipe_note(self, text: str) -> None:
         self.lbl_recipe.setText(html.escape(text))
         self.lbl_recipe.show()
-
-    def _open_library(self) -> None:
-        dlg = FirmwareLibraryDialog(self.model, self)
-        if dlg.exec() and dlg.chosen is not None:
-            self.check_file(str(dlg.chosen.uf2), entry=dlg.chosen)
 
     def _reset_defaults(self) -> None:
         for opt in fb.options_for(self.model):
@@ -1157,6 +1091,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             return f"<b>{html.escape(self._variant.name)}</b>, ready-made by Kloopy{when}.{small}"
         if entry is not None and entry.from_trackball:
             return f"<b>{html.escape(entry.summary())}</b>{small}"
+        if entry is not None and entry.from_ready:
+            return f"<b>{html.escape(entry.summary())}</b>{small}"
         if entry is not None and entry.from_file:
             small = f"<br><small>{html.escape(entry.summary())}</small>{small}"
         elif entry is not None:
@@ -1189,6 +1125,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             found = fb.check_firmware_file(uf2, self.model)
             fb.verify_prebuilt(uf2)  # ready-made firmware must match its SHA256SUMS
             own_settings = flash_backup.settings_in(uf2)
+            if entry is not None and entry.meta.get("uf2_sha256") not in (None, "", found.sha256):
+                raise ValueError(f"The kept copy of {entry.title} has changed since it was stored, so it can't be trusted.")
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Not Usable Firmware", str(exc))
             return
@@ -1600,6 +1538,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             source = firmware_log.FILE
         elif entry is not None and entry.from_file:
             source, file = firmware_log.FILE, entry.name
+        elif entry is not None and entry.from_ready:
+            source, file, name = firmware_log.READY, entry.name, entry.title
         else:
             source = firmware_log.LIBRARY
             recipe = entry.recipe if entry is not None else self._build_recipe
@@ -1617,6 +1557,11 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             if source == firmware_log.FILE and entry is None:
                 entry = fm.add_file_to_library(fb.check_firmware_file(self._uf2, self.model), self.model.model_id)
                 self._append(f"  kept in the firmware library: {entry.name}\n")
+            elif source == firmware_log.READY and entry is None:  # the next Kloopy brings other ready-made files
+                entry = fm.add_file_to_library(
+                    fb.check_firmware_file(self._uf2, self.model), self.model.model_id, source=fm.FROM_READY,
+                    title=name.replace(" (experimental)", ""),
+                    recipe=self._variant.recipe(self.model.model_id).to_json())
             if entry is not None:
                 fm.mark_flashed(entry)
         except Exception as exc:

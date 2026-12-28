@@ -293,7 +293,7 @@ class ProfileStoreTests(unittest.TestCase):
                 # Adept has a KDE custom firmware too; the offline preview simulates it
                 self.assertTrue(win.right_tabs.isTabVisible(win.page_index["firmware"]))
                 self.assertTrue(win._has_custom_fw)
-                self.assertTrue(win.custom_fw_panel.btn_build_flash.isEnabled())
+                self.assertTrue(win.custom_fw_panel.firmware_card.btn_flash.isEnabled())
                 self.assertEqual(win.kde_mouse.device.product, 0x5C47)
 
                 adept_labels = mouse_labels()

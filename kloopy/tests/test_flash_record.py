@@ -64,7 +64,9 @@ class AfterTheFlashTests(steps.FlashCase):
         dlg = self.flash(ready, recipe=rid, built=fb.check_firmware_file(ready, MODEL_APLUS).built or "2099-01-01")
         last = log.history("aplus", "E1")[0]
         self.assertEqual((last.file, last.source, last.name), (ready.name, log.READY, dlg._variant.name))
-        self.assertEqual(fm.list_library("aplus"), [])
+        copy, = fm.list_library("aplus")  # the next Kloopy brings another file
+        self.assertTrue(copy.from_ready and len(copy.flashed_at) == 1)
+        self.assertEqual((copy.title, copy.recipe.recipe_id), (dlg._variant.name, rid))
         recipe = fm.Recipe("Evening", "aplus", fm.KIND_KLOOPY, {})
         entry = fm.add_to_library(self.mine("built.uf2", recipe=recipe.recipe_id), recipe, "local", commit="x")
         dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: "confirm", backup=lambda: "kept", after_flash=lambda r: "")
@@ -138,20 +140,6 @@ class AfterTheFlashTests(steps.FlashCase):
             self.assertNotIn("Your earlier build", dlg.lbl_new.text())
             self.assertIn("mine.uf2 — a file from disk", dlg.lbl_new.text())
             shutil.rmtree(self.settings)
-
-    def test_the_library_window(self):
-        lib = bd.FirmwareLibraryDialog(MODEL_APLUS)
-        self.addCleanup(lib.deleteLater)
-        self.assertEqual(lib.list.item(0).text(), "Nothing kept yet.")
-        self.assertFalse(lib.btn_flash.isEnabled())
-        fm.add_file_to_library(fb.check_firmware_file(self.mine(), MODEL_APLUS), "aplus")
-        lib._reload()
-        self.assertIn("mine.uf2 — a file from disk, built 2026-12-26 23:43", lib.list.item(0).text())
-        lib._flash()
-        self.assertTrue(lib.chosen.from_file)
-        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            lib._delete()
-        self.assertEqual(fm.list_library("aplus"), [])
 
     def test_the_build_time_settles_it(self):
         dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: False)

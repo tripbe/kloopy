@@ -153,6 +153,6 @@ You can go back at any time.
 
 1. Save your settings first: on the **Profiles** page, click **Save Current…**.
 2. Get Ploopy's firmware for exactly your model, from Ploopy.
-3. On the **Firmware** page, click **Load a Firmware File…**, pick the `.uf2` file and follow the steps. In expert mode you can also build Ploopy's firmware there.
+3. On the **Firmware** page, click **Add File…**, pick the `.uf2` file, then click **Flash…** and follow the steps. In expert mode you can also build Ploopy's firmware there.
 
 Gestures, LED colours and pointer settings don't work with the original firmware. If you flash Kloopy's firmware again later, load your saved profile to get everything back.

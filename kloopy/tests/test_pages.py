@@ -81,7 +81,7 @@ class PagesTests(unittest.TestCase):
         controls = {name for name, w in vars(panel).items()
                     if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider))}
         # these show only in some situations, whatever the mode
-        sometimes = {"btn_fw_info", "btn_accel_flat", "cmb_led_idle"}
+        sometimes = {"btn_fw_info", "btn_accel_flat", "cmb_led_idle", "btn_update", "btn_go_back"}
         if not backup_dialog.available():  # Windows
             sometimes.add("btn_backup")
         self.assertLessEqual(controls - seen, sometimes)
@@ -421,19 +421,18 @@ class PagesTests(unittest.TestCase):
             self.assertEqual(panel.fw_banner.text(), "Kloopy's firmware")
             self.assertIn(variant.name, panel.lbl_running.text())
             self.assertIn("2026-12-25", panel.lbl_running.text())
-            self.assertEqual(panel.chosen_variant(), "layer-gestures")
-            self.assertIn("running now", panel._variant_btns["layer-gestures"].text())
-            for ready, older in (("2026-12-23", True), ("2026-12-25", False)):
-                with mock.patch("kloopy.firmware_builder.prebuilt_date", return_value=ready):
-                    panel._show_running_firmware("aplus", panel.telemetry)
-                texts = [panel.variant_rows.itemAt(i).widget().text() for i in range(panel.variant_rows.count())]
-                self.assertEqual(any("older than" in t for t in texts), older)
-            self.assertEqual(panel.own_build_card.isHidden(), mode == BASIC)
+            card = panel.firmware_card
+            self.assertEqual(card.selected().variant_id, "layer-gestures")
+            self.assertFalse(panel.btn_update.isHidden())  # what ships is newer
+            with mock.patch.object(win, "_open_build_flash_dialog") as flash:
+                panel.btn_update.click()
+            flash.assert_called_once_with(variant_id="layer-gestures", entry=None)
+            self.assertEqual((card.btn_build.isHidden(), card.filter_row.isHidden()), (mode == BASIC,) * 2)
             self.assertEqual(panel.lbl_fw_details.isHidden(), mode == BASIC)
             with mock.patch.object(win, "_open_build_flash_dialog") as flash:
-                panel._variant_btns["standard"].setChecked(True)
-                panel.btn_flash_ready.click()
-            flash.assert_called_once_with(variant_id="standard")
+                card.select("variant:standard")
+                card.btn_flash.click()
+            flash.assert_called_once_with(variant_id="standard", entry=None)
 
     def test_firmware_page_on_stock_firmware_and_without_a_trackball(self):
         win = self.window(BASIC, custom=False)
@@ -441,7 +440,8 @@ class PagesTests(unittest.TestCase):
         self.assertTrue(win.show_page("firmware"))
         self.assertEqual(panel.fw_banner.text(), "Ploopy's own firmware")
         self.assertFalse(panel.btn_fw_info.isHidden())
-        self.assertEqual(panel.chosen_variant(), "standard")
+        self.assertEqual(panel.firmware_card.selected().variant_id, "standard")
+        self.assertTrue(panel.btn_update.isHidden() and panel.btn_go_back.isHidden())
         panel.attach_client(None, True, True, model_id="aplus")
         self.assertIn("No trackball", panel.fw_banner.text())
 
@@ -476,10 +476,12 @@ class PagesTests(unittest.TestCase):
     def test_load_a_firmware_file_from_the_page(self):
         for mode in (BASIC, EXPERT):
             win = self.window(mode)
-            self.assertFalse(win.custom_fw_panel.file_card.isHidden())
-            with mock.patch.object(win, "_open_build_flash_dialog") as flash:
-                win.custom_fw_panel.btn_flash_file.click()
-            flash.assert_called_once_with(source="file")
+            self.assertFalse(win.custom_fw_panel.firmware_card.btn_add.isHidden())
+            with mock.patch.object(win, "_open_build_flash_dialog") as flash, \
+                    mock.patch("kloopy.file_dialogs.open_file", return_value="") as ask:
+                win.custom_fw_panel.firmware_card.btn_add.click()
+            ask.assert_called_once()
+            flash.assert_not_called()  # only kept
 
     def test_newer_led_settings(self):
         win = self.window(EXPERT)
