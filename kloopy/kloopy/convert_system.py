@@ -348,7 +348,8 @@ def _entry(found: Found, kind: str, layer: int, index: int, old: int, systems: T
     new_text = _text(found.code, new_system, found.name)
     if found.status == CONVERTED and old in (TASK_NEXT, TASK_PREV):  # same key, other setting
         new_text = new_text.replace("Alt+Tab", "Cmd+Tab") if target == MACOS else new_text
-    return Entry(found.status, kind, layer, index, old, found.code, _text(old, source, found.name), new_text, part, found.name, found.reason,
+    return Entry(found.status, kind, layer, index, old, found.code, _text(old, source, found.name), new_text,
+                 part, found.name, found.reason,
                  tuple((c, key_text(c, target)) for c in found.choices))
 
 

@@ -25,6 +25,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   for a trackball you use on two computers. You see the result first, with a list of what to check.
 - **Macros right at the button.** "Type a text…", "Open a program…" and "Several steps…" make a macro for the selected
   button, gesture or wheel, in basic mode too. Undo takes back the macro and the button together.
+- **Open a program: choose from the programs installed** on this computer, or type a name as before.
 - **Edit a macro where it is used.** "Edit Macro…" opens just that macro, and asks first if other buttons run it too.
   The Macros page shows what runs each macro.
 - **Try a macro after saving it.** Press the button, and Kloopy checks whether the text arrives as you wrote it. If your

@@ -116,6 +116,10 @@ gives it to the button in one go, and Undo takes both back. For a button that ru
 With "Save and Try It" you press the button and see whether the text arrives as you wrote it. Macros can be read from
 the trackball and from backups, so don't put passwords in them.
 
+For "Open a program…", choose one of the programs installed on this computer, or type any name that opens the program
+after Alt+F2 (Linux), Win+R (Windows) or Cmd+Space (macOS). The list is only read, and it stays on your computer. The
+macro itself, with the program's name, is on the trackball and in backups.
+
 The Macros page in expert mode shows all slots, and what runs each one. There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
 shortcuts, text, waits and mouse buttons. "+ Key / Shortcut…" opens
 the same picker as on the Buttons page, and "Edit Step…" or a double click changes a step. Drag

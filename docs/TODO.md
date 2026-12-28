@@ -52,8 +52,9 @@ works can only be found out by trying.
      The same goes for shortcuts on buttons.
 3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
    "Try It" with a real trackball, also on Windows and macOS.
-6. **A list of installed programs** to pick from. On Windows Win+R stays the way; Store apps through
-   `shell:AppsFolder` (to be tested), the Start menu's search only as a second choice.
+6. **A list of installed programs** (built). Left: open a program from the list with a real trackball on KDE, GNOME,
+   Windows (one on the PATH, one from App Paths, one with a shortcut path, a German keyboard) and macOS. Store
+   apps on Windows without a Start menu shortcut aren't in the list yet.
 
 Both windows say that macros are readable on the trackball and in backups: no passwords.
 **Not planned:** a command that runs macros from the computer (any program could make the trackball type), recording
