@@ -307,6 +307,7 @@ capability byte and still jumps at once.
 │  ├── program_picker.py  Field with the program list              │
 │  ├── trackball_info.py  What a trackball reports, in words       │
 │  ├── speed_test.py      How fast the firmware answers            │
+│  ├── meteors.py         A game for one or two trackballs         │
 │  ├── trackball_info_page.py Page: Trackball Info                 │
 │  ├── convert_system.py  Setup for another system                 │
 │  ├── convert_start.py   Conversion in the preview                │

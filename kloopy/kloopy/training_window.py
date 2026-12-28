@@ -1464,6 +1464,34 @@ class TrainingMixin:
         dlg.finished.connect(self._training_closed)
         dlg.show()
 
+    def _open_meteors(self) -> None:
+        """A game; it borrows the trackball like the training, so both use the same slot."""
+        from .meteors_window import STATE_KEY, MeteorsWindow
+
+        if self._training is not None:
+            self._to_front(self._training)
+            return
+        if self._blocked_in_preview("The game") or self._blocked_by_flash("The game"):
+            return
+        if self._real_device() is None or not self._has_custom_fw:
+            self._report("The game needs a connected trackball with Kloopy's firmware.", 6000)
+            return
+        if not self._confirm_unsaved("the game"):
+            return
+        device = self._real_device()
+        if device is None:
+            self._report("The trackball is no longer connected.", 6000)
+            return
+        self._close_button_test()
+        self.info_page.release()
+        dlg = self._training = MeteorsWindow(
+            device, self._called().screen, self._serial, find=lambda: self._find_trackballs(),
+            open_device=lambda found: self._device_for(found),
+            load_state=lambda: self.profile_store.load_ui_state().get(STATE_KEY, {}),
+            save_state=lambda state: self.profile_store.update_ui_state(**{STATE_KEY: state}), parent=self)
+        dlg.finished.connect(self._training_closed)
+        dlg.show()
+
     def _put_training_back(self) -> None:
         """After connecting: a training was cut off while it tried settings, and those are still there."""
         device = self._real_device()

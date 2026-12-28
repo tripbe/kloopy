@@ -1239,6 +1239,9 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         act_training = QAction("&Training…", self)
         act_training.triggered.connect(self._open_training)
         help_menu.addAction(act_training)
+        act_meteors = QAction("&Meteors (a Game)…", self)
+        act_meteors.triggered.connect(self._open_meteors)
+        help_menu.addAction(act_meteors)
         help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu

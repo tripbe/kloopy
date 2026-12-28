@@ -11,6 +11,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
   the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep a
   setting that you tried. Exercises that the trackball's firmware can't do are locked and say why.
+- **Meteors, a game for the ball** (Help menu): roll sideways to turn the ship, forwards to fly, and fire with a trackball
+  button or a key you choose. With two trackballs, one turns and the other flies. Settings are only changed while you
+  play. No new firmware is needed.
 - **Long flicks** (firmware, "All features"): a flick that goes further can do something else, so each layer has up to 16
   gestures. Off by default; switch it on and choose the actions on the Gestures page. The training finds out from where
   a flick is long for your hand.
