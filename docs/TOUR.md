@@ -385,6 +385,20 @@ With two or more trackballs, choose at the top of the guide's settings which one
 what you change for it (shown in bold): whether the guide shows for it, the delay, size and placement, the panel, the
 messages and learning. "Use the settings for all trackballs" forgets its own.
 
+## Convert for another system
+
+**Convert for Another System…** (File menu) is for a trackball that moves to a computer with another system. Choose what
+the setup was made for and what it is for now, and whether to convert the whole setup or one layer into another. The
+preview then shows three lists:
+
+- **Please check** has the shortcuts without a single clear match. Take one of the suggestions with a click, change the
+  action yourself, or tick it off. These buttons have a "?" in the picture.
+- **Converted** shows the old and the new shortcut.
+- **Unchanged** is what works the same everywhere.
+
+Nothing is on the trackball until you click "Put on trackball…". Kloopy knows the usual shortcuts of each system, not
+the ones you changed there.
+
 ## Log and live watch
 
 ![Nano 2 with the log pane](screenshots/nano2-log.png)

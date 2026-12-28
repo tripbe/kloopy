@@ -20,6 +20,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   or your macros no longer fit.
 - **Add firmware without flashing it**, with "Add File…" or by dropping a .uf2 file on the window. Kept firmware can be
   renamed, pinned so it is never tidied away, and deleted; expert mode also has notes, export and a filter.
+- **Convert a setup for another system.** Kloopy changes the shortcuts of your buttons, gestures, wheels, Tap / Hold
+  slots and macros from KDE / Linux, Windows or macOS to one of the others: the whole setup, or one layer into another
+  for a trackball you use on two computers. You see the result first, with a list of what to check.
 - **Macros right at the button.** "Type a text…", "Open a program…" and "Several steps…" make a macro for the selected
   button, gesture or wheel, in basic mode too. Undo takes back the macro and the button together.
 - **Edit a macro where it is used.** "Edit Macro…" opens just that macro, and asks first if other buttons run it too.

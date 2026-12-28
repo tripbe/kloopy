@@ -291,6 +291,9 @@ capability byte and still jumps at once.
 │  ├── macro_dialogs.py   Windows for one macro, Try It            │
 │  ├── macro_try.py       What arrived against what was meant      │
 │  ├── convert_system.py  Setup for another system                 │
+│  ├── convert_start.py   Conversion in the preview                │
+│  ├── convert_dialog.py  Window: what to convert                  │
+│  ├── convert_lists.py   Lists: check, converted, same            │
 │  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
