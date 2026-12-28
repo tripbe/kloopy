@@ -1010,6 +1010,14 @@ def wheel_turn(cfg: CustomFwConfig, layer: int, side: str, base: int) -> Tuple[i
     return mode, getattr(wl, f"{side}_cw") if keys else 0, getattr(wl, f"{side}_ccw") if keys else 0
 
 
+def turn_inherited(cfg: Optional[CustomFwConfig], layer: int, is_right_wheel: bool) -> bool:
+    """Turning the wheel is "Inherit Base Layer" there, and `layer` isn't the base layer itself."""
+    if cfg is None or layer == (1 if cfg.hardware.left_handed else 0):
+        return False
+    wl = cfg.wheels.layers[max(0, min(7, layer))]
+    return (wl.right_mode if is_right_wheel else wl.left_mode) == WHEEL_MODE_INHERIT
+
+
 def describe_wheel_turn(
     cfg: Optional[CustomFwConfig],
     layer: int,

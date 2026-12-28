@@ -372,29 +372,41 @@ DEFAULT_GESTURE_KEYCODES: Tuple[int, ...] = (
 LAYER_GESTURE_MODELS: Tuple[str, ...] = ("nano2", "aplus", "adept")
 
 
-def layer_gesture_codes(cells_by_layer: Sequence[Sequence[int]], layer: int) -> List[int]:
-    """The 8 gesture actions with `layer` on top, from each layer's 8 gesture cells: a
-    transparent cell gives layer 0's action (layers are switched on top of layer 0). Used by
-    the Gestures tab and the on-screen guide."""
+KC_TRNS = 0x0001
+
+
+def key_in_effect(rows: Sequence[Sequence[int]], layer: int, col: int, base: int = 0) -> Tuple[int, int]:
+    """(keycode, the layer it comes from) of a press with `layer` on top: a transparent key does what the next
+    layer below has that is ON, as in QMK. Kloopy knows only the top layer; the others are taken to be off, as
+    layers are switched on top of layer 0. base: 1 on an A+ with the older left-hand setting, whose layer 1 is
+    always on (way_out.base_layer). Below layer 0 there is nothing: 0."""
+    layer = min(max(layer, 0), len(rows) - 1)
+    for i in sorted({i for i in (layer, base, 0) if i <= layer}, reverse=True):
+        code = rows[i][col] if col < len(rows[i]) else 0
+        if code != KC_TRNS:
+            return code, i
+    return 0, 0
+
+
+def layer_gesture_codes(cells_by_layer: Sequence[Sequence[int]], layer: int, base: int = 0) -> List[int]:
+    """The 8 gesture actions with `layer` on top, from each layer's 8 gesture cells. Used by the Gestures tab
+    and the on-screen guide."""
     if not cells_by_layer:
         return [0] * 8
-    base = list(cells_by_layer[0]) + [0] * 8
-    row = list(cells_by_layer[layer] if 0 <= layer < len(cells_by_layer) else cells_by_layer[0]) + [0] * 8
-    return [base[d] if row[d] == 0x0001 else row[d] for d in range(8)]
+    layer = layer if 0 <= layer < len(cells_by_layer) else 0
+    return [key_in_effect(cells_by_layer, layer, d, base)[0] for d in range(8)]
 
 
 def names_in_effect(rows: Sequence[Sequence[int]], layer: int,
-                    names: Dict[int, Dict[int, str]]) -> Dict[int, str]:
-    """Column → the user's layer-only name of the action there with `layer` on top. A
-    transparent cell does layer 0's action, so it has layer 0's name."""
+                    names: Dict[int, Dict[int, str]], base: int = 0) -> Dict[int, str]:
+    """Column → the user's layer-only name of the action there with `layer` on top: a transparent cell has
+    the name from the layer its action comes from."""
     out: Dict[int, str] = {}
     if not rows or not names:
         return out
-    row = rows[layer] if 0 <= layer < len(rows) else rows[0]
-    for col, kc in enumerate(row):
-        src = layer
-        if kc == 0x0001 and col < len(rows[0]):
-            src, kc = 0, rows[0][col]
+    layer = layer if 0 <= layer < len(rows) else 0
+    for col in range(len(rows[layer])):
+        kc, src = key_in_effect(rows, layer, col, base)
         name = names.get(src, {}).get(kc)
         if name:
             out[col] = name

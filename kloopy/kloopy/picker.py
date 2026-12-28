@@ -42,6 +42,7 @@ from .platform_support import make_private
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
+    TRANSPARENT_LABEL,
     ACTION_NAME_MAX,
     action_names,
     builtin_description,
@@ -352,7 +353,7 @@ def build_catalog(
             for i in range(8)
         ]
     special = [
-        KeyAction("Transparent (use the layer below)", 0x0001, ("Special", ""), "trns pass through"),
+        KeyAction(TRANSPARENT_LABEL, 0x0001, ("Special", ""), "trns pass through use the layer below"),
         KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
     ]
     mine = [KeyAction(name, code, (MY_NAMES_CATEGORY, ""), builtin_description(code))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, Dict, List, Optional, Tuple, Set
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -39,6 +39,28 @@ def wrap_name(text: str, fm: QFontMetricsF, width: float, max_lines: int) -> Lis
             line += " " + words.pop(0)
         lines.append(line)
     return [fm.elidedText(line, Qt.TextElideMode.ElideRight, width) for line in lines]
+
+INHERITED = "▽"  # beside what a layer takes over from below
+
+
+def contrast(a: QColor, b: QColor) -> float:
+    """WCAG contrast ratio, 1 to 21."""
+    def light(c: QColor) -> float:
+        parts = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (c.redF(), c.greenF(), c.blueF())]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    hi, lo = sorted((light(a), light(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def faded(text: QColor, fill: QColor) -> QColor:
+    """`text` greyed out on `fill`, but never harder to read than 4.5:1."""
+    for step in range(12, 0, -1):
+        c = _blend(text, fill, step * 0.05)
+        if contrast(c, fill) >= 4.6:
+            return c
+    end = QColor("#000000") if fill.lightness() >= 128 else QColor("#ffffff")  # too faint already
+    return next((c for c in (_blend(text, end, step * 0.05) for step in range(1, 20)) if contrast(c, fill) >= 4.6), end)
+
 
 LAYER_RING_COLORS: Dict[int, QColor] = {
     0: QColor("#2d8cf0"),  # Layer 0: Nav Blue
@@ -81,6 +103,8 @@ class TrackballCanvas(QWidget):
         self._hit_shapes: Dict[int, QPainterPath] = {}
         self._custom_ring_colors: Dict[int, QColor] = {}
         self._wheel_turn_labels: Dict[int, str] = {6: f"{CW} Vert Scrl", 7: f"{CW} Horiz Scrl"}
+        self._turn_below: Set[int] = set()
+        self._below: List[int] = []
         self._ball_geom: Optional[Tuple[QPointF, float]] = None  # centre, ring radius (last paint)
         self._ball_clickable = False
         self._ball_hint = ""
@@ -129,10 +153,11 @@ class TrackballCanvas(QWidget):
         self._custom_ring_colors = dict(colors)
         self.update()
 
-    def set_wheel_turn_labels(self, left_turn: str, right_turn: str) -> None:
-        updated = {6: left_turn, 7: right_turn}
-        if updated != self._wheel_turn_labels:
-            self._wheel_turn_labels = updated
+    def set_wheel_turn_labels(self, left_turn: str, right_turn: str, inherited: Tuple[bool, bool] = (False, False)) -> None:
+        """inherited: (left, right) is taken over from the base layer, and drawn like that."""
+        updated, below = {6: left_turn, 7: right_turn}, {c for c, on in zip((6, 7), inherited) if on}
+        if (updated, below) != (self._wheel_turn_labels, self._turn_below):
+            self._wheel_turn_labels, self._turn_below = updated, below
             self.update()
 
     def set_show_codes(self, on: bool) -> None:
@@ -145,14 +170,17 @@ class TrackballCanvas(QWidget):
         # room for the gesture panel below the device when the window is narrow
         panel = model.gesture_cells_col >= 0 and model.model_id != "nano2"
         self.setMinimumSize(270, 400 if panel else 290)
-        self._keycodes = [0x0001] * model.cols
+        self._keycodes, self._below = [0x0001] * model.cols, []
         self._pressed_cols = [False] * model.cols
         self._selected_col = min(self._selected_col, model.cols - 1)
         self._hovered_col = None
         self.update()
 
-    def set_layer_state(self, layer: int, keycodes: List[int]) -> None:
+    def set_layer_state(self, layer: int, keycodes: List[int], below: Sequence[int] = ()) -> None:
+        """below: what each button does in the end (devices.key_in_effect). A transparent one shows that,
+        greyed out; without `below` only the sign for transparent."""
         self._layer = layer
+        self._below = list(below)
         self._keycodes = list(keycodes[: self._model.cols])
         self.update()
 
@@ -765,7 +793,12 @@ class TrackballCanvas(QWidget):
 
         # Draw buttons & wheels
         for col, shape in self._hit_shapes.items():
-            kc = self._keycodes[col] if col < len(self._keycodes) else 0x0001
+            stored = kc = self._keycodes[col] if col < len(self._keycodes) else 0x0001
+            inherited = self.is_inherited(col)
+            if inherited:
+                kc = self._below[col]
+            elif kc == 0x0001 and self._layer == 0:
+                kc = 0  # nothing lies below: it does nothing
             is_selected = col == self._selected_col
             is_hovered = col == self._hovered_col
             is_pressed = col < len(self._pressed_cols) and self._pressed_cols[col]
@@ -792,6 +825,9 @@ class TrackballCanvas(QWidget):
                 border = QColor("#4b5363") if is_dark else QColor("#aeb8c7")
                 text_color = QColor("#e2e8f0") if is_dark else QColor("#1e293b")
 
+            strong = text_color
+            if inherited:
+                text_color = faded(strong, fill)
             pen_w = max(2.0, 3.0 * scale) if (is_selected or is_pressed) else max(1.0, 1.5 * scale)
             painter.setPen(QPen(border, pen_w))
             painter.setBrush(QBrush(fill))
@@ -829,6 +865,10 @@ class TrackballCanvas(QWidget):
             if col in getattr(self, "_check_cols", ()):
                 side = -1 if badge_center.x() > bounds.center().x() + 1 else 1
                 self._draw_question(painter, badge_center + QPointF(side * 2.2 * badge_r, 0), badge_r)
+            if inherited:
+                side = -1 if badge_center.x() > bounds.center().x() + 1 else 1
+                away = 4.4 if col in getattr(self, "_check_cols", ()) else 2.1
+                self._draw_sign(painter, badge_center + QPointF(side * away * badge_r, 0), badge_r, text_color)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(badge_bg))
             painter.drawEllipse(badge_center, badge_r, badge_r)
@@ -855,7 +895,7 @@ class TrackballCanvas(QWidget):
             is_narrow_top = (is_adept or model_id == "aplus") and col in (2, 3)
             is_aplus_cheek = (model_id == "aplus") and col in (0, 5)
             label_font = QFont(self.font())
-            label_font.setBold(True)
+            label_font.setBold(not inherited)
             label_font.setPointSizeF(
                 max(7.0, (8.4 if (is_adept or is_narrow_top or is_aplus_cheek or is_round_wheel) else 9.5) * scale)
             )
@@ -950,8 +990,12 @@ class TrackballCanvas(QWidget):
                     if is_pressed
                     else (QColor("#38bdf8") if is_dark else QColor("#0369a1"))
                 )
-                painter.setPen(turn_color)
                 turn_text = self._wheel_turn_labels[col]
+                if col in self._turn_below:
+                    turn_text, turn_color = f"{INHERITED} {turn_text}", faded(strong, fill)
+                    turn_font.setBold(False)
+                    painter.setFont(turn_font)
+                painter.setPen(turn_color)
                 fm = QFontMetricsF(turn_font)
                 wide = fm.horizontalAdvance(turn_text)
                 if wide > turn_rect.width():  # both directions: smaller text before cutting it
@@ -968,15 +1012,29 @@ class TrackballCanvas(QWidget):
             code_font.setPointSizeF(max(5.5, (5.8 if (is_narrow_top or is_aplus_cheek) else 6.8) * scale))
             painter.setFont(code_font)
             sub_color = QColor(text_color)
-            sub_color.setAlpha(175)
+            if not inherited:  # that is as faint as it may get
+                sub_color.setAlpha(175)
             painter.setPen(sub_color)
-            code_txt = format_keycode(kc)
+            code_txt = format_keycode(stored)
             max_chars = 10 if (is_narrow_top or is_aplus_cheek or is_round_wheel) else 13
             if len(code_txt) > max_chars:
                 code_txt = code_txt[: max_chars - 1] + "…"
             painter.drawText(code_rect, Qt.AlignmentFlag.AlignCenter, code_txt)
 
         painter.end()
+
+    def is_inherited(self, col: int) -> bool:
+        """This button is transparent on the layer shown, and the picture shows what lies below."""
+        return (self._layer > 0 and col < len(self._below) and col < len(self._keycodes)
+                and self._keycodes[col] == 0x0001)
+
+    def _draw_sign(self, painter: QPainter, center: QPointF, r: float, color: QColor) -> None:
+        font = QFont(self.font())
+        font.setPointSizeF(max(6.5, r * 0.95))
+        painter.setFont(font)
+        painter.setPen(color)
+        painter.drawText(QRectF(center.x() - 1.5 * r, center.y() - 1.5 * r, 3 * r, 3 * r),
+                         Qt.AlignmentFlag.AlignCenter, INHERITED)
 
     def _draw_question(self, painter: QPainter, center: QPointF, r: float) -> None:
         painter.setPen(Qt.PenStyle.NoPen)

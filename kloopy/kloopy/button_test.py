@@ -34,7 +34,7 @@ from .custom_channel import (
     GestureEvent,
     LiveTelemetry,
 )
-from .devices import GESTURE_ARROWS
+from .devices import GESTURE_ARROWS, key_in_effect
 from .hid_device import DeviceRejected, DiscoveredDevice, HidDeviceError, MockPloopyDevice
 from .keycodes import describe_keycode
 from .log_pane import get_logger
@@ -43,7 +43,6 @@ from .trackball_card import TrackballCard
 
 SCAN_S = 2.0  # how often to look for trackballs that came or went
 STATE_EVERY = 4  # ticks between two looks at the active layer
-KC_TRNS = 0x0001
 SIZE_KEY = "button_test_size"
 
 PRESS = "Press a button."
@@ -61,14 +60,6 @@ NOT_KLOOPY = "This isn't Kloopy's firmware. It may not report its buttons; then 
 NOT_BUILT_IN = "This firmware was built without the button test, so nothing lights up here. Ready-made firmware has it."
 NOBODY = "No trackball is connected. Plug one in: it shows up here by itself."
 PAUSED = "Paused while the firmware, backup or copy window is open."
-
-
-def effective(keymap: List[List[int]], layer: int, col: int) -> Tuple[int, int]:
-    """(keycode, its layer) of a press with `layer` on top; transparent keys fall through."""
-    layer = min(max(layer, 0), len(keymap) - 1)
-    while layer > 0 and keymap[layer][col] == KC_TRNS:
-        layer -= 1
-    return keymap[layer][col], layer
 
 
 class _Link(DeviceLink):
@@ -128,12 +119,16 @@ class _Tested:
     def layer(self) -> int:
         return self.tel.active_layer if self.tel is not None else 0
 
+    def effective(self, keymap: List[List[int]], layer: int, col: int) -> Tuple[int, int]:
+        """(keycode, its layer) of a press."""
+        return key_in_effect(keymap, layer, col, 1 if self.tel is not None and self.tel.left_handed else 0)
+
     def note(self, text: str) -> None:
         self.lbl_note.setText(text)
         self.lbl_note.setVisible(bool(text))
 
     def draw(self) -> None:
-        keys = [effective(self.keymap, self.layer, c)[0] for c in range(self.model.real_cols)]
+        keys = [self.effective(self.keymap, self.layer, c)[0] for c in range(self.model.real_cols)]
         if (self.layer, keys) != self._drawn:
             self._drawn = self.layer, keys
             self.card.picture.set_layer_state(self.layer, keys)
@@ -173,7 +168,7 @@ class _Tested:
         action = self.link.labels_for(layer)[d][0] or "nothing assigned"
         if self.link.per_layer:
             keys = [row[self.model.gesture_cells_col:] for row in self.link.keymap]
-            where = f"layer {effective(keys, layer, d)[1]}"
+            where = f"layer {self.effective(keys, layer, d)[1]}"
         else:
             where = "every layer"
         not_done = "" if ev.sent or self.auto != AUTO_PRACTICE else ", only practice"
@@ -195,7 +190,7 @@ class _Tested:
         for col in range(self.model.real_cols):
             # held since before the first look, such as the click that opened this window: not a press
             if state[col] and self.before is not None and not self.before[col]:
-                kc, layer = effective(self.keymap, self.layer, col)
+                kc, layer = self.effective(self.keymap, self.layer, col)
                 self.lbl_last.setText(f"#{col + 1} {self.model.buttons[col].name}: {describe_keycode(kc)} (layer {layer})")
                 if self.tel is None:
                     self.note("")  # it does report them

@@ -598,6 +598,7 @@ def action_names() -> Dict[int, str]:
 
 # In the functions below, `names` are the names for one layer only (keycode → name). They win over
 # the names used everywhere: Space can be "Play / Pause" on a VLC layer and nothing elsewhere.
+TRANSPARENT_LABEL = "Transparent (does what layer 0 does)"  # exactly: devices.key_in_effect
 LayerNames = Optional[Dict[int, str]]
 
 

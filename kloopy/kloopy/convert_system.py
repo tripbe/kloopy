@@ -367,7 +367,7 @@ class _Job:
         self.switcher = False  # the window switcher's setting was converted, so its keys are right
 
     def key(self, code: int, kind: str, layer: int, index: int, part: str = "") -> int:
-        if code <= 1:  # nothing there, or what the layer below does
+        if code <= 1:  # nothing there, or transparent
             return code
         found = convert_key(code, *self.systems)
         if self.switcher and code in (TASK_NEXT, TASK_PREV):

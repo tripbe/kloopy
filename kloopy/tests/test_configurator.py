@@ -3231,7 +3231,7 @@ class LayerBarAndOverviewTests(unittest.TestCase):
         # every button, plus the two A+ wheels' turning
         self.assertEqual((t.rowCount(), t.columnCount()), (win.model.cols + 2, len(win.keymap)))
         self.assertIn("Git status", t.item(1, 2).text())
-        self.assertEqual(t.item(0, 4).text(), "▽")  # transparent on an upper layer
+        self.assertEqual(t.item(0, 4).text(), "▽ Left Click")  # transparent: layer 0's action
         t.cellChosen.emit(2, 1)  # layer 2, button #2
         self.assertEqual((win.current_layer, win.selected_col), (2, 1))
         self.assertIn("Git status", t.item(1, 2).toolTip())

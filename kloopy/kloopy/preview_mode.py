@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox
-from .custom_channel import CustomChannelClient, describe_wheel_turn
+from .custom_channel import CustomChannelClient, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
 from .hid_device import HidDeviceError, MockPloopyDevice
@@ -59,7 +59,7 @@ from .macros import (
     slot_layouts,
 )
 from .profiles import Profile, ProfileStore
-from .way_out import stuck_layers
+from .way_out import base_layer, stuck_layers
 
 TRANSPARENT = 0x0001
 CLICKS = (0x00D1, 0x00D2)  # never offered for "Get there with"
@@ -614,10 +614,7 @@ class PreviewMixin:
         """Show the trackball's current layer in the picture, instead of the preview's."""
         base = self._preview.baseline
         layer, p = self.current_layer, base.profile
-        row = p.keymap[layer]
-        own = base.layer_action_names.get(layer, {})
-        self.canvas.set_layer_state(layer, row)
-        self.canvas.set_button_names({c: own[k] for c, k in enumerate(row) if k in own})
+        self._show_layer_on_canvas(p.keymap, base.layer_action_names, base_layer(self.model, p.custom_config))
         overrides = dict(getattr(self.canvas, "_label_overrides", {}))
         overrides.update({QK_MACRO + i: f"M{i}\n{macro_title(i, m)}" for i, m in enumerate(p.macros or [])})
         self.canvas.set_label_overrides(overrides)
@@ -627,7 +624,7 @@ class PreviewMixin:
             cfg = p.custom_config
             self.canvas.set_wheel_turn_labels(*(
                 describe_wheel_turn(cfg, layer, is_right_wheel=right, layer_names=base.layer_action_names)[0]
-                for right in (False, True)))
+                for right in (False, True)), tuple(turn_inherited(cfg, layer, right) for right in (False, True)))
 
     def _preview_show_now(self, now: bool) -> None:
         st = self._preview
