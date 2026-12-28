@@ -151,14 +151,9 @@ Built for 0.7: one list on the Firmware page, going back, pinning, comparing bef
 - **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
 - **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
 
-## Gesture guide: settings per trackball (0.7, agreed 2026-12-27)
+## Gesture guide: settings per trackball (built for 0.7)
 
-- **Per trackball:** guide on/off, delay, ring size, position and offset, button panel, action and layer messages, Learn
-  mode running the actions. **The same for all:** colours, style, text size, tray, autostart, pause.
-- `hud.json` keeps today's keys as the default and gets `"trackballs": {serial: {only what differs}}`. No serial number or
-  no entry: the default. Whatever rewrites `hud.json` must keep that key.
-- One ring window; it takes the settings of the trackball that sent the event, and keeps them while it is open.
-- The settings window gets "Settings for:" only when two trackballs are known, with a way back to the default.
+Left: try it with two real trackballs, on Windows and macOS too, where it depends on the serial numbers they report.
 
 ## Layer, macro and action names per trackball (built for 0.7)
 

@@ -375,6 +375,10 @@ shows the trackball whose gesture started last. The tray menu then has a submenu
 Back to layer 0 and Learn gestures. Names of layers and macros belong to one trackball, so two of the same model can
 have different ones.
 
+With two or more trackballs, choose at the top of the guide's settings which one they are for. A trackball keeps only
+what you change for it (shown in bold): whether the guide shows for it, the delay, size and placement, the panel, the
+messages and learning. "Use the settings for all trackballs" forgets its own.
+
 ## Log and live watch
 
 ![Nano 2 with the log pane](screenshots/nano2-log.png)
