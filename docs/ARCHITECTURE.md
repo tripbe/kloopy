@@ -256,6 +256,8 @@ capability byte and still jumps at once.
 │  Firmware build & flash                                          │
 │  ├── firmware_catalog.py  Reads firmware/targets.json            │
 │  ├── firmware_manager.py  Recipes, library, build methods        │
+│  ├── firmware_list.py   All firmware here, go back, compare      │
+│  ├── firmware_page.py   The Firmware page's list                 │
 │  ├── firmware_log.py    What was flashed to which trackball      │
 │  ├── backup_dialog.py   The window for a firmware backup         │
 │  ├── boot_hold.py       The 2 s hold, and letting go again       │
@@ -273,6 +275,7 @@ capability byte and still jumps at once.
 │  ├── name_dialog.py     Gives a trackball a name                 │
 │  ├── trackball_copy.py  One trackball's setup to another         │
 │  ├── trackball_names.py The user's names for their trackballs    │
+│  ├── own_names.py       Layer, macro, action names of one        │
 │  ├── wheel_guard.py     Scrolling a page changes no field on it  │
 │  ├── firmware_builder.py  Local QMK build, build_opts generation │
 │  ├── firmware_variants.py Ready-made variants (variants.json):    │
@@ -283,6 +286,7 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
+│  ├── keyboard_layouts.py Text for German, UK, French keys        │
 │  ├── via_names.py       Key names as usevia.app writes them      │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │

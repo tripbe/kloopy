@@ -111,13 +111,16 @@ Wheels.
 ![Macros page](screenshots/macros.png)
 
 There are 16 macro slots stored on the trackball. A macro is a list of steps: keys,
-shortcuts, text (typed as on a US layout), waits and mouse buttons. "+ Key / Shortcut…" opens
+shortcuts, text, waits and mouse buttons. "+ Key / Shortcut…" opens
 the same picker as on the Buttons page, and "Edit Step…" or a double click changes a step. Drag
 steps to reorder them, and assign the macro to a button when it is done. Kloopy keeps macro names,
 and profiles and backups include macros.
 
 "+ Start a Program…" adds all the steps that open a program by its name: Alt+F2 on Linux, Win+R on
 Windows, Cmd+Space on macOS, then the name and Enter. If the program doesn't start, make the waits longer.
+
+**Keyboard layout of the computer** makes text come out as you wrote it: US, German (with or without dead keys), UK or
+French, for Linux and Windows. A macro's text is right only on a computer with that layout.
 
 "Record Keys" records what you type while Kloopy's window is in front, and turns typed words into one
 text step. When a shortcut opens another window, recording stops and the page says so.
@@ -169,9 +172,15 @@ macro storage, and how long it has been running.
 
 ![Firmware page](screenshots/fw-firmware.png)
 
-Which firmware the trackball runs, and when it was built (firmware from before 2026-12-25 can't
-say when). Below it, the ready-made firmware to flash: Kloopy says when a file is newer or older
-than what the trackball runs. Expert mode adds your own builds, stock firmware and .uf2 files.
+The top shows what the trackball runs now. "Update…" appears when Kloopy has a newer build of the same firmware,
+"Go Back to …" when the firmware flashed before is still on this computer. Below is all firmware on this computer in
+one list. Select an entry and click "Flash…": Kloopy first shows what would change, and nothing is flashed before you
+confirm.
+
+"Add File…" keeps a copy of a .uf2 file in the list. With "More" or a right click you can rename, pin or delete what
+Kloopy keeps. Without a pin, the last 10 builds, 10 files and 3 ready-made copies per model stay; backups and the
+firmware you may go back to are never deleted automatically. Expert mode adds a filter, notes, export, technical
+details, "Build New…", backups of the trackball and the bootloader button.
 
 ## Import and export
 

@@ -44,16 +44,12 @@ works can only be found out by trying.
 
 1. **Three small traps** (built): saving with "Set on selected button", a leftover modifier in an interrupted
    recording, the layout check on Windows.
-2. **Keyboard layout for text.** Text is stored as US key positions: with a German layout 31 of the 95 printable
-   characters come out wrong (y/z, most symbols). Kloopy translates when saving, for a layout the user picks; the
-   computer's is suggested, never switched silently. Start with US, UK, German, French.
-   - The firmware stays as it is. A character without AltGr still needs 1 byte: store the US character that is on
-     that key. AltGr characters (@ { [ on German) are right Alt down, tap, up: 9 bytes.
-   - The trackball then no longer holds the text itself. Keep the layout's name with the macro names, translate back to show the text,
-     and say so when the computer's layout is another one.
-   - Dead keys: key, then Space. Accented letters without a key of their own: named before saving, not guessed.
-   - Recording stores the character, not the key, so Ctrl+Z recorded on a German keyboard becomes Ctrl+Y. Use the same
-     table there, or the physical key (`nativeScanCode`).
+2. **Keyboard layout for text** (built, `keyboard_layouts.py`): US, German, UK, French, for Linux and Windows, chosen for
+   each macro. The trackball holds the keys; the layout is kept beside the macro's name. Left:
+   - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
+   - Macs: tables of their own (@ is Option+L on a German one).
+   - Recording and "+ Key / Shortcut…" still mean US keys: Ctrl+Z recorded on a German keyboard becomes Ctrl+Y.
+     The same goes for shortcuts on buttons.
 3. **Start at the button or gesture**, in both modes, under "More": "Type a text…" and "Open a program…", one small
    window each. Kloopy takes the first empty slot, names the macro, writes the macro first and then the button, as one
    Undo step. All slots full: show the unused ones and ask. Comes after 2, or basic mode offers something that types
@@ -150,18 +146,7 @@ serial numbers before and after instead. It touches the flashing safety checks: 
 
 ## Firmware manager: one list for all firmware (0.7, agreed 2026-12-26)
 
-0.6 records what was flashed to each trackball (`firmware_log.py`) and keeps files from disk in the library
-(`firmware_manager.add_file_to_library`). Next, on the Firmware page instead of the small library window:
-
-- **One list**: ready-made variants, own builds and files from disk, with name, date, source, and marks for
-  "installed" and "newer available". Flash, rename or add a note, show in folder, export, delete.
-  "Add file…" and dropping a `.uf2` keep a copy without flashing; "Build new…" opens the recipe and build steps.
-- **Go back to the previous firmware** in one click, from the flash record.
-- **Pin** an entry: the library keeps the last 10 builds and 10 files and deletes older ones without asking.
-- **Compare** with what is installed before flashing: options that differ, and whether macros or layers would no
-  longer fit. Today that is only said after the flash.
-
-After that:
+Built for 0.7: one list on the Firmware page, going back, pinning, comparing before a flash. Left:
 
 - **Ploopy's original firmware** in the app, for going back to stock (CI builds it already; see "Other firmware").
 - **Check for newer firmware** on GitHub, only on a click, as it needs the internet.
