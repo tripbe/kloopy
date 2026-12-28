@@ -16,6 +16,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   a flick is long for your hand.
 - **Drag Scroll, Drag Action and Zoom on / off, without holding a button** (firmware): new actions, also for gestures.
   Any trackball button ends them, and so do some seconds without movement (adjustable).
+- **Gesture guide: long flicks and on / off actions.** Directions with a long action get an outer field, which lights up
+  when the flick is long enough. A short message says when Drag Scroll, a Drag Action or Zoom goes on and how to end it,
+  and the tray icon has a mark meanwhile.
 - **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
   actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.
   The gesture guide shows the names of the trackball you're using.
