@@ -319,19 +319,19 @@ class TryTests(Case):
         self.addCleanup(dlg.reject)
         return dlg
 
-    def test_nothing_runs_after_closing(self):
-        dlg = self.dialog(stored("Hi"))
-        dlg.field.setPlainText("H")
-        self.assertTrue(dlg._timer.isActive())
-        dlg.reject()
-        self.assertFalse(dlg._timer.isActive())
-
     def test_works(self):
         dlg = self.dialog(stored("Hi\nyou"))
         dlg.field.setPlainText("Hi\n")
         self.assertEqual(dlg.lbl_result.text(), "")
         dlg.field.setPlainText("Hi\nyou")
         self.assertIn("It works", dlg.lbl_result.text())
+
+    def test_the_timer_ends_with_the_window(self):
+        dlg = self.dialog(stored("Hi"))
+        dlg.field.setPlainText("H")
+        self.assertTrue(dlg._timer.isActive())
+        dlg.reject()
+        self.assertFalse(dlg._timer.isActive())
 
     def test_change_the_layout(self):
         changed = []
