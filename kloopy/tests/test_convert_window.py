@@ -124,6 +124,19 @@ class ListTests(unittest.TestCase):
         w.rows[1].buttons[0].click()
         self.assertEqual(got, [0, (1, 0x42B), (2, "explorer")])
 
+    def test_choosing_a_program_only_for_this_system(self):
+        from kloopy import convert_lists
+
+        w, got = self.lists, []
+        w.programNamed.connect(lambda n, name: got.append((n, name)))
+        w.show_items(self.items)
+        self.assertEqual(len(w.rows[1].buttons), 1)
+        w.show_items([(2, Item(CHECK, "Macro 1", "opens", reason="?", program="dolphin", listed=True))])
+        for answer in (None, ("explorer", "File Explorer")):
+            with mock.patch.object(convert_lists, "ask_program", return_value=answer):
+                w.rows[0].buttons[1].click()
+        self.assertEqual(got, [(2, "explorer")])
+
     def test_a_refresh_keeps_what_is_being_typed(self):
         w = self.lists
         w.show_items(self.items)

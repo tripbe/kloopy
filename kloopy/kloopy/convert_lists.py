@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from .basic_ui import WrappedLabel, muted
+from .program_picker import ask_program
 
 CONVERTED, UNCHANGED, CHECK = "converted", "unchanged", "check"
 SAME_EVERYWHERE = "Mouse buttons, scrolling, layers and Kloopy's own actions work the same on every system."
@@ -26,6 +27,7 @@ class Item:
     reason: str = ""
     choices: Tuple[Tuple[int, str], ...] = ()  # (key code, words)
     program: str = ""  # a macro opens it: its name can be changed
+    listed: bool = False  # the programs of the new system are those of this computer
 
 
 def _button(text: str) -> QPushButton:
@@ -75,7 +77,18 @@ class _CheckRow(QWidget):
             b.clicked.connect(lambda: self._set_program(lists, number))
             self.buttons.append(b)
             row.addWidget(b)
+            if item.listed:
+                b = _button("Choose…")
+                b.setToolTip("The programs on this computer")
+                b.clicked.connect(lambda: self._choose_program(lists, number))
+                self.buttons.append(b)
+                row.addWidget(b)
             v.addLayout(row)
+
+    def _choose_program(self, lists: "ConvertedLists", number: int) -> None:
+        found = ask_program(lists, "Choose the Program", self.edt_program.text())
+        if found is not None:
+            lists.programNamed.emit(number, found[0])
 
     def _set_program(self, lists: "ConvertedLists", number: int) -> None:
         name = self.edt_program.text().strip()
