@@ -60,6 +60,7 @@ from .custom_channel import (
     RT_TARGET_LAYER,
     RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
+    SAVE_OP_RELOAD,
     SAVE_OP_RESET_DEFAULTS,
     VAL_GESTURES,
     VAL_HARDWARE,
@@ -819,6 +820,7 @@ class MockPloopyDevice:
         self._events: List[bytes] = []
         self._evt_seq = 0
         self._ext_buf: Dict[Tuple[int, int], bytearray] = {}
+        self._ext_stored: Dict[Tuple[int, int], bytes] = {}  # what SAVE_OP_COMMIT stored
         self._init_mock_custom_channel()
         self._keymap = (
             [list(row[: model.cols]) for row in initial_keymap]
@@ -881,12 +883,13 @@ class MockPloopyDevice:
         from .custom_channel import CustomChannelClient
 
         self._ext_buf.clear()
+        self._ext_stored = {}
         if not self.simulate_custom_firmware:
             return
         # Seed buffers by writing default CustomFwConfig into our simulated RAM packets
         client = CustomChannelClient(self.xfer)
         client.has_extras = client.has_led_ext = client.has_layer_fx = client.has_dirs = True
-        client.write_all(CustomFwConfig(), save=False)
+        client.write_all(CustomFwConfig(), save=True)
 
     def xfer(self, cmd: int, *args: int) -> bytes:
         pkt = bytearray(32)
@@ -905,6 +908,10 @@ class MockPloopyDevice:
             elif val_id == SAVE_OP_BOOTLOADER:
                 # firmware with the guard: arms the confirmation window (see pk_bootguard.h)
                 self.boot_state = BOOT_ARMED if self.boot_jump else BOOT_DISABLED
+            elif val_id == SAVE_OP_RELOAD:
+                self._ext_buf = {k: bytearray(v) for k, v in self._ext_stored.items()}
+            else:
+                self._ext_stored = {k: bytes(v) for k, v in self._ext_buf.items()}
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_SET_VALUE and self.boot_state in (BOOT_ARMED, BOOT_HOLDING):
