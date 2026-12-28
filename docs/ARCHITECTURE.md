@@ -278,6 +278,7 @@ capability byte and still jumps at once.
 │  ├── training.py        Trying settings, putting them back      │
 │  ├── training_window.py The training's window and exercises     │
 │  ├── training_stats.py  Its results, on this computer           │
+│  ├── long_flicks.py     Short and long flicks, an experiment    │
 │  ├── trackball_names.py The user's names for their trackballs    │
 │  ├── own_names.py       Layer, macro, action names of one        │
 │  ├── wheel_guard.py     Scrolling a page changes no field on it  │

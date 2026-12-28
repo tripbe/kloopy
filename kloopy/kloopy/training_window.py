@@ -42,7 +42,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import trackball_names, training, training_stats
+from . import long_flicks, trackball_names, training, training_stats
 from .basic_ui import heading, muted
 from .canvas import TrackballCanvas, faded
 from .custom_channel import (
@@ -60,18 +60,18 @@ from .custom_channel import (
     CustomFwConfig,
 )
 from .devices import GESTURE_ARROWS, buttons_only
-from .explain_pictures import AccelerationPicture, DragScrollPicture, GesturePicture, Movie, SniperPicture
+from .explain_pictures import AccelerationPicture, DragScrollPicture, GesturePicture, LongFlickPicture, Movie, SniperPicture
 from .flash_settings import changed_parts
 from .hid_device import HidDeviceError
 from .hud import LEASE_S, RENEW_MS, DeviceLink, GestureRing, HudSettings, pause_guide
 from .log_pane import get_logger
 from .plain_text import QMessageBox
-from .training import ACCELERATION, DIRECTIONS, NEWER, NO_KLOOPY, OWN_GESTURES, SCROLL, SNIPER
+from .training import ACCELERATION, DIRECTIONS, LONG, NEWER, NO_KLOOPY, OWN_GESTURES, SCROLL, SNIPER
 
 SEEN_KEY = "training_seen"  # in the UI state: the line in the main window is done with
 NAMES = {DIRECTIONS: "Directions", OWN_GESTURES: "Your gestures", SCROLL: "Scrolling", SNIPER: "Sniper",
-         ACCELERATION: "Acceleration"}
-ORDER = (DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION)
+         ACCELERATION: "Acceleration", LONG: "Short and long"}
+ORDER = (DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION, LONG)
 WAYS = ("to the right", "down and to the right", "down", "down and to the left", "to the left",
         "up and to the left", "up", "up and to the right")
 # before each exercise: title, what it is for, how to set it up, the page for that
@@ -91,6 +91,9 @@ INTROS = {
     ACCELERATION: ("Pointer acceleration", "One speed for both: roll slowly and the pointer gets precise, roll fast and it "
                    "crosses the screen.", "On the Pointer & Scrolling page, switch on “Pointer acceleration”. Switch off "
                    "the one in your system, so that only one of them works.", "pointer"),
+    LONG: ("Experiment: short and long flicks", "The same directions, but a long flick could do something else than a short "
+           "one: twice as many gestures.", "Not possible yet, this is only a test. Your results show whether the two can be "
+           "told apart, and where short should end. Kloopy raises the flick distance for it and puts it back.", ""),
 }
 PAGE_NAMES = {"buttons": "Buttons", "gestures": "Gestures", "pointer": "Pointer & Scrolling"}
 STEPS = 5  # at most, in each exercise
@@ -164,6 +167,15 @@ def direction_tasks(four_way: bool, rng: random.Random, weak: Sequence[str] = ()
     while len(mixed) < STEPS:
         mixed.append(rng.choice([d for d in ways if d != mixed[-1]]))
     return [(WAYS[d], frozenset({d}), True) for d in mixed]
+
+
+def long_tasks(four_way: bool, rng: random.Random) -> List[Tuple[str, FrozenSet[int], bool]]:
+    """Short and long ones mixed. The answer is the direction, and 8 more for a long flick."""
+    longs = [True, True, False, False, rng.random() < 0.5]
+    rng.shuffle(longs)
+    ways = [rng.randrange(0, 8, 2 if four_way else 1) for _ in longs]
+    return [(f"{'long' if is_long else 'short'} {WAYS[d]}", frozenset({d + 8 * is_long}), True)
+            for d, is_long in zip(ways, longs)]
 
 
 def gesture_tasks(labels: Dict[int, str], rng: random.Random, weak: Sequence[str] = ()) -> List[Tuple[str, FrozenSet[int], bool]]:
@@ -417,6 +429,8 @@ class TrainingWindow(QDialog):
         self._mine_first = self._rng.random() < 0.5  # which setting comes first; the second round is easier
         self._times: List[float] = []  # seconds for each right answer or mark
         self._asked_at = 0.0
+        self._stroke = long_flicks.Stroke()
+        self._flown: List[Tuple[bool, float]] = []  # short and long: this round's flicks
         self._todo: List[str] = []
         self._again: List[Tuple[int, QPushButton]] = []  # on the last page: key → button
         self._start_layer: Optional[int] = None
@@ -479,7 +493,7 @@ class TrainingWindow(QDialog):
         self._movies = QStackedWidget()
         self._movie: Dict[str, QWidget] = {}
         for e, kind in ((DIRECTIONS, GesturePicture), (SCROLL, DragScrollPicture), (SNIPER, SniperPicture),
-                        (ACCELERATION, AccelerationPicture)):
+                        (ACCELERATION, AccelerationPicture), (LONG, LongFlickPicture)):
             self._movie[e] = Movie(kind())
         self.overview = GestureRing("embedded", 360, parent=self)  # one's own gestures, to look at
         self.overview.apply_look(look)
@@ -513,6 +527,8 @@ class TrainingWindow(QDialog):
         self.ring.setMinimumSize(240, 240)
         self.ring.apply_look(look)
         self.stack.addWidget(self.ring)
+        self.rings = long_flicks.TwoRings()
+        self.stack.addWidget(self.rings)
         self.strip = ScrollStrip(self._rng)
         self.stack.addWidget(self.strip)
         self.field = TargetField()
@@ -596,11 +612,11 @@ class TrainingWindow(QDialog):
         self.lbl_text.setText(text)
         self.lbl_hint.setText(hint)
         self.lbl_hint.setVisible(bool(hint))
-        self.lbl_last.setVisible(page in (self.intro, self.ring, self.strip, self.field))
+        self.lbl_last.setVisible(page in (self.intro, self.ring, self.rings, self.strip, self.field))
         self.btn_go.setText(f"{go} (Space)")
         self.btn_go.setVisible(bool(go))
         self.btn_end.setText(f"{end} (Esc)")
-        self.btn_pause.setVisible(page in (self.ring, self.strip) and not self._paused)
+        self.btn_pause.setVisible(page in (self.ring, self.rings, self.strip) and not self._paused)
         self.btn_end.setVisible(bool(end))
         self.btn_repeat.setVisible(page is self.compare)
         self.btn_keep.setVisible(page is self.compare)
@@ -688,11 +704,11 @@ class TrainingWindow(QDialog):
             super().keyPressEvent(event)
         elif key == Qt.Key.Key_Space and self.btn_go.isEnabled() and not self.btn_go.isHidden():
             self._go()
-        elif key == Qt.Key.Key_P and self.stack.currentWidget() in (self.ring, self.strip) and not self._gone:
+        elif key == Qt.Key.Key_P and self.stack.currentWidget() in (self.ring, self.rings, self.strip) and not self._gone:
             self._toggle_pause()
         elif key == Qt.Key.Key_S and not self.btn_skip.isHidden():
             self.btn_skip.click()
-        elif key == Qt.Key.Key_B and self.stack.currentWidget() is self.intro:
+        elif key == Qt.Key.Key_B and not self.btn_setup.isHidden() and self.stack.currentWidget() is self.intro:
             self.btn_setup.click()
         elif key == Qt.Key.Key_G and not self.btn_page.isHidden():
             self.btn_page.click()
@@ -763,19 +779,24 @@ class TrainingWindow(QDialog):
         have = training.buttons_for(e, self._keys, buttons_only(self.device.model).real_cols, self.before)
         if e == ACCELERATION:
             words = f"It is {'on' if self.before.hardware.accel_enabled else 'off'} on this trackball."
+        elif e == LONG:
+            words = ""
         elif have:
             words = "✓ You have it already: " + ", ".join(have[:3]) + ("…" if len(have) > 3 else "") + "."
         else:
             words = "No button does this yet."
         self.lbl_have.setText(words)
+        self.lbl_have.setVisible(bool(words))
+        self.btn_setup.setVisible(bool(page))
         self.lbl_setup.setText(setup)
-        self.btn_setup.setText(f"Open the {PAGE_NAMES[page]} Page (B)".replace("&", "&&"))
+        self.btn_setup.setText(f"Open the {PAGE_NAMES.get(page, '')} Page (B)".replace("&", "&&"))
         what = {
             DIRECTIONS: "Exercise: flick the way the wheel shows, five times. You don't need the button here.",
             OWN_GESTURES: "Exercise: Kloopy says the action, you flick the way. Nothing is carried out.",
             SCROLL: f"Exercise: scroll until the mark lies in the dashed band and stop there, {STEPS} times.",
             SNIPER: "Exercise: click small targets, two at your normal speed and three with Sniper.",
             ACCELERATION: "Exercise: click the same two targets with acceleration on and off, then decide.",
+            LONG: "Exercise: flick into the ring that is marked, the inner or the outer one, five times. No button needed.",
         }[e]
         self._page(self.intro, title, why, "Start", hint=what)
 
@@ -786,6 +807,8 @@ class TrainingWindow(QDialog):
         elif self.now == ACCELERATION:
             self._paused = False
             self._start_acceleration()
+        elif self.now == LONG:
+            self._start_long()
         elif self.now == SCROLL:
             self._first_stop = True
             self.strip.new_mark()
@@ -841,6 +864,8 @@ class TrainingWindow(QDialog):
             self._pause("You pressed a trackball button twice.")
         else:
             self.ring.rest()
+            self.rings.rest()
+            self._stroke.start()
             if self._next_at is None:
                 self.lbl_last.setText("You don't need a button here, just flick. Holding one is fine too.")
             if not self._practice_on():
@@ -866,6 +891,14 @@ class TrainingWindow(QDialog):
     def _ask(self) -> None:
         f = self.flicks
         self._asked_at = time.monotonic()
+        if self.now == LONG:
+            answer = min(f.right)
+            self._page(self.rings, f"A {f.asked.split(' ', 1)[0]} flick {f.asked.split(' ', 1)[1]}",
+                       "Watch the dot: a short flick stops in the inner ring, a long one reaches the outer ring.", "Skip Exercise",
+                       hint="Space or Enter skips this exercise, Esc ends the training. To get the pointer back, press P, or any "
+                       "trackball button twice quickly.")
+            self.rings.set_target(answer % 8, answer >= 8)
+            return
         own = self.now == OWN_GESTURES
         if own:
             title, text = f"“{f.asked}”: which way?", "Flick the ball the way you would for this action, without a button. Nothing is carried out."
@@ -939,6 +972,62 @@ class TrainingWindow(QDialog):
             s.moved_at = None  # said once per stop
             self._first_stop = False
             self._count_marks("Not in the band yet: the mark is further " + ("down." if s.away > 0 else "up."))
+
+    # ---- short and long flicks ----
+    def _start_long(self) -> None:
+        cfg = self.before
+        self._dpi = cfg.hardware.dpi_presets[cfg.hardware.active_dpi_index % len(cfg.hardware.dpi_presets)]
+        rings = self.rings
+        rings.four_way, rings.shortest = self.link.four_way, float(cfg.gestures.threshold)
+        flown = long_flicks.samples(training_stats.load().get(LONG, []), self._dpi)
+        found = long_flicks.best_limit(flown, rings.shortest)
+        rings.limit = found[0] if found else long_flicks.first_limit(rings.shortest)
+        self._stroke, self._flown = long_flicks.Stroke(), []
+
+        def raise_distance() -> bool:
+            self._trial = training.Trial(self.client, self._serial)
+            tried = copy.deepcopy(self._trial.before)
+            tried.gestures.threshold = long_flicks.THRESHOLD
+            self._trial.set(tried)
+            return True
+        if not self._try(raise_distance):
+            return
+        self.flicks = Flicks(long_tasks(self.link.four_way, self._rng))
+        self._ask()
+        self._go_on()
+
+    def _long_event(self, ev) -> None:
+        now = time.monotonic()
+        if ev.kind == EVT_GESTURE_START:
+            self._stroke.start()
+        elif ev.kind == EVT_GESTURE_MOVE:
+            if self._stroke.move(ev.x, ev.y, now) and self._next_at is None:
+                self.rings.move_to(*self._stroke.vector)
+        elif ev.kind == EVT_GESTURE_END and self._stroke.open:
+            self._long_over()
+
+    def _long_over(self) -> None:
+        x, y = self._stroke.finish(time.monotonic())
+        if self._next_at is not None:
+            return
+        f, part = self.flicks, self.rings.part(x, y)
+        if part is None:
+            self.lbl_last.setText("Moved too little. Flick a bit further.")
+            self.rings.rest()
+            return
+        way, is_long = part
+        asked = min(f.right)
+        self._flown.append((asked >= 8, round(math.hypot(x, y))))
+        self.rings.flash(way, is_long)
+        if f.answer(way + 8 * is_long):
+            self._times.append(time.monotonic() - self._asked_at)
+            self.lbl_last.setText(f"✓ Correct.   {f.at + 1} of {len(f.tasks)}")
+            self._next_at = time.monotonic() + SHOW_S
+        elif way != asked % 8:
+            self.lbl_last.setText(f"✗ That was {GESTURE_ARROWS[way]}. Try it once more.")
+        else:
+            self.lbl_last.setText("✗ That was a long one. Stop sooner." if is_long else
+                                  "✗ That was a short one. Roll further.")
 
     # ---- targets: Sniper and Acceleration ----
     def _start_sniper(self) -> None:
@@ -1067,8 +1156,9 @@ class TrainingWindow(QDialog):
                 self._record({"pair": {n: [round(x.each, 2), len(x.times), x.missed]
                                        for n, x in zip(("without", "with Sniper"), self._rounds)}})
             elif self.flicks is not None:
+                more = {"flicks": [[int(a), d] for a, d in self._flown], "dpi": self._dpi} if self.now == LONG else {}
                 self._record({"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": round(each, 2),
-                              "missed": self.flicks.missed})
+                              "missed": self.flicks.missed, **more})
         took = f", {each:.1f} s each" if each else ""
         if self.now == SCROLL:
             self.results[SCROLL] = ((f"{self._marks} of {STEPS} marks, {self._stops} at the first stop{took}"
@@ -1139,11 +1229,13 @@ class TrainingWindow(QDialog):
                     self._pause("A trackball button switched scrolling off.")
                     return
             self._check_stop()
+        elif self.now == LONG and self._stroke.rests(now):
+            self._long_over()
         elif self._next_at is not None and now >= self._next_at:
             self._next_task()
 
     def _event(self, ev) -> None:
-        if self.flicks is None or self.now not in (DIRECTIONS, OWN_GESTURES) or self._paused:
+        if self.flicks is None or self.now not in (DIRECTIONS, OWN_GESTURES, LONG) or self._paused:
             return
         if ev.kind == EVT_GESTURE_AUTO:
             if ev.auto >= AUTO_LEARN:
@@ -1154,6 +1246,9 @@ class TrainingWindow(QDialog):
         self._moved_at = time.monotonic()
         if not self._practising:
             return  # a stroke from before
+        if self.now == LONG:
+            self._long_event(ev)
+            return
         if ev.kind == EVT_GESTURE_START and self._next_at is None:
             self.ring.begin(ev.threshold)
         elif ev.kind == EVT_GESTURE_MOVE and self._next_at is None:
@@ -1207,6 +1302,9 @@ class TrainingWindow(QDialog):
             runs = kept.get(e, [])
             said = training_stats.summary(runs)
             result, left = (QLabel(t) for t in self.results[e])
+            if e == LONG and runs:
+                said += "\n" + long_flicks.verdict(long_flicks.samples(runs, runs[-1].get("dpi", 0)),
+                                                   float(self.before.gestures.threshold))
             left.setText("\n".join(t for t in (left.text(), said) if t))
             for lbl in (result, left):
                 lbl.setTextFormat(Qt.TextFormat.PlainText)

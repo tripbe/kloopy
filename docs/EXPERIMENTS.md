@@ -56,7 +56,8 @@ actions per layer.
 **Against it:** the distance has to be learned, and a fast short flick can come out long.
 
 **Cheapest test:** no new firmware. Read the gesture events of normal use and see whether short
-and long flicks can be told apart; the cap limits what can be seen to twice the threshold.
+and long flicks can be told apart; the cap limits what can be seen to twice the threshold. Built into the training in 0.7,
+with the threshold raised while it runs.
 
 **Review when:** 8 gestures per layer have been in daily use for a while and aren't enough.
 

@@ -22,8 +22,10 @@ which only taps, can't use them. New keys switch them on and off, for gestures a
 
 **Short and long flicks.** What is known is in [EXPERIMENTS.md](EXPERIMENTS.md#short-and-long-flicks).
 
-- First, without new firmware: record real flicks from the gesture events and see whether short and long ones can be
-  told apart. The firmware caps the distance at twice the threshold, which limits what this shows.
+- First, without new firmware: see whether short and long ones can be told apart. The training has an exercise for that
+  (`long_flicks.py`): it raises the flick distance to 240 without storing it, so that up to 480 counts can be seen, and
+  measures by itself. It says how many can be told apart and where the limit should be. Move events come every 30 ms, so
+  the last bit of a flick is missing.
 - Gestures without a button fire near that cap: that has to change for long ones.
 - Guide: a second ring outside for the long actions, a line where long begins, and the highlight moving outwards when
   it is reached. The firmware decides what is long. The end event must say short or long, so that the right field

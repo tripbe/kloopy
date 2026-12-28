@@ -362,6 +362,41 @@ class AccelerationPicture(_OnScreen):
         self.screen(p, 6)
 
 
+class LongFlickPicture(MovingPicture):
+    WORDS = ("The ball is flicked a short way and the inner of two rings lights up. Flicked further in the same direction, "
+             "the outer ring lights up.")
+    CAPTIONS = ((0.0, "A short flick: the inner ring."), (0.48, "Roll further: the outer ring."))
+    SECONDS = 5.0
+    STILL = 0.80
+    FLICKS = ((0.10, 46.0), (0.56, 78.0))  # when, and how far on the rings
+
+    @property
+    def reach(self) -> float:
+        start, far = self.FLICKS[self.t >= 0.48]
+        return far * between(self.t, start, start + 0.14) if self.t < start + 0.34 else 0.0
+
+    def draw(self, p: QPainter) -> None:
+        self.ball(p, QPointF(66, 95), 48, (self.reach * 1.2, 0))
+        center = QPointF(240, 95)
+        for outer, inner in ((88, 60), (58, 30)):
+            for d in range(8):
+                box, hole = (QRectF(center.x() - x, center.y() - x, 2 * x, 2 * x) for x in (outer, inner))
+                wedge = QPainterPath()
+                wedge.arcMoveTo(box, 45 * d - 20)
+                wedge.arcTo(box, 45 * d - 20, 40)
+                wedge.arcTo(hole, 45 * d + 20, -40)
+                wedge.closeSubpath()
+                on = d == 0 and inner <= self.reach < outer
+                p.setPen(QPen(self.color(alpha=120), 1))
+                p.setBrush(self.color(QPalette.ColorRole.Highlight if on else QPalette.ColorRole.Button))
+                p.drawPath(wedge)
+        p.setPen(QPen(self.color(), 2.5))
+        at = center + QPointF(self.reach, 0)
+        p.drawLine(center, at)
+        p.setBrush(self.color())
+        p.drawEllipse(at, 4, 4)
+
+
 # ---- still ---------------------------------------------------------------------------------
 
 class LayersPicture(Picture):

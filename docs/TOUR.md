@@ -336,7 +336,7 @@ a build option switches the jump off entirely (then: hold a button while pluggin
 
 ### Training
 
-**Training…** (Help menu, and a button on the Gestures page) leads you through five short exercises, each with
+**Training…** (Help menu, and a button on the Gestures page) leads you through six short exercises, each with
 five steps at most:
 
 1. **Directions:** flick the ball the way the wheel shows.
@@ -345,6 +345,8 @@ five steps at most:
 4. **Sniper:** click small targets, first at your normal speed, then with Sniper.
 5. **Acceleration:** click the same targets with pointer acceleration on and off. Then leave it as it was, or keep the
    other one.
+6. **Short and long** (an experiment): flick into the inner or the outer ring. No firmware can use this yet; it shows whether
+   the two can be told apart. The flick distance is raised for it and put back.
 
 Before each exercise, a page shows with a moving picture what it is for and how to set it up, and tells you if one of your
 buttons does it already. The last page compares your results with earlier rounds: your best, what still goes wrong (it is
@@ -357,7 +359,7 @@ need to hold a button, but holding one works too. Space or Enter skips the whole
 pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored unless you choose to keep the acceleration
 setting. If you press a button
 that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile. If the
-acceleration exercise is cut off, Kloopy offers to put your settings back the next time the trackball connects.
+acceleration or the short and long exercise is cut off, Kloopy offers to put your settings back the next time the trackball connects.
 
 ### Settings memory: what "All features" changes
 

@@ -1,5 +1,6 @@
 """The training window, with a simulated trackball."""
 
+import math
 import os
 import random
 import sys
@@ -21,7 +22,7 @@ from kloopy import training, training_stats, training_window as tw  # noqa: E402
 from kloopy.custom_channel import (  # noqa: E402
     AUTO_OFF, AUTO_PRACTICE, GESTURE_NONE, RT_TARGET_GESTURES, VAL_EVENTS, VAL_RUNTIME, CustomChannelClient)
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
-from kloopy.training import ACCELERATION, DIRECTIONS, GESTURES_OFF, OWN_GESTURES, SCROLL, SNIPER  # noqa: E402
+from kloopy.training import ACCELERATION, DIRECTIONS, GESTURES_OFF, LONG, OWN_GESTURES, SCROLL, SNIPER  # noqa: E402
 
 
 class TaskTests(unittest.TestCase):
@@ -84,6 +85,12 @@ class WindowTests(tb.ButtonTestCase):
         self.flick(dlg, min(dlg.flicks.right))
         self.step(dlg, tw.SHOW_S)
 
+    def far(self, dlg, counts, way=None):
+        way = min(dlg.flicks.right) % 8 if way is None else way
+        x, y = (round(counts * f(math.radians(45 * way))) for f in (math.cos, math.sin))
+        self.main.simulate_gesture([(x // 2, y // 2, GESTURE_NONE), (x, y, GESTURE_NONE)])
+        self.step(dlg)
+
     def click(self, dlg, off=0):
         at = dlg.field.place()
         QTest.mouseClick(dlg.field, Qt.MouseButton.LeftButton, pos=QPoint(round(at.x()) + off, round(at.y())))
@@ -116,7 +123,7 @@ class WindowTests(tb.ButtonTestCase):
     def to_scrolling(self, dlg):
         self.begin(dlg, SCROLL)
 
-    def test_all_five_and_nothing_stored(self):
+    def test_all_and_nothing_stored(self):
         keymap, stored = self.main.get_keymap(), dict(self.main._ext_stored)
         before = CustomChannelClient(self.main.xfer).read_all()
         dlg = self.open()
@@ -168,6 +175,14 @@ class WindowTests(tb.ButtonTestCase):
         self.targets(dlg, 2)
         self.assertIs(dlg.stack.currentWidget(), dlg.compare)
         dlg.btn_go.click()
+        self.assertEqual(dlg.now, LONG)
+        self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
+        dlg.btn_go.click()
+        self.assertEqual(CustomChannelClient(self.main.xfer).read_all().gestures.threshold, 240)
+        while dlg.now == LONG:
+            self.far(dlg, 300 if min(dlg.flicks.right) >= 8 else 80)
+            self.step(dlg, tw.SHOW_S)
+        self.assertTrue(dlg.results[LONG][0].startswith("5 of 5"))
         self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
         self.assertFalse((self.tmp / training.FILE_NAME).exists())
         self.assertIn("Everything is as it was", dlg.lbl_title.text())
@@ -358,9 +373,33 @@ class WindowTests(tb.ButtonTestCase):
         CustomChannelClient(self.main.xfer).write_gestures(cfg.gestures)
         dlg = self.open()
         self.assertEqual(dlg.locked[DIRECTIONS], GESTURES_OFF)
-        self.assertEqual(dlg._planned(), [SCROLL, SNIPER, ACCELERATION])
+        self.assertEqual(dlg._planned(), [SCROLL, SNIPER, ACCELERATION])  # LONG needs gestures too
         dlg.btn_go.click()
         self.assertEqual(dlg.now, SCROLL)
+
+    def test_short_and_long_flicks(self):
+        before = CustomChannelClient(self.main.xfer).read_all()
+        dlg = self.open()
+        self.begin(dlg, LONG)
+        is_long = min(dlg.flicks.right) >= 8
+        self.far(dlg, 80 if is_long else 300)
+        self.assertIn("short one" if is_long else "long one", dlg.lbl_last.text())
+        self.far(dlg, 80, (min(dlg.flicks.right) + 2) % 8)
+        self.assertIn("✗ That was", dlg.lbl_last.text())
+        self.far(dlg, 20)
+        self.assertIn("too little", dlg.lbl_last.text())
+        for _ in range(3):
+            self.begin(dlg, LONG) if dlg.now != LONG else None
+            while dlg.now == LONG:
+                self.far(dlg, 260 if min(dlg.flicks.right) >= 8 else 100)
+                self.step(dlg, tw.SHOW_S)
+        self.assertIn("can be told apart", dlg.findChildren(tw.QLabel)[-2].text() +
+                      " ".join(w.text() for w in dlg.end_page.findChildren(tw.QLabel)))
+        self.begin(dlg, LONG)
+        self.assertTrue(100 < dlg.rings.limit < 260)  # learned
+        self.assertEqual(self.main._auto_state[0], AUTO_PRACTICE)
+        dlg.reject()
+        self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
 
     def test_the_page_before_an_exercise(self):
         self.main.set_keycode(0, 3, 0x7E48)

@@ -3,6 +3,7 @@ it was right, how long it took, what still goes wrong. No serial number and noth
 
 A run is {"day", "right", "of", "seconds", "missed"} for exercises with tasks, and {"day", "pair"} for the ones that
 compare two settings: pair = {name: [seconds for a target, targets, missed]}. Skipped exercises aren't kept.
+Short and long flicks also keep "flicks": [[a long one was asked for, how far it went]] and "dpi" (long_flicks.py).
 """
 
 from __future__ import annotations
