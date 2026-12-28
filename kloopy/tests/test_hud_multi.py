@@ -454,5 +454,48 @@ class KeepUnknownSettingsTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["size"], 500)
 
 
+class LeftHandBaseLayerTests(unittest.TestCase):
+    """An A+ with the older left-hand setting keeps layer 1 on: transparent buttons and
+    gestures take layer 1's action before layer 0's (devices.key_in_effect, base=1)."""
+
+    def setUp(self):
+        from kloopy.devices import MODEL_APLUS
+        self.dev = MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True)
+        self.link = hud.DeviceLink(self.dev, "k")
+        self.assertTrue(self.link.start())
+        cells = self.dev.model.gesture_cells_col
+        for layer, kc in ((0, KC_A), (1, KC_B)):
+            self.dev.set_keycode(layer, 0, kc)       # button 1
+            self.dev.set_keycode(layer, cells, kc)   # the first gesture cell
+        for col in (0, cells):
+            self.dev.set_keycode(3, col, 0x0001)     # transparent on layer 3
+        self.link.refresh_labels()
+
+    def left_handed(self, on):
+        from kloopy.custom_channel import CustomFwConfig, HardwareSettings
+        self.link.wheel_cfg = CustomFwConfig(hardware=HardwareSettings(left_handed=on))
+
+    def test_left_hand_takes_layer_1_first(self):
+        self.left_handed(True)
+        self.assertEqual(self.link.base_layer, 1)
+        self.assertEqual(self.link.buttons_for(3)[0][1], "B")
+        self.assertEqual(self.link.labels_for(3)[0][0], "B")
+        self.link.picture(3, 300, 200)  # draws with the same keys
+
+    def test_without_the_setting_nothing_changes(self):
+        self.left_handed(False)
+        self.assertEqual(self.link.base_layer, 0)
+        self.assertEqual(self.link.buttons_for(3)[0][1], "A")
+        self.assertEqual(self.link.labels_for(3)[0][0], "A")
+        self.link.wheel_cfg = None  # firmware without the wheel settings: as before
+        self.assertEqual(self.link.base_layer, 0)
+
+    def test_only_on_an_a_plus(self):
+        link = hud.DeviceLink(MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True), "n")
+        from kloopy.custom_channel import CustomFwConfig, HardwareSettings
+        link.wheel_cfg = CustomFwConfig(hardware=HardwareSettings(left_handed=True))
+        self.assertEqual(link.base_layer, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

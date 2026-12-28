@@ -136,7 +136,7 @@ On some Linux desktops, such as GNOME with Wayland, the ring can appear in anoth
 
 - **The recording stopped early:** Kloopy can only record what you type while its own window is in front. Alt+F2, for example, opens another window. To open a program, use **Open a program…** when you choose an action for the button. Add other missing parts with **+ Text…** and **+ Key / Shortcut…**.
 - **The program doesn't start, or letters are missing:** the macro is faster than the computer. Select the button, click **Edit Macro…**, select the wait before the text, click **Edit Step…** and make it longer. **Wait Longer** in the window that tries the macro does the same.
-- **Some characters are wrong:** a macro's text is made for one keyboard layout. If your computer is set to another one, some characters come out different, for example y and z. Click **Edit Macro…** and choose the computer's layout. **Try It…** tells you which one fits. Kloopy has no layouts for Macs yet. Recorded shortcuts mean the keys of a US keyboard: Ctrl+Z recorded on a German one becomes Ctrl+Y.
+- **Some characters are wrong:** a macro's text is made for one keyboard layout. If your computer is set to another one, some characters come out different, for example y and z. Click **Edit Macro…** and choose the computer's layout. **Try It…** tells you which one fits. Kloopy has no layouts for Macs yet. Shortcuts in the macro follow the layout too. Shortcuts directly on a button don't: there, Ctrl+Z becomes Ctrl+Y on a computer with a German keyboard.
 
 <!-- id: setting-missing -->
 ## I can't find a setting

@@ -66,7 +66,7 @@ from .custom_channel import (
     GestureEvent,
     parse_event,
 )
-from .devices import GESTURE_ARROWS, layer_gesture_codes, names_in_effect
+from .devices import GESTURE_ARROWS, key_in_effect, layer_gesture_codes, names_in_effect
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 
 log = logging.getLogger("kloopy.hud")
@@ -497,9 +497,18 @@ class DeviceLink:
             self.wheel_cfg = CustomFwConfig(wheels=self.client.read_wheels(),
                                             hardware=self.client.read_hardware())
 
+    @property
+    def base_layer(self) -> int:
+        """1 on an A+ with the older left-hand setting (its layer 1 stays on, so a transparent
+        key takes layer 1's action first), else 0. From the hardware flags read with the
+        wheel settings: no extra USB traffic."""
+        from .way_out import base_layer
+
+        return base_layer(self.device.model, self.wheel_cfg)
+
     def picture(self, layer: int, width: int, height: int, theme: Optional[RingTheme] = None):
         """The trackball as Kloopy draws it (canvas.TrackballCanvas), with `layer`'s actions
-        (transparent buttons from layer 0), its wheel turning and colour, in the guide's theme,
+        (transparent buttons from the layer below that is on), its wheel turning and colour, in the guide's theme,
         for the panel beside the ring. A QPixmap of width x height."""
         from PyQt6.QtGui import QPalette
 
@@ -523,11 +532,10 @@ class DeviceLink:
         c.setPalette(pal)
         c.setMinimumSize(0, 0)
         rows = [r[:model.cols] for r in self.keymap] or [[KC_TRNS] * model.cols]
-        own = rows[layer] if layer < len(rows) else rows[0]
-        keys = [rows[0][i] if i < len(own) and own[i] == KC_TRNS and i < len(rows[0]) else
-                (own[i] if i < len(own) else KC_TRNS) for i in range(model.cols)]
+        base = self.base_layer
+        keys = [key_in_effect(rows, layer, i, base)[0] for i in range(model.cols)]
         c.set_layer_state(layer, keys)
-        c.set_button_names(names_in_effect(rows, layer, self.action_names))
+        c.set_button_names(names_in_effect(rows, layer, self.action_names, base))
         c._selected_col = -1  # nothing selected in the guide's picture
         c.set_label_overrides({QK_MACRO + i: f"M{i}\n{n}" for i, n in self.macro_names.items() if n})
         c.set_custom_ring_colors({i: QColor(self.layer_color(i)) for i in range(8)})
@@ -563,15 +571,15 @@ class DeviceLink:
 
     def buttons_for(self, layer: int) -> List[Tuple[str, str, str]]:
         """(button, action, keys) for each real button with `layer` on top, for the panel
-        beside the ring. A transparent button shows layer 0's action, as for the gestures."""
+        beside the ring. A transparent button shows the action of the layer below that is on
+        (layer 0, or 1 on an A+ with the older left-hand setting), as for the gestures."""
         model = self.device.model
         rows = self.keymap or []
-        names = names_in_effect(rows, layer, self.action_names)
+        base = self.base_layer
+        names = names_in_effect(rows, layer, self.action_names, base) if rows else {}
         out = []
         for c in range(model.real_cols):
-            kc = rows[layer][c] if layer < len(rows) and c < len(rows[layer]) else KC_TRNS
-            if kc == KC_TRNS and rows:
-                kc = rows[0][c] if c < len(rows[0]) else 0
+            kc = key_in_effect(rows, layer, c, base)[0] if rows else 0
             if QK_TO <= kc <= QK_TO | 0x1F:
                 action, keys = self.layer_title(kc & 0x1F), "Switch layer"
             else:
@@ -584,12 +592,13 @@ class DeviceLink:
 
     def labels_for(self, layer: int) -> List[Tuple[str, str]]:
         """The ring's labels while `layer` is the active one. Per-layer cells that are
-        transparent show layer 0's (layers switched with Switch to Layer sit on layer 0)."""
+        transparent show the action from the layer below that is on (devices.key_in_effect)."""
         if not self.per_layer or not self.cells:
             return self.labels
         out = []
-        names = names_in_effect(self.cells, layer, self.action_names)
-        for d, kc in enumerate(layer_gesture_codes(self.cells, layer)):
+        base = self.base_layer
+        names = names_in_effect(self.cells, layer, self.action_names, base)
+        for d, kc in enumerate(layer_gesture_codes(self.cells, layer, base)):
             if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
                 out.append((self.layer_title(kc & 0x1F), "Switch layer"))
             else:

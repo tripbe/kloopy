@@ -23,6 +23,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   or your macros no longer fit.
 - **Add firmware without flashing it**, with "Add File…" or by dropping a .uf2 file on the window. Kept firmware can be
   renamed, pinned so it is never tidied away, and deleted; expert mode also has notes, export and a filter.
+- **See what a layer really changes.** Buttons, gestures and wheels that are transparent on a layer show what they do
+  there, in grey with a small ▽, in the picture and in the All layers table. The layer's own ones stay in strong text.
+- **Fixed:** the log and the button test could name the action of a layer that isn't switched on.
 - **Trackball Info.** The Memory page now shows everything about a trackball: model, sensor, USB, firmware and its
   features, active layer, DPI and memory. It is in basic mode too and also works with Ploopy's own firmware. With several
   trackballs connected you can look at each one. "Copy for a Report" copies it without serial number or names.
@@ -40,6 +43,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Text in macros comes out right on German, UK and French keyboards**, with @, brackets and umlauts. Choose the
   computer's keyboard layout for each macro on the Macros page; Kloopy suggests one. Macros you have stay as they are
   until you choose. No new firmware is needed. Not on Macs yet, where some characters are on other keys.
+- **Shortcuts in macros follow the keyboard layout too:** a recorded Ctrl+Z is Ctrl+Z on a German keyboard, no longer
+  Ctrl+Y. This doesn't change shortcuts directly on a button.
 - **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 - **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.
