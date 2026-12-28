@@ -147,6 +147,15 @@ def forget(serial: Optional[str], base: Optional[Path] = None) -> None:
         _store(kept, base)
 
 
+def any_cut_off(base: Optional[Path] = None) -> bool:
+    return _path(base).exists()
+
+
+def cut_off(serial: Optional[str], base: Optional[Path] = None) -> bool:
+    """Whether settings are kept for this trackball. Doesn't ask it."""
+    return bool(serial) and serial in _load(base)
+
+
 def unfinished(client: CustomChannelClient, serial: Optional[str],
                base: Optional[Path] = None) -> Optional[CustomFwConfig]:
     """When a trackball connects: the settings from before a training that was cut off, if other
@@ -168,4 +177,4 @@ def unfinished(client: CustomChannelClient, serial: Optional[str],
     return before
 
 
-__all__: List[str] = ["EXERCISES", "Trial", "forget", "live_off", "locked", "put_back", "unfinished"]
+__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "cut_off", "forget", "live_off", "locked", "put_back", "unfinished"]

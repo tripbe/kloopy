@@ -336,18 +336,24 @@ a build option switches the jump off entirely (then: hold a button while pluggin
 
 ### Training
 
-**Training…** (Help menu, and a button on the Gestures page) leads you through three short exercises:
+**Training…** (Help menu, and a button on the Gestures page) leads you through five short exercises, each with
+five steps at most:
 
-1. **Directions:** flick the ball the way the wheel shows, first once round, then mixed.
+1. **Directions:** flick the ball the way the wheel shows.
 2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
 3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
+4. **Sniper:** click small targets, first at your normal speed, then with Sniper.
+5. **Acceleration:** click the same targets with your setting and with pointer acceleration the other way round. Then leave
+   it as it was, or keep the other one.
 
 ![Training: flick the ball the way the wheel shows](screenshots/training.png)
 
 Kloopy saves a backup first. In the first two exercises the pointer stands still and no action is carried out. You don't
-need to hold a button, but holding one works too. Space or Enter skips a task and Esc ends the training. To get the
-pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored; if you press a button
-that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile.
+need to hold a button, but holding one works too. Space or Enter skips the whole exercise and Esc ends the training. To get the
+pointer back, press P, or any trackball button twice quickly. Each button shows its key. Nothing is stored unless you choose to keep the acceleration
+setting. If you press a button
+that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile. If the
+acceleration exercise is cut off, Kloopy offers to put your settings back the next time the trackball connects.
 
 ### Settings memory: what "All features" changes
 

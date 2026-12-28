@@ -64,12 +64,11 @@ Window: ui. Rings and gesture drawing: shared with the guide.
 version. An exercise the firmware can't do is shown locked, with the reason and a way to the firmware manager. Never flash
 from here. Unsaved changes in the main window: save or discard first.
 
-**Built:** exercises 1 to 3, which only switch live modes (`training_window.py`; the running guide keeps quiet). To try on
-real trackballs: practice mode and Drag Scroll in the window, how far one movement scrolls, pausing the guide, unplugging;
-Windows and macOS.
+**Built:** exercises 1 to 5, with five steps at most each; Space skips a whole exercise (`training_window.py`; the running
+guide keeps quiet). To try on real trackballs: practice mode and Drag Scroll in the window, how far one movement scrolls,
+the size of the targets, putting acceleration back and keeping it, pausing the guide, unplugging; Windows and macOS.
 
-**Next:** Sniper, then acceleration, after putting settings back was tried on a real trackball. A help topic. Results that
-stay after closing.
+**Next:** A help topic. Results that stay after closing.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 

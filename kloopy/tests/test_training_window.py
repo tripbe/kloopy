@@ -17,22 +17,25 @@ from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 import test_button_test as tb  # noqa: E402
-from kloopy import training_window as tw  # noqa: E402
+from kloopy import training, training_window as tw  # noqa: E402
 from kloopy.custom_channel import (  # noqa: E402
     AUTO_OFF, AUTO_PRACTICE, GESTURE_NONE, RT_TARGET_GESTURES, VAL_EVENTS, VAL_RUNTIME, CustomChannelClient)
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
-from kloopy.training import DIRECTIONS, GESTURES_OFF, OWN_GESTURES, SCROLL  # noqa: E402
+from kloopy.training import ACCELERATION, DIRECTIONS, GESTURES_OFF, OWN_GESTURES, SCROLL, SNIPER  # noqa: E402
 
 
 class TaskTests(unittest.TestCase):
-    def test_directions_twice_the_second_time_mixed(self):
-        for four, n in ((False, 8), (True, 4)):
-            tasks = tw.direction_tasks(four, random.Random(1))
-            ways = [min(t[1]) for t in tasks]
-            self.assertEqual(len(ways), 2 * n)
-            self.assertEqual(ways[0], 6)  # up first
-            self.assertEqual(sorted(ways[:n]), sorted(ways[n:]))
-            self.assertNotEqual(ways[:n], ways[n:])
+    def test_five_mixed_directions(self):
+        for four, different in ((False, 5), (True, 4)):
+            for seed in range(20):
+                ways = [min(t[1]) for t in tw.direction_tasks(four, random.Random(seed))]
+                self.assertEqual((len(ways), len(set(ways))), (tw.STEPS, different))
+                self.assertTrue(all(a != b for a, b in zip(ways, ways[1:])))
+                if four:
+                    self.assertTrue(all(d % 2 == 0 for d in ways))
+
+    def test_at_most_five_gestures(self):
+        self.assertEqual(len(tw.gesture_tasks({d: f"A{d}" for d in range(8)}, random.Random(1))), tw.STEPS)
 
     def test_an_action_on_two_directions_is_asked_once(self):
         tasks = tw.gesture_tasks({0: "Copy", 2: "Paste", 4: "Copy"}, random.Random(1))
@@ -58,11 +61,13 @@ class WindowTests(tb.ButtonTestCase):
         super().setUp()
         self.pauses = []
         self.patch(mock.patch.object(tw, "pause_guide", lambda: self.pauses.append(self.now) or True))
+        self.patch(mock.patch.object(training, "default_config_dir", lambda: self.tmp))
 
     def open(self):
         self.win._open_training()
         dlg = self.win._training
         self.assertIsNotNone(dlg)
+        self.assertEqual(dlg._serial, "E660SERIALa")
         dlg._timer.stop()  # the tests tick
         self.addCleanup(lambda: self.win._close_training())
         return dlg
@@ -79,6 +84,17 @@ class WindowTests(tb.ButtonTestCase):
         self.flick(dlg, min(dlg.flicks.right))
         self.step(dlg, tw.SHOW_S)
 
+    def click(self, dlg, off=0):
+        at = dlg.field.place()
+        QTest.mouseClick(dlg.field, Qt.MouseButton.LeftButton, pos=QPoint(round(at.x()) + off, round(at.y())))
+
+    def targets(self, dlg, count):
+        """The dot in the middle, then the targets of one round."""
+        for _ in range(count + 1):
+            self.assertIs(dlg.stack.currentWidget(), dlg.field)
+            self.click(dlg)
+            self.now += 0.5
+
     def wheel(self, dlg, pixels):
         dlg.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, int(pixels)), QPoint(0, 0),
                                    Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
@@ -89,7 +105,7 @@ class WindowTests(tb.ButtonTestCase):
         with mock.patch.object(dlg, "underMouse", lambda: True):
             dlg.btn_go.click()
 
-    def test_all_three_and_nothing_stored(self):
+    def test_all_five_and_nothing_stored(self):
         keymap, stored = self.main.get_keymap(), dict(self.main._ext_stored)
         before = CustomChannelClient(self.main.xfer).read_all()
         dlg = self.open()
@@ -97,10 +113,10 @@ class WindowTests(tb.ButtonTestCase):
         self.assertTrue(dlg.btn_go.isEnabled())
         dlg.btn_go.click()
         self.assertEqual(dlg.now, DIRECTIONS)
-        self.assertEqual(dlg.ring.target, 6)
+        self.assertEqual(dlg.ring.target, min(dlg.flicks.right))
         while dlg.now == DIRECTIONS:
             self.right(dlg)
-        self.assertEqual(dlg.results[DIRECTIONS][0], "16 of 16 at the first try")
+        self.assertEqual(dlg.results[DIRECTIONS][0], "5 of 5 at the first try")
         self.assertEqual(dlg.now, OWN_GESTURES)
         self.assertEqual(dlg.ring.target, GESTURE_NONE)
         self.assertNotIn(dlg.flicks.asked, [a for a, _k in dlg.ring.labels])  # not given away
@@ -119,11 +135,24 @@ class WindowTests(tb.ButtonTestCase):
         with mock.patch.object(dlg, "underMouse", lambda: True):
             dlg.btn_go.click()
         self.assertTrue(self.main._rt_drag_scroll)
-        for _ in range(tw.MARKS):
+        for _ in range(tw.STEPS):
             self.wheel(dlg, -dlg.strip.away)
             self.step(dlg, 1)
         self.assertEqual(dlg.results[SCROLL][0], "5 of 5 marks, 5 at the first stop")
+        self.assertEqual(dlg.now, SNIPER)
+        self.targets(dlg, 2)
+        self.assertTrue(self.main._rt_sniper)
+        self.targets(dlg, 3)
+        self.assertIn("With Sniper: 0.5 s for a target, none missed", dlg.results[SNIPER][1])
+        self.assertEqual(dlg.now, ACCELERATION)
+        self.assertFalse(self.main._rt_sniper)
+        self.targets(dlg, 2)
+        self.assertNotEqual(CustomChannelClient(self.main.xfer).read_all(), before)
+        self.targets(dlg, 2)
+        self.assertIs(dlg.stack.currentWidget(), dlg.compare)
+        dlg.btn_go.click()
         self.assertIs(dlg.stack.currentWidget(), dlg.end_page)
+        self.assertFalse((self.tmp / training.FILE_NAME).exists())
         self.assertIn("Everything is as it was", dlg.lbl_title.text())
         self.assertFalse(self.main._rt_drag_scroll)
         self.assertEqual(self.main.writes, [])
@@ -158,7 +187,7 @@ class WindowTests(tb.ButtonTestCase):
         dlg.btn_go.click()
         for _ in range(60):
             self.step(dlg)
-            self.assertEqual(dlg.btn_go.text(), "Skip (Space)")
+            self.assertEqual(dlg.btn_go.text(), "Skip Exercise (Space)")
 
     def test_holding_a_button_out_of_habit_works_too(self):
         dlg = self.open()
@@ -167,7 +196,7 @@ class WindowTests(tb.ButtonTestCase):
         for _ in range(4):
             at = dlg.flicks.at
             self.press(dlg)
-            self.assertEqual(dlg.btn_go.text(), "Skip (Space)")
+            self.assertEqual(dlg.btn_go.text(), "Skip Exercise (Space)")
             self.assertIn("don't need a button", dlg.lbl_last.text())
             self.assertEqual(self.main._auto_state[0], AUTO_PRACTICE)
             self.right(dlg)
@@ -193,7 +222,7 @@ class WindowTests(tb.ButtonTestCase):
         self.assertEqual((dlg.lbl_title.text(), dlg.btn_go.text()), ("Paused", "Go On (Space)"))
         dlg.btn_go.click()
         self.step(dlg)
-        self.assertEqual(dlg.btn_go.text(), "Skip (Space)")
+        self.assertEqual(dlg.btn_go.text(), "Skip Exercise (Space)")
         self.to_scrolling(dlg)
         self.main._rt_drag_scroll = False
         self.step(dlg, 1)
@@ -203,8 +232,7 @@ class WindowTests(tb.ButtonTestCase):
         dlg = self.open()
         dlg.btn_go.click()
         QTest.keyClick(dlg.btn_go, Qt.Key.Key_Space)
-        self.assertEqual(dlg.flicks.at, 1)
-        self.assertEqual(len(dlg.flicks.missed), 1)
+        self.assertEqual((dlg.now, dlg.results[DIRECTIONS][0]), (OWN_GESTURES, "Skipped"))  # all of it
         QTest.keyClick(dlg, Qt.Key.Key_Escape)
         self.assertIsNone(self.win._training)
 
@@ -223,7 +251,7 @@ class WindowTests(tb.ButtonTestCase):
         dlg.setFocus()  # not on a button
         QTest.keyClick(dlg, Qt.Key.Key_Space)
         self.step(dlg)
-        self.assertEqual((self.main._auto_state[0], dlg.btn_go.text()), (AUTO_PRACTICE, "Skip (Space)"))
+        self.assertEqual((self.main._auto_state[0], dlg.btn_go.text()), (AUTO_PRACTICE, "Skip Exercise (Space)"))
         self.assertEqual(dlg.flicks.missed, [])  # going on isn't skipping
         self.to_scrolling(dlg)
         QTest.keyClick(dlg, Qt.Key.Key_P)
@@ -313,9 +341,86 @@ class WindowTests(tb.ButtonTestCase):
         CustomChannelClient(self.main.xfer).write_gestures(cfg.gestures)
         dlg = self.open()
         self.assertEqual(dlg.locked[DIRECTIONS], GESTURES_OFF)
-        self.assertEqual(dlg._planned(), [SCROLL])
+        self.assertEqual(dlg._planned(), [SCROLL, SNIPER, ACCELERATION])
         dlg.btn_go.click()
         self.assertEqual(dlg.now, SCROLL)
+
+    def test_a_missed_target_stays(self):
+        dlg = self.open()
+        dlg.again(SNIPER)
+        self.click(dlg, 60)  # beside the dot in the middle: nothing counts yet
+        self.click(dlg)
+        spot = dlg.field.spot
+        self.click(dlg, 30)
+        self.assertEqual((dlg.field.spot, dlg._rounds[0].missed), (spot, 1))
+        self.assertIn("missed", dlg.lbl_last.text())
+        self.click(dlg)
+        self.assertNotEqual(dlg.field.spot, spot)
+
+    def test_sniper_comes_back_after_a_sniper_button(self):
+        dlg = self.open()
+        dlg.again(SNIPER)
+        self.targets(dlg, 2)
+        self.main._rt_sniper = False
+        self.step(dlg, 1)
+        self.assertTrue(self.main._rt_sniper)
+        dlg._skip()
+        self.assertFalse(self.main._rt_sniper)
+
+    def test_keeping_acceleration(self):
+        client = CustomChannelClient(self.main.xfer)
+        before = client.read_all()
+        dlg = self.open()
+        dlg.again(ACCELERATION)
+        self.targets(dlg, 2)
+        self.targets(dlg, 2)
+        QTest.keyClick(dlg, Qt.Key.Key_T)
+        self.assertEqual(client.read_all(), before)  # the first round again, with the own setting
+        self.targets(dlg, 2)
+        self.targets(dlg, 2)
+        self.assertFalse(dlg.btn_keep.isHidden())
+        QTest.keyClick(dlg, Qt.Key.Key_K)
+        self.assertIn("Everything else", dlg.lbl_text.text())
+        with mock.patch.object(self.win, "_read_after_training") as again:
+            dlg.btn_go.click()
+            tb.qt_app().processEvents()
+            again.assert_called_once()
+        client.reload_eeprom()
+        now = client.read_all()
+        self.assertNotEqual(now.hardware.accel_enabled, before.hardware.accel_enabled)
+        now.hardware.accel_enabled = before.hardware.accel_enabled
+        self.assertEqual(now, before)
+
+    def test_leaving_in_the_middle_puts_acceleration_back(self):
+        client = CustomChannelClient(self.main.xfer)
+        before = client.read_all()
+        for way in ("reject", "close", "_skip"):
+            dlg = self.open()
+            dlg.again(ACCELERATION)
+            self.targets(dlg, 2)
+            self.assertNotEqual(client.read_all(), before)
+            client.commit_eeprom()  # a trackball button that stores
+            getattr(dlg, way)()
+            client.reload_eeprom()
+            self.assertEqual(client.read_all(), before)
+            self.win._close_training()
+
+    def test_after_a_crash_it_asks(self):
+        client = CustomChannelClient(self.main.xfer)
+        before = client.read_all()
+        trial = training.Trial(client, "E660SERIALa")
+        tried = CustomChannelClient(self.main.xfer).read_all()
+        tried.hardware.accel_enabled = not tried.hardware.accel_enabled
+        trial.set(tried)
+        with mock.patch.object(tw.QMessageBox, "question", return_value=tw.QMessageBox.StandardButton.Yes) as q, \
+                mock.patch.object(self.win, "refresh_device_list") as again:
+            self.win._update_training_hint()
+            tb.qt_app().processEvents()
+            self.win._put_training_back()  # not a second time
+            q.assert_called_once()
+            again.assert_called_once()
+        self.assertEqual(client.read_all(), before)
+        self.assertFalse((self.tmp / training.FILE_NAME).exists())
 
     def test_no_backup_no_start(self):
         with mock.patch.object(self.win.store, "save_full_backup", side_effect=OSError("disk full")):
