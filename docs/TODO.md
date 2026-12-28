@@ -36,15 +36,39 @@ part that runs all the time.
   system tray when closed" is on.
 - The help text names both icons; change it too.
 
-## Layout-aware text macros (e.g. German QWERTZ)
+## Macros: easier to make, and right on every keyboard (proposed 2026-12-28)
 
-Text steps in macros are typed as on a US keyboard layout (QMK sends key positions, not
-characters). On German QWERTZ, y and z swap and most symbols move, so "Hello from
-Kloopy!" comes out as "Hello from Kloopz" with a wrong last character, and the presets
-"KRunner: system settings" and "Spotlight: Activity Monitor" type a z for the y. Idea:
-pick the computer's layout in the Macros tab and translate text to keycodes for it when
-saving. Until then, new text presets use letters without y/z only (see
-`kloopy/kloopy/data/presets.json`).
+What is hard today: basic mode has no way to make a macro; expert mode starts at 16 empty slots instead of at the
+button; "Set on selected button" doesn't save the macro; text comes out wrong on other keyboard layouts; whether it
+works can only be found out by trying.
+
+1. **Three small traps.** "Set on selected button" saves the macro too. A recording that another window interrupts
+   (Win+R, Alt+Tab) keeps the modifier, so the macro would press Win or Alt alone: drop modifiers that nothing
+   followed. `detect_us_layout()` compares the language, not the keyboard layout, and so can take a German keyboard for a US one.
+2. **Keyboard layout for text.** Text is stored as US key positions: with a German layout 31 of the 95 printable
+   characters come out wrong (y/z, most symbols). Kloopy translates when saving, for a layout the user picks; the
+   computer's is suggested, never switched silently. Start with US, UK, German, French.
+   - The firmware stays as it is. A character without AltGr still needs 1 byte: store the US character that is on
+     that key. AltGr characters (@ { [ on German) are right Alt down, tap, up: 9 bytes.
+   - The trackball then no longer holds the text itself. Keep the layout's name with the macro names, translate back to show the text,
+     and say so when the computer's layout is another one.
+   - Dead keys: key, then Space. Accented letters without a key of their own: named before saving, not guessed.
+   - Recording stores the character, not the key, so Ctrl+Z recorded on a German keyboard becomes Ctrl+Y. Use the same
+     table there, or the physical key (`nativeScanCode`).
+3. **Start at the button or gesture**, in both modes, under "More": "Type a text…" and "Open a program…", one small
+   window each. Kloopy takes the first empty slot, names the macro, writes the macro first and then the button, as one
+   Undo step. All slots full: show the unused ones and ask. Comes after 2, or basic mode offers something that types
+   wrong characters.
+4. **"Several steps…" and "Edit…" at the button**: today's editor for this one macro, without the slot list. If it is
+   used elsewhere: "Also on button 5. Change both?" The Macros page stays in expert mode, with "used by".
+5. **"Try it"** after saving: a text field and "Now press button 3". Kloopy compares what arrives with what was meant,
+   and so notices a wrong layout. For programs it can only ask, with "Wait longer" as an answer.
+6. **A list of installed programs** to pick from. On Windows Win+R stays the way; Store apps through
+   `shell:AppsFolder` (to be tested), the Start menu's search only as a second choice.
+
+Both windows say that macros are readable on the trackball and in backups: no passwords.
+**Not planned:** a command that runs macros from the computer (any program could make the trackball type), recording
+outside Kloopy's window (a key logger), Alt codes, loops and conditions, more than 16 slots.
 
 ## Hardware tests for the experimental products
 
@@ -159,16 +183,12 @@ After that:
 - With more than one connected, give each its own submenu, by name, with its layers and these entries. With one, the
   menu stays as it is. The icon goes on showing the layer of the one used last.
 
-## Layer, macro and action names per trackball (0.7, agreed 2026-12-27)
+## Layer, macro and action names per trackball (built for 0.7)
 
-- Now they are kept per model (`layer_names.json` and the like), so two Adepts share them: renaming a layer on one
-  renames it on the other, and a profile exported from one holds the other's names.
-- Keep them by serial number, like `trackball_names.py`. The names per model stay as the start for a trackball without
-  its own, and for one that reports no serial number, so nobody loses names in the update.
-- Copying one trackball to another takes them along, and Undo brings the old ones back.
-- The gesture guide reads the names of the trackball that sent the event. Previews, Undo, profiles and backups use the
-  same place. Actions' names for all layers (`action_names`) are the same for every trackball today: decide whether
-  that stays.
+Kept by serial number in the same files (`macros.MacroNames`, `own_names.py`); a trackball without its own shows its
+model's. Copying a trackball takes them along, putting the backup back restores them. Action names for all layers stay
+the same for every trackball, because a shortcut does the same on this computer whichever trackball sends it.
+Left: the gesture guide has to read the names of the trackball that sent the event.
 
 ## Convert a setup for another system (0.7, agreed 2026-12-27)
 

@@ -393,7 +393,10 @@ def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
 class MacroNames:
     """Macro names per device model, kept in macro_names.json (the trackball stores none).
     With filename="layer_names.json" it keeps the layer names the same way, and with
-    ACTION_NAMES_FILE the names of actions, under the one key ACTION_NAMES_KEY."""
+    ACTION_NAMES_FILE the names of actions, under the one key ACTION_NAMES_KEY.
+
+    With `serial` (its USB serial number, which stays on this computer) a trackball has names of its
+    own. Until something is stored for it, it shows those of its model, so no names are lost."""
 
     def __init__(self, base_dir: Optional[Path] = None, filename: str = "macro_names.json") -> None:
         if base_dir is None:
@@ -410,17 +413,22 @@ class MacroNames:
         except (OSError, ValueError):
             return {}
 
-    def get(self, model_id: str) -> Dict[int, str]:
-        return self._names(self._load().get(model_id, {}))
+    def get(self, model_id: str, serial: Optional[str] = "") -> Dict[int, str]:
+        data = self._load()
+        return self._names(data[serial] if serial and serial in data else data.get(model_id, {}))
 
-    def get_per_layer(self, model_id: str) -> Dict[int, Dict[int, str]]:
-        """The entries "<model>:<layer>": layer → names."""
-        out = {}
-        for key, raw in self._load().items():
-            model, _, layer = key.rpartition(":")
-            if model == model_id and layer.isdecimal():
-                out[int(layer)] = self._names(raw)
-        return out
+    def get_per_layer(self, model_id: str, serial: Optional[str] = "") -> Dict[int, Dict[int, str]]:
+        """The entries "<model>:<layer>" (or "<serial number>:<layer>"): layer → names."""
+        def of(owner: str) -> Dict[int, Dict[int, str]]:
+            out = {}
+            for key, raw in data.items():
+                name, _, layer = key.rpartition(":")
+                if name == owner and layer.isdecimal():
+                    out[int(layer)] = self._names(raw)
+            return out
+
+        data = self._load()
+        return (of(serial) if serial else {}) or of(model_id)
 
     @staticmethod
     def _names(raw) -> Dict[int, str]:
@@ -431,9 +439,9 @@ class MacroNames:
                     out[int(k)] = v
         return out
 
-    def set(self, model_id: str, names: Dict[int, str]) -> None:
+    def set(self, model_id: str, names: Dict[int, str], serial: Optional[str] = "") -> None:
         data = self._load()
-        data[model_id] = {str(k): v for k, v in sorted(names.items()) if v}
+        data[serial or model_id] = {str(k): v for k, v in sorted(names.items()) if v}
         try:
             make_private(self.path.parent)
             self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -456,11 +464,12 @@ def load_action_names(base_dir: Optional[Path] = None) -> Dict[int, str]:
         return {}
 
 
-def load_layer_action_names(model_id: str, base_dir: Optional[Path] = None) -> Dict[int, Dict[int, str]]:
-    """The names that count on one layer only: layer → keycode → name, for one trackball model
+def load_layer_action_names(model_id: str, base_dir: Optional[Path] = None,
+                            serial: Optional[str] = "") -> Dict[int, Dict[int, str]]:
+    """The names that count on one layer only: layer → keycode → name, for one trackball or its model
     (in the same file, under "aplus:4"). {} on any read error, like load_action_names()."""
     try:
-        stored = MacroNames(base_dir, ACTION_NAMES_FILE).get_per_layer(model_id)
+        stored = MacroNames(base_dir, ACTION_NAMES_FILE).get_per_layer(model_id, serial)
         cleaned = {layer: clean_action_names(names) for layer, names in stored.items()}
     except (OSError, ValueError):
         return {}
@@ -468,8 +477,12 @@ def load_layer_action_names(model_id: str, base_dir: Optional[Path] = None) -> D
 
 
 def save_layer_action_names(model_id: str, layer: int, names: Dict[int, str],
-                            base_dir: Optional[Path] = None) -> None:
-    MacroNames(base_dir, ACTION_NAMES_FILE).set(f"{model_id}:{layer}", clean_action_names(names))
+                            base_dir: Optional[Path] = None, serial: Optional[str] = "") -> None:
+    store = MacroNames(base_dir, ACTION_NAMES_FILE)
+    if serial:  # its first own names: the model's other layers come along
+        for other, theirs in store.get_per_layer(model_id, serial).items():
+            store.set("", theirs, f"{serial}:{other}")
+    store.set("", clean_action_names(names), f"{serial or model_id}:{layer}")
 
 
 def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
