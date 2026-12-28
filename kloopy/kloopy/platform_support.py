@@ -477,6 +477,12 @@ def hud_command() -> List[str]:
     return kloopy_command("--hud")
 
 
+def switch_profile_command(name: str) -> List[str]:
+    """The command that puts a saved profile on the trackball, in Kloopy's window. name: the file's name in the
+    profiles folder, without a path."""
+    return kloopy_command(f"--switch-profile={name}")
+
+
 def hud_settings_command() -> List[str]:
     """The command that opens only the guide's settings window (see HudTray.open_settings)."""
     return kloopy_command("--hud-settings")
