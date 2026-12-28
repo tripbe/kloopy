@@ -135,17 +135,66 @@ class TwoTrackballsTests(unittest.TestCase):
         self.ctl.links["b"] = None  # its firmware has no events: not counted
         self.assertEqual(hud.link_label(self.ctl.links, self.a), N)
 
-    def test_tray_says_which_trackball(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tray = hud.HudTray(self.ctl, Path(tmp) / "hud.json", app)
-            self.addCleanup(tray.icon.hide)
-            self.ctl.layer_changed.emit(self.b)  # B used last
-            self.assertEqual(tray.act_learn.text(), f"Learn gestures ({N} (2))")
-            self.assertEqual(tray._layers_menu.title(), f"Go to layer ({N} (2))")
-            self.assertIn(f"{N} (2): L0", tray.tooltip(self.ctl.settings))
-            self.ctl._drop("a", Exception("unplugged"))
-            tray.sync(self.ctl.settings)
-            self.assertEqual(tray.act_learn.text(), "Learn gestures")  # only one left
+    def tray(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tray = hud.HudTray(self.ctl, Path(tmp.name) / "hud.json", app)
+        self.addCleanup(tray.icon.hide)
+        return tray
+
+    def subs(self, tray):
+        return {act.text(): entries for act, entries in tray._subs}
+
+    def test_tray_gives_each_trackball_a_submenu(self):
+        tray = self.tray()
+        self.assertFalse(tray.act_learn.isVisible())  # the flat entries make way
+        self.assertFalse(tray._layers_menu.menuAction().isVisible())
+        subs = self.subs(tray)
+        self.assertEqual(list(subs), [N + " (1)", N + " (2)"])
+        self.assertIs(subs[N + " (1)"].link, self.a)
+        self.assertIs(subs[N + " (2)"].link, self.b)
+        # their own layers, and the entries act on their own trackball
+        self.assertEqual(len(subs[N + " (2)"].layers_menu.actions()), len(self.b.keymap))
+        with mock.patch.object(tray, "go_to_layer") as go:
+            subs[N + " (2)"].act_layer0.trigger()
+            subs[N + " (1)"].layers_menu.actions()[2].trigger()
+        self.assertEqual(go.call_args_list, [mock.call(0, self.b), mock.call(2, self.a)])
+        with mock.patch.object(self.ctl, "set_learning") as learn:
+            subs[N + " (2)"].act_learn.trigger()
+        learn.assert_called_once_with(self.b, True)
+
+    def test_learning_ticks_per_trackball(self):
+        tray = self.tray()
+        subs = self.subs(tray)
+        self.ctl.set_learning(self.b, True)
+        self.deliver(self.b)  # the firmware's answer
+        self.assertTrue(subs[N + " (2)"].act_learn.isChecked())
+        self.assertFalse(subs[N + " (1)"].act_learn.isChecked())
+        self.ctl.set_learning(self.a, True)
+        self.deliver(self.a)  # both learning: the global state didn't change, the tick did
+        self.assertTrue(subs[N + " (1)"].act_learn.isChecked())
+
+    def test_submenus_stay_while_nothing_changes(self):
+        tray = self.tray()
+        before = [act for act, _e in tray._subs]
+        self.ctl.layer_changed.emit(self.b)
+        tray.sync(self.ctl.settings)
+        self.assertEqual([act for act, _e in tray._subs], before)  # an open menu isn't closed
+
+    def test_one_left_goes_back_to_the_flat_menu(self):
+        tray = self.tray()
+        self.ctl._drop("a", Exception("unplugged"))
+        tray.sync(self.ctl.settings)
+        self.assertEqual(tray._subs, [])
+        self.assertTrue(tray.act_learn.isVisible())
+        self.assertEqual(tray.act_learn.text(), "Learn gestures")
+        self.assertIs(tray._single.link, self.b)
+
+    def test_icon_and_tooltip_follow_the_one_used_last(self):
+        tray = self.tray()
+        self.ctl.layer_changed.emit(self.b)
+        self.assertIn(f"{N} (2): L0", tray.tooltip(self.ctl.settings))
+        self.assertIs(tray._followed_link(), self.b)
 
 
 class TrackballNamesTests(unittest.TestCase):
@@ -190,20 +239,19 @@ class TrackballNamesTests(unittest.TestCase):
         self.assertEqual(hud.link_label(self.ctl.links, self.b), "Desk")
         self.assertEqual(hud.link_label(self.ctl.links, self.a), N + " (1)")  # two of one model
 
-    def test_tray_uses_the_name_and_reads_it_again(self):
+    def test_tray_submenus_by_name_read_again(self):
         with tempfile.TemporaryDirectory() as tmp:
             tray = hud.HudTray(self.ctl, Path(tmp) / "hud.json", app)
             self.addCleanup(tray.icon.hide)
-            self.ctl.layer_changed.emit(self.b)
-            self.assertEqual(tray.act_learn.text(), f"Learn gestures ({N} (2))")
             self.name("b", "Desk")  # given in Kloopy while the guide runs
             tray._menu.aboutToShow.emit()  # the menu opens
-            self.assertEqual(tray.act_learn.text(), "Learn gestures (Desk)")
-            self.assertEqual(tray._layers_menu.title(), "Go to layer (Desk)")
+            names = [act.text() for act, _e in tray._subs]
+            self.assertEqual(names, ["Desk", N + " (1)"])
+            self.ctl.layer_changed.emit(self.b)
             self.assertIn("Desk: L0", tray.tooltip(self.ctl.settings))
             self.name("b", "Travel")
             tray._menu.aboutToShow.emit()
-            self.assertEqual(tray.act_learn.text(), "Learn gestures (Travel)")
+            self.assertEqual([act.text() for act, _e in tray._subs], [N + " (1)", "Travel"])
 
     def test_no_serial_number(self):
         self.b.serial = ""
