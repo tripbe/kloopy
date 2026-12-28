@@ -5,6 +5,7 @@ Uses simulated trackballs and a temporary settings folder, so no personal data e
 in the images.
 """
 
+import os
 import time
 import sys
 import tempfile
@@ -27,6 +28,9 @@ from kloopy import build_dialog
 OUT = REPO / "docs" / "screenshots"
 OUT.mkdir(parents=True, exist_ok=True)
 tmp = Path(tempfile.mkdtemp())
+# also what isn't in a ProfileStore: the user's firmware library, names and guide settings must not be in a picture
+for var in ("XDG_CONFIG_HOME", "APPDATA"):
+    os.environ[var] = str(tmp / "config")
 
 def shot(widget, name):
     app.processEvents()
@@ -93,7 +97,6 @@ w.show_page("taphold")
 p.show_taphold_slot(1)
 shot(w.right_tabs, "fw-taphold.png")
 w.show_page("memory")
-p.refresh_sysinfo()
 shot(w.right_tabs, "fw-device.png")
 w.show_page("firmware")
 shot(w.right_tabs, "fw-firmware.png")

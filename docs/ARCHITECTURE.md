@@ -293,6 +293,8 @@ capability byte and still jumps at once.
 │  ├── macro_try.py       What arrived against what was meant      │
 │  ├── installed_programs.py Programs, and what to type            │
 │  ├── program_picker.py  Field with the program list              │
+│  ├── trackball_info.py  What a trackball reports, in words       │
+│  ├── trackball_info_page.py Page: Trackball Info                 │
 │  ├── convert_system.py  Setup for another system                 │
 │  ├── convert_start.py   Conversion in the preview                │
 │  ├── convert_dialog.py  Window: what to convert                  │

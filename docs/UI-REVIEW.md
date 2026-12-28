@@ -89,7 +89,7 @@ change needs a test in both.
 | Profiles | Save, preview, go back to a backup | Notes, tidy up, export by layer |
 | Macros, Tap / Hold | Shown by name where used | Own pages |
 | Firmware | What runs, ready-made firmware, the unlock page | Own builds, stock firmware, files, bootloader |
-| Memory | | The memory report |
+| Trackball Info | Trackball, USB, firmware, memory | RAM and stacks |
 
 **Rule (decided on 2026-12-25): expert mode has every option.** "Merge" below means one place instead of
 two, and "Remove" only means a button that lost its purpose; no setting disappears. Sketches 6 and 16 to 21

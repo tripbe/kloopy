@@ -10,8 +10,8 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 ![Basic mode](screenshots/basic-buttons.png)
 
 The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
-(A+), Profiles and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros, Tap / Hold and Memory
-(firmware and memory), and every other setting and key code. The switch is at the top right and in
+(A+), Profiles, Trackball Info and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros
+and Tap / Hold, and every other setting and key code. The switch is at the top right and in
 Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
 settings that are in use. The pictures below show expert mode.
 
@@ -171,12 +171,14 @@ sends the tap only if nothing happened while it was held, so middle click on tap
 hold (Ctrl + wheel to zoom) don't delay each other. Assign "Tap / Hold → Slot n" to a button;
 clicking that button opens its slot here. Presets and a demo set fill the slots.
 
-### Memory
+### Trackball Info
 
-![Memory page](screenshots/fw-device.png)
+![Trackball Info page](screenshots/fw-device.png)
 
-What the trackball's RP2040 reports: RAM in use, the peak use of both stacks, settings and
-macro storage, and how long it has been running.
+What a trackball is and what it runs: model, sensor, USB port, firmware with its features, active layer, DPI and how
+full its memory is. With more than one connected, choose one under **Show**; the rest of the window stays with its
+trackball. **Copy for a Report** copies it as text without the serial number, your names or your own file names.
+Expert mode adds RAM and stacks.
 
 ### Firmware
 

@@ -130,4 +130,5 @@ second A+ that came with stock firmware:
   macOS; macro text with German, UK and French keyboards; "Try It"; opening a program from the list (KDE, GNOME,
   Windows with a program on the PATH, one from App Paths and one with a shortcut path, macOS); two trackballs in the
   guide with settings of their own; the one tray icon (start and quit the guide while Kloopy is open, switch a
-  profile from the guide's menu).
+  profile from the guide's menu); Trackball Info with two trackballs connected (the second one is opened while the first
+  stays open).
