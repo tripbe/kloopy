@@ -87,6 +87,21 @@ class MacroTests(unittest.TestCase):
         self.assertEqual((slot, c.UNCHANGED), c.convert_macro(slot, L, W)[:2])  # it is for Windows already
         self.assertIsNone(c.program_of(MacroSlot("", launch_steps("vlc", L) + [MacroStep("tap", 4)])))
 
+    def test_other_program(self):
+        from kloopy.keyboard_layouts import stored_slot
+        for steps in (launch_steps("dolphin", W), SYSTEM_PRESETS[W][-1].steps(), launch_steps("a", M)):
+            slot = stored_slot(MacroSlot("x", steps, "de"))
+            system = (c.program_of(slot) or (None,))[0]
+            if system is None:
+                continue
+            new = c.with_program(slot, " system-z ")
+            self.assertEqual((system, "system-z"), c.program_of(new))
+            self.assertEqual([s.value for s in slot.steps if s.kind == "delay"],
+                             [s.value for s in new.steps if s.kind == "delay"])
+        for slot, name in ((MacroSlot("", launch_steps("vlc", L)), " "), (MacroSlot(), "vlc")):
+            with self.assertRaises(ValueError):
+                c.with_program(slot, name)
+
     def test_shortcuts(self):
         by = {s: {p.name: p.steps() for p in SYSTEM_PRESETS[s]} for s in c.SYSTEMS}
         for name in ("Select all + copy", "Copy page address", "Search selection on the web"):

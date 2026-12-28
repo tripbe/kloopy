@@ -287,6 +287,20 @@ def program_of(slot: MacroSlot) -> Optional[Tuple[str, str]]:
     return None
 
 
+def with_program(slot: MacroSlot, program: str) -> MacroSlot:
+    """The same macro for a program of another name; launcher, waits and keyboard layout stay. MacroError: the
+    layout has no key for a character. ValueError: no name, or the macro doesn't open a program."""
+    from .keyboard_layouts import stored_slot, typed_slot
+
+    program = program.strip()
+    if not program or "\n" in program or program_of(slot) is None:
+        raise ValueError("Enter the program's name.")
+    typed = typed_slot(slot)
+    steps = [MacroStep("text", program + ("\n" if str(s.value).endswith("\n") else "")) if s.kind == "text" else s
+             for s in typed.steps]
+    return stored_slot(replace(typed, steps=steps))
+
+
 def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot, str, str, str]:
     """(macro, status, reason, program). One that can't be converted completely stays as it was, so it
     never does half of each."""
