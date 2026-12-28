@@ -178,7 +178,8 @@ def key_text(code: int, system: str) -> str:
 
 def _text(code: int, system: str, name: str) -> str:
     keys = key_text(code, system)
-    return f"{name} ({keys})" if name else keys
+    # Kloopy's own actions ("Zoom with the Ball (Cmd)") say it themselves
+    return f"{name} ({keys})" if name and code <= 0x1FFF else keys
 
 
 def _swap(code: int, to: str) -> int:
@@ -224,7 +225,7 @@ def convert_key(code: int, source: str, target: str) -> Found:
     mods = code & MODS
     if code & QK_RMODS and mods & (QK_LCTL | QK_LALT):  # AltGr and right Ctrl
         return Found(CHECK, code, "", OWN_SHORTCUT) if mac else Found(UNCHANGED, code)
-    if mods & QK_LGUI and not mac or mods & QK_LCTL and mods & QK_LALT:
+    if mods & QK_LGUI and source != MACOS or mods & QK_LCTL and mods & QK_LALT:
         return Found(CHECK, code, "", NO_MATCH)  # such shortcuts belong to the system
     if mac and mods & ~QK_LSFT:
         other = _swap(code, target)
@@ -344,8 +345,10 @@ def _entry(found: Found, kind: str, layer: int, index: int, old: int, systems: T
            part: str = "") -> Entry:
     source, target = systems
     new_system = target if found.status != CHECK else source
-    return Entry(found.status, kind, layer, index, old, found.code, _text(old, source, found.name),
-                 _text(found.code, new_system, found.name), part, found.name, found.reason,
+    new_text = _text(found.code, new_system, found.name)
+    if found.status == CONVERTED and old in (TASK_NEXT, TASK_PREV):  # same key, other setting
+        new_text = new_text.replace("Alt+Tab", "Cmd+Tab") if target == MACOS else new_text
+    return Entry(found.status, kind, layer, index, old, found.code, _text(old, source, found.name), new_text, part, found.name, found.reason,
                  tuple((c, key_text(c, target)) for c in found.choices))
 
 

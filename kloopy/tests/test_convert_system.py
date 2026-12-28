@@ -53,6 +53,8 @@ class KeyTests(unittest.TestCase):
                          (f.status, f.code, f.reason, f.choices))
         self.assertEqual(c.UNCHANGED, c.convert_key(k("LCTL(KC_K)"), L, W).status)
         self.assertEqual(c.CHECK, c.convert_key(k("LGUI(KC_T)"), L, W).status)
+        f = c.convert_key(k("LGUI(KC_R)"), L, M)  # Meta shortcuts belong to the system, not to a program
+        self.assertEqual((c.CHECK, c.NO_MATCH, ()), (f.status, f.reason, f.choices))
         f = c.convert_key(k("LCTL(KC_F9)"), L, W)
         self.assertEqual((c.CHECK, c.SEVERAL, 2), (f.status, f.reason, len(f.choices)))
 
@@ -141,6 +143,7 @@ class SetupTests(unittest.TestCase):
         e = r.entries[0]
         self.assertEqual(("button", 0, 0, "Overview (Meta+W)", "Overview (Control+Up)"),
                          (e.kind, e.layer, e.index, e.old_text, e.new_text))
+        self.assertIn("Cmd+Tab", r.entries[1].new_text)
         self.assertTrue([e for e in r.entries if e.kind == "gesture" and e.layer == -1])
 
     def test_same_system_changes_nothing(self):
