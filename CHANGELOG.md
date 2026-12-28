@@ -10,6 +10,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   The gesture guide shows the names of the trackball you're using.
 - **Gesture guide: every trackball in the tray menu.** With more than one connected, each has its own submenu by name,
   with its layers, Back to layer 0 and Learn gestures. Before, the entries were only for the one used last.
+- **One tray icon instead of two.** While the gesture guide shows its icon, Kloopy no longer adds its own. The guide's
+  menu can open Kloopy and switch the profile (Kloopy does it, with its backup and Undo). With "Keep running in the
+  system tray when closed", Kloopy keeps its icon.
 - **Gesture guide: settings per trackball.** With several trackballs, each can have its own delay, size, placement,
   panel, messages and learning, or have the guide off. The look, tray icon and pausing stay the same for all.
 - **Firmware page: one list.** Ready-made firmware, files, your own builds and backups are now in one list, which shows

@@ -389,6 +389,11 @@ With two or more trackballs, choose at the top of the guide's settings which one
 what you change for it (shown in bold): whether the guide shows for it, the delay, size and placement, the panel, the
 messages and learning. "Use the settings for all trackballs" forgets its own.
 
+Kloopy and the gesture guide share one tray icon, the guide's. **Open Kloopy** and **Switch Profile** are in its menu;
+switching backs up the trackball first and shows the result in Kloopy, where Undo takes it back. Kloopy has an icon of
+its own while the guide isn't running or its icon is switched off, and always with **Keep running in the system tray
+when closed** (Settings).
+
 ## Convert for another system
 
 **Convert for Another System…** (File menu) is for a trackball that moves to a computer with another system. Choose what

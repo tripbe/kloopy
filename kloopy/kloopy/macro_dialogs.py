@@ -286,7 +286,7 @@ class TryMacroDialog(QDialog):
         v.addLayout(row)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.timeout.connect(lambda: self._judge(True))
+        self._timer.timeout.connect(self._quiet)
         self.resize(460, 300 if self.typed else 170)
         self.field.setFocus()
 
@@ -295,6 +295,13 @@ class TryMacroDialog(QDialog):
         self.lbl_result.setText("")
         self.btn_layout.hide()
         self.field.setFocus()
+
+    def done(self, result: int) -> None:
+        self._timer.stop()  # it must not fire for a closed window
+        super().done(result)
+
+    def _quiet(self) -> None:
+        self._judge(True)
 
     def _on_text(self) -> None:
         self._judge(False)

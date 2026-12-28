@@ -316,7 +316,15 @@ class TryTests(Case):
     def dialog(self, slot, change=lambda _s: True):
         dlg = md.TryMacroDialog(slot, "Now press button 3", change)
         self.addCleanup(dlg.deleteLater)
+        self.addCleanup(dlg.reject)
         return dlg
+
+    def test_nothing_runs_after_closing(self):
+        dlg = self.dialog(stored("Hi"))
+        dlg.field.setPlainText("H")
+        self.assertTrue(dlg._timer.isActive())
+        dlg.reject()
+        self.assertFalse(dlg._timer.isActive())
 
     def test_works(self):
         dlg = self.dialog(stored("Hi\nyou"))

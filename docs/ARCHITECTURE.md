@@ -226,6 +226,7 @@ capability byte and still jumps at once.
 │  │                      copy, notes, which backups are old       │
 │  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
+│  ├── tray_icons.py      When Kloopy shows its own icon           │
 │  ├── plain_text.py      Names from files shown as plain text     │
 │  ├── dragged.py         Actions dragged inside Kloopy            │
 │  ├── file_drop.py       Files dropped onto the window            │
