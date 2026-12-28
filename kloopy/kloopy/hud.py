@@ -2230,10 +2230,14 @@ class HudController(QObject):
         if link is None or (link is not self._active and link is not self._held):
             return
         self._show_layer(link, getattr(self, "_active_layer", 0))
+        said = getattr(self, "_long_said", None)
+        if said is not None and said[0] is link:  # the outer band too: it was made from the old ones
+            self._set_long(*said)
 
     def _set_long(self, link: DeviceLink, layer: int, ev: GestureEvent) -> None:
         """The outer band from START/AUTO: the firmware says from where a flick is long and
         which directions have a long action now; older firmware says 0 (no band)."""
+        self._long_said = (link, layer, ev)
         if ev.long_from and ev.long_dirs and link.long is not None:
             self.ring.set_long(link.long_labels_for(layer, ev.long_dirs))
         else:

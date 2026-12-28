@@ -82,6 +82,17 @@ class LongFlickTests(_Base, unittest.TestCase):
         spin(30)
         self.ring.grab()  # the band paints
 
+    def test_a_new_long_action_shows_in_the_first_gesture(self):
+        """Saved in Kloopy a moment ago: the reader thread reads it again once the gesture has started."""
+        m = LongFlicks(on=True, limit=self.LIMIT)
+        m.keys[0][0] = KC_C
+        cc.CustomChannelClient(self.dev.xfer).write_long(m)  # the guide still has the old ones
+        self.gesture([(30, 0, 0)], end=False)
+        self.assertEqual(self.ring.long_labels, [])
+        self.link.refresh_labels()
+        self.ctl._on_reader_labels(self.link.key)
+        self.assertEqual(self.ring.long_labels[0][0], "C")
+
     def test_highlight_moves_out_and_the_long_one_flashes(self):
         self.set_long({0: [KC_C, 0, 0, 0, 0, 0, 0, 0]})
         self.gesture([(30, 0, 0)], end=False)
