@@ -199,6 +199,42 @@ class TwoTrackballsTests(unittest.TestCase):
         self.assertIn(f"{N} (2): L0", tray.tooltip(self.ctl.settings))
         self.assertIs(tray._followed_link(), self.b)
 
+    def test_open_kloopy_and_switch_profile(self):
+        from types import SimpleNamespace
+        tray = self.tray()
+        profiles = [SimpleNamespace(path=Path("/p/desk.json"), name="Desk & work", device="nano2"),
+                    SimpleNamespace(path=Path("/p/a.json"), name="For the A+", device="aplus")]
+        cmd = lambda name: ["kloopy", "--switch-profile", name]
+        with mock.patch("kloopy.profile_library.entries", return_value=profiles), \
+             mock.patch("kloopy.profiles.ProfileStore"), \
+             mock.patch.object(hud.platform_support, "switch_profile_command", cmd, create=True), \
+             mock.patch.object(hud.platform_support, "start_detached") as start, \
+             mock.patch.object(hud.platform_support, "kloopy_command", lambda *a: ["kloopy", *a]):
+            tray._menu.aboutToShow.emit()  # read when the menu opens
+            acts = tray._profiles_menu.actions()
+            self.assertEqual([a.text() for a in acts], ["Desk && work"])  # only the connected models
+            acts[0].trigger()
+            [a for a in tray._menu.actions() if a.text() == "Open Kloopy"][0].trigger()
+        # Kloopy writes it, with its backup and checks; only the file name, no trackball or serial
+        self.assertEqual(start.call_args_list, [mock.call(["kloopy", "--switch-profile", "desk.json"]),
+                                                mock.call(["kloopy"])])
+
+    def test_switch_profile_waits_for_a_kloopy_that_has_it(self):
+        tray = self.tray()
+        with mock.patch.object(hud.platform_support, "switch_profile_command", None, create=True):
+            tray._menu.aboutToShow.emit()
+        acts = tray._profiles_menu.actions()
+        self.assertEqual(len(acts), 1)
+        self.assertFalse(acts[0].isEnabled())
+
+    def test_no_profiles(self):
+        tray = self.tray()
+        with mock.patch("kloopy.profile_library.entries", return_value=[]), \
+             mock.patch("kloopy.profiles.ProfileStore"), \
+             mock.patch.object(hud.platform_support, "switch_profile_command", lambda n: [], create=True):
+            tray._menu.aboutToShow.emit()
+        self.assertEqual([a.text() for a in tray._profiles_menu.actions()], ["(No saved profiles)"])
+
 
 class TrackballNamesTests(unittest.TestCase):
     """The user's own names for trackballs (trackball_names.py) in the tray and the log."""
