@@ -238,6 +238,7 @@ In the picture, on the gesture wheel, or in the "All layers" table:
 - **Copy action**, **Paste action**, **Swap with** another button on this layer.
 - **Transparent** and **No action**; **Show layer n** for a button that leads to a layer.
 
+Buttons in grey with a small ▽ are transparent: the picture and the table show what they really do.
 Transparent means: what the next layer below *that is switched on* does, usually layer 0. A
 transparent gesture always takes layer 0's action.
 

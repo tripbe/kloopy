@@ -105,7 +105,7 @@ show the expert pages in full.
 | Button map | keymap, layout |
 | Layout file (VIA only) | layout, for anything else |
 | Layer 0, or its name | L0, base layer |
-| Same as the layer below | transparent, KC_TRNS, ▽ (basic mode) |
+| Same as on layer 0 | transparent, KC_TRNS, ▽ (basic mode) |
 | Nothing | Disabled, No action, KC_NO |
 | Set (an action on a button) | Apply, Assign to Selected Button |
 | Put on trackball (a preview) | Apply to Trackball, Put on Trackball |
