@@ -170,9 +170,9 @@ class HudLayerTests(unittest.TestCase):
         self.dev.set_keycode(1, 1 + 6, parse_keycode("C(KC_T)"))   # N on layer 1: new tab
         self.dev.set_keycode(1, 1 + 5, TO | 0)                     # NW on layer 1: back
         self._names = hud.load_layer_names
-        hud.load_layer_names = lambda model_id: {1: "Browsing"}
+        hud.load_layer_names = lambda model_id, serial="": {1: "Browsing"}
         self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id: {0: "Clone + vibe"}
+        hud.load_macro_names = lambda model_id, serial="": {0: "Clone + vibe"}
         self.dev.set_keycode(1, 1 + 1, 0x7700)                     # SE on layer 1: macro 0
         self.ring = hud.GestureRing("window", 300)
 

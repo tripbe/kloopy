@@ -7,6 +7,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 - **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
   actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.
+  The gesture guide shows the names of the trackball you're using.
+- **Gesture guide: every trackball in the tray menu.** With more than one connected, each has its own submenu by name,
+  with its layers, Back to layer 0 and Learn gestures. Before, the entries were only for the one used last.
+- **Macros:** "Set on selected button" also writes the macro to the trackball. When another window interrupts a
+  recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 
 ## 0.6.0 (2026-12-28)
 

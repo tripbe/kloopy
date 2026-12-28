@@ -42,9 +42,8 @@ What is hard today: basic mode has no way to make a macro; expert mode starts at
 button; "Set on selected button" doesn't save the macro; text comes out wrong on other keyboard layouts; whether it
 works can only be found out by trying.
 
-1. **Three small traps.** "Set on selected button" saves the macro too. A recording that another window interrupts
-   (Win+R, Alt+Tab) keeps the modifier, so the macro would press Win or Alt alone: drop modifiers that nothing
-   followed. `detect_us_layout()` compares the language, not the keyboard layout, and so can take a German keyboard for a US one.
+1. **Three small traps** (built): saving with "Set on selected button", a leftover modifier in an interrupted
+   recording, the layout check on Windows.
 2. **Keyboard layout for text.** Text is stored as US key positions: with a German layout 31 of the 95 printable
    characters come out wrong (y/z, most symbols). Kloopy translates when saving, for a layout the user picks; the
    computer's is suggested, never switched silently. Start with US, UK, German, French.
@@ -176,19 +175,12 @@ After that:
 - One ring window; it takes the settings of the trackball that sent the event, and keeps them while it is open.
 - The settings window gets "Settings for:" only when two trackballs are known, with a way back to the default.
 
-## Gesture guide: every trackball in the tray menu (0.7, agreed 2026-12-28)
-
-- With two trackballs the menu's "Go to layer", "Back to layer 0" and "Learn gestures" are only for the one whose layer
-  changed last. The other one seems to be missing.
-- With more than one connected, give each its own submenu, by name, with its layers and these entries. With one, the
-  menu stays as it is. The icon goes on showing the layer of the one used last.
-
 ## Layer, macro and action names per trackball (built for 0.7)
 
 Kept by serial number in the same files (`macros.MacroNames`, `own_names.py`); a trackball without its own shows its
 model's. Copying a trackball takes them along, putting the backup back restores them. Action names for all layers stay
 the same for every trackball, because a shortcut does the same on this computer whichever trackball sends it.
-Left: the gesture guide has to read the names of the trackball that sent the event.
+The gesture guide reads the names of the trackball that sent the event.
 
 ## Convert a setup for another system (0.7, agreed 2026-12-27)
 

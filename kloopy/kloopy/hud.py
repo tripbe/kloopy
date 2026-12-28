@@ -45,7 +45,7 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import platform_support
@@ -298,12 +298,13 @@ def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] =
 KC_TRNS = 0x0001
 
 
-def load_layer_names(model_id: str) -> Dict[int, str]:
-    """The layer names the user gave in Kloopy (layer_names.json); {} if none."""
+def load_layer_names(model_id: str, serial: str = "") -> Dict[int, str]:
+    """The layer names the user gave in Kloopy (layer_names.json): the trackball's own (by
+    serial number), else its model's; {} if none."""
     from .macros import MacroNames  # late import: keeps the guide's start light
 
     try:
-        return MacroNames(filename="layer_names.json").get(model_id)
+        return MacroNames(filename="layer_names.json").get(model_id, serial)
     except Exception:
         return {}
 
@@ -319,12 +320,13 @@ def layer_names_with_defaults(model, stored: Dict[int, str]) -> Dict[int, str]:
     return names
 
 
-def load_macro_names(model_id: str) -> Dict[int, str]:
-    """The macro names the user gave in Kloopy (macro_names.json); {} if none."""
+def load_macro_names(model_id: str, serial: str = "") -> Dict[int, str]:
+    """The macro names the user gave in Kloopy (macro_names.json): the trackball's own, else
+    its model's; {} if none."""
     from .macros import MacroNames
 
     try:
-        return MacroNames().get(model_id)
+        return MacroNames().get(model_id, serial)
     except Exception:
         return {}
 
@@ -337,11 +339,12 @@ def apply_action_names() -> None:
     set_action_names(load_action_names())
 
 
-def load_action_names_per_layer(model_id: str) -> Dict[int, Dict[int, str]]:
-    """The names the user gave to actions on one layer only: layer → keycode → name."""
+def load_action_names_per_layer(model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
+    """The names the user gave to actions on one layer only: layer → keycode → name, the
+    trackball's own, else its model's."""
     from .macros import load_layer_action_names
 
-    return load_layer_action_names(model_id)
+    return load_layer_action_names(model_id, serial=serial)
 
 
 def gesture_label(keycode: int, macro_names: Optional[Dict[int, str]] = None,
@@ -437,12 +440,13 @@ class DeviceLink:
         self.labels_at = time.monotonic()
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
-        self.macro_names = load_macro_names(self.device.model.model_id)
+        model_id = self.device.model.model_id  # with the serial: this trackball's own names
+        self.macro_names = load_macro_names(model_id, serial=self.serial)
         self.layer_names = layer_names_with_defaults(
-            self.device.model, load_layer_names(self.device.model.model_id))
+            self.device.model, load_layer_names(model_id, serial=self.serial))
         if self.sets_action_names:
             apply_action_names()
-        self.action_names = load_action_names_per_layer(self.device.model.model_id)
+        self.action_names = load_action_names_per_layer(model_id, serial=self.serial)
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col
@@ -1490,18 +1494,16 @@ class HudTray(QObject):
         self.act_show.toggled.connect(self._toggle_shown)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
         menu.addSeparator()
-        self.act_learn = menu.addAction("Learn gestures")
-        self.act_learn.setCheckable(True)
-        self.act_learn.triggered.connect(self._learn_clicked)
+        self._end_of_trackballs = menu.addSeparator()
+        # one trackball: its entries right in the menu; several: a submenu each (_fill_trackballs)
+        self._single = _TrackballEntries(self, menu, self._end_of_trackballs)
+        self.act_learn, self.act_layer0 = self._single.act_learn, self._single.act_layer0
+        self._layers_menu = self._single.layers_menu
+        self._subs: List[Tuple[QAction, "_TrackballEntries"]] = []
+        self._subs_key: Optional[tuple] = None
         ctl.learning_changed.connect(self._learning_changed)
         ctl.learning_result.connect(self._learning_result)
-        self.act_layer0 = menu.addAction("Back to layer 0 (drag scroll off)")
-        self.act_layer0.triggered.connect(lambda: self.go_to_layer(0))
-        self._layers_menu = QMenu("Go to layer", menu)
-        menu.addMenu(self._layers_menu)
-        self._layers_shown: Optional[list] = None
         self.layer_result.connect(self._layer_switched)
-        menu.addSeparator()
         menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
         self._menu = menu  # keep it alive
         # names given in Kloopy meanwhile: read again whenever the menu opens
@@ -1522,7 +1524,7 @@ class HudTray(QObject):
         self.act_show.blockSignals(False)
         self.icon.setToolTip(self.tooltip(settings))
         self.icon.setIcon(self._current_icon(settings))
-        self._fill_layers_menu()
+        self._fill_trackballs()
         self.icon.setVisible(settings.show_icon)
 
     def _layer_changed(self, link: "DeviceLink") -> None:
@@ -1534,28 +1536,50 @@ class HudTray(QObject):
         links = getattr(self._ctl, "links", {}).values()
         return self._followed_link() or next((v for v in links if v is not None), None)
 
-    def _fill_layers_menu(self) -> None:
-        link = self._menu_link()
+    def _live_links(self) -> List["DeviceLink"]:
         links = getattr(self._ctl, "links", {})
-        live = sum(1 for v in links.values() if v is not None)
-        # with several trackballs, say which one these entries are for
-        tag = f" ({link_label(links, link)})" if link is not None and live > 1 else ""
-        self.act_learn.setText("Learn gestures" + tag)
-        self.act_layer0.setText("Back to layer 0 (drag scroll off)" + tag)
-        self._layers_menu.setTitle("Go to layer" + tag)
-        shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
-        if shown != self._layers_shown:  # only then: rebuilding would close an open menu
-            self._layers_shown = shown
-            self._layers_menu.clear()
-            for i, text in enumerate(shown):
-                self._layers_menu.addAction(text).triggered.connect(lambda _c=False, i=i: self.go_to_layer(i))
-            self._layers_menu.setEnabled(bool(shown))
+        live = [v for v in links.values() if v is not None]
+        return sorted(live, key=lambda l: (link_label(links, l).casefold(), l.key))
 
-    def go_to_layer(self, layer: int) -> None:
+    def _fill_trackballs(self) -> None:
+        """One trackball (or none): its entries in the menu itself, as before. Several: a
+        submenu each, by name, with the same entries; rebuilt only when the trackballs or
+        their names change (rebuilding would close an open menu)."""
+        links = getattr(self._ctl, "links", {})
+        live = self._live_links()
+        several = len(live) > 1
+        for act in (self.act_learn, self.act_layer0, self._layers_menu.menuAction()):
+            act.setVisible(not several)
+        if not several:
+            self._drop_subs()
+            self._single.fill(live[0] if live else None)
+            return
+        key = tuple((l.key, link_label(links, l)) for l in live)
+        if key != self._subs_key:
+            self._drop_subs()
+            self._subs_key = key
+            for link in live:
+                sub = QMenu(link_label(links, link).replace("&", "&&"), self._menu)
+                entries = _TrackballEntries(self, sub, None)
+                self._subs.append((self._menu.insertMenu(self._end_of_trackballs, sub), entries))
+                entries.sub = sub
+        for (_act, entries), link in zip(self._subs, live):
+            entries.fill(link)
+
+    def _drop_subs(self) -> None:
+        for act, entries in self._subs:
+            self._menu.removeAction(act)
+            entries.sub.deleteLater()
+        self._subs, self._subs_key = [], None
+
+    def _entries(self) -> List["_TrackballEntries"]:
+        return [self._single] + [e for _a, e in self._subs]
+
+    def go_to_layer(self, layer: int, link: Optional["DeviceLink"] = None) -> None:
         """In the background, over an own connection: the reader thread owns the link's."""
         from . import live_layer
 
-        link = self._menu_link()
+        link = link or self._menu_link()
         path = getattr(link.device, "device_path", None) if link is not None else None
 
         def work():
@@ -1567,15 +1591,14 @@ class HudTray(QObject):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _learn_clicked(self, checked: bool) -> None:
+    def _learn_clicked(self, link: Optional["DeviceLink"], checked: bool) -> None:
         """The tick follows the firmware's events, not the click: it ends the mode itself too."""
-        self._learning_changed(self._ctl.learning)
-        self._ctl.set_learning(self._menu_link(), checked)
+        self._learning_changed()
+        self._ctl.set_learning(link or self._menu_link(), checked)
 
-    def _learning_changed(self, on: bool) -> None:
-        self.act_learn.blockSignals(True)
-        self.act_learn.setChecked(on)
-        self.act_learn.blockSignals(False)
+    def _learning_changed(self, _on: bool = False) -> None:
+        for entries in self._entries():
+            entries.tick()
 
     def _learning_result(self, ok: bool, text: str) -> None:
         if not ok:
@@ -1666,6 +1689,46 @@ class HudTray(QObject):
         self._dialog.show()
         self._dialog.raise_()
         self._dialog.activateWindow()
+
+
+class _TrackballEntries:
+    """One trackball's entries in the tray menu: Learn gestures, Back to layer 0, Go to layer.
+    Put into `menu` before `before` (None: at the end)."""
+
+    def __init__(self, tray: "HudTray", menu: QMenu, before: Optional[QAction]) -> None:
+        self.tray, self.link, self.shown = tray, None, None
+        self.sub: Optional[QMenu] = None
+        self.act_learn = QAction("Learn gestures", menu)
+        self.act_learn.setCheckable(True)
+        self.act_learn.triggered.connect(lambda checked: tray._learn_clicked(self.link, checked))
+        self.act_layer0 = QAction("Back to layer 0 (drag scroll off)", menu)
+        self.act_layer0.triggered.connect(lambda: tray.go_to_layer(0, self.link))
+        self.layers_menu = QMenu("Go to layer", menu)
+        for act in (self.act_learn, self.act_layer0):
+            menu.insertAction(before, act) if before is not None else menu.addAction(act)
+        if before is not None:
+            menu.insertMenu(before, self.layers_menu)
+        else:
+            menu.addMenu(self.layers_menu)
+
+    def fill(self, link: Optional["DeviceLink"]) -> None:
+        self.link = link
+        shown = [f"{i} · {link.layer_title(i)}".replace("&", "&&") for i in range(len(link.keymap))] if link else []
+        if shown != self.shown:  # only then: rebuilding would close an open menu
+            self.shown = shown
+            self.layers_menu.clear()
+            for i, text in enumerate(shown):
+                self.layers_menu.addAction(text).triggered.connect(
+                    lambda _c=False, i=i: self.tray.go_to_layer(i, self.link))
+            self.layers_menu.setEnabled(bool(shown))
+        self.tick()
+
+    def tick(self) -> None:
+        is_learning = getattr(self.tray._ctl, "is_learning", None)
+        on = self.link is not None and is_learning is not None and is_learning(self.link)
+        self.act_learn.blockSignals(True)
+        self.act_learn.setChecked(on)
+        self.act_learn.blockSignals(False)
 
 
 def _timer(parent: QObject, ms: int, slot, single: bool = False) -> QTimer:
@@ -2102,13 +2165,18 @@ class HudController(QObject):
     def learning(self) -> bool:
         return any(m in LEARN_HINTS for m in self._auto_mode.values())
 
+    def is_learning(self, link: DeviceLink) -> bool:
+        return self._auto_mode.get(link.key, AUTO_OFF) in LEARN_HINTS
+
     def _set_auto_mode(self, key: Optional[str], mode: int) -> None:
-        before = self.learning
+        """Remember a trackball's mode; learning_changed whenever one starts or stops learning
+        (with several trackballs each has its own tick in the tray)."""
+        before = {k for k, m in self._auto_mode.items() if m in LEARN_HINTS}
         if key is None:
             self._auto_mode.clear()
         else:
             self._auto_mode[key] = mode
-        if self.learning != before:
+        if {k for k, m in self._auto_mode.items() if m in LEARN_HINTS} != before:
             self.learning_changed.emit(self.learning)
 
     def set_learning(self, link: Optional[DeviceLink], on: bool) -> None:

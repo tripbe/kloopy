@@ -64,7 +64,8 @@ def detect_us_layout() -> Optional[bool]:
         import ctypes
 
         hkl = ctypes.windll.user32.GetKeyboardLayout(0)
-        return (hkl & 0xFFFF) == 0x0409
+        # the low word is the input language: "English (US)" can go with a German keyboard
+        return (hkl >> 16) & 0xFFFF == 0x0409
     except (AttributeError, OSError):
         return None
 

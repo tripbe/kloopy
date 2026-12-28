@@ -362,8 +362,9 @@ setting decides whether their actions are carried out meanwhile. The guide can a
 quick gesture, and the layer's name when a wheel switches layers, each for a moment; both are in its settings.
 
 **Several trackballs:** the guide listens to all of them, each with its own gestures and layers. There is one ring; it
-shows the trackball whose gesture started last. The tray menu says which one its entries are for, with a number for
-two of the same model. Layer names and your own action names are kept per model, so two of the same model share them.
+shows the trackball whose gesture started last. The tray menu then has a submenu for each, by the name you gave it (or its model), with its own Go to layer,
+Back to layer 0 and Learn gestures. Names of layers and macros belong to one trackball, so two of the same model can
+have different ones.
 
 ## Log and live watch
 

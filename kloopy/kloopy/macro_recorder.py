@@ -13,6 +13,7 @@ from .macros import MAX_DELAY_MS, MacroStep, simplify_presses
 from .qt_keys import qmk_for_qt_key
 
 SHIFTS = (0xE1, 0xE5)
+MODIFIERS = range(0xE0, 0xE8)
 LONG_PAUSE_MS = 1000  # a pause this long between two letters is meant, so it splits the text
 HELD_MS = 500  # a letter held this long is meant as holding the key
 
@@ -172,10 +173,20 @@ class MacroRecorderButton(QPushButton):
     def _on_focus_window(self, window) -> None:
         if not self.isChecked() or window is self.window().windowHandle():
             return
+        self._drop_unfinished_shortcut()
         self.stop()
         # Between two windows of Kloopy there is a moment without any: look again after it. One
         # of its own dialogs explains itself.
         QTimer.singleShot(200, self._explain_stop)
+
+    def _drop_unfinished_shortcut(self) -> None:
+        """Of Win+R or Alt+Tab only the modifier arrives. Played back alone it would open the Start
+        menu or a menu bar, so it goes, unless a key was recorded with it."""
+        for kc in [k for k in self._held if k in MODIFIERS]:
+            at = max(i for i, e in enumerate(self._events) if e.kind == "down" and e.code == kc)
+            if not any(e.kind == "down" and e.code not in MODIFIERS for e in self._events[at + 1:]):
+                del self._events[at]
+                self._held.remove(kc)
 
     def _explain_stop(self) -> None:
         now = QGuiApplication.focusWindow()
