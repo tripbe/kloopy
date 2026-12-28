@@ -180,7 +180,7 @@ After that:
 Kept by serial number in the same files (`macros.MacroNames`, `own_names.py`); a trackball without its own shows its
 model's. Copying a trackball takes them along, putting the backup back restores them. Action names for all layers stay
 the same for every trackball, because a shortcut does the same on this computer whichever trackball sends it.
-Left: the gesture guide has to read the names of the trackball that sent the event.
+The gesture guide reads the names of the trackball that sent the event.
 
 ## Convert a setup for another system (0.7, agreed 2026-12-27)
 
