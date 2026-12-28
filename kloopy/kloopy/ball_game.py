@@ -16,7 +16,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QComboBox, QSlider, QWidget
 
-from . import trackball_names, training
+from . import mac_scroll, trackball_names, training
 from .custom_channel import CAP_RUNTIME, RT_ACTION_ON, RT_TARGET_DRAG_SCROLL, CustomChannelClient, CustomFwConfig
 from .game_window import CHECK_PUSH, CHECK_TURN, MENU, OVER, PAUSE, PLAY, GameWindow, LineSky
 from .hid_device import DiscoveredDevice, HidDeviceError
@@ -95,6 +95,15 @@ class Steps:
     def __init__(self) -> None:
         self.right = self.forwards = 0  # +1 or -1 once it is known
         self._seen, self._coarse = 0, True
+        self._least = 0.0
+
+    def counts(self, dx: float, dy: float) -> Tuple[float, float]:
+        """macOS (mac_scroll.py): the unit isn't documented, but the least amount that comes is one step of the
+        trackball. Slow rolling, as at the start of the direction check, shows it."""
+        for d in (abs(dx), abs(dy)):
+            if d > 1e-4 and (not self._least or d < self._least):
+                self._least = d
+        return (dx / self._least, dy / self._least) if self._least else (0.0, 0.0)
 
     def units(self, dx: int, dy: int) -> Tuple[float, float]:
         """Systems without fine scrolling make a whole notch (120) of each step."""
@@ -133,6 +142,8 @@ class BallGameWindow(GameWindow):
         self.sld_feel.setAccessibleName("Ball, slow to fast")
         self.sld_feel.setToolTip(self.FEEL_TIP)
         self.form.addRow("Ball, slow to fast:", self.sld_feel)
+        self._mac = mac_scroll.watch()
+        self._sum = [0.0, 0.0]  # steps of the ball, for the log
         self._timer.start()
         self._look()
 
@@ -285,6 +296,7 @@ class BallGameWindow(GameWindow):
         if not self.running:
             return
         playing = self.part == PLAY
+        self._log_scrolling()
         try:
             self._rest()
         except (HidDeviceError, OSError) as exc:
@@ -295,15 +307,30 @@ class BallGameWindow(GameWindow):
         else:
             self.show_menu(self.TITLE.upper())
 
+    def _log_scrolling(self) -> None:
+        """So that a report about too slow or too fast steering can be understood."""
+        mac = self._mac
+        how = "" if mac is None else (f", macOS {'raw' if mac.has_raw else 'accelerated'} amounts, {mac.events} events, "
+                                      f"one step = {self.steps._least:g}")
+        self.log(f"the ball rolled {self._sum[0]:.0f} steps sideways, {self._sum[1]:.0f} up and down at "
+                 f"{self._dpi(BOTH)} DPI{how}")
+        self._sum = [0.0, 0.0]
+
     def wheelEvent(self, event) -> None:  # noqa: N802
         event.accept()
+        if self._mac is not None:
+            self.rolled(*self._mac.take(), whole=False)
+            return
         d = event.angleDelta() if not event.angleDelta().isNull() else event.pixelDelta()
         self.rolled(d.x(), d.y())
 
-    def rolled(self, dx: int, dy: int) -> None:
+    def rolled(self, dx: float, dy: float, whole: bool = True) -> None:
+        """whole: as Qt gives it; otherwise the system's own amounts (macOS)."""
         if not self.running:
             return
-        x, y = self.steps.units(dx, dy)
+        x, y = self.steps.units(dx, dy) if whole else self.steps.counts(dx, dy)
+        self._sum[0] += abs(x)
+        self._sum[1] += abs(y)
         x, y = x * OPEN / self._dpi(TURNS), y * OPEN / self._dpi(PUSHES)
         if self.part == PLAY:
             feel = self.sld_feel.value() / 100
@@ -350,6 +377,7 @@ class BallGameWindow(GameWindow):
             self._over()
 
     def _over(self) -> None:
+        self._log_scrolling()
         record = self.new_best(self.game.score)
         try:
             self._rest()
@@ -368,6 +396,8 @@ class BallGameWindow(GameWindow):
         pause_guide()
 
     def done(self, result: int) -> None:
+        mac_scroll.stop(self._mac)
+        self._mac = None
         if not self._release():
             self.log("not all settings are back; Kloopy offers it again when the trackball connects")
         super().done(result)

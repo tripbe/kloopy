@@ -311,6 +311,7 @@ capability byte and still jumps at once.
 │  ├── marble.py          A game for the ball: courses, physics    │
 │  ├── city_shield.py     A game for the pointer                   │
 │  ├── ball_game.py       Games in which the ball is the control   │
+│  ├── mac_scroll.py      macOS: how far a wheel really turned     │
 │  ├── game_window.py     What the games' windows share            │
 │  ├── trackball_info_page.py Page: Trackball Info                 │
 │  ├── convert_system.py  Setup for another system                 │

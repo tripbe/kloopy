@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import test_button_test as tb  # noqa: E402
-from kloopy import ball_game as bg, game_window as gw, meteors as mt, meteors_window as mw, training  # noqa: E402
+from kloopy import ball_game as bg, game_window as gw, mac_scroll, meteors as mt, meteors_window as mw, training  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, CustomFwConfig  # noqa: E402
 from kloopy.hid_device import HidDeviceError  # noqa: E402
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
@@ -258,6 +258,33 @@ class WindowTests(BallGameCase):
         self.over_it = False
         dlg.go()
         self.assertEqual((dlg.part, dlg.pilots), (gw.MENU, []))
+
+    def test_macos_gives_the_real_amount(self):
+        """Qt makes one notch of each event there; the game goes by what the system says."""
+        amounts = [((0.0, 0.0), (0.1, 0.0)), ((1.5, 0.0), (0.1, 0.0)), ((30.0, 0.0), (4.0, 0.0)), None]
+        for raw in (True, False):
+            mac = mac_scroll.MacScroll(mock.Mock(amounts=mock.Mock(
+                side_effect=[a if raw or a is None else ((0.0, 0.0), a[1]) for a in amounts])))
+            for _ in amounts[:-1]:
+                mac.nativeEventFilter(b"mac_generic_NSEvent", 1)
+            mac.nativeEventFilter(b"other", 1)  # not looked at
+            mac.nativeEventFilter(b"mac_generic_NSEvent", 1)
+            self.assertEqual((mac.events, mac.has_raw), (3, raw))
+            x, y = mac.take()
+            self.assertAlmostEqual(x, 31.5 if raw else 4.2)
+            self.assertEqual((y, mac.take()), (0.0, (0.0, 0.0)))
+        dlg = self.open()
+        dlg._mac = mock.Mock(events=9, has_raw=True)
+        dlg.go()
+        for amount in [(1.5, 0.0)] + [(60.0, 0.0)] * 20 + [(0.0, 90.0)] * 20:
+            dlg._mac.take.return_value = amount
+            dlg.wheelEvent(mock.Mock())
+        self.assertEqual(dlg.part, gw.PLAY)
+        dlg.game.ship = mt.Thing(500, 350)
+        dlg._mac.take.return_value = (1.5 * dlg.pilots[0].dpi, 0.0)  # an inch, in one event
+        dlg.wheelEvent(mock.Mock())
+        self.assertAlmostEqual(dlg.game.ship.angle, mw.TURN_PER_INCH, 5)
+        dlg._mac = None
 
     def test_systems_with_whole_notches(self):
         s = bg.Steps()
