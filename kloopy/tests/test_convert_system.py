@@ -58,6 +58,12 @@ class KeyTests(unittest.TestCase):
         f = c.convert_key(k("LCTL(KC_F9)"), L, W)
         self.assertEqual((c.CHECK, c.SEVERAL, 2), (f.status, f.reason, len(f.choices)))
 
+    def test_almost_the_same_is_only_offered(self):
+        for keys, source, to, want in (("LGUI(KC_PGDN)", L, W, "LGUI(KC_DOWN)"), ("LGUI(KC_DOWN)", W, L, "LGUI(KC_PGDN)"),
+                                       ("LGUI(KC_DOWN)", L, W, "LGUI(LALT(KC_DOWN))"), ("LGUI(KC_UP)", L, W, "LGUI(LALT(KC_UP))")):
+            f = c.convert_key(k(keys), source, to)
+            self.assertEqual((c.CHECK, k(keys), (k(want),)), (f.status, f.code, f.choices), keys)
+
 
 class MacroTests(unittest.TestCase):
     def test_program(self):
