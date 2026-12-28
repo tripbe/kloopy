@@ -48,3 +48,10 @@ class OwnDrop(QDropEvent):
 
     def source(self):
         return self.mimeData()
+
+
+# Kloopy suggests this computer's keyboard layout for macros; the tests must not depend on it.
+from kloopy import keyboard_layouts  # noqa: E402
+
+real_detect_layout = keyboard_layouts.detect
+keyboard_layouts.detect = lambda: None

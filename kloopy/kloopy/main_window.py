@@ -84,6 +84,8 @@ from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons
 from .file_drop import FileDrop
 from .github_dialog import GitHubFilesDialog, read_capped
 from .github_files import GitHubError
+from .keyboard_layouts import detect as detect_layout
+from .keyboard_layouts import known as known_layout
 from .preset_preview import KIND_PRESETS, PreviewContext, detect_kind, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
@@ -133,6 +135,7 @@ from .macro_editor import MacroEditor
 from .macros import (
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
+    MACRO_LAYOUTS_FILE,
     MacroNames,
     MacroSlot,
     load_action_names,
@@ -142,6 +145,8 @@ from .macros import (
     read_slots,
     risky_steps,
     save_layer_action_names,
+    shown_steps,
+    slot_layouts,
     summarize,
     write_slots,
 )
@@ -710,6 +715,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.layer_names_store = MacroNames(self.store.base_dir, "layer_names.json")
         self.macro_editor = MacroEditor()
         self.macro_editor.assignRequested.connect(lambda i: self._apply_keycode_to_selected(0x7700 + i))
+        self.macro_editor.default_layout = known_layout(
+            self.profile_store.load_ui_state().get("macro_layout") or detect_layout())
+        self.macro_editor.layoutChosen.connect(lambda key: self.profile_store.update_ui_state(macro_layout=key))
         self.macro_editor.macrosSaved.connect(self._on_macros_saved)
         self.macro_editor.macrosReplaced.connect(self._on_macros_replaced)
         self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
@@ -1518,10 +1526,16 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.layer_combo.blockSignals(False)
         self._refresh_layer_bar()
 
+    @property
+    def _macro_layouts(self) -> MacroNames:
+        """The keyboard layout each macro's text is for; a preview has its own, with its own store."""
+        return MacroNames(self.store.base_dir, MACRO_LAYOUTS_FILE)
+
     def _load_macros(self, info) -> None:
         """Read the trackball's macros into the Macros tab (names come from the app)."""
         try:
-            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id, self._names_of))
+            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id, self._names_of),
+                               self._macro_layouts.get(self.model.model_id, self._names_of))
         except HidDeviceError as exc:
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
@@ -1540,11 +1554,13 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         size = self.device.info.macro_buffer_size if getattr(self.device, "info", None) else 0
         write_slots(self.device, slots, size)
         self.macro_names_store.set(self.model.model_id, {i: s.name for i, s in enumerate(slots) if s.name}, self._names_of)
+        self._macro_layouts.set(self.model.model_id, slot_layouts(slots), self._names_of)
         self.macro_editor.set_slots(self.device, slots, size)
         self._on_macros_saved()
 
     def _on_macros_saved(self) -> None:
         self.macro_names_store.set(self.model.model_id, self.macro_editor.names(), self._names_of)
+        self._macro_layouts.set(self.model.model_id, slot_layouts(self.macro_editor.saved_slots()), self._names_of)
         self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
         self._update_picker_context()
         self._refresh_canvas_and_summary()
@@ -1669,7 +1685,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         if not slot.steps:
             return f"<br><b>Macro {i}:</b> empty: record it in the Macros tab"
         name = f"{html.escape(slot.name)}: " if slot.name else ""
-        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(slot.steps, limit=160))}"
+        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(shown_steps(slot), limit=160))}"
 
     def _button_tooltip(self, col: int, layer: Optional[int] = None) -> str:
         """Tooltip for a button: everything it does on `layer` (default: the shown layer)."""
@@ -3366,12 +3382,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         if not self._confirm_unsaved("applying the presets"):
             return False
         notes: List[str] = []
-        empty_m = [i for i, s in enumerate(ed._slots) if not s.steps and not s.name]
+        empty_m = [i for i, s in enumerate(ed.slots()) if not s.steps and not s.name]
         fit_m = macros[: len(empty_m)]
         if len(macros) > len(fit_m):
             notes.append(f"{len(macros) - len(fit_m)} macro(s) don't fit: no empty macro slot left.")
         if fit_m:
-            trial = [s.steps for s in ed._slots]
+            trial = [s.steps for s in ed.slots()]
             for i, p in zip(empty_m, fit_m):
                 trial[i] = p.slot().steps
             try:
@@ -3760,7 +3776,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             macros = None
             if self._macro_count:
                 names = self.macro_names_store.get(self.model.model_id, self._names_of)
-                slots = read_slots(self.device, self._macro_count, names)
+                slots = read_slots(self.device, self._macro_count, names,
+                                   self._macro_layouts.get(self.model.model_id, self._names_of))
                 macros = slots if any(m.steps or m.name for m in slots) else None
             settings = read_settings()  # can't be read: no backup, so no flash
             path = self.store.save_full_backup(
@@ -3884,7 +3901,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         def save_backup(setup) -> Path:
             nonlocal old_names
             old_names = own_names.read(self.model.model_id, dlg.target_serial, self.store.base_dir)
-            macros = [MacroSlot(old_names.macros.get(i, ""), steps)
+            macros = [MacroSlot(old_names.macros.get(i, ""), steps, known_layout(old_names.macro_layouts.get(i)))
                       for i, steps in enumerate(decode_buffer(setup.macros, setup.macro_count))]
             return self.store.save_full_backup(
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,

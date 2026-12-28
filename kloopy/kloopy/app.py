@@ -25,7 +25,7 @@ from .hid_device import (
     list_connected_ploopy_devices,
 )
 from .keycodes import describe_keycode, format_keycode
-from .macros import MacroNames, MacroSlot, read_slots, write_slots
+from .macros import MACRO_LAYOUTS_FILE, MacroNames, MacroSlot, read_slots, slot_layouts, write_slots
 from .profiles import Profile, ProfileStore, load_layout_json, save_layout_json
 
 
@@ -98,7 +98,8 @@ def run_cli_export(
     try:
         info = dev.connect()
         km = dev.get_keymap()
-        macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
+        macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id, getattr(dev, "_serial", "")),
+                            MacroNames(filename=MACRO_LAYOUTS_FILE).get(info.model.model_id, getattr(dev, "_serial", "")))
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -149,7 +150,8 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
         for note in profile.import_notes:
             print(f"Note: {note}", file=sys.stderr)
         current = dev.get_keymap()
-        current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id))
+        current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id, getattr(dev, "_serial", "")),
+                            MacroNames(filename=MACRO_LAYOUTS_FILE).get(info.model.model_id, getattr(dev, "_serial", "")))
         backup = ProfileStore().save_backup(
             current,
             label=f"cli_import_{in_path.stem}",
@@ -161,7 +163,10 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
             slots = list(profile.macros[: info.macro_count])
             slots += [MacroSlot() for _ in range(info.macro_count - len(slots))]
             write_slots(dev, slots, info.macro_buffer_size)
-            MacroNames().set(info.model.model_id, {i: m.name for i, m in enumerate(slots) if m.name})
+            MacroNames().set(info.model.model_id, {i: m.name for i, m in enumerate(slots) if m.name},
+                             getattr(dev, "_serial", ""))
+            MacroNames(filename=MACRO_LAYOUTS_FILE).set(info.model.model_id, slot_layouts(slots),
+                                                             getattr(dev, "_serial", ""))
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

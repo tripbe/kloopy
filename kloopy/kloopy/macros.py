@@ -82,20 +82,29 @@ class MacroStep:
 
 @dataclass
 class MacroSlot:
-    """One macro slot: a name (kept by the app; the trackball stores no names) and its steps."""
+    """One macro slot: a name (kept by the app; the trackball stores no names) and its steps.
+
+    layout: the keyboard layout its text was made for (keyboard_layouts.py), also kept by the app. The
+    steps are always what the trackball holds, so a Kloopy that doesn't know layouts plays them right."""
 
     name: str = ""
     steps: List[MacroStep] = field(default_factory=list)
+    layout: str = "us"
 
     def to_dict(self) -> Dict:
-        return {"name": self.name, "steps": [st.to_dict() for st in self.steps]}
+        out = {"name": self.name, "steps": [st.to_dict() for st in self.steps]}
+        if self.steps and self.layout != "us":
+            out["layout"] = self.layout
+        return out
 
     @classmethod
     def from_dict(cls, data: Dict) -> "MacroSlot":
         steps = data.get("steps") or []
         if not isinstance(steps, list):
             raise MacroError("Macro 'steps' must be a list")
-        return cls(str(data.get("name", "")), [MacroStep.from_dict(st) for st in steps])
+        from .keyboard_layouts import known  # late import: it uses this module
+
+        return cls(str(data.get("name", "")), [MacroStep.from_dict(st) for st in steps], known(data.get("layout")))
 
 
 def validate_step(step: MacroStep) -> None:
@@ -376,11 +385,21 @@ def risky_steps(steps: Sequence[MacroStep]) -> bool:
     return False
 
 
-def read_slots(device, count: int, names: Optional[Dict[int, str]] = None) -> List[MacroSlot]:
-    """Macros currently on the trackball, named from the app's own name list."""
-    names = names or {}
+MACRO_LAYOUTS_FILE = "macro_layouts.json"  # slot → keyboard layout, kept like the macro names
+
+
+def slot_layouts(slots: Sequence[MacroSlot]) -> Dict[int, str]:
+    return {i: s.layout for i, s in enumerate(slots) if s.steps and s.layout != "us"}
+
+
+def read_slots(device, count: int, names: Optional[Dict[int, str]] = None,
+               layouts: Optional[Dict[int, str]] = None) -> List[MacroSlot]:
+    """Macros currently on the trackball, with the names and keyboard layouts the app keeps."""
+    from .keyboard_layouts import known
+
+    names, layouts = names or {}, layouts or {}
     macros = decode_buffer(device.read_macros_raw(count), count) if count else []
-    return [MacroSlot(names.get(i, ""), steps) for i, steps in enumerate(macros)]
+    return [MacroSlot(names.get(i, ""), steps, known(layouts.get(i))) for i, steps in enumerate(macros)]
 
 
 def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
@@ -485,6 +504,13 @@ def save_layer_action_names(model_id: str, layer: int, names: Dict[int, str],
     store.set("", clean_action_names(names), f"{serial or model_id}:{layer}")
 
 
+def shown_steps(slot: "MacroSlot") -> List[MacroStep]:
+    """Its steps with the text as it will appear, for descriptions."""
+    from .keyboard_layouts import typed_slot
+
+    return typed_slot(slot).steps
+
+
 def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
     """What to call a macro on buttons and in lists: its name, else the start of what it does
     ("“git status⏎…”"), else "Macro N" for an empty slot."""
@@ -492,7 +518,7 @@ def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
     if name:
         return name
     if slot.steps:
-        text = summarize(slot.steps, limit=limit)
+        text = summarize(shown_steps(slot), limit=limit)
         if text.startswith("Type “"):
             text = text[len("Type "):]  # “git status⏎” says enough on a small button
         if text:

@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -27,6 +28,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox, plain
 from .basic_ui import WrappedLabel
+from . import keyboard_layouts as layouts
 from . import macro_presets, platform_support
 from .qt_util import submenu
 from .help_window import MACRO_WRONG, open_help
@@ -63,14 +65,17 @@ class MacroEditor(QWidget):
     statusMessage = pyqtSignal(str)
     TEXT_LABEL = "Text to type. A new line here is the Enter key there."
 
+    layoutChosen = pyqtSignal(str)  # the keyboard layout for text, to suggest it for the next macro
     githubRequested = pyqtSignal()  # "Import Presets…" in the presets menu (the Import window)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._device = None
         self._buffer_size = 0
+        # while they are here, text is as it will appear; what the trackball holds comes from stored_slot()
         self._saved: List[MacroSlot] = []
         self._slots: List[MacroSlot] = []
+        self.default_layout = layouts.US  # for macros without text so far
         self._current = -1
         self._loading = False
 
@@ -200,8 +205,16 @@ class MacroEditor(QWidget):
         split.setSizes([220, 360])
         v.addWidget(split, stretch=1)
 
-        note = WrappedLabel("Text is typed as on a US keyboard. If your computer is set to another layout, some "
-                            "characters come out different, for example y and z on a German one.")
+        lay_row = QHBoxLayout()
+        lay_row.addWidget(QLabel("Keyboard layout of the computer:"))
+        self.cmb_layout = QComboBox()
+        for lay in layouts.LAYOUTS.values():
+            self.cmb_layout.addItem(lay.name, lay.key)
+        self.cmb_layout.activated.connect(self._on_layout_chosen)
+        lay_row.addWidget(self.cmb_layout, stretch=1)
+        rv.insertLayout(1, lay_row)
+        note = WrappedLabel("The text of a macro comes out right only on a computer with the keyboard layout chosen for it. "
+                            "Macros can be read from the trackball and from backups, so don't put passwords in them.")
         note.setStyleSheet("color: gray;")
         v.addWidget(note)
 
@@ -295,7 +308,7 @@ class MacroEditor(QWidget):
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return False
-        self._slots[self._current] = preset.slot()
+        self._slots[self._current] = self._from_preset(preset)
         self.edt_name.setText(preset.name)
         self._refresh_steps()
         self._after_edit()
@@ -310,7 +323,7 @@ class MacroEditor(QWidget):
             if not queue:
                 break
             if not slot.steps and not slot.name:
-                self._slots[i] = queue.pop(0).slot()
+                self._slots[i] = self._from_preset(queue.pop(0))
                 placed += 1
         self._rebuild_slot_list(select=max(0, self._current))
         self._update_dirty()
@@ -323,7 +336,7 @@ class MacroEditor(QWidget):
     def stored_usage(self):
         """(bytes used, buffer size, slots used, slot count) of the macros on the trackball."""
         try:
-            used = len(encode_buffer([s.steps for s in self._saved], 1 << 30))
+            used = len(encode_buffer([s.steps for s in self.saved_slots()], 1 << 30))
         except MacroError:
             used = 0
         in_use = sum(1 for s in self._saved if s.steps)
@@ -336,12 +349,12 @@ class MacroEditor(QWidget):
         self._show_rec_notice("")
         self._device = device
         self._buffer_size = buffer_size
-        self._saved = copy.deepcopy(slots)
-        self._slots = copy.deepcopy(slots)
+        self._saved = [layouts.typed_slot(s) for s in slots]
+        self._slots = copy.deepcopy(self._saved)
         enabled = device is not None and bool(slots)
         # not findChildren: PyQt can return a deleted widget's old wrapper there, and that crashes
         for w in [b for b in vars(self).values() if isinstance(b, QPushButton)] + [
-                self.edt_name, self.step_list, self.slot_list]:
+                self.edt_name, self.step_list, self.slot_list, self.cmb_layout]:
             w.setEnabled(enabled)
         if not enabled:
             self.lbl_state.setText("Connect a trackball to edit its macros.")
@@ -355,17 +368,17 @@ class MacroEditor(QWidget):
         self._update_dirty()
 
     def slots(self) -> List[MacroSlot]:
-        return copy.deepcopy(self._slots)
+        return [layouts.stored_slot(s) for s in self._slots]
 
     def saved_slots(self) -> List[MacroSlot]:
-        return copy.deepcopy(self._saved)
+        return [layouts.stored_slot(s) for s in self._saved]
 
     def names(self) -> Dict[int, str]:
         return {i: s.name for i, s in enumerate(self._saved) if s.name}
 
     def titles(self) -> Dict[int, str]:
         """Name, or the start of the steps, for every saved macro that is not empty."""
-        return {i: macro_title(i, s) for i, s in enumerate(self._saved) if s.name or s.steps}
+        return {i: macro_title(i, s) for i, s in enumerate(self.saved_slots()) if s.name or s.steps}
 
     def is_dirty(self) -> bool:
         return [s.to_dict() for s in self._slots] != [s.to_dict() for s in self._saved]
@@ -380,12 +393,12 @@ class MacroEditor(QWidget):
             return False
         self.recorder.stop()
         try:
-            data = encode_buffer([s.steps for s in self._slots], self._buffer_size)
+            data = encode_buffer([s.steps for s in self.slots()], self._buffer_size)
             self._device.write_macro_buffer(data)
         except (MacroError, Exception) as exc:  # HidDeviceError comes from the device layer
             QMessageBox.warning(self, "Macros Not Saved", str(exc))
             return False
-        self.macrosReplaced.emit(self._saved)
+        self.macrosReplaced.emit(self.saved_slots())
         self._saved = copy.deepcopy(self._slots)
         self._update_dirty()
         self.statusMessage.emit(f"Saved {len(self._slots)} macros ({len(data)} bytes) to the trackball.")
@@ -398,12 +411,61 @@ class MacroEditor(QWidget):
     def select_slot(self, idx: int) -> None:
         self.slot_list.setCurrentRow(idx)
 
+    def _from_preset(self, preset: "macro_presets.MacroPreset") -> MacroSlot:
+        slot = preset.slot()
+        text = "".join(str(s.value) for s in slot.steps if s.kind == "text")
+        if not layouts.cannot_type(text, self.default_layout):
+            slot.layout = self.default_layout
+        return slot
+
+    # ---- keyboard layout --------------------------------------------------
+    @staticmethod
+    def _has_text(slot: MacroSlot) -> bool:
+        return any(s.kind == "text" for s in slot.steps)
+
+    def _show_layout(self) -> None:
+        if 0 <= self._current < len(self._slots):
+            slot = self._slots[self._current]
+            if not self._has_text(slot):
+                slot.layout = self.default_layout
+            self.cmb_layout.setCurrentIndex(self.cmb_layout.findData(slot.layout))
+
+    def _on_layout_chosen(self, _index: int) -> None:
+        """The text stays as it is; what the trackball holds for it changes."""
+        if not (0 <= self._current < len(self._slots)):
+            return
+        slot, key = self._slots[self._current], self.cmb_layout.currentData()
+        try:
+            for step in slot.steps:
+                self._check(step, key)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Changed", str(exc))
+        else:
+            slot.layout = self.default_layout = key
+            self.layoutChosen.emit(key)
+        self._refresh_steps(select=self.step_list.currentRow())
+
+    @staticmethod
+    def _check(step: MacroStep, layout: str) -> None:
+        """MacroError if a macro can't hold this step."""
+        for part in layouts.to_stored([step], layout):
+            validate_step(part)
+
     def append_steps(self, steps: List[MacroStep]) -> None:
         if not (0 <= self._current < len(self._slots)):
             return
         row = self.step_list.currentRow()
         at = row + 1 if row >= 0 else len(self._slots[self._current].steps)
-        self._slots[self._current].steps[at:at] = steps
+        slot = self._slots[self._current]
+        if not self._has_text(slot):
+            slot.layout = self.default_layout
+        try:
+            for step in steps:
+                self._check(step, slot.layout)
+        except MacroError as exc:
+            QMessageBox.warning(self, "Not Added", str(exc))
+            return
+        slot.steps[at:at] = steps
         self._refresh_steps(select=at + len(steps) - 1)
 
     # ---- slots ------------------------------------------------------------
@@ -467,13 +529,14 @@ class MacroEditor(QWidget):
         self._after_edit()
 
     def _after_edit(self) -> None:
+        self._show_layout()
         if 0 <= self._current < self.slot_list.count():
             self.slot_list.item(self._current).setText(self._slot_text(self._current))
         self._update_dirty()
 
     def _update_dirty(self) -> None:
         try:
-            used = len(encode_buffer([s.steps for s in self._slots], 1 << 30))
+            used = len(encode_buffer([s.steps for s in self.slots()], 1 << 30))
         except MacroError:
             used = 0
         self._update_step_buttons()
@@ -522,13 +585,7 @@ class MacroEditor(QWidget):
         text, ok = QInputDialog.getMultiLineText(self, "Add Text", self.TEXT_LABEL)
         if not ok or not text:
             return
-        step = MacroStep("text", text)
-        try:
-            validate_step(step)
-        except MacroError as exc:
-            QMessageBox.warning(self, "Not Added", str(exc))
-            return
-        self.append_steps([step])
+        self.append_steps([MacroStep("text", text)])
 
     def _add_delay(self) -> None:
         ms, ok = QInputDialog.getInt(self, "Add Wait", "Wait in milliseconds (1000 = 1 second):", 100, 0, 60000, 10)
@@ -563,7 +620,7 @@ class MacroEditor(QWidget):
             self._refresh_steps(select=row + len(steps) - 1)
             return
         try:
-            validate_step(new)
+            self._check(new, self._slots[self._current].layout)
         except MacroError as exc:
             QMessageBox.warning(self, "Not Changed", str(exc))
             return

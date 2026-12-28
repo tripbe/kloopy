@@ -55,6 +55,7 @@ from .macros import (
     macro_title,
     risky_steps,
     save_layer_action_names,
+    slot_layouts,
 )
 from .profiles import Profile, ProfileStore
 from .way_out import stuck_layers
@@ -403,6 +404,7 @@ class PreviewMixin:
         if snap.profile.macros:
             self.macro_names_store.set(
                 model.model_id, {i: m.name for i, m in enumerate(snap.profile.macros) if m.name})
+            self._macro_layouts.set(model.model_id, slot_layouts(snap.profile.macros))
             dev.write_macro_buffer(encode_buffer([m.steps for m in snap.profile.macros], len(dev._macro_buf)))
         if custom and snap.profile.custom_config is not None:
             client = CustomChannelClient(dev.xfer)
