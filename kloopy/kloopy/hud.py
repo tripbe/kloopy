@@ -16,7 +16,7 @@ Settings (hud.json in Kloopy's settings folder) are read again when the file cha
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 import json
 import logging
 import math
@@ -102,6 +102,13 @@ THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
 LAYER_MESSAGES = ("off", "wheel", "all")
 
 
+# what a trackball can have its own value for (hud.json "trackballs": {serial: {key: value}});
+# everything else (the look, the tray, pausing, the log) is the same for all trackballs
+PER_TRACKBALL_KEYS = ("trackball_on", "delay_ms", "size", "position", "offset", "buttons",
+                      "action_message", "action_message_ms", "layer_message", "layer_message_ms",
+                      "learn_carry_out")
+
+
 @dataclass
 class HudSettings:
     enabled: bool = True
@@ -127,6 +134,8 @@ class HudSettings:
     action_message_ms: int = 800   # ... for this long (300-3000)
     layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
     layer_message_ms: int = 800    # ... for this long (300-3000)
+    trackball_on: bool = True      # per trackball only: the guide for this trackball (off: ignored)
+    trackballs: Dict[str, Dict[str, object]] = field(default_factory=dict)  # serial → what differs
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
@@ -139,7 +148,8 @@ class HudSettings:
             s.buttons = d["buttons"]
         if isinstance(d.get("debug"), bool):
             s.debug = d["debug"]
-        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message"):
+        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message",
+                    "trackball_on"):
             if isinstance(d.get(key), bool):
                 setattr(s, key, d[key])
         if d.get("style") in STYLES:
@@ -173,7 +183,29 @@ class HudSettings:
             s.layer_message = d["layer_message"]
         if d.get("position") in ("pointer", "center"):
             s.position = d["position"]
+        if isinstance(d.get("trackballs"), dict):
+            s.trackballs = {serial: own for serial, raw in d["trackballs"].items()
+                            if isinstance(serial, str) and serial and isinstance(raw, dict)
+                            and (own := _valid_own(raw))}
         return s
+
+    def for_trackball(self, serial: str) -> "HudSettings":
+        """The settings for one trackball: these, with what it has of its own on top. Without
+        a serial number, or with nothing of its own, these."""
+        own = self.trackballs.get(serial) if serial else None
+        return replace(self, **own) if own else self
+
+
+def _valid_own(raw: dict) -> Dict[str, object]:
+    """A trackball's own values from hud.json: only per-trackball keys, each valid as it is
+    (an invalid or out-of-range one is left out, so the value for all counts)."""
+    own = {}
+    for key in PER_TRACKBALL_KEYS:
+        if key in raw:
+            value = getattr(HudSettings.from_dict({key: raw[key]}), key)
+            if value == raw[key] and type(value) is type(raw[key]):
+                own[key] = value
+    return own
 
 
 def settings_path() -> Path:
@@ -1866,9 +1898,23 @@ class HudController(QObject):
             self._stats["delay"] = max(self._stats.get("delay", 0.0), time.monotonic() - read_at)
         self.handle(link, ev)
 
+    def settings_for(self, link: Optional[DeviceLink]) -> HudSettings:
+        """The settings for this trackball (its own values on top of those for all)."""
+        return self.settings.for_trackball(getattr(link, "serial", "") or "") if link else self.settings
+
+    def _use(self, link: DeviceLink) -> HudSettings:
+        """Before the ring shows for `link`: its size and placement (never while it is on
+        screen: a held ring keeps its trackball's until it closes)."""
+        eff = self.settings_for(link)
+        if not self.ring.isVisible():
+            if self.ring.ring_size != eff.size:
+                self.ring.set_ring_size(eff.size)
+            self.ring.offset = eff.offset
+        return eff
+
     def _set_panel(self, link: DeviceLink, layer: int) -> None:
         """The panel beside the ring, as the settings want it: off, a list, or a picture."""
-        mode = self.settings.buttons
+        mode = self.settings_for(link).buttons
         if mode == "picture":
             self.ring.set_buttons([], link.layer_title(layer),
                                   picture=lambda w, h: link.picture(layer, w, h, self.ring.theme()))
@@ -1977,7 +2023,8 @@ class HudController(QObject):
             self._end(ev)
 
     def _begin(self, link: DeviceLink, ev: GestureEvent) -> None:
-        if not self.settings.enabled:
+        eff = self.settings_for(link)
+        if not self.settings.enabled or not eff.trackball_on:
             return
         self._message.stop()
         self._pending_message = None
@@ -1997,8 +2044,9 @@ class HudController(QObject):
         self.ring.begin(ev.threshold)
         self._shown = self._pos_ready = self._delay_done = False
         self._pos = None
-        self._delay.start(self.settings.delay_ms)
-        if self.settings.position == "pointer":
+        eff = self._use(link)
+        self._delay.start(eff.delay_ms)
+        if eff.position == "pointer":
             self.cursor.request(self._got_pos)
         else:
             self._got_pos(None)
@@ -2062,20 +2110,22 @@ class HudController(QObject):
         if self._held is link and ev.layer != self._held_layer:
             self._held_layer = ev.layer
             self._show_layer(link, ev.layer)
-        mode = self.settings.layer_message
-        if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled:
+        eff = self.settings_for(link)
+        mode = eff.layer_message
+        if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled \
+                or not eff.trackball_on:
             return
         if self._ring_busy():
             if self._flash.isActive() and self._held is None and self._active is None:
                 # a flash finishing (e.g. the gesture that left a layer with ball gestures):
                 # the message follows it instead of being lost
                 self._pending_message = (link.layer_title(ev.layer), link.layer_color(ev.layer),
-                                         self.settings.layer_message_ms)
+                                         eff.layer_message_ms, link)
             return  # a ring open, held or on its way wins: no message over it
         # always in its colour: `layer_border` is about the ring's edge, this is about the layer
-        self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), self.settings.layer_message_ms)
+        self._show_message(link.layer_title(ev.layer), link.layer_color(ev.layer), eff.layer_message_ms, link)
 
-    def _show_message(self, text: str, color: Optional[str], ms: int) -> None:
+    def _show_message(self, text: str, color: Optional[str], ms: int, link: Optional[DeviceLink] = None) -> None:
         """One message at a time: the newer replaces it in place and its time restarts.
         Shown where the ring would be: at the pointer (asked for if not shown yet) or centred."""
         self._pending_message = None
@@ -2087,8 +2137,12 @@ class HudController(QObject):
             self.ring.show_message(text, pos)
             self._message.start(ms)
 
-        if self.ring.isVisible() or self.settings.position != "pointer":
-            show(None)  # in place (or centred): no position needed
+        if self.ring.isVisible():
+            show(None)  # in place: no position needed
+            return
+        eff = self._use(link) if link is not None else self.settings
+        if eff.position != "pointer":
+            show(None)  # centred
         else:
             self.cursor.request(show)
 
@@ -2100,7 +2154,8 @@ class HudController(QObject):
     def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
         something; the same labels and names as the ring."""
-        if not (self.settings.action_message and ev.sent and 0 <= ev.direction < 8):
+        eff = self.settings_for(link)
+        if not (eff.action_message and ev.sent and 0 <= ev.direction < 8):
             return
         labels = link.labels_for(getattr(self, "_active_layer", 0))
         name = labels[ev.direction][0] if ev.direction < len(labels) else ""
@@ -2109,7 +2164,7 @@ class HudController(QObject):
         color = link.layer_color(self._active_layer) if self.settings.layer_border else None
         self.ring.set_layer_color(color)
         self.ring.show_message(f"{GESTURE_ARROWS[ev.direction]} {name}", self._pos if self._pos_ready else None)
-        self._message.start(self.settings.action_message_ms)
+        self._message.start(eff.action_message_ms)
 
     def _cancel(self) -> None:
         self._message.stop()
@@ -2188,7 +2243,7 @@ class HudController(QObject):
         if link is None or self.links.get(link.key) is not link:
             self.learning_result.emit(False, "No trackball with gesture events found.")
             return
-        mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings.learn_carry_out else AUTO_PRACTICE)
+        mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings_for(link).learn_carry_out else AUTO_PRACTICE)
         name = link.device.model.short_name
         if link.key not in self.readers:
             try:
@@ -2224,7 +2279,7 @@ class HudController(QObject):
     def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
         """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
         flick distance for the circle; 0 keeps the last one known."""
-        if not self.settings.enabled:
+        if not self.settings.enabled or not self.settings_for(link).trackball_on:
             return
         self._delay.stop()
         self._flash.stop()
@@ -2235,7 +2290,8 @@ class HudController(QObject):
         self._show_layer(link, layer)
         self.ring.begin(threshold or self.ring.threshold)
         self._shown = False
-        if self.settings.position == "pointer":  # the pointer stands still in this mode
+        eff = self._use(link)
+        if eff.position == "pointer":  # the pointer stands still in this mode
             self.cursor.request(self._held_pos)
         else:
             self._held_pos(None)

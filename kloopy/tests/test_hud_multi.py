@@ -296,6 +296,111 @@ class TrackballNamesTests(unittest.TestCase):
         self.assertNotIn(" a ", text)  # the key (a device path for real trackballs)
 
 
+class PerTrackballSettingsTests(unittest.TestCase):
+    """hud.json "trackballs": {serial: {what differs}}; the guide uses the sender's."""
+
+    SERIALS = TrackballNamesTests.SERIALS
+
+    def setUp(self):
+        self.devs = {k: MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for k in ("a", "b")}
+        self.ring = hud.GestureRing("window", 360)
+        self.cursor = FakeCursor()
+
+        def open_devices(known):
+            out = []
+            for key, dev in self.devs.items():
+                if key not in known:
+                    link = hud.DeviceLink(dev, key, self.SERIALS[key])
+                    if link.start():
+                        out.append(link)
+            return out
+
+        settings = hud.HudSettings(delay_ms=5000, trackballs={
+            self.SERIALS["a"]: {"delay_ms": 0, "size": 300, "action_message": True}})
+        self.ctl = hud.HudController(self.ring, self.cursor, settings,
+                                     open_devices=open_devices, present_keys=lambda: set(self.devs))
+        self.ctl.scan()
+        self.a, self.b = self.ctl.links["a"], self.ctl.links["b"]
+
+    def tearDown(self):
+        self.ctl.stop()
+        self.ring.deleteLater()
+
+    def deliver(self, link):
+        for ev in link.poll():
+            self.ctl.handle(link, ev)
+
+    def start(self, key):
+        self.devs[key].simulate_gesture([(80, 0, 0)], fired=0)
+        self.devs[key]._events.pop()
+        self.deliver(self.ctl.links[key])
+
+    def test_reading_hud_json(self):
+        a = self.SERIALS["a"]
+        s = hud.HudSettings.from_dict({"trackballs": {
+            a: {"size": 300, "theme": "light", "delay_ms": "x", "action_message": 1, "layer_message": "all"},
+            "": {"size": 300}, "b": "not a dict", "c": {"opacity": 0.5}}})
+        # only per-trackball keys with valid values; the look stays common
+        self.assertEqual(s.trackballs, {a: {"size": 300, "layer_message": "all"}})
+        self.assertEqual(hud.HudSettings.from_dict({}).trackballs, {})  # old files
+        self.assertEqual(s.for_trackball(a).size, 300)
+        self.assertEqual(s.for_trackball(a).theme, s.theme)
+        self.assertIs(s.for_trackball(""), s)  # no serial number: the settings for all
+        self.assertIs(s.for_trackball("unknown"), s)
+
+    def test_saved_and_read_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hud.json"
+            hud.save_settings(self.ctl.settings, path)
+            self.assertEqual(hud.load_settings(path).trackballs, self.ctl.settings.trackballs)
+
+    def test_each_trackball_its_own_delay_and_size(self):
+        self.start("a")
+        spin(30)
+        self.assertTrue(self.ring.isVisible())  # A: no delay
+        self.assertEqual(self.ring.ring_size, 300)
+        self.devs["a"]._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
+        self.deliver(self.a)
+        self.assertTrue(spin_until(lambda: not self.ring.isVisible(), hud.FLASH_MS + hud.FADE_MS + 2000))
+        self.start("b")
+        spin(30)
+        self.assertFalse(self.ring.isVisible())  # B: the 5 s for all
+        self.assertEqual(self.ring.ring_size, 360)
+
+    def test_guide_off_for_one_trackball(self):
+        self.ctl.settings.trackballs[self.SERIALS["b"]] = {"trackball_on": False, "delay_ms": 0}
+        self.start("b")
+        spin(30)
+        self.assertIsNone(self.ctl._active)
+        self.assertFalse(self.ring.isVisible())
+        self.devs["b"].simulate_auto_gestures(cc.AUTO_ON)
+        self.deliver(self.b)
+        self.assertFalse(self.ring.isVisible())  # no held ring either
+        self.start("a")
+        spin(30)
+        self.assertTrue(self.ring.isVisible())  # A still has it
+
+    def test_action_message_only_where_switched_on(self):
+        self.devs["b"].simulate_gesture([(80, 0, 0)], fired=0)  # quick: ring never shown
+        self.deliver(self.b)
+        self.assertFalse(self.ring.isVisible())  # B: off, as for all
+        self.ctl.settings.trackballs[self.SERIALS["a"]]["delay_ms"] = 5000
+        self.devs["a"].simulate_gesture([(80, 0, 0)], fired=0)
+        self.deliver(self.a)
+        self.assertTrue(self.ring.message)  # A: its own setting
+
+    def test_held_ring_keeps_its_trackballs_size(self):
+        self.devs["a"].simulate_auto_gestures(cc.AUTO_ON)
+        self.deliver(self.a)
+        self.assertEqual(self.ring.ring_size, 300)
+        self.ctl._use(self.b)  # another trackball's settings while it is on screen: not applied
+        self.assertEqual(self.ring.ring_size, 300)
+
+    def test_no_serial_number_uses_the_settings_for_all(self):
+        self.b.serial = ""
+        self.assertIs(self.ctl.settings_for(self.b), self.ctl.settings)
+
+
 class KeepUnknownSettingsTests(unittest.TestCase):
     def test_save_keeps_keys_it_does_not_know(self):
         import json
