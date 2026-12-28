@@ -6,13 +6,8 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Ball modes and long flicks: what is left (0.7)
 
-Firmware, app and training are built (DECISIONS 19 and 20). Left:
-
-- Try both on a real trackball: so far only the builds, the host tests and the simulated trackball.
-- Guide: a second ring outside for the long actions (START and AUTO say from where, and which directions have one; MOVE
-  and END say whether it is long), and a direction without one shows no outer field. A short message and a mark in the
-  tray icon for a ball mode (event 0x06).
-- Learn gestures with the long ones.
+Firmware, app, training and gesture guide are built (DECISIONS 19 and 20). Left: try both on a real trackball. So far
+only the builds, the host tests and the simulated trackball.
 
 ## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
 
