@@ -126,3 +126,7 @@ second A+ that came with stock firmware:
   (SmartScreen warns on first start), and its GitHub Actions build hasn't been run from the
   installed app yet.
 - Stopping a running build is only tested on Linux.
+- New in 0.7, only tested on Linux with simulated trackballs: the shortcuts a setup is converted to for Windows and
+  macOS; macro text with German, UK and French keyboards; "Try It"; opening a program from the list (KDE, GNOME,
+  Windows with a program on the PATH, one from App Paths and one with a shortcut path, macOS); two trackballs in the
+  guide with settings of their own.
