@@ -18,12 +18,12 @@ replace the variant folders and `SHA256SUMS` with it, and update the "Built by" 
 `python -m kloopy.firmware_variants check firmware/prebuilt` (from `kloopy/`) checks the
 checksums and that every file carries its variant's fingerprint.
 
-Built by CI run 52188827154 for commit b92ff98 of `main` (2026-12-27), in the pinned QMK
+Built by CI run 52401182023 for commit 4620e54 of `main` (2026-12-28), in the pinned QMK
 container (`ghcr.io/qmk/qmk_cli@sha256:b7d7fa8f…`, QMK and drashna modules as pinned in
 `.github/scripts/fetch-qmk.sh`). Includes tap/hold slots, the memory report, the bootloader
 guard (flashing from Kloopy asks you to hold a trackball button for 2 s), gesture events for
 the on-screen guide, the recipe marker, gestures that follow the latest movement, the
-build date and time, gestures without holding a button, layer up / down keys, zoom with the ball, and on the A+ the LED ring settings: fade and pulse, an effect for each layer, colours for
+build date and time, gestures without holding a button, layer up / down keys, zoom with the ball, Drag Scroll, Drag Action and Zoom on / off, long flicks (`all-features`), and on the A+ the LED ring settings: fade and pulse, an effect for each layer, colours for
 Sniper, Caps Lock and the ball's directions, and dimming when unused.
 
 **Settings memory:** `all-features` takes 224 bytes from the macros for more settings and moves the button
