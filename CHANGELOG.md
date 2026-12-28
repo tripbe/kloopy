@@ -3,6 +3,11 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.7.0 (not released yet)
+
+- **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
+  actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.
+
 ## 0.6.0 (2026-12-28)
 
 - **A "?" beside eleven settings**, from pointer acceleration to the LED ring, opens a small window that says what the setting

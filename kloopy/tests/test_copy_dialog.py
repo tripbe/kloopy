@@ -482,6 +482,28 @@ class MainWindowTests(CopyCase):
         self.assertEqual(kept.keymap, before.keymap)
         self.assertEqual(kept.custom_config, before.settings.config)
 
+    def test_the_names_go_along_and_come_back(self):
+        layers = mw.MacroNames(self.win.store.base_dir, "layer_names.json")
+        self.win._serial = "S-a"  # not looked up for a simulated trackball
+        layers.set("aplus", {3: "Music"}, "S-a")
+        layers.set("aplus", {4: "Old"}, "S-b")
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.choose(dlg, self.target)
+        self.copy(dlg)
+        self.assertEqual(layers.get("aplus", "S-b"), {3: "Music"})
+        (path,) = (self.tmp / "s").rglob("*pre*copy*.json")
+        self.assertIn("Old", load_layout_json(path, expected_model=MODEL_APLUS).layer_names[4])
+        self.assertNotIn("S-b", path.read_text(encoding="utf-8"))
+        self.answers = [QMessageBox.StandardButton.Yes]
+        dlg.put_back()
+        if dlg._thread is not None:
+            dlg._thread.join(20)
+        self.app.processEvents()
+        self.assertEqual(layers.get("aplus", "S-b"), {4: "Old"})
+        self.assertEqual(layers.get("aplus", "S-a"), {3: "Music"})
+
     def test_the_first_press_is_on_the_unselected_one(self):
         want = tc.read_setup(self.target)
         self.win._open_copy_dialog()

@@ -53,7 +53,7 @@ def setUpModule():
     patch = mock.patch("kloopy.macros.load_action_names", lambda base_dir=None: {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
-    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: {})
+    patch = mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None, serial="": {})
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -238,7 +238,7 @@ class HudLayerTests(unittest.TestCase):
         self.dev.set_keycode(0, 0, code)
         self.dev.set_keycode(1, 0, 1)  # transparent: layer 0's button
         names = {0: {code: "Base name"}, 1: {code: "Tab here"}}
-        with mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None: names):
+        with mock.patch("kloopy.macros.load_layer_action_names", lambda model_id, base_dir=None, serial="": names):
             link.refresh_labels()
         self.assertEqual(link.labels_for(1)[6][0], "Tab here")
         self.assertEqual(link.buttons_for(0)[0][1], "Base name")

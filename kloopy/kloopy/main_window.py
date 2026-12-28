@@ -59,7 +59,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .glyphs import CW, rotation_icon
-from . import platform_support, resources, trackball_names
+from . import own_names, platform_support, resources, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
 from .button_test import ButtonTestMixin
@@ -1496,12 +1496,18 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         self.reconnect_device()
         self.refresh_kde_mouse()
 
-    def _names_of_layers(self, count: int) -> List[str]:
-        stored = self.layer_names_store.get(self.model.model_id)
+    @property
+    def _names_of(self) -> str:
+        """Whose names of layers, macros and actions count: the serial number of the trackball in the window,
+        "" for those of its model (previews, no serial number, or another one that didn't connect)."""
+        return (self._serial or "") if self._was_connected is self.device else ""
+
+    def _names_of_layers(self, count: int, serial: Optional[str] = None) -> List[str]:
+        stored = self.layer_names_store.get(self.model.model_id, self._names_of if serial is None else serial)
         return [f"L{i}: {stored[i]}" if i in stored else self._default_layer_name(i) for i in range(count)]
 
     def _sync_layer_combo(self, layer_count: int) -> None:
-        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of)
         self.layer_names = self._names_of_layers(layer_count)
         self.layer_combo.blockSignals(True)
         self.layer_combo.clear()
@@ -1515,7 +1521,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
     def _load_macros(self, info) -> None:
         """Read the trackball's macros into the Macros tab (names come from the app)."""
         try:
-            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id))
+            slots = read_slots(self.device, info.macro_count, self.macro_names_store.get(self.model.model_id, self._names_of))
         except HidDeviceError as exc:
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
@@ -1533,12 +1539,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
         slots = list(slots[:n]) + [MacroSlot() for _ in range(n - min(n, len(slots)))]
         size = self.device.info.macro_buffer_size if getattr(self.device, "info", None) else 0
         write_slots(self.device, slots, size)
-        self.macro_names_store.set(self.model.model_id, {i: s.name for i, s in enumerate(slots) if s.name})
+        self.macro_names_store.set(self.model.model_id, {i: s.name for i, s in enumerate(slots) if s.name}, self._names_of)
         self.macro_editor.set_slots(self.device, slots, size)
         self._on_macros_saved()
 
     def _on_macros_saved(self) -> None:
-        self.macro_names_store.set(self.model.model_id, self.macro_editor.names())
+        self.macro_names_store.set(self.model.model_id, self.macro_editor.names(), self._names_of)
         self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
         self._update_picker_context()
         self._refresh_canvas_and_summary()
@@ -1601,12 +1607,12 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             self.canvas.set_model(buttons_only(self.model))
             self.keymap = self.device.get_keymap()
             self._saved_keymap = [list(r) for r in self.keymap]
+            self._serial = self._look_up_serial()  # before the names, which belong to it
+            self._was_connected = self.device
             self._sync_layer_combo(len(self.keymap))
             self._load_macros(info)
             is_mock = isinstance(self.device, MockPloopyDevice)
             client = CustomChannelClient(self.device.xfer) if self.device.connected else None
-            self._serial = self._look_up_serial()
-            self._was_connected = self.device
             self._own_name = trackball_names.get(self._serial)
             self._has_custom_fw = self.custom_fw_panel.attach_client(
                 client,
@@ -1900,13 +1906,13 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
 
     def _set_layer_name(self, idx: int, name: str) -> None:
         name = name.strip()
-        stored = self.layer_names_store.get(self.model.model_id)
+        stored = self.layer_names_store.get(self.model.model_id, self._names_of)
         default = self._default_layer_name(idx)
         if name and name != layer_short_name(idx, default):
             stored[idx] = name
         else:
             stored.pop(idx, None)  # empty or the default name: back to the default
-        self.layer_names_store.set(self.model.model_id, stored)
+        self.layer_names_store.set(self.model.model_id, stored, self._names_of)
         self.layer_names[idx] = f"L{idx}: {stored[idx]}" if idx in stored else default
         self.layer_combo.setItemText(idx, self.layer_names[idx])
         self._update_picker_context()
@@ -1946,8 +1952,8 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
 
     def _save_layer_action_names(self, by_layer: Dict[int, Dict[int, str]]) -> None:
         for layer, names in by_layer.items():
-            save_layer_action_names(self.model.model_id, layer, names, self.store.base_dir)
-        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir)
+            save_layer_action_names(self.model.model_id, layer, names, self.store.base_dir, self._names_of)
+        self.layer_action_names = load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of)
         self._update_picker_context()
         self._refresh_canvas_and_summary()
 
@@ -3183,9 +3189,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 profile.custom_config = copy.deepcopy(self.custom_fw_panel.cfg)
         return TrackballSnapshot(
             profile=profile,
-            layer_names=self.layer_names_store.get(self.model.model_id),
+            layer_names=self.layer_names_store.get(self.model.model_id, self._names_of),
             action_names=load_action_names(self.store.base_dir),
-            layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir),
+            layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of),
         )
 
     def _backup_and_push_undo(self, label: str) -> Path:
@@ -3258,7 +3264,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             if not self._is_default_name(i, short):
                 names[i] = short
         if names:
-            self.layer_names_store.set(self.model.model_id, names)
+            self.layer_names_store.set(self.model.model_id, names, self._names_of)
             self._sync_layer_combo(len(self.keymap))
             self._update_picker_context()
 
@@ -3277,9 +3283,9 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
     def _store_names(self, snap: "TrackballSnapshot") -> None:
         """Replace the stored layer and action names with the snapshot's."""
         model_id, base = self.model.model_id, self.store.base_dir
-        self.layer_names_store.set(model_id, snap.layer_names)
+        self.layer_names_store.set(model_id, snap.layer_names, self._names_of)
         for layer in set(self.layer_action_names) | set(snap.layer_action_names):
-            save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base)
+            save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base, self._names_of)
         self._sync_layer_combo(len(self.keymap))
         self._save_action_names(snap.action_names)
 
@@ -3753,7 +3759,7 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
             keymap = [list(r) for r in self.device.get_keymap()]
             macros = None
             if self._macro_count:
-                names = self.macro_names_store.get(self.model.model_id)
+                names = self.macro_names_store.get(self.model.model_id, self._names_of)
                 slots = read_slots(self.device, self._macro_count, names)
                 macros = slots if any(m.steps or m.name for m in slots) else None
             settings = read_settings()  # can't be read: no backup, so no flash
@@ -3868,18 +3874,29 @@ class MainWindow(ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOn
                 raise
             return dev
 
+        old_names = own_names.OwnNames()  # of the trackball that is overwritten
+
+        def names_follow(serial: str, putting_back: bool) -> None:
+            model_id, base = self.model.model_id, self.store.base_dir
+            own_names.write(old_names if putting_back else own_names.read(model_id, self._names_of, base),
+                            model_id, serial, base)
+
         def save_backup(setup) -> Path:
-            names = self.macro_names_store.get(self.model.model_id)
-            macros = [MacroSlot(names.get(i, ""), steps)
+            nonlocal old_names
+            old_names = own_names.read(self.model.model_id, dlg.target_serial, self.store.base_dir)
+            macros = [MacroSlot(old_names.macros.get(i, ""), steps)
                       for i, steps in enumerate(decode_buffer(setup.macros, setup.macro_count))]
             return self.store.save_full_backup(
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
+                        layer_names=self._names_of_layers(len(setup.keymap), dlg.target_serial),
+                        layer_action_names=old_names.actions,
                         custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
 
         dlg = CopyDialog(self.model, source=source, in_window=lambda: self._in_window()[0], others=self._other_trackballs, open_device=open_device, select=select,
                          before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,
                          parent=self)
         dlg.named.connect(self._names_changed)
+        dlg.arrived.connect(names_follow)
         self._show_flash_dialog(dlg)
         dlg.start()
 
