@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .custom_channel import CustomChannelClient, describe_wheel_turn
+from .convert_start import Conversion
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
 from .hid_device import HidDeviceError, MockPloopyDevice
 from .keycodes import (
@@ -291,10 +292,13 @@ class PreviewState:
     tmp: Optional[tempfile.TemporaryDirectory] = None
     changes: Changes = field(default_factory=Changes)
     show_now: bool = False
+    conversion: Optional[Conversion] = None  # a setup converted for another system
 
     @property
     def target(self) -> Optional[int]:
         """The new layer's number when the file brings exactly one."""
+        if self.conversion is not None:
+            return self.conversion.choice.into
         return next(iter(self.mapping.values())) if self.mapping and len(self.mapping) == 1 else None
 
 
@@ -327,7 +331,8 @@ class PreviewMixin:
             next((i for i, l in enumerate(layers) if l.index == into), 0), False)
         return layers[texts.index(text)].index if ok and text in texts else None
 
-    def open_preview(self, profile: Profile, path: Path, into: Optional[int] = None) -> bool:
+    def open_preview(self, profile: Profile, path: Path, into: Optional[int] = None,
+                     conversion: Optional[Conversion] = None) -> bool:
         """Show `profile` (a whole one or a layer file) on top of the current trackball.
         into: take only one of its layers, for this layer."""
         if self._blocked_by_flash("Opening a preview"):  # the backup needs the real trackball
@@ -356,7 +361,7 @@ class PreviewMixin:
             self.action_names_store, self._undo_stack, self.current_layer, self.selected_col,
             bool(self.device.connected),
         )
-        self._preview = PreviewState(profile, path, live, snapshot, mapping)
+        self._preview = PreviewState(profile, path, live, snapshot, mapping, conversion=conversion)
         try:
             self._fill_preview()
         except Exception as exc:
@@ -429,6 +434,9 @@ class PreviewMixin:
         st.applied = self._snapshot().key()
         if st.mapping:
             self.layer_combo.setCurrentIndex(min(st.mapping.values()))
+        elif st.target is not None:  # one converted layer
+            self.layer_combo.setCurrentIndex(st.target)
+        self._mark_conversion_made()
         self._update_preview_bar()
         self._refresh_canvas_and_summary()
 
@@ -504,22 +512,25 @@ class PreviewMixin:
         st, bar = self._preview, self.preview_bar
         single = st.target is not None
         bar.lbl_title.setText(f"PREVIEW: {st.profile.name}")
-        bar.btn_layers.setVisible(len(st.profile.keymap) > 1)
-        for w in (bar.lbl_target, bar.cmb_target, bar.lbl_reach, bar.cmb_reach):
+        bar.btn_layers.setVisible(len(st.profile.keymap) > 1 and st.conversion is None)
+        for w in (bar.lbl_target, bar.cmb_target):
+            w.setVisible(single and st.conversion is None)  # converting asked for it
+        for w in (bar.lbl_reach, bar.cmb_reach):
             w.setVisible(single)
         bar.btn_commit.setEnabled(st.live.connected)
         bar.btn_commit.setToolTip("" if st.live.connected else "No trackball is connected")
         if not single:
             return
-        rows = st.snapshot.profile.keymap
+        shown = st.snapshot if st.conversion is None else self._snapshot()  # a converted profile brings its own ways
+        rows = shown.profile.keymap
         bar.cmb_target.clear()
         for i in range(len(rows)):
             used = sum(1 for c in rows[i] if c != TRANSPARENT)
-            name = st.snapshot.profile.layer_names[i] if i < len(st.snapshot.profile.layer_names) else f"Layer {i}"
+            name = shown.profile.layer_names[i] if i < len(shown.profile.layer_names) else f"Layer {i}"
             bar.cmb_target.addItem(f"{i} · {layer_short_name(i, name)} ({'empty' if not used else f'{used} in use'})", i)
         bar.cmb_target.setCurrentIndex(st.target)
         bar.cmb_reach.clear()
-        known = ways_to(st.snapshot, st.target)
+        known = ways_to(shown, st.target)
         bar.cmb_reach.addItem(f"{known[0]} (already set)" if known else "nothing yet: choose…", None)
         for col, code in enumerate(rows[0]):
             if st.target == 0 or code in CLICKS:
@@ -576,8 +587,10 @@ class PreviewMixin:
             self.canvas.set_changed_cols(set())
             self.custom_fw_panel.compass.set_changed(())
             self.layer_bar.set_changed(set())
+            self._show_check_marks(None, False)
             return
-        st.changes = ch = compare(st.baseline, self._snapshot())
+        now = self._snapshot()
+        st.changes = ch = compare(st.baseline, now)
         cols = set(ch.buttons.get(self.current_layer, ()))
         cols |= {6 if side == "left" else 7 for side in ch.wheels.get(self.current_layer, ())}
         self.layer_bar.set_changed(ch.layers)
@@ -585,7 +598,11 @@ class PreviewMixin:
         if st.notes:
             text += "\n⚠ " + " ".join(st.notes)
         self.preview_bar.lbl_changes.setText(text)
-        self.changes_page.show_changes(describe_changes(st.baseline, self._snapshot(), ch, st.notes))
+        if st.conversion is not None:
+            self._show_conversion(st.conversion, now)
+        else:
+            self.changes_page.show_changes(describe_changes(st.baseline, now, ch, st.notes))
+        self._show_check_marks(now, not st.show_now)
         if st.show_now:
             self._paint_now()
             cols = set()

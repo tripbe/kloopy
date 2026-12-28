@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 from . import platform_support
 from .help_window import NOT_FOUND, open_help
 from .basic_ui import basic_name, heading, muted
+from .convert_lists import ConvertedLists
 from .custom_channel import describe_wheel_turn
 from .devices import ALL_MODELS
 from .flash_settings import changed_parts
@@ -206,11 +207,21 @@ class ChangesPage(QScrollArea):
         self.lbl.setWordWrap(True)
         self.lbl.setTextFormat(Qt.TextFormat.RichText)
         self.lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lists = ConvertedLists()  # instead of the text, when a setup was converted
+        self.lists.hide()
+        v.addWidget(self.lists)
         v.addWidget(self.lbl)
         v.addStretch(1)
         self.setWidget(inner)
 
+    def show_converted(self, items, ticked, also: str, expert: bool, mine: int = 0, note: str = "") -> None:
+        """also: what else the preview changes, "" for nothing. mine: how many entries the user changed since."""
+        self.lists.show_items(items, ticked, expert, mine, note)
+        self.lists.show()
+        self.lbl.setText(html.escape(f"This also changes: {also}") if also else "")
+
     def show_changes(self, groups: List[Tuple[str, List[str]]]) -> None:
+        self.lists.hide()
         # names come from files off the internet: never as markup
         self.lbl.setText("".join(
             f"<p style='margin-bottom:2px'><b>{html.escape(t)}</b></p><ul style='margin-top:0; margin-left:-18px'>"

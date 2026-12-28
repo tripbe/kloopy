@@ -47,6 +47,7 @@ class ProfilesTab(QWidget):
     saveRequested = pyqtSignal()
     previewRequested = pyqtSignal(object)  # Path
     exportRequested = pyqtSignal(object)  # Path
+    convertRequested = pyqtSignal(object)  # Path
     filesChanged = pyqtSignal()  # a saved profile was renamed, copied or removed
     statusMessage = pyqtSignal(str)
 
@@ -234,6 +235,7 @@ class ProfilesTab(QWidget):
     def build_menu(self) -> QMenu:
         m = QMenu(self)
         m.addAction("Preview on my trackball", self._preview)
+        m.addAction("Convert for another system…", lambda: self.convertRequested.emit(self.selected_path()))
         m.addSeparator()
         if self.backups:
             m.addAction("Keep as a profile…", lambda: self._copy("Keep as a profile"))

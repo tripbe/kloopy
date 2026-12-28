@@ -168,6 +168,12 @@ class TrackballCanvas(QWidget):
             self._changed_cols = set(cols)
             self.update()
 
+    def set_check_cols(self, cols: Set[int]) -> None:
+        """Buttons to look at after converting a setup: a "?" beside the number."""
+        if cols != getattr(self, "_check_cols", set()):
+            self._check_cols = set(cols)
+            self.update()
+
     def set_selected_col(self, col: int) -> None:
         if 0 <= col < self._model.cols and col != self._selected_col:
             self._selected_col = col
@@ -820,6 +826,9 @@ class TrackballCanvas(QWidget):
                 if (is_pressed or is_selected or is_dark)
                 else QColor("#0f172a")
             )
+            if col in getattr(self, "_check_cols", ()):
+                side = -1 if badge_center.x() > bounds.center().x() + 1 else 1
+                self._draw_question(painter, badge_center + QPointF(side * 2.2 * badge_r, 0), badge_r)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(badge_bg))
             painter.drawEllipse(badge_center, badge_r, badge_r)
@@ -968,6 +977,17 @@ class TrackballCanvas(QWidget):
             painter.drawText(code_rect, Qt.AlignmentFlag.AlignCenter, code_txt)
 
         painter.end()
+
+    def _draw_question(self, painter: QPainter, center: QPointF, r: float) -> None:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(QColor("#b45309")))
+        painter.drawEllipse(center, r, r)
+        font = QFont(self.font())
+        font.setBold(True)
+        font.setPointSizeF(max(6.5, r * 0.85))
+        painter.setFont(font)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(QRectF(center.x() - r, center.y() - r, 2 * r, 2 * r), Qt.AlignmentFlag.AlignCenter, "?")
 
     def _paint_panel_frame(self, painter: QPainter, scale: float, is_dark: bool,
                            outline: QRectF, centre: QRectF) -> None:

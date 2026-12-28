@@ -62,6 +62,7 @@ from .glyphs import CW, rotation_icon
 from . import own_names, platform_support, resources, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
+from .convert_start import ConvertMixin
 from .button_test import ButtonTestMixin
 from .canvas import TrackballCanvas
 from .custom_channel import (
@@ -348,7 +349,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -526,6 +527,7 @@ class MainWindow(MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, Pa
         self.layer_bar.moveRequested.connect(self._move_layer)
         self.layer_bar.saveRequested.connect(self._save_layer)
         self.layer_bar.exportRequested.connect(self._export_layer)
+        self.layer_bar.convertRequested.connect(self.convert_from_trackball)
         self.layer_bar.loadRequested.connect(self._load_layer)
         self.layer_bar.restoreRequested.connect(self._restore_layer)
         self.layer_bar.activateRequested.connect(self._activate_layer)
@@ -734,6 +736,7 @@ class MainWindow(MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, Pa
         self.profiles_tab.copyRequested.connect(self._open_copy_dialog)
         self.profiles_tab.previewRequested.connect(lambda p: self._load_and_apply_profile(p, preview=True))
         self.profiles_tab.exportRequested.connect(self._export_saved_profile)
+        self.profiles_tab.convertRequested.connect(self.convert_saved_profile)
         self.profiles_tab.filesChanged.connect(self._rebuild_tray_menu)
         self.profiles_tab.statusMessage.connect(lambda m: self._report(m, 5000))
         btn_factory = QPushButton("Reset button map…")
@@ -1192,6 +1195,11 @@ class MainWindow(MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, Pa
         self.act_copy.triggered.connect(self._open_copy_dialog)
         self.act_copy.setVisible(False)
         file_menu.addAction(self.act_copy)
+
+        self.act_convert = QAction("Con&vert for Another System…", self)
+        self.act_convert.setStatusTip("The shortcuts of your setup for Windows, macOS or KDE / Linux, previewed first")
+        self.act_convert.triggered.connect(lambda: self.convert_from_trackball())
+        file_menu.addAction(self.act_convert)
         file_menu.aboutToShow.connect(self._offer_copy)
 
         file_menu.addSeparator()
@@ -3952,8 +3960,19 @@ class MainWindow(MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, Pa
                          parent=self)
         dlg.named.connect(self._names_changed)
         dlg.arrived.connect(names_follow)
+        dlg.convertRequested.connect(self._convert_other_trackball)
         self._show_flash_dialog(dlg)
         dlg.start()
+
+    def _convert_other_trackball(self, found: DiscoveredDevice) -> None:
+        """After copying to it: the window switches to that one, then asks as always."""
+        dlg = self._build_flash_dialog
+        if dlg is not None:
+            dlg.close()
+        if self._select_trackball(found):
+            self.convert_from_trackball()
+        else:
+            self._report("Choose the other trackball in the list, then use File › Convert for Another System….", 10000)
 
     def _reconnect_after_reading(self) -> str:
         """Nothing was written, or what was flashed brought its own settings: only connect."""

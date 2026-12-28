@@ -179,6 +179,13 @@ class GestureCompassWidget(QWidget):
         self._hovered: Optional[int] = None
         self._sector_paths: Dict[int, QPainterPath] = {}
         self._changed: frozenset = frozenset()
+        self._check: frozenset = frozenset()
+
+    def set_check(self, directions) -> None:
+        """Directions to look at after converting a setup."""
+        if frozenset(directions) != self._check:
+            self._check = frozenset(directions)
+            self.update()
 
     def set_changed(self, directions) -> None:
         """Directions a preview changes: with an orange dashed line, as the buttons in the picture."""
@@ -282,6 +289,8 @@ class GestureCompassWidget(QWidget):
             if len(desc) > 12:
                 desc = desc[:11] + "…"
 
+            if idx in self._check:
+                short_dir += " ?"
             # Text box scales with the wheel; the font shrinks until both
             # lines fit, so labels never get clipped at any widget size.
             box_w = r_outer * 0.54
