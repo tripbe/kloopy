@@ -283,3 +283,10 @@ A flick that goes further can have its own action. The actions are in the settin
 firmware (`pk_more.h`) and not in more button-map cells: a wider button map would have touched every backup, file and
 flash. The switch is off by default, and a direction without a long action does its short one, however far the ball goes.
 The firmware decides what is long; the guide only draws it. The limit is measured in the training, as hands differ.
+
+## 21. Intel Macs until 1.0 (2026-12)
+
+Kloopy keeps an app for Intel Macs up to and including version 1.0 and drops it afterwards. Until then both Mac apps
+are built and tested, and Qt stays below 6.8 so that they run on macOS 11. After 1.0: remove the Intel build and
+download, move the Mac tests to Apple silicon, and decide separately about a newer Qt and a newer oldest macOS, as some
+Apple silicon Macs still run macOS 11.
