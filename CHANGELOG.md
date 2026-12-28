@@ -3,14 +3,15 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.7.0 (not released yet)
+## 0.7.0 (2026-12-29)
 
-- **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures, scroll
-  with the ball and stop on a mark, hit small targets with Sniper, compare pointer acceleration on and off, and try short and long flicks. Three games go with it: a blind test of
-  two settings, finding your pointer speed, and a maze. It is in the
-  Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
-  the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep a
-  setting that you tried. Exercises that the trackball's firmware can't do are locked and say why.
+- **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures,
+  scroll with the ball and stop on a mark, hit small targets with Sniper, compare pointer acceleration on and off, and
+  try short and long flicks. Three games go with it: a blind test of two settings, finding your pointer speed, and a
+  maze. It is in the Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for
+  and how to set it up, and the last page compares your results with earlier rounds. A backup is saved first, and
+  nothing is stored unless you choose to keep a setting that you tried. Exercises that the trackball's firmware can't
+  do are locked and say why.
 - **Drag and drop everywhere**: drag macros and Tap / Hold slots onto a button, macros also onto a gesture. Drag one
   button onto another, or one gesture onto another, and they swap; between the picture and the gesture wheel it copies.
 - **Show gestures** under the picture: the gesture wheel also on the Buttons, Macros and Tap / Hold pages.
