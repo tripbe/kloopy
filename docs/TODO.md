@@ -18,6 +18,7 @@ which only taps, can't use them. New keys switch them on and off, for gestures a
 - Guide: a new event for the mode, sent when it changes and after every VAL_EVENTS request, so that a guide started
   later knows. The guide shows a short message ("Drag Scroll on", with how to end it) and a mark in the tray icon, not
   the ring.
+- When the ring is open anyway, a direction whose mode is on has a small mark, so that on and off can be told apart.
 
 **Short and long flicks.** What is known is in [EXPERIMENTS.md](EXPERIMENTS.md#short-and-long-flicks).
 
@@ -25,7 +26,8 @@ which only taps, can't use them. New keys switch them on and off, for gestures a
   told apart. The firmware caps the distance at twice the threshold, which limits what this shows.
 - Gestures without a button fire near that cap: that has to change for long ones.
 - Guide: a second ring outside for the long actions, a line where long begins, and the highlight moving outwards when
-  it is reached. The firmware decides what is long and says so in the move and end events. A direction without a long
+  it is reached. The firmware decides what is long. The end event must say short or long, so that the right field
+  flashes; for the move events the distance they already carry may do. A direction without a long
   action does its short one and shows no outer field. Learn gestures needs the long ones too.
 
 ## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
