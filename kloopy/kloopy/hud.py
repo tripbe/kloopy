@@ -1526,6 +1526,11 @@ class HudTray(QObject):
         self.act_show.toggled.connect(self._toggle_shown)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
         menu.addSeparator()
+        # one icon for both: Kloopy's entries too; everything that writes stays in Kloopy
+        menu.addAction("Open Kloopy").triggered.connect(self.open_kloopy)
+        self._profiles_menu = QMenu("Switch Profile", menu)
+        menu.addMenu(self._profiles_menu)
+        menu.addSeparator()
         self._end_of_trackballs = menu.addSeparator()
         # one trackball: its entries right in the menu; several: a submenu each (_fill_trackballs)
         self._single = _TrackballEntries(self, menu, self._end_of_trackballs)
@@ -1540,6 +1545,7 @@ class HudTray(QObject):
         self._menu = menu  # keep it alive
         # names given in Kloopy meanwhile: read again whenever the menu opens
         menu.aboutToShow.connect(lambda: self.sync(self._ctl.settings))
+        menu.aboutToShow.connect(self._fill_profiles)  # read when the menu opens: they change
         self.icon.setContextMenu(menu)
         self.icon.activated.connect(self._activated)
         self._layer_link: Optional[DeviceLink] = None  # the trackball whose layer the icon shows
@@ -1567,6 +1573,38 @@ class HudTray(QObject):
         """The trackball the layer entries are for: the one used last, else the first."""
         links = getattr(self._ctl, "links", {}).values()
         return self._followed_link() or next((v for v in links if v is not None), None)
+
+    def open_kloopy(self) -> None:
+        """Kloopy's window; a running Kloopy comes to the front."""
+        platform_support.start_detached(platform_support.kloopy_command())
+
+    def _profile_entries(self) -> list:
+        """Saved profiles (not backups), only for the models connected, or all when none is."""
+        from . import profile_library
+        from .profiles import ProfileStore
+
+        try:
+            entries = profile_library.entries(ProfileStore())
+        except Exception as exc:
+            log.warning("Can't read the profiles: %s", exc)
+            return []
+        models = {l.device.model.model_id for l in self._live_links()}
+        return [e for e in entries if not models or e.device in models]
+
+    def _fill_profiles(self) -> None:
+        """"Switch Profile": Kloopy writes it (backup, checks, Undo, and which trackball when
+        several fit); the guide only asks it to, with the profile's file name."""
+        command = getattr(platform_support, "switch_profile_command", None)
+        entries = self._profile_entries() if command is not None else []
+        self._profiles_menu.clear()
+        for e in entries:
+            self._profiles_menu.addAction(e.name.replace("&", "&&")).triggered.connect(
+                lambda _c=False, name=e.path.name: platform_support.start_detached(
+                    platform_support.switch_profile_command(name)))
+        if not entries:
+            act = self._profiles_menu.addAction("(No saved profiles)" if command is not None
+                                                else "(Needs a newer Kloopy)")
+            act.setEnabled(False)
 
     def _live_links(self) -> List["DeviceLink"]:
         links = getattr(self._ctl, "links", {})

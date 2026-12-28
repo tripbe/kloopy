@@ -172,14 +172,16 @@ class HudSettingsDialog(QDialog):
         self.chk_autostart = QCheckBox("Start the guide when I log in")
         self.chk_autostart.setChecked(platform_support.autostart_enabled())
         form.addRow(self.chk_autostart)
-        self.chk_icon = QCheckBox("Show an icon in the system tray (pause, settings, quit)")
+        self.chk_icon = QCheckBox("Show an icon in the system tray (layers, profiles, Kloopy, pause, quit)")
         self.chk_icon.setChecked(s.show_icon)
         self.chk_tray_layer = QCheckBox("Show the active layer on the tray icon (\u201cL1\u201d in its colour)")
         self.chk_tray_layer.setChecked(s.tray_layer)
         self.chk_tray_layer.setToolTip("Read with each lease renewal, so up to 4 s after a layer "
                                        "switch; at once when a gesture starts")
         self.chk_icon.setToolTip(
-            "Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
+            "One icon for the guide and Kloopy: while it shows, Kloopy hides its own (unless "
+            "\u201cKeep running in the system tray when closed\u201d is on). Off: Kloopy shows its icon "
+            "again. Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
             "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons."
         )
         form.addRow(self.chk_icon)
