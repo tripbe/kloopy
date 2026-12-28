@@ -1292,6 +1292,11 @@ class CustomChannelClient:
     def commit_eeprom(self) -> None:
         self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_COMMIT)
 
+    def reload_eeprom(self) -> None:
+        """Back to the stored settings; what was set but not committed is gone. Not for gestures per
+        layer or the button map, which VIA stores at once."""
+        self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_RELOAD)
+
     def reset_defaults(self) -> None:
         self._xfer(CMD_CUSTOM_SAVE, PLOOPY_CUSTOM_CHANNEL, SAVE_OP_RESET_DEFAULTS)
 

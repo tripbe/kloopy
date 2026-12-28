@@ -39,7 +39,7 @@ keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware need
   "Convert for another system" does.
 - Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
 
-## Guided training: learn the trackball by playing (proposed 2026-12-28)
+## Guided training: learn the trackball by playing (0.7, agreed 2026-12-28)
 
 A window of its own that leads through gestures, scrolling and the experimental settings in short exercises.
 Window: ui. Rings and gesture drawing: shared with the guide.
@@ -50,8 +50,10 @@ Window: ui. Rings and gesture drawing: shared with the guide.
   buttons run outside it.
 - Drag Scroll, Sniper and the layer can be switched live (`VAL_RUNTIME`).
 - Other custom settings work as soon as they are set and are only stored by `SAVE_OP_COMMIT`; `SAVE_OP_RELOAD` brings the
-  stored ones back, and so does unplugging. To check: that every setting used comes back, and from which firmware on
-  reload works.
+  stored ones back, and so does unplugging.
+- But some trackball buttons store everything that is set at that moment: Cycle DPI, and switching how Drag Scroll works.
+  So `training.py` (built, tested with the mock only) compares at the end and writes the old settings back if needed,
+  also after a crash. To check on a real trackball.
 - The button map is different: VIA stores each change at once. So the exercises use the user's own buttons, and never
   change the map.
 - Saving from the main window meanwhile would store the trial values: block it while training runs.
@@ -60,6 +62,9 @@ Window: ui. Rings and gesture drawing: shared with the guide.
 version. An exercise the firmware can't do is shown locked, with the reason and a way to the firmware manager. Never flash
 from here. Unsaved changes in the main window: save or discard first.
 
+**Order of building** (with ui): 1 to 3 first, which only switch live modes. Then Sniper, then acceleration, after putting
+settings back was tried on a real trackball. The running guide must keep quiet meanwhile (ploopy-hud).
+
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 
 1. Flick in the eight directions, then the directions shown in random order. Counts hits.
@@ -67,7 +72,7 @@ from here. Unsaved changes in the main window: save or discard first.
 3. Scroll with the ball to a mark, then stop on it.
 4. Sniper: hit small targets, with and without.
 5. Pointer acceleration: the same targets with two settings, times side by side, then "Keep this one" or "Put back".
-6. Later, with the 0.8 firmware: Drag Scroll on / off, long flicks.
+6. In 0.8, with its new firmware: Drag Scroll on / off, long flicks.
 
 "Keep this one" is the only thing that stores, and it asks. Results stay on the computer. Goals and own best times, no
 points for speed alone: small, relaxed movements are the aim. Always a way out: Esc, closing the window and

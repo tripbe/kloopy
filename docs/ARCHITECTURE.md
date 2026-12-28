@@ -275,6 +275,7 @@ capability byte and still jumps at once.
 │  ├── trackball_card.py  A trackball's picture, name and port     │
 │  ├── name_dialog.py     Gives a trackball a name                 │
 │  ├── trackball_copy.py  One trackball's setup to another         │
+│  ├── training.py        Trying settings, putting them back      │
 │  ├── trackball_names.py The user's names for their trackballs    │
 │  ├── own_names.py       Layer, macro, action names of one        │
 │  ├── wheel_guard.py     Scrolling a page changes no field on it  │
