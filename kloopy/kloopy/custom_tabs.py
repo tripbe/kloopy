@@ -40,7 +40,7 @@ from .canvas import INHERITED, _blend, faded
 from .devices import MODELS_BY_ID
 from .firmware_page import FirmwareCard
 from .explain import AccelerationCurve, HelpButton, add_to_title, label_with_help
-from .explain_pictures import DragScrollPicture, GesturePicture, Movie
+from .explain_pictures import DragScrollPicture, GesturePicture, Movie, SniperPicture
 from .help_window import (
     ACCELERATION, DRAG_ACTION, DRAG_SCROLL, GESTURES, LED_RING, SNIPER, TAP_HOLD, TASK_SWITCHER, WHEEL_RESOLUTION,
     WHEEL_TURNING,
@@ -1243,7 +1243,7 @@ class CustomFirmwarePanel(QWidget):
 
     @staticmethod
     def sniper_help() -> HelpButton:
-        return HelpButton(SNIPER, "Sniper")
+        return HelpButton(SNIPER, "Sniper", lambda: Movie(SniperPicture()))
 
     @staticmethod
     def drag_scroll_help() -> HelpButton:

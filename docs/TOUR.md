@@ -343,8 +343,12 @@ five steps at most:
 2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
 3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
 4. **Sniper:** click small targets, first at your normal speed, then with Sniper.
-5. **Acceleration:** click the same targets with your setting and with pointer acceleration the other way round. Then leave
-   it as it was, or keep the other one.
+5. **Acceleration:** click the same targets with pointer acceleration on and off. Then leave it as it was, or keep the
+   other one.
+
+Before each exercise, a page shows with a moving picture what it is for and how to set it up, and tells you if one of your
+buttons does it already. The last page compares your results with earlier rounds: your best, what still goes wrong (it is
+asked more often next time), and how long you took. These statistics stay on your computer, and you can delete them there.
 
 ![Training: flick the ball the way the wheel shows](screenshots/training.png)
 

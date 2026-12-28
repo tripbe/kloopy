@@ -55,6 +55,26 @@ def locked(tel: Optional[LiveTelemetry], cfg: Optional[CustomFwConfig], own_gest
             SCROLL: live, SNIPER: live, ACCELERATION: ""}
 
 
+# Actions that start what an exercise is about, and what they are called in the list of actions
+STARTS = {
+    DIRECTIONS: (0x7E44, 0x7E4E, 0x7E57, 0x7E58),
+    OWN_GESTURES: (0x7E44, 0x7E4E, 0x7E57, 0x7E58),
+    SCROLL: (0x7E45, 0x7E01, 0x7E4A),
+    SNIPER: (0x7E48, 0x7E49),
+}
+TAP_HOLD_1 = 0x7E4F
+
+
+def buttons_for(exercise: str, keymap: List[List[int]], buttons: int, cfg: CustomFwConfig) -> List[str]:
+    """The user's own buttons that do this, such as "button 4" or "button 2 on layer 1"."""
+    codes = set(STARTS.get(exercise, ()))
+    for i, slot in enumerate(cfg.taphold):
+        if codes & {slot.tap, slot.hold, slot.double_tap, slot.tap_hold}:
+            codes.add(TAP_HOLD_1 + i)
+    return [f"button {col + 1}" + (f" on layer {layer}" if layer else "")
+            for layer, row in enumerate(keymap) for col, code in enumerate(row[:buttons]) if code in codes]
+
+
 def live_off(client: CustomChannelClient, layer: Optional[int] = None) -> None:
     """End practice mode, Drag Scroll and Sniper; with `layer`, go back to it. The way out of
     every exercise, also when no settings were tried."""
@@ -177,4 +197,4 @@ def unfinished(client: CustomChannelClient, serial: Optional[str],
     return before
 
 
-__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "cut_off", "forget", "live_off", "locked", "put_back", "unfinished"]
+__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "buttons_for", "cut_off", "forget", "live_off", "locked", "put_back", "unfinished"]

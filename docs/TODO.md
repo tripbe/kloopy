@@ -68,7 +68,10 @@ from here. Unsaved changes in the main window: save or discard first.
 guide keeps quiet). To try on real trackballs: practice mode and Drag Scroll in the window, how far one movement scrolls,
 the size of the targets, putting acceleration back and keeping it, pausing the guide, unplugging; Windows and macOS.
 
-**Next:** A help topic. Results that stay after closing.
+Before each exercise: a moving picture and how to set it up. Results stay in `training-results.json` (`training_stats.py`),
+without anything about the trackball.
+
+**Next:** A help topic.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 

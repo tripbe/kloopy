@@ -7,7 +7,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 - **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures, scroll
   with the ball and stop on a mark, hit small targets with Sniper, and compare pointer acceleration on and off. It is in the
-  Help menu and on the Gestures page. A backup is saved first, and nothing is stored unless you choose to keep the
+  Help menu and on the Gestures page. Before each exercise, a moving picture shows what it is for and how to set it up, and
+  the last page compares your results with earlier rounds. A backup is saved first, and nothing is stored unless you choose to keep the
   acceleration setting. Exercises that the trackball's firmware can't do are locked and say why.
 - **Names belong to one trackball.** With two of the same model, each has its own names for layers, macros and
   actions on a layer. Your names so far stay as the start for both. Copying one trackball to another takes them along.

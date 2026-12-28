@@ -6,7 +6,8 @@ carried out, Drag Scroll and Sniper. Acceleration tries a setting without storin
 back, unless the user keeps it. The button map isn't touched. Some trackball buttons change a setting themselves
 (Cycle DPI), so the last page reads the settings again and says what is different.
 
-No exercise has more than STEPS steps, and Space skips all of it.
+No exercise has more than STEPS steps, and Space skips all of it. Before each there is a page with a moving picture
+and how to set it up. Results are kept on this computer (training_stats.py).
 
 The window blocks the main window. That holds back everything there that would write: _settings_tick(), Save, Undo,
 switching the profile, also from the guide's menu, all of them look for an open modal window. It uses the main
@@ -41,8 +42,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import trackball_names, training
-from .basic_ui import heading
+from . import trackball_names, training, training_stats
+from .basic_ui import heading, muted
 from .canvas import TrackballCanvas, faded
 from .custom_channel import (
     AUTO_LEARN,
@@ -59,6 +60,7 @@ from .custom_channel import (
     CustomFwConfig,
 )
 from .devices import GESTURE_ARROWS, buttons_only
+from .explain_pictures import AccelerationPicture, DragScrollPicture, GesturePicture, Movie, SniperPicture
 from .flash_settings import changed_parts
 from .hid_device import HidDeviceError
 from .hud import LEASE_S, RENEW_MS, DeviceLink, GestureRing, HudSettings, pause_guide
@@ -72,6 +74,25 @@ NAMES = {DIRECTIONS: "Directions", OWN_GESTURES: "Your gestures", SCROLL: "Scrol
 ORDER = (DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION)
 WAYS = ("to the right", "down and to the right", "down", "down and to the left", "to the left",
         "up and to the left", "up", "up and to the right")
+# before each exercise: title, what it is for, how to set it up, the page for that
+INTROS = {
+    DIRECTIONS: ("One flick, one action", "Hold a button and flick the ball: each of eight directions does something, such as "
+                 "going back or showing all windows. Your hand stays where it is.",
+                 "On the Buttons page, give a button the action “Mouse Gestures”.", "buttons"),
+    OWN_GESTURES: ("Your gestures", "These are yours now. Have a look, then the names go away and you flick from memory.",
+                   "On the Gestures page, click a direction to give it another action. Start with three or four that you "
+                   "use all day.", "gestures"),
+    SCROLL: ("Scroll with the ball", "Quicker than a wheel in long pages, and it goes sideways too, in tables or a timeline.",
+             "On the Buttons page, give a button the action “Drag Scroll”. Too fast? Raise the scroll divisor on the "
+             "Pointer & Scrolling page.", "buttons"),
+    SNIPER: ("Sniper: a steady hand", "Makes the pointer slow while you hold a button, for small targets: the edge of a "
+             "window, or one pixel in a picture.", "On the Buttons page, give a button the action “Sniper / Precision DPI”. "
+             "Its speed is on the Pointer & Scrolling page; about a third of your normal one is a good start.", "buttons"),
+    ACCELERATION: ("Pointer acceleration", "One speed for both: roll slowly and the pointer gets precise, roll fast and it "
+                   "crosses the screen.", "On the Pointer & Scrolling page, switch on “Pointer acceleration”. Switch off "
+                   "the one in your system, so that only one of them works.", "pointer"),
+}
+PAGE_NAMES = {"buttons": "Buttons", "gestures": "Gestures", "pointer": "Pointer & Scrolling"}
 STEPS = 5  # at most, in each exercise
 TICK_MS = 25
 SHOW_S = 0.7  # how long a right answer is shown before the next task
@@ -131,20 +152,28 @@ class Flicks:
         self.shown = self._ask()
 
 
-def direction_tasks(four_way: bool, rng: random.Random) -> List[Tuple[str, FrozenSet[int], bool]]:
-    """Different directions, mixed; with four, one comes a second time."""
+WEAK = 2  # so many of the tasks are what went wrong lately
+
+
+def direction_tasks(four_way: bool, rng: random.Random, weak: Sequence[str] = ()) -> List[Tuple[str, FrozenSet[int], bool]]:
+    """Different directions, mixed, with the ones that went wrong lately; with four, one comes a second time."""
     ways = list(range(0, 8, 2) if four_way else range(8))
-    mixed = rng.sample(ways, min(STEPS, len(ways)))
+    mixed = [d for w in weak for d in ways if WAYS[d] == w][:WEAK]
+    mixed += rng.sample([d for d in ways if d not in mixed], min(STEPS, len(ways)) - len(mixed))
+    rng.shuffle(mixed)
     while len(mixed) < STEPS:
         mixed.append(rng.choice([d for d in ways if d != mixed[-1]]))
     return [(WAYS[d], frozenset({d}), True) for d in mixed]
 
 
-def gesture_tasks(labels: Dict[int, str], rng: random.Random) -> List[Tuple[str, FrozenSet[int], bool]]:
+def gesture_tasks(labels: Dict[int, str], rng: random.Random, weak: Sequence[str] = ()) -> List[Tuple[str, FrozenSet[int], bool]]:
     """Some of the actions, each once; one that is on two directions is right with either."""
     names = list(dict.fromkeys(labels.values()))
     rng.shuffle(names)
-    return [(name, frozenset(d for d, n in labels.items() if n == name), False) for name in names[:STEPS]]
+    names.sort(key=lambda n: n not in [w for w in weak if w in names][:WEAK])
+    names = names[:STEPS]
+    rng.shuffle(names)
+    return [(name, frozenset(d for d, n in labels.items() if n == name), False) for name in names]
 
 
 class ScrollStrip(QFrame):
@@ -262,10 +291,12 @@ class Round:
             self.times.append(now - self._since)
         self.at, self._since = self.at + 1, now
 
+    @property
+    def each(self) -> float:
+        return sum(self.times) / len(self.times) if self.times else 0.0
+
     def result(self) -> str:
-        if not self.times:
-            return f"{self.name}: –"
-        each = sum(self.times) / len(self.times)
+        each = self.each
         return f"{self.name}: {each:.1f} s for a target, " + (f"{self.missed} missed" if self.missed else "none missed")
 
 
@@ -319,6 +350,32 @@ class TargetField(QFrame):
         p.end()
 
 
+class Trend(QWidget):
+    """The seconds of the last runs as bars, the newest in colour. Shorter is quicker."""
+
+    RUNS = 10
+
+    def __init__(self, values: Sequence[float]) -> None:
+        super().__init__()
+        self.values = list(values)[-self.RUNS:]
+        self.setFixedSize(self.RUNS * 9, 30)
+        self.setToolTip("Seconds for each step, your last rounds. Shorter is quicker.")
+        self.setAccessibleName("Seconds for each step, oldest first: " + ", ".join(f"{v:.1f}" for v in self.values))
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        pal = self.palette()
+        top = max(self.values, default=0) or 1
+        p.setPen(Qt.PenStyle.NoPen)
+        for i, v in enumerate(self.values):
+            h = max(2.0, v / top * self.height())
+            c = QColor(pal.highlight().color() if i == len(self.values) - 1 else pal.windowText().color())
+            if i < len(self.values) - 1:
+                c.setAlpha(80)
+            p.fillRect(QRectF(i * 9, self.height() - h, 7, h), c)
+        p.end()
+
+
 class _Link(DeviceLink):
     """The guide's reader, over the main window's connection. Its stop() is never called: that would end the event
     lease, and there is only one, the guide's too. It runs out by itself."""
@@ -356,6 +413,10 @@ class TrainingWindow(QDialog):
         self._kept = ""  # what the user chose to store
         self._not_back = False
         self._skipped = False
+        self._keys: List[List[int]] = []
+        self._mine_first = self._rng.random() < 0.5  # which setting comes first; the second round is easier
+        self._times: List[float] = []  # seconds for each right answer or mark
+        self._asked_at = 0.0
         self._todo: List[str] = []
         self._again: List[Tuple[int, QPushButton]] = []  # on the last page: key → button
         self._start_layer: Optional[int] = None
@@ -410,10 +471,47 @@ class TrainingWindow(QDialog):
         row.addLayout(side, stretch=3)
         self.stack.addWidget(self.start_page)
 
+        dark = self.palette().window().color().lightness() < 128
+        look = HudSettings(style="pie", theme="dark" if dark else "light", show_keys=False)
+        self.intro = QWidget()
+        row = QHBoxLayout(self.intro)
+        row.setSpacing(24)
+        self._movies = QStackedWidget()
+        self._movie: Dict[str, QWidget] = {}
+        for e, kind in ((DIRECTIONS, GesturePicture), (SCROLL, DragScrollPicture), (SNIPER, SniperPicture),
+                        (ACCELERATION, AccelerationPicture)):
+            self._movie[e] = Movie(kind())
+        self.overview = GestureRing("embedded", 360, parent=self)  # one's own gestures, to look at
+        self.overview.apply_look(look)
+        self._movie[OWN_GESTURES] = self.overview
+        for w in self._movie.values():
+            self._movies.addWidget(w)
+        row.addWidget(self._movies, stretch=3)
+        words = QVBoxLayout()
+        words.addStretch()
+        setup_title = QLabel("Set it up")
+        setup_title.setStyleSheet("font-weight: 600;")
+        words.addWidget(setup_title)
+        self.lbl_have, self.lbl_setup = QLabel(), QLabel()
+        for lbl in (self.lbl_have, self.lbl_setup):
+            lbl.setTextFormat(Qt.TextFormat.PlainText)
+            lbl.setWordWrap(True)
+            words.addWidget(lbl)
+        self.btn_setup = QPushButton()
+        self.btn_setup.setAutoDefault(False)
+        self.btn_setup.setToolTip("Ends the training")
+        self.btn_setup.clicked.connect(lambda: self._leave_for(INTROS[self.now][3]))
+        line = QHBoxLayout()
+        line.addWidget(self.btn_setup)
+        line.addStretch()
+        words.addLayout(line)
+        words.addStretch()
+        row.addLayout(words, stretch=2)
+        self.stack.addWidget(self.intro)
+
         self.ring = GestureRing("embedded", 360, parent=self)
         self.ring.setMinimumSize(240, 240)
-        dark = self.palette().window().color().lightness() < 128
-        self.ring.apply_look(HudSettings(style="pie", theme="dark" if dark else "light", show_keys=False))
+        self.ring.apply_look(look)
         self.stack.addWidget(self.ring)
         self.strip = ScrollStrip(self._rng)
         self.stack.addWidget(self.strip)
@@ -436,6 +534,16 @@ class TrainingWindow(QDialog):
         self._results.setVerticalSpacing(14)
         self._results.setColumnStretch(2, 1)
         end.addLayout(self._results)
+        self.btn_clear = QPushButton("Delete These Statistics…")
+        self.btn_clear.setAutoDefault(False)
+        self.btn_clear.setFlat(True)
+        self.btn_clear.setToolTip("They are kept on this computer only")
+        self.btn_clear.clicked.connect(self._clear_stats)
+        line = QHBoxLayout()
+        line.addStretch()
+        line.addWidget(self.btn_clear)
+        end.addSpacing(8)
+        end.addLayout(line)
         end.addStretch()
         self.stack.addWidget(self.end_page)
 
@@ -465,6 +573,9 @@ class TrainingWindow(QDialog):
         self.btn_keep = QPushButton()
         self.btn_keep.setAutoDefault(False)
         self.btn_keep.clicked.connect(self._keep_other)
+        self.btn_skip = QPushButton("Skip This One (S)")
+        self.btn_skip.setAutoDefault(False)
+        self.btn_skip.clicked.connect(self._skip)
         self.btn_go = QPushButton("Start")
         self.btn_go.setDefault(True)
         self.btn_go.setMinimumWidth(130)
@@ -475,6 +586,7 @@ class TrainingWindow(QDialog):
         buttons.addWidget(self.btn_pause)
         buttons.addWidget(self.btn_repeat)
         buttons.addWidget(self.btn_keep)
+        buttons.addWidget(self.btn_skip)
         buttons.addWidget(self.btn_go)
         v.addLayout(buttons)
 
@@ -484,7 +596,7 @@ class TrainingWindow(QDialog):
         self.lbl_text.setText(text)
         self.lbl_hint.setText(hint)
         self.lbl_hint.setVisible(bool(hint))
-        self.lbl_last.setVisible(page in (self.ring, self.strip, self.field))
+        self.lbl_last.setVisible(page in (self.intro, self.ring, self.strip, self.field))
         self.btn_go.setText(f"{go} (Space)")
         self.btn_go.setVisible(bool(go))
         self.btn_end.setText(f"{end} (Esc)")
@@ -492,6 +604,7 @@ class TrainingWindow(QDialog):
         self.btn_end.setVisible(bool(end))
         self.btn_repeat.setVisible(page is self.compare)
         self.btn_keep.setVisible(page is self.compare)
+        self.btn_skip.setVisible(page is self.intro)
         self.btn_page.setVisible(page is self.end_page and not self._gone)
         steps = []
         for e in self._planned():
@@ -516,6 +629,7 @@ class TrainingWindow(QDialog):
             own = len(own_labels(self.link)) if self._events else 8
             self.locked = {e: why for e, why in training.locked(tel, self.before, own).items() if e in ORDER}
             keys = [list(r) for r in self.device.get_keymap()]
+            self._keys = keys
             self.picture.set_layer_state(0, keys[0])
             if self._planned():
                 saved = backup() or ""
@@ -576,6 +690,10 @@ class TrainingWindow(QDialog):
             self._go()
         elif key == Qt.Key.Key_P and self.stack.currentWidget() in (self.ring, self.strip) and not self._gone:
             self._toggle_pause()
+        elif key == Qt.Key.Key_S and not self.btn_skip.isHidden():
+            self.btn_skip.click()
+        elif key == Qt.Key.Key_B and self.stack.currentWidget() is self.intro:
+            self.btn_setup.click()
         elif key == Qt.Key.Key_G and not self.btn_page.isHidden():
             self.btn_page.click()
         elif key == Qt.Key.Key_T and not self.btn_repeat.isHidden():
@@ -604,6 +722,8 @@ class TrainingWindow(QDialog):
         elif page is self.start_page:
             self._todo = self._planned()
             self._next_exercise()
+        elif page is self.intro:
+            self._begin()
         elif self._paused:
             self._go_on()
         elif page is self.compare:
@@ -626,30 +746,56 @@ class TrainingWindow(QDialog):
         self.now = self._todo.pop(0)
         self.results.pop(self.now, None)
         self.lbl_last.setText("")
-        if self.now in (SNIPER, ACCELERATION):
-            self.flicks = None
-            self._try(lambda: training.live_off(self.client, self._start_layer))
-            if not self._gone:
-                (self._start_sniper if self.now == SNIPER else self._start_acceleration)()
-            return
-        if self.now == SCROLL:
-            self.flicks = None
-            self._marks = self._stops = 0
+        self.flicks, self._rounds, self._times = None, [], []
+        self._marks = self._stops = 0
+        self._try(lambda: training.live_off(self.client, self._start_layer))
+        if not self._gone:
+            self._show_intro()
+
+    def _show_intro(self) -> None:
+        """What it is, with a moving picture, and how to set it up. The pointer works here."""
+        e = self.now
+        self._paused = True
+        title, why, setup, page = INTROS[e]
+        if e == OWN_GESTURES:
+            self.overview.set_labels(self.link.labels_for(0), self.link.four_way)
+        self._movies.setCurrentWidget(self._movie[e])
+        have = training.buttons_for(e, self._keys, buttons_only(self.device.model).real_cols, self.before)
+        if e == ACCELERATION:
+            words = f"It is {'on' if self.before.hardware.accel_enabled else 'off'} on this trackball."
+        elif have:
+            words = "✓ You have it already: " + ", ".join(have[:3]) + ("…" if len(have) > 3 else "") + "."
+        else:
+            words = "No button does this yet."
+        self.lbl_have.setText(words)
+        self.lbl_setup.setText(setup)
+        self.btn_setup.setText(f"Open the {PAGE_NAMES[page]} Page (B)".replace("&", "&&"))
+        what = {
+            DIRECTIONS: "Exercise: flick the way the wheel shows, five times. You don't need the button here.",
+            OWN_GESTURES: "Exercise: Kloopy says the action, you flick the way. Nothing is carried out.",
+            SCROLL: f"Exercise: scroll until the mark lies in the dashed band and stop there, {STEPS} times.",
+            SNIPER: "Exercise: click small targets, two at your normal speed and three with Sniper.",
+            ACCELERATION: "Exercise: click the same two targets with acceleration on and off, then decide.",
+        }[e]
+        self._page(self.intro, title, why, "Start", hint=what)
+
+    def _begin(self) -> None:
+        if self.now == SNIPER:
+            self._paused = False
+            self._start_sniper()
+        elif self.now == ACCELERATION:
+            self._paused = False
+            self._start_acceleration()
+        elif self.now == SCROLL:
             self._first_stop = True
             self.strip.new_mark()
-            self._try(lambda: training.live_off(self.client, self._start_layer))
-            if not self._gone:
-                self._paused = True
-                self._page(self.strip, "Scroll with the ball",
-                           "Moving the ball scrolls, and the pointer stands still. Bring the mark into the dashed band and "
-                           f"stop there, {STEPS} times.", "Start Scrolling",
-                           hint="This is what a “Drag Scroll” button does while you hold it.")
-            return
-        tasks = (direction_tasks(self.link.four_way, self._rng) if self.now == DIRECTIONS else
-                 gesture_tasks(own_labels(self.link), self._rng))
-        self.flicks = Flicks(tasks)
-        self._ask()
-        self._go_on()
+            self._go_on()
+        else:
+            weak = training_stats.weak(training_stats.load().get(self.now, []))
+            self.flicks = Flicks(direction_tasks(self.link.four_way, self._rng, weak) if self.now == DIRECTIONS else
+                                 gesture_tasks(own_labels(self.link), self._rng, weak))
+            self._ask()
+            self._go_on()
 
     def _go_on(self) -> None:
         """Switch on what the exercise needs; a trackball button may have ended it."""
@@ -668,6 +814,7 @@ class TrainingWindow(QDialog):
             self._pause("The trackball didn't start practice mode.")
             return
         self._paused, self._state_at = False, time.monotonic() + STATE_S
+        self._asked_at = time.monotonic()
         if self.now == SCROLL:
             self._page(self.strip, "Bring the mark into the band, then stop", "The ball scrolls now. Small movements are enough.",
                        "Skip Exercise", hint="Space or Enter skips this exercise, Esc ends the training, P gives the pointer back.")
@@ -718,6 +865,7 @@ class TrainingWindow(QDialog):
 
     def _ask(self) -> None:
         f = self.flicks
+        self._asked_at = time.monotonic()
         own = self.now == OWN_GESTURES
         if own:
             title, text = f"“{f.asked}”: which way?", "Flick the ball the way you would for this action, without a button. Nothing is carried out."
@@ -751,6 +899,7 @@ class TrainingWindow(QDialog):
             return
         arrow = GESTURE_ARROWS[direction]
         if f.answer(direction):
+            self._times.append(time.monotonic() - self._asked_at)
             self.ring.flash(direction)
             self.lbl_last.setText(f"✓ {arrow} is correct.   {f.at + 1} of {len(f.tasks)}")
             self._next_at = time.monotonic() + SHOW_S
@@ -777,6 +926,8 @@ class TrainingWindow(QDialog):
             return
         if abs(s.away) <= s.HALF:
             self._marks += 1
+            self._times.append(s.moved_at - self._asked_at)  # without the wait for "stopped"
+            self._asked_at = time.monotonic()
             self._stops += self._first_stop
             self._first_stop = True
             if self._marks >= STEPS:
@@ -800,7 +951,6 @@ class TrainingWindow(QDialog):
         def begin() -> bool:
             if self._trial is None:
                 self._trial = training.Trial(self.client, self._serial)
-            self._trial.set(self._trial.before)  # when trying both again
             return True
         if not self._try(begin):
             return
@@ -808,32 +958,34 @@ class TrainingWindow(QDialog):
         on = self._trial.before.hardware.accel_enabled
         self._other.hardware.accel_enabled = not on
         targets = spots(2, 0.4, 0.9, self._rng)
-        self._rounds = [Round(f"Acceleration {'on' if on else 'off'} (yours)", targets),
-                        Round(f"Acceleration {'off' if on else 'on'}", targets)]
+        self._accel = [on, not on] if self._mine_first else [not on, on]
+        self._mine_first = not self._mine_first
+        self._rounds = [Round(f"Acceleration {'on' if a else 'off'}" + (" (yours)" if a == on else ""), targets)
+                        for a in self._accel]
         self._begin_round(0)
 
     def _begin_round(self, which: int) -> None:
         self._round = which
-        if which:
-            def switch() -> None:
-                if self.now == SNIPER:
-                    self.client.set_runtime(RT_TARGET_SNIPER, RT_ACTION_ON)
-                    self._state_at = time.monotonic() + STATE_S
-                else:
-                    self._trial.set(self._other)
-            self._try(switch)
-            if self._gone:
-                return
+
+        def switch() -> None:
+            if self.now == ACCELERATION:
+                mine = self._accel[which] == self._trial.before.hardware.accel_enabled
+                self._trial.set(self._trial.before if mine else self._other)
+            elif which:
+                self.client.set_runtime(RT_TARGET_SNIPER, RT_ACTION_ON)
+                self._state_at = time.monotonic() + STATE_S
+        self._try(switch)
+        if self._gone:
+            return
         if self.now == SNIPER:
             title = "Now with Sniper" if which else "Click the small targets"
             text = ("The pointer is slower now, so that small things are easier to hit." if which else
                     "First at your normal speed, then with Sniper, which slows the pointer down.")
             hint = "This is what a “Sniper” button does while you hold it. "
         else:
-            title = f"Now with acceleration {'on' if self._other.hardware.accel_enabled else 'off'}" if which else \
-                "Click the targets"
+            title = f"Click the targets: acceleration is {'on' if self._accel[which] else 'off'}"
             text = ("The same targets once more. Does it feel better?" if which else
-                    "First with your setting, then with pointer acceleration the other way round.")
+                    "Then the same targets with it the other way round.")
             hint = "With acceleration, slow movements move the pointer less, which makes them more precise. "
         self._page(self.field, title, text, "Skip Exercise", hint=hint + "Space or Enter skips this exercise, Esc ends the training.")
         self.lbl_last.setText("")
@@ -863,6 +1015,8 @@ class TrainingWindow(QDialog):
         self._show_target()
 
     def _ask_to_keep(self) -> None:
+        self._record({"pair": {f"{'on' if a else 'off'}": [round(x.each, 2), len(x.times), x.missed]
+                               for a, x in sorted(zip(self._accel, self._rounds), key=lambda p: p[0])}})
         self.compare.setText("\n\n".join(r.result() for r in self._rounds))
         on = self._other.hardware.accel_enabled
         self.btn_keep.setText(f"Keep Acceleration {'On' if on else 'Off'} (K)")
@@ -889,20 +1043,46 @@ class TrainingWindow(QDialog):
             self._not_back = True
             self._log("the settings from before couldn't be put back")
 
+    def _record(self, run: dict) -> None:
+        try:
+            training_stats.add(self.now, run)
+        except OSError as exc:
+            self._log(f"the results couldn't be kept: {exc}")
+
+    def _clear_stats(self) -> None:
+        if QMessageBox.question(self, "Delete Statistics", "Delete the results of all your trainings on this computer?") \
+                == QMessageBox.StandardButton.Yes:
+            try:
+                training_stats.clear()
+            except OSError as exc:
+                self._log(f"the results couldn't be deleted: {exc}")
+            self._show_results()
+
     def _exercise_done(self) -> None:
+        each = sum(self._times) / len(self._times) if self._times else 0.0
+        if not self._skipped:
+            if self.now == SCROLL:
+                self._record({"right": self._stops, "of": STEPS, "seconds": round(each, 2)})
+            elif self.now == SNIPER:
+                self._record({"pair": {n: [round(x.each, 2), len(x.times), x.missed]
+                                       for n, x in zip(("without", "with Sniper"), self._rounds)}})
+            elif self.flicks is not None:
+                self._record({"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": round(each, 2),
+                              "missed": self.flicks.missed})
+        took = f", {each:.1f} s each" if each else ""
         if self.now == SCROLL:
-            self.results[SCROLL] = ((f"{self._marks} of {STEPS} marks, {self._stops} at the first stop"
+            self.results[SCROLL] = ((f"{self._marks} of {STEPS} marks, {self._stops} at the first stop{took}"
                                      if self._marks else "Skipped"), "")
         elif self.now in (SNIPER, ACCELERATION):
             done = [r.result() for r in self._rounds if r.times]
             self.results[self.now] = ("Skipped" if self._skipped else "Done", "\n".join(done))
         else:
             f = self.flicks
-            left = ", ".join(f.missed)
-            if self._skipped and not f.at:
+            left = ", ".join(f.missed) if f is not None else ""
+            if f is None or self._skipped and not f.at:
                 result = "Skipped"
             else:
-                result = f"{f.first_try} of {len(f.tasks)} at the first try"
+                result = f"{f.first_try} of {len(f.tasks)} at the first try{took}"
             self.results[self.now] = (result, f"To practise: {left}" if left else "")
         self._next_exercise()
 
@@ -995,25 +1175,7 @@ class TrainingWindow(QDialog):
         different = self._try(look)
         if self._gone:
             return
-        while self._results.count():
-            w = self._results.takeAt(0).widget()
-            w.hide()
-            w.deleteLater()
-        self._again = []
-        for row, e in enumerate(e for e in ORDER if e in self.results):
-            name = QLabel(NAMES[e])
-            name.setStyleSheet("font-weight: 600;")
-            b = QPushButton(f"Again ({row + 1})")
-            self._again.append((Qt.Key.Key_1 + row, b))
-            b.setAutoDefault(False)
-            b.setAccessibleName(f"{NAMES[e]} again")
-            b.clicked.connect(lambda _c=False, k=e: self.again(k))
-            result, left = (QLabel(t) for t in self.results[e])
-            for lbl in (result, left):
-                lbl.setTextFormat(Qt.TextFormat.PlainText)
-                lbl.setWordWrap(lbl is left)
-            for col, w in enumerate((name, result, left, b)):
-                self._results.addWidget(w, row, col)
+        self._show_results()
         if self._not_back:
             self._page(self.end_page, "Your settings couldn't be put back", "Load the backup from the start of this training: "
                        "it is in the list of profiles and backups.", "Close", "")
@@ -1026,6 +1188,33 @@ class TrainingWindow(QDialog):
             self._page(self.end_page, "Done. Everything is as it was before",
                        "Your settings were read again and compared with the start: no difference.", "Close", "",
                        hint="Next: give a gesture you don't use another action, or show the gestures on the screen while you work.")
+
+    def _show_results(self) -> None:
+        while self._results.count():
+            w = self._results.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        self._again = []
+        kept = training_stats.load()
+        for row, e in enumerate(e for e in ORDER if e in self.results):
+            name = QLabel(NAMES[e])
+            name.setStyleSheet("font-weight: 600;")
+            b = QPushButton(f"Again ({row + 1})")
+            self._again.append((Qt.Key.Key_1 + row, b))
+            b.setAutoDefault(False)
+            b.setAccessibleName(f"{NAMES[e]} again")
+            b.clicked.connect(lambda _c=False, k=e: self.again(k))
+            runs = kept.get(e, [])
+            said = training_stats.summary(runs)
+            result, left = (QLabel(t) for t in self.results[e])
+            left.setText("\n".join(t for t in (left.text(), said) if t))
+            for lbl in (result, left):
+                lbl.setTextFormat(Qt.TextFormat.PlainText)
+                lbl.setWordWrap(lbl is left)
+            trend = Trend([training_stats.seconds(r) for r in runs] if e != ACCELERATION else [])
+            for col, w in enumerate((name, result, left, trend, b)):
+                self._results.addWidget(w, row, col)
+        self.btn_clear.setVisible(any(kept.values()))
 
     def _end_clicked(self) -> None:
         self.reject()

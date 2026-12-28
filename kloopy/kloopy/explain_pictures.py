@@ -1,4 +1,4 @@
-"""Drawn pictures for the "?" windows (explain.py): drag scroll and gestures move, layers stand still.
+"""Drawn pictures for the "?" windows (explain.py) and the training: most of them move, layers stand still.
 
 Drawn in the app's colours, so they are sharp at every size and fit light and dark themes.
 """
@@ -87,6 +87,12 @@ class Picture(QWidget):
         p.drawRoundedRect(box, 5, 5)
         p.setPen(self.color(QPalette.ColorRole.HighlightedText if lit else QPalette.ColorRole.WindowText))
         self.text(p, box, text)
+
+    def pointer_at(self, p: QPainter, at: QPointF) -> None:
+        shape = ((0, 0), (0, 17), (4, 13), (7, 19), (10, 18), (7, 12), (12, 12))
+        p.setPen(QPen(self.color(QPalette.ColorRole.Base), 1.2))
+        p.setBrush(self.color())
+        p.drawPolygon(QPolygonF([at + QPointF(x, y) for x, y in shape]))
 
     def text(self, p: QPainter, box: QRectF, text: str, align=Qt.AlignmentFlag.AlignCenter) -> None:
         f = self.font()
@@ -216,10 +222,7 @@ class DragScrollPicture(MovingPicture):
         p.setBrush(self.color(QPalette.ColorRole.Text, 110))
         p.drawRoundedRect(QRectF(340, 18 + self.scrolled * 0.9, 4, 46), 2, 2)
         p.restore()
-        arrow = QPolygonF([at + QPointF(x, y) for x, y in ((0, 0), (0, 17), (4, 13), (7, 19), (10, 18), (7, 12), (12, 12))])
-        p.setPen(QPen(self.color(QPalette.ColorRole.Base), 1.2))
-        p.setBrush(self.color())
-        p.drawPolygon(arrow)
+        self.pointer_at(p, at)
 
 
 class GesturePicture(MovingPicture):
@@ -273,6 +276,90 @@ class GesturePicture(MovingPicture):
             for sign in (1, -1):
                 p.drawLine(tip, tip - way * 7 + side * 6 * sign)
         self.ball(p, center, 42, self.rolled)
+
+
+class _OnScreen(MovingPicture):
+    """The ball on the left and a pointer on a screen on the right, that goes its own way."""
+
+    SCREEN = QRectF(160, 12, 188, 166)
+    TARGET = QPointF(300, 95)
+
+    @property
+    def rolled(self) -> float:
+        raise NotImplementedError
+
+    @property
+    def pointer(self) -> float:
+        """How far right on the screen."""
+        raise NotImplementedError
+
+    def screen(self, p: QPainter, target: float) -> None:
+        self.ball(p, QPointF(80, 112), 52, (self.rolled, 0))
+        p.setPen(QPen(self.color(alpha=170), 1.5))
+        p.setBrush(self.color(QPalette.ColorRole.Base))
+        p.drawRoundedRect(self.SCREEN, 5, 5)
+        at = QPointF(self.pointer, self.TARGET.y())
+        hit = abs(at.x() - self.TARGET.x()) <= target
+        p.setPen(QPen(self.color(QPalette.ColorRole.Highlight), 1.5))
+        p.setBrush(self.color(QPalette.ColorRole.Highlight, 255 if hit else 60))
+        p.drawEllipse(self.TARGET, target, target)
+        self.pointer_at(p, at)
+
+
+class SniperPicture(_OnScreen):
+    WORDS = ("Without the button the pointer shoots past a small target, and past it again on the way back. While the "
+             "button is held it moves slowly and stops on the target.")
+    CAPTIONS = ((0.0, "At full speed, a small target is easy to miss."),
+                (0.46, "Button held: the ball turns as far, the pointer goes a third of the way."),
+                (0.90, "Let go: full speed again."))
+    SECONDS = 7.0
+    STILL = 0.80
+    SLOW = 1 / 3
+
+    @property
+    def held(self) -> bool:
+        return 0.46 <= self.t < 0.90
+
+    @property
+    def _fast(self) -> float:
+        return 146 * between(self.t, 0.04, 0.20) - 40 * between(self.t, 0.26, 0.36)
+
+    @property
+    def _fine(self) -> float:
+        return 72 * between(self.t, 0.52, 0.76)
+
+    @property
+    def rolled(self) -> float:
+        return self._fast + self._fine
+
+    @property
+    def pointer(self) -> float:
+        return 170 + self._fast + self._fine * self.SLOW
+
+    def draw(self, p: QPainter) -> None:
+        self.key(p, QRectF(28, 14, 104, 28), "Sniper", lit=self.held)
+        self.screen(p, 6)
+
+
+class AccelerationPicture(_OnScreen):
+    WORDS = ("The ball is rolled quickly and the pointer crosses the screen. Then it is rolled as far again, but slowly, "
+             "and the pointer moves only a little, onto the target.")
+    CAPTIONS = ((0.0, "Roll quickly: the pointer crosses the screen."),
+                (0.34, "Roll slowly: just as far, but the pointer moves only a little."),
+                (0.86, "No button needed."))
+    SECONDS = 7.0
+    STILL = 0.60
+
+    @property
+    def rolled(self) -> float:
+        return 110 * between(self.t, 0.08, 0.20) + 110 * between(self.t, 0.36, 0.84)
+
+    @property
+    def pointer(self) -> float:
+        return 170 + 104 * between(self.t, 0.08, 0.20) + 26 * between(self.t, 0.36, 0.84)
+
+    def draw(self, p: QPainter) -> None:
+        self.screen(p, 6)
 
 
 # ---- still ---------------------------------------------------------------------------------
