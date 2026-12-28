@@ -179,6 +179,10 @@ def _usb(found: DiscoveredDevice) -> Section:
     return s
 
 
+def build_name(model_id: str, rid: Optional[int]) -> str:
+    return _build(model_id, rid).value
+
+
 def _build(model_id: str, rid: Optional[int]) -> Row:
     from .firmware_manager import find_by_recipe_id
     from .firmware_variants import variant_for_recipe_id

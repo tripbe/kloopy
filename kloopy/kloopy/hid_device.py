@@ -905,6 +905,9 @@ class MockPloopyDevice:
         pkt[0] = cmd & 0xFF
         for i, b in enumerate(args[:31]):
             pkt[1 + i] = b & 0xFF
+        if cmd == CMD_GET_PROTOCOL_VERSION and self.connected:
+            pkt[1], pkt[2] = 0x00, 0x0C
+            return bytes(pkt)
 
         if not self.simulate_custom_firmware or pkt[1] != PLOOPY_CUSTOM_CHANNEL:
             pkt[0] = 0xFF

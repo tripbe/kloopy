@@ -40,6 +40,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Trackball Info.** The Memory page now shows everything about a trackball: model, sensor, USB, firmware and its
   features, active layer, DPI and memory. It is in basic mode too and also works with Ploopy's own firmware. With several
   trackballs connected you can look at each one. "Copy for a Report" copies it without serial number or names.
+- **Speed test.** On the Trackball Info page: how fast the firmware answers at rest and while the ball rolls, to compare
+  firmwares. Results are kept on this computer. It also works with Ploopy's own firmware.
 - **Convert a setup for another system.** Kloopy changes the shortcuts of your buttons, gestures, wheels, Tap / Hold
   slots and macros from KDE / Linux, Windows or macOS to one of the others: the whole setup, or one layer into another
   for a trackball you use on two computers. You see the result first, with a list of what to check.

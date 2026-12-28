@@ -19,6 +19,7 @@ from .basic_ui import WrappedLabel, muted
 from .help_window import about_lines
 from .hid_device import DiscoveredDevice, MockPloopyDevice
 from .log_pane import get_logger
+from .speed_window import SpeedWindow
 
 LOOK_MS = 2000
 SHORT_S = 0.3  # an open connection is read in the window's own thread: don't wait long for an answer
@@ -112,6 +113,10 @@ class TrackballInfoPage(QWidget):
         self.btn_copy.clicked.connect(self._copy)
         buttons.addWidget(self.btn_read)
         buttons.addWidget(self.chk_auto)
+        self.btn_speed = QPushButton("Speed Test…")
+        self.btn_speed.setToolTip("How fast this firmware answers, at rest and while the ball rolls, to compare firmwares")
+        self.btn_speed.clicked.connect(self._speed_test)
+        buttons.addWidget(self.btn_speed)
         buttons.addStretch(1)
         buttons.addWidget(self.btn_copy)
         v.addLayout(buttons)
@@ -301,6 +306,7 @@ class TrackballInfoPage(QWidget):
         self.note.setText(note)
         self.note.setVisible(bool(note))
         self.btn_read.setEnabled(not paused)
+        self.btn_speed.setEnabled(not paused and found is not None)  # nothing to measure on a simulated one
         dev = self._in_window()
         if there and (found is not None or dev is not None):
             parts = ti.sections(found.model if found is not None else dev.model, found, reading)
@@ -362,6 +368,18 @@ class TrackballInfoPage(QWidget):
 
     def text(self) -> str:
         return "\n".join(about_lines()) + "\n\n" + ti.as_text(self._parts)
+
+    def _speed_test(self) -> None:
+        i = self.list.currentIndex()
+        found = self._found[i] if 0 <= i < len(self._found) else None
+        if found is None or self._paused():
+            return
+        self.stop()  # its questions would be in the way
+        self.speed = SpeedWindow(self.list.itemText(i), found.model.model_id, lambda: self._open_device(found), found.path,
+                                 self)
+        self.speed.setModal(True)
+        self.speed.finished.connect(lambda _r: self.start() if self.isVisible() else None)
+        self.speed.show()
 
     def _copy(self) -> None:
         QApplication.clipboard().setText(self.text())
