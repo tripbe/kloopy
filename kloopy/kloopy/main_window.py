@@ -63,6 +63,7 @@ from . import own_names, platform_support, resources, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
 from .convert_start import ConvertMixin
+from .trackball_info_page import TrackballInfoMixin
 from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
 from .canvas import TrackballCanvas
@@ -350,7 +351,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -1554,7 +1555,6 @@ class MainWindow(TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, 
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
-        self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
 
     def _current_macros(self) -> Optional[List[MacroSlot]]:
         """Saved macros for profiles/backups; None when there are none to keep."""
@@ -1575,7 +1575,6 @@ class MainWindow(TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, 
     def _on_macros_saved(self) -> None:
         self.macro_names_store.set(self.model.model_id, self.macro_editor.names(), self._names_of)
         self._macro_layouts.set(self.model.model_id, slot_layouts(self.macro_editor.saved_slots()), self._names_of)
-        self.custom_fw_panel.set_macro_usage(*self.macro_editor.stored_usage())
         self._update_picker_context()
         self._refresh_canvas_and_summary()
 
@@ -4182,6 +4181,7 @@ class MainWindow(TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, 
         if not (self._may_stop_flash() and self._may_quit()):
             return
         self._close_button_test()
+        self.info_page.stop()
         self._stop_watching_icon()
         self.device.close()
         if self.tray_icon:
@@ -4197,6 +4197,7 @@ class MainWindow(TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, 
             event.ignore()
             return
         self._close_button_test()
+        self.info_page.stop()
         if to_tray:
             self.hide()
             self.tray_icon.showMessage(

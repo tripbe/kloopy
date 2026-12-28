@@ -387,6 +387,8 @@ class ButtonTestMixin:
         """Before something else opens a trackball. It goes on by itself afterwards."""
         if self._button_test is not None:
             self._button_test.release()
+        if self.info_page is not None:
+            self.info_page.release()
 
     def _poll_matrix(self) -> None:
         if self._button_test is not None:

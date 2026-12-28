@@ -268,13 +268,17 @@ def _system() -> str:
     return f"{name} ({platform.machine()}), desktop: {platform_support.desktop()}"
 
 
+def about_lines() -> List[str]:
+    return [f"Kloopy {__version__} ({'installed app' if resources.FROZEN else 'from source'})",
+            f"System: {_system()}",
+            f"Python {platform.python_version()}, Qt {QT_VERSION_STR}, PyQt {PYQT_VERSION_STR}, "
+            f"window system: {QApplication.platformName()}"]
+
+
 def report_text(model=None, telemetry=None, layers: int = 0, state: str = "") -> str:
     """Only what is listed here. No paths, no serial number, no names somebody gave: also not that of
     an own firmware build, nor the text of an error, which can hold a path."""
-    lines = [f"Kloopy {__version__} ({'installed app' if resources.FROZEN else 'from source'})",
-             f"System: {_system()}",
-             f"Python {platform.python_version()}, Qt {QT_VERSION_STR}, PyQt {PYQT_VERSION_STR}, "
-             f"window system: {QApplication.platformName()}",
+    lines = [*about_lines(),
              f"Trackball: {model.name if model is not None else 'none'}" + (f" ({state})" if state else "")]
     if model is None:
         return "\n".join(lines) + "\n"

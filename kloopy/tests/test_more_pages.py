@@ -179,7 +179,7 @@ class ModelAndLayoutTests(Base):
     def test_experimental_model(self):
         win = self.window(BASIC, MockPloopyDevice(model=MODELS_BY_ID["classic"], simulate_custom_firmware=False))
         self.assertFalse(win.experimental_note.isHidden())
-        self.assertTrue(win._nav_items["firmware"].isHidden() and win._firmware_line.isHidden())
+        self.assertTrue(win._nav_items["firmware"].isHidden())
         win.set_ui_mode(EXPERT)
         self.assertFalse(win._nav_items["firmware"].isHidden())
         self.assertTrue(self.window(BASIC, MockPloopyDevice(model=MODELS_BY_ID["aplus"])).experimental_note.isHidden())

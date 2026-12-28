@@ -2326,7 +2326,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             dev = MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True)
             win = MainWindow(device=dev, store=ProfileStore(Path(tmp)))
             panel = win.custom_fw_panel
-            self.assertTrue(panel.section_on("taphold") and panel.section_on("device"))
+            self.assertTrue(panel.section_on("taphold"))
             # slot 1 from a preset, then assign slot 1 to button 2 on layer 0
             panel.th_list.setCurrentRow(0)
             gi = [n for n, _p in TAPHOLD_PRESETS].index("Click, hold and flick for gestures")
@@ -2365,10 +2365,6 @@ class TapHoldAndDeviceTests(unittest.TestCase):
             win._on_button_selected(1)
             self.assertEqual(panel.th_list.currentRow(), 2)
             self.assertEqual(win.page, "taphold")
-            # memory monitor
-            panel.refresh_sysinfo()
-            self.assertIn("bytes", panel.sys_bars["ram"].format())
-            self.assertIn("272 of 288", panel.sys_bars["settings"].format())
             win.close()
             app.processEvents()
 
@@ -2515,9 +2511,11 @@ class MacroPresetTests(unittest.TestCase):
             self.assertTrue(ed.save_to_device())
             used, size, in_use, count = ed.stored_usage()
             self.assertEqual(in_use, 1 + placed)
-            fmt = win.custom_fw_panel.sys_bars["macros"].format()
-            self.assertIn(f"{used:,} of {size:,} bytes", fmt)
-            self.assertIn(f"{in_use} of {count} macros in use", fmt)
+            page = win.info_page
+            page.read_again()
+            shown = next(r for s in page._parts for r in s.rows if r.label == "Macros")
+            self.assertEqual(shown.used, (used, size))
+            self.assertIn(f"{in_use} of {count} macros", shown.value)
             win.close()
             app.processEvents()
 

@@ -45,8 +45,8 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("profiles", "Profiles", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
-    ("memory", "Memory", True),
-    ("firmware", "Firmware", False),  # last and set apart: not a setting
+    ("memory", "Trackball Info", False),  # this and the last one are set apart: no settings
+    ("firmware", "Firmware", False),
 )
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
 PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
@@ -145,7 +145,7 @@ class PagesMixin:
             "macros": HeightScroll(self.macro_editor, wrapped=True),
             "taphold": self._scroll(s["taphold"]),
             "firmware": self._scroll(panel),
-            "memory": self._scroll(s["device"]),
+            "memory": self._build_info_page(),
         }
         self.page_index: Dict[str, int] = {}
         self._nav_items: Dict[str, QListWidgetItem] = {}
@@ -153,9 +153,9 @@ class PagesMixin:
         self._lock_sides: Dict[str, Tuple[QWidget, QWidget]] = {}
         for key, title, _expert in PAGES:
             body = bodies[key]
-            if key in ("pointer", "gestures", "leds", "taphold", "memory"):
+            if key in ("pointer", "gestures", "leds", "taphold"):
                 body = self._with_lock_bar(key, body)
-            if key in ("macros", "firmware"):  # a line before the expert pages, and before the firmware
+            if key in ("macros", "memory"):  # a line before the expert pages, and before what is no setting
                 line = QListWidgetItem("")
                 line.setFlags(Qt.ItemFlag.NoItemFlags)
                 line.setSizeHint(QSize(10, 20))  # the style's item padding and margin take 18
@@ -167,7 +167,7 @@ class PagesMixin:
                 if key == "macros":
                     self._nav_line = line
                 else:
-                    self._firmware_line = line
+                    self._about_line = line
             self.page_index[key] = self.right_tabs.addTab(body, title)
             item = QListWidgetItem(title.replace("&&", "&"))
             item.setData(Qt.ItemDataRole.UserRole, key)
@@ -357,8 +357,6 @@ class PagesMixin:
             return custom and self.model.has_leds and panel.section_on(key)
         if key == "firmware":
             return custom
-        if key == "memory":
-            return custom and panel.section_on("device")
         return True
 
     def _refresh_pages(self) -> None:
@@ -371,7 +369,6 @@ class PagesMixin:
             self.right_tabs.setTabVisible(index, on)
             self._nav_items[key].setHidden(not on)
         self._nav_line.setHidden(not expert)
-        self._firmware_line.setHidden(not self._page_available("firmware"))
         if not self._page_available(before):
             self.right_tabs.setCurrentIndex(self.page_index["buttons"])
         locked = self.model.supports_custom_fw and not self._has_custom_fw
@@ -396,6 +393,7 @@ class PagesMixin:
         self.experimental_note.setVisible(self.model.experimental)
         self.computer_section.setVisible(self._kde_mouse_supported and expert)
         self.custom_fw_panel.set_expert(expert)
+        self.info_page.changed(expert)
         self.picker.set_expert(expert)
         self.profiles_tab.set_expert(expert)
         self.status_badge.set_expert(expert)

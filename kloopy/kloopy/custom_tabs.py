@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QIcon, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap, qGray
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
-    QProgressBar,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -55,10 +54,8 @@ from .custom_channel import (
     CAP_LEDS,
     CAP_EXTRAS,
     CAP_WHEELS,
-    CAP_SYSINFO,
     CAP_TAPHOLD,
     CustomChannelClient,
-    SysInfo,
     TAPHOLD_SLOTS,
     TapHoldSlot,
     DS_LAYER_OFF,
@@ -542,7 +539,6 @@ class CustomFirmwarePanel(QWidget):
             "hardware": self._build_hardware_tab(),
             "extras": self._build_extras_tab(),
             "taphold": self._build_taphold_tab(),
-            "device": self._build_device_tab(),
         }
         self._sections_on: Dict[str, bool] = {key: True for key in self.sections}
         self._expert = True
@@ -1587,98 +1583,6 @@ class CustomFirmwarePanel(QWidget):
         self.cfg.taphold[max(0, self.th_list.currentRow())] = TapHoldSlot()
         self._th_changed()
 
-    # ---- Device (memory monitor) ----
-
-    def _build_device_tab(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        intro = QLabel(
-            "Memory of the trackball's RP2040, as the firmware reports it. "
-            "<b>Stack peak</b> is the most the stack has ever held since the trackball started: "
-            "if it gets close to the size, something uses too much stack."
-        )
-        intro.setWordWrap(True)
-        v.addWidget(intro)
-        form = QFormLayout()
-        self.sys_bars: Dict[str, QProgressBar] = {}
-        for key, label in (
-            ("ram", "RAM in use (fixed)"),
-            ("main_stack", "Main loop stack (peak)"),
-            ("irq_stack", "Interrupt stack (peak)"),
-            ("settings", "Settings storage"),
-            ("macros", "Macro storage"),
-        ):
-            bar = QProgressBar()
-            bar.setTextVisible(True)
-            form.addRow(label + ":", bar)
-            self.sys_bars[key] = bar
-        self.sys_free = QLabel("—")
-        form.addRow("Free RAM:", self.sys_free)
-        self.sys_uptime = QLabel("—")
-        form.addRow("Running for:", self.sys_uptime)
-        v.addLayout(form)
-        row = QHBoxLayout()
-        btn = QPushButton("Refresh")
-        btn.clicked.connect(self.refresh_sysinfo)
-        self.chk_sys_auto = QCheckBox("Refresh every 2 seconds")
-        self._sys_timer = QTimer(self)
-        self._sys_timer.setInterval(2000)
-        self._sys_timer.timeout.connect(self.refresh_sysinfo)
-        self.chk_sys_auto.toggled.connect(lambda on: self._sys_timer.start() if on else self._sys_timer.stop())
-        row.addWidget(btn)
-        row.addWidget(self.chk_sys_auto)
-        row.addStretch(1)
-        v.addLayout(row)
-        v.addStretch(1)
-        return w
-
-    @staticmethod
-    def _set_bar(bar: QProgressBar, used: int, total: int) -> None:
-        total = max(1, total)
-        pct = round(100 * used / total)
-        bar.setRange(0, 1000)
-        bar.setValue(int(1000 * used / total))
-        bar.setFormat(f"{used:,} of {total:,} bytes ({pct} %)")
-
-    def set_macro_usage(self, used: int, size: int, slots_used: int, slot_count: int) -> None:
-        """Macro memory (VIA's macro buffer), from the Macros tab: what is on the trackball."""
-        bar = self.sys_bars["macros"]
-        if size <= 0:
-            bar.setValue(0)
-            bar.setFormat("no macro memory reported")
-            return
-        self._set_bar(bar, used, size)
-        bar.setFormat(bar.format() + f" — {slots_used} of {slot_count} macros in use")
-
-    def show_sysinfo(self, info: Optional[SysInfo]) -> None:
-        if info is None:
-            for key, bar in self.sys_bars.items():
-                if key == "macros":
-                    continue  # comes from VIA, not from the custom firmware
-                bar.setValue(0)
-                bar.setFormat("not reported by this firmware")
-            self.sys_free.setText("—")
-            self.sys_uptime.setText("—")
-            return
-        self._set_bar(self.sys_bars["ram"], info.ram_total - info.ram_free, info.ram_total)
-        self._set_bar(self.sys_bars["main_stack"], info.main_stack_size - info.main_stack_free, info.main_stack_size)
-        self._set_bar(self.sys_bars["irq_stack"], info.irq_stack_size - info.irq_stack_free, info.irq_stack_size)
-        self._set_bar(self.sys_bars["settings"], info.settings_used, info.settings_size)
-        self.sys_free.setText(
-            f"{info.ram_free:,} bytes ({info.ram_free / 1024:.0f} KB); program data {info.ram_static:,} bytes"
-        )
-        secs = info.uptime_ms // 1000
-        self.sys_uptime.setText(f"{secs // 3600} h {secs // 60 % 60} min {secs % 60} s")
-
-    def refresh_sysinfo(self) -> None:
-        info = None
-        if self.client is not None:
-            try:
-                info = self.client.read_sysinfo()
-            except Exception:
-                info = None
-        self.show_sysinfo(info)
-
     def _load_extras_into_ui(self, e) -> None:
         self.sld_straighten.setValue(e.straighten_pct)
         self.chk_ds_end_on_key.setChecked(e.end_on_keypress)
@@ -1813,7 +1717,6 @@ class CustomFirmwarePanel(QWidget):
         self._set_controls_enabled(True)
         self.load_config_into_ui(self.cfg)
         self.mark_saved()
-        self.refresh_sysinfo()
         return True
 
     def _show_running_firmware(self, model_id: str, tel: LiveTelemetry) -> None:
@@ -2023,7 +1926,7 @@ class CustomFirmwarePanel(QWidget):
         self._per_layer = telemetry.has_layer_gestures
         self._sections_on = {key: telemetry.has(cap) for key, cap in (
             ("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS), ("hardware", CAP_HARDWARE),
-            ("extras", CAP_EXTRAS), ("taphold", CAP_TAPHOLD), ("device", CAP_SYSINFO))}
+            ("extras", CAP_EXTRAS), ("taphold", CAP_TAPHOLD))}
         self.set_expert(self._expert)
         per_layer = telemetry.has_layer_gestures
         self._per_layer = per_layer
@@ -2065,7 +1968,7 @@ class CustomFirmwarePanel(QWidget):
         self.btn_reset_custom.setVisible(on)
         self.lbl_fw_details.setVisible(on and bool(self.lbl_fw_details.text()))
         self._show_flashed()
-        for key in ("wheels", "hardware", "extras", "device"):  # basic mode: basic_ui.BasicPointerPage
+        for key in ("wheels", "hardware", "extras"):  # basic mode: basic_ui.BasicPointerPage
             self.sections[key].setVisible(self.section_on(key) and on)
         tel = self.telemetry
         self._btn_kde_gest.setVisible(not self._per_layer)

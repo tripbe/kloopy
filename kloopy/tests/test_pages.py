@@ -31,7 +31,7 @@ from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 from kloopy.settings_dialog import SettingsDialog  # noqa: E402
 
-COMMON = {"buttons", "pointer", "gestures", "profiles", "firmware"}
+COMMON = {"buttons", "pointer", "gestures", "profiles", "memory", "firmware"}
 
 
 class PagesTests(unittest.TestCase):
@@ -560,9 +560,9 @@ class PagesTests(unittest.TestCase):
             win.show()
             self.app.processEvents()
             shown = [nav.item(i) for i in range(nav.count()) if not nav.item(i).isHidden()]
-            self.assertEqual([i.text() for i in shown[-2:]], ["", "Firmware"])
-            self.assertTrue(shown[-3].text())  # one line, not two
-            rule = nav.itemWidget(shown[-2])
+            self.assertEqual([i.text() for i in shown[-3:]], ["", "Trackball Info", "Firmware"])
+            self.assertTrue(shown[-4].text())  # one line, not two
+            rule = nav.itemWidget(shown[-3])
             self.assertTrue(rule.isVisible() and rule.geometry().height() > 0)
 
     def test_ring_colours_have_names_not_codes(self):
