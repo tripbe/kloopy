@@ -57,6 +57,7 @@ class LayerBar(QTabBar):
     moveRequested = pyqtSignal(int, int)  # from, to (the two layers change places)
     saveRequested = pyqtSignal(int)  # into My profiles
     exportRequested = pyqtSignal(int)  # into a file
+    convertRequested = pyqtSignal(int)  # for another system, into another layer
     loadRequested = pyqtSignal(int)
     restoreRequested = pyqtSignal(int)  # back to the defaults
     activateRequested = pyqtSignal(int)  # switch the trackball itself to this layer
@@ -177,6 +178,7 @@ class LayerBar(QTabBar):
         m.addAction("Save layer to My Profiles…", lambda: self.saveRequested.emit(idx))
         m.addAction("Export layer to a file…", lambda: self.exportRequested.emit(idx))
         m.addAction("Load a layer into this one…", lambda: self.loadRequested.emit(idx))
+        m.addAction("Convert for another system…", lambda: self.convertRequested.emit(idx))
         m.addSeparator()
         m.addAction("Restore this layer's defaults…", lambda: self.restoreRequested.emit(idx))
         clear = m.addAction("Clear layer (all buttons transparent)", lambda: self.clearRequested.emit(idx))

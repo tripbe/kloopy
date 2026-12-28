@@ -214,9 +214,9 @@ class ChangesPage(QScrollArea):
         v.addStretch(1)
         self.setWidget(inner)
 
-    def show_converted(self, items, ticked, also: str, expert: bool) -> None:
-        """also: what else the preview changes, "" for nothing."""
-        self.lists.show_items(items, ticked, expert)
+    def show_converted(self, items, ticked, also: str, expert: bool, mine: int = 0, note: str = "") -> None:
+        """also: what else the preview changes, "" for nothing. mine: how many entries the user changed since."""
+        self.lists.show_items(items, ticked, expert, mine, note)
         self.lists.show()
         self.lbl.setText(html.escape(f"This also changes: {also}") if also else "")
 

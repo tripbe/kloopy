@@ -520,6 +520,20 @@ class MainWindowTests(CopyCase):
         self.assertTrue(tc.compare(want, tc.read_setup(self.source)).same)
         self.assertEqual(self.win.keymap, want.keymap)
 
+    def test_converting_after_the_copy(self):
+        self.win._open_copy_dialog()
+        dlg = self.win._open_flash_dialog()
+        dlg._timer.stop()
+        self.press(dlg, self.source)
+        self.press(dlg, self.target)
+        self.assertTrue(dlg.btn_convert.isHidden())
+        self.copy(dlg)
+        self.assertFalse(dlg.btn_convert.isHidden())
+        asked = []
+        with mock.patch.object(self.win, "convert_from_trackball", lambda: asked.append(self.win.device)):
+            dlg.btn_convert.click()
+        self.assertEqual(asked, [self.target])
+
     def name(self, text, ok=True):
         with mock.patch.object(name_dialog.QInputDialog, "getText", return_value=(text, ok)):
             self.win._name_trackball()

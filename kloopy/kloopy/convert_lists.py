@@ -112,6 +112,9 @@ class ConvertedLists(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         self.lbl_count = WrappedLabel()
         v.addWidget(self.lbl_count)
+        self.lbl_note = WrappedLabel()
+        self.lbl_note.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.lbl_note)
         self.heads = {}
         self.bodies = {}
         for state in (CHECK, CONVERTED, UNCHANGED):
@@ -134,10 +137,12 @@ class ConvertedLists(QWidget):
         self.bodies[UNCHANGED].layout().addWidget(self.lbl_same)
         self.bodies[UNCHANGED].layout().addWidget(self.lbl_unchanged)
 
-    def show_items(self, items: Sequence[Tuple[int, Item]], ticked=frozenset(), expert: bool = False) -> None:
-        """items: (number, item), without those the user has changed since."""
+    def show_items(self, items: Sequence[Tuple[int, Item]], ticked=frozenset(), expert: bool = False,
+                   mine: int = 0, note: str = "") -> None:
+        """items: (number, item), without those the user has changed since (mine: how many).
+        note: a line above the lists."""
         color = self.link_color()
-        now = (tuple(items), frozenset(ticked), expert, color)
+        now = (tuple(items), frozenset(ticked), expert, color, mine, note)
         if now == self._shown:
             return  # a refresh must not take the cursor out of a field
         self._shown, self._items, self._expert = now, list(items), expert
@@ -145,7 +150,10 @@ class ConvertedLists(QWidget):
         left = [n for n, _i in of[CHECK] if n not in ticked]
         self._counts = {CHECK: (len(left), len(of[CHECK])), CONVERTED: (len(of[CONVERTED]),) * 2,
                         UNCHANGED: (len(of[UNCHANGED]),) * 2}
-        self.lbl_count.setText(f"{len(of[CONVERTED])} converted, {len(left)} to check, {len(of[UNCHANGED])} unchanged.")
+        self.lbl_count.setText(f"{len(of[CONVERTED])} converted, {len(left)} to check, {len(of[UNCHANGED])} unchanged"
+                               + (f", {mine} changed by you" if mine else "") + ".")
+        self.lbl_note.setText(note)
+        self.lbl_note.setVisible(bool(note))
         box = self.bodies[CHECK].layout()
         for row in self.rows:
             box.removeWidget(row)

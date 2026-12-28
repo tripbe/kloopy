@@ -129,6 +129,7 @@ class PagesMixin:
         col.addStretch(1)
         self.pointer_scroll = self._scroll(pointer)
         self.changes_page = ChangesPage()
+        self._connect_conversion()
         buttons = QWidget()
         self._buttons_slot = QVBoxLayout(buttons)
         self._buttons_slot.setContentsMargins(0, 0, 0, 0)
