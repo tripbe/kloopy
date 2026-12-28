@@ -265,7 +265,7 @@ def sections(model: DeviceModel, found: Optional[DiscoveredDevice], r: Optional[
     if found is not None:
         out.append(_usb(found))
     if r is not None and r.info is not None:
-        out += [_firmware(model, found, r), _now(r), _memory(r)]
+        out = [_memory(r), *out, _firmware(model, found, r), _now(r)]
     return [s for s in out if s.rows]
 
 

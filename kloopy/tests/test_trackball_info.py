@@ -271,7 +271,7 @@ class OfflineTests(unittest.TestCase):
             dlg = win.info_page
             dlg.read_again()
             self.assertIn("offline preview", dlg.list.itemText(0))
-            self.assertEqual([s.title for s in dlg._parts], ["Trackball", "Firmware", "When it was read", "Memory"])
+            self.assertEqual([s.title for s in dlg._parts], ["Memory", "Trackball", "Firmware", "When it was read"])
             win.close()
 
 
