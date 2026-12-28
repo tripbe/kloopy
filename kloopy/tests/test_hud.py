@@ -252,7 +252,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
             self.opened += 1
             return orig(known)
 
-        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="gestures"),
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, buttons="gestures", size=300),
                                      open_devices=counting, present_keys=lambda: {"mock"})
         self.ctl.start()
 
@@ -276,7 +276,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
         button, action, _keys = self.ring.buttons[0]
         self.assertTrue(button.startswith("#1 "))
         self.assertTrue(action)
-        self.assertEqual(self.ring.width(), 300 + self.ring.panel_width())
+        self.assertEqual(self.ring.width(), self.ring.ring_size + self.ring.panel_width())
         self.ring.grab()  # paints the panel
         # near the right edge of the screen the panel goes left of the ring
         geo = self.ring.screen().geometry()
