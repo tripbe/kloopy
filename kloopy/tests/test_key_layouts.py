@@ -6,11 +6,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from kloopy import key_layouts, keyboard_layouts as kl  # noqa: E402
+from kloopy import key_layouts, keyboard_layouts as kl, keycodes  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, CustomFwConfig, LongFlicks, MoreSettings, TapHoldSlot  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.flash_settings import own_gesture_layers  # noqa: E402
@@ -61,7 +62,8 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.dev.read_keymap_buffer()[0][2], UNDO)
         self.assertEqual(self.raw(self.dev.get_keymap)[0][2], REDO)
         self.dev.key_layout = kl.US
-        self.assertEqual(describe_keycode(self.dev.get_keycode(0, 2)), "Redo (Ctrl+Y)")
+        with mock.patch.object(keycodes, "_IS_MACOS", False):  # a Mac has another shortcut for Redo
+            self.assertEqual(describe_keycode(self.dev.get_keycode(0, 2)), "Redo (Ctrl+Y)")
 
     def test_every_setting_with_keys(self):
         self.dev.key_layout = "de"

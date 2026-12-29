@@ -72,13 +72,16 @@ class RecordingTests(unittest.TestCase):
                          [("text", "("), ("down", 0xE1), ("tap", 0x50), ("up", 0xE1)])
 
     def test_shortcuts_stay_keys(self):
-        self.assertEqual(self.record("de", ("down", CTRL), *self.tap(K.Key_C, "\x03", 54), ("up", CTRL)),
-                         [("down", 0xE0), ("tap", 0x06), ("up", 0xE0)])
-        self.assertEqual(self.record("de", ("down", CTRL), *self.tap(K.Key_Plus, "+", 35), ("up", CTRL))[0], ("down", 0xE0))
+        for mac, ctrl in ((False, 0xE0), (True, 0xE3)):  # Qt calls Cmd "Control" on a Mac
+            with self.subTest(mac=mac), mock.patch.object(platform_support, "IS_MACOS", mac):
+                self.assertEqual(self.record("de", ("down", CTRL), *self.tap(K.Key_C, "\x03", 54), ("up", CTRL)),
+                                 [("down", ctrl), ("tap", 0x06), ("up", ctrl)])
+                self.assertEqual(self.record("de", ("down", CTRL), *self.tap(K.Key_Plus, "+", 35), ("up", CTRL))[0],
+                                 ("down", ctrl))
 
     def test_altgr_on_windows_comes_as_ctrl_and_alt(self):
         alt = (K.Key_Alt, "", 108)
-        with mock.patch.object(platform_support, "IS_WINDOWS", True):
+        with mock.patch.multiple(platform_support, IS_WINDOWS=True, IS_MACOS=False):
             self.assertEqual(self.record("de", ("down", CTRL), ("down", alt), *self.tap(K.Key_At, "@", 24),
                                          ("up", CTRL), ("up", alt)), [("text", "@")])
 

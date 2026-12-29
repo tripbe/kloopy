@@ -22,6 +22,8 @@ from kloopy.pages import BASIC, EXPERT  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 from kloopy.saving import ON_SAVE  # noqa: E402
 
+GERMAN = "de-mac" if sys.platform == "darwin" else "de"  # which one Kloopy names first
+
 
 def stored(text, layout="us", *more):
     return layouts.stored_slot(MacroSlot("", [MacroStep("text", text), *more], layout))
@@ -48,8 +50,8 @@ class CompareTests(unittest.TestCase):
         got = mt.typed_with(slot, "de")
         self.assertNotEqual(got, "yes/no")
         found = mt.compare(slot, got, True)
-        self.assertEqual(found.layout, "de")
-        self.assertIn("German instead of US", found.text)
+        self.assertEqual(found.layout, GERMAN)
+        self.assertIn(f"{layouts.LAYOUTS[GERMAN].name} instead of US", found.text)
         new = mt.for_layout(slot, "de")
         self.assertEqual(mt.expected_text(new), "yes/no")
         self.assertEqual(mt.typed_with(new, "de"), "yes/no")
@@ -340,9 +342,9 @@ class TryTests(Case):
         dlg.field.setPlainText(mt.typed_with(slot, "de"))
         self.assertTrue(dlg.btn_layout.isHidden())
         dlg._judge(True)
-        self.assertEqual(dlg.btn_layout.text(), "Change to German")
+        self.assertEqual(dlg.btn_layout.text(), f"Change to {layouts.LAYOUTS[GERMAN].name}")
         dlg.btn_layout.click()
-        self.assertEqual((changed[0].layout, dlg.field.toPlainText()), ("de", ""))
+        self.assertEqual((changed[0].layout, dlg.field.toPlainText()), (GERMAN, ""))
         dlg.field.setPlainText("yes")
         self.assertIn("It works", dlg.lbl_result.text())
 
