@@ -147,9 +147,9 @@ works can only be found out by trying.
 2. **Keyboard layout for text** (built, `keyboard_layouts.py`): 17 layouts, one file each in `data/keyboards/`, for Linux and Windows, chosen for
    each macro. The trackball holds the keys; the layout is kept beside the macro's name. Left:
    - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
-   - Macs: tables of their own (@ is Option+L on a German one). macOS can be asked for them (UCKeyTranslate; tried on the
-     M1, 249 layouts, no setting changed). Open: whether macOS takes the trackball for an ANSI or an ISO keyboard, which
-     swaps the key below Esc with the one beside the left Shift.
+   - Macs (built, 13 files ending in `-mac`): read from macOS itself (UCKeyTranslate). They count on macOS taking the
+     trackball for a US-style (ANSI) keyboard, which swaps the key below Esc with the one beside the left Shift: the M1's
+     list of keyboards says so for the A+. To try there: a macro that types `<>^°@€` with German (Mac).
    - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
      keys: planned for 0.8, see above.
    - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are

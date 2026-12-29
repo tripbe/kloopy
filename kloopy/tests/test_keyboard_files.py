@@ -77,7 +77,7 @@ class FileTests(unittest.TestCase):
         self.assertLess({"de", "de-nodead", "gb", "fr"}, set(kl.LAYOUTS))  # in people's profiles since 0.7
 
     def test_no_two_claim_the_same(self):
-        for field in ("xkb", "windows"):
+        for field in ("xkb", "windows", "mac"):
             names = [n for lay in kl.LAYOUTS.values() for n in getattr(lay, field)]
             self.assertEqual(len(names), len(set(names)), field)
 
@@ -104,6 +104,26 @@ class FileTests(unittest.TestCase):
                         continue
                     with self.subTest(layout=name, level=level, char=char):
                         self.assertEqual(_typed(keymap, key, level), (char, char in lay.dead))
+
+    def test_same_as_macos(self):
+        tables, rows = {}, []
+        for line in Path(__file__).with_name("keyboards-mac.txt").read_text(encoding="utf-8").splitlines():
+            if line.startswith("== "):
+                rows = tables.setdefault(line[3:], [])
+            elif not line.startswith("# "):
+                rows.append((line[:48], line[49:]))
+        self.assertEqual(kl.LAYOUTS["de-mac"].altgr["@"], "l")
+        for lay in kl.LAYOUTS.values():
+            for name in lay.mac:
+                if name not in tables:
+                    self.assertEqual(lay.key, kl.US)  # Australian and Canadian: US with other Option keys
+                    continue
+                for level, key, char in _places(lay):
+                    chars, dead = tables[name][level]
+                    # on a US-style keyboard, which macOS takes a trackball for, these two are swapped
+                    key = {0: 47, 47: 0}.get(key, key)
+                    with self.subTest(layout=lay.key, name=name, level=level, char=char):
+                        self.assertEqual((chars[key], dead[key] == "x"), (char, char in lay.dead))
 
     def test_same_as_windows(self):
         tables, rows = {}, []

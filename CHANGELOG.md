@@ -8,6 +8,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **More keyboard layouts for text in macros:** Belgian, Brazilian, Danish, Italian, Norwegian, Polish, Portuguese,
   Spanish, Swedish / Finnish, Swiss German, Swiss French and US International, besides US, UK, German and French. All were
   checked against the tables of Linux and Windows. A new layout is one small file.
+- **Text in macros for Macs:** 13 Mac keyboard layouts, such as German (Mac), where @ is Option+L. Each has nearly all
+  of the characters typed with Option, such as … – “ ” ©. Kloopy recognises the Mac's active layout. On KDE it now suggests
+  the layout that is switched on instead of the first in the list.
 - **Help for starting scripts:** give a button any free shortcut, and assign the same one in your system's settings.
 - **One click to this computer's shortcuts:** plug a trackball set up for KDE into a Windows PC (or the other way round,
   or a Mac) and Kloopy offers to switch its shortcuts. It asks about unclear ones and remembers your answers on that
