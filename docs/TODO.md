@@ -10,8 +10,8 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   layouts; a thorough code review with its findings fixed before the release. All parts were
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
-- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. The one new feature: a plugin
-  system for desktops and systems (below).
+- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. Two new features: a plugin
+  system for desktops and systems, and messages for buttons (both below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
@@ -24,8 +24,21 @@ clipboard changed; it never reads what was copied. KDE Plasma (Klipper's signal)
 macOS tell nobody. Left:
 
 - Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
-  It would need a new event, best only "that was Copy", so that no other key is reported.
+  The button event planned for 0.9 (next section) would solve it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
+
+## Messages for buttons in the gesture guide (0.9, agreed 2026-12-29)
+
+A button can show a short text of your own in the guide when pressed, such as "Copy" or "Screenshot", the way "Copied"
+is shown.
+
+- **Firmware:** a new event "button n pressed on layer m" with its own capability bit, only while the guide runs. It
+  names the button and the layer, never the key. Nothing is stored on the trackball. Mock and all three builds with it.
+- **App:** "Show a message" with a text for each button, off by default. Texts are kept on the computer, per
+  trackball, button and layer.
+- **Guide:** shows the text for as long as "Copied" is set to. A copy made with a button can then count for "Copied" too.
+- **To solve:** Tap / Hold, so that the text fits what was really sent. The text means "pressed", not "it worked": "Muted"
+  would also show when the sound comes back.
 
 ## Plugins for desktops and systems (0.9, idea of 2026-12-29)
 
