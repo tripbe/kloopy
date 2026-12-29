@@ -16,6 +16,7 @@ A shortcut such as Ctrl+C is stored as press Ctrl, tap C, release Ctrl.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -422,6 +423,18 @@ def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
     return len(data)
 
 
+def write_file(path: Path, text: str) -> None:
+    """Replace a file in one step: a full disk or a crash leaves the old one, never half of the new one."""
+    path = Path(os.path.realpath(path))  # through a link, not in its place
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 class MacroNames:
     """Macro names per device model, kept in macro_names.json (the trackball stores none).
     With filename="layer_names.json" it keeps the layer names the same way, and with
@@ -473,10 +486,17 @@ class MacroNames:
 
     def set(self, model_id: str, names: Dict[int, str], serial: Optional[str] = "") -> None:
         data = self._load()
+        try:
+            if not data and self.path.exists() and self.path.read_text(encoding="utf-8").strip() not in ("", "{}"):
+                os.replace(self.path, self.path.with_suffix(".unreadable"))  # it may hold every trackball's names
+        except UnicodeDecodeError:
+            os.replace(self.path, self.path.with_suffix(".unreadable"))
+        except OSError:
+            return  # can't be read now: don't replace it
         data[serial or model_id] = {str(k): v for k, v in sorted(names.items()) if v}
         try:
             make_private(self.path.parent)
-            self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            write_file(self.path, json.dumps(data, indent=2) + "\n")
         except OSError:
             pass
 

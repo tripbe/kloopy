@@ -186,6 +186,11 @@ class SystemOfferMixin:
         ch = compare(before, new)
         if ch and not self._write_previewed(new, ch, None, PreviewState(res.profile, path, None, before, None)):
             return False
+        if ch and self._parts_failed:
+            self._setup_seen = None  # half of it is there: not a setup to remember
+            self._warn("Only Partly Switched", "Some shortcuts couldn't be written. Undo brings the old ones back; "
+                                               "then switch again.")
+            return False
         if self._learn_switch(before.profile, res.profile, res.entries, undo=bool(ch)):
             self._report(f"Switched to {choice.new}: {ch.summary()}. Undo brings the old shortcuts back." if ch else
                          f"These shortcuts work on {choice.new} as they are.", 15000)
@@ -203,10 +208,11 @@ class SystemOfferMixin:
         if undo:
             step = self._undo_stack.pop()  # of the write just now
 
-            def back() -> None:
-                self._undo_step(step)
-                if self.keymap == step.profile.keymap:
-                    self._remember_setup(model_id, serial, old)
+            def back() -> bool:
+                if not self._undo_step(step):
+                    return False
+                self._remember_setup(model_id, serial, old)
+                return True
 
             self._push_undo(back)
         self._system_setup_read()

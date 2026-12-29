@@ -16,7 +16,7 @@ from .custom_channel import CustomFwConfig, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import clean_action_names, format_keycode, parse_keycode
-from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression
+from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression, write_file
 from .via_names import VIA_CUSTOM_BASE, format_via, parse_via
 
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
@@ -96,6 +96,7 @@ class Profile:
     layer_indices: Optional[List[int]] = None
     layer_wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # layer → wheel turning
     layer_macros: Dict[int, MacroSlot] = field(default_factory=dict)  # file slot → macro
+    layer_long: Dict[int, List[int]] = field(default_factory=dict)  # layer → long flicks, where the file has them
     # A layer file: layer → how many cells the file really had, when that differs from the
     # model (a file from the firmware with or without gesture cells); its rows are fitted.
     layer_cols: Dict[int, int] = field(default_factory=dict)
@@ -163,6 +164,9 @@ class Profile:
                 payload["hand"] = self.hand
             if self.layer_wheels:
                 payload["wheels"] = {str(i): w.to_dict() for i, w in sorted(self.layer_wheels.items())}
+            if self.layer_long:
+                payload["long_flicks"] = {str(i): [format_keycode(kc) for kc in row]
+                                          for i, row in sorted(self.layer_long.items())}
             if self.layer_macros:
                 payload["layer_macros"] = [dict(m.to_dict(), slot=i) for i, m in sorted(self.layer_macros.items())]
         return payload
@@ -199,6 +203,7 @@ class Profile:
             walk(self.custom_config.to_dict())
         for wheel in self.layer_wheels.values():
             walk(wheel.to_dict())
+        used |= {kc for row in self.layer_long.values() for kc in row}
         return used
 
     def to_via_layout_dict(self) -> Dict:
@@ -410,6 +415,12 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         for k, v in raw_w.items():
             if str(k).isdigit() and isinstance(v, dict):
                 wheels[int(k)] = WheelLayerConfig.from_dict(v)
+    long_flicks: Dict[int, List[int]] = {}
+    raw_l = data.get("long_flicks")
+    if isinstance(raw_l, dict):
+        for k, row in raw_l.items():
+            if str(k).isdigit() and isinstance(row, list) and len(row) == 8:
+                long_flicks[int(k)] = [0 if kc == 1 else kc for kc in (parse_keycode(str(x)) for x in row)]
     macros: Dict[int, MacroSlot] = {}
     raw_m = data.get("layer_macros")
     if isinstance(raw_m, list):
@@ -420,6 +431,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
         layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
+        layer_long=long_flicks,
         hand=data["hand"] if data.get("hand") in ("left", "right") else "",
         action_names=_action_names_from_dict(data),
         layer_action_names=_layer_action_names((e["layer"], e) for e in data["layers"]),
@@ -433,7 +445,7 @@ def save_layout_json(path: Path, profile: Profile, via_format: bool = False) -> 
     """Write a layout Profile to an arbitrary JSON file path."""
     payload = profile.to_via_layout_dict() if via_format else profile.to_dict()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    write_file(path, json.dumps(payload, indent=2) + "\n")
     return path
 
 
@@ -443,6 +455,29 @@ def load_layout_json(path: Path, expected_model: Optional[DeviceModel] = None) -
     if not isinstance(data, dict):
         raise ValueError("Layout JSON root must be an object")
     return Profile.from_dict(data, fallback_name=path.stem, expected_model=expected_model)
+
+
+def load_whole_layout_json(path: Path) -> Profile:
+    """As it is in the file, for copying it: also gestures per layer, whichever trackball is connected."""
+    from .devices import LAYER_GESTURE_MODELS, with_gesture_cells
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Layout JSON root must be an object")
+    model = _infer_model_from_dict(data, fallback=MODEL_APLUS)
+    rows = [e.get("keys") or e.get("hex") for e in data.get("layers") or () if isinstance(e, dict)]
+    if model.model_id in LAYER_GESTURE_MODELS and any(isinstance(r, list) and len(r) > model.cols for r in rows):
+        model = with_gesture_cells(model)
+    return Profile.from_dict(data, fallback_name=path.stem, expected_model=model)
+
+
+def _free_path(path: Path) -> Path:
+    """path, or with _2, _3, ... when there is such a file."""
+    n, free = 1, path
+    while free.exists():
+        n += 1
+        free = path.with_name(f"{path.stem}_{n}{path.suffix}")
+    return free
 
 
 def _slugify(name: str) -> str:
@@ -498,7 +533,7 @@ class ProfileStore:
         state = self.load_ui_state()
         state.update(values)
         try:
-            self.ui_state_path.write_text(json.dumps(state, indent=2) + "\n")
+            write_file(self.ui_state_path, json.dumps(state, indent=2) + "\n")
         except OSError:
             pass  # not worth interrupting the user for
 
@@ -524,7 +559,7 @@ class ProfileStore:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         full = replace(profile, name=f"Backup ({profile.model.short_name} {label}) {ts}",
                        notes=f"Automatic backup before {label}")
-        path = self.backups_dir / f"backup_{profile.device}_{ts}_{_slugify(label)}.json"
+        path = _free_path(self.backups_dir / f"backup_{profile.device}_{ts}_{_slugify(label)}.json")
         return save_layout_json(path, full)
 
     def save_backup(
@@ -543,5 +578,5 @@ class ProfileStore:
             device=model.model_id,
             macros=macros,
         )
-        path = self.backups_dir / f"backup_{model.model_id}_{ts}_{_slugify(label)}.json"
+        path = _free_path(self.backups_dir / f"backup_{model.model_id}_{ts}_{_slugify(label)}.json")
         return save_layout_json(path, profile, via_format=False)
