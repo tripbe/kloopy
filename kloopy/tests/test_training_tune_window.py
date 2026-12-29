@@ -89,6 +89,24 @@ class TuneTests(ttw.WindowTests):
         self.assertEqual(self.live(), tt.with_value(before, knob, value))
         self.assertEqual(len(training_stats.load()[SNIPER]), 2)
 
+    def test_it_goes_on_from_the_value_of_the_round(self):
+        before, knob = self.live(), self.knob(SNIPER)
+        dlg = self.open()
+        self.begin(dlg, SNIPER)
+        self.targets(dlg, 2)
+        QTest.keyClicks(dlg, "+")
+        played = tt.value(self.live(), knob)
+        self.targets(dlg, 3)
+        QTest.keyClicks(dlg, "w")
+        self.assertEqual(dlg._picked, [played])
+        self.assertIn(knob.text(played), dlg.questions[0].btn_keep.text())
+        self.assertFalse(dlg.questions[0].btn_keep.isHidden())
+        QTest.keyClicks(dlg, "q")
+        self.assertEqual(dlg._picked, [tt.next_value(knob, played, tt.UP, dlg._tel)])
+        QTest.keyClicks(dlg, "e")
+        self.assertEqual(dlg._picked, [tt.value(before, knob)])
+        self.assertTrue(dlg.questions[0].btn_keep.isHidden())
+
     def test_every_way_out_puts_it_back(self):
         before = self.live()
         for way in ("reject", "close", "_skip"):
@@ -125,6 +143,79 @@ class TuneTests(ttw.WindowTests):
         now = self.live()
         now.hardware.accel_enabled = before.hardware.accel_enabled
         self.assertEqual(now, before)
+
+    def roll_to_target(self, dlg):
+        """Quick at first, slow close to it."""
+        f, (a, b) = dlg.field, (dlg._from, dlg.field.place())
+        t = 0.0
+        while t < 1:
+            t = min(1.0, t + (0.06 if t < 0.7 else 0.01))
+            self.now += 0.01
+            f.moved.emit(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t)
+        dlg._from = b
+        self.click(dlg)
+
+    def accel_round(self, dlg):
+        while dlg.stack.currentWidget() is dlg.field:
+            if dlg._rounds[dlg._round].at < 0:
+                dlg._from = dlg.field.place()
+                self.click(dlg)
+            else:
+                self.roll_to_target(dlg)
+
+    def test_the_speed_of_the_ball(self):
+        with mock.patch.object(ttw.tw, "counts_per_pixel", lambda *a: 1.0):
+            dlg = self.open()
+            dlg.resize(900, 640)
+            self.begin(dlg, ACCELERATION)
+            self.assertFalse(dlg.curve.isHidden())
+            self.click(dlg)
+            for x in range(5):
+                self.now += 0.02
+                dlg.field.moved.emit(100.0 + 20 * x, 100.0)
+            self.assertGreater(dlg.curve.speed, 0)
+            dlg.grab()
+            self.step(dlg, 0.2)
+            self.assertIsNone(dlg.curve.speed)  # it rests
+            self.main._rt_sniper = True
+            self.step(dlg, 1)
+            self.now += 0.02
+            dlg.field.moved.emit(250.0, 100.0)
+            self.assertIsNone(dlg.curve.speed)  # not with a Sniper button held
+            self.main._rt_sniper = False
+            dlg.resize(640, 640)
+            self.assertTrue(dlg.curve.isHidden())
+            dlg.resize(900, 640)
+            for _ in range(2):
+                self.begin(dlg, ACCELERATION)
+                self.accel_round(dlg)
+                self.assertTrue(dlg.curve.isHidden())
+            words = dlg.questions[1].lbl_advice.text()
+            self.assertIn("inches per second", words)
+            self.leave(dlg)
+        runs = training_stats.load()[ACCELERATION]
+        self.assertEqual([len(r["speeds_to"]) for r in runs], [4, 4])
+
+    def test_a_part_played_again_isnt_measured_twice(self):
+        with mock.patch.object(ttw.tw, "counts_per_pixel", lambda *a: 1.0):
+            dlg = self.open()
+            self.begin(dlg, ACCELERATION)
+            self.accel_round(dlg)
+            dlg.questions[0].row.btn_high.click()
+            QTest.keyClick(dlg, Qt.Key.Key_T)
+            self.accel_round(dlg)
+            self.leave(dlg)
+        self.assertEqual([len(r["speeds_to"]) for r in training_stats.load()[ACCELERATION]], [4, 2])
+
+    def test_a_system_that_changes_the_speed(self):
+        with mock.patch.object(ttw.tw, "counts_per_pixel", lambda *a: None):
+            dlg = self.open()
+            self.begin(dlg, ACCELERATION)
+            self.assertIn("No dot", dlg.curve.note.text())
+            self.accel_round(dlg)
+            self.assertIsNone(dlg.curve.speed)
+            self.leave(dlg)
+        self.assertNotIn("speeds_to", training_stats.load()[ACCELERATION][0])
 
     def test_unplugged_after_a_round(self):
         dlg = self.open()

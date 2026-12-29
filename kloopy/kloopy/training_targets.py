@@ -68,6 +68,7 @@ class TargetField(QFrame):
     """One target at a time to click on."""
 
     clicked = pyqtSignal(bool)  # on the target?
+    moved = pyqtSignal(float, float)
     START = 16  # radius of the dot in the middle
 
     def __init__(self) -> None:
@@ -75,6 +76,7 @@ class TargetField(QFrame):
         self.spot: Optional[Spot] = None
         self.radius, self.is_start = 8, True
         self.setMinimumSize(320, 260)
+        self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setAccessibleName("A field with a target to click on")
 
@@ -90,6 +92,9 @@ class TargetField(QFrame):
         if event.button() == Qt.MouseButton.LeftButton and self.spot is not None:
             away = event.position() - self.place()
             self.clicked.emit(math.hypot(away.x(), away.y()) <= self.radius + 1)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        self.moved.emit(event.position().x(), event.position().y())
 
     mouseDoubleClickEvent = mousePressEvent  # noqa: N815  two quick clicks are two clicks
 

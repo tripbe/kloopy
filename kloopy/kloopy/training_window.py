@@ -70,6 +70,8 @@ from .log_pane import get_logger
 from .plain_text import QMessageBox
 from .training import ACCELERATION, BLIND, DIRECTIONS, GAMES, LONG, MAZE, NEWER, NO_KLOOPY, OWN_GESTURES, SCROLL, SNIPER, SPEED
 from .training_games import FLICKS, GAME_INTROS, GAME_NAMES, GamesMixin, MazeField, SpeedBars, game_pictures
+from .ball_speed import counts_per_pixel
+from .kde_mouse import KdeMouseError, KdeMouseSettings
 from .training_targets import Round, TargetField, spots
 from .training_tune import KNOBS
 from .training_tune_window import TuneMixin
@@ -310,12 +312,13 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
 
     def __init__(self, device, called: str, backup: Callable[[], Optional[str]], open_page: Callable[[str], None],
                  parent: Optional[QWidget] = None, rng: Optional[random.Random] = None,
-                 serial: Optional[str] = None) -> None:
+                 serial: Optional[str] = None,
+                 kde_mouse: Callable[[], Optional[KdeMouseSettings]] = lambda: None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Training")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.resize(900, 640)
-        self.setMinimumSize(560, 520)
+        self.setMinimumSize(620, 600)
         self.device, self._open_page, self._rng = device, open_page, rng or random.Random()
         self.link = _Link(device, "training")
         self.client = self.link.client
@@ -324,7 +327,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         self.results: Dict[str, Tuple[str, str]] = {}  # exercise → (result, what is left to learn)
         self.now: Optional[str] = None  # the exercise on screen
         self.flicks: Optional[Flicks] = None
-        self._serial = serial
+        self._serial, self._kde_mouse = serial, kde_mouse
         self._rounds: List[Round] = []  # Sniper and Acceleration
         self._round = 0
         self._trial: Optional[training.Trial] = None
@@ -371,7 +374,10 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         v.addWidget(self.lbl_text)
         v.addWidget(self._build_tune_bar())
         self.stack = QStackedWidget()
-        v.addWidget(self.stack, stretch=1)
+        beside = QHBoxLayout()
+        beside.setSpacing(0)
+        beside.addWidget(self.stack, stretch=1)
+        v.addLayout(beside, stretch=1)
 
         self.start_page = QWidget()
         row = QHBoxLayout(self.start_page)
@@ -455,6 +461,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         self.compare.setFont(big)
         self.stack.addWidget(self.compare)
         self.stack.addWidget(self._build_tune_page())
+        beside.addWidget(self._build_curve())
         self.bars = SpeedBars()
         self.stack.addWidget(self.bars)
         self.maze = MazeField()
@@ -591,6 +598,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         self.btn_page.setVisible(page is self.end_page and not self._gone)
         self._show_nav()
         self._show_tune_bar()
+        self._show_curve()
         self.btn_go.setFocus()
 
     def _planned(self) -> List[str]:
@@ -1059,6 +1067,8 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
 
     def _start_acceleration(self) -> None:
         """Two targets with each setting, the same ones: a long way and then a small target."""
+        self._counts = counts_per_pixel(self._kde_mouse(), self.devicePixelRatioF())
+        self._speeds_to.clear()
         self._other = copy.deepcopy(self._trial.before)
         on = self._trial.before.hardware.accel_enabled
         self._other.hardware.accel_enabled = not on
@@ -1079,6 +1089,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
                 cfg = copy.deepcopy(self._playing)
                 cfg.hardware.accel_enabled = self._accel[which]
                 self._trial.set(cfg)
+                self._measure(cfg)
             elif which:
                 self._trial.set(self._playing)
                 self._sniper_on()
@@ -1111,6 +1122,8 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         if self.now not in (SNIPER, ACCELERATION, BLIND, SPEED) or self._gone or self.stack.currentWidget() is not self.field:
             return
         r = self._rounds[self._round]
+        if hit:
+            self._measure_hit(r.at)
         r.click(hit)
         if r.done:
             left = next((i for i, x in enumerate(self._rounds) if not x.done), None)
@@ -1195,7 +1208,9 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             rounds = zip(names, self._rounds)
             if self.now == ACCELERATION:
                 rounds = sorted(rounds, key=lambda p: p[0])
-            return {"pair": {n: [round(x.each, 2), len(x.times), x.missed] for n, x in rounds}}
+            run = {"pair": {n: [round(x.each, 2), len(x.times), x.missed] for n, x in rounds}}
+            speeds = [pair for which in sorted(self._speeds_to) for pair in self._speeds_to[which]]
+            return {**run, "speeds_to": speeds} if self.now == ACCELERATION and speeds else run
         return {"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": each, "missed": self.flicks.missed}
 
     def _exercise_done(self) -> None:
@@ -1266,6 +1281,8 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             return
         if self.now == MAZE:
             self._maze_said()
+        elif self.now == ACCELERATION:
+            self._measure_tick(now)
         if self._hold_sniper and now >= self._state_at:
             self._state_at = now + STATE_S
             tel = self.client.probe_telemetry()
@@ -1474,10 +1491,20 @@ class TrainingMixin:
         dlg = self._training = TrainingWindow(
             device, self._called().screen,
             backup=self._flash_tools("the training", "pre_training")[3], open_page=self.show_page, parent=self,
-            serial=self._serial)
+            serial=self._serial, kde_mouse=self._kde_mouse_now)
         dlg.changed.connect(self._training_changed)
         dlg.finished.connect(self._training_closed)
         dlg.show()
+
+    def _kde_mouse_now(self) -> Optional[KdeMouseSettings]:
+        """Read again: they can be changed in the system's settings at any time."""
+        if not self._kde_mouse_supported:
+            return None
+        try:
+            self.kde_mouse.discover(model=self.model)
+            return self.kde_mouse.read_settings()
+        except KdeMouseError:
+            return None
 
     def _open_city_shield(self) -> None:
         """A game with the normal pointer: it needs nothing from the trackball."""

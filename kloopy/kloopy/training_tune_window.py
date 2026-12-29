@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from typing import Dict, List, Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
-from . import training, training_stats
+from . import ball_speed, training, training_stats
 from . import training_tune as tt
 from .custom_channel import CustomFwConfig, LiveTelemetry
+from .explain import _Plot
 from .training import ACCELERATION, MAZE, SCROLL, SNIPER
 from .training_games import maze_path, score
 from .training_targets import MIDDLE, Round, spots
@@ -89,7 +91,7 @@ class KnobQuestion(QWidget):
             self.feels.addButton(b, i)
             line.addWidget(b)
         line.addStretch()
-        self.feels.idClicked.connect(lambda _i: self.answered.emit())
+        self.feels.idClicked.connect(self._chosen)
         v.addLayout(line)
         self.lbl_advice = QLabel()
         self.lbl_advice.setTextFormat(Qt.TextFormat.PlainText)
@@ -107,15 +109,67 @@ class KnobQuestion(QWidget):
 
     def begin(self, knob: tt.Knob, played: float) -> None:
         self.lbl_ask.setText(f"{knob.name}, this round {knob.text(played)}. How did it feel?")
+        self._words = knob.feels
         self.feels.setExclusive(False)
-        for b, text, key in zip(self.feels.buttons(), knob.feels, self.feel_keys):
+        for b in self.feels.buttons():
             b.setChecked(False)
-            b.setText(f"{text} ({key})")
         self.feels.setExclusive(True)
+        self._show_answer()
+
+    def _show_answer(self) -> None:
+        """With a tick: a pressed button alone hardly stands out in a dark theme."""
+        for b, text, key in zip(self.feels.buttons(), self._words, self.feel_keys):
+            b.setText(f"{'✓ ' if b.isChecked() else ''}{text} ({key})")
+
+    def _chosen(self, _id: int) -> None:
+        self._show_answer()
+        self.answered.emit()
 
     @property
     def feel(self) -> Optional[int]:
         return {0: tt.UP, 1: tt.RIGHT, 2: tt.DOWN}.get(self.feels.checkedId())
+
+
+class TriedCurve(QWidget):
+    """The acceleration that is on in this round, and how fast the ball rolls now."""
+
+    NARROW = 760  # of the window: below that the targets need the room
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedWidth(270)
+        self._values, self.on, self.speed = (1.0, 1.0, 1.0, 1.0), False, None
+        self.FASTEST, self.TICK = 8, 2  # aiming in this field is slower than the settings page's axis
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 0, 0, 0)
+        self.plot = _Plot(self)
+        self.plot.setMinimumSize(200, 190)
+        self.plot.setMaximumHeight(260)
+        self.plot.setAccessibleName("The acceleration curve, with a dot for the speed of the ball")
+        v.addStretch()
+        v.addWidget(self.plot, stretch=4)
+        self.note = QLabel()
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note.setWordWrap(True)
+        v.addWidget(self.note)
+        v.addStretch()
+
+    def values(self) -> tuple:
+        return self._values
+
+    def show_settings(self, cfg: CustomFwConfig, measuring: bool) -> None:
+        hw = cfg.hardware
+        self._values, self.on = (hw.accel_takeoff, hw.accel_growth, hw.accel_offset, hw.accel_limit), hw.accel_enabled
+        self.FASTEST, self.TICK = (8, 2) if hw.accel_offset <= 6 else (20, 5)
+        self.note.setText("The dot is the ball now." if measuring else
+                          "No dot: the speed of the ball can't be measured here, because the system may change the pointer speed itself.")
+        self.show_speed(None)
+        self.plot.update()
+
+    def show_speed(self, speed: Optional[float]) -> None:
+        if speed != self.speed:
+            self.speed = speed
+            self.plot.update()
 
 
 def same(a: float, b: float) -> bool:
@@ -140,6 +194,10 @@ class TuneMixin:
     _run: Optional[dict] = None  # the round that was just played, not in the results yet
     _run_of = ""
     _score = 0.0
+    _counts: Optional[float] = None  # of the trackball for one pixel; None: the ball's speed can't be measured
+    _meter: Optional[ball_speed.Meter] = None
+    _rolled_at = 0.0
+    _by_sniper = False  # Sniper was on, on the way to this target
 
     # ---- the widgets ----
     def _build_tune_bar(self) -> QWidget:
@@ -157,8 +215,15 @@ class TuneMixin:
         return self.tune_bar
 
     def _build_tune_page(self) -> QWidget:
-        self.tune_page = QWidget()
-        v = QVBoxLayout(self.tune_page)
+        self.tune_page = QScrollArea()  # two settings need more than a small window has
+        self.tune_page.setWidgetResizable(True)
+        self.tune_page.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.tune_page.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        inner = QWidget()
+        self.tune_page.setWidget(inner)
+        self.tune_page.viewport().setAutoFillBackground(False)
+        inner.setAutoFillBackground(False)
+        v = QVBoxLayout(inner)
         v.setSpacing(22)
         v.addStretch()
         self.lbl_round = QLabel()
@@ -173,6 +238,58 @@ class TuneMixin:
             v.addWidget(q)
         v.addStretch()
         return self.tune_page
+
+    # ---- the speed of the ball ----
+    def _build_curve(self) -> QWidget:
+        self.curve = TriedCurve()
+        self.curve.hide()
+        self._speeds_to: Dict[int, list] = {}  # round → what was measured for its targets
+        self.field.moved.connect(self._rolled)
+        return self.curve
+
+    def _show_curve(self) -> None:
+        self.curve.setVisible(self.now == ACCELERATION and self.stack.currentWidget() is self.field
+                              and self.width() >= TriedCurve.NARROW)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._show_curve()
+
+    def _measure(self, cfg: CustomFwConfig) -> None:
+        """From here on with these settings, which the trackball has just got."""
+        self._meter = ball_speed.Meter(cfg, self._counts) if self._counts is not None else None
+        self._speeds_to[self._round] = []
+        self._by_sniper, self._state_at = False, 0.0
+        self.curve.show_settings(cfg, self._meter is not None)
+
+    def _rolled(self, x: float, y: float) -> None:
+        if self._meter is None or self.now != ACCELERATION:
+            return
+        self._rolled_at = time.monotonic()
+        speed = self._meter.move(x, y, self._rolled_at)
+        self.curve.show_speed(None if self._by_sniper else speed)
+
+    def _measure_hit(self, before: int) -> None:
+        """The dot in the middle (before = -1) or a target was hit; the next way starts."""
+        if self._meter is None or self.now != ACCELERATION:
+            return
+        at = self.field.place()
+        found = self._meter.hit(at.x(), at.y())
+        if before >= 0 and found is not None and not self._by_sniper:
+            self._speeds_to[self._round].append(found)
+        self._meter.begin()
+        self._by_sniper = False
+
+    def _measure_tick(self, now: float) -> None:
+        if self._meter is None or self.stack.currentWidget() is not self.field:
+            return
+        if now - self._rolled_at >= ball_speed.REST_S:
+            self.curve.show_speed(None)
+        if now >= self._state_at:
+            self._state_at = now + 0.5
+            tel = self.client.probe_telemetry()
+            if tel is not None and tel.sniper_active:  # the user's own button: that is another speed
+                self._by_sniper = True
 
     @property
     def _knobs(self):
@@ -298,6 +415,7 @@ class TuneMixin:
                 q.begin(self._knobs[i], tt.value(self._playing, self._knobs[i]))
         self._run, self._run_of = self._this_run(), self.now
         self._score = self._score_now()
+        self._meter = None
 
         def own() -> bool:
             self._hold_sniper = False
@@ -333,11 +451,33 @@ class TuneMixin:
         open_one = False
         for i, (knob, q) in enumerate(zip(self._knobs, self.questions)):
             a = tt.advice(runs, self._trial.before, knob, self._tel)
+            if self.now == ACCELERATION and knob is tt.ACCEL_OFFSET:
+                a = self._first_offset(runs, a)
             q.lbl_advice.setText(a.words)
-            if a.value is not None and not open_one:
-                self._picked[i] = a.value
-                open_one = not same(a.value, self._own(knob))
+            value = a.value
+            if value is None and a.kind == "more":  # go on from the user's own choice in this round
+                value = self._after_round(knob, q.feel)
+            if value is not None and not open_one:
+                self._picked[i] = value
+                open_one = not same(value, self._own(knob))
         self._show_picked()
+
+    def _after_round(self, knob: tt.Knob, feel: Optional[int]) -> Optional[float]:
+        played = tt.value(self._playing, knob)
+        if same(played, self._own(knob)):
+            return None
+        further = tt.next_value(knob, played, feel, self._tel) if feel in (tt.UP, tt.DOWN) else None
+        return played if further is None else further
+
+    def _first_offset(self, runs: List[dict], advice: tt.Advice) -> tt.Advice:
+        """The measured value to start from, until another one than the user's own was tried."""
+        own, before = self._own(tt.ACCEL_OFFSET), self._trial.before
+        if self._counts is None or any(not same(t["value"], own) for t in tt.rounds(runs, before, tt.ACCEL_OFFSET)):
+            return advice
+        first = ball_speed.first_offset(runs, before)
+        if first is None:
+            return advice
+        return first if first.value is not None else advice._replace(words=f"{first.words} {advice.words}")
 
     def _pick(self, which: int, way: int) -> None:
         value = tt.next_value(self._knobs[which], self._picked[which], way, self._tel)
@@ -367,6 +507,7 @@ class TuneMixin:
         """With the values on that page. Of Sniper and acceleration only the part that they are about."""
         changed = bool(self._changed())
         self._commit_run()
+        self._speeds_to.clear()  # those are in the results now
         playing = copy.deepcopy(self._trial.before)
         for knob, value in zip(self._knobs, self._picked):
             if not same(value, tt.value(playing, knob)):
