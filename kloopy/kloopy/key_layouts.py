@@ -21,7 +21,8 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .keyboard_layouts import US, known, meant_code, stored_code
+from .keyboard_layouts import US, known, meant_code, stored_code, without_key
+from .macros import write_file
 from .platform_support import make_private
 
 FILE = "key_layouts.json"
@@ -66,6 +67,13 @@ def put(serial: str, key: str, base: Optional[Path] = None) -> None:
     os.replace(tmp, path)
 
 
+def forget(serial: str, base: Optional[Path] = None) -> None:
+    """As if none had been chosen."""
+    data = _load(base)
+    if data.pop(serial, None) is not None:
+        write_file(_path(base), json.dumps(data, indent=2) + "\n")
+
+
 def changes(profile, old: str, new: str) -> List:
     """The places (convert_system.Entry, macros left out) that need another key on the trackball to do the same
     with the layout `new` as with `old`. `profile` holds what the keys mean with `old`."""
@@ -73,6 +81,15 @@ def changes(profile, old: str, new: str) -> List:
 
     return [e for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries
             if e.kind != "macro" and stored_code(e.old, old) != stored_code(e.old, new)]
+
+
+def unreliable(profile, new: str, reads) -> List[int]:
+    """What the setup sends that has no key of its own with the layout `new`. reads: code → what it means then."""
+    from . import convert_system as cs
+
+    odd = set(without_key(new))
+    codes = (reads(e.old) for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries if e.kind != "macro")
+    return list(dict.fromkeys(c for c in codes if c <= 0x1FFF and c & 0xFF in odd))
 
 
 def reads_as(code: int, old: str, new: str) -> int:

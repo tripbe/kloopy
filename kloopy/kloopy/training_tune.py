@@ -9,14 +9,16 @@ same scroll speed feels different at another DPI, so only rounds with the same o
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+import math
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Hashable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from .custom_channel import CustomFwConfig, LiveTelemetry
 from .training import ACCELERATION, DIRECTIONS, MAZE, OWN_GESTURES, SCROLL, SNIPER
 
 ROUNDS = 3  # with a value before its score counts
 CLEARLY = 1.05  # so much better than the value now, or it isn't worth changing
+SURE = 2.0  # standard errors: a smaller difference can be chance
 UP, RIGHT, DOWN = 1, 0, -1  # how it felt: the value should go up, is right, should go down
 
 
@@ -53,10 +55,11 @@ SCROLL_DIV = Knob("drag_scroll_div_v", "Vertical divisor", "", (0.1, 0.2, 0.3, 0
 FLICK = Knob("threshold", "Flick distance", " counts", (15, 20, 30, 40, 50, 65, 80, 100, 130, 170, 220),
              ("Too short: fires too early", "Just right", "Too far to roll"), ("dpi",))
 DPI = Knob("dpi", "Pointer speed", " DPI", (400, 600, 800, 1000, 1200, 1600, 2000, 2400, 3200),
-           ("Too slow", "Just right", "Too fast"), ("accel_enabled",))
+           ("Too slow", "Just right", "Too fast"), ("accel_enabled", "sniper_dpi"))
+MAZE_SNIPER = replace(SNIPER_DPI, others=("accel_enabled", "dpi"))  # only the narrow parts are done with Sniper
 KNOBS: Dict[str, Tuple[Knob, ...]] = {
-    SNIPER: (SNIPER_DPI,), ACCELERATION: (ACCEL_LIMIT, ACCEL_OFFSET), SCROLL: (SCROLL_DIV,),
-    DIRECTIONS: (FLICK,), OWN_GESTURES: (FLICK,), MAZE: (DPI, SNIPER_DPI),
+    SNIPER: (SNIPER_DPI,), ACCELERATION: ACCEL, SCROLL: (SCROLL_DIV,),
+    DIRECTIONS: (FLICK,), OWN_GESTURES: (FLICK,), MAZE: (DPI, MAZE_SNIPER),
 }
 
 
@@ -82,14 +85,14 @@ def with_value(cfg: CustomFwConfig, knob: Knob, to: float) -> CustomFwConfig:
     elif knob.key == "threshold":
         cfg.gestures.threshold = int(to)
     else:
-        setattr(cfg.hardware, knob.key, int(to) if knob is SNIPER_DPI else float(to))
+        setattr(cfg.hardware, knob.key, int(to) if knob.key == "sniper_dpi" else float(to))
     return cfg
 
 
 def steps(knob: Knob, tel: Optional[LiveTelemetry] = None) -> List[float]:
     """The values this trackball can have."""
     low, high = knob.steps[0], knob.steps[-1]
-    if tel is not None and knob in (DPI, SNIPER_DPI):
+    if tel is not None and knob.key in ("dpi", "sniper_dpi"):
         high = tel.dpi_max
         if knob is DPI or tel.protocol_version < 2:  # newer firmware slows Sniper down further by itself
             low = tel.dpi_min
@@ -134,6 +137,19 @@ def rounds(runs: Sequence[dict], cfg: CustomFwConfig, knob: Knob) -> List[dict]:
 
 
 # ---- the suggestion ----
+def surely_better(scores: Mapping[Hashable, Sequence[float]], a: Hashable, b: Hashable) -> bool:
+    """Whether `a` is clearly better than `b`, and by more than the scores of one and the same thing scatter."""
+    means = {k: sum(v) / len(v) for k, v in scores.items() if v}
+    if means[a] <= 0 or means[a] < CLEARLY * means[b]:
+        return False
+    if means[b] <= 0:
+        return True
+    off = [x / means[k] - 1 for k, v in scores.items() for x in v if means.get(k)]
+    free = len(off) - sum(1 for m in means.values() if m)
+    scatter = math.sqrt(sum(x * x for x in off) / free) if free > 0 else 0.0
+    return means[a] / means[b] - 1 >= SURE * scatter * math.sqrt(1 / len(scores[a]) + 1 / len(scores[b]))
+
+
 class Advice(NamedTuple):
     kind: str  # "keep": change to value for good; "try": play a round with it; "stay"; "more": play on
     value: Optional[float]
@@ -159,7 +175,8 @@ def advice(runs: Sequence[dict], cfg: CustomFwConfig, knob: Knob, tel: Optional[
 
     enough = [v for v, ts in by_value.items() if len(ts) >= ROUNDS]
     if now in enough:
-        better = [v for v in enough if v != now and feel(v) == RIGHT and mean(v) >= CLEARLY * mean(now)]
+        scores = {v: [t["score"] for t in ts] for v, ts in by_value.items()}
+        better = [v for v in enough if v != now and feel(v) == RIGHT and surely_better(scores, v, now)]
         if better:
             best = max(better, key=mean)
             return Advice("keep", best, f"You do better with {knob.text(best)}. Yours is {knob.text(now)}.")
@@ -169,12 +186,16 @@ def advice(runs: Sequence[dict], cfg: CustomFwConfig, knob: Knob, tel: Optional[
         seen.add(at)
         at = next_value(knob, at, feel(at), tel)
         at = None if at is None else round(at, 2)
+        if at is not None and any(at <= v if feel(v) == UP else at >= v for v in seen):
+            at = None  # past a value that felt wrong the other way: yours is in between
     if at is None or at in seen:  # nothing further, or two neighbours that both feel wrong
         return Advice("stay", None, f"Nothing suits you clearly better than {knob.text(now)}.")
     if at != now:
         left = ROUNDS - len(by_value.get(at, ()))
         if left > 0:
             return Advice("try", at, f"Try {knob.text(at)}: {left} round{'s' if left > 1 else ''} to be sure.")
+        if all(t["feel"] is None for t in by_value[at]):
+            return Advice("more", None, f"Say how {knob.text(at)} felt for a suggestion.")
         left = ROUNDS - len(by_value[now])
         if left > 0:
             return Advice("try", now, f"{knob.text(at)} felt right. To compare: {left} more round"
@@ -260,14 +281,15 @@ def set_advice(runs: Sequence[dict], cfg: CustomFwConfig, knobs: Sequence[Knob])
 
     if left(now):
         return SetAdvice("more", now, f"To compare: {times(left(now))} with your values.")
-    better = [v for v in sets if v != now and not wrong(v) and mean(v) >= CLEARLY * mean(now)]
-    sure = [v for v in better if not left(v)]
+    scores = {v: [s for s, _ in rounds_] for v, rounds_ in sets.items()}
+    better = [v for v in sets if v != now and not wrong(v) and mean(v) > 0 and mean(v) >= CLEARLY * mean(now)]
+    sure = [v for v in better if not left(v) and surely_better(scores, v, now)]
     if sure:
         best = max(sure, key=mean)
         return SetAdvice("keep", best, f"You do better with {name(best)}.")
     if better:
         best = max(better, key=mean)
-        return SetAdvice("try", best, f"It went well with {name(best)}: {times(left(best))} to be sure.")
+        return SetAdvice("try", best, f"It went well with {name(best)}: {times(left(best) or 1)} to be sure.")
     if default != now and left(default):
         return SetAdvice("try", default, f"Try the defaults: {times(left(default))} to compare.")
     return SetAdvice("stay", None, "Nothing you tried went clearly better than your values.")

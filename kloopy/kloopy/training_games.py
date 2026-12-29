@@ -23,6 +23,7 @@ from .custom_channel import CustomFwConfig
 from .explain_pictures import BlindPicture, MazePicture, SpeedPicture
 from .training import BLIND, GAMES, LONG, MAZE, SNIPER, SPEED
 from .training_targets import Round, Spot, spots
+from .training_tune import surely_better
 
 GAME_NAMES = {BLIND: "Blind test", SPEED: "Find your speed", MAZE: "Maze"}
 # title, what it is for, more about it, the page for the setting, what to do
@@ -50,9 +51,9 @@ def game_pictures():
 
 
 # ---- find your speed ----
-def speeds_around(now: int, count: int = 5) -> List[int]:
-    """The nearest ones to the speed in use, by ratio."""
-    near = sorted(SPEEDS, key=lambda d: abs(math.log(d / max(1, now))))[:count]
+def speeds_around(now: int, count: int = 5, low: int = 0, high: int = 99999) -> List[int]:
+    """The nearest ones to the speed in use, by ratio, that this trackball can have."""
+    near = sorted((d for d in SPEEDS if low <= d <= high), key=lambda d: abs(math.log(d / max(1, now))))[:count]
     return sorted(near)
 
 
@@ -72,6 +73,8 @@ def suggestion(scores: Dict[int, List[float]], now: int) -> Tuple[Optional[int],
     nearest = min(enough, key=lambda d: abs(math.log(d / max(1, now))))
     if best == nearest or enough[best] < CLEARLY * enough[nearest]:
         return None, f"Your {now} DPI suit you: no other speed is clearly better."
+    if not surely_better({d: scores[d] for d in enough}, best, nearest):
+        return None, f"{best} DPI went best, but that can be chance. A few more rounds will tell."
     return best, f"You do best with {best} DPI. Yours is {now} DPI."
 
 
@@ -413,6 +416,7 @@ class GamesMixin:
         def begin() -> bool:
             if self._trial is None:
                 self._trial = training.Trial(self.client, self._serial)
+                self._tel = self.client.probe_telemetry()
             return True
         if not self._try(begin):
             return
@@ -430,6 +434,13 @@ class GamesMixin:
         cfg.hardware.dpi_presets[cfg.hardware.active_dpi_index % len(cfg.hardware.dpi_presets)] = dpi
         return cfg
 
+    def _another(self, mine: int, factors: Sequence[float], least: int) -> int:
+        """Another speed that this trackball can have, never the same one."""
+        tel = self._tel
+        low, high = max(least, tel.dpi_min if tel is not None else 0), min(4000, tel.dpi_max if tel is not None else 4000)
+        found = [max(low, min(high, round(mine * f / 50) * 50)) for f in factors]
+        return next((d for d in found if abs(d - mine) >= 0.1 * mine), found[-1])
+
     def _deal_blind(self) -> None:
         """The own setting and another one, as A and B in any order."""
         self._what = COMPARED[self._choices[BLIND].checkedId()]
@@ -440,12 +451,12 @@ class GamesMixin:
             other.hardware.accel_enabled = not hw.accel_enabled
             names = [f"acceleration {'on' if c.hardware.accel_enabled else 'off'}" for c in (mine, other)]
         elif self._what == POINTER:
-            dpi = round(self._dpi_now() * (1.35 if higher else 0.74) / 50) * 50
-            other = self._with_dpi(max(200, min(4000, dpi)))
-            names = [f"{d} DPI" for d in (self._dpi_now(), max(200, min(4000, dpi)))]
+            dpi = self._another(self._dpi_now(), (1.35, 0.74) if higher else (0.74, 1.35), 200)
+            other = self._with_dpi(dpi)
+            names = [f"{d} DPI" for d in (self._dpi_now(), dpi)]
         else:
             other = copy.deepcopy(mine)
-            other.hardware.sniper_dpi = max(100, min(4000, round(hw.sniper_dpi * (1.6 if higher else 0.6) / 50) * 50))
+            other.hardware.sniper_dpi = self._another(hw.sniper_dpi, (1.6, 0.6) if higher else (0.6, 1.6), 100)
             names = [f"Sniper at {c.hardware.sniper_dpi} DPI" for c in (mine, other)]
         self._small = self._what == SLOW
         self._tried = [(names[0], mine), (names[1], other)]
@@ -455,7 +466,9 @@ class GamesMixin:
 
     def _deal_speeds(self) -> None:
         """One target for each speed, in any order and all about as far."""
-        speeds = speeds_around(self._dpi_now())
+        tel = self._tel
+        speeds = speeds_around(self._dpi_now(), low=tel.dpi_min, high=tel.dpi_max) if tel is not None else \
+            speeds_around(self._dpi_now())
         self._rng.shuffle(speeds)
         self._tried = [(f"{d} DPI", self._with_dpi(d)) for d in speeds]
         self._speeds = speeds
@@ -511,8 +524,11 @@ class GamesMixin:
             x, y = r.targets[0]
             distance = math.hypot((x - 0.5) * self.field.width(), (y - 0.5) * self.field.height())
             found.append([dpi, round(score(distance, 2 * self.field.radius, r.each, r.missed), 2)])
-        self._record({"speeds": found})
-        scores = training_stats.speed_scores(training_stats.load().get(SPEED, []))
+        accel = bool(self._trial.before.hardware.accel_enabled)
+        self._record({"speeds": found, "accel": accel})
+        scores = training_stats.speed_scores(training_stats.load().get(SPEED, []), accel)
+        if self._tel is not None:  # rounds with another trackball may have had other speeds
+            scores = {d: v for d, v in scores.items() if self._tel.dpi_min <= d <= self._tel.dpi_max}
         now = self._dpi_now()
         best, words = suggestion(scores, now)
         self._chosen = (f"{best} DPI", self._with_dpi(best)) if best else None
@@ -555,8 +571,9 @@ class GamesMixin:
         stored = self._try(keep)
         if self._gone:
             return
-        if stored:
-            self._kept = f"The trackball now has: {name}."
+        key = "dpi" if self.now == SPEED else {ACCEL: "accel_enabled", POINTER: "dpi", SLOW: "sniper_dpi"}[self._what]
+        self._note_kept(key, f"The trackball now has: {name}." if stored else
+                        f"The trackball stored something else than “{name}”: look at its settings.")
         self._exercise_done()
 
     def _maze_section(self, section: int) -> None:

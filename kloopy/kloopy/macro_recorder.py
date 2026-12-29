@@ -2,25 +2,31 @@
 
 from __future__ import annotations
 
-from typing import List, NamedTuple, Optional, Set
+from typing import Callable, Dict, List, NamedTuple, Optional, Set, Union
 
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtGui import QGuiApplication, QKeyEvent
 from PyQt6.QtWidgets import QPushButton, QWidget
 
-from . import platform_support
+from . import keyboard_layouts, platform_support
 from .macros import MAX_DELAY_MS, MacroStep, simplify_presses
 from .qt_keys import qmk_for_qt_key
 
 SHIFTS = (0xE1, 0xE5)
+LEVELS = (0xE1, 0xE5, 0xE6)  # with these a key types another sign: Shift, AltGr
+CTRL, ALT = (0xE0, 0xE4), (0xE2, 0xE6)
+# where the signs are on a US keyboard, without and with Shift
+US_SIGNS = {**{0x1E + i: ("1234567890"[i], "!@#$%^&*()"[i]) for i in range(10)},
+            0x2D: "-_", 0x2E: "=+", 0x2F: "[{", 0x30: "]}", 0x31: "\\|", 0x33: ";:", 0x34: "'\"", 0x35: "`~",
+            0x36: ",<", 0x37: ".>", 0x38: "/?"}
 MODIFIERS = range(0xE0, 0xE8)
 LONG_PAUSE_MS = 1000  # a pause this long between two letters is meant, so it splits the text
 HELD_MS = 500  # a letter held this long is meant as holding the key
 
 
 class KeyEvent(NamedTuple):
-    kind: str  # "down" or "up"
-    code: int
+    kind: str  # "down", "up", or "text": a sign that isn't the same key on every keyboard
+    code: Union[int, str]
     ms: int
 
 
@@ -46,6 +52,12 @@ def _typed_runs(events: List[KeyEvent], split_ms: Optional[int]) -> List[List[in
             held.discard(code)
             typed.discard(code)
             continue
+        if kind == "text":
+            if split_ms is not None and last is not None and ms - last >= split_ms:
+                runs.append([])
+            runs[-1].append(i)
+            last = ms
+            continue
         up = next((e.ms for e in events[i + 1:] if e.kind == "up" and e.code == code), ms)
         shift = any(s in held for s in SHIFTS)
         if _char(code, shift) and not held - set(SHIFTS) and up - ms < HELD_MS:
@@ -59,7 +71,7 @@ def _typed_runs(events: List[KeyEvent], split_ms: Optional[int]) -> List[List[in
             if code not in SHIFTS:
                 runs.append([])
                 last = None
-    return [r for r in runs if len(r) > 1]
+    return [r for r in runs if len(r) > 1 or r and events[r[0]].kind == "text"]
 
 
 def _shift_spans(events: List[KeyEvent]):
@@ -110,6 +122,7 @@ def steps_from_events(events: List[KeyEvent], min_delay_ms: Optional[int], taps:
             pause(e.ms)
             spans = [(d, u) for d, u in _shift_spans(events)]
             out.append(MacroStep("text", "".join(
+                events[k].code if events[k].kind == "text" else
                 _char(events[k].code, any(d < k < u for d, u in spans)) for k in run)))
             last_ms = events[ends[run[-1]]].ms
         elif i not in swallowed and i not in skip:
@@ -138,8 +151,11 @@ class MacroRecorderButton(QPushButton):
         self.combine_taps = True
         self.join_text = True
         self._events: List[KeyEvent] = []
-        self._held: List[int] = []
+        self._held: List[int] = []  # what is down in the recording
+        self._parked: List[int] = []  # Shift and AltGr that are down only on the keyboard: a sign was typed with them
+        self._down: Dict[int, Optional[int]] = {}  # key on the keyboard → what its press was recorded as
         self._unknown: List[str] = []
+        self.layout: Callable[[], str] = lambda: keyboard_layouts.US  # of the macro this goes into
         self.toggled.connect(self._on_toggled)
         # The grab covers Kloopy's own windows only: when a shortcut opens a launcher, the rest
         # of the typing goes there.
@@ -147,7 +163,7 @@ class MacroRecorderButton(QPushButton):
 
     def _on_toggled(self, on: bool) -> None:
         if on:
-            self._events, self._held, self._unknown = [], [], []
+            self._clear()
             self.setText(self.REC_TEXT)
             self.grabKeyboard()
             self.started.emit()
@@ -166,8 +182,12 @@ class MacroRecorderButton(QPushButton):
         """Stop and keep what was recorded; nothing happens when it isn't recording."""
         self.setChecked(False)
 
-    def cancel(self) -> None:
+    def _clear(self) -> None:
         self._events, self._held, self._unknown = [], [], []
+        self._parked, self._down = [], {}
+
+    def cancel(self) -> None:
+        self._clear()
         self.setChecked(False)
 
     def _on_focus_window(self, window) -> None:
@@ -197,33 +217,91 @@ class MacroRecorderButton(QPushButton):
         self.stop()  # another page was opened, or the window closes
         super().hideEvent(event)
 
-    def feed(self, kind: str, qt_key: int, timestamp_ms: int, text: str = "") -> None:
-        """Record one key event (also used by tests)."""
-        kc = qmk_for_qt_key(qt_key, platform_support.IS_MACOS)
-        if kc is None:
-            if kind == "down" and text.strip() and text not in self._unknown:
-                self._unknown.append(text)
+    def feed(self, kind: str, qt_key: int, timestamp_ms: int, text: str = "", key: int = 0) -> None:
+        """Record one key event (also used by tests). key: which one on the keyboard, 0 = not known. Its release can
+        come with another qt_key than its press, when Shift was let go in between."""
+        kc, key = qmk_for_qt_key(qt_key, platform_support.IS_MACOS), key or -qt_key
+        if kind == "up":
+            kc = self._down.pop(key, kc)
+            if kc in self._parked:
+                self._parked.remove(kc)
+            elif kc in self._held:
+                self._held.remove(kc)
+                self._events.append(KeyEvent("up", kc, timestamp_ms))
             return
-        if kind == "down":
-            if kc in self._held:
-                return  # auto-repeat
-            self._held.append(kc)
-        else:
-            if kc not in self._held:
+        if key in self._down:
+            return  # auto-repeat
+        sign = self._sign(kc, text)
+        self._down[key] = None if sign else kc
+        if sign:
+            if keyboard_layouts.cannot_type(sign, self.layout()):
+                if sign not in self._unknown:
+                    self._unknown.append(sign)
                 return
-            self._held.remove(kc)
-        self._events.append(KeyEvent(kind, kc, timestamp_ms))
+            self._park(timestamp_ms)
+            self._events.append(KeyEvent("text", sign, timestamp_ms))
+            return
+        if kc is None or kc in self._held:
+            return
+        if kc not in MODIFIERS:  # a key after a sign: it is pressed with them again
+            for m in self._parked:
+                self._held.append(m)
+                self._events.append(KeyEvent("down", m, timestamp_ms))
+            self._parked = []
+        self._held.append(kc)
+        self._events.append(KeyEvent("down", kc, timestamp_ms))
+
+    def _sign(self, kc: Optional[int], text: str) -> str:
+        """The character, if this press typed one that a key step can't stand for: signs are on other keys on other
+        keyboards, and the trackball has to press the one of this keyboard. "": record the key."""
+        if len(text) != 1 or not text.isprintable() or text == " ":
+            return ""
+        down = {*self._held, *self._parked}
+        ctrl, alt = down.intersection(CTRL), down.intersection(ALT)
+        if ctrl and alt and platform_support.IS_WINDOWS:
+            ctrl = alt = set()  # that is how AltGr arrives there
+        if platform_support.IS_MACOS or alt == {0xE6}:
+            alt = set()  # Option and AltGr type signs
+        if ctrl or alt or down & {0xE3, 0xE7}:
+            return ""  # a shortcut
+        if kc is None:
+            return text
+        if 0x04 <= kc <= 0x1D:
+            return "" if text.lower() == _char(kc, False) else text  # Caps Lock is recorded as a key
+        shift = bool(down.intersection(SHIFTS))
+        if self.layout() == keyboard_layouts.US or not shift and text.isdigit():
+            return "" if kc not in US_SIGNS or US_SIGNS[kc][shift] == text else text
+        return text
+
+    def _park(self, ms: int) -> None:
+        """The macro's own keys for a sign bring their Shift or AltGr: the held one ends before it."""
+        levels = [m for m in self._held if m in LEVELS or m in (*CTRL, *ALT)]
+        for m in reversed(levels):
+            if any(e.kind != "up" for e in self._events[self._pressed_at(m) + 1:] if e.code not in levels):
+                self._events.append(KeyEvent("up", m, ms))
+            else:
+                del self._events[self._pressed_at(m)]
+            self._held.remove(m)
+            self._parked.append(m)
+
+    def _pressed_at(self, kc: int) -> int:
+        return max(i for i, e in enumerate(self._events) if e.kind == "down" and e.code == kc)
 
     def steps_from_events(self, events: List[KeyEvent]) -> List[MacroStep]:
         return steps_from_events(events, self.min_delay_ms if self.record_delays else None,
                                  self.combine_taps, self.join_text and self.combine_taps)
+
+    @staticmethod
+    def _key_of(event: QKeyEvent) -> int:
+        """macOS has no scan codes; its virtual keys are the places on the keyboard."""
+        return event.nativeScanCode() or (event.nativeVirtualKey() + 1 if platform_support.IS_MACOS else 0)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if not self.isChecked():
             super().keyPressEvent(event)
             return
         if not event.isAutoRepeat():
-            self.feed("down", event.key(), event.timestamp(), event.text())
+            self.feed("down", event.key(), event.timestamp(), event.text(), self._key_of(event))
         event.accept()
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802
@@ -231,5 +309,5 @@ class MacroRecorderButton(QPushButton):
             super().keyReleaseEvent(event)
             return
         if not event.isAutoRepeat():
-            self.feed("up", event.key(), event.timestamp())
+            self.feed("up", event.key(), event.timestamp(), key=self._key_of(event))
         event.accept()

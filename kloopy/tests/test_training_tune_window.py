@@ -11,12 +11,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import test_button_test as tb  # noqa: E402
 import test_training_window as ttw  # noqa: E402
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 
 from kloopy import training, training_stats  # noqa: E402
+from kloopy import training_accel as ta  # noqa: E402
 from kloopy import training_tune as tt  # noqa: E402
+from kloopy import training_tune_row as tr  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402
 from kloopy.hid_device import HidDeviceError  # noqa: E402
 from kloopy.training import ACCELERATION, DIRECTIONS, MAZE, SCROLL, SNIPER  # noqa: E402
@@ -133,11 +136,11 @@ class TuneTests(ttw.WindowTests):
         for _ in range(2):
             self.assertEqual(dlg.tune_bar.isHidden(), not dlg._accel[dlg._round])
             self.targets(dlg, 2)
-        self.assertEqual(len([q for q in dlg.questions if not q.isHidden()]), 2)
+        self.assertTrue(all(q.isHidden() for q in dlg.questions))
         self.assertFalse(dlg.btn_keep.isHidden())
-        dlg.questions[0].row.btn_high.click()
-        self.assertFalse(dlg.questions[0].btn_keep.isHidden())
-        self.assertTrue(dlg.questions[1].btn_keep.isHidden())
+        self.assertTrue(dlg.set_panel.btn_keep.isHidden())
+        dlg.set_panel.rows[0].btn_high.click()
+        self.assertFalse(dlg.set_panel.btn_keep.isHidden())
         QTest.keyClick(dlg, Qt.Key.Key_K)  # acceleration itself, without the value that was only picked
         self.assertNotEqual(self.live().hardware.accel_enabled, before.hardware.accel_enabled)
         now = self.live()
@@ -190,8 +193,7 @@ class TuneTests(ttw.WindowTests):
                 self.begin(dlg, ACCELERATION)
                 self.accel_round(dlg)
                 self.assertTrue(dlg.curve.isHidden())
-            words = dlg.questions[1].lbl_advice.text()
-            self.assertIn("inches per second", words)
+            self.assertIn("inches per second", dlg.set_panel.lbl_measured.text())
             self.leave(dlg)
         runs = training_stats.load()[ACCELERATION]
         self.assertEqual([len(r["speeds_to"]) for r in runs], [4, 4])
@@ -201,7 +203,7 @@ class TuneTests(ttw.WindowTests):
             dlg = self.open()
             self.begin(dlg, ACCELERATION)
             self.accel_round(dlg)
-            dlg.questions[0].row.btn_high.click()
+            dlg.set_panel.rows[0].btn_high.click()
             QTest.keyClick(dlg, Qt.Key.Key_T)
             self.accel_round(dlg)
             self.leave(dlg)
@@ -217,6 +219,136 @@ class TuneTests(ttw.WindowTests):
             self.assertIsNone(dlg.curve.speed)
             self.leave(dlg)
         self.assertNotIn("speeds_to", training_stats.load()[ACCELERATION][0])
+
+    def store(self, *values):
+        """The user's own values."""
+        client = CustomChannelClient(self.main.xfer)
+        cfg = tt.with_values(client.read_all(), tt.ACCEL, values)
+        cfg.hardware.accel_enabled = True
+        client.write_hardware(cfg.hardware)
+        client.commit_eeprom()
+        return self.live()
+
+    def to_the_on_part(self, dlg):
+        if not dlg._accel[dlg._round]:
+            self.targets(dlg, 2)
+
+    def test_all_four_values_during_the_round(self):
+        before = self.store(0.3, 3, 0.4, 3)
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        self.to_the_on_part(dlg)
+        self.assertFalse(dlg.btn_own.isEnabled())
+        self.assertFalse(dlg.btn_defaults.isHidden())
+        QTest.keyClicks(dlg, "-hcv")
+        self.assertEqual(tt.values(self.live(), tt.ACCEL), (0.25, 4, 0.6, 2))
+        self.assertEqual(dlg.curve.values(), (2, 0.6, 4, 0.25))
+        QTest.keyClicks(dlg, "d")
+        self.assertEqual(tt.values(self.live(), tt.ACCEL), tt.defaults(tt.ACCEL))
+        self.assertFalse(dlg.btn_defaults.isEnabled())
+        QTest.keyClicks(dlg, "m")
+        self.assertEqual(self.live(), before)
+        QTest.keyClicks(dlg, "d")
+        self.accel_round(dlg)
+        self.assertIn("the defaults", dlg.lbl_round.text())
+        self.assertEqual(self.live(), before)
+        dlg.reject()
+        CustomChannelClient(self.main.xfer).reload_eeprom()
+        self.assertEqual(self.live(), before)
+        self.assertEqual(len(training_stats.load()[ACCELERATION][0]["tried"]), 4)
+
+    def test_no_defaults_button_with_the_defaults(self):
+        self.store(*tt.defaults(tt.ACCEL))
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        self.to_the_on_part(dlg)
+        self.assertTrue(dlg.btn_defaults.isHidden())
+        self.accel_round(dlg)
+        self.assertTrue(dlg.set_panel.sets["D"][0].isHidden())
+
+    def test_any_values_can_be_tried_and_kept_at_once(self):
+        before = self.store(0.3, 3, 0.4, 3)
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        self.accel_round(dlg)
+        p = dlg.set_panel
+        self.assertIn("your values", p.lbl_advice.text())
+        self.assertIn("Both", dlg.btn_repeat.text())
+        QTest.keyClicks(dlg, "+lxb")
+        free = (0.4, 2.5, 0.3, 4)
+        self.assertEqual(tuple(dlg._picked), free)
+        QTest.keyClicks(dlg, "t")
+        self.assertEqual(tt.values(self.live(), tt.ACCEL), free)
+        self.accel_round(dlg)  # only the part with acceleration
+        self.assertEqual(p.played, free)
+        QTest.keyClicks(dlg, "r")
+        self.assertEqual(tuple(dlg._picked), free)
+        with mock.patch.object(dlg._trial, "keep", wraps=dlg._trial.keep) as keep:
+            QTest.keyClicks(dlg, "n")
+            keep.assert_called_once()
+        self.assertIn("Stored", p.lbl_advice.text())
+        self.assertTrue(p.btn_keep.isHidden())
+        dlg.reject()
+        CustomChannelClient(self.main.xfer).reload_eeprom()
+        self.assertEqual(self.live(), tt.with_values(before, tt.ACCEL, free))
+
+    def test_answers_lead_on_from_the_round(self):
+        self.store(0.3, 3, 0.4, 3)
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        self.to_the_on_part(dlg)
+        QTest.keyClicks(dlg, "c")
+        self.accel_round(dlg)
+        p = dlg.set_panel
+        self.assertEqual(p.which.checkedId(), 2)  # the one that isn't the user's own
+        QTest.keyClicks(dlg, "e")
+        self.assertEqual(tuple(dlg._picked), (0.3, 3, 0.4, 3))
+        QTest.keyClicks(dlg, "aq")
+        self.assertEqual(p.which.checkedId(), 3)
+        self.assertEqual(tuple(dlg._picked), (0.3, 3, 0.4, 4))
+        self.leave(dlg)
+        tried = training_stats.load()[ACCELERATION][0]["tried"]
+        self.assertEqual([t["feel"] for t in tried], [None, None, tt.DOWN, tt.UP])
+
+    def test_the_defaults_are_suggested(self):
+        self.store(0.3, 3, 0.4, 3)
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        for n in range(tt.ROUNDS):
+            self.accel_round(dlg)
+            if n < tt.ROUNDS - 1:
+                QTest.keyClicks(dlg, "t")
+        self.assertIn("defaults", dlg.set_panel.lbl_advice.text())
+        self.assertIn("the Defaults", dlg.btn_repeat.text())
+        QTest.keyClicks(dlg, "t")
+        self.assertEqual(tt.values(self.live(), tt.ACCEL), tt.defaults(tt.ACCEL))
+
+    def test_the_measured_offset_is_one_click(self):
+        self.store(0.2, 7, 0.25, 2)
+        with mock.patch.object(ttw.tw, "counts_per_pixel", lambda *a: 1.0):
+            dlg = self.open()
+            self.begin(dlg, ACCELERATION)
+            self.accel_round(dlg)
+            QTest.keyClicks(dlg, "t")
+            self.accel_round(dlg)
+            b = dlg.set_panel.sets["O"][0]
+            self.assertFalse(b.isHidden())
+            QTest.keyClicks(dlg, "o")
+            self.assertEqual(dlg._picked[1], dlg._measured)
+            self.assertLess(dlg._measured, 7)
+
+    def test_unused_rows_take_no_room(self):
+        dlg = self.open()
+        self.begin(dlg, MAZE)
+        height = dlg.maze.height()
+        tb.qt_app().processEvents()
+        self.assertEqual(dlg.maze.height(), height)
+
+    def test_every_key_has_one_button(self):
+        dlg = self.open()
+        self.store(0.3, 3, 0.4, 3)
+        keys = [k for pair in tr.CHANGE_KEYS for k in pair] + [*ta.FEEL_KEYS, ta.NEXT_KEY, ta.KEEP_KEY, *dlg.set_panel.sets, "K", "T"]
+        self.assertEqual(len(keys), len(set(keys)))
 
     def test_unplugged_after_a_round(self):
         dlg = self.open()

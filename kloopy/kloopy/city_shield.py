@@ -145,7 +145,7 @@ class Game:
                 self.hit += 1
                 self._points(ROCKET_POINTS * self.times)
                 self.bursts.append(Burst(r.x, r.y, size=BURST * 0.7))
-        if not (self.rockets or self._to_come or self.shots or self.bursts) and any(self.cities):
+        if not (self.rockets or self._to_come or self.shots or self.bursts) and (any(self.cities) or self._spare):
             self._wave_done()
 
     @property

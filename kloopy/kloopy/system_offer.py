@@ -17,10 +17,13 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from . import convert_system as cs
+from . import key_layouts
 from . import system_switch as sw
 from .convert_dialog import Choice
 from .custom_channel import CustomFwConfig
+from .keyboard_layouts import LAYOUTS, US, detect
 from .macro_presets import system_for_this_computer
+from .plain_text import QMessageBox
 
 CLOSED_KEY = "system_offer_closed"  # in the UI state: fingerprints of setups the line was closed for
 MOST_CLOSED = 20
@@ -122,7 +125,7 @@ class SystemOfferMixin:
         if seen == self._setup_seen:
             return
         saved, self._setup_seen = self._setup_seen is not None, seen
-        here, system = system_for_this_computer(), sw.system_of(profile)
+        here, system = system_for_this_computer(), sw.system_of(profile, system_for_this_computer())
         model_id, serial = self.model.model_id, self._serial or ""
         memory = self._setups().get(model_id, serial)
         own = sw.is_own(profile, memory)
@@ -162,9 +165,12 @@ class SystemOfferMixin:
         if self._real_device() is None:
             self._report("The trackball is no longer connected.", 6000)
             return False
+        if not self._layout_known():
+            return False
         before = self._snapshot()
         before.profile.kde_mouse = None  # those belong to this computer
-        source, target = sw.system_of(before.profile), system_for_this_computer()
+        target = system_for_this_computer()
+        source = sw.system_of(before.profile, target)
         if source in (None, target):  # changed since the line was shown
             self._system_setup_read()
             return False
@@ -173,6 +179,27 @@ class SystemOfferMixin:
         if res.of(cs.CHECK):
             return self.open_converted(res, before.profile, "Your setup", path, choice, switched=True)
         return self._write_switched(before, res, choice, path)
+
+    def _layout_known(self) -> bool:
+        """What a stored key means depends on the keyboard layout. If none was chosen here and this computer's
+        would read some shortcuts differently, ask before converting the wrong ones. False: cancelled."""
+        here = detect()
+        if here in (None, US) or not self._serial or key_layouts.chosen(self._serial) is not None:
+            return True
+        n = len(key_layouts.changes(self._snapshot().profile, US, here))
+        if not n:
+            return True
+        yes, no, cancel = (getattr(QMessageBox.StandardButton, b) for b in ("Yes", "No", "Cancel"))
+        answer = QMessageBox.question(
+            self, "Which Keyboard Layout?",
+            f"This computer seems to use the keyboard layout “{LAYOUTS[here].name}”. For this trackball none is chosen here, "
+            f"and {n} of its shortcuts would mean something else with it.\n\nUse “{LAYOUTS[here].name}”? "
+            "“No” means US.", yes | no | cancel, yes)
+        if answer == yes:
+            return self.choose_key_layout(here)
+        if answer == no:
+            key_layouts.put(self._serial, US)
+        return answer == no
 
     def _write_switched(self, before, res, choice: Choice, path: Path) -> bool:
         """Nothing is open: straight to the trackball."""
@@ -185,6 +212,11 @@ class SystemOfferMixin:
         res.profile.name = f"Your setup for {choice.new}"
         ch = compare(before, new)
         if ch and not self._write_previewed(new, ch, None, PreviewState(res.profile, path, None, before, None)):
+            return False
+        if ch and self._parts_failed:
+            self._setup_seen = None  # half of it is there: not a setup to remember
+            self._warn("Only Partly Switched", "Some shortcuts couldn't be written. Undo brings the old ones back; "
+                                               "then switch again.")
             return False
         if self._learn_switch(before.profile, res.profile, res.entries, undo=bool(ch)):
             self._report(f"Switched to {choice.new}: {ch.summary()}. Undo brings the old shortcuts back." if ch else
@@ -203,10 +235,11 @@ class SystemOfferMixin:
         if undo:
             step = self._undo_stack.pop()  # of the write just now
 
-            def back() -> None:
-                self._undo_step(step)
-                if self.keymap == step.profile.keymap:
-                    self._remember_setup(model_id, serial, old)
+            def back() -> bool:
+                if not self._undo_step(step):
+                    return False
+                self._remember_setup(model_id, serial, old)
+                return True
 
             self._push_undo(back)
         self._system_setup_read()

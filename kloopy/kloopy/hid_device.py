@@ -784,6 +784,13 @@ class PloopyDevice:
             out += resp[4 : 4 + n]
         return bytes(out)
 
+    def macros_half_written(self) -> bool:
+        """The last write was interrupted: a mix is stored, and the trackball plays no macros (see below)."""
+        size = self.info.macro_buffer_size if self.info else 0
+        if not size:
+            return False
+        return self._xfer(CMD_MACRO_GET_BUFFER, (size - 1) >> 8, (size - 1) & 0xFF, 1)[4] != 0
+
     def write_macro_buffer(self, data: bytes) -> None:
         """Write data to the start of the macro storage, then read it back to check."""
         size = self.info.macro_buffer_size if self.info else 0
@@ -896,6 +903,9 @@ class MockPloopyDevice:
 
     def read_macros_raw(self, count: int) -> bytes:
         return bytes(self._macro_buf)
+
+    def macros_half_written(self) -> bool:
+        return bool(self._macro_buf) and self._macro_buf[-1] != 0
 
     def write_macro_buffer(self, data: bytes) -> None:
         if len(data) > len(self._macro_buf):

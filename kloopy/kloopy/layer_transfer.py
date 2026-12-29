@@ -13,9 +13,9 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from .custom_channel import WheelLayerConfig
+from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, WheelLayerConfig
 from .handedness import can_mirror
 from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, remap_layer_key
 from .macros import MacroSlot
@@ -31,6 +31,7 @@ class FileLayer:
     keys: List[int]
     wheel: Optional[WheelLayerConfig] = None
     cols: Optional[int] = None  # cells the file really had, when not the model's count
+    long: Optional[List[int]] = None  # its long flicks; None: the file doesn't say
 
 
 def _macro_slot(kc: int) -> Optional[int]:
@@ -46,8 +47,11 @@ def file_layers(profile) -> List[FileLayer]:
         if wheel is None and profile.custom_config is not None and idx < len(profile.custom_config.wheels.layers):
             wheel = profile.custom_config.wheels.layers[idx]
         name = profile.layer_names[pos] if pos < len(profile.layer_names) else f"Layer {idx}"
+        long, cfg = profile.layer_long.get(idx), profile.custom_config
+        if long is None and cfg is not None and cfg.long is not None and idx < len(cfg.long.keys):
+            long = cfg.long.keys[idx]
         out.append(FileLayer(idx, name, list(profile.keymap[pos]), copy.deepcopy(wheel),
-                             getattr(profile, "layer_cols", {}).get(idx)))
+                             getattr(profile, "layer_cols", {}).get(idx), None if long is None else list(long)))
     return out
 
 
@@ -68,8 +72,20 @@ def file_macros(profile) -> Dict[int, MacroSlot]:
     return {i: m for i, m in enumerate(profile.macros or []) if m.steps}
 
 
+def wheel_keys(wheel: Optional[WheelLayerConfig]) -> List[int]:
+    """The keys its turning sends."""
+    if wheel is None:
+        return []
+    return [getattr(wheel, f"{side}_{way}") for side in ("left", "right") for way in ("cw", "ccw")
+            if getattr(wheel, f"{side}_mode") == WHEEL_MODE_CUSTOM_KEYS]
+
+
+def _codes(layer: FileLayer) -> List[int]:
+    return [*layer.keys, *wheel_keys(layer.wheel), *(layer.long or ())]
+
+
 def used_macros(layers: Sequence[FileLayer]) -> List[int]:
-    return sorted({s for layer in layers for s in map(_macro_slot, layer.keys) if s is not None})
+    return sorted({s for layer in layers for s in map(_macro_slot, _codes(layer)) if s is not None})
 
 
 def make_layer_profile(full, indices: Sequence[int]):
@@ -77,8 +93,8 @@ def make_layer_profile(full, indices: Sequence[int]):
     from .profiles import Profile
 
     indices = sorted(set(i for i in indices if 0 <= i < len(full.keymap)))
-    layers = [FileLayer(i, full.layer_names[i] if i < len(full.layer_names) else f"Layer {i}",
-                        list(full.keymap[i])) for i in indices]
+    every = {layer.index: layer for layer in file_layers(full)}
+    layers = [every[i] for i in indices]
     wheels: Dict[int, WheelLayerConfig] = {}
     if full.custom_config is not None:
         for i in indices:
@@ -91,6 +107,7 @@ def make_layer_profile(full, indices: Sequence[int]):
         hand={True: "left", False: "right"}.get(hands.pop(), "") if len(hands) == 1 else "",
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+        layer_long={l.index: l.long for l in layers if l.long is not None},
         action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
         layer_action_names={i: dict(full.layer_action_names[i]) for i in indices if i in full.layer_action_names},
     )
@@ -106,6 +123,7 @@ def keep_layers(profile, chosen: Sequence[int]):
         layer_indices=[l.index for l in layers],
         layer_wheels={i: w for i, w in profile.layer_wheels.items() if i in chosen},
         layer_macros={s: m for s, m in profile.layer_macros.items() if s in used},
+        layer_long={i: row for i, row in profile.layer_long.items() if i in chosen},
         layer_cols={i: n for i, n in profile.layer_cols.items() if i in chosen},
         layer_action_names={i: n for i, n in profile.layer_action_names.items() if i in chosen},
     )
@@ -116,6 +134,7 @@ class ImportPlan:
     keymap: List[List[int]]
     names: Dict[int, str] = field(default_factory=dict)  # target layer → name from the file
     wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # target layer → turning
+    long: Dict[int, List[int]] = field(default_factory=dict)  # target layer → long flicks
     macros: Dict[int, MacroSlot] = field(default_factory=dict)  # target slot → new macro
     macro_moves: Dict[int, int] = field(default_factory=dict)  # file slot → target slot
     action_names: Dict[int, str] = field(default_factory=dict)  # the file's names the layers use
@@ -130,8 +149,10 @@ def plan_import(
     profile,
     mapping: Dict[int, int],
     gesture_col: int = -1,
+    busy: Iterable[int] = (),
 ) -> ImportPlan:
-    """What importing `mapping` (file layer → target layer) changes. Nothing is written here."""
+    """What importing `mapping` (file layer → target layer) changes. Nothing is written here.
+    busy: macro slots that something runs, so that no macro is put there even if they are empty."""
     layers = {l.index: l for l in file_layers(profile)}
     keymap = [list(r) for r in current_keymap]
     plan = ImportPlan(keymap=keymap)
@@ -140,11 +161,11 @@ def plan_import(
 
     # macros: reuse a slot with the same steps, else the first empty one
     slots = list(current_macros)
-    taken = set()
+    taken = set(busy) | {_macro_slot(kc) for i, row in enumerate(current_keymap) if i not in mapping.values() for kc in row}
     for src in used_macros(chosen):
         macro = carried.get(src)
         if macro is None:
-            plan.notes.append(f"Macro {src} isn't in the file: the button keeps pointing at your macro {src}.")
+            plan.notes.append(f"Macro {src} isn't in the file: whatever runs it keeps pointing at your macro {src}.")
             continue
         same = next((i for i, m in enumerate(slots) if m.steps and m.steps == macro.steps), None)
         if same is not None:
@@ -170,26 +191,36 @@ def plan_import(
             plan.notes.append("The file has no gesture cells; your gestures on the layers it fills stay as they are.")
         elif layer.cols is not None and layer.cols > width:
             plan.notes.append("The file's gesture cells are left out: this firmware has none.")
-        row = []
-        for col, kc in enumerate(layer.keys[:width]):
-            problem = gesture_tap_problem(kc) if 0 <= gesture_col <= col < gesture_col + 8 else None
-            if problem:
-                plan.notes.append(f"Layer {dst}, gesture {col - gesture_col + 1}: {describe_keycode(kc)} does nothing "
-                                  f"there, a gesture only taps ({problem}).")
+        def fitted(kc: int, dst: int = dst) -> int:
             s = _macro_slot(kc)
             if s is not None and s in plan.macro_moves:
                 kc = QK_MACRO + plan.macro_moves[s]
             if TAPHOLD_MIN <= kc <= TAPHOLD_MAX:
                 plan.notes.append(f"Layer {dst} uses tap/hold slot {kc - TAPHOLD_MIN + 1}; its settings aren't in "
                                   "layer files, so it runs whatever your slot holds.")
-            row.append(remap_layer_key(kc, moves))  # e.g. "Toggle layer 4" inside layer 4
+            return remap_layer_key(kc, moves)  # e.g. "Toggle layer 4" inside layer 4
+
+        row = []
+        for col, kc in enumerate(layer.keys[:width]):
+            problem = gesture_tap_problem(kc) if 0 <= gesture_col <= col < gesture_col + 8 else None
+            if problem:
+                plan.notes.append(f"Layer {dst}, gesture {col - gesture_col + 1}: {describe_keycode(kc)} does nothing "
+                                  f"there, a gesture only taps ({problem}).")
+            row.append(fitted(kc))
         keymap[dst] = row + keymap[dst][len(row):]
         plan.layer_action_names[dst] = {
             remap_layer_key(kc, moves): n for kc, n in profile.layer_action_names.get(src, {}).items()}
         plan.names[dst] = re.sub(r"^L\d+:\s*", "", layer.name)  # the target has its own number
         if layer.wheel is not None:
-            plan.wheels[dst] = remap_wheel(layer.wheel, moves)
-    used = {kc for layer in chosen for kc in layer.keys}
+            plan.wheels[dst] = wheel = copy.deepcopy(layer.wheel)
+            for side in ("left", "right"):
+                sends = getattr(wheel, f"{side}_mode") == WHEEL_MODE_CUSTOM_KEYS
+                for name in (f"{side}_cw", f"{side}_ccw"):
+                    kc = getattr(wheel, name)
+                    setattr(wheel, name, fitted(kc) if sends else remap_layer_key(kc, moves))
+        if layer.long is not None:
+            plan.long[dst] = [fitted(kc) if kc else 0 for kc in layer.long]
+    used = {kc for layer in chosen for kc in (*layer.keys, *(layer.long or ()))}
     for w in (layer.wheel for layer in chosen):
         if w is not None:
             used |= {w.left_cw, w.left_ccw, w.right_cw, w.right_ccw}

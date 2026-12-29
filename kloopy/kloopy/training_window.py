@@ -318,7 +318,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         self.setWindowTitle("Training")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.resize(900, 640)
-        self.setMinimumSize(620, 600)
+        self.setMinimumSize(620, 630)
         self.device, self._open_page, self._rng = device, open_page, rng or random.Random()
         self.link = _Link(device, "training")
         self.client = self.link.client
@@ -753,9 +753,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         self.lbl_last.setText("")
         self.flicks, self._rounds, self._times = None, [], []
         self._marks = self._stops = 0
-        self._try(lambda: training.live_off(self.client, self._start_layer))
-        if not self._gone:
-            self._show_intro()
+        self._show_intro()
 
     def _show_intro(self) -> None:
         """What it is, with a moving picture, and how to set it up. The pointer works here."""
@@ -1159,7 +1157,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         if self._gone:
             return
         if stored:
-            self._kept = f"Pointer acceleration is now {'on' if self._other.hardware.accel_enabled else 'off'}."
+            self._note_kept("accel_enabled", f"Pointer acceleration is now {'on' if self._other.hardware.accel_enabled else 'off'}.")
         self._exercise_done()
 
     def _keep_limit(self) -> None:
@@ -1172,14 +1170,21 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             self.before = self.client.read_all()
             return self.before.long == cfg.long
         if self._try(store):
-            self._kept = f"Long flicks are on, from {self._long_found} counts. Give them actions on the Gestures page."
+            self._note_kept("long", f"Long flicks are on, from {self._long_found} counts. Give them actions on the Gestures page.")
         if not self._gone:
             self._exercise_done()
 
+    def _note_kept(self, key: str, text: str) -> None:
+        """For the last page: one line for each setting, the newest."""
+        self._knobs_kept.pop(key, None)
+        self._knobs_kept[key] = text
+
     def _end_trial(self) -> None:
         """Back to the settings from before, or to the ones that were kept."""
-        trial, self._trial = self._trial, None
-        if trial is not None and not trial.end():
+        trial = self._trial
+        ok = training.all_back(trial, self.client, self._start_layer, lambda: self.device.connected)
+        self._trial = None  # not before: if it didn't answer, closing tries again
+        if not ok:
             self._not_back = True
             self._log("the settings from before couldn't be put back")
 
@@ -1248,15 +1253,30 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             return None
 
     def _lost(self, exc: Exception) -> None:
-        """Unplugged: that ends every live mode on the trackball, too."""
+        """Unplugged, which ends every live mode on the trackball too, or only an answer that got lost."""
         if self._gone:
             return
         self._gone = True
         self._commit_run()
         self._log(f"stopped, the trackball doesn't answer: {exc}")
         self.now = None
+        if self.device.connected and self._back_again():
+            self._page(self.end_page, "The trackball didn't answer", "The exercise was stopped"
+                       + (". Your settings couldn't be put back: load the backup from the start of this training, in the list "
+                          "of profiles and backups." if self._not_back else ", and your settings from before are back. Open the "
+                          "training once more to go on."), "Close", "")
+            return
         self._page(self.end_page, "The trackball is gone", "Unplugging it also ended the exercise there. "
                    "Plug it in again and open the training once more.", "Close", "")
+
+    def _back_again(self) -> bool:
+        """Settings and live modes as before. False: it doesn't answer."""
+        try:
+            self._end_trial()
+            return True
+        except (HidDeviceError, OSError) as exc:
+            self._log(f"the settings from before couldn't be put back: {exc}")
+            return False
 
     def tick(self) -> None:
         if self._gone or self._ended:
@@ -1325,21 +1345,16 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             self._flicked(ev.direction)
 
     # ---- the end ----
-    def _live_off(self) -> None:
-        training.live_off(self.client, self._start_layer)
-
     def _finish(self) -> None:
         self.now = self.flicks = None
 
         def look() -> str:
             self._end_trial()
-            self._live_off()
             return changed_parts(self.before, self.client.read_all())
         different = self._try(look)
         if self._gone:
             return
-        self._kept = " ".join(t for t in (self._kept, *self._knobs_kept.values()) if t)
-        self._knobs_kept.clear()
+        self._kept = " ".join(self._knobs_kept.values())
         self._show_results()
         if self._not_back:
             self._page(self.end_page, "Your settings couldn't be put back", "Load the backup from the start of this training: "
@@ -1397,10 +1412,9 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             self._timer.stop()
             self._commit_run()
             different = ""
-            if not self._gone:
+            if not self._gone or self._trial is not None and self.device.connected:
                 try:
                     self._end_trial()
-                    self._live_off()
                     if self.before is not None:
                         different = changed_parts(self.before, self.client.read_all())
                 except (HidDeviceError, OSError) as exc:
@@ -1584,6 +1598,8 @@ class TrainingMixin:
         dlg, self._training = self._training, None
         if dlg is not None:
             dlg.deleteLater()
+        if self.device.connected and training.cut_off(self._serial):  # it didn't answer at the end, but it is still there
+            QTimer.singleShot(0, self._put_training_back)
 
     def _close_training(self) -> None:
         if self._training is not None:

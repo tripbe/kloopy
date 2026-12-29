@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .plain_text import QMessageBox, plain
-from .custom_channel import CustomChannelClient, describe_wheel_turn, turn_inherited
+from .custom_channel import CustomChannelClient, CustomFwConfig, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
 from .hid_device import HidDeviceError, MockPloopyDevice
@@ -717,10 +717,20 @@ class PreviewMixin:
             + "Everything is backed up first; Undo brings it back.")
         if ans != QMessageBox.StandardButton.Yes:
             return False
+        now = replace(st.snapshot.profile, keymap=keymap,
+                      custom_config=None if config is None else CustomFwConfig.from_dict(config))
+        try:  # before leaving the preview: without a backup it stays open, with everything changed in it
+            backup = st.live.store.save_full_backup(now, f"pre_import_{st.path.stem}")
+        except OSError as exc:
+            self._warn("Backup Not Saved", f"Nothing was written, because the backup couldn't be saved first: {exc}\n"
+                                           "The preview stays open.")
+            return False
         layer = self.current_layer
         self._leave_preview()
-        ok = self._write_previewed(new, ch, whole_kde, st)
-        if ok and st.conversion is not None and st.conversion.switched:
+        ok = self._write_previewed(new, ch, whole_kde, st, backup)
+        if ok and self._parts_failed:
+            self._setup_seen = None  # half of it is there: not a setup to remember
+        elif ok and st.conversion is not None and st.conversion.switched:
             self._learn_switch(st.conversion.original, new.profile, st.conversion.entries)
         elif ok:
             self._setup_seen = ()  # saved here, not just read
@@ -732,10 +742,16 @@ class PreviewMixin:
         self._report(f"The preview couldn't be written. It is saved as {kept.name} in the backups folder.", 10000)
         return False
 
-    def _write_previewed(self, new: TrackballSnapshot, ch: Changes, kde_mouse, st: PreviewState) -> bool:
+    def _write_previewed(self, new: TrackballSnapshot, ch: Changes, kde_mouse, st: PreviewState,
+                         backup: Optional[Path] = None) -> bool:
         if not self.device.connected:  # unplugged in this very moment
             return self._keep_unwritten(new, st)
-        backup = self._backup_and_push_undo(f"pre_import_{st.path.stem}")
+        if backup is not None:
+            self._push_undo(self._snapshot())
+        else:
+            backup = self._backup_and_push_undo(f"pre_import_{st.path.stem}")
+            if backup is None:
+                return False
         if ch.buttons:
             # only the changed cells, so edits made elsewhere in the meantime stay
             keymap = [list(r) for r in self.keymap]

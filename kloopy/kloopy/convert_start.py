@@ -68,6 +68,8 @@ def reason_text(e: cs.Entry, target: str) -> str:
         return f"There is more than one match on {target}."
     if e.reason == cs.NO_SLOT:
         return "There is no free slot for a converted copy, so it stays as it was."
+    if e.reason == cs.OTHER_THERE:
+        return f"It isn't a shortcut Kloopy knows, but on {target} it means “{e.name}”."
     if e.reason == cs.OWN_SHORTCUT:
         return f"Probably a program's own shortcut, which may differ on {target}."
     return f"Kloopy knows no exact match on {target}" + (". This comes close:" if len(e.choices) == 1 else ".")

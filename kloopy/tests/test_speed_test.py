@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_button_test as tb  # noqa: E402
 from kloopy import speed_test as st, speed_window as sw  # noqa: E402
 from kloopy.hid_device import CMD_CUSTOM_GET_VALUE, CMD_GET_PROTOCOL_VERSION, MockPloopyDevice  # noqa: E402
+from PyQt6 import sip  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 
 
@@ -85,6 +86,7 @@ class WindowTests(tb.ButtonTestCase):
         page.look()
         page._speed_test()
         self.dlg = page.speed
+        self.addCleanup(lambda: sip.isdeleted(self.dlg) or self.dlg.reject())  # a modal window would disturb later tests
         self.dlg._timer.setInterval(10 ** 6)  # the tests tick
 
     def run_for(self, seconds, roll, ms):
