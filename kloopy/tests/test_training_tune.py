@@ -34,7 +34,7 @@ class TuneTests(unittest.TestCase):
         client = _client()
         client.probe_telemetry()
         before = client.read_all()
-        for knob in {k for ks in tt.KNOBS.values() for k in ks}:
+        for knob in {k for ks in tt.KNOBS.values() for k in ks} | set(tt.ACCEL):
             for step in knob.steps:
                 with self.subTest(knob.key, step=step):
                     cfg = tt.with_value(before, knob, step)
@@ -92,6 +92,44 @@ class TuneTests(unittest.TestCase):
         self.assertEqual(self.advice(tt.FLICK), ("more", None))
         self.cfg = other
         self.assertEqual(self.advice(tt.FLICK), ("try", 50))
+
+    def play_set(self, to, score, times=1, feels=(None,) * 4, cfg=None):
+        cfg = tt.with_values(cfg or self.cfg, tt.ACCEL, to)
+        for _ in range(times):
+            self.runs.append({"tried": [tt.tried(cfg, k, score, f) for k, f in zip(tt.ACCEL, feels)]})
+
+    def set_advice(self):
+        a = tt.set_advice(self.runs, self.cfg, tt.ACCEL)
+        return a.kind, a.values
+
+    def test_the_defaults_against_ones_own(self):
+        default, own = tt.defaults(tt.ACCEL), (0.4, 3, 1, 4)
+        self.assertEqual(default, (0.2, 2.2, 0.25, 2))
+        self.cfg = tt.with_values(self.cfg, tt.ACCEL, own)
+        self.assertEqual(self.set_advice(), ("more", own))
+        self.play_set(own, 2.0, 3)
+        self.assertEqual(self.set_advice(), ("try", default))
+        self.play_set(default, 3.0, 2)
+        self.assertEqual(self.set_advice(), ("try", default))
+        self.play_set(default, 3.0)
+        self.assertEqual(self.set_advice(), ("keep", default))
+
+    def test_any_values_tried_freely_can_win(self):
+        free = (0.1, 1, 0.6, 8)
+        self.play_set(tt.defaults(tt.ACCEL), 2.0, 3)  # the user's own are the defaults
+        self.assertEqual(self.set_advice(), ("stay", None))
+        self.play_set(free, 2.05)
+        self.assertEqual(self.set_advice(), ("stay", None))
+        self.play_set(free, 3.0, 2)
+        self.assertEqual(self.set_advice(), ("keep", free))
+        self.play_set(free, 3.0, 4, (None, tt.UP, None, None))
+        self.assertEqual(self.set_advice(), ("stay", None))  # went well, but felt wrong
+
+    def test_sets_of_another_dpi_or_broken_ones_dont_count(self):
+        own = tt.defaults(tt.ACCEL)
+        self.play_set(own, 2.0, 3, cfg=tt.with_value(self.cfg, tt.DPI, 2400))
+        self.runs += [{}, {"tried": 5}, {"tried": [3, {"knob": []}]}, {"tried": [tt.tried(self.cfg, tt.ACCEL_LIMIT, 1, None)]}]
+        self.assertEqual(self.set_advice(), ("more", own))
 
     def test_kept_with_the_results(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -36,9 +36,18 @@ class Knob:
 SNIPER_DPI = Knob("sniper_dpi", "Sniper speed", " DPI", (100, 150, 200, 250, 300, 400, 500, 600, 800, 1000),
                   ("Too slow", "Just right", "Too fast"), ("accel_enabled",))
 ACCEL_LIMIT = Knob("accel_limit", "Minimum factor", "", (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7),
-                   ("Slow movements too slow", "Just right", "Slow movements too fast"), ("dpi", "accel_offset"))
+                   ("Slow movements too slow", "Just right", "Slow movements too fast"),
+                   ("dpi", "accel_offset", "accel_growth", "accel_takeoff"))
 ACCEL_OFFSET = Knob("accel_offset", "Offset", "", (0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 7),
-                    ("Gets fast too early", "Just right", "Gets fast too late"), ("dpi", "accel_limit"))
+                    ("Gets fast too early", "Just right", "Gets fast too late"),
+                    ("dpi", "accel_limit", "accel_growth", "accel_takeoff"))
+ACCEL_GROWTH = Knob("accel_growth", "Growth rate", "", (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 1, 1.5, 2.5),
+                    ("Full speed comes too late", "Just right", "Full speed comes too early"),
+                    ("dpi", "accel_limit", "accel_offset", "accel_takeoff"))
+ACCEL_TAKEOFF = Knob("accel_takeoff", "Takeoff", "", (0.5, 1, 1.5, 2, 3, 4, 6, 8, 10),
+                     ("Starts too gradually", "Just right", "Starts too abruptly"),
+                     ("dpi", "accel_limit", "accel_offset", "accel_growth"))
+ACCEL = (ACCEL_LIMIT, ACCEL_OFFSET, ACCEL_GROWTH, ACCEL_TAKEOFF)  # all of drashna's module
 SCROLL_DIV = Knob("drag_scroll_div_v", "Vertical divisor", "", (0.1, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 8),
                   ("Scrolls too fast", "Just right", "Scrolls too slowly"), ("dpi",))
 FLICK = Knob("threshold", "Flick distance", " counts", (15, 20, 30, 40, 50, 65, 80, 100, 130, 170, 220),
@@ -177,3 +186,88 @@ def advice(runs: Sequence[dict], cfg: CustomFwConfig, knob: Knob, tel: Optional[
     if left > 0:
         return Advice("more", None, f"{left} more round{'s' if left > 1 else ''} for a suggestion.")
     return Advice("stay", None, f"{knob.text(now)} suits you.")
+
+
+# ---- all the settings of an exercise together: the defaults, or whatever was tried freely ----
+Values = Tuple[float, ...]  # one for each knob
+
+
+def values(cfg: CustomFwConfig, knobs: Sequence[Knob]) -> Values:
+    return tuple(round(value(cfg, k), 2) for k in knobs)
+
+
+def with_values(cfg: CustomFwConfig, knobs: Sequence[Knob], to: Sequence[float]) -> CustomFwConfig:
+    for knob, v in zip(knobs, to):
+        cfg = with_value(cfg, knob, v)
+    return cfg
+
+
+def defaults(knobs: Sequence[Knob]) -> Values:
+    """What the firmware starts with."""
+    return values(CustomFwConfig(), knobs)
+
+
+class SetAdvice(NamedTuple):
+    kind: str  # as in Advice
+    values: Optional[Values]
+    words: str
+
+
+def _sets(runs: Sequence[dict], cfg: CustomFwConfig, knobs: Sequence[Knob]) -> Dict[Values, List[Tuple[float, list]]]:
+    """Score and answers of every round, by the values it was played with. Only rounds at the same DPI."""
+    keys = {k.key for k in knobs}
+    rest = {k: v for k, v in _others(cfg, knobs[0]).items() if k not in keys}
+    found: Dict[Values, List[Tuple[float, list]]] = {}
+    for run in runs:
+        parts = {t["knob"]: t for t in (run["tried"] if isinstance(run.get("tried"), list) else ())
+                 if isinstance(t, dict) and isinstance(t.get("knob"), str) and _number(t.get("value"))
+                 and _number(t.get("score")) and t["score"] >= 0 and isinstance(t.get("with"), dict)}
+        if not keys <= parts.keys():
+            continue
+        first = parts[knobs[0].key]
+        if {k: v for k, v in first["with"].items() if k not in keys} == rest:
+            found.setdefault(tuple(round(parts[k.key]["value"], 2) for k in knobs), []).append(
+                (first["score"], [parts[k.key].get("feel") for k in knobs]))
+    return found
+
+
+def set_advice(runs: Sequence[dict], cfg: CustomFwConfig, knobs: Sequence[Knob]) -> SetAdvice:
+    """Which values, all together, went best: the user's own, the defaults, or any others that were tried.
+
+    As in advice(), `cfg` is what is stored, and only ROUNDS rounds with both count."""
+    now, default, sets = values(cfg, knobs), defaults(knobs), _sets(runs, cfg, knobs)
+
+    def name(v: Values) -> str:
+        return ("your values" if v == now else "the defaults" if v == default else
+                ", ".join(f"{k.name} {k.text(x)}" for k, x in zip(knobs, v)))
+
+    def mean(v: Values) -> float:
+        return sum(s for s, _ in sets[v]) / len(sets[v])
+
+    def wrong(v: Values) -> bool:
+        """Most answers about one of the settings say that it should be another."""
+        for said in zip(*(f for _, f in sets[v])):
+            said = [f for f in said if f is not None]
+            if any(said.count(f) * 2 > len(said) for f in (UP, DOWN)):
+                return True
+        return False
+
+    def left(v: Values) -> int:
+        return max(0, ROUNDS - len(sets.get(v, ())))
+
+    def times(n: int) -> str:
+        return f"{n} more round{'s' if n > 1 else ''}"
+
+    if left(now):
+        return SetAdvice("more", now, f"To compare: {times(left(now))} with your values.")
+    better = [v for v in sets if v != now and not wrong(v) and mean(v) >= CLEARLY * mean(now)]
+    sure = [v for v in better if not left(v)]
+    if sure:
+        best = max(sure, key=mean)
+        return SetAdvice("keep", best, f"You do better with {name(best)}.")
+    if better:
+        best = max(better, key=mean)
+        return SetAdvice("try", best, f"It went well with {name(best)}: {times(left(best))} to be sure.")
+    if default != now and left(default):
+        return SetAdvice("try", default, f"Try the defaults: {times(left(default))} to compare.")
+    return SetAdvice("stay", None, "Nothing you tried went clearly better than your values.")
