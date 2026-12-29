@@ -14,6 +14,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Text in macros for Macs:** 13 Mac keyboard layouts, such as German (Mac), where @ is Option+L. Each has nearly all
   of the characters typed with Option, such as … – “ ” ©. Kloopy recognises the Mac's active layout. On KDE it now suggests
   the layout that is switched on instead of the first in the list.
+- **The training helps you find your settings:** change the setting during an exercise (Sniper, acceleration, scrolling,
+  gestures, maze), say how it felt, and get a suggestion. Nothing is stored unless you choose Keep. In the acceleration
+  exercise a dot shows the speed of the ball on the curve, and Kloopy suggests a first Offset from it (KDE with the flat
+  profile, Windows without “Enhance pointer precision”).
 - **Help for starting scripts:** give a button any free shortcut, and assign the same one in your system's settings.
 - **One click to this computer's shortcuts:** plug a trackball set up for KDE into a Windows PC (or the other way round,
   or a Mac) and Kloopy offers to switch its shortcuts. It asks about unclear ones and remembers your answers on that

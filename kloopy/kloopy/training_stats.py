@@ -2,7 +2,8 @@
 it was right, how long it took, what still goes wrong. No serial number and nothing about the trackball in there.
 
 A run is {"day", "right", "of", "seconds", "missed"} for exercises with tasks, and {"day", "pair"} for the ones that
-compare two settings: pair = {name: [seconds for a target, targets, missed]}. Skipped exercises aren't kept.
+compare two settings: pair = {name: [seconds for a target, targets, missed]}, with 0 targets for one that wasn't
+played again. Skipped exercises aren't kept.
 Short and long flicks also keep "flicks": [[a long one was asked for, how far it went]] and "dpi" (long_flicks.py).
 Games: {"what", "chose"} for the blind test, {"speeds": [[DPI, score]]} for Find your speed.
 """
@@ -37,7 +38,8 @@ def _good(run: Any) -> bool:
     pair = run.get("pair")
     if pair is not None:
         return isinstance(pair, dict) and len(pair) == 2 and all(
-            isinstance(v, list) and len(v) == 3 and all(number(x) for x in v) and v[1] for v in pair.values())
+            isinstance(v, list) and len(v) == 3 and all(number(x) for x in v) for v in pair.values()) and any(
+            v[1] for v in pair.values())
     if "chose" in run:
         return isinstance(run["chose"], str) and isinstance(run.get("what"), str)
     speeds = run.get("speeds")
@@ -113,6 +115,8 @@ def summary(runs: List[dict]) -> str:
         parts = []
         for name in names:
             shots = sum(p[name][1] for p in same)
+            if not shots:
+                continue
             mean = sum(p[name][0] * p[name][1] for p in same) / shots
             missed = sum(p[name][2] for p in same)
             parts.append(f"{name} {mean:.1f} s, {missed} missed")

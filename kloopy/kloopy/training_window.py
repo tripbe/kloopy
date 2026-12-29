@@ -1061,12 +1061,14 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
 
     # ---- targets: Sniper and Acceleration ----
     def _start_sniper(self) -> None:
+        self._only = None
         self._rounds = [Round("Without", spots(2, 0.15, 0.3, self._rng)),
                         Round("With Sniper", spots(STEPS - 2, 0.15, 0.3, self._rng))]
         self._begin_round(0)
 
     def _start_acceleration(self) -> None:
         """Two targets with each setting, the same ones: a long way and then a small target."""
+        self._only = None
         self._counts = counts_per_pixel(self._kde_mouse(), self.devicePixelRatioF())
         self._speeds_to.clear()
         self._other = copy.deepcopy(self._trial.before)
@@ -1205,10 +1207,9 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             return {"right": self._stops, "of": STEPS, "seconds": each}
         if self.now in (SNIPER, ACCELERATION):
             names = ("without", "with Sniper") if self.now == SNIPER else ["on" if a else "off" for a in self._accel]
-            rounds = zip(names, self._rounds)
-            if self.now == ACCELERATION:
-                rounds = sorted(rounds, key=lambda p: p[0])
-            run = {"pair": {n: [round(x.each, 2), len(x.times), x.missed] for n, x in rounds}}
+            pair = [(n, [round(x.each, 2), len(x.times), x.missed] if self._only in (None, i) else [0, 0, 0])
+                    for i, (n, x) in enumerate(zip(names, self._rounds))]
+            run = {"pair": dict(sorted(pair) if self.now == ACCELERATION else pair)}
             speeds = [pair for which in sorted(self._speeds_to) for pair in self._speeds_to[which]]
             return {**run, "speeds_to": speeds} if self.now == ACCELERATION and speeds else run
         return {"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": each, "missed": self.flicks.missed}

@@ -285,6 +285,7 @@ capability byte and still jumps at once.
 │  ├── training_window.py The training's window and exercises     │
 │  ├── training_stats.py  Its results, on this computer           │
 │  ├── training_tune.py  Settings to try, what to suggest        │
+│  ├── training_tune_window.py Changing them in the training  │
 │  ├── ball_speed.py      The ball's speed, from the pointer      │
 │  ├── long_flicks.py     Short and long flicks, an experiment    │
 │  ├── training_games.py  Blind test, find your speed, maze       │

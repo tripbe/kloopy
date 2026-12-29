@@ -206,6 +206,7 @@ class TuneTests(ttw.WindowTests):
             self.accel_round(dlg)
             self.leave(dlg)
         self.assertEqual([len(r["speeds_to"]) for r in training_stats.load()[ACCELERATION]], [4, 2])
+        self.assertEqual([[v[1] for v in r["pair"].values()] for r in training_stats.load()[ACCELERATION]], [[2, 2], [0, 2]])
 
     def test_a_system_that_changes_the_speed(self):
         with mock.patch.object(ttw.tw, "counts_per_pixel", lambda *a: None):

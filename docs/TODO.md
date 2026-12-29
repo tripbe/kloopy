@@ -100,11 +100,11 @@ the suggested speeds make sense?
 
 **Settings in the training (0.8, asked for 2026-12-29).** Sniper, Acceleration and the other exercises show the setting
 they are about, let it be changed during a round and after it, ask how it felt, and suggest a value. Done:
-`training_tune.py` (which settings, steps, what is kept, the suggestion). Window: ui. A suggestion needs three rounds with
+`training_tune.py` (which settings, steps, what is kept, the suggestion), `training_tune_window.py`. To try on real trackballs. A suggestion needs three rounds with
 a value and three with the own one; rounds with other DPI etc. aren't mixed. Storing stays a click of its own.
 
 From Raw Accel's guide (ideas only, no code; agreed 2026-12-29): a live dot on the acceleration curve, and a first Offset
-from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`; the window: ui. Measured only with
+from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`. Measured only with
 KDE's flat profile, or on Windows with "Enhance pointer precision" off and the speed in the middle. To check on real
 trackballs. Not planned for 0.8, needs firmware: separate vertical speed, other curves, averaging the measured speed.
 

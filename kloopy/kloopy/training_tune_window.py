@@ -197,6 +197,7 @@ class TuneMixin:
     _counts: Optional[float] = None  # of the trackball for one pixel; None: the ball's speed can't be measured
     _meter: Optional[ball_speed.Meter] = None
     _rolled_at = 0.0
+    _only: Optional[int] = None  # the one part of Sniper or acceleration that is played again
     _by_sniper = False  # Sniper was on, on the way to this target
 
     # ---- the widgets ----
@@ -517,7 +518,7 @@ class TuneMixin:
             self._start_acceleration()
             return
         if self.now in (SNIPER, ACCELERATION):
-            self._round = 1 if self.now == SNIPER else self._accel.index(True)
+            self._round = self._only = 1 if self.now == SNIPER else self._accel.index(True)
         self._play()
 
     def _keep_knob(self, which: int) -> None:
