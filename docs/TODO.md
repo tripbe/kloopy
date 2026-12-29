@@ -52,8 +52,8 @@ keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware need
 
 State 2026-12-29: the translation is in (`key_layouts.py`; `hid_device.py` and `custom_channel.py` translate when they
 read and write). Profiles and backups hold what a key means, so they need no layout field, and old files read as US.
-The setting and the question are in too (`key_layout_choice.py`). Left: the guide reads a changed layout only when it
-reconnects; try both choices and Undo with a real trackball.
+The setting and the question are in too (`key_layout_choice.py`). The guide follows a changed layout
+within a few seconds. Left: try both choices, Undo and the guide with a real trackball.
 
 ## Start programs and scripts with a shortcut of your own (0.8, agreed 2026-12-29)
 
