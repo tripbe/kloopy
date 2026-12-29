@@ -9,10 +9,28 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
   layouts; a thorough code review with its findings fixed before the release. The first half (firmware, connection,
   flashing, files from others) is done, also with new firmware: test it on real trackballs. Still to review: backups,
-  profiles, macros, conversion; then the main window, gesture guide, training and games.
-- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. No new features.
+  profiles, macros, conversion; then the main window, gesture guide, training and games. It starts when the training's
+  acceleration part (all four values, defaults) is done. Also a "Copied" message in the gesture guide (below).
+- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. The one new feature: a plugin
+  system for desktops and systems (below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system, more games.
+
+## "Copied" message in the gesture guide (0.8, agreed 2026-12-29)
+
+After a copy, the guide shows "Copied" briefly. Configurable: off, copies made with the trackball, or every copy, and
+for how long. It only learns that the clipboard changed; it never reads what was copied. KDE Plasma first (Klipper's
+D-Bus signal `clipboardHistoryUpdated`), other systems where it works without tricks.
+
+## Plugins for desktops and systems (0.9, idea of 2026-12-29)
+
+What differs between KDE, GNOME, Windows and macOS (shortcuts, tiling, launchers, clipboard, pointer settings) as
+separate parts, instead of spread through the app. To decide first: only parts that come with Kloopy, or also other
+people's. Foreign code would need a security concept; data files (as the keyboard layouts are now) would not.
+
+- Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
+  Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
+  Shift (needs new firmware).
 
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 
