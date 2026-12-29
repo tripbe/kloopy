@@ -236,6 +236,44 @@ class HudSettingsDialog(QDialog):
         layer_row.addStretch(1)
         form.addRow("Layer name:", layer_row)
 
+        from . import hud as _hud
+
+        self.cmb_copied = QComboBox()
+        self.cmb_copied.addItem("Off", "off")
+        self.cmb_copied.addItem("After a copy with the trackball", "trackball")
+        self.cmb_copied.addItem("After every copy", "all")
+        self.spin_copied = QSpinBox()
+        self.spin_copied.setRange(300, 3000)
+        self.spin_copied.setSingleStep(100)
+        self.spin_copied.setSuffix(" ms")
+        self.spin_copied.setValue(s.copied_message_ms)
+        self.spin_copied.setToolTip("How long \u201cCopied\u201d stays")
+        note = _hud.copied_message_note()
+        self.lbl_copied_note = QLabel(note)
+        self.lbl_copied_note.setWordWrap(True)
+        if note:  # nothing tells the guide here: say so instead of offering it
+            self.cmb_copied.setCurrentIndex(0)
+            self.cmb_copied.setEnabled(False)
+            self.spin_copied.setEnabled(False)
+            self._copied_kept = s.copied_message  # saved as it was, for another computer
+        else:
+            self._copied_kept = None
+            self.cmb_copied.setCurrentIndex(max(0, self.cmb_copied.findData(s.copied_message)))
+            self.cmb_copied.setToolTip(
+                "\u201cCopied\u201d when the clipboard really changed (a Ctrl+C that copies nothing "
+                "shows nothing). With the trackball: copies made with a gesture. The guide never "
+                "reads what was copied.")
+            self.spin_copied.setEnabled(self.cmb_copied.currentData() != "off")
+            self.cmb_copied.currentIndexChanged.connect(
+                lambda _i: self.spin_copied.setEnabled(self.cmb_copied.currentData() != "off"))
+        copied_row = QHBoxLayout()
+        copied_row.addWidget(self.cmb_copied)
+        copied_row.addWidget(self.spin_copied)
+        copied_row.addStretch(1)
+        form.addRow("\u201cCopied\u201d:", copied_row)
+        form.addRow(self.lbl_copied_note)
+        form.setRowVisible(self.lbl_copied_note, bool(note))
+
         self.sld_size = QSlider(Qt.Orientation.Horizontal)
         self.sld_size.setRange(200, 800)
         self.sld_size.setSingleStep(20)
@@ -380,7 +418,9 @@ class HudSettingsDialog(QDialog):
         # read now: building the window may have adjusted `s` (no pointer placement here)
         self._base_pt: Dict[str, object] = {k: getattr(s, k) for k in PER_TRACKBALL_KEYS}
         self.cmb_for.currentIndexChanged.connect(self._switch_view)
-        several = self.cmb_for.count() > 2  # "All" and at least two trackballs
+        # "All" and at least two trackballs, or one with values of its own (else the common
+        # values would change while that trackball goes on using its own)
+        several = self.cmb_for.count() > 2 or bool(self._own)
         form.setRowVisible(self._for_row, several)
         self._show_view()
         self._update_preview()
@@ -547,6 +587,9 @@ class HudSettingsDialog(QDialog):
             action_message_ms=pt["action_message_ms"],
             layer_message=pt["layer_message"],
             layer_message_ms=pt["layer_message_ms"],
+            copied_message=self._copied_kept if getattr(self, "_copied_kept", None) else
+            (self.cmb_copied.currentData() if hasattr(self, "cmb_copied") else "trackball"),
+            copied_message_ms=self.spin_copied.value() if hasattr(self, "spin_copied") else 800,
             trackballs={k: dict(v) for k, v in getattr(self, "_own", {}).items()},
             theme=self.cmb_theme.currentData(),
             **self._colors,

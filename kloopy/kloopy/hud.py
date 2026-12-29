@@ -106,6 +106,7 @@ THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
 
 
 LAYER_MESSAGES = ("off", "wheel", "all")
+COPIED_MESSAGES = ("off", "trackball", "all")  # "Copied": never, after a copy with the trackball, after every copy
 
 
 # what a trackball can have its own value for (hud.json "trackballs": {serial: {key: value}});
@@ -140,6 +141,8 @@ class HudSettings:
     action_message_ms: int = 800   # ... for this long (300-3000)
     layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
     layer_message_ms: int = 800    # ... for this long (300-3000)
+    copied_message: str = "trackball"  # "Copied" after the clipboard changed: COPIED_MESSAGES
+    copied_message_ms: int = 800   # ... for this long (300-3000)
     trackball_on: bool = True      # per trackball only: the guide for this trackball (off: ignored)
     trackballs: Dict[str, Dict[str, object]] = field(default_factory=dict)  # serial → what differs
 
@@ -169,22 +172,28 @@ class HudSettings:
             s.offset = d["offset"]
         try:
             s.text_size = max(80, min(150, int(d.get("text_size", s.text_size))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
             s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.action_message_ms = max(300, min(3000, int(d.get("action_message_ms", s.action_message_ms))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.layer_message_ms = max(300, min(3000, int(d.get("layer_message_ms", s.layer_message_ms))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
+        try:
+            s.copied_message_ms = max(300, min(3000, int(d.get("copied_message_ms", s.copied_message_ms))))
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
+            pass
+        if d.get("copied_message") in COPIED_MESSAGES:
+            s.copied_message = d["copied_message"]
         if d.get("layer_message") in LAYER_MESSAGES:
             s.layer_message = d["layer_message"]
         if d.get("position") in ("pointer", "center"):
@@ -431,6 +440,7 @@ class DeviceLink:
         self.layer_colors: Dict[int, str] = {}  # "#rrggbb" per layer: the A+ LED colours, else Kloopy's
         self.wheel_cfg = None  # CustomFwConfig with wheels + hardware (A+), for the wheel rows
         self.long = None  # LongFlicks: the long flicks' actions (firmware with has_long)
+        self.codes: List[int] = []  # the 8 gestures' keycodes (firmware without per-layer cells)
         self.ball_mode = 0  # BALL_* now (EVT_BALL_MODE), 0 = the pointer
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
@@ -442,7 +452,8 @@ class DeviceLink:
 
     def start(self) -> bool:
         """Check the firmware, read the labels and ask for events. False = no events."""
-        tel = self.client.probe_telemetry()
+        # strict: no answer (twice) raises, so one lost reply isn't taken for "no events"
+        tel = self.client.probe_telemetry(strict=True)
         if tel is None or not tel.has_events:
             return False
         self.telemetry = tel
@@ -514,6 +525,7 @@ class DeviceLink:
             self.cells = [row[col:col + 8] for row in self.keymap]
         else:
             self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
+        self.codes = list(g.keycodes[:8])  # the gestures' keycodes (firmware without per-layer cells)
         tel = self.telemetry
         if tel is not None and tel.has(CAP_LEDS):
             from .custom_channel import qmk_hs_to_hex
@@ -639,6 +651,16 @@ class DeviceLink:
             if direction < len(self.cells[n]) and self.cells[n][direction] != KC_TRNS:
                 return 0
         return 0
+
+    def action_code(self, layer: int, direction: int, is_long: bool = False) -> int:
+        """The keycode a gesture sends with `layer` on top: its long or short action."""
+        if not 0 <= direction < 8:
+            return 0
+        if is_long:
+            return self.long_code(layer, direction)
+        if self.per_layer and self.cells:
+            return layer_gesture_codes(self.cells, layer, self.base_layer)[direction]
+        return self.codes[direction] if direction < len(self.codes) else 0
 
     def long_labels_for(self, layer: int, dirs) -> List[Tuple[str, str]]:
         """The outer band's labels: for the directions the firmware says have a long action
@@ -802,7 +824,8 @@ def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLin
                 links.append(link)
             else:
                 log.info("%s: firmware without gesture events", link.log_name())
-                known[d.path] = None  # don't ask again until it is replugged
+                known[d.path] = None  # don't ask again for a while, or until it is replugged
+                _NO_EVENTS[d.path] = (getattr(d, "serial", "") or "", time.monotonic())
                 dev.close()
         except (HidDeviceError, OSError) as exc:
             log.info("%s: %s", _only_model(d.model.short_name), exc)
@@ -921,7 +944,7 @@ class KWinCursor(QObject):
 
     def stop(self) -> None:
         """The guide quits: take the script out of KWin."""
-        if self.ok and self._loaded:
+        if self.ok:  # also when it isn't known to be loaded (a call that timed out)
             self._kwin.call("unloadScript", self.PLUGIN)
             self._loaded = False
         if self._script is not None:
@@ -1107,7 +1130,8 @@ class GestureRing(QWidget):
         self.show_keys = settings.show_keys
         self.text_scale = settings.text_size / 100
         self.offset = settings.offset
-        self.set_ring_size(settings.size)
+        if not self.isVisible() or self.embedded:  # a ring on screen keeps its size until it closes
+            self.set_ring_size(settings.size)
         self.update()
 
     def theme(self) -> RingTheme:
@@ -1230,7 +1254,7 @@ class GestureRing(QWidget):
             self.offset, (0, 0))
         center = QPoint(center.x() + dx, center.y() + dy)
         # the ring is centred on that point; the panel goes right of it, or left near the edge
-        self.panel_left = bool(self.buttons) and center.x() + size // 2 + self.panel_width() > geo.right()
+        self.panel_left = self.panel_width() > 0 and center.x() + size // 2 + self.panel_width() > geo.right()
         x = max(geo.left(), min(geo.right() - w, center.x() - size // 2 - self.ring_x()))
         y = max(geo.top(), min(geo.bottom() - h, center.y() - h // 2))
         if self.layer is not None:
@@ -1572,8 +1596,9 @@ class GestureRing(QWidget):
         text = fm.elidedText(self.message, Qt.TextElideMode.ElideRight, size * 0.95)
         w, h = fm.horizontalAdvance(text) + fm.height() * 1.4, fm.height() * 1.8
         box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+        # without a layer colour a thin outline, so a light pill shows on a light window too
         p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
-                 else (QPen(t.edge, 1.5) if t.edge else Qt.PenStyle.NoPen))
+                 else QPen(t.edge or t.faded(90), 1.5))
         p.setBrush(t.fill())
         p.drawRoundedRect(box, h / 2, h / 2)
         p.setPen(t.text)
@@ -2180,6 +2205,10 @@ class HudController(QObject):
         self.ring.apply_look(settings)
         if not settings.enabled:
             self._cancel()
+        else:
+            shown = self._held or self._active
+            if shown is not None and not self.settings_for(shown).trackball_on:
+                self._cancel()  # the guide was switched off for the trackball whose ring is up
         # paused: release the trackballs, so they stop sending events; resumed: open them again
         if settings.enabled and not getattr(self, "_running", False):
             self.start()
@@ -2193,6 +2222,11 @@ class HudController(QObject):
         for link in self._open_devices(self.links):
             self.links[link.key] = link
             link.keep_lease = self.paused
+            for old in getattr(self, "_stopping", []):
+                if old.link.key == link.key:
+                    # a reader of the same trackball still on its way out (hidapi can't be
+                    # woken): its release would end the lease just asked for
+                    old.link.keep_lease = True
             self.layer_changed.emit(link)  # the tray shows its layer from the start
             if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
                 reader = LinkReader(link)
@@ -2308,13 +2342,19 @@ class HudController(QObject):
         self._drop(key, Exception(reason))
 
     def _forget_unplugged(self) -> None:
-        """Forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried."""
+        """Forget "no events" verdicts for unplugged trackballs, for another trackball at the
+        same port, and after NO_EVENTS_RECHECK_S, so a reflashed or swapped one is tried again."""
         try:
             present = self._present_keys() if self._present_keys else _present_paths()
         except Exception:
             return
-        for key in [k for k, v in self.links.items() if v is None and k not in present]:
-            del self.links[key]
+        now = time.monotonic()
+        for key in [k for k, v in self.links.items() if v is None]:
+            serial, since = _NO_EVENTS.get(key, ("", now))
+            other = isinstance(present, dict) and key in present and present[key] != serial
+            if key not in present or other or now - since > NO_EVENTS_RECHECK_S:
+                del self.links[key]
+                _NO_EVENTS.pop(key, None)
 
     def _drop(self, key: str, exc: Exception) -> None:
         link = self.links.pop(key, None)
@@ -2420,6 +2460,8 @@ class HudController(QObject):
         if ev.kind == EVT_GESTURE_AUTO:
             self._on_auto(link, ev)
             return
+        if ev.kind == EVT_GESTURE_END:
+            self._note_copy(link, ev)
         if self.paused:
             return  # the training shows the gestures
         if self._held is not None:
@@ -2443,6 +2485,7 @@ class HudController(QObject):
         self._message.stop()
         self._pending_message = None
         self.ring.clear_message()  # a new gesture replaces the message at once
+        self.ring.set_hint(())  # a learn ring's line doesn't belong to this one
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
@@ -2491,6 +2534,9 @@ class HudController(QObject):
         if not self._shown:  # quick gesture: the ring never appeared
             if link is not None:
                 self._show_action_message(link, ev)
+            if self.ring.showing_ring():
+                # the ring of the gesture before (its flash was cut short by this one's start)
+                self.ring.fade_out()
             return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
             self.ring.flash(ev.direction, ev.is_long)
@@ -2525,6 +2571,14 @@ class HudController(QObject):
         if self._held is link and ev.layer != self._held_layer:
             self._held_layer = ev.layer
             self._show_layer(link, ev.layer)
+        elif self._active is link and ev.layer != getattr(self, "_active_layer", 0):
+            # changed during a gesture (a layer key held meanwhile): the open ring follows
+            self._show_layer(link, ev.layer)
+            said = getattr(self, "_long_said", None)
+            if said is not None and said[0] is link:
+                # the firmware told the long directions for the old layer: take every
+                # direction that has a long action on the new one
+                self._set_long(link, ev.layer, replace(said[2], long_dirs=frozenset(range(8))))
         if self.paused:
             return  # the tray follows the layer; nothing shows
         eff = self.settings_for(link)
@@ -2567,6 +2621,37 @@ class HudController(QObject):
         """The ring is in use: held open, a gesture on its way, or a fired direction still
         lit. A ring that is only fading out isn't: a message replaces it at once."""
         return self._held is not None or self._active is not None or self._flash.isActive()
+
+    # -- "Copied" --
+
+    def attach_clipboard(self, watcher) -> None:
+        """A ClipboardWatcher: its `changed` says the clipboard changed (never what it holds)."""
+        self._clipboard = watcher
+        watcher.changed.connect(self._clipboard_changed)
+
+    def _note_copy(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """A gesture that sent Copy: a clipboard change in the next moment is the trackball's."""
+        if not (ev.sent and 0 <= ev.direction < 8):
+            return
+        code = link.action_code(link.active_layer, ev.direction, ev.is_long)
+        if is_copy_code(code):
+            self._copy_from = (link, time.monotonic() + COPY_WINDOW_S)
+
+    def _clipboard_changed(self) -> None:
+        """The clipboard really changed (a Ctrl+C in a terminal that copies nothing doesn't
+        count): "Copied", as the settings want it. One message: it replaces an action message
+        in place; never over a ring in use, never during the training's pause."""
+        mode = self.settings.copied_message
+        link, until = getattr(self, "_copy_from", (None, 0.0))
+        self._copy_from = (None, 0.0)
+        ours = link is not None and time.monotonic() < until and self.links.get(link.key) is link
+        if mode == "off" or (mode == "trackball" and not ours):
+            return
+        if not self.settings.enabled or self.paused or self._ring_busy():
+            return
+        if ours and not self.settings_for(link).trackball_on:
+            return
+        self._show_message("Copied", None, self.settings.copied_message_ms, link if ours else None)
 
     def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
@@ -2711,6 +2796,8 @@ class HudController(QObject):
         self._pending_message = None
         self.ring.clear_message()
         self._held, self._held_layer, self._active = link, layer, None
+        self.ring.set_hint(())   # the callers set the learn line again where it belongs
+        self.ring.set_long([])   # another trackball's long flicks aren't this one's
         self._show_layer(link, layer)
         self.ring.begin(threshold or self.ring.threshold)
         self._shown = False
@@ -2815,10 +2902,102 @@ def link_label(links: Dict[str, Optional["DeviceLink"]], link: "DeviceLink") -> 
     return f"{name} ({same.index(link.key) + 1})" if len(same) > 1 and link.key in same else name
 
 
-def _present_paths() -> set:
+COPY_WINDOW_S = 1.5  # a clipboard change this soon after a Copy gesture is the trackball's
+
+
+def is_copy_code(code: int) -> bool:
+    """Ctrl+C, Cmd+C, Ctrl+Insert or the Copy key."""
+    from .keycodes import parse_keycode
+
+    if not code:
+        return False
+    if code == 0x007C:  # the Copy key (HID usage 0x7C, QMK KC_COPY)
+        return True
+    for name in ("LCTL(KC_C)", "RCTL(KC_C)", "LGUI(KC_C)", "RGUI(KC_C)", "LCTL(KC_INS)"):
+        try:
+            if code == parse_keycode(name):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+class ClipboardWatcher(QObject):
+    """Says when the clipboard changed, never what it holds. KDE Plasma: Klipper's D-Bus
+    signal clipboardHistoryUpdated (it also comes when the same text is copied again, and
+    twice for a new text: collapsed here). X11 and Windows: QClipboard.dataChanged, which
+    reports the change without reading anything. Elsewhere (GNOME on Wayland, macOS) nothing
+    reports it without tricks: `ok` is False and the settings window says so."""
+
+    changed = pyqtSignal()
+    COLLAPSE_MS = 250
+
+    def __init__(self, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.ok, self.how = False, ""
+        self._collapse = QTimer(self)
+        self._collapse.setSingleShot(True)
+        self._collapse.setInterval(self.COLLAPSE_MS)
+        self._collapse.timeout.connect(self.changed)
+        how = clipboard_source()
+        if how == "klipper":
+            from PyQt6.QtDBus import QDBusConnection
+
+            bus = QDBusConnection.sessionBus()
+            self.ok = bus.connect("org.kde.klipper", "/klipper", "org.kde.klipper.klipper",
+                                  "clipboardHistoryUpdated", self._signal)
+        elif how == "qt":
+            QGuiApplication.clipboard().dataChanged.connect(self._signal)
+            self.ok = True
+        self.how = how if self.ok else ""
+
+    @pyqtSlot()
+    def _signal(self) -> None:
+        if not self._collapse.isActive():
+            self._collapse.start()
+
+
+def clipboard_source() -> str:
+    """How the guide can learn that the clipboard changed here: "klipper", "qt" or ""."""
+    if platform_support.desktop() == "kde" and _klipper_running():
+        return "klipper"
+    if platform_support.IS_WINDOWS:
+        return "qt"
+    wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+    if platform_support.IS_LINUX and not wayland:
+        return "qt"  # X11: the clipboard owner changing is reported to everyone
+    return ""
+
+
+def _klipper_running() -> bool:
+    try:
+        from PyQt6.QtDBus import QDBusConnection
+
+        iface = QDBusConnection.sessionBus().interface()
+        reply = iface.isServiceRegistered("org.kde.klipper") if iface is not None else None
+        return bool(reply.value()) if reply is not None else False
+    except Exception:
+        return False
+
+
+def copied_message_note() -> str:
+    """For the settings window: "" when "Copied" works here, else why it doesn't."""
+    if clipboard_source():
+        return ""
+    if platform_support.desktop() == "kde":
+        return "Needs KDE's clipboard (Klipper) running."
+    return "This system doesn't tell other programs when something is copied."
+
+
+NO_EVENTS_RECHECK_S = 30  # a "no gesture events" verdict is checked again after this long (one request)
+_NO_EVENTS: Dict[str, Tuple[str, float]] = {}  # path -> (serial, when) of such a verdict
+
+
+def _present_paths() -> Dict[str, str]:
+    """The connected trackballs: path -> serial number ("" for none)."""
     from .hid_device import list_connected_ploopy_devices
 
-    return {d.path for d in list_connected_ploopy_devices()}
+    return {d.path: getattr(d, "serial", "") or "" for d in list_connected_ploopy_devices()}
 
 
 # ---------------------------------------------------------------------------
@@ -3097,9 +3276,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs."""
     mode = platform_support.hud_window_mode()
     if mode == "layer-shell":
-        os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"  # before the QApplication
+        platform_support.set_own_env("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")  # before the QApplication
     elif mode == "xwayland":
-        os.environ["QT_QPA_PLATFORM"] = "xcb"  # an X11 window: on top, unfocused, placeable
+        platform_support.set_own_env("QT_QPA_PLATFORM", "xcb")  # an X11 window: on top, unfocused, placeable
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
@@ -3161,6 +3340,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
+    clipboard = ClipboardWatcher(app)
+    if clipboard.ok:
+        ctl.attach_clipboard(clipboard)  # "Copied" (it never reads what was copied)
     app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
