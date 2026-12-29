@@ -90,6 +90,8 @@ def detect_kind(data: bytes) -> str:
         obj = json.loads(data.decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise ValueError(f"not a JSON file ({exc})") from None
+    except RecursionError:
+        raise ValueError("not a file Kloopy can read: it is nested too deeply") from None
     if not isinstance(obj, dict):
         raise ValueError("the file's top level is not a JSON object")
     if obj.get("schema") == mp.PRESETS_SCHEMA:
@@ -103,7 +105,7 @@ def detect_kind(data: bytes) -> str:
 
 
 RISKY_WARNING = (
-    "Macros in this file type text or press system shortcuts (Meta/Win/Cmd, Ctrl+Alt, Alt+F2): "
+    "Macros in this file type text or press system shortcuts (like Meta/Win/Cmd, Ctrl+Alt or Alt+F2): "
     "{names}. The trackball types them like a keyboard, so a macro can open a run dialog or "
     "terminal and run commands. Read every step above and only apply files you trust.")
 
@@ -115,14 +117,24 @@ def _custom_config_html(cfg) -> str:
 
     rows: List[str] = []
     g = cfg.gestures
-    if g.enabled and any(g.keycodes):
-        rows.append("<li>Gestures: " + ", ".join(
+    if any(g.keycodes):
+        rows.append(f"<li>Gestures{'' if g.enabled else ' (switched off)'}: " + ", ".join(
             f"{_e(full)} {_e(describe_keycode(g.keycodes[idx]))}"
             for idx, _short, full in GESTURE_DIRECTIONS
             if idx < len(g.keycodes) and g.keycodes[idx]) + "</li>")
     keys = [k for k in cfg.extras.drag_action_keys if k]
     if keys:
         rows.append("<li>Drag action keys: " + ", ".join(_e(describe_keycode(k)) for k in keys) + "</li>")
+    more = getattr(cfg, "more", None)
+    if more is not None and any(more.dragact2_keys):
+        rows.append("<li>Second set of drag action keys: "
+                    + ", ".join(_e(describe_keycode(k)) for k in more.dragact2_keys if k) + "</li>")
+    if cfg.long is not None:
+        for i, row in enumerate(cfg.long.keys):
+            if any(row):
+                rows.append(f"<li>Long flicks on layer {i}{'' if cfg.long.on else ' (switched off)'}: " + ", ".join(
+                    f"{_e(full)} {_e(describe_keycode(row[idx]))}"
+                    for idx, _short, full in GESTURE_DIRECTIONS if idx < len(row) and row[idx]) + "</li>")
     if cfg.extras.taskswitch_key:
         rows.append(f"<li>Task switch key: {_e(describe_keycode(cfg.extras.taskswitch_key))}"
                     f" (modifiers 0x{cfg.extras.taskswitch_mods:02X})</li>")

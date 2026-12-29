@@ -25,7 +25,7 @@ from .convert_lists import ConvertedLists
 from .custom_channel import describe_wheel_turn
 from .devices import ALL_MODELS
 from .flash_settings import changed_parts
-from .keycodes import QK_MO, QK_TG, QK_TO, layer_of_key, user_action_name
+from .keycodes import QK_MO, QK_TG, QK_TO, describe_keycode, layer_of_key, user_action_name
 from .layer_views import layer_short_name
 from .macros import risky_steps
 from .way_out import base_layer, stuck_layers
@@ -138,10 +138,16 @@ def describe_changes(old, new, changes, only_notes: Sequence[str] = ()) -> List[
         names = snap.profile.layer_names
         return layer_short_name(layer, names[layer]) if layer < len(names) else f"Layer {layer}"
 
+    def known(layer: int, code: int, name: str) -> bool:
+        return name in (old.action_names.get(code), old.layer_action_names.get(layer, {}).get(code))
+
     def action(snap, layer: int, code: int) -> str:
         own = snap.layer_action_names.get(layer)
         to = layer_of_key(code)
-        if to is None or user_action_name(code, own):
+        name = user_action_name(code, own)
+        if name and snap is new and not known(layer, code, name):
+            return describe_keycode(code, own)  # a file may call a key anything
+        if to is None or name:
             return basic_name(code, own)
         name = f"“{title(snap, to)}”"
         kind = code & ~0x1F

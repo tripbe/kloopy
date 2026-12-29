@@ -233,6 +233,8 @@ class AccelerationCurve(QWidget):
     """Pointer speed over ball speed, with the values on the page as they are now, saved or not."""
 
     FASTEST = 20  # inches per second, the end of the axis
+    TICK = 5
+    speed = None  # of the ball now: a dot on the curve
 
     def __init__(self, panel) -> None:
         super().__init__()
@@ -268,7 +270,7 @@ class AccelerationCurve(QWidget):
 
 
 class _Plot(QWidget):
-    def __init__(self, curve: AccelerationCurve) -> None:
+    def __init__(self, curve) -> None:  # an AccelerationCurve, or something with the same values
         super().__init__(curve)
         self._curve = curve
         self.setMinimumSize(300, 190)
@@ -300,7 +302,7 @@ class _Plot(QWidget):
             p.drawLine(at(0, part), at(c.FASTEST, part))
             p.setPen(soft)
             label(left - 6, at(0, part).y() - text.height() / 2, f"{part:.0%}", Qt.AlignmentFlag.AlignRight)
-        for speed in range(0, c.FASTEST + 1, 5):
+        for speed in range(0, c.FASTEST + 1, c.TICK):
             label(at(speed, 0).x(), area.bottom() + 3, str(speed))
         label(area.center().x(), area.bottom() + text.height() + 5, "Speed of the ball, inches per second")
         label(0, 0, "Pointer speed", Qt.AlignmentFlag.AlignLeft)
@@ -323,3 +325,8 @@ class _Plot(QWidget):
         if not c.on:
             p.setPen(QPen(colors.color(QPalette.ColorRole.Highlight), 2.5))
             p.drawLine(at(0, 1), at(c.FASTEST, 1))
+        if c.speed is not None:
+            speed = min(c.speed, c.FASTEST)
+            p.setPen(QPen(colors.color(QPalette.ColorRole.Window), 2))
+            p.setBrush(ink)
+            p.drawEllipse(at(speed, acceleration_factor(speed, *values) if c.on else 1.0), 6, 6)

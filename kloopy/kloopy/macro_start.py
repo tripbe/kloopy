@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from . import macro_dialogs as md
 from .custom_channel import GESTURE_DIRECTIONS
-from .hid_device import MockPloopyDevice
+from .hid_device import HidDeviceError, MockPloopyDevice
 from .keycodes import QK_MACRO
 from .macros import MacroError, MacroSlot, encode_buffer, macro_title
 from .plain_text import QMessageBox
@@ -149,7 +149,13 @@ class MacroStartMixin:
         problem = self._back_for_saving()
         if problem:
             self._warn("Not saved on the trackball", problem)
-        return not problem
+            return False
+        try:
+            self._need_macros()
+        except HidDeviceError as exc:
+            self._warn("Macros Not Readable", str(exc))
+            return False
+        return True
 
     def _can_try_macros(self) -> bool:
         """Only a real trackball types, and only what is on it."""

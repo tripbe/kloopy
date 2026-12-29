@@ -122,7 +122,7 @@ class FlashCase(Base):
         self.dev = dev = mock.Mock(model=MODEL_APLUS, path="x", serial="E1")
         probe = CustomChannelClient.probe_telemetry
 
-        def telemetry(client):
+        def telemetry(client, strict=False):
             tel = probe(client)
             return None if self.recipe == "stock" else dataclasses.replace(tel, recipe_id=self.recipe)
 

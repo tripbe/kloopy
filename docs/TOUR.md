@@ -132,8 +132,18 @@ and profiles and backups include macros.
 "+ Start a Program…" adds all the steps that open a program by its name: Alt+F2 on Linux, Win+R on
 Windows, Cmd+Space on macOS, then the name and Enter. If the program doesn't start, make the waits longer.
 
-**Keyboard layout of the computer** makes text come out as you wrote it: US, German (with or without dead keys), UK or
-French, for Linux and Windows. A macro's text is right only on a computer with that layout.
+**Scripts, or programs without a launcher:** use a shortcut of your own. Put any free shortcut on a button, a gesture or a
+wheel, for example Shift+F12, and give the same shortcut to the program or script in your system's settings:
+
+- KDE Plasma: System Settings, Shortcuts, add an application or a command.
+- Windows: Properties of a shortcut on the desktop or in the Start menu, "Shortcut key". It takes Ctrl+Alt with a letter,
+  or function keys.
+- macOS 12 or later: the Shortcuts app, in the details of a shortcut, "Add Keyboard Shortcut".
+
+This needs no macro and works without Kloopy running.
+
+**Keyboard layout of the computer** makes text come out as you wrote it. There are 17 layouts for Linux and Windows, from
+Belgian to US International, and 13 for Macs, such as "German (Mac)". The list starts with those for your system. A macro's text is right only on a computer with that layout.
 
 "Record Keys" records what you type while Kloopy's window is in front, and turns typed words into one
 text step. When a shortcut opens another window, recording stops and the page says so.
@@ -233,6 +243,16 @@ the newest 30 of each trackball to the trash, after asking.
 
 **Export…** asks for the layers and the format first: a Kloopy file, or a VIA layout for usevia.app
 (the button map only).
+
+### This computer's shortcuts
+
+Copy is Ctrl+C on Windows and Linux but Cmd+C on a Mac, and moving windows differs even more. When a trackball's shortcuts
+are for another system, Kloopy offers **Switch to …** above the picture. It asks about shortcuts it isn't sure of, in a
+preview, and remembers your answers on that computer. A backup is saved first, and Undo brings the old ones back.
+
+A trackball presses keys by their position, like a keyboard. On a computer with a German or French layout, for example, choose it
+in **Settings… → Keyboard layout for shortcuts**, so that Ctrl+Z on a button really is Ctrl+Z. Kloopy lists the
+shortcuts this affects and asks first. Text in macros has a layout of its own, on the Macros page.
 
 ### Right-click a button
 
@@ -348,12 +368,17 @@ five steps at most:
 1. **Directions:** flick the ball the way the wheel shows.
 2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
 3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
-4. **Sniper:** click small targets, first at your normal speed, then with Sniper.
-5. **Acceleration:** click the same targets with pointer acceleration on and off. Then leave it as it was, or keep the
-   other one.
-6. **Short and long** (an experiment): flick into the inner or the outer ring. No firmware can use this yet; it shows whether
-   the two can be told apart. Choose 5 to 40 flicks for a round; the rounds add up. From 40 flicks on it says whether this
+4. **Sniper:** click small targets, first at your normal speed, then with Sniper. Change either speed while you play.
+5. **Acceleration:** click the same targets with pointer acceleration on and off, and try other values for all four of its
+   settings, or the defaults. A dot on the curve shows how fast the ball rolls (KDE with the flat profile, Windows
+   without “Enhance pointer precision”).
+6. **Short and long:** flick into the inner or the outer ring, as long flicks with their own action need it. It shows whether
+   your hand can tell the two apart. Choose 5 to 40 flicks for a round; the rounds add up. From 40 flicks on it says whether this
    can work for you, or how many more are needed. The flick distance is raised for it and put back.
+
+**Finding your settings:** in most exercises you can change the setting that matters while you practise. After a round, say
+how it felt; with your results, that leads to a suggestion. “Keep” stores a setting on the trackball, and without it
+everything goes back to what it was.
 
 There are also three **games**. The exercises and games are listed at the top: click one, or press its number, to go
 straight to it.
@@ -375,17 +400,6 @@ pointer back, press P, or any trackball button twice quickly. Each button shows 
 that you tried. If you press a button
 that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile. If the
 acceleration or the short and long exercise, or a game, is cut off, Kloopy offers to put your settings back the next time the trackball connects.
-
-### Games
-
-**Help → Games** has three small games in glowing lines, for getting used to the ball:
-
-- **City Shield**: stop falling rockets by pointing ahead of them. It uses your normal pointer and works with any firmware.
-- **Marble Run**: roll a marble over slopes, bridges and jumps before the time is up. Five courses.
-- **Meteors**: roll sideways to turn the ship and forwards to fly. With two trackballs, one turns and the other flies.
-
-Marble Run and Meteors need Kloopy's firmware. They change some scroll settings while you play and put them back
-afterwards; nothing is stored on the trackball.
 
 ### Settings memory: what "All features" changes
 

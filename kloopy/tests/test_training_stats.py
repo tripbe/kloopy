@@ -37,6 +37,14 @@ class StatsTests(unittest.TestCase):
         st.add(DIRECTIONS, run(5, 1), self.base)
         self.assertEqual(len(st.load(self.base)[DIRECTIONS]), 1)
 
+    def test_a_part_that_wasnt_played_again(self):
+        st.add(SNIPER, {"pair": {"without": [2, 2, 1], "with Sniper": [1, 3, 0]}}, self.base)
+        st.add(SNIPER, {"pair": {"without": [0, 0, 0], "with Sniper": [2, 3, 0]}}, self.base)
+        st.add(SNIPER, {"pair": {"without": [0, 0, 0], "with Sniper": [0, 0, 0]}}, self.base)
+        runs = st.load(self.base)[SNIPER]
+        self.assertEqual(len(runs), 2)
+        self.assertEqual(st.summary(runs), "All 2 rounds: without 2.0 s, 1 missed; with Sniper 1.5 s, 0 missed")
+
     def test_being_right_comes_before_being_quick(self):
         self.assertEqual(st.summary([run(5, 2.0)]), "First round")
         self.assertIn("Best of 2 rounds: 5 of 5, 2.0 s", st.summary([run(5, 2.0), run(4, 0.5)]))

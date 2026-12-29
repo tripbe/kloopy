@@ -1,0 +1,11 @@
+{
+  "name": "Swedish / Finnish",
+  "plain": ["§1234567890+ ", "qwertyuiopå ", "asdfghjklöä'", "zxcvbnm,.-"],
+  "shift": ["½!\"#¤%&/()=?`", "QWERTYUIOPÅ^", "ASDFGHJKLÖÄ*", "ZXCVBNM;:_"],
+  "iso": "<>",
+  "altgr": {"@": "2", "£": "3", "$": "4", "{": "7", "[": "8", "]": "9", "}": "0", "€": "e", "~": "]", "µ": "m", "\\": "-", "|": "iso"},
+  "altgr_shift": {},
+  "dead": "`^~",
+  "xkb": ["se"],
+  "windows": ["041D", "040B"]
+}

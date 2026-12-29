@@ -290,3 +290,12 @@ Kloopy keeps an app for Intel Macs up to and including version 1.0 and drops it 
 are built and tested, and Qt stays below 6.8 so that they run on macOS 11. After 1.0: remove the Intel build and
 download, move the Mac tests to Apple silicon, and decide separately about a newer Qt and a newer oldest macOS, as some
 Apple silicon Macs still run macOS 11.
+
+## 22. Keys are what they mean; the trackball's side is translated at the edge (2026-12)
+
+A trackball stores key positions, so on a German computer "Undo (Ctrl+Z)" is stored as Ctrl+Y. In the app, in profiles
+and in backups a keycode is what it means, named as on a US keyboard. Only `hid_device.py` (button map) and
+`custom_channel.py` (settings) translate, by the layout chosen for that trackball (`key_layouts.json`, by serial
+number). So names, the picker, presets, the guide and "Convert for Another System" need to know nothing about it, and
+a profile fits a trackball with any layout. Without a chosen layout both sides are the same, as before. The trackball
+isn't told the layout: VIA and other computers see the keys as stored.

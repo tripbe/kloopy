@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from .custom_channel import (
     AUTO_OFF,
@@ -29,6 +29,7 @@ from .custom_channel import (
     CustomFwConfig,
     LiveTelemetry,
 )
+from .hid_device import HidDeviceError
 from .platform_support import make_private
 from .profiles import default_config_dir
 
@@ -81,7 +82,7 @@ def buttons_for(exercise: str, keymap: List[List[int]], buttons: int, cfg: Custo
 def live_off(client: CustomChannelClient, layer: Optional[int] = None) -> None:
     """End practice mode, Drag Scroll and Sniper; with `layer`, go back to it. The way out of
     every exercise, also when no settings were tried."""
-    tel = client.probe_telemetry()
+    tel = client.probe_telemetry(strict=True)  # a lost answer must not pass for "nothing to switch off"
     if tel is None or not tel.has(CAP_RUNTIME):
         return
     if tel.has_ball_keys:
@@ -98,19 +99,23 @@ class Trial:
 
     def __init__(self, client: CustomChannelClient, serial: Optional[str], base: Optional[Path] = None) -> None:
         self.client, self.serial, self.base = client, serial, base
-        client.probe_telemetry()  # finds out which settings this firmware has
+        client.probe_telemetry(strict=True)  # finds out which settings this firmware has
         client.reload_eeprom()
         self.before = client.read_all()
+        self._tried: List[dict] = []
         _keep(serial, self.before, base)
 
     def set(self, cfg: CustomFwConfig) -> None:
         """Try settings: they count now and aren't stored. Start from a deep copy of `before`."""
+        self._tried = [*self._tried[-1:], cfg.to_file()]  # the last two: this write may stop halfway
+        _keep(self.serial, self.before, self.base, self._tried)
         self.client.write_all(cfg, save=False)
 
     def keep(self, cfg: CustomFwConfig) -> None:
         """Store settings, only when the user said so. end() then leaves them."""
         self.client.write_all(cfg, save=True)
         self.before = self.client.read_all()
+        self._tried = []
         _keep(self.serial, self.before, self.base)
 
     def end(self) -> bool:
@@ -121,9 +126,22 @@ class Trial:
         return ok
 
 
+def all_back(trial: Optional[Trial], client: CustomChannelClient, layer: Optional[int], there: Callable[[], bool]) -> bool:
+    """The way out: live modes off and the settings as before. One lost answer isn't an unplugged trackball, so it is
+    tried again while the trackball is `there`. False: the settings aren't back. Raises if it doesn't answer."""
+    for left in (1, 0):
+        try:
+            live_off(client, layer)
+            return trial is None or trial.end()
+        except (HidDeviceError, OSError):
+            if not left or not there():
+                raise
+    return False
+
+
 def put_back(client: CustomChannelClient, before: CustomFwConfig) -> bool:
     """The settings from before, written only if something else is stored. True: checked by reading."""
-    client.probe_telemetry()
+    client.probe_telemetry(strict=True)
     client.reload_eeprom()
     if client.read_all() == before:
         return True
@@ -159,9 +177,26 @@ def _store(kept: Dict[str, dict], base: Optional[Path]) -> None:
     os.replace(tmp, path)
 
 
-def _keep(serial: Optional[str], cfg: CustomFwConfig, base: Optional[Path]) -> None:
+def _keep(serial: Optional[str], cfg: CustomFwConfig, base: Optional[Path], tried: Sequence[dict] = ()) -> None:
     if serial:
-        _store({**_load(base), serial: cfg.to_file()}, base)
+        _store({**_load(base), serial: {**cfg.to_file(), "tried": list(tried)}}, base)
+
+
+def _same(a: Any, b: Any) -> bool:
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) < 0.006  # the trackball keeps at most two decimals
+    return a == b
+
+
+def _without(now: Any, before: Any, tried: Sequence[Any]) -> Any:
+    """`now` with the values from before wherever it still has one that was only tried."""
+    if isinstance(now, dict) and isinstance(before, dict):
+        return {k: _without(v, before[k], [t[k] for t in tried if isinstance(t, dict) and k in t]) if k in before else v
+                for k, v in now.items()}
+    if isinstance(now, list) and isinstance(before, list) and len(now) == len(before):
+        fit = [t for t in tried if isinstance(t, list) and len(t) == len(now)]
+        return [_without(v, before[i], [t[i] for t in fit]) for i, v in enumerate(now)]
+    return before if not _same(now, before) and any(_same(now, t) for t in tried) else now
 
 
 def forget(serial: Optional[str], base: Optional[Path] = None) -> None:
@@ -181,19 +216,24 @@ def cut_off(serial: Optional[str], base: Optional[Path] = None) -> bool:
 
 def unfinished(client: CustomChannelClient, serial: Optional[str],
                base: Optional[Path] = None) -> Optional[CustomFwConfig]:
-    """When a trackball connects: the settings from before a training that was cut off, if other
-    ones are stored now. Ask the user, then put_back() and forget(). None: nothing to do."""
+    """When a trackball connects after a training that was cut off: its settings without the ones that were only
+    tried. What was changed since then stays. Ask the user, then put_back() and forget(). None: nothing to do."""
     raw = _load(base).get(serial or "")
     if raw is None:
         return None
     try:
         before = CustomFwConfig.from_dict(raw)
+        tried = [CustomFwConfig.from_dict(t) for t in raw["tried"]] if isinstance(raw.get("tried"), list) else None
     except (TypeError, ValueError, KeyError, AttributeError):
         forget(serial, base)
         return None
-    client.probe_telemetry()
+    client.probe_telemetry(strict=True)
     now = client.read_all()
-    before.keep_unsaid(now)
+    for cfg in (before, *(tried or ())):
+        cfg.keep_unsaid(now)
+    if tried is not None:  # else from an older Kloopy, which didn't note them
+        before = CustomFwConfig.from_dict(_without(now.to_dict(), before.to_dict(), [t.to_dict() for t in tried]))
+        before.keep_unsaid(now)
     if now == before:
         forget(serial, base)
         return None

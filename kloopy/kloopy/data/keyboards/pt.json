@@ -1,0 +1,11 @@
+{
+  "name": "Portuguese",
+  "plain": ["\\1234567890'«", "qwertyuiop+ ", "asdfghjklçº~", "zxcvbnm,.-"],
+  "shift": ["|!\"#$%&/()=?»", "QWERTYUIOP*`", "ASDFGHJKLÇª^", "ZXCVBNM;:_"],
+  "iso": "<>",
+  "altgr": {"@": "2", "£": "3", "§": "4", "{": "7", "[": "8", "]": "9", "}": "0", "€": "e"},
+  "altgr_shift": {},
+  "dead": "`~^",
+  "xkb": ["pt"],
+  "windows": ["0816"]
+}

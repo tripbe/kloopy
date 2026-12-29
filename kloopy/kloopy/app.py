@@ -91,6 +91,12 @@ def run_cli_check(device_id: Optional[str] = None) -> int:
     return 0
 
 
+def _cli_settings(dev):
+    """The settings kept on the trackball; None with Ploopy's own firmware."""
+    client = CustomChannelClient(dev.xfer)
+    return client.read_all() if client.probe_telemetry(strict=True) is not None else None
+
+
 def run_cli_export(
     out_path: Path, via_format: bool = False, device_id: Optional[str] = None
 ) -> int:
@@ -98,6 +104,7 @@ def run_cli_export(
     try:
         info = dev.connect()
         km = dev.get_keymap()
+        settings = _cli_settings(dev)
         macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id, getattr(dev, "_serial", "")),
                             MacroNames(filename=MACRO_LAYOUTS_FILE).get(info.model.model_id, getattr(dev, "_serial", "")))
     except HidDeviceError as exc:
@@ -116,6 +123,7 @@ def run_cli_export(
         ],
         device=model.model_id,
         macros=macros if any(m.steps for m in macros) else None,
+        custom_config=settings,
     )
     save_layout_json(out_path, profile, via_format=via_format)
     fmt = "VIA layout JSON" if via_format else "layout JSON"
@@ -152,11 +160,12 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
         current = dev.get_keymap()
         current_macros = read_slots(dev, info.macro_count, MacroNames().get(info.model.model_id, getattr(dev, "_serial", "")),
                             MacroNames(filename=MACRO_LAYOUTS_FILE).get(info.model.model_id, getattr(dev, "_serial", "")))
-        backup = ProfileStore().save_backup(
-            current,
+        settings = _cli_settings(dev)
+        backup = ProfileStore().save_full_backup(
+            Profile(name="", keymap=current, layer_names=list(info.model.layer_names[: len(current)]),
+                    device=info.model.model_id, custom_config=settings,
+                    macros=current_macros if any(m.steps for m in current_macros) else None),
             label=f"cli_import_{in_path.stem}",
-            model=info.model,
-            macros=current_macros if any(m.steps for m in current_macros) else None,
         )
         dev.set_keymap(profile.keymap[: info.layer_count])
         if profile.macros is not None:
@@ -167,6 +176,14 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
                              getattr(dev, "_serial", ""))
             MacroNames(filename=MACRO_LAYOUTS_FILE).set(info.model.model_id, slot_layouts(slots),
                                                              getattr(dev, "_serial", ""))
+        if profile.custom_config is not None:
+            if settings is None:
+                print("Note: the settings in the file need Kloopy's firmware; they were left out.", file=sys.stderr)
+            else:
+                client = CustomChannelClient(dev.xfer)
+                client.probe_telemetry(strict=True)  # finds out which settings this firmware has
+                profile.custom_config.keep_unsaid(settings)
+                client.write_all(profile.custom_config, save=True)
     except HidDeviceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

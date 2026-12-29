@@ -4,34 +4,100 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
-## For 0.7.1 (agreed 2026-12-28)
+## Release plan (2026-12-29)
 
-- **"Open a program…" doesn't work on Windows and macOS** (reported by the user, both on 2026-12-28). On the M1 the macro
-  was written and put on a button, then undone. The stored steps are right, and the dialog works there in a test. Not
-  known yet: what happens when the button is pressed. Suspected, not confirmed: the firmware sends Cmd+Space / Win+R
-  without a pause between the keys (`TAP_CODE_DELAY` is 0). Short waits around the tap would need no new firmware.
-- **Recording a macro on Windows** (reported at the same time). Perhaps only never saved: the button was called "Done"
-  until `1bea817`. Test with real keys on Windows. Shortcuts with the Windows key can't be recorded.
-- **Windows app: leave out Qt's OpenSSL plugin** (`qopensslbackend.dll`, with `libssl-3-x64.dll` and
-  `libcrypto-3-x64.dll`, 8 MB). GitHub's build takes them from the build machine, not from our pinned packages, and
-  Kloopy uses Qt's network only for local sockets. Afterwards test downloads and the GitHub build from the app.
-- Still to test on Windows: speed test, training, a macro with umlauts, tray icon, quitting.
+- **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
+  layouts; a thorough code review with its findings fixed before the release. All parts were
+  reviewed and the findings are fixed. There is new firmware too: test it
+  all on real trackballs. Also a "Copied" message in the gesture guide (built).
+- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. Two new features: a plugin
+  system for desktops and systems, and messages for buttons (both below).
+- **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
+- **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
+- **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
+  collection of their own.
+
+## "Copied" message in the gesture guide (built for 0.8)
+
+Off, after a copy with a gesture (default), or after every copy, for 0.3 to 3 seconds. The guide only learns that the
+clipboard changed; it never reads what was copied. KDE Plasma (Klipper's signal), X11 and Windows; GNOME on Wayland and
+macOS tell nobody. Left:
+
+- Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
+  The button event planned for 0.9 (next section) would solve it.
+- With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
+
+## Messages for buttons in the gesture guide (0.9, agreed 2026-12-29)
+
+A button can show a short text of your own in the guide when pressed, such as "Copy" or "Screenshot", the way "Copied"
+is shown.
+
+- **Firmware:** a new event "button n pressed on layer m" with its own capability bit, only while the guide runs. It
+  names the button and the layer, never the key. Nothing is stored on the trackball. Mock and all three builds with it.
+- **App:** "Show a message" with a text for each button, off by default. Texts are kept on the computer, per
+  trackball, button and layer.
+- **Guide:** shows the text for as long as "Copied" is set to. A copy made with a button can then count for "Copied" too.
+- **To solve:** Tap / Hold, so that the text fits what was really sent. The text means "pressed", not "it worked": "Muted"
+  would also show when the sound comes back.
+
+## Plugins for desktops and systems (0.9, idea of 2026-12-29)
+
+What differs between KDE, GNOME, Windows and macOS (shortcuts, tiling, launchers, clipboard, pointer settings) as
+separate parts, instead of spread through the app. To decide first: only parts that come with Kloopy, or also other
+people's. Foreign code would need a security concept; data files (as the keyboard layouts are now) would not.
+
+- Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
+  Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
+  Shift (needs new firmware).
+
+## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
+
+- **"Open a program…" and recording a macro**: reported on 2026-12-28 as not working (Windows; the first also on macOS).
+  Tested again by the user on 2026-12-29 with 0.7.0: everything works, on the Mac too. No code was changed for it; the cause of the first
+  report is not known. Perhaps the macros were never saved: the button was called "Done" until `1bea817`.
+- **Windows app without Qt's OpenSSL plugin** (8 MB; done in `packaging/windows/kloopy.spec`). Left: build it, look that
+  the three files are gone, then test downloads and the GitHub build from the app.
 
 ## Ball modes and long flicks: what is left (0.7)
 
 Firmware, app, training and gesture guide are built (DECISIONS 19 and 20). Left: try both on a real trackball. So far
 only the builds, the host tests and the simulated trackball.
 
+## One click to this computer's shortcuts (0.8, agreed 2026-12-29)
+
+For a trackball used on several computers: Kloopy sees that the setup is for another system and offers "Switch to
+Windows" (or KDE, macOS). Each computer remembers what its user chose, so the questions come once only.
+
+- **Logic (built):** `system_switch.py`, with `system_setups.json` on the computer. Nothing is written without a click.
+- **Window (ui):** the offer on the main page. With open questions it opens the preview of "Convert for Another System",
+  otherwise it writes at once, with the usual backup and Undo. Afterwards call `learn`, and `note_own` whenever a setup
+  that is right for this computer was saved.
+- `system_of` guesses. If it can't tell, there is no offer; the File menu still works.
+- To try: Linux and Windows with the same trackball, there and back, tiling and a macro that opens a program.
+
 ## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
 
 Shortcuts directly on a button, gesture or wheel mean US keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German
-keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware needed.
+keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware needed. Comes after the switch above.
 
 - One layout for the whole trackball, kept on the computer by serial number, like the names. The trackball keeps the keys.
 - Names and the picker show what the key does with that layout; the guide too, from the same file.
 - Choosing a layout must not change what is stored without asking: offer to convert, with a preview, as
   "Convert for another system" does.
 - Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
+
+State 2026-12-29: the translation is in (`key_layouts.py`; `hid_device.py` and `custom_channel.py` translate when they
+read and write). Profiles and backups hold what a key means, so they need no layout field, and old files read as US.
+The setting and the question are in too (`key_layout_choice.py`). The guide follows a changed layout
+within a few seconds. Left: try both choices, Undo and the guide with a real trackball.
+
+## Start programs and scripts with a shortcut of your own (0.8, agreed 2026-12-29)
+
+Works today without new code: put any free shortcut on a button, gesture or wheel and assign the same one to a program or
+script in the system's settings. Tried by the user on KDE with Shift+F12. Kloopy itself never starts programs.
+
+- No fixed "Launch" keys: the user picks the shortcut. (KDE's settings didn't take F14.)
+- The tip is in the tour and the help (built). Left: try the steps on Windows and macOS.
 
 ## Guided training: learn the trackball by playing (0.7, agreed 2026-12-28)
 
@@ -67,6 +133,16 @@ Games (`training_games.py`): blind test, find your speed, maze. To try on real t
 the suggested speeds make sense?
 
 **Next:** A help topic.
+
+**Settings in the training (0.8, asked for 2026-12-29).** Sniper, Acceleration and the other exercises show the setting
+they are about, let it be changed during a round and after it, ask how it felt, and suggest a value. Done:
+`training_tune.py` (which settings, steps, what is kept, the suggestion), `training_tune_window.py`. To try on real trackballs. A suggestion needs three rounds with
+a value and three with the own one; rounds with other DPI etc. aren't mixed. Storing stays a click of its own.
+
+From Raw Accel's guide (ideas only, no code; agreed 2026-12-29): a live dot on the acceleration curve, and a first Offset
+from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`. Measured only with
+KDE's flat profile, or on Windows with "Enhance pointer precision" off and the speed in the middle. To check on real
+trackballs. Not planned for 0.8, needs firmware: separate vertical speed, other curves, averaging the measured speed.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 
@@ -115,14 +191,17 @@ works can only be found out by trying.
 
 1. **Three small traps** (built): saving with "Set on selected button", a leftover modifier in an interrupted
    recording, the layout check on Windows.
-2. **Keyboard layout for text** (built, `keyboard_layouts.py`): US, German, UK, French, for Linux and Windows, chosen for
+2. **Keyboard layout for text** (built, `keyboard_layouts.py`): 17 layouts, one file each in `data/keyboards/`, for Linux and Windows, chosen for
    each macro. The trackball holds the keys; the layout is kept beside the macro's name. Left:
    - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
-   - Macs: tables of their own (@ is Option+L on a German one).
+   - Macs (built, 13 files ending in `-mac`): read from macOS itself (UCKeyTranslate). They count on macOS taking the
+     trackball for a US-style (ANSI) keyboard, which swaps the key below Esc with the one beside the left Shift: the M1's
+     list of keyboards says so for the A+. To try there: a macro that types `<>^°@€` with German (Mac).
    - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
      keys: planned for 0.8, see above.
-   - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are
-     left out or recorded as another key.
+   - Recording on a German or French keyboard: signs are recorded as text. Left: shortcuts with keys that have no US key
+     with the same sign (ö, ß, #) are left out or recorded as another key; and trying it with real keyboards, also on
+     Windows (AltGr arrives as Ctrl+Alt) and macOS.
 3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
    "Try It" with a real trackball, also on Windows and macOS.
 6. **A list of installed programs** (built). Left: open a program from the list with a real trackball on KDE, GNOME,

@@ -1,0 +1,12 @@
+{
+  "name": "Polish (programmer's)",
+  "plain": ["`1234567890-=", "qwertyuiop[]", "asdfghjkl;'\\", "zxcvbnm,./"],
+  "shift": [" !@#$%^&*()_+", "QWERTYUIOP{}", "ASDFGHJKL:\"|", "ZXCVBNM<>?"],
+  "iso": "",
+  "altgr": {"ą": "a", "ć": "c", "ę": "e", "ł": "l", "ń": "n", "ó": "o", "ś": "s", "ź": "x", "ż": "z"},
+  "altgr_shift": {"Ą": "a", "Ć": "c", "Ę": "e", "Ł": "l", "Ń": "n", "Ó": "o", "Ś": "s", "Ź": "x", "Ż": "z"},
+  "dead": "",
+  "xkb": ["pl"],
+  "windows": ["0415"],
+  "note": "Without ~: a dead key on Windows, but not on Linux."
+}

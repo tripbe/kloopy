@@ -1,0 +1,11 @@
+{
+  "name": "Brazilian (ABNT2)",
+  "plain": ["'1234567890-=", "qwertyuiop [", "asdfghjklç~]", "zxcvbnm,.;"],
+  "shift": ["\"!@#$% &*()_+", "QWERTYUIOP`{", "ASDFGHJKLÇ^}", "ZXCVBNM<>:"],
+  "iso": "\\|",
+  "altgr": {"/": "q", "?": "w", "ª": "]", "º": "\\", "§": "="},
+  "altgr_shift": {},
+  "dead": "`~^",
+  "xkb": ["br"],
+  "windows": ["0416"]
+}

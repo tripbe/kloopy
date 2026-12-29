@@ -42,9 +42,31 @@ static bool          th_dispatching = false; /* a slot's own action is being sen
 
 extern bool process_record_user(uint16_t keycode, keyrecord_t *record);
 
+static void th_action(uint16_t kc, bool pressed);
+
+/* Let go of what slot i holds, and start it fresh: before its actions change. */
+static void th_release(uint8_t i) {
+    if (th_st[i].state == TH_HOLDING) {
+        th_action(th_st[i].held_kc, false); /* don't leave a key stuck */
+    } else if (th_st[i].state == TH_MOVE_HELD) {
+        th_action(th_table.slots[i].hold, false); /* movement mode holds the hold action */
+    }
+    memset(&th_st[i], 0, sizeof(th_st[i]));
+    if (th_move_slot == i) {
+        th_move_slot = -1;
+    }
+}
+
+static void th_release_all(void) {
+    for (uint8_t i = 0; i < PK_TH_SLOTS; i++) {
+        th_release(i);
+    }
+}
+
 /* ---- storage ---- */
 
 void pk_taphold_reset(void) {
+    th_release_all();
     memset(&th_table, 0, sizeof(th_table));
     th_table.magic   = PK_TH_MAGIC;
     th_table.version = 1;
@@ -55,14 +77,13 @@ void pk_taphold_save(void) {
 }
 
 void pk_taphold_load(void) {
+    th_release_all();
     eeconfig_read_user_datablock(&th_table, PK_TH_OFFSET, sizeof(th_table));
     if (th_table.magic != PK_TH_MAGIC) {
         /* never had slots (or the bytes held VIA data of an older layout): start empty */
         pk_taphold_reset();
         pk_taphold_save();
     }
-    memset(th_st, 0, sizeof(th_st));
-    th_move_slot = -1;
 }
 
 uint16_t pk_taphold_bytes_used(void) {
@@ -118,6 +139,9 @@ static void th_action(uint16_t kc, bool pressed) {
         }
         return;
     }
+    if (kc > 0x1FFF) {
+        return; /* not possible here, e.g. a one-shot layer: register_code16 would press its low byte */
+    }
     if (pressed) {
         register_code16(kc);
     } else {
@@ -147,6 +171,14 @@ static void th_hold_start(th_state_t *st, uint16_t kc) {
     th_action(kc, true);
     st->held_kc = kc;
     st->state   = TH_HOLDING;
+}
+
+bool pk_taphold_can(uint16_t keycode, bool (*is_it)(uint16_t)) {
+    if (keycode < PKC_TH_0 || keycode > PKC_TH_7) {
+        return false;
+    }
+    const pk_th_slot_t *s = &th_table.slots[keycode - PKC_TH_0];
+    return is_it(s->tap) || is_it(s->hold) || is_it(s->double_tap) || is_it(s->tap_hold);
 }
 
 bool pk_taphold_is_dispatching(void) {
@@ -332,11 +364,7 @@ void pk_taphold_set(uint8_t *data) {
         return;
     }
     pk_th_slot_t *s = &th_table.slots[i];
-    if (th_st[i].state == TH_HOLDING) {
-        th_action(th_st[i].held_kc, false); /* don't leave a key stuck */
-    } else if (th_st[i].state == TH_MOVE_HELD) {
-        th_action(s->hold, false); /* movement mode holds the old hold action */
-    }
+    th_release(i);
     s->tap          = get16(&data[4]);
     s->hold         = get16(&data[6]);
     s->double_tap   = get16(&data[8]);
@@ -345,8 +373,4 @@ void pk_taphold_set(uint8_t *data) {
      * near-zero term would turn every click into a hold */
     s->term_div10 = (data[12] && data[12] < PK_TH_MIN_TERM_DIV10) ? PK_TH_MIN_TERM_DIV10 : data[12];
     s->flags        = data[13] & PK_TH_FLAG_MOVEMENT;
-    memset(&th_st[i], 0, sizeof(th_st[i])); /* a changed slot starts fresh */
-    if (th_move_slot == i) {
-        th_move_slot = -1;
-    }
 }

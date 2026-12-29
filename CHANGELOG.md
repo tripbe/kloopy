@@ -3,6 +3,66 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.8.0 (not released yet)
+
+- **More keyboard layouts for text in macros:** Belgian, Brazilian, Danish, Italian, Norwegian, Polish, Portuguese,
+  Spanish, Swedish / Finnish, Swiss German, Swiss French and US International, besides US, UK, German and French. All were
+  checked against the tables of Linux and Windows. A new layout is one small file.
+- **Keyboard layout for shortcuts** (Settings): tell Kloopy which layout your computer uses, and Ctrl+Z on a button,
+  gesture or wheel is Ctrl+Z on a German or French keyboard too. If shortcuts are affected, Kloopy lists them and asks
+  first; Undo takes it back. No new firmware needed.
+- **Text in macros for Macs:** 13 Mac keyboard layouts, such as German (Mac), where @ is Option+L. Each has nearly all
+  of the characters typed with Option, such as … – “ ” ©. Kloopy recognises the Mac's active layout. On KDE it now suggests
+  the layout that is switched on instead of the first in the list.
+- **The training helps you find your settings:** change the setting during an exercise (Sniper, acceleration, scrolling,
+  gestures, maze), say how it felt, and get a suggestion. Nothing is stored unless you choose Keep. For acceleration you
+  can change all four values in any combination and try the defaults or your own with one click; Kloopy compares the sets
+  you tried, and Keep stores a whole set at once. A dot shows the speed of the ball on the curve, and Kloopy suggests a first Offset from it (KDE with the flat
+  profile, Windows without “Enhance pointer precision”).
+- **Help for starting scripts:** give a button any free shortcut, and assign the same one in your system's settings.
+- **One click to this computer's shortcuts:** plug a trackball set up for KDE into a Windows PC (or the other way round,
+  or a Mac) and Kloopy offers to switch its shortcuts. It asks about unclear ones and remembers your answers on that
+  computer. A backup is saved first, and Undo brings the old ones back.
+- **Fixes in the firmware** (firmware, all from a code review): a Drag Action no longer keeps sending keys the wrong way
+  after a fast roll; gestures come back on a gesture layer after a layer switch from the computer or after the training; a tap / hold
+  key can't stay pressed when settings are reloaded; a tap / hold button can switch off its own drag scroll; resetting
+  the settings no longer makes a later firmware clear the button map without need.
+- **Nothing gets lost when an answer from the trackball does:** macros that couldn't be read are never overwritten with
+  empty ones, a half-written macro isn't played and can be saved again, a button that couldn't be written isn't shown
+  as saved, and a lost answer is no longer taken for "Ploopy's own firmware".
+- **Undo, backups and files keep everything:** an exported copy of a saved profile or backup keeps gestures per layer;
+  layer files bring along long flicks and the macros a wheel runs; an Undo that failed can be tried again; a preview
+  stays open when no backup can be saved; Kloopy says which layers or gestures of a file don't fit; and a full disk no
+  longer damages saved profiles or your names for macros, layers and actions.
+- **Recording macros on other keyboards:** signs such as ( / @ # are recorded as what you typed, also on German, French,
+  Spanish and UK keyboards. A key no longer stays pressed in the recording when Shift was let go first.
+- **Training always gives your settings back,** also when a single answer from the trackball gets lost, and it
+  doesn't undo what you changed since. "Find your speed", the maze and the acceleration exercise suggest something only
+  when the difference is bigger than chance.
+- **Dragging in the picture:** a drag that starts on an empty spot no longer moves the button you clicked before.
+- **Undo leaves alone what was changed elsewhere,** for example on another computer, and a failed Undo shows what is
+  really on the trackball. Kloopy also warns when a long flick leads to a layer without a way back.
+- **"Copied" in the gesture guide:** a short message when a gesture really copied something, or after every copy, or
+  never. You choose that and how long it stays in the guide's settings. The guide never reads what was copied. Works on
+  KDE, X11 and Windows; other systems don't tell programs about a copy.
+- **Gesture guide:** the ring no longer stays on screen after two quick gestures; Kloopy opens as a normal window from the
+  guide's icon; a lost answer no longer makes the guide ignore a trackball; an open ring follows a layer change; and the
+  settings show when a trackball has values of its own.
+- **More care when switching systems:** shortcuts you left as they were come back exactly; Kloopy asks for the keyboard
+  layout first if it matters, and about keys that mean something else on the other system; long flicks are converted
+  with a single layer too.
+- **Settings you change on the trackball itself** (DPI step, drag scroll, LED brightness) show in the window: the
+  DPI step at once, the rest when you come back to it. They stay when you save something else there.
+- **Safer flashing:** a bootloader drive that was there before is never used without asking, also when it wasn't mounted;
+  mounting is tried again and says what went wrong; cancelling a container build really ends it. `flash-firmware.sh`
+  now saves the settings too, asks before it goes on without a backup, and checks that the trackball comes back.
+- **Previews of files from others show more:** long flicks, the second set of drag action keys and gestures that are
+  switched off; more kinds of macros are marked to check first; and a name from the file never hides the real key.
+- An LED idle time under 10 seconds no longer means "never".
+- **City Shield, Marble Run and Meteors are no longer part of Kloopy.** They are to become a separate collection. The
+  exercises and games inside the training stay.
+- The Windows app is 8 MB smaller.
+
 ## 0.7.0 (2026-12-29)
 
 - **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures,
@@ -78,11 +138,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 - **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.
 
-Known problems, planned for 0.7.1:
+Good to know:
 
-- "Open a program…" may not work on Windows and macOS. If the launcher doesn't open or stays empty, try "Wait Longer" in
-  the Try It window, or add short waits between the first steps.
-- Recording a macro was reported not to work on Windows. "+ Text…" and "+ Key / Shortcut…" add the same steps by hand.
+- "Open a program…" waits a moment for the launcher (Alt+F2, Win+R or Cmd+Space). If it opens too slowly on your computer,
+  click "Wait Longer" in the Try It window.
+- A macro is only on the trackball after you click "Save Macros".
 
 ## 0.6.0 (2026-12-28)
 

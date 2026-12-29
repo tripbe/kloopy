@@ -11,6 +11,7 @@ from typing import List, Optional, Set
 from . import convert_system as cs
 from .convert_dialog import Choice, ConvertDialog, LayerInfo
 from .convert_lists import Item
+from .convert_system import put_at, value_at
 from .custom_channel import GESTURE_DIRECTIONS
 from .flash_settings import changed_parts
 from .keyboard_layouts import LAYOUTS, known, typed_slot
@@ -35,48 +36,7 @@ class Conversion:
     result: object
     made: List[object] = field(default_factory=list)  # each entry's place in the preview, before the user's own edits
     ticked: Set[int] = field(default_factory=set)
-
-
-# ---- an entry's place in a profile ----
-
-def value_at(profile, e: cs.Entry) -> object:
-    """The key code, or a macro's steps, at the entry's place; None: there is no such place."""
-    cfg = profile.custom_config
-    try:
-        if e.kind == "macro":
-            return copy.deepcopy(profile.macros[e.index].steps)
-        if e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
-            return profile.keymap[e.layer][e.index]
-        if e.kind == "gesture":
-            return cfg.gestures.keycodes[e.index]
-        if e.kind == "long":
-            return cfg.long.keys[e.layer][e.index]
-        if e.kind == "wheel":
-            return getattr(cfg.wheels.layers[e.layer], e.part)
-        if e.kind == "taphold":
-            return getattr(cfg.taphold[e.index], e.part)
-        return getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index]
-    except (AttributeError, IndexError, TypeError):
-        return None
-
-
-def put_at(profile, e: cs.Entry, value) -> None:
-    """The other way round, in place. The place must be there."""
-    cfg = profile.custom_config
-    if e.kind == "macro":
-        profile.macros[e.index] = replace(profile.macros[e.index], steps=value)
-    elif e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
-        profile.keymap[e.layer][e.index] = value
-    elif e.kind == "gesture":
-        cfg.gestures.keycodes[e.index] = value
-    elif e.kind == "long":
-        cfg.long.keys[e.layer][e.index] = value
-    elif e.kind == "wheel":
-        setattr(cfg.wheels.layers[e.layer], e.part, value)
-    elif e.kind == "taphold":
-        cfg.taphold[e.index] = replace(cfg.taphold[e.index], **{e.part: value})
-    else:
-        getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index] = value
+    switched: bool = False  # by the offer in the main window, which remembers the answers (system_offer.py)
 
 
 # ---- in words ----
@@ -108,6 +68,8 @@ def reason_text(e: cs.Entry, target: str) -> str:
         return f"There is more than one match on {target}."
     if e.reason == cs.NO_SLOT:
         return "There is no free slot for a converted copy, so it stays as it was."
+    if e.reason == cs.OTHER_THERE:
+        return f"It isn't a shortcut Kloopy knows, but on {target} it means “{e.name}”."
     if e.reason == cs.OWN_SHORTCUT:
         return f"Probably a program's own shortcut, which may differ on {target}."
     return f"Kloopy knows no exact match on {target}" + (". This comes close:" if len(e.choices) == 1 else ".")
@@ -192,8 +154,12 @@ class ConvertMixin:
                 short = layer_short_name(choice.layer, names[choice.layer])
                 names[choice.into] = f"L{choice.into}: {short} ({choice.new})"
             name = f"{name}, layer {choice.layer}"
+        return self.open_converted(res, profile, name, path, choice)
+
+    def open_converted(self, res, profile, name: str, path: Path, choice: Choice, switched: bool = False) -> bool:
         res.profile.name = f"{name}, converted from {choice.old} to {choice.new}"
-        return self.open_preview(res.profile, path, conversion=Conversion(choice, res.entries, profile, res.profile))
+        return self.open_preview(res.profile, path, conversion=Conversion(
+            choice, res.entries, profile, res.profile, switched=switched))
 
     # ---- the lists ----
     def _conversion(self) -> Optional[Conversion]:

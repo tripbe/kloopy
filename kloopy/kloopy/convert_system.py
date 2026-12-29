@@ -26,6 +26,7 @@ CONVERTED, UNCHANGED, CHECK = "converted", "unchanged", "check"
 NO_MATCH = "no match"
 SEVERAL = "several matches"
 OWN_SHORTCUT = "a program's own shortcut"
+OTHER_THERE = "does something else there"
 PROGRAM = "starts a program"
 NO_SLOT = "no free slot"
 
@@ -232,6 +233,9 @@ def convert_key(code: int, source: str, target: str) -> Found:
         return Found(CHECK, code, "", OWN_SHORTCUT) if mac else Found(UNCHANGED, code)
     if mods & QK_LGUI and source != MACOS or mods & QK_LCTL and mods & QK_LALT:
         return Found(CHECK, code, "", NO_MATCH)  # such shortcuts belong to the system
+    known = next((a.name for a in ACTIONS if code in a.keys[target]), "")
+    if known:  # no shortcut to convert, but there it would do that
+        return Found(CHECK, code, known, OTHER_THERE)
     if mac and mods & ~QK_LSFT:
         other = _swap(code, target)
         return Found(CHECK, code, "", OWN_SHORTCUT, (other,) if other != code else ())
@@ -321,7 +325,8 @@ def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot,
         _label, keys, wait = LAUNCHERS[target]
         rest = list(slot.steps[started[0]:])
         if rest[0].kind == "delay":
-            rest[0] = MacroStep("delay", max(wait, int(rest[0].value)))
+            now = int(rest[0].value)  # the usual time becomes the usual one there, also on the way back
+            rest[0] = MacroStep("delay", wait if now == LAUNCHERS[system][2] else max(wait, now))
         return replace(slot, steps=steps_for_keycode(parse_keycode(keys)) + rest), CHECK, PROGRAM, program
     from .keyboard_layouts import to_stored, typed_slot
 
@@ -341,6 +346,48 @@ def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot,
     if not changed:
         return slot, UNCHANGED, "", ""
     return replace(slot, steps=to_stored(out + list(typed.steps[at:]), typed.layout)), CONVERTED, "", ""
+
+
+# ---- an entry's place in a profile ----
+
+def value_at(profile, e: Entry) -> object:
+    """The key code, or a macro's steps, at the entry's place; None: there is no such place."""
+    cfg = profile.custom_config
+    try:
+        if e.kind == "macro":
+            return copy.deepcopy(profile.macros[e.index].steps)
+        if e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
+            return profile.keymap[e.layer][e.index]
+        if e.kind == "gesture":
+            return cfg.gestures.keycodes[e.index]
+        if e.kind == "long":
+            return cfg.long.keys[e.layer][e.index]
+        if e.kind == "wheel":
+            return getattr(cfg.wheels.layers[e.layer], e.part)
+        if e.kind == "taphold":
+            return getattr(cfg.taphold[e.index], e.part)
+        return getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index]
+    except (AttributeError, IndexError, TypeError):
+        return None
+
+
+def put_at(profile, e: Entry, value) -> None:
+    """The other way round, in place. The place must be there."""
+    cfg = profile.custom_config
+    if e.kind == "macro":
+        profile.macros[e.index] = replace(profile.macros[e.index], steps=value)
+    elif e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
+        profile.keymap[e.layer][e.index] = value
+    elif e.kind == "gesture":
+        cfg.gestures.keycodes[e.index] = value
+    elif e.kind == "long":
+        cfg.long.keys[e.layer][e.index] = value
+    elif e.kind == "wheel":
+        setattr(cfg.wheels.layers[e.layer], e.part, value)
+    elif e.kind == "taphold":
+        cfg.taphold[e.index] = replace(cfg.taphold[e.index], **{e.part: value})
+    else:
+        getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index] = value
 
 
 # ---- a whole setup ---------------------------------------------------------------------------
@@ -413,14 +460,22 @@ class _Job:
                     names.setdefault(new, names[old])
 
 
+def switcher_for(mods: int, source: str, target: str) -> int:
+    """The key that "Switch window" holds, on the other system."""
+    if MACOS in (source, target) and source != target:
+        old, new = (MOD_LALT, MOD_LGUI) if target == MACOS else (MOD_LGUI, MOD_LALT)
+        return new if mods == old else mods
+    return mods
+
+
 def convert_setup(profile, source: str, target: str) -> Result:
     """The whole setup, as a new profile. `profile` stays as it is."""
     job = _Job(profile, source, target)
     p, cfg = job.p, job.p.custom_config
-    if cfg is not None and MACOS in (source, target) and source != target:
-        old, new = (MOD_LALT, MOD_LGUI) if target == MACOS else (MOD_LGUI, MOD_LALT)
-        if cfg.extras.taskswitch_mods == old:
-            cfg.extras.taskswitch_mods, job.switcher = new, True
+    if cfg is not None:
+        mods = switcher_for(cfg.extras.taskswitch_mods, source, target)
+        if mods != cfg.extras.taskswitch_mods:
+            cfg.extras.taskswitch_mods, job.switcher = mods, True
     p.keymap = [job.row(i, row) for i, row in enumerate(p.keymap)]
     if cfg is not None:
         if p.model.gesture_cells_col < 0:
@@ -463,6 +518,8 @@ def convert_layer(profile, layer: int, into: int, source: str, target: str) -> R
             used |= {getattr(w, part) for _mode, parts in _WHEELS for part in parts}
     if cfg is not None:
         used |= set(cfg.gestures.keycodes) | {getattr(t, part) for t in cfg.taphold for part in _TH_PARTS}
+        used |= {*cfg.extras.drag_action_keys, *(cfg.more.dragact2_keys if cfg.more is not None else ())}
+        used |= {c for i, row in enumerate(cfg.long.keys if cfg.long is not None else ()) if i != into for c in row}
     busy: Set[int] = set()  # Tap / Hold slots being copied: one may name another that names it
 
     def shared(code: int) -> Tuple[int, bool]:
@@ -539,6 +596,8 @@ def convert_layer(profile, layer: int, into: int, source: str, target: str) -> R
                     if code > 1:
                         setattr(wheel, part, place(code, "wheel", 0 if mode == "left_mode" else 1, part))
         wheels[into] = wheel
+    if cfg is not None and cfg.long is not None and max(layer, into) < len(cfg.long.keys):
+        cfg.long.keys[into] = [place(c, "long", i) if c else 0 for i, c in enumerate(cfg.long.keys[layer])]
     names = p.layer_action_names.pop(layer, None)
     p.layer_action_names.pop(into, None)
     if names is not None:

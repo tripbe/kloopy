@@ -1,0 +1,11 @@
+{
+  "name": "Swiss French",
+  "plain": ["§1234567890'^", "qwertzuiopè ", "asdfghjkléà$", "yxcvbnm,.-"],
+  "shift": ["°+\"*ç%&/()=?`", "QWERTZUIOPü!", "ASDFGHJKLöä£", "YXCVBNM;:_"],
+  "iso": "<>",
+  "altgr": {"@": "2", "#": "3", "|": "7", "[": "[", "]": "]", "{": "'", "}": "\\", "€": "e", "\\": "iso", "~": "="},
+  "altgr_shift": {},
+  "dead": "^`~",
+  "xkb": ["ch(fr)"],
+  "windows": ["100C"]
+}

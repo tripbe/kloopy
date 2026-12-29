@@ -86,12 +86,12 @@ class ReconnectMixin:
         """Read the trackball and put the waiting changes on top. False, with nothing changed here: they
         don't fit, as it runs other firmware or its macros were changed under an unfinished one."""
         panel, editor = self.custom_fw_panel, self.macro_editor
-        if _firmware(CustomChannelClient(self.device.xfer).probe_telemetry()) != _firmware(panel.telemetry):
+        if _firmware(CustomChannelClient(self.device.xfer).probe_telemetry(strict=True)) != _firmware(panel.telemetry):
             return False
         keymap = self.device.get_keymap()
         if [len(r) for r in keymap] != [len(r) for r in self._saved_keymap]:
             return False
-        if editor.is_dirty():
+        if editor.is_dirty() and not editor.write_failed:  # else it is our own, half written
             slots = read_slots(self.device, info.macro_count, {})
             if [s.steps for s in slots] != [s.steps for s in editor.saved_slots()]:
                 return False
@@ -99,6 +99,7 @@ class ReconnectMixin:
 
         # nothing below talks to the trackball, except for showing the LEDs and reading the macros
         waiting = [(li, ci, self.keymap[li][ci]) for li, ci in self._pending_cells()]
+        self._rebase_undo(self._saved_keymap, keymap)
         self._saved_keymap = [list(r) for r in keymap]
         self.keymap = [list(r) for r in keymap]
         for li, ci, kc in waiting:

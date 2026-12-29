@@ -142,8 +142,8 @@ static bool     dragact_paused      = false;
  * pressed with the first movement, so a short press sends nothing. */
 static uint8_t zoom_mod      = 0; /* 0 = not zooming */
 static bool    zoom_mod_down = false;
-static int16_t dragact_acc_x  = 0;
-static int16_t dragact_acc_y  = 0;
+static int32_t dragact_acc_x  = 0;
+static int32_t dragact_acc_y  = 0;
 
 /* A ball mode (PK_BALL_*): the same three, but switched on instead of held. */
 #define BALL_STILL_MS 40      /* the flick that switched it on must not scroll ... */
@@ -657,6 +657,14 @@ static void pk_set_led_ext_defaults(void) {
     ext_cfg.caps_hs[1]   = 255;
 }
 
+/* The button map's shape as pk_config_t.keymap_layers records it: the layer count, plus
+ * 0x40 when every layer has the 8 gesture cells and 0x20 when the bigger settings block
+ * (pk_more.h) moves it (the usual firmware stores the plain
+ * count, as before). */
+#define PK_KEYMAP_SHAPE \
+    (DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))
+_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT < 0x20, "the layer count must leave room for the shape bits");
+
 static void pk_set_factory_defaults(void) {
     memset(&ext_cfg, 0, sizeof(ext_cfg));
     ext_cfg.magic = PK_CONFIG_MAGIC;
@@ -797,6 +805,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     if (cmd_id == id_custom_save) {
         if (value_id == SAVE_OP_RESET_DEFAULTS) {
             pk_set_factory_defaults();
+            ext_cfg.keymap_layers = PK_KEYMAP_SHAPE; /* the button map stays, so its shape is still known */
             pk_taphold_reset();
 #if PK_OPT_MORE_SETTINGS
             pk_more_reset();
@@ -1222,19 +1231,24 @@ static void pk_gesture_led_sync(void) {
  * off when it leaves. The keys still work meanwhile, e.g. to get the pointer back. */
 static void pk_gesture_layer_task(void) {
 #if PK_OPT_MORE_SETTINGS
-    static bool was_on = false;
-    uint8_t     layer  = pk_gesture_layer();
+    static uint8_t           was_on = 0; /* the layer, 0 = none */
+    static pk_gesture_auto_t before = PK_GESTURE_AUTO_OFF;
+    uint8_t                  layer  = pk_gesture_layer();
     /* never the base layer: 1 on an A+ set up for the left hand, whose pointer would be dead
      * from the start */
     uint8_t     base   = (ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) ? 1 : 0;
     bool        on     = layer > base && layer < 8 && (pk_more.gesture_layers & (1 << layer)) &&
               (ext_cfg.gesture_flags & 0x01);
-    if (on && !was_on) {
+    /* Another gesture layer, or practice or a single flick that is over: the layer's gestures come back.
+     * "Gestures on / off" on the layer does give the pointer back. */
+    bool again = pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF && (layer != was_on || before >= PK_GESTURE_AUTO_ONCE);
+    if (on && (!was_on || again)) {
         pk_gesture_auto_keep_on();
     } else if (!on && was_on) {
         pk_gesture_auto_off();
     }
-    was_on = on;
+    was_on = on ? layer : 0;
+    before = pk_gesture_auto_get();
 #endif
 }
 
@@ -1422,14 +1436,6 @@ bool led_update_user(led_t led_state) {
     return true;
 }
 
-/* The button map's shape as pk_config_t.keymap_layers records it: the layer count, plus
- * 0x40 when every layer has the 8 gesture cells and 0x20 when the bigger settings block
- * (pk_more.h) moves it (the usual firmware stores the plain
- * count, as before). */
-#define PK_KEYMAP_SHAPE \
-    (DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))
-_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT < 0x20, "the layer count must leave room for the shape bits");
-
 /* After a flash that changed the layer count or the button map's width, the stored button
  * map and macros are shifted garbage: reset both to the firmware defaults. Kloopy restores
  * the user's copy. */
@@ -1578,7 +1584,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 
     /* Optionally end a button-started drag scroll when any other key is pressed */
     if (record->event.pressed && ds_key_active && (ext_cfg.ds2_flags & DS2_FLAG_END_ON_KEYPRESS) &&
-        !is_drag_scroll_key(keycode)) {
+        !is_drag_scroll_key(keycode) && !pk_taphold_can(keycode, is_drag_scroll_key)) {
         pk_ds_key_set(false);
     }
 
@@ -1889,9 +1895,9 @@ static void pk_wiggle_detect(int16_t x, int16_t y) {
 report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
     /* Gestures first, as when they were a QMK module (ran before the kb/user hooks): the
      * movement of a gesture never reaches the code below. */
+    pk_bootguard_motion(mouse_report.x, mouse_report.y); /* all of it, also what a gesture takes away below */
     mouse_report = pk_gesture_task(mouse_report);
     pk_ball_mode_motion(&mouse_report);
-    pk_bootguard_motion(mouse_report.x, mouse_report.y);
     pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {
         last_activity_timer = timer_read32();
@@ -1958,16 +1964,16 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             if (abs(dragact_acc_y) >= abs(dragact_acc_x)) {
                 if (dragact_acc_y <= -step || dragact_acc_y >= step) {
                     kc = keys[dragact_acc_y < 0 ? 0 : 1];
-                    dragact_acc_y += dragact_acc_y < 0 ? step : -step;
+                    dragact_acc_y %= step; /* one key per report, no backlog for the way back */
                     dragact_acc_x = 0;
                 }
             } else if (dragact_acc_x <= -step || dragact_acc_x >= step) {
                 kc = keys[dragact_acc_x < 0 ? 2 : 3];
-                dragact_acc_x += dragact_acc_x < 0 ? step : -step;
+                dragact_acc_x %= step;
                 dragact_acc_y = 0;
             }
             if (kc != KC_NO) {
-                tap_code16(kc);
+                pk_tap_action(kc);
                 if (pause_ms) {
                     dragact_acc_x       = 0;
                     dragact_acc_y       = 0;

@@ -497,5 +497,85 @@ class LeftHandBaseLayerTests(unittest.TestCase):
         self.assertEqual(link.base_layer, 0)
 
 
+class KeyLayoutChangeTests(unittest.TestCase):
+    """The keyboard layout for shortcuts changed in Kloopy (key_layouts.json) while the guide
+    runs: the names follow without reconnecting."""
+
+    SERIAL = "E6614103E7A1B2C3"
+
+    def setUp(self):
+        from kloopy.keycodes import parse_keycode
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        p = mock.patch("kloopy.profiles.default_config_dir", lambda: self.base)
+        p.start()
+        self.addCleanup(p.stop)
+        self.dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+        self.ctrl_z = parse_keycode("LCTL(KC_Z)")
+        self.dev.set_keycode(0, self.dev.model.gesture_cells_col, self.ctrl_z)  # stored with US: Ctrl+Z
+        self.ring = hud.GestureRing("window", 300)
+
+        def open_devices(known):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k", self.SERIAL)
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.ctl.scan()
+        self.link = self.ctl.links["k"]
+        self.addCleanup(self.ctl.stop)
+        self.addCleanup(self.ring.deleteLater)
+
+    def east(self):
+        return self.link.labels_for(0)[0]
+
+    def test_names_follow_a_new_layout(self):
+        from kloopy import key_layouts
+        before = self.east()
+        self.assertIn("Ctrl+Z", before[1])
+        key_layouts.put(self.SERIAL, "de")  # Kloopy's Settings window
+        self.ctl.settings_folder_changed()  # the guide's folder watcher
+        self.assertEqual(self.dev.key_layout, "de")
+        self.assertIn("Ctrl+Y", self.east()[1])  # the stored key, read on a German keyboard
+        key_layouts.put(self.SERIAL, "us")
+        self.ctl.settings_folder_changed()
+        self.assertEqual(self.east(), before)
+
+    def test_unchanged_layout_reads_nothing(self):
+        with mock.patch.object(self.link, "refresh_labels") as refresh:
+            self.ctl.settings_folder_changed()
+        refresh.assert_not_called()
+        self.assertEqual(self.link.labels_at, 0.0)  # but the next gesture reads them anyway
+
+    def test_refresh_at_a_gesture_applies_it_too(self):
+        from kloopy import key_layouts
+        key_layouts.put(self.SERIAL, "de")
+        self.link.refresh_labels()  # what the reader thread does at a gesture's start
+        self.assertEqual(self.dev.key_layout, "de")
+
+    def test_no_serial_number(self):
+        self.link.serial = ""
+        self.assertFalse(self.link.apply_key_layout())
+
+    def test_reader_reads_again_at_the_next_renewal(self):
+        from kloopy import key_layouts
+        from types import SimpleNamespace
+        # the reader's renewal step, without making a QThread for it
+        stand_in = SimpleNamespace(link=self.link, layer=mock.Mock(), labels=mock.Mock())
+        reader = SimpleNamespace(_renewal=lambda: hud.LinkReader._renewal(stand_in))
+        calls = []
+        with mock.patch.object(self.link, "refresh_labels", lambda: calls.append(self.dev.key_layout)), \
+             mock.patch.object(self.link, "renew_lease", return_value=False):
+            reader._renewal()
+            self.assertEqual(calls, [])  # nothing changed: nothing read
+            key_layouts.put(self.SERIAL, "de")
+            reader._renewal()  # it changed: read now
+            reader._renewal()  # and once more
+            reader._renewal()  # then not again
+        self.assertEqual(calls, ["de", "de"])
+
 if __name__ == "__main__":
     unittest.main()

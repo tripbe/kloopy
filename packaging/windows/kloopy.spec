@@ -30,6 +30,10 @@ a = Analysis(
               "PyQt6.QtQuick", "PyQt6.QtMultimedia", "PyQt6.QtPdf", "PyQt6.Qt3DCore"],
     noarchive=False,
 )
+# Qt's OpenSSL plugin and the OpenSSL found on the build machine for it. Kloopy uses Qt's network only for local
+# sockets; downloads go through Python's own OpenSSL (libssl-3.dll, libcrypto-3.dll without "-x64"), which stays.
+QT_OPENSSL = {"qopensslbackend.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll"}
+a.binaries = [b for b in a.binaries if os.path.basename(b[0].replace("\\", "/")).lower() not in QT_OPENSSL]
 pyz = PYZ(a.pure)
 
 common = dict(

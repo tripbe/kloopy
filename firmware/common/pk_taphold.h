@@ -60,5 +60,7 @@ uint16_t pk_taphold_bytes_used(void);
 /* true while a slot is sending its own action through process_record_user (a synthetic
  * key event, not a physical button press) */
 bool pk_taphold_is_dispatching(void);
+/* Whether the key is a slot with an action that is_it() is true for. */
+bool pk_taphold_can(uint16_t keycode, bool (*is_it)(uint16_t));
 
 #define PK_TH_MIN_TERM_DIV10 5 /* shortest tapping term a slot may set: 50 ms */

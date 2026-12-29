@@ -16,6 +16,7 @@ A shortcut such as Ctrl+C is stored as press Ctrl, tap C, release Ctrl.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -210,12 +211,12 @@ def decode_macro(data: bytes) -> List[MacroStep]:
         elif op == SS_DELAY:
             j = i + 2
             digits = ""
-            while j < len(data) and chr(data[j]).isdigit():
+            while j < len(data) and 0x30 <= data[j] <= 0x39:
                 digits += chr(data[j])
                 j += 1
             if j < len(data) and data[j] == ord("|"):
                 j += 1
-            steps.append(MacroStep("delay", int(digits or "0")))
+            steps.append(MacroStep("delay", min(MAX_DELAY_MS, int(digits[-9:] or "0"))))
             i = j
         else:
             i += 2  # unknown command: skip it like the firmware would
@@ -228,6 +229,8 @@ def encode_buffer(macros: Sequence[Sequence[MacroStep]], buffer_size: int) -> by
     out = bytearray()
     for steps in macros:
         out += encode_macro(steps) + b"\x00"
+        if len(out) > 1 << 20:
+            break  # far too much: no need to know how much
     if len(out) > buffer_size:
         raise MacroError(
             f"Macros need {len(out)} bytes but the trackball has room for {buffer_size}"
@@ -342,13 +345,19 @@ def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:
     macro does is hidden."""
     parts: List[str] = []
     held: List[int] = []
+    unused = 0  # modifier presses since the last other step: let go now, they were pressed alone (Meta: the Start menu)
     for step in steps:
         if step.kind == "down" and 0xE0 <= int(step.value) <= 0xE7:
             held.append(int(step.value))
+            unused = len(held)
             continue
         if step.kind == "up" and int(step.value) in held:
+            if unused == len(held):
+                parts.append(MacroStep("tap", held[-1]).describe() if len(held) == 1 else f"Tap {_mod_names(held)}")
+            unused = 0
             held.remove(int(step.value))
             continue
+        unused = 0
         if step.kind == "tap" and held:
             parts.append(f"{_mod_names(held)}+{builtin_description(int(step.value))}")
             continue
@@ -363,9 +372,10 @@ def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:
 
 
 def risky_steps(steps: Sequence[MacroStep]) -> bool:
-    """True if a macro types text or presses Meta/Win/Cmd combinations: what a macro
-    needs to open a run dialog or terminal and type a command."""
+    """True if a macro types text, also key by key, or presses a shortcut like Meta/Win/Cmd…: what a
+    macro needs to open a run dialog or terminal and type a command."""
     held: List[int] = []
+    typed = 0
     for step in steps:
         v = int(step.value) if step.kind in ("tap", "down", "up") else 0
         if step.kind == "text":
@@ -380,8 +390,18 @@ def risky_steps(steps: Sequence[MacroStep]) -> bool:
             gui = any(m in (0xE3, 0xE7) for m in held) or bool(v & 0x0800) or v in (0xE3, 0xE7)
             ctrl_alt = (v & 0x0500) == 0x0500 or (ctrl and alt)
             alt_f2 = (alt and v == 0x3B) or (bool(v & 0x0400) and (v & 0xFF) == 0x3B)
-            if gui or ctrl_alt or alt_f2:  # Meta…, Ctrl+Alt…, Alt+F2
+            # Ctrl+Esc opens the Windows Start menu, Alt+Space KRunner
+            menu = ((ctrl or bool(v & 0x0100)) and (v & 0xFF) == 0x29) or (
+                (alt or bool(v & 0x0400)) and (v & 0xFF) == 0x2C)
+            if gui or ctrl_alt or alt_f2 or menu:  # Meta…, Ctrl+Alt…, Alt+F2
                 return True
+            if not (ctrl or alt or v & 0x0500):
+                key = v & 0xFF
+                if key in (0x28, 0x58) and typed:  # Enter after something typed
+                    return True
+                typed += 0x04 <= key <= 0x27 or 0x2C <= key <= 0x38
+                if typed >= 3:
+                    return True
     return False
 
 
@@ -407,6 +427,18 @@ def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
     data = encode_buffer([s.steps for s in slots], buffer_size)
     device.write_macro_buffer(data)
     return len(data)
+
+
+def write_file(path: Path, text: str) -> None:
+    """Replace a file in one step: a full disk or a crash leaves the old one, never half of the new one."""
+    path = Path(os.path.realpath(path))  # through a link, not in its place
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 class MacroNames:
@@ -460,10 +492,17 @@ class MacroNames:
 
     def set(self, model_id: str, names: Dict[int, str], serial: Optional[str] = "") -> None:
         data = self._load()
+        try:
+            if not data and self.path.exists() and self.path.read_text(encoding="utf-8").strip() not in ("", "{}"):
+                os.replace(self.path, self.path.with_suffix(".unreadable"))  # it may hold every trackball's names
+        except UnicodeDecodeError:
+            os.replace(self.path, self.path.with_suffix(".unreadable"))
+        except OSError:
+            return  # can't be read now: don't replace it
         data[serial or model_id] = {str(k): v for k, v in sorted(names.items()) if v}
         try:
             make_private(self.path.parent)
-            self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            write_file(self.path, json.dumps(data, indent=2) + "\n")
         except OSError:
             pass
 

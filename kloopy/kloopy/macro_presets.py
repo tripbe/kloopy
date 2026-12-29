@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from . import platform_support
+from . import keyboard_layouts, platform_support
 from .platform_support import make_private
 from .custom_channel import TapHoldSlot
 from .keycodes import parse_keycode
@@ -86,7 +86,7 @@ def _keycode(value: Any, where: str) -> int:
 
 
 def _systems(entry: Dict[str, Any], where: str) -> Tuple[str, ...]:
-    systems = tuple(entry.get("systems") or SYSTEMS)
+    systems = tuple(dict.fromkeys(entry.get("systems") or SYSTEMS))  # each once, or a small file gets huge
     unknown = [s for s in systems if s not in SYSTEMS]
     if unknown:
         raise ValueError(f"{where}: unknown system(s) {unknown}")
@@ -144,12 +144,13 @@ def load_presets(path: Path = PRESETS_FILE):
             raise ValueError(f"demo: unknown system {system!r}")
         by_macro = {p.name: p for p in macros[system]}
         by_th = {p.name: p for p in taphold[system]}
-        missing = [n for n in demo.get("macros", []) if n not in by_macro]
-        missing += [n for n in demo.get("taphold", []) if n not in by_th]
+        demo_macros, demo_th = (list(dict.fromkeys(demo.get(k, []))) for k in ("macros", "taphold"))
+        missing = [n for n in demo_macros if n not in by_macro]
+        missing += [n for n in demo_th if n not in by_th]
         if missing:
             raise ValueError(f"demo {system!r}: no such preset(s) {missing}")
-        demos[system] = DemoSet(system, tuple(by_macro[n] for n in demo.get("macros", [])),
-                                tuple(by_th[n] for n in demo.get("taphold", [])))
+        demos[system] = DemoSet(system, tuple(by_macro[n] for n in demo_macros),
+                                tuple(by_th[n] for n in demo_th))
     return (tuple(tests), {s: tuple(v) for s, v in macros.items()},
             {s: tuple(v) for s, v in taphold.items()}, demos)
 
@@ -178,13 +179,14 @@ LAUNCHERS = {
 }
 
 
-def launch_steps(program: str, system: Optional[str] = None) -> List[MacroStep]:
-    """Open the system's launcher, type the program's name, wait for its results, press Enter."""
+def launch_steps(program: str, system: Optional[str] = None, layout: str = keyboard_layouts.US) -> List[MacroStep]:
+    """Open the system's launcher, type the program's name, wait for its results, press Enter. MacroError if a
+    keyboard with this layout can't type the name."""
     _label, keys, wait = LAUNCHERS[system or system_for_this_computer()]
     steps = steps_for_keycode(parse_keycode(keys)) + [
         MacroStep("delay", wait), MacroStep("text", program.strip()), MacroStep("delay", 300),
         MacroStep("tap", 0x28)]
-    for step in steps:
+    for step in keyboard_layouts.to_stored(steps, layout):
         validate_step(step)
     return steps
 

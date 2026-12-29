@@ -91,7 +91,8 @@ from .devices import (
     model_for_usb,
     with_gesture_cells,
 )
-from . import platform_support
+from . import key_layouts, platform_support
+from .keyboard_layouts import US, meant_code, meant_keymap, stored_code
 
 RAW_USAGE_PAGE = 0xFF60  # QMK raw HID interface
 RAW_USAGE = 0x61
@@ -137,6 +138,9 @@ REPLY_ECHO_BYTES: Dict[int, int] = {
     CMD_MACRO_SET_BUFFER: 3,
     CMD_DYNAMIC_KEYMAP_GET_BUFFER: 3,
 }
+# These custom values are asked for by layer or slot, which comes back as well (not so for others: the
+# firmware may limit the byte there).
+INDEXED_VALUES = (0x11, 0x52, 0x70)  # custom_channel's VAL_WHEEL_LAYER, VAL_LONG, VAL_TAPHOLD
 REPLY_OK, REPLY_REJECTED, REPLY_FOREIGN = "ok", "rejected", "foreign"
 
 def reply_verdict(cmd: int, args: Tuple[int, ...], resp: bytes) -> str:
@@ -150,6 +154,9 @@ def reply_verdict(cmd: int, args: Tuple[int, ...], resp: bytes) -> str:
     if not resp:
         return REPLY_FOREIGN
     n = REPLY_ECHO_BYTES.get(cmd, 0)
+    if cmd in (CMD_CUSTOM_GET_VALUE, CMD_CUSTOM_SET_VALUE) and args[:1] == (PLOOPY_CUSTOM_CHANNEL,) \
+            and len(args) > 2 and args[1] in INDEXED_VALUES:
+        n = 3
     echo_ok = bytes(resp[1:1 + n]) == bytes((list(args) + [0] * n)[:n])
     if resp[0] == cmd:
         return REPLY_OK if echo_ok else REPLY_FOREIGN
@@ -475,7 +482,10 @@ def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[D
         if not same and any(d.model.model_id == model.model_id for d in discovered):
             raise HidDeviceError(f"This {model.short_name} isn't connected; another one is. "
                                  "Use “Find trackballs” to switch to it.")
-    here = next((d for d in discovered if d.path == path), None)
+    here = next((d for d in same if d.path == path), None)
+    if here is None and len(same) != 1 and any(d.path == path for d in discovered):
+        raise HidDeviceError(f"The {model.short_name} isn't connected; another trackball is in its place. "
+                             "Use “Find trackballs” to switch to it.")
     return here or (same[0] if len(same) == 1 else None)
 
 
@@ -487,13 +497,15 @@ class PloopyDevice:
         device_path: Optional[str] = None,
         model: DeviceModel = MODEL_APLUS,
         timeout_s: float = 1.0,
+        serial: str = "",
     ) -> None:
         self.device_path = device_path
         self.model = model
         self.timeout_s = timeout_s
         self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
-        self._serial = ""  # of the trackball it was connected to; never shown or logged
+        self.key_layout = US  # the computer's keyboard; keys are translated when read and written (key_layouts.py)
+        self._serial = serial  # of the trackball it is for, "" = any; never shown or logged
         # Gesture event reports (custom_channel.EVT_*) that arrive while waiting for a reply
         # go here instead of being taken for the reply; None drops them.
         self.on_event: Optional[Callable[[bytes], None]] = None
@@ -532,22 +544,22 @@ class PloopyDevice:
         self._t = _open_transport(path)
 
         self.device_path, self._serial = path, serial
+        self.key_layout = key_layouts.get(serial)
         try:
-            ver_resp = self._xfer(CMD_GET_PROTOCOL_VERSION)
+            ver_resp = self._ask(CMD_GET_PROTOCOL_VERSION)
             protocol_version = (ver_resp[1] << 8) | ver_resp[2]
 
-            layer_resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT)
+            layer_resp = self._ask(CMD_DYNAMIC_KEYMAP_GET_LAYER_COUNT)
             layer_count = layer_resp[1] or self.model.default_layer_count
             self.model = self._detect_gesture_cells(MODELS_BY_ID.get(self.model.model_id, self.model))
 
             macro_count = 0
             macro_buf = 0
             try:
-                mc_resp = self._xfer(CMD_MACRO_GET_COUNT)
-                macro_count = mc_resp[1]
-                mb_resp = self._xfer(CMD_MACRO_GET_BUFFER_SIZE)
-                macro_buf = (mb_resp[1] << 8) | mb_resp[2]
-            except HidDeviceError:
+                mc_resp = self._ask(CMD_MACRO_GET_COUNT)
+                mb_resp = self._ask(CMD_MACRO_GET_BUFFER_SIZE)
+                macro_count, macro_buf = mc_resp[1], (mb_resp[1] << 8) | mb_resp[2]
+            except DeviceRejected:
                 pass
 
             self.info = DeviceInfo(
@@ -570,8 +582,8 @@ class PloopyDevice:
         if base.model_id not in LAYER_GESTURE_MODELS:
             return base
         try:
-            r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
-        except Exception:
+            r = self._ask(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
+        except DeviceRejected:  # Ploopy's own firmware
             return base
         if (len(r) >= 26 and bytes(r[3:6]) == CUSTOM_MAGIC and r[24] & CAP2_VALID
                 and r[24] & CAP2_LAYER_GESTURES):
@@ -648,6 +660,18 @@ class PloopyDevice:
         """Send a raw 32-byte VIA command and return the 32-byte response."""
         return self._xfer(cmd, *args)
 
+    def _ask(self, cmd: int, *args: int) -> bytes:
+        """What the trackball is and has, while connecting: a lost answer is asked for once more, as it
+        must not be taken for "it doesn't have that"."""
+        try:
+            return self._xfer(cmd, *args)
+        except DeviceRejected:
+            raise
+        except HidDeviceError:
+            if not self.connected:
+                raise
+            return self._xfer(cmd, *args)
+
     def read_event(self) -> Optional[bytes]:
         """Next gesture event report waiting on the interface, or None (doesn't wait).
         Anything else read here (a late reply) is dropped."""
@@ -699,9 +723,10 @@ class PloopyDevice:
 
     def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
         resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_KEYCODE, layer, row, col)
-        return (resp[4] << 8) | resp[5]
+        return meant_code((resp[4] << 8) | resp[5], self.key_layout)
 
     def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
+        keycode = stored_code(keycode, self.key_layout)
         hi = (keycode >> 8) & 0xFF
         lo = keycode & 0xFF
         self._xfer(CMD_DYNAMIC_KEYMAP_SET_KEYCODE, layer, row, col, hi, lo)
@@ -726,7 +751,7 @@ class PloopyDevice:
             off, n = len(raw), min(28, size - len(raw))
             resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_BUFFER, off >> 8, off & 0xFF, n)
             raw += bytes(resp[4:4 + n])
-        codes = [(raw[i] << 8) | raw[i + 1] for i in range(0, size, 2)]
+        codes = [meant_code((raw[i] << 8) | raw[i + 1], self.key_layout) for i in range(0, size, 2)]
         return [codes[layer * cols:(layer + 1) * cols] for layer in range(n_layers)]
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
@@ -759,18 +784,31 @@ class PloopyDevice:
             out += resp[4 : 4 + n]
         return bytes(out)
 
+    def macros_half_written(self) -> bool:
+        """The last write was interrupted: a mix is stored, and the trackball plays no macros (see below)."""
+        size = self.info.macro_buffer_size if self.info else 0
+        if not size:
+            return False
+        return self._xfer(CMD_MACRO_GET_BUFFER, (size - 1) >> 8, (size - 1) & 0xFF, 1)[4] != 0
+
     def write_macro_buffer(self, data: bytes) -> None:
         """Write data to the start of the macro storage, then read it back to check."""
         size = self.info.macro_buffer_size if self.info else 0
         if len(data) > size:
             raise HidDeviceError(f"Macros need {len(data)} bytes; the trackball has {size}")
-        offset = 0
-        while offset < len(data):
-            chunk = data[offset : offset + MACRO_CHUNK]
+        if not data:
+            return
+        # As VIA does it: while the storage's last byte isn't 0, the trackball plays no macros. So one that
+        # was only half written, because the cable came out, types nothing.
+        last = data[size - 1] if len(data) == size else 0
+        body = bytes(data[: size - 1])
+        self._xfer(CMD_MACRO_SET_BUFFER, (size - 1) >> 8, (size - 1) & 0xFF, 1, 0xFF)
+        for offset in range(0, len(body), MACRO_CHUNK):
+            chunk = body[offset : offset + MACRO_CHUNK]
             self._xfer(CMD_MACRO_SET_BUFFER, offset >> 8, offset & 0xFF, len(chunk), *chunk)
-            offset += len(chunk)
-        if self.read_macro_buffer(len(data)) != bytes(data):
+        if self.read_macro_buffer(len(body)) != body:
             raise HidDeviceError("Macro write could not be verified (read-back differs)")
+        self._xfer(CMD_MACRO_SET_BUFFER, (size - 1) >> 8, (size - 1) & 0xFF, 1, last)
 
     def get_matrix_state(self) -> List[bool]:
         """Return booleans indicating which buttons (cols 0..N-1) are currently pressed."""
@@ -797,6 +835,7 @@ class MockPloopyDevice:
         layer_gestures: bool = False,
         more_settings: bool = False,
     ) -> None:
+        self.key_layout = US
         self.more_settings = more_settings and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
         # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
         self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
@@ -856,7 +895,7 @@ class MockPloopyDevice:
         self.connected = False
 
     def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
-        return self._keymap[layer][col]
+        return meant_code(self._keymap[layer][col], self.key_layout)
 
     def read_macro_buffer(self, length: Optional[int] = None) -> bytes:
         size = len(self._macro_buf)
@@ -865,21 +904,24 @@ class MockPloopyDevice:
     def read_macros_raw(self, count: int) -> bytes:
         return bytes(self._macro_buf)
 
+    def macros_half_written(self) -> bool:
+        return bool(self._macro_buf) and self._macro_buf[-1] != 0
+
     def write_macro_buffer(self, data: bytes) -> None:
         if len(data) > len(self._macro_buf):
             raise HidDeviceError(f"Macros need {len(data)} bytes; the trackball has {len(self._macro_buf)}")
         self._macro_buf[: len(data)] = data
 
     def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
-        self._keymap[layer][col] = keycode & 0xFFFF
+        self._keymap[layer][col] = stored_code(keycode & 0xFFFF, self.key_layout)
 
     def get_keymap(self) -> List[List[int]]:
-        return [list(r) for r in self._keymap]
+        return meant_keymap(self._keymap, self.key_layout)
 
     read_keymap_buffer = get_keymap
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
-        self._keymap = [list(r[: self.model.cols]) for r in keymap]
+        self._keymap = [[stored_code(c, self.key_layout) for c in r[: self.model.cols]] for r in keymap]
 
     def get_matrix_state(self) -> List[bool]:
         return [False] * self.model.cols

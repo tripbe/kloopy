@@ -1,0 +1,11 @@
+{
+  "name": "German",
+  "plain": ["^1234567890ß´", "qwertzuiopü+", "asdfghjklöä#", "yxcvbnm,.-"],
+  "shift": ["°!\"§$%&/()=?`", "QWERTZUIOPÜ*", "ASDFGHJKLÖÄ'", "YXCVBNM;:_"],
+  "iso": "<>",
+  "altgr": {"{": "7", "[": "8", "]": "9", "}": "0", "\\": "-", "@": "q", "€": "e", "~": "]", "|": "iso", "²": "2", "³": "3", "µ": "m"},
+  "altgr_shift": {},
+  "dead": "^´`",
+  "xkb": ["de", "at"],
+  "windows": ["0407"]
+}

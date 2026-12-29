@@ -33,7 +33,7 @@ class LayoutTests(unittest.TestCase):
     def test_tables_are_complete(self):
         for lay in kl.LAYOUTS.values():
             self.assertEqual((len(lay.plain), len(lay.shift)), (47, 47), lay.key)
-            missing = "`~" if lay.key == "fr" else ""
+            missing = {"fr": "`~", "it": "`~", "es": "~", "pl": "~"}.get(lay.key, "")
             self.assertEqual("".join(kl.cannot_type(ASCII, lay.key)), missing, lay.key)
         self.assertEqual(kl.cannot_type("äöüÄÖÜß€§°²³µ", "de"), [])
 
@@ -50,7 +50,7 @@ class LayoutTests(unittest.TestCase):
     def test_there_and_back(self):
         rnd = random.Random(1)
         for key, lay in kl.LAYOUTS.items():
-            chars = [c for c in lay.plain + lay.shift + lay.iso + "".join(lay.altgr) + " \n\t" if c != "\x00"]
+            chars = [c for c in lay.plain + lay.shift + lay.iso + "".join(lay.altgr) + "".join(lay.altgr_shift) + "\n\t"]
             for _ in range(300):
                 typed = "".join(rnd.choices(chars, k=rnd.randint(1, 12)))
                 steps = [MacroStep("tap", 0x28), *text(typed), MacroStep("delay", 100)]
@@ -116,7 +116,7 @@ class DetectTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
             for layouts, variants, want in (("us,at", "altgr-weur,nodeadkeys", "us"), ("at,us", "nodeadkeys,", "de-nodead"),
                                             ("de", "", "de"), ("fr", "", "fr"), ("de", "neo", None), ("us", "dvorak", None),
-                                            ("pl", "", None)):
+                                            ("pl", "", "pl"), ("cz", "", None)):
                 Path(tmp, "kxkbrc").write_text(f"[Layout]\nLayoutList={layouts}\nUse=true\nVariantList={variants}\n")
                 self.assertEqual(real_detect_layout(), want, (layouts, variants))
 
@@ -128,8 +128,9 @@ class DetectTests(unittest.TestCase):
             for hkl, want in ((0x04070409, "de"), (0x04090407, "us"), (0x0809_0809, "gb"), (-0x0FFDFBF7, None)):
                 windll.user32.GetKeyboardLayout.return_value = hkl
                 self.assertEqual(real_detect_layout(), want)
-        with mock.patch.object(sys, "platform", "darwin"):
-            self.assertIsNone(real_detect_layout())
+        for name, want in (("", None), ("German", "de-mac"), ("Klingon", None)):
+            with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(kl, "_mac_active", lambda: name):
+                self.assertEqual(real_detect_layout(), want)
 
 
 class PageTests(unittest.TestCase):

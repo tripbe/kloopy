@@ -2,7 +2,8 @@
 it was right, how long it took, what still goes wrong. No serial number and nothing about the trackball in there.
 
 A run is {"day", "right", "of", "seconds", "missed"} for exercises with tasks, and {"day", "pair"} for the ones that
-compare two settings: pair = {name: [seconds for a target, targets, missed]}. Skipped exercises aren't kept.
+compare two settings: pair = {name: [seconds for a target, targets, missed]}, with 0 targets for one that wasn't
+played again. Skipped exercises aren't kept.
 Short and long flicks also keep "flicks": [[a long one was asked for, how far it went]] and "dpi" (long_flicks.py).
 Games: {"what", "chose"} for the blind test, {"speeds": [[DPI, score]]} for Find your speed.
 """
@@ -37,7 +38,8 @@ def _good(run: Any) -> bool:
     pair = run.get("pair")
     if pair is not None:
         return isinstance(pair, dict) and len(pair) == 2 and all(
-            isinstance(v, list) and len(v) == 3 and all(number(x) for x in v) and v[1] for v in pair.values())
+            isinstance(v, list) and len(v) == 3 and all(number(x) for x in v) for v in pair.values()) and any(
+            v[1] for v in pair.values())
     if "chose" in run:
         return isinstance(run["chose"], str) and isinstance(run.get("what"), str)
     speeds = run.get("speeds")
@@ -61,9 +63,23 @@ def load(base: Optional[Path] = None) -> Dict[str, List[dict]]:
     return {e: [r for r in runs[e] if _good(r)] for e in training.EXERCISES if isinstance(runs.get(e), list)}
 
 
+def set_aside(path: Path, schema: str) -> None:
+    """Before writing: a file that can't be read, or is from a newer Kloopy, is kept under another name."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and raw.get("schema") == schema:
+            return
+    except FileNotFoundError:
+        return
+    except ValueError:
+        pass
+    os.replace(path, path.with_suffix(".unreadable"))
+
+
 def add(exercise: str, run: dict, base: Optional[Path] = None) -> None:
     """OSError if it can't be written: not worth stopping for."""
     everything, path = load(base), _path(base)
+    set_aside(path, SCHEMA)
     everything[exercise] = (everything.get(exercise, []) + [{"day": date.today().isoformat(), **run}])[-KEPT:]
     make_private(path.parent)
     tmp = path.with_suffix(".tmp")
@@ -75,10 +91,12 @@ def clear(base: Optional[Path] = None) -> None:
     _path(base).unlink(missing_ok=True)
 
 
-def speed_scores(runs: List[dict]) -> Dict[int, List[float]]:
-    """DPI → its scores."""
+def speed_scores(runs: List[dict], accel: bool = False) -> Dict[int, List[float]]:
+    """DPI → its scores, from the rounds with pointer acceleration on or off as given (older ones don't say)."""
     found: Dict[int, List[float]] = {}
     for run in runs:
+        if run.get("accel", accel) != accel:
+            continue
         for dpi, score in run.get("speeds", []):
             found.setdefault(int(dpi), []).append(float(score))
     return found
@@ -113,6 +131,8 @@ def summary(runs: List[dict]) -> str:
         parts = []
         for name in names:
             shots = sum(p[name][1] for p in same)
+            if not shots:
+                continue
             mean = sum(p[name][0] * p[name][1] for p in same) / shots
             missed = sum(p[name][2] for p in same)
             parts.append(f"{name} {mean:.1f} s, {missed} missed")

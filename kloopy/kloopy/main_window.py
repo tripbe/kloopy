@@ -66,6 +66,8 @@ from .convert_start import ConvertMixin
 from .trackball_info_page import TrackballInfoMixin
 from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
+from .key_layout_choice import KeyLayoutMixin
+from .system_offer import SystemOfferMixin
 from .training_window import TrainingMixin
 from .canvas import INHERITED, TrackballCanvas
 from .custom_channel import (
@@ -90,8 +92,10 @@ from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons
 from .file_drop import FileDrop
 from .github_dialog import GitHubFilesDialog, read_capped
 from .github_files import GitHubError
+from .keyboard_layouts import US as US_LAYOUT
 from .keyboard_layouts import detect as detect_layout
 from .keyboard_layouts import known as known_layout
+from .keyboard_layouts import meant_keymap
 from .preset_preview import KIND_PRESETS, PreviewContext, detect_kind, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
@@ -176,6 +180,7 @@ from .profiles import (
     load_layout_json,
     prefixed_profile_name,
     profile_name_prefix,
+    load_whole_layout_json,
     save_layout_json,
 )
 from .pages import BASIC, EXPERT, PagesMixin, StatusBadge
@@ -355,7 +360,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -405,6 +410,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         # a button map, a snapshot (imports), or a function that takes one change back
         self._undo_stack: List[Union[List[List[int]], TrackballSnapshot, Callable[[], object]]] = []
         self._saved_keymap = [list(r) for r in self.keymap]  # what the trackball has (saving.py)
+        self._lost_keymap: Optional[List[List[int]]] = None  # what it had when it was last there, while it is gone
         self._load_saving_mode()
         self._load_ui_mode()
         self._init_guide_on_quit()
@@ -506,6 +512,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
         main_layout.addWidget(bar)
         main_layout.addWidget(self._build_training_hint())
+        main_layout.addWidget(self._build_system_offer())
         main_layout.addWidget(self._build_locked_bar())
         main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
@@ -765,6 +772,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.custom_fw_panel.chk_accel_en.toggled.connect(lambda _on: self._update_accel_hints())
         self._init_left_hand()
         self.custom_fw_panel.settingsReset.connect(self._on_settings_reset)
+        self.custom_fw_panel.rereadWanted.connect(self.reconnect_device)
         self.custom_fw_panel.tapHoldDone.connect(self._save_taphold)
         self._settings_timer = QTimer(self)
         self._settings_timer.setInterval(TICK_MS)
@@ -774,6 +782,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
         self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
+        self.custom_fw_panel.before_reset = lambda: self._confirm_unsaved("resetting the settings")
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.show_page("buttons"))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.shows_preview = lambda: self._preview is not None
@@ -1244,12 +1253,6 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         act_training = QAction("&Training…", self)
         act_training.triggered.connect(self._open_training)
         help_menu.addAction(act_training)
-        games = submenu(help_menu, "&Games")
-        for text, opens in (("&City Shield…", self._open_city_shield), ("Marble &Run…", self._open_marble),
-                            ("&Meteors…", self._open_meteors)):
-            act_game = QAction(text, self)
-            act_game.triggered.connect(lambda _c=False, f=opens: f())
-            games.addAction(act_game)
         help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu
@@ -1400,6 +1403,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                         )
             else:
                 discovered: List[DiscoveredDevice] = self._find_trackballs()
+                self._listed_serials = {d.path: d.serial for d in discovered}
                 for d, label in zip(discovered, device_labels(discovered)):
                     self.device_combo.addItem(label, ("hid", d.model.model_id, d.path))
                     self.device_combo.setItemData(
@@ -1436,12 +1440,14 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         return next((i for i in range(self.device_combo.count())
                      if self.device_combo.itemData(i) == ("mock", model_id, None)), 0)
 
+    _listed_serials: Dict[str, str] = {}  # path in the Trackball list -> serial number
+
     def _find_trackballs(self) -> List[DiscoveredDevice]:
         return list_connected_ploopy_devices()
 
     @staticmethod
     def _device_for(found: DiscoveredDevice) -> PloopyDevice:
-        return PloopyDevice(device_path=found.path, model=found.model)
+        return PloopyDevice(device_path=found.path, model=found.model, serial=found.serial)
 
     # ---- the user's names for the trackballs (trackball_names.py) ----
     def _real_device(self):
@@ -1522,11 +1528,12 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self._release_button_test()
         self.device.close()
         self._undo_stack.clear()
+        self._lost_keymap = None
         self.btn_undo.setEnabled(False)
 
         self.model = model
         if hid_path is not None:
-            self.device = PloopyDevice(device_path=hid_path, model=model)
+            self.device = PloopyDevice(device_path=hid_path, model=model, serial=self._listed_serials.get(hid_path, ""))
             if isinstance(self.kde_mouse, MockKdeMouseBackend):
                 self.kde_mouse = KWinMouseBackend()
         else:
@@ -1559,6 +1566,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.current_layer = min(self.current_layer, max(0, layer_count - 1))
         self.layer_combo.setCurrentIndex(self.current_layer)
         self.layer_combo.blockSignals(False)
+        self.custom_fw_panel.sync_selected_layer(self.current_layer)  # or it would go on editing another layer
         self._refresh_layer_bar()
 
     @property
@@ -1574,7 +1582,30 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         except HidDeviceError as exc:
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
+        self._macros_unread = bool(info.macro_count) and not slots
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
+        try:
+            half = bool(slots) and self.device.macros_half_written()
+        except HidDeviceError:
+            half = False
+        if half:
+            self.macro_editor.show_half_written()
+            self._warn_half_written()
+
+    def _warn_half_written(self) -> None:
+        self._report("Saving the macros was interrupted, so the trackball plays none of them. Check them on the Macros page "
+                     "and save them again.", 15000, logging.WARNING)
+
+    _macros_unread = False  # the trackball has macros, but which wasn't readable
+
+    def _need_macros(self) -> None:
+        """Before writing macros: know the ones that are there, as all are written at once. Raises
+        HidDeviceError when they still can't be read."""
+        if self._macros_unread and getattr(self.device, "info", None):
+            self._load_macros(self.device.info)
+        if self._macros_unread:
+            raise HidDeviceError("The macros on the trackball couldn't be read, so none were written. "
+                                 "Unplug the trackball, plug it in again and try once more.")
 
     def _current_macros(self) -> Optional[List[MacroSlot]]:
         """Saved macros for profiles/backups; None when there are none to keep."""
@@ -1583,6 +1614,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
     def _write_macros(self, slots: List[MacroSlot]) -> None:
         """Write macros (padded/trimmed to the device's slot count) and show them."""
+        self._need_macros()
         n = self._macro_count
         slots = list(slots[:n]) + [MacroSlot() for _ in range(n - min(n, len(slots)))]
         size = self.device.info.macro_buffer_size if getattr(self.device, "info", None) else 0
@@ -1656,6 +1688,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             self._macro_count = info.macro_count
             self.canvas.set_model(buttons_only(self.model))
             self.keymap = self.device.get_keymap()
+            self._rebase_undo(self._lost_keymap or self._saved_keymap, self.keymap)
+            self._lost_keymap = None
             self._saved_keymap = [list(r) for r in self.keymap]
             self._serial = self._look_up_serial()  # before the names, which belong to it
             self._was_connected = self.device
@@ -1687,6 +1721,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             self.macro_editor.set_slots(None, [], 0)
             self.custom_fw_panel.attach_client(None, is_supported=self.model.supports_custom_fw, is_offline=True)
             self.canvas.set_custom_ring_colors({})
+            self._lost_keymap = self._lost_keymap or self._saved_keymap
             self.keymap = self.model.factory_keymap_list()
             self._saved_keymap = [list(r) for r in self.keymap]
             self._sync_layer_combo(len(self.keymap))
@@ -1701,6 +1736,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             self.no_trackball.stop()
         self._refresh_model_specific_ui()
         self._queue_hand_offer()
+        self._system_setup_read()
+        self._use_macro_layout()
         self.selected_col = min(self.selected_col, self.model.cols - 1)
         self._refresh_canvas_and_summary()
 
@@ -2049,6 +2086,9 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         p.keymap[dst] = [remap_layer_key(kc, moves) for kc in p.keymap[src]]
         if p.custom_config is not None:
             p.custom_config.wheels.layers[dst] = remap_wheel(p.custom_config.wheels.layers[src], moves)
+            long = p.custom_config.long
+            if long is not None and max(src, dst) < len(long.keys):
+                long.keys[dst] = [remap_layer_key(kc, moves) if kc else 0 for kc in long.keys[src]]
         new.layer_action_names[dst] = {
             remap_layer_key(kc, moves): n for kc, n in new.layer_action_names.get(src, {}).items()}
         self._write_layers(new, f"copy_layer_{src}_to_{dst}", f"Copied layer {src} to layer {dst}")
@@ -2056,7 +2096,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
     def _write_layers(self, new: "TrackballSnapshot", label: str, done: str) -> bool:
         """Back up, then write a snapshot whose layers were rearranged; one Undo step."""
         backup = self._backup_and_push_undo(label)
-        if not self._write_full_keymap(new.profile.keymap, record_undo=False, status_msg=done):
+        if backup is None or not self._write_full_keymap(new.profile.keymap, record_undo=False, status_msg=done):
             return False
         left_out = self._write_profile_parts(replace(new.profile, macros=None, kde_mouse=None))
         self._store_names(new)
@@ -2585,6 +2625,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         )
         self.canvas.set_label_overrides(overrides)
         self._update_pending_bar()
+        self._look_timer.start()
         self._update_accel_hints()
         self._update_expert_note()
         self._update_ball_action()
@@ -2717,12 +2758,25 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             )
             self.lbl_wheel_ctx_info.setText(f"Stock Turn: <b>{turn_detail}</b><br>{kde_info}")
 
+    _parts_failed = False  # of the last _write_profile_parts()
+
     def _push_undo(self, snapshot: "Union[TrackballSnapshot, Callable[[], object], None]" = None) -> None:
         """The button map, a snapshot of everything an import can change, or a function."""
         self._undo_stack.append(snapshot or [list(r) for r in self.keymap])
         if len(self._undo_stack) > 30:
             self._undo_stack.pop(0)
         self.btn_undo.setEnabled(True)
+
+    def _rebase_undo(self, was: List[List[int]], now: List[List[int]]) -> None:
+        """The trackball was read again, and buttons were changed elsewhere meanwhile: an older step isn't about
+        them, so going back to it leaves them alone."""
+        moved = [(li, ci, old, new) for li, (a, b) in enumerate(zip(was, now))
+                 for ci, (old, new) in enumerate(zip(a, b)) if old != new]
+        for step in self._undo_stack:
+            if isinstance(step, list):
+                for li, ci, old, new in moved:
+                    if li < len(step) and ci < len(step[li]) and step[li][ci] == old:
+                        step[li][ci] = new
 
     def _undo(self) -> None:
         self._settle_settings()  # an edit made just now is the last step
@@ -2737,10 +2791,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         if callable(prev):
             return prev() is not False
         if isinstance(prev, TrackballSnapshot):
-            self._restore_snapshot(prev)
-        else:
-            self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
-        return True
+            return self._restore_snapshot(prev)
+        return self._write_full_keymap(prev, record_undo=False, hold=True, status_msg="Reverted last change.")
 
     # ------------------------------------------------------------------
     # Log helpers
@@ -2873,8 +2925,14 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                     4000,
                 )
             except HidDeviceError as exc:
+                try:  # show what the trackball has
+                    old = self.device.get_keycode(layer, col)
+                except HidDeviceError:
+                    pass
+                self.keymap[layer][col] = self._saved_keymap[layer][col] = old
                 self._warn("HID Write Error", str(exc))
-                self.status_badge.setText("Disconnected")
+                if not self.device.connected:
+                    self.status_badge.setText("Disconnected")
         else:
             self._report(
                 f"Offline preview updated: L{layer} #{col + 1} {btn_name} -> {format_keycode(kc)}",
@@ -2893,7 +2951,9 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             self._push_undo()
         cols = self.model.cols
         before = [list(r) for r in self.keymap]
-        self.keymap = [list(r[:cols]) for r in new_keymap[: len(self.keymap)]]
+        # what the new one doesn't have stays: more layers, or the gesture cells of newer firmware
+        self.keymap = [[*new[:cols], *old[len(new):]] for new, old in zip(new_keymap, before)]
+        self.keymap += [list(r) for r in before[len(self.keymap):]]
         changed = sum(
             1 for li, row in enumerate(self.keymap) for ci, kc in enumerate(row)
             if li >= len(before) or ci >= len(before[li]) or before[li][ci] != kc
@@ -2909,8 +2969,17 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             try:
                 self.device.set_keymap(self.keymap)
             except HidDeviceError as exc:
+                self.keymap = before
+                try:  # a part may have been written
+                    self._saved_keymap = self.device.get_keymap()
+                    if not self._holding():
+                        self.keymap = [list(r) for r in self._saved_keymap]
+                except HidDeviceError:
+                    pass
+                self._refresh_canvas_and_summary()
                 self._warn("HID Write Error", str(exc))
-                self.status_badge.setText("Disconnected")
+                if not self.device.connected:
+                    self.status_badge.setText("Disconnected")
                 return False
         self._saved_keymap = [list(r) for r in self.keymap]
         self._refresh_canvas_and_summary()
@@ -3099,9 +3168,9 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         trig_kc = dlg.selected_trigger_keycode()
         layer_idx = self.model.kde_layer_index
         trig_col = dlg.trigger_col
-        backup_path = self.store.save_backup(
-            self.keymap, label=f"pre_kde_layer{layer_idx}", model=self.model
-        )
+        backup_path = self._save_backup_or_warn(self._snapshot().profile, f"pre_kde_layer{layer_idx}")
+        if backup_path is None:
+            return
 
         updated = [list(r) for r in self.keymap]
         updated[base][trig_col] = trig_kc
@@ -3251,14 +3320,25 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         )
         if not ok:
             return
-        profile = self._profile_to_save(prefixed_profile_name(self.model.short_name, name))
-        path = self.profile_store.save_profile(profile)
+        full = base = prefixed_profile_name(self.model.short_name, name)
+        n = 1
+        while self.profile_store.profile_path(full).exists():  # the same minute, or a name that ends up as the same file
+            n += 1
+            full = f"{base} ({n})"
+        try:
+            path = self.profile_store.save_profile(self._profile_to_save(full))
+        except OSError as exc:
+            self._warn("Profile Not Saved", str(exc))
+            return
         self.profiles_tab.rb_profiles.setChecked(True)
         self._refresh_profile_list(select=path)
         self._report(f"Saved profile to {path}", 4000)
 
     def _load_and_apply_profile(self, path: Path, preview: bool = False) -> None:
         """preview: show it first (Profiles tab); the tray menu's quick switch writes at once."""
+        if self._no_trackball and not preview:  # the window has a simulated one then
+            self._warn("No Trackball", "The profile was not applied: no trackball is connected.")
+            return
         if self._blocked_by_flash("Applying a profile", self._flash_writing()):
             return
         try:
@@ -3290,7 +3370,11 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         profile = self._full_profile("snapshot")
         profile.keymap = [list(r) for r in self.keymap]
         profile.layer_names = list(self.layer_names)
-        profile.macros = copy.deepcopy(self.macro_editor.saved_slots()) if self._macro_count else None
+        try:
+            self._need_macros()
+            profile.macros = copy.deepcopy(self.macro_editor.saved_slots()) if self._macro_count else None
+        except HidDeviceError:
+            profile.macros = None
         if self._has_custom_fw:
             try:  # what is on the trackball, not unsaved edits in the window
                 profile.custom_config = self.custom_fw_panel.client.read_all()
@@ -3303,28 +3387,41 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of),
         )
 
-    def _backup_and_push_undo(self, label: str) -> Path:
+    def _backup_and_push_undo(self, label: str) -> Optional[Path]:
+        """None: no backup could be saved, the user has seen why, and nothing may be written."""
         snap = self._snapshot()
-        backup = self.store.save_full_backup(snap.profile, label)
+        backup = self._save_backup_or_warn(snap.profile, label)
+        if backup is None:
+            return None
         self._push_undo(snap)
         if self.profiles_tab.isVisible():
             self.profiles_tab.refresh()
         return backup
 
+    def _save_backup_or_warn(self, profile, label: str) -> Optional[Path]:
+        try:
+            return self.store.save_full_backup(profile, label)
+        except OSError as exc:
+            self._warn("Backup Not Saved", f"Nothing was changed, because the backup couldn't be saved first: {exc}")
+            return None
+
     def _write_profile_parts(self, profile) -> List[str]:
         """The macros and settings of a whole profile. Returns what couldn't be written."""
         left_out = []
+        self._parts_failed = False  # something could work when tried again
         if profile.macros is not None:
             if self._macro_count:
                 try:
+                    self._need_macros()
                     slots = copy.deepcopy(profile.macros)
                     # a usevia.app file has no macro names: a macro that stays the same keeps yours
                     for new, old in zip(slots, self.macro_editor.saved_slots()):
                         if not new.name and new.steps == old.steps:
-                            new.name = old.name
+                            new.name, new.layout = old.name, old.layout
                     self._write_macros(slots)
                 except (HidDeviceError, ValueError) as exc:
                     left_out.append("macros")
+                    self._parts_failed = isinstance(exc, HidDeviceError)
                     self._warn("Macros Not Applied", str(exc))
             elif any(m.steps for m in profile.macros):
                 left_out.append("macros")
@@ -3337,6 +3434,9 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 self.custom_fw_panel.load_config_into_ui(copy.deepcopy(profile.custom_config))
                 if not self.custom_fw_panel.push_to_device_and_save():
                     left_out.append("settings")
+                    self._parts_failed = True
+                    # show what is stored: the rest would count as an edit, with an Undo step of its own
+                    self.custom_fw_panel.discard_changes()
                 elif profile.custom_config.more not in (None, MoreSettings()) and not self._fw_has("has_more"):
                     left_out.append("second drag action, pauses and gesture layers "
                                     "(they need the firmware with more settings memory)")
@@ -3350,8 +3450,13 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         """Back up everything, then write the button map, macros, settings and names."""
         note = self._hand_note(profile)
         self._import_notes: List[str] = [note] if note else []
+        lost = [i for i, row in enumerate(profile.keymap) if i >= len(self.keymap) and any(kc > 1 for kc in row)]
+        if lost:
+            self._import_notes.append(f"This trackball has {len(self.keymap)} layers. Left out: "
+                                      f"layer{'s' if len(lost) > 1 else ''} {', '.join(map(str, lost))}.")
+        told = [*profile.import_notes, *self._import_notes[1 if note else 0:]]
         backup = self._backup_and_push_undo(backup_label)
-        if not self._write_full_keymap(profile.keymap, record_undo=False, status_msg=done):
+        if backup is None or not self._write_full_keymap(profile.keymap, record_undo=False, status_msg=done):
             return False
         left_out = self._write_profile_parts(profile)
         if left_out:
@@ -3364,6 +3469,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self._refresh_canvas_and_summary()
         self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
                      + f" (backup: {backup.name})" + (f". {note}" if note else ""), 8000)
+        if told and self._preview is None:  # a preview shows them in its bar
+            QMessageBox.information(self, "Not everything fits", "\n".join(told))
         return True
 
     def _take_layer_names(self, profile) -> None:
@@ -3379,17 +3486,25 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             self._sync_layer_combo(len(self.keymap))
             self._update_picker_context()
 
-    def _restore_snapshot(self, snap: "TrackballSnapshot") -> None:
-        """Undo a whole import: button map, macros, settings and names."""
+    def _restore_snapshot(self, snap: "TrackballSnapshot") -> bool:
+        """Undo a whole import: button map, macros, settings and names. False: not all of it, try again."""
+        if self.macro_editor.is_dirty():
+            self._report("Finish the macro you are editing first (Save Macros or Cancel).", 6000)
+            return False
+        if self._drafts():
+            self._report("Finish the Tap / Hold slots you are editing first (Save Slots, or put them back).", 6000)
+            return False
         # settings changed since the import would be lost otherwise
-        backup = self.store.save_full_backup(self._snapshot().profile, "pre_undo")
-        if not self._write_full_keymap(snap.profile.keymap, record_undo=False, status_msg="Reverted the import."):
-            return
+        backup = self._save_backup_or_warn(self._snapshot().profile, "pre_undo")
+        if backup is None or not self._write_full_keymap(
+                snap.profile.keymap, record_undo=False, status_msg="Reverted the import."):
+            return False
         left_out = self._write_profile_parts(snap.profile)
         self._store_names(snap)
         self._report("Reverted the import: button map, macros, settings and names"
                      + (f"; not written: {', '.join(left_out)}" if left_out else "")
                      + f" (backup: {backup.name})", 8000)
+        return not self._parts_failed
 
     def _store_names(self, snap: "TrackballSnapshot") -> None:
         """Replace the stored layer and action names with the snapshot's."""
@@ -3606,20 +3721,36 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
     def _apply_layer_import(self, profile, mapping: Dict[int, int], path: Path) -> bool:
         """Write only the chosen layers, their wheel turning and the macros they use."""
+        try:
+            self._need_macros()  # the ones a layer brings go into empty slots
+        except HidDeviceError as exc:
+            self._warn("Layers Not Imported", str(exc))
+            return False
         current = self.macro_editor.saved_slots() if self._macro_count else []
-        plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
+        plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col,
+                           busy={i for _key, i, _where in self._macro_uses()})
         plan.notes += self._match_hand(plan, profile, mapping)
         backup = self._backup_and_push_undo(f"pre_import_{path.stem}")
+        if backup is None:
+            return False
         if plan.macros:
             slots = list(current) + [MacroSlot() for _ in range(self._macro_count - len(current))]
             for i, m in plan.macros.items():
                 slots[i] = m
-            self._write_macros(slots)
+            try:
+                self._write_macros(slots)
+            except (HidDeviceError, ValueError) as exc:
+                if not isinstance(exc, HidDeviceError):  # they don't fit: nothing was written
+                    self._undo_stack.pop()
+                    self.btn_undo.setEnabled(bool(self._undo_stack))
+                self._warn("Layers Not Imported", f"The macros the layers use couldn't be written: {exc}")
+                return False
         targets = sorted(set(mapping.values()))
-        self._write_full_keymap(
+        if not self._write_full_keymap(
             plan.keymap, record_undo=False, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
                                     f"(backup: {backup.name})",
-        )
+        ):
+            return False
         for dst, name in plan.names.items():
             self._set_layer_name(dst, "" if self._is_default_name(dst, name) else name)
         self._import_action_names(plan.action_names)
@@ -3640,6 +3771,17 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                     notes.append(f"The wheel turning wasn't saved: {exc}")
             elif self.model.model_id == "aplus":
                 notes.append("The wheel turning in the file needs the Kloopy firmware; it wasn't applied.")
+        long = {dst: row for dst, row in plan.long.items() if dst < 8}
+        if self._fw_has("has_long"):
+            cfg = self.custom_fw_panel.collect_config_from_ui()
+            if cfg.long is not None and any(cfg.long.keys[dst] != row for dst, row in long.items()):
+                for dst, row in long.items():
+                    cfg.long.keys[dst] = list(row)
+                self.custom_fw_panel.load_config_into_ui(cfg)
+                if not self.custom_fw_panel.push_to_device_and_save():
+                    notes.append("The long flicks weren't saved.")
+        elif any(any(row) for row in long.values()):
+            notes.append("The long flicks in the file need the firmware with all features; they weren't applied.")
         self._refresh_canvas_and_summary()
         self._import_notes = notes
         if notes and self._preview is None:  # a preview shows them in its bar
@@ -3653,11 +3795,12 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
     def _export_saved_profile(self, path: Path) -> None:
         """Export… on the Profiles tab: a saved profile or backup."""
         try:
-            profile = self.profile_store.load_profile(path)
+            profile = load_whole_layout_json(path)
         except Exception as exc:
             self._warn("Failed to Load Profile", str(exc))
             return
-        self._export(profile, path.stem, keep_name=True)
+        if self._export(profile, path.stem, keep_name=True) and profile.import_notes:
+            QMessageBox.information(self, "Export", "\n".join(profile.import_notes))
 
     def _export(self, profile: Profile, file_name: str, keep_name: bool = False) -> Optional[Path]:
         """Which layers and which format, then where to. A layer file has no VIA version."""
@@ -3886,7 +4029,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 raise HidDeviceError("the trackball's settings can't be read")
             wide = self.model.gesture_cells_col >= 0
             return KeptSettings(client.read_all(), tel,
-                                own_gesture_layers(self.model, self.device.get_keymap()) if wide else [])
+                                own_gesture_layers(self.model, self.device.get_keymap(), self.device.key_layout) if wide else [])
 
         def backup() -> Optional[str]:
             # VIA resets the button map when the firmware's build date changes, and holding a button
@@ -4002,7 +4145,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             return self.device if self.device is source_device and self.device.connected else None
 
         def open_device(found: DiscoveredDevice):
-            dev = PloopyDevice(device_path=found.path, model=found.model)
+            dev = self._device_for(found)
             try:
                 dev.connect()
                 # connect() looks for the model elsewhere when the path is gone: that could be the source
@@ -4135,12 +4278,14 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 return f" Macros NOT restored ({exc}); import the pre_flash backup to get them back."
             return " Restored your macros."
 
-        if keymap is None and self._is_left() \
-                and self.keymap == self.model.factory_keymap_list(len(self.keymap)):
-            # the settings survive a flash: the new firmware's right-handed buttons don't fit them
+        layout = self.device.key_layout
+        if keymap is None and (self._is_left() or layout != US_LAYOUT) \
+                and self.keymap == meant_keymap(self.model.factory_keymap_list(len(self.keymap)), layout):
+            # the new firmware's buttons are for the right hand and a US keyboard
             self._write_full_keymap([self._layer_defaults(i).keys for i in range(len(self.keymap))], hold=False,
-                                    status_msg="Mirrored the default button map for the left hand.")
-            return "Reconnected. The button map has its defaults, for the left hand." + restore_macros()
+                                    status_msg="Set the default button map for your hand and keyboard.")
+            return ("Reconnected. The button map has its defaults" + (", for the left hand." if self._is_left() else ".")
+                    + restore_macros())
         if keymap is None:
             return "Reconnected. Button map left as the new firmware set it." + restore_macros()
         n = len(self.keymap)  # the new firmware's layer count
@@ -4210,9 +4355,9 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        backup = self.store.save_backup(
-            self.keymap, label="pre_factory_reset", model=self.model, macros=self._current_macros()
-        )
+        backup = self._save_backup_or_warn(self._snapshot().profile, "pre_factory_reset")
+        if backup is None:
+            return
         self._write_full_keymap(
             [self._layer_defaults(i).keys for i in range(len(self.keymap))],
             record_undo=True,
@@ -4286,9 +4431,8 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             )
             event.ignore()
             return
-        self._poll_timer.stop()
-        self._watch_timer.stop()
-        self._follow_timer.stop()
+        for timer in (self._poll_timer, self._watch_timer, self._follow_timer, self._look_timer, self._settings_timer):
+            timer.stop()
         self._stop_watching_icon()
         self.log_pane.detach()
         self.device.close()

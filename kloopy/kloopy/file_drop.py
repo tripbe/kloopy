@@ -12,12 +12,12 @@ from typing import Optional, Tuple
 from PyQt6.QtCore import QEvent, QObject, Qt, QTimer
 from PyQt6.QtWidgets import QApplication, QLabel
 
+from .firmware_builder import MAX_UF2_BYTES
 from .github_files import MAX_FILE_BYTES
 from .plain_text import QMessageBox
 
 CAN_OPEN = ("Kloopy can open one file at a time: a profile, layer file, VIA layout or macro presets (.json), "
             "or firmware (.uf2).")
-MAX_UF2_BYTES = 33 * 1024 * 1024  # a UF2 for all of the RP2040's 16 MB is twice that
 
 
 def dropped_file(mime) -> Tuple[Optional[Path], str]:

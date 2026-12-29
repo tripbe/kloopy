@@ -284,6 +284,11 @@ capability byte and still jumps at once.
 │  ├── training.py        Trying settings, putting them back      │
 │  ├── training_window.py The training's window and exercises     │
 │  ├── training_stats.py  Its results, on this computer           │
+│  ├── training_tune.py  Settings to try, what to suggest        │
+│  ├── training_tune_window.py Changing them in the training  │
+│  ├── training_accel.py  After a round: all acceleration values  │
+│  ├── training_tune_row.py Value and answer buttons for both     │
+│  ├── ball_speed.py      The ball's speed, from the pointer      │
 │  ├── long_flicks.py     Short and long flicks, an experiment    │
 │  ├── training_games.py  Blind test, find your speed, maze       │
 │  ├── training_targets.py Targets to click on                    │
@@ -299,7 +304,11 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
-│  ├── keyboard_layouts.py Text for German, UK, French keys        │
+│  ├── keyboard_layouts.py Text for other keyboards (data/)        │
+│  ├── key_layouts.py    Keyboard of a trackball's shortcuts       │
+│  ├── key_layout_choice.py Choosing it, and the question          │
+│  ├── system_switch.py  One click to this system's shortcuts      │
+│  ├── system_offer.py   The line that offers it                   │
 │  ├── macro_start.py     Macros made at the button                │
 │  ├── macro_dialogs.py   Windows for one macro, Try It            │
 │  ├── macro_try.py       What arrived against what was meant      │
@@ -307,12 +316,6 @@ capability byte and still jumps at once.
 │  ├── program_picker.py  Field with the program list              │
 │  ├── trackball_info.py  What a trackball reports, in words       │
 │  ├── speed_test.py      How fast the firmware answers            │
-│  ├── meteors.py         A game for one or two trackballs         │
-│  ├── marble.py          A game for the ball: courses, physics    │
-│  ├── city_shield.py     A game for the pointer                   │
-│  ├── ball_game.py       Games in which the ball is the control   │
-│  ├── mac_scroll.py      macOS: how far a wheel really turned     │
-│  ├── game_window.py     What the games' windows share            │
 │  ├── trackball_info_page.py Page: Trackball Info                 │
 │  ├── convert_system.py  Setup for another system                 │
 │  ├── convert_start.py   Conversion in the preview                │

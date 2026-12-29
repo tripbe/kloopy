@@ -25,6 +25,9 @@ gestures never show the ring at all (see the delay below).
   "Next Tab") and its keys ("Ctrl+Tab"), or a macro's name. The direction the ball is rolling
   lights up; the one that fired flashes before the ring disappears.
 - **The middle** names the active layer, with the names you gave the layers in Kloopy.
+- **"Copied"** appears for a moment when a gesture really copied something. In the guide's settings you can have it after
+  every copy or never, and choose how long it stays. The guide only learns that the clipboard changed, never what is in it.
+  It works on KDE Plasma, X11 and Windows; macOS and GNOME on Wayland don't tell programs about a copy.
 - **Layer menus:** with the *Gestures per layer* firmware, layer 0 can be a menu: each
   direction switches to a layer ("Browsing", "Desktops", …), and that layer's ring then shows
   its own gestures (`presets/layers/gesture-layers-nano2.json` is an example).
