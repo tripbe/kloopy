@@ -103,6 +103,11 @@ they are about, let it be changed during a round and after it, ask how it felt, 
 `training_tune.py` (which settings, steps, what is kept, the suggestion). Window: ui. A suggestion needs three rounds with
 a value and three with the own one; rounds with other DPI etc. aren't mixed. Storing stays a click of its own.
 
+From Raw Accel's guide (ideas only, no code; agreed 2026-12-29): a live dot on the acceleration curve, and a first Offset
+from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`; the window: ui. Measured only with
+KDE's flat profile, or on Windows with "Enhance pointer precision" off and the speed in the middle. To check on real
+trackballs. Not planned for 0.8, needs firmware: separate vertical speed, other curves, averaging the measured speed.
+
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 
 1. Flick in the eight directions, then the directions shown in random order. Counts hits.
