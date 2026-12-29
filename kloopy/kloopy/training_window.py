@@ -318,7 +318,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         self.setWindowTitle("Training")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.resize(900, 640)
-        self.setMinimumSize(620, 600)
+        self.setMinimumSize(620, 630)
         self.device, self._open_page, self._rng = device, open_page, rng or random.Random()
         self.link = _Link(device, "training")
         self.client = self.link.client

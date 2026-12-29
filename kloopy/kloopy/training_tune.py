@@ -55,7 +55,7 @@ FLICK = Knob("threshold", "Flick distance", " counts", (15, 20, 30, 40, 50, 65, 
 DPI = Knob("dpi", "Pointer speed", " DPI", (400, 600, 800, 1000, 1200, 1600, 2000, 2400, 3200),
            ("Too slow", "Just right", "Too fast"), ("accel_enabled",))
 KNOBS: Dict[str, Tuple[Knob, ...]] = {
-    SNIPER: (SNIPER_DPI,), ACCELERATION: (ACCEL_LIMIT, ACCEL_OFFSET), SCROLL: (SCROLL_DIV,),
+    SNIPER: (SNIPER_DPI,), ACCELERATION: ACCEL, SCROLL: (SCROLL_DIV,),
     DIRECTIONS: (FLICK,), OWN_GESTURES: (FLICK,), MAZE: (DPI, SNIPER_DPI),
 }
 
