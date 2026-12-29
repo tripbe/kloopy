@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ HEADERS = ("action", "dynamic_keymap", "pointing_device_accel", "quantum", "raw_
 
 
 @unittest.skipIf(CC is None, "no C compiler")
+@unittest.skipIf(sys.platform == "win32", "MinGW has no undefined behaviour sanitizer; Linux and macOS run this")
 class FirmwareCoreTests(unittest.TestCase):
     def test_core(self):
         with tempfile.TemporaryDirectory() as tmp:
