@@ -1253,12 +1253,6 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         act_training = QAction("&Training…", self)
         act_training.triggered.connect(self._open_training)
         help_menu.addAction(act_training)
-        games = submenu(help_menu, "&Games")
-        for text, opens in (("&City Shield…", self._open_city_shield), ("Marble &Run…", self._open_marble),
-                            ("&Meteors…", self._open_meteors)):
-            act_game = QAction(text, self)
-            act_game.triggered.connect(lambda _c=False, f=opens: f())
-            games.addAction(act_game)
         help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu

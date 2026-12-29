@@ -316,12 +316,6 @@ capability byte and still jumps at once.
 │  ├── program_picker.py  Field with the program list              │
 │  ├── trackball_info.py  What a trackball reports, in words       │
 │  ├── speed_test.py      How fast the firmware answers            │
-│  ├── meteors.py         A game for one or two trackballs         │
-│  ├── marble.py          A game for the ball: courses, physics    │
-│  ├── city_shield.py     A game for the pointer                   │
-│  ├── ball_game.py       Games in which the ball is the control   │
-│  ├── mac_scroll.py      macOS: how far a wheel really turned     │
-│  ├── game_window.py     What the games' windows share            │
 │  ├── trackball_info_page.py Page: Trackball Info                 │
 │  ├── convert_system.py  Setup for another system                 │
 │  ├── convert_start.py   Conversion in the preview                │

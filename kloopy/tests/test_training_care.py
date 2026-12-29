@@ -1,4 +1,4 @@
-"""The training and the games: tried settings always go, newer ones stay, and chance isn't a suggestion."""
+"""The training: tried settings always go, newer ones stay, and chance isn't a suggestion."""
 
 import json
 import os
@@ -7,7 +7,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,10 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import test_training_window as ttw  # noqa: E402
 
-from kloopy import city_shield, speed_test, training, training_stats  # noqa: E402
+from kloopy import speed_test, training, training_stats  # noqa: E402
 from kloopy import training_games as tg  # noqa: E402
 from kloopy import training_tune as tt  # noqa: E402
-from kloopy.ball_game import BOTH, Pilot  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, CustomFwConfig  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
@@ -126,21 +124,6 @@ class PutBackTests(unittest.TestCase):
         path.write_text(json.dumps(data))
         self.assertEqual(training.unfinished(self.client, SERIAL, self.base), before)
 
-    def test_a_resting_game_has_the_users_settings(self):
-        before = self.client.read_all()
-        with mock.patch.object(training, "default_config_dir", lambda: self.base):
-            pilot = Pilot(self.dev, SERIAL, own=False)
-            pilot.fly(BOTH)
-            self.assertNotEqual(self.client.read_all(), before)
-            pilot.rest()
-            self.assertEqual(self.client.read_all(), before)
-            self.assertFalse(self.dev._rt_drag_scroll)
-            pilot.fly(BOTH)
-            self.assertTrue(self.dev._rt_drag_scroll)
-            pilot.client._xfer = late(self.dev.xfer)
-            self.assertTrue(pilot.end())
-        self.assertEqual(self.client.read_all(), before)
-
     def test_results_that_cant_be_read_are_set_aside(self):
         path = self.base / training_stats.FILE_NAME
         for text in ('{"schema": "newer", "exercises": {}}', "{broken"):
@@ -202,17 +185,6 @@ class AdviceTests(unittest.TestCase):
         runs = [{"speeds": [[800, 1]], "accel": True}, {"speeds": [[800, 2]], "accel": False}, {"speeds": [[800, 3]]}]
         self.assertEqual(training_stats.speed_scores(runs, True), {800: [1.0, 3.0]})
         self.assertEqual(training_stats.speed_scores(runs), {800: [2.0, 3.0]})
-
-
-class ShieldTests(unittest.TestCase):
-    def test_a_spare_city_is_built_when_all_are_gone(self):
-        g = city_shield.Game(random.Random(2))
-        g.cities, g._spare, g._to_come, g.rockets = [False] * len(g.cities), 1, 0, []
-        for _ in range(400):
-            g.step(0.05)
-            if any(g.cities):
-                break
-        self.assertEqual((sum(g.cities), g._spare, g.over), (1, 0, False))
 
 
 if __name__ == "__main__":

@@ -386,17 +386,6 @@ that you tried. If you press a button
 that changes a setting itself, such as Cycle DPI, the last page says so. The gesture guide keeps quiet meanwhile. If the
 acceleration or the short and long exercise, or a game, is cut off, Kloopy offers to put your settings back the next time the trackball connects.
 
-### Games
-
-**Help → Games** has three small games in glowing lines, for getting used to the ball:
-
-- **City Shield**: stop falling rockets by pointing ahead of them. It uses your normal pointer and works with any firmware.
-- **Marble Run**: roll a marble over slopes, bridges and jumps before the time is up. Five courses.
-- **Meteors**: roll sideways to turn the ship and forwards to fly. With two trackballs, one turns and the other flies.
-
-Marble Run and Meteors need Kloopy's firmware. They change some scroll settings while you play and put them back
-afterwards; nothing is stored on the trackball.
-
 ### Settings memory: what "All features" changes
 
 The trackball keeps settings, button map and macros in one small memory. The experimental "All features"

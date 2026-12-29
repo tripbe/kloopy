@@ -36,9 +36,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   longer damages saved profiles or your names for macros, layers and actions.
 - **Recording macros on other keyboards:** signs such as ( / @ # are recorded as what you typed, also on German, French,
   Spanish and UK keyboards. A key no longer stays pressed in the recording when Shift was let go first.
-- **Training and games always give your settings back,** also when a single answer from the trackball gets lost, and they
-  don't undo what you changed since. "Find your speed", the maze and the acceleration exercise suggest something only
-  when the difference is bigger than chance. City Shield no longer gets stuck when the last city falls.
+- **Training always gives your settings back,** also when a single answer from the trackball gets lost, and it
+  doesn't undo what you changed since. "Find your speed", the maze and the acceleration exercise suggest something only
+  when the difference is bigger than chance.
 - **Dragging in the picture:** a drag that starts on an empty spot no longer moves the button you clicked before.
 - **Undo leaves alone what was changed elsewhere,** for example on another computer, and a failed Undo shows what is
   really on the trackball. Kloopy also warns when a long flick leads to a layer without a way back.
@@ -59,6 +59,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Previews of files from others show more:** long flicks, the second set of drag action keys and gestures that are
   switched off; more kinds of macros are marked to check first; and a name from the file never hides the real key.
 - An LED idle time under 10 seconds no longer means "never".
+- **City Shield, Marble Run and Meteors are no longer part of Kloopy.** They are to become a separate collection. The
+  exercises and games inside the training stay.
 - The Windows app is 8 MB smaller.
 
 ## 0.7.0 (2026-12-29)

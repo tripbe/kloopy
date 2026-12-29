@@ -1521,53 +1521,6 @@ class TrainingMixin:
         except KdeMouseError:
             return None
 
-    def _open_city_shield(self) -> None:
-        """A game with the normal pointer: it needs nothing from the trackball."""
-        from .city_shield_window import STATE_KEY, CityShieldWindow
-
-        dlg = CityShieldWindow(lambda: self.profile_store.load_ui_state().get(STATE_KEY, {}),
-                               lambda state: self.profile_store.update_ui_state(**{STATE_KEY: state}), parent=self)
-        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
-        dlg.show()
-        self._game_window = dlg  # for the tests
-
-    def _open_meteors(self) -> None:
-        from .meteors_window import STATE_KEY, MeteorsWindow
-
-        self._open_ball_game(MeteorsWindow, STATE_KEY)
-
-    def _open_marble(self) -> None:
-        from .marble_window import STATE_KEY, MarbleWindow
-
-        self._open_ball_game(MarbleWindow, STATE_KEY)
-
-    def _open_ball_game(self, window, state_key: str) -> None:
-        """It borrows the trackball like the training, so both use the same slot."""
-        if self._training is not None:
-            self._to_front(self._training)
-            return
-        if self._blocked_in_preview("The game") or self._blocked_by_flash("The game"):
-            return
-        if self._real_device() is None or not self._has_custom_fw:
-            self._report("The game needs a connected trackball with Kloopy's firmware.", 6000)
-            return
-        if not self._confirm_unsaved("the game"):
-            return
-        device = self._real_device()
-        if device is None:
-            self._report("The trackball is no longer connected.", 6000)
-            return
-        self._close_button_test()
-        self.info_page.release()
-        dlg = self._training = window(
-            device, self._called().screen, self._serial, find=lambda: self._find_trackballs(),
-            open_device=lambda found: self._device_for(found),
-            load_state=lambda: self.profile_store.load_ui_state().get(state_key, {}),
-            save_state=lambda state: self.profile_store.update_ui_state(**{state_key: state}), parent=self)
-        dlg.finished.connect(self._training_closed)
-        dlg.show()
-
     def _put_training_back(self) -> None:
         """After connecting: a training was cut off while it tried settings, and those are still there."""
         device = self._real_device()
