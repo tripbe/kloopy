@@ -418,7 +418,9 @@ class HudSettingsDialog(QDialog):
         # read now: building the window may have adjusted `s` (no pointer placement here)
         self._base_pt: Dict[str, object] = {k: getattr(s, k) for k in PER_TRACKBALL_KEYS}
         self.cmb_for.currentIndexChanged.connect(self._switch_view)
-        several = self.cmb_for.count() > 2  # "All" and at least two trackballs
+        # "All" and at least two trackballs, or one with values of its own (else the common
+        # values would change while that trackball goes on using its own)
+        several = self.cmb_for.count() > 2 or bool(self._own)
         form.setRowVisible(self._for_row, several)
         self._show_view()
         self._update_preview()

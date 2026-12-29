@@ -640,8 +640,31 @@ def session_ending() -> bool:
         return False
 
 
+_OWN_ENV: Dict[str, Optional[str]] = {}  # name -> the value before set_own_env changed it
+
+
+def set_own_env(name: str, value: str) -> None:
+    """Set an environment variable for this process only (the guide's layer-shell or xcb):
+    programs it starts with start_detached get the value it had before."""
+    _OWN_ENV.setdefault(name, os.environ.get(name))
+    os.environ[name] = value
+
+
+def _env_for_others() -> Optional[Dict[str, str]]:
+    if not _OWN_ENV:
+        return None  # nothing changed: inherit as it is
+    env = dict(os.environ)
+    for name, before in _OWN_ENV.items():
+        if before is None:
+            env.pop(name, None)
+        else:
+            env[name] = before
+    return env
+
+
 def start_detached(cmd: List[str]) -> None:
-    """Start a program that keeps running after Kloopy exits."""
+    """Start a program that keeps running after Kloopy exits, with the environment as it was
+    before set_own_env (Kloopy started from the guide's tray must not become a layer surface)."""
     kwargs = {}
     if IS_WINDOWS:
         kwargs["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -649,7 +672,7 @@ def start_detached(cmd: List[str]) -> None:
     else:
         kwargs["start_new_session"] = True
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, close_fds=True, **kwargs)
+                     stderr=subprocess.DEVNULL, close_fds=True, env=_env_for_others(), **kwargs)
 
 
 _MAC_ACTIVITY: List[int] = []

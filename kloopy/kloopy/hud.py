@@ -172,25 +172,25 @@ class HudSettings:
             s.offset = d["offset"]
         try:
             s.text_size = max(80, min(150, int(d.get("text_size", s.text_size))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
             s.size = max(200, min(800, int(d.get("size", s.size))))
             s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.action_message_ms = max(300, min(3000, int(d.get("action_message_ms", s.action_message_ms))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.layer_message_ms = max(300, min(3000, int(d.get("layer_message_ms", s.layer_message_ms))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         try:
             s.copied_message_ms = max(300, min(3000, int(d.get("copied_message_ms", s.copied_message_ms))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
             pass
         if d.get("copied_message") in COPIED_MESSAGES:
             s.copied_message = d["copied_message"]
@@ -452,7 +452,8 @@ class DeviceLink:
 
     def start(self) -> bool:
         """Check the firmware, read the labels and ask for events. False = no events."""
-        tel = self.client.probe_telemetry()
+        # strict: no answer (twice) raises, so one lost reply isn't taken for "no events"
+        tel = self.client.probe_telemetry(strict=True)
         if tel is None or not tel.has_events:
             return False
         self.telemetry = tel
@@ -823,7 +824,8 @@ def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLin
                 links.append(link)
             else:
                 log.info("%s: firmware without gesture events", link.log_name())
-                known[d.path] = None  # don't ask again until it is replugged
+                known[d.path] = None  # don't ask again for a while, or until it is replugged
+                _NO_EVENTS[d.path] = (getattr(d, "serial", "") or "", time.monotonic())
                 dev.close()
         except (HidDeviceError, OSError) as exc:
             log.info("%s: %s", _only_model(d.model.short_name), exc)
@@ -942,7 +944,7 @@ class KWinCursor(QObject):
 
     def stop(self) -> None:
         """The guide quits: take the script out of KWin."""
-        if self.ok and self._loaded:
+        if self.ok:  # also when it isn't known to be loaded (a call that timed out)
             self._kwin.call("unloadScript", self.PLUGIN)
             self._loaded = False
         if self._script is not None:
@@ -1128,7 +1130,8 @@ class GestureRing(QWidget):
         self.show_keys = settings.show_keys
         self.text_scale = settings.text_size / 100
         self.offset = settings.offset
-        self.set_ring_size(settings.size)
+        if not self.isVisible() or self.embedded:  # a ring on screen keeps its size until it closes
+            self.set_ring_size(settings.size)
         self.update()
 
     def theme(self) -> RingTheme:
@@ -1251,7 +1254,7 @@ class GestureRing(QWidget):
             self.offset, (0, 0))
         center = QPoint(center.x() + dx, center.y() + dy)
         # the ring is centred on that point; the panel goes right of it, or left near the edge
-        self.panel_left = bool(self.buttons) and center.x() + size // 2 + self.panel_width() > geo.right()
+        self.panel_left = self.panel_width() > 0 and center.x() + size // 2 + self.panel_width() > geo.right()
         x = max(geo.left(), min(geo.right() - w, center.x() - size // 2 - self.ring_x()))
         y = max(geo.top(), min(geo.bottom() - h, center.y() - h // 2))
         if self.layer is not None:
@@ -2202,6 +2205,10 @@ class HudController(QObject):
         self.ring.apply_look(settings)
         if not settings.enabled:
             self._cancel()
+        else:
+            shown = self._held or self._active
+            if shown is not None and not self.settings_for(shown).trackball_on:
+                self._cancel()  # the guide was switched off for the trackball whose ring is up
         # paused: release the trackballs, so they stop sending events; resumed: open them again
         if settings.enabled and not getattr(self, "_running", False):
             self.start()
@@ -2215,6 +2222,11 @@ class HudController(QObject):
         for link in self._open_devices(self.links):
             self.links[link.key] = link
             link.keep_lease = self.paused
+            for old in getattr(self, "_stopping", []):
+                if old.link.key == link.key:
+                    # a reader of the same trackball still on its way out (hidapi can't be
+                    # woken): its release would end the lease just asked for
+                    old.link.keep_lease = True
             self.layer_changed.emit(link)  # the tray shows its layer from the start
             if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
                 reader = LinkReader(link)
@@ -2330,13 +2342,19 @@ class HudController(QObject):
         self._drop(key, Exception(reason))
 
     def _forget_unplugged(self) -> None:
-        """Forget "no events" verdicts for unplugged trackballs, so a reflashed one is retried."""
+        """Forget "no events" verdicts for unplugged trackballs, for another trackball at the
+        same port, and after NO_EVENTS_RECHECK_S, so a reflashed or swapped one is tried again."""
         try:
             present = self._present_keys() if self._present_keys else _present_paths()
         except Exception:
             return
-        for key in [k for k, v in self.links.items() if v is None and k not in present]:
-            del self.links[key]
+        now = time.monotonic()
+        for key in [k for k, v in self.links.items() if v is None]:
+            serial, since = _NO_EVENTS.get(key, ("", now))
+            other = isinstance(present, dict) and key in present and present[key] != serial
+            if key not in present or other or now - since > NO_EVENTS_RECHECK_S:
+                del self.links[key]
+                _NO_EVENTS.pop(key, None)
 
     def _drop(self, key: str, exc: Exception) -> None:
         link = self.links.pop(key, None)
@@ -2467,6 +2485,7 @@ class HudController(QObject):
         self._message.stop()
         self._pending_message = None
         self.ring.clear_message()  # a new gesture replaces the message at once
+        self.ring.set_hint(())  # a learn ring's line doesn't belong to this one
         self._flash.stop()
         self._active = link
         self._active_layer = ev.layer
@@ -2515,6 +2534,9 @@ class HudController(QObject):
         if not self._shown:  # quick gesture: the ring never appeared
             if link is not None:
                 self._show_action_message(link, ev)
+            if self.ring.showing_ring():
+                # the ring of the gesture before (its flash was cut short by this one's start)
+                self.ring.fade_out()
             return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
             self.ring.flash(ev.direction, ev.is_long)
@@ -2549,6 +2571,14 @@ class HudController(QObject):
         if self._held is link and ev.layer != self._held_layer:
             self._held_layer = ev.layer
             self._show_layer(link, ev.layer)
+        elif self._active is link and ev.layer != getattr(self, "_active_layer", 0):
+            # changed during a gesture (a layer key held meanwhile): the open ring follows
+            self._show_layer(link, ev.layer)
+            said = getattr(self, "_long_said", None)
+            if said is not None and said[0] is link:
+                # the firmware told the long directions for the old layer: take every
+                # direction that has a long action on the new one
+                self._set_long(link, ev.layer, replace(said[2], long_dirs=frozenset(range(8))))
         if self.paused:
             return  # the tray follows the layer; nothing shows
         eff = self.settings_for(link)
@@ -2766,6 +2796,8 @@ class HudController(QObject):
         self._pending_message = None
         self.ring.clear_message()
         self._held, self._held_layer, self._active = link, layer, None
+        self.ring.set_hint(())   # the callers set the learn line again where it belongs
+        self.ring.set_long([])   # another trackball's long flicks aren't this one's
         self._show_layer(link, layer)
         self.ring.begin(threshold or self.ring.threshold)
         self._shown = False
@@ -2957,10 +2989,15 @@ def copied_message_note() -> str:
     return "This system doesn't tell other programs when something is copied."
 
 
-def _present_paths() -> set:
+NO_EVENTS_RECHECK_S = 30  # a "no gesture events" verdict is checked again after this long (one request)
+_NO_EVENTS: Dict[str, Tuple[str, float]] = {}  # path -> (serial, when) of such a verdict
+
+
+def _present_paths() -> Dict[str, str]:
+    """The connected trackballs: path -> serial number ("" for none)."""
     from .hid_device import list_connected_ploopy_devices
 
-    return {d.path for d in list_connected_ploopy_devices()}
+    return {d.path: getattr(d, "serial", "") or "" for d in list_connected_ploopy_devices()}
 
 
 # ---------------------------------------------------------------------------
@@ -3239,9 +3276,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs."""
     mode = platform_support.hud_window_mode()
     if mode == "layer-shell":
-        os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"  # before the QApplication
+        platform_support.set_own_env("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")  # before the QApplication
     elif mode == "xwayland":
-        os.environ["QT_QPA_PLATFORM"] = "xcb"  # an X11 window: on top, unfocused, placeable
+        platform_support.set_own_env("QT_QPA_PLATFORM", "xcb")  # an X11 window: on top, unfocused, placeable
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
