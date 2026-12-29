@@ -98,6 +98,11 @@ the suggested speeds make sense?
 
 **Next:** A help topic.
 
+**Settings in the training (0.8, asked for 2026-12-29).** Sniper, Acceleration and the other exercises show the setting
+they are about, let it be changed during a round and after it, ask how it felt, and suggest a value. Done:
+`training_tune.py` (which settings, steps, what is kept, the suggestion). Window: ui. A suggestion needs three rounds with
+a value and three with the own one; rounds with other DPI etc. aren't mixed. Storing stays a click of its own.
+
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 
 1. Flick in the eight directions, then the directions shown in random order. Counts hits.

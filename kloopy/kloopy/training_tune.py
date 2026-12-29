@@ -1,0 +1,179 @@
+"""Settings tried out in the training: which ones belong to an exercise, the next value to try, and what to suggest
+from the rounds so far. No window in here, and nothing is written: Trial (training.py) tries and keeps settings.
+
+Two things count: how well it went (a score, higher is better) and how it felt (Knob.feels). A round keeps both in its
+result as "tried": [{"knob", "value", "score", "feel", "with"}]. "with" holds the other settings that matter: the
+same scroll speed feels different at another DPI, so only rounds with the same ones are added up.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+from .custom_channel import CustomFwConfig, LiveTelemetry
+from .training import ACCELERATION, DIRECTIONS, MAZE, OWN_GESTURES, SCROLL, SNIPER
+
+ROUNDS = 3  # with a value before its score counts
+CLEARLY = 1.05  # so much better than the value now, or it isn't worth changing
+UP, RIGHT, DOWN = 1, 0, -1  # how it felt: the value should go up, is right, should go down
+
+
+@dataclass(frozen=True)
+class Knob:
+    key: str
+    name: str
+    unit: str
+    steps: Tuple[float, ...]
+    feels: Tuple[str, str, str]  # what to choose from after a round, for UP, RIGHT, DOWN
+    others: Tuple[str, ...] = ()  # settings that change what a value feels like
+
+    def text(self, value: float) -> str:
+        return f"{value:g}{self.unit}"
+
+
+SNIPER_DPI = Knob("sniper_dpi", "Sniper speed", " DPI", (100, 150, 200, 250, 300, 400, 500, 600, 800, 1000),
+                  ("Too slow", "Just right", "Too fast"), ("accel_enabled",))
+ACCEL_LIMIT = Knob("accel_limit", "Minimum factor", "", (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7),
+                   ("Slow movements too slow", "Just right", "Slow movements too fast"), ("dpi", "accel_offset"))
+ACCEL_OFFSET = Knob("accel_offset", "Offset", "", (0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 7),
+                    ("Gets fast too early", "Just right", "Gets fast too late"), ("dpi", "accel_limit"))
+SCROLL_DIV = Knob("drag_scroll_div_v", "Vertical divisor", "", (0.1, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 8),
+                  ("Scrolls too fast", "Just right", "Scrolls too slowly"), ("dpi",))
+FLICK = Knob("threshold", "Flick distance", " counts", (15, 20, 30, 40, 50, 65, 80, 100, 130, 170, 220),
+             ("Too short: fires too early", "Just right", "Too far to roll"), ("dpi",))
+DPI = Knob("dpi", "Pointer speed", " DPI", (400, 600, 800, 1000, 1200, 1600, 2000, 2400, 3200),
+           ("Too slow", "Just right", "Too fast"), ("accel_enabled",))
+KNOBS: Dict[str, Tuple[Knob, ...]] = {
+    SNIPER: (SNIPER_DPI,), ACCELERATION: (ACCEL_LIMIT, ACCEL_OFFSET), SCROLL: (SCROLL_DIV,),
+    DIRECTIONS: (FLICK,), OWN_GESTURES: (FLICK,), MAZE: (DPI, SNIPER_DPI),
+}
+
+
+def _slot(cfg: CustomFwConfig) -> int:
+    return cfg.hardware.active_dpi_index % len(cfg.hardware.dpi_presets)
+
+
+def _value(cfg: CustomFwConfig, key: str) -> Any:
+    if key == "dpi":
+        return cfg.hardware.dpi_presets[_slot(cfg)]
+    return getattr(cfg.gestures if key == "threshold" else cfg.hardware, key)
+
+
+def value(cfg: CustomFwConfig, knob: Knob) -> float:
+    return _value(cfg, knob.key)
+
+
+def with_value(cfg: CustomFwConfig, knob: Knob, to: float) -> CustomFwConfig:
+    """A copy with this one setting changed, for Trial.set() and Trial.keep()."""
+    cfg = copy.deepcopy(cfg)
+    if knob.key == "dpi":
+        cfg.hardware.dpi_presets[_slot(cfg)] = int(to)
+    elif knob.key == "threshold":
+        cfg.gestures.threshold = int(to)
+    else:
+        setattr(cfg.hardware, knob.key, int(to) if knob is SNIPER_DPI else float(to))
+    return cfg
+
+
+def steps(knob: Knob, tel: Optional[LiveTelemetry] = None) -> List[float]:
+    """The values this trackball can have."""
+    low, high = knob.steps[0], knob.steps[-1]
+    if tel is not None and knob in (DPI, SNIPER_DPI):
+        high = tel.dpi_max
+        if knob is DPI or tel.protocol_version < 2:  # newer firmware slows Sniper down further by itself
+            low = tel.dpi_min
+    return [s for s in knob.steps if low <= s <= high]
+
+
+def next_value(knob: Knob, now: float, feel: int, tel: Optional[LiveTelemetry] = None) -> Optional[float]:
+    """One step further the way it should go; None: it felt right, or there is nothing further."""
+    if feel == UP:
+        return next((s for s in steps(knob, tel) if s > now + 1e-6), None)
+    if feel == DOWN:
+        return next((s for s in reversed(steps(knob, tel)) if s < now - 1e-6), None)
+    return None
+
+
+# ---- what is kept of a round ----
+def tried(cfg: CustomFwConfig, knob: Knob, score: float, feel: Optional[int]) -> dict:
+    """For the "tried" list of a result. feel None: the question wasn't answered."""
+    return {"knob": knob.key, "value": round(value(cfg, knob), 2), "score": round(score, 3), "feel": feel,
+            "with": _others(cfg, knob)}
+
+
+def _others(cfg: CustomFwConfig, knob: Knob) -> dict:
+    found = {k: _value(cfg, k) for k in knob.others}
+    return {k: v if isinstance(v, bool) else round(v, 2) for k, v in found.items()}
+
+
+def _number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def rounds(runs: Sequence[dict], cfg: CustomFwConfig, knob: Knob) -> List[dict]:
+    """What was tried with this setting while the others were as they are now, oldest first."""
+    others = _others(cfg, knob)
+    found = []
+    for run in runs:
+        for t in run["tried"] if isinstance(run.get("tried"), list) else ():
+            if (isinstance(t, dict) and t.get("knob") == knob.key and t.get("with") == others and _number(t.get("value"))
+                    and _number(t.get("score")) and t["score"] >= 0 and t.get("feel") in (None, UP, RIGHT, DOWN)):
+                found.append(t)
+    return found
+
+
+# ---- the suggestion ----
+class Advice(NamedTuple):
+    kind: str  # "keep": change to value for good; "try": play a round with it; "stay"; "more": play on
+    value: Optional[float]
+    words: str
+
+
+def advice(runs: Sequence[dict], cfg: CustomFwConfig, knob: Knob, tel: Optional[LiveTelemetry] = None) -> Advice:
+    """What to do about a setting. `cfg` has the settings that are stored, not the ones being tried.
+
+    A value is suggested for good only after ROUNDS rounds with it and with the value now, if it was clearly better
+    and didn't mostly feel wrong. Until then the feel leads to the next value to try."""
+    now, by_value = round(value(cfg, knob), 2), {}
+    for t in rounds(runs, cfg, knob):
+        by_value.setdefault(round(t["value"], 2), []).append(t)
+
+    def mean(v: float) -> float:
+        return sum(t["score"] for t in by_value[v]) / len(by_value[v])
+
+    def feel(v: float) -> int:
+        """What most of the answers for a value say; RIGHT if they don't agree."""
+        said = [t["feel"] for t in by_value.get(v, ()) if t["feel"] is not None]
+        return next((f for f in (UP, DOWN) if said.count(f) * 2 > len(said)), RIGHT)
+
+    enough = [v for v, ts in by_value.items() if len(ts) >= ROUNDS]
+    if now in enough:
+        better = [v for v in enough if v != now and feel(v) == RIGHT and mean(v) >= CLEARLY * mean(now)]
+        if better:
+            best = max(better, key=mean)
+            return Advice("keep", best, f"You do better with {knob.text(best)}. Yours is {knob.text(now)}.")
+    # follow the feel from the value now until one felt right or hasn't been tried enough
+    at, seen = now, set()
+    while at is not None and at not in seen and feel(at) != RIGHT:
+        seen.add(at)
+        at = next_value(knob, at, feel(at), tel)
+        at = None if at is None else round(at, 2)
+    if at is None or at in seen:  # nothing further, or two neighbours that both feel wrong
+        return Advice("stay", None, f"Nothing suits you clearly better than {knob.text(now)}.")
+    if at != now:
+        left = ROUNDS - len(by_value.get(at, ()))
+        if left > 0:
+            return Advice("try", at, f"Try {knob.text(at)}: {left} round{'s' if left > 1 else ''} to be sure.")
+        left = ROUNDS - len(by_value[now])
+        if left > 0:
+            return Advice("try", now, f"{knob.text(at)} felt right. To compare: {left} more round"
+                                      f"{'s' if left > 1 else ''} with yours, {knob.text(now)}.")
+        if mean(at) * CLEARLY >= mean(now):  # feels better and is about as good
+            return Advice("keep", at, f"{knob.text(at)} felt right and went as well as yours, {knob.text(now)}.")
+        return Advice("stay", None, f"{knob.text(at)} felt right, but you did better with yours, {knob.text(now)}.")
+    left = ROUNDS - len(by_value.get(now, ()))
+    if left > 0:
+        return Advice("more", None, f"{left} more round{'s' if left > 1 else ''} for a suggestion.")
+    return Advice("stay", None, f"{knob.text(now)} suits you.")
