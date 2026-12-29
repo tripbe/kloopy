@@ -563,6 +563,7 @@ class CustomFirmwarePanel(QWidget):
         self._layer_color_btns: List[QPushButton] = []
         # set by the main window: opens the Assign list in a dialog, returns a keycode or None
         self.pick_keycode: Optional[Callable[[str], Optional[int]]] = None
+        self.before_reset: Optional[Callable[[], bool]] = None  # asks about waiting changes; False: stop
 
         self._build_ui()
 
@@ -2566,6 +2567,10 @@ class CustomFirmwarePanel(QWidget):
         if self.shows_long:
             keys = self.cfg.long.keys[self._current_layer]
             does = {i: keys[i] or self._long_below(i) for i in (a, b)}
+            if any(not does[other] and self._long_below(i) for i, other in ((a, b), (b, a))):
+                self._refresh_compass()
+                self.statusMessage.emit("Not swapped: one of them has no long flick here, and layer 0's would take its place.")
+                return
             for i, other in ((a, b), (b, a)):
                 keys[i] = 0 if does[other] == self._long_below(i) else does[other]
         else:
@@ -2751,7 +2756,7 @@ class CustomFirmwarePanel(QWidget):
             "Reset the scroll wheels, gestures, LED ring, DPI, drag scroll and tap/hold slots to defaults?"
             + (" It stays set up for the left hand." if self.chk_hw_lefty.isChecked() else ""),
         )
-        if ans != QMessageBox.StandardButton.Yes:
+        if ans != QMessageBox.StandardButton.Yes or self.before_reset is not None and not self.before_reset():
             return
         old, hw = copy.deepcopy(self._saved_snapshot), self.cfg.hardware
         try:

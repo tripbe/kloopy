@@ -99,6 +99,7 @@ class ReconnectMixin:
 
         # nothing below talks to the trackball, except for showing the LEDs and reading the macros
         waiting = [(li, ci, self.keymap[li][ci]) for li, ci in self._pending_cells()]
+        self._rebase_undo(self._saved_keymap, keymap)
         self._saved_keymap = [list(r) for r in keymap]
         self.keymap = [list(r) for r in keymap]
         for li, ci, kc in waiting:

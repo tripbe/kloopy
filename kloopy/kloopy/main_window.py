@@ -410,6 +410,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         # a button map, a snapshot (imports), or a function that takes one change back
         self._undo_stack: List[Union[List[List[int]], TrackballSnapshot, Callable[[], object]]] = []
         self._saved_keymap = [list(r) for r in self.keymap]  # what the trackball has (saving.py)
+        self._lost_keymap: Optional[List[List[int]]] = None  # what it had when it was last there, while it is gone
         self._load_saving_mode()
         self._load_ui_mode()
         self._init_guide_on_quit()
@@ -781,6 +782,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.custom_fw_panel.configEdited.connect(self._refresh_canvas_and_summary)
         self.custom_fw_panel.tapHoldEdited.connect(self._on_taphold_edited)
         self.custom_fw_panel.pick_keycode = self._pick_keycode_dialog
+        self.custom_fw_panel.before_reset = lambda: self._confirm_unsaved("resetting the settings")
         self.custom_fw_panel.assignTabRequested.connect(lambda: self.show_page("buttons"))
         self.custom_fw_panel.statusMessage.connect(lambda m: self._report(m, 5000))
         self.custom_fw_panel.shows_preview = lambda: self._preview is not None
@@ -1532,6 +1534,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self._release_button_test()
         self.device.close()
         self._undo_stack.clear()
+        self._lost_keymap = None
         self.btn_undo.setEnabled(False)
 
         self.model = model
@@ -1569,6 +1572,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.current_layer = min(self.current_layer, max(0, layer_count - 1))
         self.layer_combo.setCurrentIndex(self.current_layer)
         self.layer_combo.blockSignals(False)
+        self.custom_fw_panel.sync_selected_layer(self.current_layer)  # or it would go on editing another layer
         self._refresh_layer_bar()
 
     @property
@@ -1690,6 +1694,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self._macro_count = info.macro_count
             self.canvas.set_model(buttons_only(self.model))
             self.keymap = self.device.get_keymap()
+            self._rebase_undo(self._lost_keymap or self._saved_keymap, self.keymap)
+            self._lost_keymap = None
             self._saved_keymap = [list(r) for r in self.keymap]
             self._serial = self._look_up_serial()  # before the names, which belong to it
             self._was_connected = self.device
@@ -1721,6 +1727,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self.macro_editor.set_slots(None, [], 0)
             self.custom_fw_panel.attach_client(None, is_supported=self.model.supports_custom_fw, is_offline=True)
             self.canvas.set_custom_ring_colors({})
+            self._lost_keymap = self._lost_keymap or self._saved_keymap
             self.keymap = self.model.factory_keymap_list()
             self._saved_keymap = [list(r) for r in self.keymap]
             self._sync_layer_combo(len(self.keymap))
@@ -2766,6 +2773,17 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self._undo_stack.pop(0)
         self.btn_undo.setEnabled(True)
 
+    def _rebase_undo(self, was: List[List[int]], now: List[List[int]]) -> None:
+        """The trackball was read again, and buttons were changed elsewhere meanwhile: an older step isn't about
+        them, so going back to it leaves them alone."""
+        moved = [(li, ci, old, new) for li, (a, b) in enumerate(zip(was, now))
+                 for ci, (old, new) in enumerate(zip(a, b)) if old != new]
+        for step in self._undo_stack:
+            if isinstance(step, list):
+                for li, ci, old, new in moved:
+                    if li < len(step) and ci < len(step[li]) and step[li][ci] == old:
+                        step[li][ci] = new
+
     def _undo(self) -> None:
         self._settle_settings()  # an edit made just now is the last step
         if not self._undo_stack:
@@ -3156,9 +3174,9 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         trig_kc = dlg.selected_trigger_keycode()
         layer_idx = self.model.kde_layer_index
         trig_col = dlg.trigger_col
-        backup_path = self.store.save_backup(
-            self.keymap, label=f"pre_kde_layer{layer_idx}", model=self.model
-        )
+        backup_path = self._save_backup_or_warn(self._snapshot().profile, f"pre_kde_layer{layer_idx}")
+        if backup_path is None:
+            return
 
         updated = [list(r) for r in self.keymap]
         updated[base][trig_col] = trig_kc
@@ -3324,6 +3342,9 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
 
     def _load_and_apply_profile(self, path: Path, preview: bool = False) -> None:
         """preview: show it first (Profiles tab); the tray menu's quick switch writes at once."""
+        if self._no_trackball and not preview:  # the window has a simulated one then
+            self._warn("No Trackball", "The profile was not applied: no trackball is connected.")
+            return
         if self._blocked_by_flash("Applying a profile", self._flash_writing()):
             return
         try:
@@ -3475,6 +3496,9 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         """Undo a whole import: button map, macros, settings and names. False: not all of it, try again."""
         if self.macro_editor.is_dirty():
             self._report("Finish the macro you are editing first (Save Macros or Cancel).", 6000)
+            return False
+        if self._drafts():
+            self._report("Finish the Tap / Hold slots you are editing first (Save Slots, or put them back).", 6000)
             return False
         # settings changed since the import would be lost otherwise
         backup = self._save_backup_or_warn(self._snapshot().profile, "pre_undo")
@@ -4337,9 +4361,9 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        backup = self.store.save_backup(
-            self.keymap, label="pre_factory_reset", model=self.model, macros=self._current_macros()
-        )
+        backup = self._save_backup_or_warn(self._snapshot().profile, "pre_factory_reset")
+        if backup is None:
+            return
         self._write_full_keymap(
             [self._layer_defaults(i).keys for i in range(len(self.keymap))],
             record_undo=True,
@@ -4413,10 +4437,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             )
             event.ignore()
             return
-        self._poll_timer.stop()
-        self._watch_timer.stop()
-        self._follow_timer.stop()
-        self._look_timer.stop()
+        for timer in (self._poll_timer, self._watch_timer, self._follow_timer, self._look_timer, self._settings_timer):
+            timer.stop()
         self._stop_watching_icon()
         self.log_pane.detach()
         self.device.close()

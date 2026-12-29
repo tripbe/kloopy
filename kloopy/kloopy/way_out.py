@@ -94,8 +94,24 @@ class _Walk:
     def pressable(self, on: Iterable[int]) -> List[int]:
         codes = self.codes(on, self.buttons) + self.wheel_codes(on)
         if self.cells and self.makes_gestures(on):
-            codes += self.codes(on, self.cells)
+            codes += self.codes(on, self.cells) + self.long_codes(on)
         return codes
+
+    def long_codes(self, on: Iterable[int]) -> List[int]:
+        """The long flicks in effect (firmware pk_long_key): from the top layer down, and a short action of a layer's
+        own hides the long ones below it."""
+        long = getattr(self.cfg, "long", None)
+        if long is None or not long.on:
+            return []
+        order = sorted((i for i in on if 0 < i < len(self.keymap)), reverse=True) + [0]
+        out: List[int] = []
+        for col in self.cells:
+            for i in order:
+                code = long.keys[i][col - self.model.gesture_cells_col]
+                if code or self.keymap[i][col] != TRANSPARENT:
+                    out += [code] if code else []
+                    break
+        return out
 
     def steps(self, state: State, held: Optional[int] = None) -> Set[State]:
         """The states one press leads to; with a layer key held, one press while it is held."""

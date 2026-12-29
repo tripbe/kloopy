@@ -1191,6 +1191,7 @@ class TrackballCanvas(QWidget):
         self.menuRequested.emit(col, self.mapToGlobal(pos))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._press = None
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self._hit_test(event.position())
             if hit is not None:
@@ -1201,6 +1202,10 @@ class TrackballCanvas(QWidget):
             elif self._on_ball(event.position()):
                 self.ballClicked.emit()
 
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._press = None
+        super().mouseReleaseEvent(event)
+
 
 def _blend(base: QColor, overlay: QColor, alpha: float) -> QColor:
     inv = 1.0 - alpha
@@ -1209,7 +1214,3 @@ def _blend(base: QColor, overlay: QColor, alpha: float) -> QColor:
         int(base.green() * inv + overlay.green() * alpha),
         int(base.blue() * inv + overlay.blue() * alpha),
     )
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        self._press = None
-        super().mouseReleaseEvent(event)
