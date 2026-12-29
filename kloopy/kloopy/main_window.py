@@ -66,6 +66,7 @@ from .convert_start import ConvertMixin
 from .trackball_info_page import TrackballInfoMixin
 from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
+from .system_offer import SystemOfferMixin
 from .training_window import TrainingMixin
 from .canvas import INHERITED, TrackballCanvas
 from .custom_channel import (
@@ -355,7 +356,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrainingMixin, SystemOfferMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -506,6 +507,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
         main_layout.addWidget(bar)
         main_layout.addWidget(self._build_training_hint())
+        main_layout.addWidget(self._build_system_offer())
         main_layout.addWidget(self._build_locked_bar())
         main_layout.addWidget(self._build_pending_bar())
         main_layout.addWidget(self._build_preview_bar())
@@ -1718,6 +1720,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             self.no_trackball.stop()
         self._refresh_model_specific_ui()
         self._queue_hand_offer()
+        self._system_setup_read()
         self.selected_col = min(self.selected_col, self.model.cols - 1)
         self._refresh_canvas_and_summary()
 
@@ -2602,6 +2605,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         )
         self.canvas.set_label_overrides(overrides)
         self._update_pending_bar()
+        self._look_timer.start()
         self._update_accel_hints()
         self._update_expert_note()
         self._update_ball_action()
@@ -4332,6 +4336,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self._poll_timer.stop()
         self._watch_timer.stop()
         self._follow_timer.stop()
+        self._look_timer.stop()
         self._stop_watching_icon()
         self.log_pane.detach()
         self.device.close()
