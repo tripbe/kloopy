@@ -108,6 +108,8 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual((key_layouts.get("A", self.base), key_layouts.get("B", self.base)), ("de", kl.US))
         key_layouts.put("A", kl.US, self.base)
         self.assertEqual(key_layouts.get("A", self.base), kl.US)
+        self.assertEqual(key_layouts.chosen("A", self.base), kl.US)  # not the same as never chosen
+        self.assertIsNone(key_layouts.chosen("B", self.base))
         with self.assertRaises(ValueError):
             key_layouts.put("", "de", self.base)
         for text in ("[]", "nonsense", '{"A": 5}', '{"A": "klingon"}'):

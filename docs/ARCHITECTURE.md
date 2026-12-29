@@ -301,6 +301,7 @@ capability byte and still jumps at once.
 │  ├── macros.py          Macro step model, summarize, risky_steps │
 │  ├── keyboard_layouts.py Text for other keyboards (data/)        │
 │  ├── key_layouts.py    Keyboard of a trackball's shortcuts       │
+│  ├── key_layout_choice.py Choosing it, and the question          │
 │  ├── system_switch.py  One click to this system's shortcuts      │
 │  ├── system_offer.py   The line that offers it                   │
 │  ├── macro_start.py     Macros made at the button                │

@@ -43,8 +43,14 @@ def _load(base: Optional[Path]) -> Dict[str, str]:
     return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
 
 
+def chosen(serial: Optional[str], base: Optional[Path] = None) -> Optional[str]:
+    """None: the user hasn't chosen one for this trackball."""
+    key = _load(base).get(serial) if serial else None
+    return None if key is None else known(key)
+
+
 def get(serial: Optional[str], base: Optional[Path] = None) -> str:
-    return known(_load(base).get(serial)) if serial else US
+    return chosen(serial, base) or US
 
 
 def put(serial: str, key: str, base: Optional[Path] = None) -> None:
@@ -52,9 +58,7 @@ def put(serial: str, key: str, base: Optional[Path] = None) -> None:
     if not serial:
         raise ValueError("This trackball reports no serial number, so Kloopy can't recognise it again.")
     data = _load(base)
-    data.pop(serial, None)
-    if known(key) != US:
-        data[serial] = key
+    data[serial] = known(key)
     path = _path(base)
     make_private(path.parent)
     tmp = path.with_suffix(".tmp")

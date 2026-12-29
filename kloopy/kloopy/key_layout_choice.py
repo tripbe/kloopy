@@ -27,7 +27,7 @@ MACRO_LAYOUT_KEY = "macro_layout"  # in the UI state: chosen in the macro editor
 
 
 def layout_choices() -> List[str]:
-    return [US] + sorted((k for k in LAYOUTS if k != US), key=lambda k: LAYOUTS[k].name)
+    return list(LAYOUTS)  # US, those for this system, the others: it may be set up here for another computer
 
 
 class KeyLayoutBox(QGroupBox):
@@ -144,8 +144,7 @@ class KeyLayoutMixin:
         """What new macros with text start with: chosen for macros, else the trackball's layout, else this computer's."""
         if self.profile_store.load_ui_state().get(MACRO_LAYOUT_KEY):
             return
-        layout = self.device.key_layout
-        self.macro_editor.default_layout = layout if layout != US else detect() or US
+        self.macro_editor.default_layout = key_layouts.chosen(self._names_of) or detect() or US
 
     def choose_key_layout(self, new: str, parent: Optional[QWidget] = None) -> bool:
         """The user picked a layout. Asks if that touches any shortcut."""
