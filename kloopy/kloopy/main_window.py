@@ -1586,6 +1586,17 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             slots = []
         self._macros_unread = bool(info.macro_count) and not slots
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
+        try:
+            half = bool(slots) and self.device.macros_half_written()
+        except HidDeviceError:
+            half = False
+        if half:
+            self.macro_editor.show_half_written()
+            self._warn_half_written()
+
+    def _warn_half_written(self) -> None:
+        self._report("Saving the macros was interrupted, so the trackball plays none of them. Check them on the Macros page "
+                     "and save them again.", 15000, logging.WARNING)
 
     _macros_unread = False  # the trackball has macros, but which wasn't readable
 
@@ -3409,6 +3420,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                 if not self.custom_fw_panel.push_to_device_and_save():
                     left_out.append("settings")
                     self._parts_failed = True
+                    # show what is stored: the rest would count as an edit, with an Undo step of its own
+                    self.custom_fw_panel.discard_changes()
                 elif profile.custom_config.more not in (None, MoreSettings()) and not self._fw_has("has_more"):
                     left_out.append("second drag action, pauses and gesture layers "
                                     "(they need the firmware with more settings memory)")
@@ -3473,11 +3486,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self._report("Reverted the import: button map, macros, settings and names"
                      + (f"; not written: {', '.join(left_out)}" if left_out else "")
                      + f" (backup: {backup.name})", 8000)
-        if self._parts_failed:
-            # the window shows the old settings already: they would count as an edit, with an Undo step of its own
-            self.custom_fw_panel.discard_changes()
-            return False
-        return True
+        return not self._parts_failed
 
     def _store_names(self, snap: "TrackballSnapshot") -> None:
         """Replace the stored layer and action names with the snapshot's."""

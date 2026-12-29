@@ -7,10 +7,9 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Release plan (2026-12-29)
 
 - **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
-  layouts; a thorough code review with its findings fixed before the release. The first half (firmware, connection,
-  flashing, files from others) is done, also with new firmware: test it on real trackballs. Still to review: backups,
-  profiles, macros, conversion; then the main window, gesture guide, training and games. It starts when the training's
-  acceleration part (all four values, defaults) is done. Also a "Copied" message in the gesture guide (below).
+  layouts; a thorough code review with its findings fixed before the release. Firmware, connection, flashing,
+  files from others, backups, profiles, macros and conversion are done, also with new firmware: test it on real
+  trackballs. Still to review: the main window, gesture guide, training and games. Also a "Copied" message in the gesture guide (below).
 - **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. The one new feature: a plugin
   system for desktops and systems (below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
@@ -181,8 +180,9 @@ works can only be found out by trying.
      list of keyboards says so for the A+. To try there: a macro that types `<>^°@€` with German (Mac).
    - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
      keys: planned for 0.8, see above.
-   - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are
-     left out or recorded as another key.
+   - Recording on a German or French keyboard: signs are recorded as text. Left: shortcuts with keys that have no US key
+     with the same sign (ö, ß, #) are left out or recorded as another key; and trying it with real keyboards, also on
+     Windows (AltGr arrives as Ctrl+Alt) and macOS.
 3. to 5. **At the button** (built): "Type a text…", "Open a program…", "Several steps…", "Edit Macro…" and "Try It". Left: try
    "Try It" with a real trackball, also on Windows and macOS.
 6. **A list of installed programs** (built). Left: open a program from the list with a real trackball on KDE, GNOME,

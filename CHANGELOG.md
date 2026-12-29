@@ -30,6 +30,15 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Nothing gets lost when an answer from the trackball does:** macros that couldn't be read are never overwritten with
   empty ones, a half-written macro isn't played and can be saved again, a button that couldn't be written isn't shown
   as saved, and a lost answer is no longer taken for "Ploopy's own firmware".
+- **Undo, backups and files keep everything:** an exported copy of a saved profile or backup keeps gestures per layer;
+  layer files bring along long flicks and the macros a wheel runs; an Undo that failed can be tried again; a preview
+  stays open when no backup can be saved; Kloopy says which layers or gestures of a file don't fit; and a full disk no
+  longer damages saved profiles or your names for macros, layers and actions.
+- **Recording macros on other keyboards:** signs such as ( / @ # are recorded as what you typed, also on German, French,
+  Spanish and UK keyboards. A key no longer stays pressed in the recording when Shift was let go first.
+- **More care when switching systems:** shortcuts you left as they were come back exactly; Kloopy asks for the keyboard
+  layout first if it matters, and about keys that mean something else on the other system; long flicks are converted
+  with a single layer too.
 - **Settings you change on the trackball itself** (DPI step, drag scroll, LED brightness) show in the window: the
   DPI step at once, the rest when you come back to it. They stay when you save something else there.
 - **Safer flashing:** a bootloader drive that was there before is never used without asking, also when it wasn't mounted;

@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from . import platform_support
+from . import keyboard_layouts, platform_support
 from .platform_support import make_private
 from .custom_channel import TapHoldSlot
 from .keycodes import parse_keycode
@@ -179,13 +179,14 @@ LAUNCHERS = {
 }
 
 
-def launch_steps(program: str, system: Optional[str] = None) -> List[MacroStep]:
-    """Open the system's launcher, type the program's name, wait for its results, press Enter."""
+def launch_steps(program: str, system: Optional[str] = None, layout: str = keyboard_layouts.US) -> List[MacroStep]:
+    """Open the system's launcher, type the program's name, wait for its results, press Enter. MacroError if a
+    keyboard with this layout can't type the name."""
     _label, keys, wait = LAUNCHERS[system or system_for_this_computer()]
     steps = steps_for_keycode(parse_keycode(keys)) + [
         MacroStep("delay", wait), MacroStep("text", program.strip()), MacroStep("delay", 300),
         MacroStep("tap", 0x28)]
-    for step in steps:
+    for step in keyboard_layouts.to_stored(steps, layout):
         validate_step(step)
     return steps
 

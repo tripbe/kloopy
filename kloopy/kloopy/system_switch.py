@@ -50,9 +50,10 @@ class Memory:
 
 # ---- which system a setup is for ----
 
-def system_of(profile) -> Optional[str]:
+def system_of(profile, here: Optional[str] = None) -> Optional[str]:
     """The system most of its shortcuts belong to; None if they say nothing or are split evenly. Only shortcuts
-    count that mean the same thing on every system that has them, or that exist on one system only."""
+    count that mean the same thing on every system that has them, or that exist on one system only. Split between
+    systems that aren't `here`: one of those, as it is for another one in any case."""
     votes: Counter = Counter()
     for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries:
         if e.kind == "macro":
@@ -64,10 +65,10 @@ def system_of(profile) -> Optional[str]:
         if has and len(has) < len(cs.SYSTEMS) and len(set(has.values())) == 1:
             for system in has:
                 votes[system] += 1
-    best = votes.most_common(2)
-    if not best or len(best) == 2 and best[0][1] == best[1][1]:
-        return None
-    return best[0][0]
+    best = [s for s in cs.SYSTEMS if votes[s] and votes[s] == max(votes.values())]
+    if len(best) == 1 or best and here is not None and here not in best:
+        return best[0]
+    return None
 
 
 def is_own(profile, memory: Memory) -> bool:
@@ -82,6 +83,8 @@ def _fits(entry: cs.Entry, there: Any, own: Any, profile, source: str, target: s
     """Whether `own`, from this computer, is the same thing as `there`: then it is simply put back."""
     if own is None:
         return False
+    if own == there:  # nobody changed it: also a shortcut without a clear match, which was left as it is
+        return True
     if entry.kind == "macro":
         slot = profile.macros[entry.index]
         try:
@@ -97,6 +100,14 @@ def _fits(entry: cs.Entry, there: Any, own: Any, profile, source: str, target: s
     return found.code == there and found.status != cs.CHECK or there in found.choices
 
 
+SWITCHER = "switcher"  # in Memory, like a place: the key "Switch window" holds
+
+
+def _switcher(profile) -> Optional[int]:
+    cfg = profile.custom_config
+    return None if cfg is None else cfg.extras.taskswitch_mods
+
+
 def _in_steps(value: Any) -> Any:
     return [MacroStep.from_dict(d) for d in value] if isinstance(value, list) else value
 
@@ -105,6 +116,13 @@ def switch_setup(profile, source: str, target: str, memory: Memory) -> cs.Result
     """Like convert_setup, but what this computer remembers comes first. Entries that are still "check" have
     never been answered here: with any of them, show the preview; without, it can go straight to the trackball."""
     res = cs.convert_setup(profile, source, target)
+    there, own = _switcher(profile), memory.own.get(SWITCHER)
+    if there is not None:
+        mine = memory.here(SWITCHER, there)
+        if mine is None and isinstance(own, int) and cs.switcher_for(own, target, source) == there:
+            mine = own
+        if isinstance(mine, int):
+            res.profile.custom_config.extras.taskswitch_mods = mine
     for i, e in enumerate(res.entries):
         there = _plain(cs.value_at(profile, e))
         place = place_key(e)
@@ -140,6 +158,10 @@ def learn(memory: Memory, before, after, entries: List[cs.Entry]) -> None:
         place = place_key(e)
         kept = [p for p in memory.pairs.get(place, []) if p[0] != there]
         memory.pairs[place] = (kept + [[there, here]])[-MOST_PAIRS:]
+    there, here = _switcher(before), _switcher(after)
+    if there is not None and here is not None:
+        kept = [p for p in memory.pairs.get(SWITCHER, []) if p[0] != there]
+        memory.pairs[SWITCHER] = (kept + [[there, here]])[-MOST_PAIRS:]
     note_own(memory, after)
 
 
@@ -147,6 +169,8 @@ def note_own(memory: Memory, profile) -> None:
     """The setup on the trackball is right for this computer."""
     memory.own = {place_key(e): _plain(cs.value_at(profile, e))
                   for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries}
+    if _switcher(profile) is not None:
+        memory.own[SWITCHER] = _switcher(profile)
 
 
 # ---- the file ----

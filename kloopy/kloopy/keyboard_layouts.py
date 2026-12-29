@@ -124,6 +124,15 @@ def _atoms(lay: Layout) -> Dict[str, Atom]:
 _ATOMS = {key: _atoms(lay) for key, lay in LAYOUTS.items()}
 
 
+def without_key(key: str) -> List[int]:
+    """The keys, by their US names, whose sign is on no key of its own with this layout: a shortcut with one of them
+    goes to some other key, so it may do nothing or something else."""
+    lay = LAYOUTS[known(key)]
+    return [code for char, code in zip(_US_PLAIN, _HID)
+            if not char.isdigit() and char not in lay.plain and not (char == "=" and "+" in lay.plain)
+            or char in lay.plain and _KEYS[lay.key][code] != _HID[lay.plain.index(char)] and not char.isdigit()]
+
+
 def _keys(lay: Layout) -> Dict[int, int]:
     """Key as meant, by its US name → key to press. Each key is used once, so it can be read back; a key whose
     sign has no key of its own on this layout keeps its place where that is free."""

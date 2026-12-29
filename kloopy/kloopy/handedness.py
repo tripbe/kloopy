@@ -93,6 +93,16 @@ def left_layer_to_base(profile) -> None:
         for name in ("left_cw", "left_ccw", "right_cw", "right_ccw"):
             setattr(wl, name, key(getattr(wl, name)))
     cfg.gestures.keycodes = [key(kc) for kc in cfg.gestures.keycodes]
+    cfg.extras.drag_action_keys = [key(kc) for kc in cfg.extras.drag_action_keys]
+    if cfg.more is not None:
+        cfg.more.dragact2_keys = [key(kc) for kc in cfg.more.dragact2_keys]
+    for slot in cfg.taphold:
+        for name in ("tap", "hold", "double_tap", "tap_hold"):
+            setattr(slot, name, key(getattr(slot, name)))
+    if cfg.long is not None:
+        cfg.long.keys = [[key(kc) for kc in row] for row in cfg.long.keys]
+        cfg.long.keys[0] = [new or below for new, below in zip(cfg.long.keys[1], cfg.long.keys[0])]
+        cfg.long.keys[1] = [0] * 8
     for values in (cfg.leds.layer_hs, cfg.leds.layer_fx):
         values[0], values[1] = values[1], values[0]
     cfg.hardware.left_handed, cfg.hardware.mirrored = False, True

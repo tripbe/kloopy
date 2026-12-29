@@ -1538,13 +1538,13 @@ class MacroEditorTests(unittest.TestCase):
                 rec.combine_taps = True
                 rec.record_delays = True
                 rec.min_delay_ms = 50
+                ed.select_slot(3)
                 rec.setChecked(True)
                 rec.feed("down", int(Qt.Key.Key_Shift), 1000)
                 rec.feed("down", int(Qt.Key.Key_A), 1010)
                 rec.feed("down", int(Qt.Key.Key_A), 1020)  # auto-repeat ignored
                 rec.feed("up", int(Qt.Key.Key_A), 1030)
                 rec.feed("up", int(Qt.Key.Key_Shift), 1200)
-                ed.select_slot(3)
                 rec.setChecked(False)
                 got = [(st.kind, st.value) for st in ed.slots()[3].steps]
                 self.assertEqual(got, [("down", 0xE1), ("tap", 0x04), ("delay", 170), ("up", 0xE1)])

@@ -21,6 +21,7 @@ from .convert_start import place_text
 from .convert_system import LINUX, value_at
 from .keyboard_layouts import LAYOUTS, US, detect
 from .keycodes import describe_keycode
+from .macros import load_action_names
 
 KEEP, LEAVE = "keep", "leave"
 MACRO_LAYOUT_KEY = "macro_layout"  # in the UI state: chosen in the macro editor
@@ -195,6 +196,7 @@ class KeyLayoutMixin:
         """write: the trackball gets other keys, so that they mean the same with the new layout. Undo is the same
         step the other way: every key can be translated back."""
         old, serial = self.device.key_layout, self._serial
+        was_chosen = key_layouts.chosen(serial) is not None
         title = "Keyboard Layout Not Changed"
         try:
             profile = self._read_keys()
@@ -214,13 +216,40 @@ class KeyLayoutMixin:
                 self._back_to_layout(old, serial, profile, found, backup, exc)
                 return False
         if undo:
-            self._push_undo(lambda: self._set_key_layout(old, write, undo=False))
+            def back() -> bool:
+                if not self._set_key_layout(old, write, undo=False):
+                    return False
+                if not was_chosen:
+                    key_layouts.forget(serial)
+                    self._use_macro_layout()
+                return True
+
+            self._push_undo(back)
+        if not write:
+            self._names_follow_keys(found, old, new)
         self._read_after_layout()
         n, name = len(found), LAYOUTS[new].name
         what = "" if not n else (f" {n} shortcut{'s' if n != 1 else ''} " +
                                  (f"written (backup: {backup.name})." if write else "now shown differently."))
-        self._report(f"Keyboard layout for shortcuts: {name}.{what}", 10000)
+        lost = [describe_keycode(c) for c in key_layouts.unreliable(
+            profile, new, (lambda c: c) if write else (lambda c: key_layouts.reads_as(c, old, new)))]
+        if lost:
+            what += f" Not reliable, as that sign has no key of its own there: {', '.join(lost)}."
+        self._report(f"Keyboard layout for shortcuts: {name}.{what}", 15000 if lost else 10000)
         return True
+
+    def _names_follow_keys(self, found, old: str, new: str) -> None:
+        """The trackball keeps its keys, but they mean something else now: your names for them go along."""
+        moved = {e.old: key_layouts.reads_as(e.old, old, new) for e in found}
+        layers = {i: {**{kc: n for kc, n in names.items() if kc not in moved},
+                      **{moved[kc]: n for kc, n in names.items() if kc in moved}}
+                  for i, names in self.layer_action_names.items() if moved.keys() & names.keys()}
+        if layers:
+            self._save_layer_action_names(layers)
+        names = load_action_names(self.store.base_dir)
+        new_ones = {moved[kc]: n for kc, n in names.items() if kc in moved and moved[kc] not in names}
+        if new_ones:  # the old ones stay: another trackball may use them
+            self._save_action_names({**names, **new_ones})
 
     def _check_keys(self, profile, found) -> None:
         now = self._read_keys()

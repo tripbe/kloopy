@@ -49,6 +49,18 @@ from .macros import (
 )
 
 
+HALF_WRITTEN = ("⚠ Saving the macros was interrupted: some below may be mixed up, and the trackball plays none of them. "
+                "Correct them and click Save Macros, or load a backup from the Profiles page.")
+
+
+def _content(slot: MacroSlot) -> dict:
+    """What there is to save. The layout doesn't matter to a macro that is the same on all of them."""
+    kept = slot.to_dict()
+    if not layouts.depends_on_layout(slot.steps):
+        kept.pop("layout", None)
+    return kept
+
+
 def recording_hint(desktop: str) -> str:
     """What the recorder can't catch, with this system's examples."""
     taken = {"windows": "Win+R or Alt+Tab", "macos": "Cmd+Space or Cmd+Tab",
@@ -106,6 +118,11 @@ class MacroEditor(QWidget):
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
+        self.half_written = False
+        self.lbl_half = WrappedLabel(HALF_WRITTEN)
+        self.lbl_half.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_half.hide()
+        rv.addWidget(self.lbl_half)
         name_row = QHBoxLayout()
         name_row.addWidget(QLabel("Name:"))
         self.edt_name = QLineEdit()
@@ -171,6 +188,7 @@ class MacroEditor(QWidget):
         rec_box = QGroupBox("Record")
         rbv = QVBoxLayout(rec_box)
         self.recorder = MacroRecorderButton()
+        self.recorder.layout = self._layout_for_new_steps
         self.recorder.recorded.connect(self._on_recorded)
         self.recorder.started.connect(lambda: self._show_rec_notice(""))
         self.recorder.lostKeyboard.connect(self._on_keyboard_lost)
@@ -371,6 +389,8 @@ class MacroEditor(QWidget):
         """Show the macros read from `device` (None: nothing to edit)."""
         self.recorder.cancel()  # its steps belong to the macros shown before
         self._show_rec_notice("")
+        self.half_written = False
+        self.lbl_half.hide()
         self.write_failed = False  # the trackball may hold a mix of the old and the new macros
         self._device = device
         self._buffer_size = buffer_size
@@ -406,11 +426,17 @@ class MacroEditor(QWidget):
         return {i: macro_title(i, s) for i, s in enumerate(self.saved_slots()) if s.name or s.steps}
 
     def is_dirty(self) -> bool:
-        return [s.to_dict() for s in self._slots] != [s.to_dict() for s in self._saved]
+        return [_content(s) for s in self._slots] != [_content(s) for s in self._saved]
 
     def revert(self) -> None:
         self._slots = copy.deepcopy(self._saved)
         self._rebuild_slot_list(select=self._current)
+        self._update_dirty()
+
+    def show_half_written(self) -> None:
+        """Read from the trackball after a write that was interrupted: they can be saved without an edit."""
+        self.half_written = True
+        self.lbl_half.show()
         self._update_dirty()
 
     def save_to_device(self) -> bool:
@@ -421,7 +447,8 @@ class MacroEditor(QWidget):
             data = encode_buffer([s.steps for s in self.slots()], self._buffer_size)
             self.write_failed = True
             self._device.write_macro_buffer(data)
-            self.write_failed = False
+            self.write_failed = self.half_written = False
+            self.lbl_half.hide()
         except (MacroError, Exception) as exc:  # HidDeviceError comes from the device layer
             QMessageBox.warning(self, "Macros Not Saved", str(exc))
             return False
@@ -449,8 +476,13 @@ class MacroEditor(QWidget):
     def _from_preset(self, preset: "macro_presets.MacroPreset") -> MacroSlot:
         slot = preset.slot()
         text = "".join(str(s.value) for s in slot.steps if s.kind == "text")
-        if not layouts.cannot_type(text, self.default_layout):
+        missing = layouts.cannot_type(text, self.default_layout)
+        if not missing:
             slot.layout = self.default_layout
+        elif self.default_layout != layouts.US:
+            self._show_rec_notice(
+                f"⚠ “{preset.name}” types {'  '.join(missing)}, which a {layouts.LAYOUTS[self.default_layout].name} keyboard "
+                "has no key for. It is set up for a US keyboard; change its text to use it here.")
         return slot
 
     # ---- keyboard layout --------------------------------------------------
@@ -482,20 +514,24 @@ class MacroEditor(QWidget):
         for part in layouts.to_stored([step], layout):
             validate_step(part)
 
+    def _layout_for_new_steps(self) -> str:
+        slot = self._slots[self._current] if 0 <= self._current < len(self._slots) else None
+        return slot.layout if slot is not None and layouts.depends_on_layout(slot.steps) else self.default_layout
+
     def append_steps(self, steps: List[MacroStep]) -> None:
         if not (0 <= self._current < len(self._slots)):
             return
         row = self.step_list.currentRow()
         at = row + 1 if row >= 0 else len(self._slots[self._current].steps)
         slot = self._slots[self._current]
-        if not layouts.depends_on_layout(slot.steps):
-            slot.layout = self.default_layout
+        layout = self._layout_for_new_steps()
         try:
             for step in steps:
-                self._check(step, slot.layout)
+                self._check(step, layout)
         except MacroError as exc:
             QMessageBox.warning(self, "Not Added", str(exc))
             return
+        slot.layout = layout
         slot.steps[at:at] = steps
         self._refresh_steps(select=at + len(steps) - 1)
 
@@ -524,6 +560,7 @@ class MacroEditor(QWidget):
     def _on_slot_changed(self, row: int) -> None:
         if self._loading or row < 0:
             return
+        self.recorder.stop()  # what was recorded belongs to the macro shown until now
         self._current = row
         self.edt_name.setText(self._slots[row].name)
         self.show_uses()
@@ -577,7 +614,7 @@ class MacroEditor(QWidget):
         self.usage.setValue(min(used, size))
         too_big = used > self._buffer_size
         dirty = self.is_dirty()
-        self.btn_save.setEnabled(self._device is not None and dirty and not too_big)
+        self.btn_save.setEnabled(self._device is not None and (dirty or self.half_written) and not too_big)
         self.btn_revert.setEnabled(self._device is not None and dirty)
         self.btn_save.setStyleSheet(MAIN_STYLE if self.btn_save.isEnabled() else "")
         self.lbl_unsaved.setText("Too long to save" if too_big else "Not saved yet")
@@ -598,7 +635,7 @@ class MacroEditor(QWidget):
             return
         name, title = found
         try:
-            steps = macro_presets.launch_steps(name)
+            steps = macro_presets.launch_steps(name, layout=self._layout_for_new_steps())
         except MacroError as exc:
             QMessageBox.warning(self, "Not Added", str(exc))
             return
