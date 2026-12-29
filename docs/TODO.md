@@ -4,7 +4,7 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
-## For 0.7.1 (agreed 2026-12-28)
+## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 
 - **"Open a program…" and recording a macro**: reported on 2026-12-28 as not working (Windows; the first also on macOS).
   Tested again by the user on 2026-12-29 with 0.7.0: everything works. No code was changed for it; the cause of the first
