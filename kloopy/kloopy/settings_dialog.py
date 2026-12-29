@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
 from .pages import EXPERT
 from .basic_ui import ModeToggle, WrappedLabel
 from .guide_on_quit import CHOICES
+from .key_layout_choice import KeyLayoutBox
 from .saving import AT_ONCE, ON_SAVE
 
 
@@ -26,7 +31,15 @@ class SettingsDialog(QDialog):
         super().__init__(win)
         self._win = win
         self.setWindowTitle("Settings")
-        v = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        self.scroll = QScrollArea()  # for small screens
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inside = QWidget()
+        v = QVBoxLayout(inside)
+        v.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.scroll, stretch=1)
 
         box = QGroupBox("Saving changes on the trackball")
         b = QVBoxLayout(box)
@@ -45,6 +58,9 @@ class SettingsDialog(QDialog):
         self._show_mode()
         self.rb_on_save.clicked.connect(lambda: self._choose(ON_SAVE))
         self.rb_at_once.clicked.connect(lambda: self._choose(AT_ONCE))
+
+        self.key_layout = KeyLayoutBox(win)
+        v.addWidget(self.key_layout)
 
         mode = QGroupBox("Mode")
         m = QVBoxLayout(mode)
@@ -88,8 +104,17 @@ class SettingsDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
-        v.addWidget(buttons)
+        v.addStretch(1)
+        self.scroll.setWidget(inside)
+        outer.addWidget(buttons)
         self.setMinimumWidth(460)
+        width = 480
+        margins = outer.contentsMargins()
+        room = width - margins.left() - margins.right()
+        height = max(v.heightForWidth(room), inside.sizeHint().height()) + buttons.sizeHint().height() + outer.spacing() \
+            + margins.top() + margins.bottom()
+        screen = win.screen() or self.screen()
+        self.resize(width, min(height, screen.availableGeometry().height() - 60))
 
     @staticmethod
     def _note(text: str) -> QLabel:
