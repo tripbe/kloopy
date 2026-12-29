@@ -240,7 +240,7 @@ class HudSettingsDialog(QDialog):
 
         self.cmb_copied = QComboBox()
         self.cmb_copied.addItem("Off", "off")
-        self.cmb_copied.addItem("After a copy with the trackball", "trackball")
+        self.cmb_copied.addItem("After a copy with a gesture", "trackball")
         self.cmb_copied.addItem("After every copy", "all")
         self.spin_copied = QSpinBox()
         self.spin_copied.setRange(300, 3000)
@@ -261,8 +261,8 @@ class HudSettingsDialog(QDialog):
             self.cmb_copied.setCurrentIndex(max(0, self.cmb_copied.findData(s.copied_message)))
             self.cmb_copied.setToolTip(
                 "\u201cCopied\u201d when the clipboard really changed (a Ctrl+C that copies nothing "
-                "shows nothing). With the trackball: copies made with a gesture. The guide never "
-                "reads what was copied.")
+                "shows nothing). For copies with a "
+                "button or the keyboard, choose \u201cAfter every copy\u201d. The guide never reads what was copied.")
             self.spin_copied.setEnabled(self.cmb_copied.currentData() != "off")
             self.cmb_copied.currentIndexChanged.connect(
                 lambda _i: self.spin_copied.setEnabled(self.cmb_copied.currentData() != "off"))

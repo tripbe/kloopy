@@ -42,6 +42,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Dragging in the picture:** a drag that starts on an empty spot no longer moves the button you clicked before.
 - **Undo leaves alone what was changed elsewhere,** for example on another computer, and a failed Undo shows what is
   really on the trackball. Kloopy also warns when a long flick leads to a layer without a way back.
+- **"Copied" in the gesture guide:** a short message when a gesture really copied something, or after every copy, or
+  never. You choose that and how long it stays in the guide's settings. The guide never reads what was copied. Works on
+  KDE, X11 and Windows; other systems don't tell programs about a copy.
+- **Gesture guide:** the ring no longer stays on screen after two quick gestures; Kloopy opens as a normal window from the
+  guide's icon; a lost answer no longer makes the guide ignore a trackball; an open ring follows a layer change; and the
+  settings show when a trackball has values of its own.
 - **More care when switching systems:** shortcuts you left as they were come back exactly; Kloopy asks for the keyboard
   layout first if it matters, and about keys that mean something else on the other system; long flicks are converted
   with a single layer too.

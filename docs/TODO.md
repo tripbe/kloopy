@@ -8,18 +8,22 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
   layouts; a thorough code review with its findings fixed before the release. All parts were
-  reviewed and the findings are fixed, except for the gesture guide's (being fixed). There is new firmware too: test it
-  all on real trackballs. Also a "Copied" message in the gesture guide (below).
+  reviewed and the findings are fixed. There is new firmware too: test it
+  all on real trackballs. Also a "Copied" message in the gesture guide (built).
 - **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. The one new feature: a plugin
   system for desktops and systems (below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system, more games.
 
-## "Copied" message in the gesture guide (0.8, agreed 2026-12-29)
+## "Copied" message in the gesture guide (built for 0.8)
 
-After a copy, the guide shows "Copied" briefly. Configurable: off, copies made with the trackball, or every copy, and
-for how long. It only learns that the clipboard changed; it never reads what was copied. KDE Plasma first (Klipper's
-D-Bus signal `clipboardHistoryUpdated`), other systems where it works without tricks.
+Off, after a copy with a gesture (default), or after every copy, for 0.3 to 3 seconds. The guide only learns that the
+clipboard changed; it never reads what was copied. KDE Plasma (Klipper's signal), X11 and Windows; GNOME on Wayland and
+macOS tell nobody. Left:
+
+- Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
+  It would need a new event, best only "that was Copy", so that no other key is reported.
+- With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
 
 ## Plugins for desktops and systems (0.9, idea of 2026-12-29)
 
