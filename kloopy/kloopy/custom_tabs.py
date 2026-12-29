@@ -1970,10 +1970,9 @@ class CustomFirmwarePanel(QWidget):
         """Store wheel settings already written to the trackball."""
         self._commit(["wheels"])
 
-    def refresh_own_changes(self, dpi_index: Optional[int] = None) -> bool:
+    def refresh_own_changes(self) -> bool:
         """Show what was changed with the trackball's own buttons since the last look. True: something was.
-        Not while something here waits to be saved: store() puts both together.
-        dpi_index: the trackball's DPI step, if just read."""
+        Not while something here waits to be saved: store() puts both together."""
         if self.client is None or self._saved_snapshot is None or self.dirty_parts():
             return False
         client, now = self.client, CustomFwConfig()
@@ -1982,12 +1981,14 @@ class CustomFirmwarePanel(QWidget):
             now.extras, now.hardware.sensor_angle_deg = client.read_extras()
         got = now.to_dict()
         theirs = {p: got[p] for p in ("wheels", "leds", "hardware", "extras")}
-        other_step = dpi_index is not None and dpi_index != self._saved_snapshot["hardware"]["active_dpi_index"]
         before, self._own_seen = self._own_seen, theirs
-        if not other_step and before in (None, theirs):
+        if before == theirs:
             return False
+        shown = self.ui_snapshot()
         self.load_config_into_ui(CustomFwConfig.from_dict({**self.ui_snapshot(), **theirs}))
         self.mark_saved()
+        if self.ui_snapshot() == shown:
+            return False
         self.configEdited.emit()
         return True
 

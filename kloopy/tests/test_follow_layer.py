@@ -70,11 +70,16 @@ class FollowLayerTests(unittest.TestCase):
             self.assertFalse(panel.is_dirty())
             hw.drag_scroll_toggle = not hw.drag_scroll_toggle  # not in the quick reading
             client.write_hardware(hw)
-            self.tick(win, 25)
+            with mock.patch.object(win, "isActiveWindow", lambda: False):
+                self.tick(win, 25)
+            self.assertNotEqual(panel.cmb_drag_mode.currentIndex() == 1, hw.drag_scroll_toggle)
+            with mock.patch.object(win, "isActiveWindow", lambda: True):  # back in Kloopy
+                self.tick(win)
             self.assertEqual(panel.cmb_drag_mode.currentIndex() == 1, hw.drag_scroll_toggle)
-            with mock.patch.object(panel, "load_config_into_ui") as load:
+            with mock.patch.object(win, "isActiveWindow", lambda: True), \
+                    mock.patch.object(panel, "refresh_own_changes") as look:
                 self.tick(win, 50)
-                load.assert_not_called()
+                look.assert_not_called()
             # not over something that isn't saved yet
             panel.spn_sniper_dpi.setValue(350)
             hw.active_dpi_index = 0

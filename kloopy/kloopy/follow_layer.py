@@ -16,7 +16,6 @@ UI_KEY = "follow_layer"
 TICK_MS = 150
 SETTLE_S = 0.25  # a layer held for a moment, or passed while turning a wheel, doesn't count
 TYPING_S = 10.0  # a text field left alone for this long doesn't hold the window back any more
-SETTINGS_S = 3.0  # how often to look for settings changed with the trackball's buttons
 RETRY_S = 5.0  # a trackball that doesn't answer costs up to a second per try
 
 TIP = ("When the layer changes on the trackball, show that layer here.\n"
@@ -57,8 +56,8 @@ class FollowLayerMixin:
         self._fl_seen: Optional[int] = None  # the last reading
         self._fl_since = 0.0  # when it was first read
         self._fl_done: Optional[int] = None  # the last layer that was dealt with
-        self._fl_retry_at = self._fl_settings_at = 0.0
-        self._fl_dpi_shown = None
+        self._fl_retry_at = 0.0
+        self._fl_dpi_shown, self._fl_active = None, False
 
     def _on_follow_toggled(self, on: bool) -> None:
         self.profile_store.update_ui_state(**{UI_KEY: on})
@@ -104,18 +103,21 @@ class FollowLayerMixin:
 
     _fl_dpi: Optional[int] = None  # the DPI step, read along with the layer
     _fl_dpi_shown: Optional[int] = None
-    _fl_settings_at: float = 0.0
+    _fl_active = False  # this window was the active one at the last look
 
     def _look_at_settings(self, now: float) -> None:
-        """The trackball's buttons change settings: a new DPI step shows at once, the rest every few seconds."""
+        """The trackball's buttons change settings: a new DPI step shows at once, as it comes with the layer. The
+        rest takes 13 packets, so only when the user comes back to this window."""
+        active = self.isActiveWindow()
         step = self._fl_dpi is not None and self._fl_dpi != self._fl_dpi_shown
-        if (not step and now < self._fl_settings_at) or self._busy_here(now):
+        if not active:
+            self._fl_active = False
+        if not (step or (active and not self._fl_active)) or self._busy_here(now):
             return
-        self._fl_settings_at = now + SETTINGS_S
         try:
-            if self.custom_fw_panel.refresh_own_changes(self._fl_dpi if step else None):
+            if self.custom_fw_panel.refresh_own_changes():
                 self._log("Settings were changed on the trackball.")
-            self._fl_dpi_shown = self._fl_dpi
+            self._fl_dpi_shown, self._fl_active = self._fl_dpi, active
         except (HidDeviceError, OSError):
             pass  # the next look at the layer notices a lost connection
 
