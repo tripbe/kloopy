@@ -17,10 +17,22 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 Firmware, app, training and gesture guide are built (DECISIONS 19 and 20). Left: try both on a real trackball. So far
 only the builds, the host tests and the simulated trackball.
 
+## One click to this computer's shortcuts (0.8, agreed 2026-12-29)
+
+For a trackball used on several computers: Kloopy sees that the setup is for another system and offers "Switch to
+Windows" (or KDE, macOS). Each computer remembers what its user chose, so the questions come once only.
+
+- **Logic (built):** `system_switch.py`, with `system_setups.json` on the computer. Nothing is written without a click.
+- **Window (ui):** the offer on the main page. With open questions it opens the preview of "Convert for Another System",
+  otherwise it writes at once, with the usual backup and Undo. Afterwards call `learn`, and `note_own` whenever a setup
+  that is right for this computer was saved.
+- `system_of` guesses. If it can't tell, there is no offer; the File menu still works.
+- To try: Linux and Windows with the same trackball, there and back, tiling and a macro that opens a program.
+
 ## Keyboard layout for buttons, gestures and wheels (0.8, agreed 2026-12-28)
 
 Shortcuts directly on a button, gesture or wheel mean US keys: "Undo (Ctrl+Z)" is Ctrl+Y on a computer with a German
-keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware needed.
+keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware needed. Comes after the switch above.
 
 - One layout for the whole trackball, kept on the computer by serial number, like the names. The trackball keeps the keys.
 - Names and the picker show what the key does with that layout; the guide too, from the same file.
@@ -118,10 +130,12 @@ works can only be found out by trying.
 
 1. **Three small traps** (built): saving with "Set on selected button", a leftover modifier in an interrupted
    recording, the layout check on Windows.
-2. **Keyboard layout for text** (built, `keyboard_layouts.py`): US, German, UK, French, for Linux and Windows, chosen for
+2. **Keyboard layout for text** (built, `keyboard_layouts.py`): 17 layouts, one file each in `data/keyboards/`, for Linux and Windows, chosen for
    each macro. The trackball holds the keys; the layout is kept beside the macro's name. Left:
    - Check on real computers with each layout. French leaves out ~ and `, which are dead keys only on Windows.
-   - Macs: tables of their own (@ is Option+L on a German one).
+   - Macs: tables of their own (@ is Option+L on a German one). macOS can be asked for them (UCKeyTranslate; tried on the
+     M1, 249 layouts, no setting changed). Open: whether macOS takes the trackball for an ANSI or an ISO keyboard, which
+     swaps the key below Esc with the one beside the left Shift.
    - Shortcuts in macros follow the layout too (built). Shortcuts directly on a button, gesture or wheel still mean US
      keys: planned for 0.8, see above.
    - Recording on a German or French keyboard: shortcuts with keys that have no US key with the same sign (ö, ß, #) are

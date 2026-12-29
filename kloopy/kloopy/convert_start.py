@@ -11,6 +11,7 @@ from typing import List, Optional, Set
 from . import convert_system as cs
 from .convert_dialog import Choice, ConvertDialog, LayerInfo
 from .convert_lists import Item
+from .convert_system import put_at, value_at
 from .custom_channel import GESTURE_DIRECTIONS
 from .flash_settings import changed_parts
 from .keyboard_layouts import LAYOUTS, known, typed_slot
@@ -35,48 +36,6 @@ class Conversion:
     result: object
     made: List[object] = field(default_factory=list)  # each entry's place in the preview, before the user's own edits
     ticked: Set[int] = field(default_factory=set)
-
-
-# ---- an entry's place in a profile ----
-
-def value_at(profile, e: cs.Entry) -> object:
-    """The key code, or a macro's steps, at the entry's place; None: there is no such place."""
-    cfg = profile.custom_config
-    try:
-        if e.kind == "macro":
-            return copy.deepcopy(profile.macros[e.index].steps)
-        if e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
-            return profile.keymap[e.layer][e.index]
-        if e.kind == "gesture":
-            return cfg.gestures.keycodes[e.index]
-        if e.kind == "long":
-            return cfg.long.keys[e.layer][e.index]
-        if e.kind == "wheel":
-            return getattr(cfg.wheels.layers[e.layer], e.part)
-        if e.kind == "taphold":
-            return getattr(cfg.taphold[e.index], e.part)
-        return getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index]
-    except (AttributeError, IndexError, TypeError):
-        return None
-
-
-def put_at(profile, e: cs.Entry, value) -> None:
-    """The other way round, in place. The place must be there."""
-    cfg = profile.custom_config
-    if e.kind == "macro":
-        profile.macros[e.index] = replace(profile.macros[e.index], steps=value)
-    elif e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
-        profile.keymap[e.layer][e.index] = value
-    elif e.kind == "gesture":
-        cfg.gestures.keycodes[e.index] = value
-    elif e.kind == "long":
-        cfg.long.keys[e.layer][e.index] = value
-    elif e.kind == "wheel":
-        setattr(cfg.wheels.layers[e.layer], e.part, value)
-    elif e.kind == "taphold":
-        cfg.taphold[e.index] = replace(cfg.taphold[e.index], **{e.part: value})
-    else:
-        getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index] = value
 
 
 # ---- in words ----

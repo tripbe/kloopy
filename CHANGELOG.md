@@ -3,6 +3,14 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.8.0 (not released yet)
+
+- **More keyboard layouts for text in macros:** Belgian, Brazilian, Danish, Italian, Norwegian, Polish, Portuguese,
+  Spanish, Swedish / Finnish, Swiss German, Swiss French and US International, besides US, UK, German and French. All were
+  checked against the tables of Linux and Windows. A new layout is one small file.
+- **Help for starting scripts:** give a button any free shortcut, and assign the same one in your system's settings.
+- The Windows app is 8 MB smaller.
+
 ## 0.7.0 (2026-12-29)
 
 - **Training.** Short exercises show what the ball can do: flick in the eight directions, find your own gestures,

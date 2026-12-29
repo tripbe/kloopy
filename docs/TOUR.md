@@ -142,8 +142,8 @@ wheel, for example Shift+F12, and give the same shortcut to the program or scrip
 
 This needs no macro and works without Kloopy running.
 
-**Keyboard layout of the computer** makes text come out as you wrote it: US, German (with or without dead keys), UK or
-French, for Linux and Windows. A macro's text is right only on a computer with that layout.
+**Keyboard layout of the computer** makes text come out as you wrote it. There are 17 layouts for Linux and Windows, from
+Belgian to US International. A macro's text is right only on a computer with that layout.
 
 "Record Keys" records what you type while Kloopy's window is in front, and turns typed words into one
 text step. When a shortcut opens another window, recording stops and the page says so.

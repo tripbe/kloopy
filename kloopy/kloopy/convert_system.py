@@ -343,6 +343,48 @@ def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot,
     return replace(slot, steps=to_stored(out + list(typed.steps[at:]), typed.layout)), CONVERTED, "", ""
 
 
+# ---- an entry's place in a profile ----
+
+def value_at(profile, e: Entry) -> object:
+    """The key code, or a macro's steps, at the entry's place; None: there is no such place."""
+    cfg = profile.custom_config
+    try:
+        if e.kind == "macro":
+            return copy.deepcopy(profile.macros[e.index].steps)
+        if e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
+            return profile.keymap[e.layer][e.index]
+        if e.kind == "gesture":
+            return cfg.gestures.keycodes[e.index]
+        if e.kind == "long":
+            return cfg.long.keys[e.layer][e.index]
+        if e.kind == "wheel":
+            return getattr(cfg.wheels.layers[e.layer], e.part)
+        if e.kind == "taphold":
+            return getattr(cfg.taphold[e.index], e.part)
+        return getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index]
+    except (AttributeError, IndexError, TypeError):
+        return None
+
+
+def put_at(profile, e: Entry, value) -> None:
+    """The other way round, in place. The place must be there."""
+    cfg = profile.custom_config
+    if e.kind == "macro":
+        profile.macros[e.index] = replace(profile.macros[e.index], steps=value)
+    elif e.kind == "button" or e.kind == "gesture" and e.layer >= 0:
+        profile.keymap[e.layer][e.index] = value
+    elif e.kind == "gesture":
+        cfg.gestures.keycodes[e.index] = value
+    elif e.kind == "long":
+        cfg.long.keys[e.layer][e.index] = value
+    elif e.kind == "wheel":
+        setattr(cfg.wheels.layers[e.layer], e.part, value)
+    elif e.kind == "taphold":
+        cfg.taphold[e.index] = replace(cfg.taphold[e.index], **{e.part: value})
+    else:
+        getattr(cfg.extras if e.part == "drag_action_keys" else cfg.more, e.part)[e.index] = value
+
+
 # ---- a whole setup ---------------------------------------------------------------------------
 
 _TH_PARTS = ("tap", "hold", "double_tap", "tap_hold")

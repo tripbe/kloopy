@@ -299,7 +299,8 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
-│  ├── keyboard_layouts.py Text for German, UK, French keys        │
+│  ├── keyboard_layouts.py Text for other keyboards (data/)        │
+│  ├── system_switch.py  One click to this system's shortcuts      │
 │  ├── macro_start.py     Macros made at the button                │
 │  ├── macro_dialogs.py   Windows for one macro, Try It            │
 │  ├── macro_try.py       What arrived against what was meant      │
