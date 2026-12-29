@@ -12,7 +12,8 @@ they are stored ("stored"), both ways. The firmware knows nothing about it.
 - A dead key (^ on a German keyboard) is followed by a space, which makes it appear at once.
 
 Each keyboard is a file in data/keyboards/, so a new one needs no code (README.md there).
-The tables are for Linux and Windows. Macs place some characters elsewhere (@ on a German Mac is Option+L).
+Macs place many characters elsewhere (@ on a German Mac is Option+L), so they have files of their own. macOS takes a
+trackball for a US-style keyboard, where the key below Esc and the extra key are the other way round.
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ class Layout:
     dead: str = ""  # characters that wait for the next key
     xkb: Tuple[str, ...] = ()  # Linux: "de", or with a variant "de(nodeadkeys)"
     windows: Tuple[str, ...] = ()  # Windows: the layout's number, "0407"
+    mac: Tuple[str, ...] = ()  # macOS: the layout's name in its settings files, "German"
 
 
 def read_layout(path: Path) -> Layout:
@@ -71,7 +73,7 @@ def read_layout(path: Path) -> Layout:
         data = {**base, **data}
     lay = Layout(path.stem, data["name"], "".join(data["plain"]), "".join(data["shift"]), data.get("iso", ""),
                  data.get("altgr", {}), data.get("altgr_shift", {}), data.get("dead", ""), tuple(data.get("xkb", ())),
-                 tuple(data.get("windows", ())))
+                 tuple(data.get("windows", ())), tuple(data.get("mac", ())))
     on = {*lay.altgr.values(), *lay.altgr_shift.values()}
     if (len(lay.plain), len(lay.shift)) != (len(_HID), len(_HID)) or len(lay.iso) not in (0, 2) \
             or not on <= {ISO, *_US_PLAIN}:
@@ -80,14 +82,16 @@ def read_layout(path: Path) -> Layout:
 
 
 def _read_all(folder: Path) -> Dict[str, Layout]:
-    """US first, the others by name. A file that can't be read is left out."""
-    found = {US: Layout(US, "US", _US_PLAIN, _US_SHIFT, xkb=("us",), windows=("0409",))}
+    """US first, then those for this computer's system, by name. A file that can't be read is left out."""
+    found = {US: Layout(US, "US", _US_PLAIN, _US_SHIFT, xkb=("us",), windows=("0409",),
+                        mac=("US", "ABC", "Australian", "Canadian"))}
     for path in sorted(folder.glob("*.json")):
         try:
             found[path.stem] = read_layout(path)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             logging.getLogger("kloopy").warning("Keyboard layout left out: %s (%s)", path.name, exc)
-    return dict(sorted(found.items(), key=lambda kv: (kv[0] != US, kv[1].name)))
+    return dict(sorted(found.items(), key=lambda kv: (kv[0] != US, bool(kv[1].mac) != (sys.platform == "darwin"),
+                                                         kv[1].name)))
 
 
 LAYOUTS: Dict[str, Layout] = _read_all(KEYBOARDS_DIR)
@@ -248,11 +252,40 @@ def stored_slot(slot: MacroSlot) -> MacroSlot:
 
 
 _WINDOWS = {int(number, 16): lay.key for lay in LAYOUTS.values() for number in lay.windows}
+_MAC = {name: lay.key for lay in LAYOUTS.values() for name in lay.mac}
 _XKB = {name: lay.key for lay in LAYOUTS.values() for name in lay.xkb}
 
 
 def _from_xkb(layout: str, variant: str) -> Optional[str]:
     return _XKB.get(f"{layout}({variant})" if variant else layout)
+
+
+def _mac_active() -> str:
+    """The name of the active layout on macOS, "German"; "" if unknown. Only for the main thread."""
+    try:
+        import ctypes as c
+
+        carbon = c.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+        core = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        carbon.TISCopyCurrentKeyboardLayoutInputSource.restype = c.c_void_p
+        carbon.TISGetInputSourceProperty.restype = c.c_void_p
+        carbon.TISGetInputSourceProperty.argtypes = [c.c_void_p, c.c_void_p]
+        core.CFStringGetCString.restype = c.c_bool
+        core.CFStringGetCString.argtypes = [c.c_void_p, c.c_char_p, c.c_long, c.c_uint32]
+        core.CFRelease.argtypes = [c.c_void_p]
+        source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+        if not source:
+            return ""
+        try:
+            name = carbon.TISGetInputSourceProperty(source, c.c_void_p.in_dll(carbon, "kTISPropertyInputSourceID"))
+            text = c.create_string_buffer(256)
+            if not name or not core.CFStringGetCString(name, text, 256, 0x08000100):  # UTF-8
+                return ""
+            return text.value.decode("utf-8", "replace").removeprefix("com.apple.keylayout.")
+        finally:
+            core.CFRelease(source)
+    except (AttributeError, OSError, ValueError):
+        return ""
 
 
 def _kde_active() -> int:
@@ -280,7 +313,7 @@ def detect() -> Optional[str]:
         except (AttributeError, OSError):
             return None
     if sys.platform == "darwin":
-        return None
+        return _MAC.get(_mac_active())
     try:
         kde = configparser.ConfigParser(strict=False, interpolation=None)
         kde.read(Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kxkbrc", encoding="utf-8")

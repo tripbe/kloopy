@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import keyboard_layouts as layouts
-from . import macro_presets, macro_try, platform_support
+from . import macro_presets, macro_try
 from .basic_ui import MAIN_STYLE, WrappedLabel, heading
 from .macro_editor import MacroEditor
 from .macros import MacroError, MacroSlot, MacroStep
@@ -30,7 +30,6 @@ from .program_picker import ProgramPicker
 
 NAME_MAX = 40
 NO_PASSWORDS = "Macros can be read from the trackball and from backups, so don't put passwords in them."
-NO_MAC_LAYOUTS = "Kloopy has no Mac keyboard layouts yet, so some characters may come out wrong."
 
 
 def text_name(text: str) -> str:
@@ -122,8 +121,6 @@ class _TypedDialog(_MacroDialog):
         self.cmb_layout.currentIndexChanged.connect(lambda _i: self.check())
         row.addWidget(self.cmb_layout, stretch=1)
         self.v.addLayout(row)
-        if platform_support.IS_MACOS:
-            self.v.addWidget(_gray(NO_MAC_LAYOUTS))
         row = QHBoxLayout()
         row.addWidget(QLabel("Name:"))
         self.edt_name = QLineEdit()
