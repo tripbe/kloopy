@@ -36,6 +36,7 @@ class Conversion:
     result: object
     made: List[object] = field(default_factory=list)  # each entry's place in the preview, before the user's own edits
     ticked: Set[int] = field(default_factory=set)
+    switched: bool = False  # by the offer in the main window, which remembers the answers (system_offer.py)
 
 
 # ---- in words ----
@@ -151,8 +152,12 @@ class ConvertMixin:
                 short = layer_short_name(choice.layer, names[choice.layer])
                 names[choice.into] = f"L{choice.into}: {short} ({choice.new})"
             name = f"{name}, layer {choice.layer}"
+        return self.open_converted(res, profile, name, path, choice)
+
+    def open_converted(self, res, profile, name: str, path: Path, choice: Choice, switched: bool = False) -> bool:
         res.profile.name = f"{name}, converted from {choice.old} to {choice.new}"
-        return self.open_preview(res.profile, path, conversion=Conversion(choice, res.entries, profile, res.profile))
+        return self.open_preview(res.profile, path, conversion=Conversion(
+            choice, res.entries, profile, res.profile, switched=switched))
 
     # ---- the lists ----
     def _conversion(self) -> Optional[Conversion]:

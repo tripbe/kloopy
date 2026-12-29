@@ -720,6 +720,10 @@ class PreviewMixin:
         layer = self.current_layer
         self._leave_preview()
         ok = self._write_previewed(new, ch, whole_kde, st)
+        if ok and st.conversion is not None and st.conversion.switched:
+            self._learn_switch(st.conversion.original, new.profile, st.conversion.entries)
+        elif ok:
+            self._setup_seen = ()  # saved here, not just read
         self.layer_combo.setCurrentIndex(layer)
         return ok
 
