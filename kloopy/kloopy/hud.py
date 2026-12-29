@@ -425,6 +425,7 @@ class DeviceLink:
         self.action_names: Dict[int, Dict[int, str]] = {}  # the user's names per layer
         self.keymap: List[List[int]] = []  # the button map, every layer
         self.labels_at = 0.0  # time.monotonic() of the last label refresh
+        self.read_again = False  # read the labels once more at the next renewal (layout change)
         self.telemetry = None  # LiveTelemetry from start()
         self.active_layer = 0  # the trackball's highest active layer (VAL_INFO), for the tray
         self.layer_colors: Dict[int, str] = {}  # "#rrggbb" per layer: the A+ LED colours, else Kloopy's
@@ -477,8 +478,27 @@ class DeviceLink:
 
         return self.layer_colors.get(layer) or LAYER_RING_COLORS.get(layer % 8).name()
 
+    def apply_key_layout(self) -> bool:
+        """The keyboard layout for shortcuts as Kloopy keeps it now (key_layouts.json, by
+        serial number): the device translates the keys it reads with it. Called from the
+        thread that owns the device, before reading labels. True when it changed."""
+        if not self.serial or not hasattr(self.device, "key_layout"):
+            return False
+        try:
+            from . import key_layouts
+
+            layout = key_layouts.get(self.serial)
+        except Exception:
+            return False
+        if layout == self.device.key_layout:
+            return False
+        self.device.key_layout = layout
+        log.info("%s: keyboard layout for shortcuts changed", self.log_name())
+        return True
+
     def refresh_labels(self) -> None:
         self.labels_at = time.monotonic()
+        self.apply_key_layout()  # changed in Kloopy meanwhile: the names follow
         g = self.client.read_gestures()
         self.four_way = g.four_way_only
         model_id = self.device.model.model_id  # with the serial: this trackball's own names
@@ -702,6 +722,19 @@ class LinkReader(QThread):
             except OSError:
                 pass
 
+    def _renewal(self) -> None:
+        """Every RENEW_MS, in this thread: renew the lease (events arriving meanwhile land in
+        link.pending), and if the keyboard layout changed in Kloopy, read the labels now and
+        once more at the next renewal (Kloopy writes the keys just after the layout)."""
+        link = self.link
+        if link.renew_lease():
+            self.layer.emit(link.key)
+        changed = link.apply_key_layout()
+        if changed or link.read_again:
+            link.read_again = changed
+            link.refresh_labels()
+            self.labels.emit(link.key)
+
     def _emit_pending(self) -> None:
         events, self.link.pending = self.link.pending, []
         now = time.monotonic()
@@ -729,9 +762,7 @@ class LinkReader(QThread):
                         link.refresh_labels()
                         self.labels.emit(link.key)
                 if time.monotonic() >= next_renew:
-                    # events arriving during the requests land in link.pending
-                    if link.renew_lease():
-                        self.layer.emit(link.key)
+                    self._renewal()
                     next_renew = time.monotonic() + RENEW_MS / 1000
                 self._emit_pending()
         except Exception as exc:
@@ -2302,6 +2333,25 @@ class HudController(QObject):
                 if was_held:
                     self._open_waiting_held()
 
+    def settings_folder_changed(self) -> None:
+        """Something in Kloopy's settings folder changed, such as the keyboard layout for
+        shortcuts: the next gesture reads the labels again, whatever their age. Kloopy writes
+        the layout first and the keys right after, so a read in between could pair old keys
+        with the new layout; reading at the gesture (and again at the one after, as the age
+        check allows) catches up. A trackball without a reader thread is read here at once,
+        as this thread owns it."""
+        for key, link in list(self.links.items()):
+            if link is None:
+                continue
+            link.labels_at = 0.0
+            if key not in self.readers and link.apply_key_layout():
+                try:
+                    link.refresh_labels()
+                except Exception as exc:
+                    self._drop(key, exc)
+                    continue
+                self._on_reader_labels(key)
+
     def renew(self) -> None:
         for key, link in list(self.links.items()):
             if link is None or key in self.readers:
@@ -3088,6 +3138,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
         new = load_settings(path)
         configure_logging(new.debug, path.parent)  # switching the debug log on/off takes effect now
         ctl.apply_settings(new)
+        ctl.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
         watch()
 
     watcher.fileChanged.connect(reload)
