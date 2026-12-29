@@ -428,7 +428,8 @@ class TuneMixin:
             f = self.field
             return round_score(self._rounds[which], f.width(), f.height(), f.radius)
         run = self._run
-        return run["right"] / run["of"] / max(0.05, run["seconds"])
+        far = self.maze.length / 1000 if self.now == MAZE else 1.0  # the paths aren't equally long
+        return far * run["right"] / run["of"] / max(0.05, run["seconds"])
 
     def _with_answers(self) -> dict:
         feels = self.set_panel.feels if self.now == ACCELERATION else [q.feel for q in self.questions]
@@ -551,7 +552,7 @@ class TuneMixin:
             return
         text = f"{knob.name} is now {knob.text(self._own(knob))}."
         if stored:
-            self._knobs_kept[knob.key] = text
+            self._note_kept(knob.key, text)
             self.questions[which].lbl_advice.setText(f"✓ Stored. {text}")
         else:
             self.questions[which].lbl_advice.setText(f"The trackball didn't take it. {text}")
@@ -574,7 +575,8 @@ class TuneMixin:
         texts = {k.key: f"{k.name} is now {k.text(self._own(k))}." for k in (tt.ACCEL[i] for i in changed)}
         words = " ".join(texts.values())
         if stored:
-            self._knobs_kept.update(texts)
+            for key, text in texts.items():
+                self._note_kept(key, text)
             off = "" if self.before.hardware.accel_enabled else " Acceleration itself is still off."
             self.set_panel.lbl_advice.setText(f"✓ Stored. {words}{off}")
         else:

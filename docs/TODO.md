@@ -7,9 +7,9 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Release plan (2026-12-29)
 
 - **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
-  layouts; a thorough code review with its findings fixed before the release. Firmware, connection, flashing,
-  files from others, backups, profiles, macros and conversion are done, also with new firmware: test it on real
-  trackballs. Still to review: the main window, gesture guide, training and games. Also a "Copied" message in the gesture guide (below).
+  layouts; a thorough code review with its findings fixed before the release. All parts were
+  reviewed and the findings are fixed, except for the gesture guide's (being fixed). There is new firmware too: test it
+  all on real trackballs. Also a "Copied" message in the gesture guide (below).
 - **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. The one new feature: a plugin
   system for desktops and systems (below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).

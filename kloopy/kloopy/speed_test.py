@@ -23,6 +23,7 @@ from . import trackball_info as ti
 from .hid_device import CMD_GET_PROTOCOL_VERSION, HidDeviceError
 from .platform_support import make_private
 from .profiles import default_config_dir
+from .training_stats import set_aside
 
 FILE_NAME = "speed-tests.json"
 SCHEMA = "kloopy-speed-tests-v1"
@@ -149,6 +150,7 @@ def add(result: dict, base: Optional[Path] = None) -> None:
     """OSError if it can't be written."""
     path = _path(base)
     tests = (load(base) + [{"day": date.today().isoformat(), **result}])[-KEPT:]
+    set_aside(path, SCHEMA)
     make_private(path.parent)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"schema": SCHEMA, "tests": tests}, indent=2) + "\n", encoding="utf-8")

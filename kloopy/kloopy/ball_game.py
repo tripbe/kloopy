@@ -75,14 +75,14 @@ class Pilot:
         return tel.drag_scroll_active
 
     def rest(self) -> None:
-        """The pointer is back."""
+        """The pointer is back, with the user's own settings: another window may be in front."""
         training.live_off(self.client)
+        self.trial.set(self.trial.before)
 
     def end(self) -> bool:
         """Everything as before. False: it isn't."""
         try:
-            training.live_off(self.client, self.layer)
-            return self.trial.end()
+            return training.all_back(self.trial, self.client, self.layer, lambda: self.device.connected)
         finally:
             if self.own:
                 self.device.close()

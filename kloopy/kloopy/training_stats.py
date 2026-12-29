@@ -63,9 +63,23 @@ def load(base: Optional[Path] = None) -> Dict[str, List[dict]]:
     return {e: [r for r in runs[e] if _good(r)] for e in training.EXERCISES if isinstance(runs.get(e), list)}
 
 
+def set_aside(path: Path, schema: str) -> None:
+    """Before writing: a file that can't be read, or is from a newer Kloopy, is kept under another name."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and raw.get("schema") == schema:
+            return
+    except FileNotFoundError:
+        return
+    except ValueError:
+        pass
+    os.replace(path, path.with_suffix(".unreadable"))
+
+
 def add(exercise: str, run: dict, base: Optional[Path] = None) -> None:
     """OSError if it can't be written: not worth stopping for."""
     everything, path = load(base), _path(base)
+    set_aside(path, SCHEMA)
     everything[exercise] = (everything.get(exercise, []) + [{"day": date.today().isoformat(), **run}])[-KEPT:]
     make_private(path.parent)
     tmp = path.with_suffix(".tmp")
@@ -77,10 +91,12 @@ def clear(base: Optional[Path] = None) -> None:
     _path(base).unlink(missing_ok=True)
 
 
-def speed_scores(runs: List[dict]) -> Dict[int, List[float]]:
-    """DPI → its scores."""
+def speed_scores(runs: List[dict], accel: bool = False) -> Dict[int, List[float]]:
+    """DPI → its scores, from the rounds with pointer acceleration on or off as given (older ones don't say)."""
     found: Dict[int, List[float]] = {}
     for run in runs:
+        if run.get("accel", accel) != accel:
+            continue
         for dpi, score in run.get("speeds", []):
             found.setdefault(int(dpi), []).append(float(score))
     return found
