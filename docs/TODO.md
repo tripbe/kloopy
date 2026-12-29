@@ -33,6 +33,22 @@ keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware need
   "Convert for another system" does.
 - Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
 
+## Launch keys: start programs and scripts through the system's shortcuts (0.8, agreed 2026-12-29)
+
+The trackball only presses a key combination; the system decides what it starts (KDE: System Settings, Shortcuts; Windows:
+"Shortcut key" of a Start menu or desktop shortcut; macOS 12 or later: the Shortcuts app). Kloopy itself never starts
+programs, needs no macro slot for this, and it works without Kloopy running. No new firmware expected.
+
+- Actions "Launch 1" to "Launch 8" for buttons, gestures and wheels, with a name of the user's own that the guide shows too.
+- First find the keys, per system: F13 to F24 are the same on every layout, but Linux gives some of them other meanings
+  and Macs only know them up to about F20. Test on KDE, then Windows and macOS.
+- A short guide for each system, with a button that opens the right settings page where possible.
+- "Press it now": after a few seconds the trackball sends the key, so the system's shortcut field can record it. Check
+  whether the firmware can already do this; otherwise the user presses the trackball button.
+- Not at first: creating the system's shortcuts from Kloopy.
+
+"Open a program…" stays as the way without any setup.
+
 ## Guided training: learn the trackball by playing (0.7, agreed 2026-12-28)
 
 A window of its own that leads through gestures, scrolling and the experimental settings in short exercises.
