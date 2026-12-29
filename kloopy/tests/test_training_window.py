@@ -115,6 +115,16 @@ class WindowTests(tb.ButtonTestCase):
         with mock.patch.object(dlg, "underMouse", lambda: True):
             dlg.btn_go.click()
 
+    def leave(self, dlg):
+        """The page after a round."""
+        self.assertIs(dlg.stack.currentWidget(), dlg.tune_page)
+        dlg.btn_go.click()
+
+    def play_flicks(self, dlg):
+        while dlg.stack.currentWidget() is dlg.ring:
+            self.right(dlg)
+        self.leave(dlg)
+
     def start(self, dlg):
         dlg.btn_go.click()
         self.assertEqual((dlg.now, dlg.flicks), (DIRECTIONS, None))
@@ -132,8 +142,7 @@ class WindowTests(tb.ButtonTestCase):
         self.start(dlg)
         self.assertEqual(dlg.now, DIRECTIONS)
         self.assertEqual(dlg.ring.target, min(dlg.flicks.right))
-        while dlg.now == DIRECTIONS:
-            self.right(dlg)
+        self.play_flicks(dlg)
         self.assertEqual(dlg.results[DIRECTIONS][0].split(",")[0], "5 of 5 at the first try")
         self.assertEqual(dlg.now, OWN_GESTURES)
         self.assertIsNone(dlg.flicks)
@@ -145,8 +154,7 @@ class WindowTests(tb.ButtonTestCase):
         self.assertIn("✗", dlg.lbl_last.text())
         self.assertEqual(dlg.ring.target, min(dlg.flicks.right))
         missed = dlg.flicks.asked
-        while dlg.now == OWN_GESTURES:
-            self.right(dlg)
+        self.play_flicks(dlg)
         self.assertIn(missed, dlg.results[OWN_GESTURES][1])
         self.assertEqual(dlg.now, SCROLL)
         self.assertFalse(self.main._rt_drag_scroll)
@@ -160,12 +168,15 @@ class WindowTests(tb.ButtonTestCase):
             self.wheel(dlg, -dlg.strip.away)
             self.step(dlg, 1)
         self.assertTrue(dlg.results[SCROLL][0].startswith("5 of 5 marks, 5 at the first stop"))
+        self.assertFalse(self.main._rt_drag_scroll)  # the page after it is for the pointer
+        self.leave(dlg)
         self.assertEqual(dlg.now, SNIPER)
         dlg.btn_go.click()
         self.targets(dlg, 2)
         self.assertTrue(self.main._rt_sniper)
         self.targets(dlg, 3)
         self.assertIn("With Sniper: 0.5 s for a target, none missed", dlg.results[SNIPER][1])
+        self.leave(dlg)
         self.assertEqual(dlg.now, ACCELERATION)
         self.assertFalse(self.main._rt_sniper)
         dlg._mine_first = True
@@ -173,8 +184,7 @@ class WindowTests(tb.ButtonTestCase):
         self.targets(dlg, 2)
         self.assertNotEqual(CustomChannelClient(self.main.xfer).read_all(), before)
         self.targets(dlg, 2)
-        self.assertIs(dlg.stack.currentWidget(), dlg.compare)
-        dlg.btn_go.click()
+        self.leave(dlg)
         self.assertEqual(dlg.now, LONG)
         self.assertEqual(CustomChannelClient(self.main.xfer).read_all(), before)
         dlg.btn_go.click()
@@ -500,8 +510,8 @@ class WindowTests(tb.ButtonTestCase):
                 self.flick(dlg, (min(dlg.flicks.right) + 1) % 8)
             else:
                 self.assertIn(missed, [t[0] for t in dlg.flicks.tasks])  # comes again until it works
-            while dlg.now == DIRECTIONS:
-                self.right(dlg)
+            self.play_flicks(dlg)
+            dlg._finish()
         runs = training_stats.load()[DIRECTIONS]
         self.assertEqual([(r["right"], r["of"], len(r["missed"])) for r in runs], [(4, 5, 1), (5, 5, 0), (5, 5, 0)])
         self.assertNotIn("SERIAL", (self.tmp / training_stats.FILE_NAME).read_text())

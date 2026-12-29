@@ -164,6 +164,7 @@ class GameTests(ttw.WindowTests):
             self.assertIn(kind, dlg.lbl_title.text())
             self.walk(dlg)
             self.assertIn(kind, dlg.results[MAZE][0])
+            self.leave(dlg)
         self.assertEqual([x["maze"] for x in training_stats.load()[MAZE]], list(tg.MAZES))
         self.assertEqual(len(dlg.end_page.findChildren(ttw.tw.Trend)[-1].values), 1)  # compared with its own kind
         dlg._choices[MAZE].button(0).setChecked(True)

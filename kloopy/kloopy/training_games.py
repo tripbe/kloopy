@@ -407,10 +407,7 @@ class GamesMixin:
             chosen = self._choices[MAZE].checkedId()
             others = [m for m in MAZES if m != getattr(self, "_kind", None)]  # a surprise isn't the same one twice
             self._kind = MAZES[chosen - 1] if chosen else self._rng.choice(others)
-            self.maze.begin(maze_path(self._kind, self._rng))
-            self._page(self.maze, f"Follow the path: {self._kind}", "Stay on it. Each part is narrower than the one before.", "Stop the Game",
-                       hint=self._game_have(MAZE) + " Space or Enter stops the game, Esc ends the training.")
-            self.lbl_last.setText("")
+            self._show_maze(maze_path(self._kind, self._rng))
             return
 
         def begin() -> bool:
@@ -421,6 +418,12 @@ class GamesMixin:
             return
         (self._deal_blind if self.now == BLIND else self._deal_speeds)()
         self._begin_round(0)
+
+    def _show_maze(self, path: List[Spot]) -> None:
+        self.maze.begin(path)
+        self._page(self.maze, f"Follow the path: {self._kind}", "Stay on it. Each part is narrower than the one before.", "Stop the Game",
+                   hint=self._game_have(MAZE) + " Space or Enter stops the game, Esc ends the training.")
+        self.lbl_last.setText("")
 
     def _with_dpi(self, dpi: int) -> CustomFwConfig:
         cfg = copy.deepcopy(self._trial.before)
@@ -478,12 +481,12 @@ class GamesMixin:
 
     # -- the end of a game --
     def _repeat(self) -> None:
-        if self.now in GAMES:
+        if self.stack.currentWidget() is self.tune_page:
+            self._another_round()
+        elif self.now in GAMES:
             self._start_game()
         elif self.now == LONG:
             self._start_long()
-        else:
-            self._start_acceleration()
 
     def _game_over(self) -> None:
         def own() -> None:
@@ -569,6 +572,10 @@ class GamesMixin:
 
     def _maze_done(self) -> None:
         m = self.maze
-        self._record({"right": m.clean, "of": len(WIDTHS), "seconds": round(m.seconds / len(WIDTHS), 2), "missed": [], "maze": self._kind})
         self._game_result = (f"{self._kind}: {m.clean} of {len(WIDTHS)} parts without leaving the path, {m.seconds:.1f} s", "")
-        self._exercise_done()
+        self._round_over()
+
+    def _maze_run(self) -> dict:
+        m = self.maze
+        return {"right": m.clean, "of": len(WIDTHS), "seconds": round(m.seconds / len(WIDTHS), 2), "missed": [],
+                "maze": self._kind}

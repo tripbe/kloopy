@@ -71,6 +71,8 @@ from .plain_text import QMessageBox
 from .training import ACCELERATION, BLIND, DIRECTIONS, GAMES, LONG, MAZE, NEWER, NO_KLOOPY, OWN_GESTURES, SCROLL, SNIPER, SPEED
 from .training_games import FLICKS, GAME_INTROS, GAME_NAMES, GamesMixin, MazeField, SpeedBars, game_pictures
 from .training_targets import Round, TargetField, spots
+from .training_tune import KNOBS
+from .training_tune_window import TuneMixin
 
 SEEN_KEY = "training_seen"  # in the UI state: the line in the main window is done with
 NAMES = {DIRECTIONS: "Directions", OWN_GESTURES: "Your gestures", SCROLL: "Scrolling", SNIPER: "Sniper",
@@ -300,7 +302,7 @@ class _Link(DeviceLink):
     sets_action_names = False
 
 
-class TrainingWindow(GamesMixin, QDialog):
+class TrainingWindow(TuneMixin, GamesMixin, QDialog):
     """device: the main window's connected trackball. backup(): saves one and returns its path. open_page(key):
     a page of the main window, after closing this one. changed: settings aren't what they were at the start."""
 
@@ -341,6 +343,7 @@ class TrainingWindow(GamesMixin, QDialog):
         self._todo: List[str] = []
         self._again: List[Tuple[int, QPushButton]] = []  # on the last page: key → button
         self._start_layer: Optional[int] = None
+        self._paused_outside = False
         self._events = self._paused = self._gone = self._ended = False
         self._practising = False  # the trackball has said that practice mode is on
         self._pressed_at = self._moved_at = -1000.0
@@ -366,6 +369,7 @@ class TrainingWindow(GamesMixin, QDialog):
         self.lbl_text.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_text.setWordWrap(True)
         v.addWidget(self.lbl_text)
+        v.addWidget(self._build_tune_bar())
         self.stack = QStackedWidget()
         v.addWidget(self.stack, stretch=1)
 
@@ -450,6 +454,7 @@ class TrainingWindow(GamesMixin, QDialog):
         big.setPointSizeF(big.pointSizeF() * 1.3)
         self.compare.setFont(big)
         self.stack.addWidget(self.compare)
+        self.stack.addWidget(self._build_tune_page())
         self.bars = SpeedBars()
         self.stack.addWidget(self.bars)
         self.maze = MazeField()
@@ -585,6 +590,7 @@ class TrainingWindow(GamesMixin, QDialog):
         self.btn_skip.setVisible(page is self.intro)
         self.btn_page.setVisible(page is self.end_page and not self._gone)
         self._show_nav()
+        self._show_tune_bar()
         self.btn_go.setFocus()
 
     def _planned(self) -> List[str]:
@@ -659,6 +665,9 @@ class TrainingWindow(GamesMixin, QDialog):
         key = event.key()
         again = next((b for k, b in self._again if k == key), None)
         number = key - Qt.Key.Key_1
+        if not event.isAutoRepeat() and not event.modifiers() & ~(
+                Qt.KeyboardModifier.KeypadModifier | Qt.KeyboardModifier.ShiftModifier) and self._tune_key(event.text()):
+            return
         if event.isAutoRepeat() or event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
             super().keyPressEvent(event)
         elif key == Qt.Key.Key_Space and self.btn_go.isEnabled() and not self.btn_go.isHidden():
@@ -711,7 +720,7 @@ class TrainingWindow(GamesMixin, QDialog):
             self._go_on()
         elif page is self.compare and self._asking:
             self._blind_choice(None)
-        elif page in (self.compare, self.bars, self.spread):
+        elif page in (self.compare, self.bars, self.spread, self.tune_page):
             self._exercise_done()
         else:
             self._skip()
@@ -721,9 +730,11 @@ class TrainingWindow(GamesMixin, QDialog):
         self._next_exercise()
 
     def _next_exercise(self) -> None:
+        self._commit_run()
         self._next_at, self._paused, self._skipped = None, False, False
         self._hold_sniper = self._asking = False
         self._try(self._end_trial)
+        self._playing = None
         if self._gone:
             return
         if not self._todo:
@@ -774,6 +785,8 @@ class TrainingWindow(GamesMixin, QDialog):
         self._page(self.intro, title, why, "Start", hint=what)
 
     def _begin(self) -> None:
+        if self.now in KNOBS and not (self.now == SCROLL and not self.underMouse()) and not self._open_trial():
+            return
         if self.now in GAMES:
             self._paused = False
             self._start_game()
@@ -790,11 +803,14 @@ class TrainingWindow(GamesMixin, QDialog):
             self.strip.new_mark()
             self._go_on()
         else:
-            weak = training_stats.weak(training_stats.load().get(self.now, []))
-            self.flicks = Flicks(direction_tasks(self.link.four_way, self._rng, weak) if self.now == DIRECTIONS else
-                                 gesture_tasks(own_labels(self.link), self._rng, weak))
+            self._deal_flicks()
             self._ask()
             self._go_on()
+
+    def _deal_flicks(self) -> None:
+        weak = training_stats.weak(training_stats.load().get(self.now, []))
+        self.flicks = Flicks(direction_tasks(self.link.four_way, self._rng, weak) if self.now == DIRECTIONS else
+                             gesture_tasks(own_labels(self.link), self._rng, weak))
 
     def _go_on(self) -> None:
         """Switch on what the exercise needs; a trackball button may have ended it."""
@@ -803,7 +819,8 @@ class TrainingWindow(GamesMixin, QDialog):
                 self.client.set_runtime(RT_TARGET_DRAG_SCROLL, RT_ACTION_ON)
                 return True
             return self._practice_on()
-        if self.now == SCROLL and not self.underMouse():
+        self._paused_outside = self.now == SCROLL and not self.underMouse()
+        if self._paused_outside:
             self.lbl_last.setText("Move the pointer into this window first, then press Space or click the button.")
             return
         done = self._try(on)
@@ -866,7 +883,7 @@ class TrainingWindow(GamesMixin, QDialog):
         if self.flicks.done and self.now == LONG:
             self._long_result()
         elif self.flicks.done:
-            self._exercise_done()
+            self._round_over()
         else:
             self._ask()
 
@@ -946,7 +963,7 @@ class TrainingWindow(GamesMixin, QDialog):
             self._stops += self._first_stop
             self._first_stop = True
             if self._marks >= STEPS:
-                self._exercise_done()
+                self._round_over()
                 return
             s.new_mark()
             self._count_marks("✓ Stopped on the mark.")
@@ -1042,20 +1059,13 @@ class TrainingWindow(GamesMixin, QDialog):
 
     def _start_acceleration(self) -> None:
         """Two targets with each setting, the same ones: a long way and then a small target."""
-        def begin() -> bool:
-            if self._trial is None:
-                self._trial = training.Trial(self.client, self._serial)
-            return True
-        if not self._try(begin):
-            return
         self._other = copy.deepcopy(self._trial.before)
         on = self._trial.before.hardware.accel_enabled
         self._other.hardware.accel_enabled = not on
         targets = spots(2, 0.4, 0.9, self._rng)
         self._accel = [on, not on] if self._mine_first else [not on, on]
         self._mine_first = not self._mine_first
-        self._rounds = [Round(f"Acceleration {'on' if a else 'off'}" + (" (yours)" if a == on else ""), targets)
-                        for a in self._accel]
+        self._rounds = [Round(self._round_name(i), targets) for i in range(2)]
         self._begin_round(0)
 
     def _begin_round(self, which: int) -> None:
@@ -1066,9 +1076,11 @@ class TrainingWindow(GamesMixin, QDialog):
 
         def switch() -> None:
             if self.now == ACCELERATION:
-                mine = self._accel[which] == self._trial.before.hardware.accel_enabled
-                self._trial.set(self._trial.before if mine else self._other)
+                cfg = copy.deepcopy(self._playing)
+                cfg.hardware.accel_enabled = self._accel[which]
+                self._trial.set(cfg)
             elif which:
+                self._trial.set(self._playing)
                 self._sniper_on()
         self._try(switch)
         if self._gone:
@@ -1101,30 +1113,19 @@ class TrainingWindow(GamesMixin, QDialog):
         r = self._rounds[self._round]
         r.click(hit)
         if r.done:
-            if self._round + 1 < len(self._rounds):
-                self._begin_round(self._round + 1)
-            elif self.now == SNIPER:
-                self._exercise_done()
+            left = next((i for i, x in enumerate(self._rounds) if not x.done), None)
+            if left is not None:
+                self._begin_round(left)
             elif self.now in GAMES:
                 self._game_over()
             else:
-                self._ask_to_keep()
+                self._round_over()
             return
         hits = sum(len(x.times) for x in self._rounds)
         of = sum(len(x.targets) for x in self._rounds)
         self.lbl_last.setText(("" if hit else "Just missed, try it once more.   " if r.at >= 0 else
                                "Click the dot in the middle first.   ") + f"{hits} of {of} targets")
         self._show_target()
-
-    def _ask_to_keep(self) -> None:
-        self._record({"pair": {f"{'on' if a else 'off'}": [round(x.each, 2), len(x.times), x.missed]
-                               for a, x in sorted(zip(self._accel, self._rounds), key=lambda p: p[0])}})
-        self.compare.setText("\n\n".join(r.result() for r in self._rounds))
-        on = self._other.hardware.accel_enabled
-        self.btn_keep.setText(f"Keep Acceleration {'On' if on else 'Off'} (K)")
-        self._page(self.compare, "Which one felt better?",
-                   "Two targets don't prove much, so go by the feel. Keeping it stores this one setting on the trackball. "
-                   "You can change it later on the Pointer & Scrolling page.", "Leave It as It Was")
 
     def _keep(self) -> None:
         if self.now in GAMES:
@@ -1167,9 +1168,9 @@ class TrainingWindow(GamesMixin, QDialog):
             self._not_back = True
             self._log("the settings from before couldn't be put back")
 
-    def _record(self, run: dict) -> None:
+    def _record(self, run: dict, exercise: str = "") -> None:
         try:
-            training_stats.add(self.now, run)
+            training_stats.add(exercise or self.now, run)
         except OSError as exc:
             self._log(f"the results couldn't be kept: {exc}")
 
@@ -1182,17 +1183,28 @@ class TrainingWindow(GamesMixin, QDialog):
                 self._log(f"the results couldn't be deleted: {exc}")
             self._show_results()
 
+    def _this_run(self) -> dict:
+        """The round that was just finished, for the statistics."""
+        each = round(sum(self._times) / len(self._times), 2) if self._times else 0.0
+        if self.now == MAZE:
+            return self._maze_run()
+        if self.now == SCROLL:
+            return {"right": self._stops, "of": STEPS, "seconds": each}
+        if self.now in (SNIPER, ACCELERATION):
+            names = ("without", "with Sniper") if self.now == SNIPER else ["on" if a else "off" for a in self._accel]
+            rounds = zip(names, self._rounds)
+            if self.now == ACCELERATION:
+                rounds = sorted(rounds, key=lambda p: p[0])
+            return {"pair": {n: [round(x.each, 2), len(x.times), x.missed] for n, x in rounds}}
+        return {"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": each, "missed": self.flicks.missed}
+
     def _exercise_done(self) -> None:
+        self._note_result()
+        self._next_exercise()
+
+    def _note_result(self) -> None:
+        """For the last page."""
         each = sum(self._times) / len(self._times) if self._times else 0.0
-        if not self._skipped:
-            if self.now == SCROLL:
-                self._record({"right": self._stops, "of": STEPS, "seconds": round(each, 2)})
-            elif self.now == SNIPER:
-                self._record({"pair": {n: [round(x.each, 2), len(x.times), x.missed]
-                                       for n, x in zip(("without", "with Sniper"), self._rounds)}})
-            elif self.flicks is not None and self.now not in (LONG, *GAMES):
-                self._record({"right": self.flicks.first_try, "of": len(self.flicks.tasks), "seconds": round(each, 2),
-                              "missed": self.flicks.missed})
         took = f", {each:.1f} s each" if each else ""
         if self.now == SCROLL:
             self.results[SCROLL] = ((f"{self._marks} of {STEPS} marks, {self._stops} at the first stop{took}"
@@ -1210,7 +1222,6 @@ class TrainingWindow(GamesMixin, QDialog):
             else:
                 result = f"{f.first_try} of {len(f.tasks)} at the first try{took}"
             self.results[self.now] = (result, f"To practise: {left}" if left else "")
-        self._next_exercise()
 
     # ---- the trackball ----
     def _try(self, what: Callable[[], object]) -> object:
@@ -1225,6 +1236,7 @@ class TrainingWindow(GamesMixin, QDialog):
         if self._gone:
             return
         self._gone = True
+        self._commit_run()
         self._log(f"stopped, the trackball doesn't answer: {exc}")
         self.now = None
         self._page(self.end_page, "The trackball is gone", "Unplugging it also ended the exercise there. "
@@ -1308,6 +1320,8 @@ class TrainingWindow(GamesMixin, QDialog):
         different = self._try(look)
         if self._gone:
             return
+        self._kept = " ".join(t for t in (self._kept, *self._knobs_kept.values()) if t)
+        self._knobs_kept.clear()
         self._show_results()
         if self._not_back:
             self._page(self.end_page, "Your settings couldn't be put back", "Load the backup from the start of this training: "
@@ -1363,6 +1377,7 @@ class TrainingWindow(GamesMixin, QDialog):
         if not self._ended:
             self._ended = True
             self._timer.stop()
+            self._commit_run()
             different = ""
             if not self._gone:
                 try:
@@ -1375,7 +1390,7 @@ class TrainingWindow(GamesMixin, QDialog):
             self.device.on_event = None
             if different:
                 self._log(f"different from the start: {different}")
-            if different or self._kept:
+            if different or self._kept or self._knobs_kept:
                 self.changed.emit()
         super().done(result)
 

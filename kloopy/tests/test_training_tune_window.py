@@ -1,0 +1,156 @@
+"""Changing settings in the training's exercises: tried in a round, kept only with a "Keep" button."""
+
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import test_training_window as ttw  # noqa: E402
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+
+from kloopy import training, training_stats  # noqa: E402
+from kloopy import training_tune as tt  # noqa: E402
+from kloopy.custom_channel import CustomChannelClient  # noqa: E402
+from kloopy.hid_device import HidDeviceError  # noqa: E402
+from kloopy.training import ACCELERATION, DIRECTIONS, MAZE, SCROLL, SNIPER  # noqa: E402
+from kloopy.training_targets import Round  # noqa: E402
+from kloopy.training_tune_window import round_score  # noqa: E402
+
+
+class TuneTests(ttw.WindowTests):
+    def live(self):
+        return CustomChannelClient(self.main.xfer).read_all()
+
+    def knob(self, exercise, which=0):
+        return tt.KNOBS[exercise][which]
+
+    def sniper_round(self, dlg):
+        self.begin(dlg, SNIPER)
+        self.targets(dlg, 2)
+        self.targets(dlg, 3)
+        self.assertIs(dlg.stack.currentWidget(), dlg.tune_page)
+
+    def test_sniper_during_the_round(self):
+        before, knob = self.live(), self.knob(SNIPER)
+        dlg = self.open()
+        self.begin(dlg, SNIPER)
+        self.assertFalse(dlg.tune_bar.isHidden())
+        self.targets(dlg, 2)
+        self.click(dlg)
+        self.click(dlg)
+        QTest.keyClicks(dlg, "+")
+        higher = tt.next_value(knob, tt.value(before, knob), tt.UP, dlg._tel)
+        self.assertEqual(tt.value(self.live(), knob), higher)
+        self.assertEqual((dlg._rounds[1].at, dlg._rounds[1].times), (-1, []))  # one round is one value
+        self.assertEqual(len(dlg._rounds[0].times), 2)
+        self.assertIn(knob.text(tt.value(before, knob)), dlg.knob_rows[0].lbl_own.text())
+        self.assertTrue(self.main._rt_sniper)
+        self.targets(dlg, 3)
+        self.assertEqual(self.live(), before)  # the pointer as always on the page after it
+        self.assertFalse(self.main._rt_sniper)
+        dlg.btn_go.click()
+        self.assertEqual(self.live(), before)
+        tried = training_stats.load()[SNIPER][-1]["tried"]
+        self.assertEqual(len(tried), 1)
+        self.assertNotIn("SERIAL", (self.tmp / training_stats.FILE_NAME).read_text())
+
+    def test_an_answer_leads_to_a_value_to_try_and_keep(self):
+        before, knob = self.live(), self.knob(SNIPER)
+        dlg = self.open()
+        self.sniper_round(dlg)
+        q = dlg.questions[0]
+        self.assertTrue(q.btn_keep.isHidden())
+        QTest.keyClicks(dlg, "q")
+        self.assertEqual(q.feel, tt.UP)
+        value = dlg._picked[0]
+        self.assertGreater(value, tt.value(before, knob))
+        self.assertIn(knob.text(value), dlg.btn_repeat.text())
+        self.assertEqual(self.live(), before)
+        QTest.keyClick(dlg, Qt.Key.Key_T)
+        self.assertEqual(tt.value(self.live(), knob), value)
+        self.targets(dlg, 3)  # only the part with Sniper again
+        self.assertEqual(len(training_stats.load()[SNIPER]), 1)  # the first one, with its answer
+        dlg._picked[0] = value
+        dlg._show_picked()
+        QTest.keyClicks(dlg, "k")
+        self.assertIn("Stored", q.lbl_advice.text())
+        CustomChannelClient(self.main.xfer).reload_eeprom()
+        self.assertEqual(self.live(), tt.with_value(before, knob, value))  # this one setting
+        dlg._finish()
+        self.assertIn(knob.name, dlg.lbl_text.text())
+        dlg.reject()
+        self.assertEqual(self.live(), tt.with_value(before, knob, value))
+        self.assertEqual(len(training_stats.load()[SNIPER]), 2)
+
+    def test_every_way_out_puts_it_back(self):
+        before = self.live()
+        for way in ("reject", "close", "_skip"):
+            for exercise in (SNIPER, SCROLL, DIRECTIONS, MAZE):
+                with self.subTest(way=way, exercise=exercise):
+                    dlg = self.open()
+                    self.begin(dlg, exercise)
+                    if exercise == SNIPER:
+                        self.targets(dlg, 2)
+                    with mock.patch.object(dlg, "underMouse", lambda: True):
+                        dlg.knob_rows[0].btn_high.click()
+                    self.assertNotEqual(self.live(), before)
+                    self.assertFalse(dlg._paused)
+                    getattr(dlg, way)()
+                    self.assertEqual(self.live(), before)
+                    self.win._close_training()
+                    self.assertFalse((self.tmp / training.FILE_NAME).exists())
+        self.assertEqual(training_stats.load(), {})  # skipped rounds aren't recorded
+
+    def test_acceleration_only_while_it_is_on(self):
+        before = self.live()
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        for _ in range(2):
+            self.assertEqual(dlg.tune_bar.isHidden(), not dlg._accel[dlg._round])
+            self.targets(dlg, 2)
+        self.assertEqual(len([q for q in dlg.questions if not q.isHidden()]), 2)
+        self.assertFalse(dlg.btn_keep.isHidden())
+        dlg.questions[0].row.btn_high.click()
+        self.assertFalse(dlg.questions[0].btn_keep.isHidden())
+        self.assertTrue(dlg.questions[1].btn_keep.isHidden())
+        QTest.keyClick(dlg, Qt.Key.Key_K)  # acceleration itself, without the value that was only picked
+        self.assertNotEqual(self.live().hardware.accel_enabled, before.hardware.accel_enabled)
+        now = self.live()
+        now.hardware.accel_enabled = before.hardware.accel_enabled
+        self.assertEqual(now, before)
+
+    def test_unplugged_after_a_round(self):
+        dlg = self.open()
+        self.sniper_round(dlg)
+        with mock.patch.object(dlg.client, "_xfer", side_effect=HidDeviceError("gone")):
+            QTest.keyClick(dlg, Qt.Key.Key_T)
+            self.assertIn("gone", dlg.lbl_title.text())
+            dlg.btn_go.click()
+        self.assertEqual(len(training_stats.load()[SNIPER]), 1)
+        self.assertNotIn("SERIAL", json.dumps(training_stats.load()))
+
+    def test_score(self):
+        quick, slow, missed = (Round("", [(0.9, 0.5)]) for _ in range(3))
+        for r, seconds in ((quick, 0.5), (slow, 1.0), (missed, 0.5)):
+            r.times = [seconds]
+        missed.missed = 1
+        self.assertGreater(round_score(quick, 800, 400, 6), round_score(slow, 800, 400, 6))
+        self.assertGreater(round_score(quick, 800, 400, 6), round_score(missed, 800, 400, 6))
+        self.assertEqual(round_score(Round("", []), 800, 400, 6), 0.0)
+
+
+# the tests of the base class run in their own file
+for _name in [n for n in dir(ttw.WindowTests) if n.startswith("test_")]:
+    if _name not in TuneTests.__dict__:
+        setattr(TuneTests, _name, None)
+
+
+if __name__ == "__main__":
+    unittest.main()
