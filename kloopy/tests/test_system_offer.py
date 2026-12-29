@@ -146,18 +146,9 @@ class OfferTests(tb.ButtonTestCase):
         self.assertTrue(self.win.commit_preview())
         self.assertEqual(self.keys(3), kde[0])
         self.assertEqual(program_of(self.win.macro_editor.saved_slots()[0]), (L, "kate"))
-        kde = self.keys(3), self.win.macro_editor.saved_slots()[0].steps
+        self.assertEqual(self.win.macro_editor.saved_slots()[0].steps, kde[1])
 
-        # answered in the preview, the macro waits 500 ms instead of 400: Windows asks once more
-        self.at(W)
-        self.offer.btn_switch.click()
-        entries = self.win._preview.conversion.entries
-        left = [i for i, e in enumerate(entries) if e.status == "check"]
-        self.assertEqual([entries[i].kind for i in left], ["macro"])
-        self.win._name_program(left[0], "notepad")
-        self.assertTrue(self.win.commit_preview())
-        windows = self.keys(3), self.win.macro_editor.saved_slots()[0].steps
-        for system, want in ((L, kde), (W, windows), (L, kde)):
+        for system, want in ((W, windows), (L, kde), (W, windows)):
             self.at(system)
             self.offer.btn_switch.click()
             self.assertIsNone(self.win._preview, system)

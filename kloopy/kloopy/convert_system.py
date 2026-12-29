@@ -321,7 +321,8 @@ def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot,
         _label, keys, wait = LAUNCHERS[target]
         rest = list(slot.steps[started[0]:])
         if rest[0].kind == "delay":
-            rest[0] = MacroStep("delay", max(wait, int(rest[0].value)))
+            now = int(rest[0].value)  # the usual time becomes the usual one there, also on the way back
+            rest[0] = MacroStep("delay", wait if now == LAUNCHERS[system][2] else max(wait, now))
         return replace(slot, steps=steps_for_keycode(parse_keycode(keys)) + rest), CHECK, PROGRAM, program
     from .keyboard_layouts import to_stored, typed_slot
 
