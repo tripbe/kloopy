@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from typing import Dict, List, Optional
 import zlib
 
@@ -392,13 +393,18 @@ def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] 
                 delete_from_library(e)
 
 
+def write_meta(entry: LibraryEntry, meta: Dict) -> None:
+    """Whole or not at all: with a full disk, the entry would be gone from the list."""
+    tmp = entry.meta_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(meta, indent=2) + "\n")
+    os.replace(tmp, entry.meta_path)
+
+
 def update_entry(entry: LibraryEntry, **values) -> None:
     """Change what is noted about a file: title, note, pinned. An empty value takes it out."""
     meta = {**entry.meta, **values}
     meta = {k: v for k, v in meta.items() if k not in values or v}
-    tmp = entry.meta_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(meta, indent=2) + "\n")
-    os.replace(tmp, entry.meta_path)
+    write_meta(entry, meta)
     entry.meta.clear()
     entry.meta.update(meta)
 
@@ -406,7 +412,7 @@ def update_entry(entry: LibraryEntry, **values) -> None:
 def mark_flashed(entry: LibraryEntry, now: Optional[_dt.datetime] = None) -> None:
     now = now or _dt.datetime.now()
     entry.meta.setdefault("flashed_at", []).append(f"{now:%Y-%m-%d %H:%M}")
-    entry.meta_path.write_text(json.dumps(entry.meta, indent=2) + "\n")
+    write_meta(entry, entry.meta)
 
 
 def find_by_recipe_id(model_id: str, recipe_id: int, base: Optional[Path] = None) -> Optional[LibraryEntry]:
@@ -555,7 +561,9 @@ def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
         out_dir.mkdir(parents=True, exist_ok=True)
         # the checkout is read-only in the container; it writes only the QMK cache and the
         # firmware output folder
-        cmd = [rt, "run", "--rm", "-v", f"{fb.REPO_DIR}:/kloopy:ro",
+        # the name is for stopping it: ending the docker or podman command doesn't end the container
+        name = f"kloopy-build-{os.getpid()}-{int(time.time())}"
+        cmd = [rt, "run", "--rm", "--name", name, "-v", f"{fb.REPO_DIR}:/kloopy:ro",
                "-v", f"{out_dir}:/kloopy/kloopy/firmware", "-v", f"{cache}:/qmk"]
         cmd += _worktree_git_mounts(fb.REPO_DIR)
         if rt == "docker" and hasattr(os, "getuid"):
@@ -581,6 +589,15 @@ def build_command(model: DeviceModel, recipe: Recipe, method: str) -> List[str]:
             "--out", str(output_uf2(model, recipe)),
         ]
     raise ValueError(f"unknown build method {method!r}")
+
+
+def stop_container(cmd: List[str]) -> None:
+    """End the container that a build_command() started, if it is one."""
+    if "--name" in cmd[:6]:
+        try:
+            subprocess.run([cmd[0], "kill", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
 
 def prepare_build(model: DeviceModel, recipe: Recipe) -> Optional[Path]:

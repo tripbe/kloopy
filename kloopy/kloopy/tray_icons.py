@@ -11,6 +11,8 @@ from typing import Optional
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QInputDialog
 
+from .plain_text import plain
+
 LOOK_MS = 4000
 
 
@@ -91,6 +93,6 @@ class TrayIconMixin:
 
         labels = device_labels(fitting)
         label, ok = QInputDialog.getItem(
-            self, "Switch Profile", f"Put “{profile}” on which trackball?", labels,
+            self, "Switch Profile", plain(f"Put “{profile}” on which trackball?"), labels,
             next((i for i, d in enumerate(fitting) if d.path == here), 0), False)
         return fitting[labels.index(label)] if ok and label in labels else None

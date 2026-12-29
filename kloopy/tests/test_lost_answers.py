@@ -1,17 +1,23 @@
 """Lost answers, other programs' answers and cables pulled while writing: nothing may be lost or taken for
 something else."""
 
+import contextlib
 import copy
+import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from PyQt6.QtWidgets import QMessageBox
 
+from kloopy import app
 from kloopy import hid_device as hd
 from kloopy.custom_channel import VAL_LONG, VAL_TAPHOLD, VAL_WHEEL_LAYER, CustomChannelClient
 from kloopy.devices import MODELS_BY_ID
 from kloopy.hid_device import HidDeviceError
 from kloopy.macros import MAX_DELAY_MS, MacroSlot, MacroStep, decode_buffer, encode_buffer
+from kloopy.profiles import ProfileStore, load_layout_json
 from test_hid_reply_matching import device_with, report
 from test_reconnect import Case
 from test_saving import KC_A, Base
@@ -222,6 +228,29 @@ class WindowTests(Base):
         self.assertEqual(self.panel.spn_sniper_dpi.value(), self.client.read_hardware().sniper_dpi)
         self.win._undo()
         self.assertEqual(self.win.custom_fw_panel.client.read_hardware().sniper_dpi, 777)
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_the_exported_file_brings_the_settings_back(self):
+        """What flash-firmware.sh saves first and tells the user to import."""
+        dev = hd.MockPloopyDevice(model=APLUS)
+        client = CustomChannelClient(dev.xfer)
+        client.probe_telemetry()
+        hw = client.read_hardware()
+        hw.sniper_dpi = 350
+        client.write_hardware(hw)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "_open_cli_device", lambda _id: dev), \
+                mock.patch.object(app, "ProfileStore", lambda: ProfileStore(Path(tmp) / "kept")), \
+                mock.patch.object(app, "MacroNames") as names, contextlib.redirect_stdout(io.StringIO()):
+            names.return_value.get.return_value = {}
+            path = Path(tmp) / "mine.json"
+            self.assertEqual(app.run_cli_export(path), 0)
+            hw.sniper_dpi = 700
+            client.write_hardware(hw)
+            self.assertEqual(app.run_cli_import(path), 0)
+            self.assertEqual(client.read_hardware().sniper_dpi, 350)
+            kept = next((Path(tmp) / "kept").rglob("backup_*.json"))
+            self.assertEqual(load_layout_json(kept).custom_config.hardware.sniper_dpi, 700)
 
 
 class PulledCableTests(Case):

@@ -323,7 +323,8 @@ def _linux_candidates() -> List[Path]:
     try:
         for line in Path("/proc/mounts").read_text().splitlines():
             fields = line.split()
-            if len(fields) > 1 and fields[1].replace("\\040", " ").endswith(f"/{RP2_LABEL}"):
+            # a second one is mounted as "RPI-RP21"
+            if len(fields) > 1 and re.search(rf"/{RP2_LABEL}\d*$", fields[1].replace("\\040", " ")):
                 paths.append(Path(fields[1].replace("\\040", " ")))
     except OSError:
         pass

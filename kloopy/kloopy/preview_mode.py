@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from .plain_text import QMessageBox
+from .plain_text import QMessageBox, plain
 from .custom_channel import CustomChannelClient, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
@@ -327,7 +327,7 @@ class PreviewMixin:
         texts = [f"{l.index} · {layer_short_name(l.index, l.name)}: {layer_summary(l, self._overview_label)[:70]}"
                  for l in layers]
         text, ok = QInputDialog.getItem(
-            self, "Load Layer", f"Which layer of '{profile.name}' goes into layer {into}?", texts,
+            self, "Load Layer", plain(f"Which layer of '{profile.name}' goes into layer {into}?"), texts,
             next((i for i, l in enumerate(layers) if l.index == into), 0), False)
         return layers[texts.index(text)].index if ok and text in texts else None
 
@@ -679,7 +679,7 @@ class PreviewMixin:
         if old_hw and new_hw and (old_hw.mirrored or old_hw.left_handed) != (new_hw.mirrored or new_hw.left_handed):
             lines.append(f"Set up for the {'left' if new_hw.mirrored or new_hw.left_handed else 'right'} hand")
         if ch.settings:
-            lines.append("Settings (gestures, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
+            lines.append("Settings (gestures, long flicks, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
         if ch.names:
             lines.append("Names")
         if st.mapping is None and st.profile.kde_mouse is not None and self.kde_mouse.available:

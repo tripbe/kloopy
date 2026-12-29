@@ -1665,7 +1665,7 @@ class CustomFirmwarePanel(QWidget):
             combo.addItem(text)
             entries.append(entry)
             if tip:
-                combo.setItemData(combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+                combo.setItemData(combo.count() - 1, plain(tip), Qt.ItemDataRole.ToolTipRole)
 
         def separator() -> None:
             combo.insertSeparator(combo.count())

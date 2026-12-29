@@ -7,8 +7,9 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Release plan (2026-12-29)
 
 - **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
-  layouts; then a thorough code review of the app and the firmware, with its findings fixed before the release. No new
-  firmware is planned; a finding in the firmware would change that.
+  layouts; a thorough code review with its findings fixed before the release. The first half (firmware, connection,
+  flashing, files from others) is done, also with new firmware: test it on real trackballs. Still to review: backups,
+  profiles, macros, conversion; then the main window, gesture guide, training and games.
 - **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. No new features.
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system, more games.

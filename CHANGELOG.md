@@ -9,6 +9,24 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   Spanish, Swedish / Finnish, Swiss German, Swiss French and US International, besides US, UK, German and French. All were
   checked against the tables of Linux and Windows. A new layout is one small file.
 - **Help for starting scripts:** give a button any free shortcut, and assign the same one in your system's settings.
+- **One click to this computer's shortcuts:** plug a trackball set up for KDE into a Windows PC (or the other way round,
+  or a Mac) and Kloopy offers to switch its shortcuts. It asks about unclear ones and remembers your answers on that
+  computer. A backup is saved first, and Undo brings the old ones back.
+- **Fixes in the firmware** (firmware, all from a code review): a Drag Action no longer keeps sending keys the wrong way
+  after a fast roll; gestures come back on a gesture layer after a layer switch from the computer or after the training; a tap / hold
+  key can't stay pressed when settings are reloaded; a tap / hold button can switch off its own drag scroll; resetting
+  the settings no longer makes a later firmware clear the button map without need.
+- **Nothing gets lost when an answer from the trackball does:** macros that couldn't be read are never overwritten with
+  empty ones, a half-written macro isn't played and can be saved again, a button that couldn't be written isn't shown
+  as saved, and a lost answer is no longer taken for "Ploopy's own firmware".
+- **Settings you change on the trackball itself** (DPI step, drag scroll, LED brightness) stay when you save something
+  else in the window.
+- **Safer flashing:** a bootloader drive that was there before is never used without asking, also when it wasn't mounted;
+  mounting is tried again and says what went wrong; cancelling a container build really ends it. `flash-firmware.sh`
+  now saves the settings too, asks before it goes on without a backup, and checks that the trackball comes back.
+- **Previews of files from others show more:** long flicks, the second set of drag action keys and gestures that are
+  switched off; more kinds of macros are marked to check first; and a name from the file never hides the real key.
+- An LED idle time under 10 seconds no longer means "never".
 - The Windows app is 8 MB smaller.
 
 ## 0.7.0 (2026-12-29)

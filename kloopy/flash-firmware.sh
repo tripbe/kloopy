@@ -82,15 +82,39 @@ find_rp2() {
     fi
   done < <(
     printf '%s\n' "/run/media/${USER}/RPI-RP2" "/media/${USER}/RPI-RP2" "/mnt/RPI-RP2"
-    awk '$2 ~ /\/RPI-RP2$/ {print $2}' /proc/mounts 2>/dev/null | sed 's/\\040/ /g'
+    # a second one is mounted as RPI-RP21
+    awk '$2 ~ /\/RPI-RP2[0-9]*$/ {print $2}' /proc/mounts 2>/dev/null | sed 's/\\040/ /g'
   )
   return 1
 }
 
-# VIA resets the button map + macros when the new firmware was built on a different day.
-# Save the current button map and macros first (if the trackball is connected and answers).
+count_rp2() {
+  awk '$2 ~ /\/RPI-RP2[0-9]*$/' /proc/mounts 2>/dev/null | wc -l
+}
+
+BLOCK=/dev/disk/by-label/RPI-RP2
+MOUNT_ERROR=""
+# KDE usually auto-mounts the drive; if not, mount it via udisks (no root needed)
+mount_rp2() {
+  if [[ -e "$BLOCK" ]] && ! find_rp2 >/dev/null && command -v udisksctl >/dev/null; then
+    MOUNT_ERROR="$(udisksctl mount --no-user-interaction -b "$BLOCK" 2>&1 >/dev/null)" || true
+  fi
+}
+
+ask() {  # no terminal: no
+  local answer=n
+  [[ -t 0 ]] && read -r -p "$1 [y/N] " answer
+  [[ "$answer" =~ ^[Yy]$ ]]
+}
+
+ploopy_count() {  # Ploopy's USB interfaces that are there now
+  { grep -il '^HID_ID=.*:00005043:' /sys/class/hidraw/*/device/uevent 2>/dev/null || true; } | wc -l
+}
+
+# VIA resets the button map + macros when the new firmware was built on a different day, and holding
+# a button while plugging in resets the settings too. Save everything first.
 BACKUP=""
-if [[ "$FACTORY" == 0 ]]; then
+{
   CONFIG_BASE="${XDG_CONFIG_HOME:-$HOME/.config}"
   # settings folder from before the rename to Kloopy: move it once, like the app does
   if [[ ! -e "$CONFIG_BASE/kloopy" && -d "$CONFIG_BASE/ploopy-aplus-config" ]]; then
@@ -101,21 +125,30 @@ if [[ "$FACTORY" == 0 ]]; then
   CANDIDATE="$BACKUP_DIR/pre_flash_${DEVICE}_$(date +%Y%m%d_%H%M%S).json"
   if "$SCRIPT_DIR/bin/kloopy" --device "$DEVICE" --export-json "$CANDIDATE" >/dev/null 2>&1; then
     BACKUP="$CANDIDATE"
-    echo "Saved current button map to $BACKUP"
+    echo "Saved its buttons, macros and settings to $BACKUP"
+  else
+    rm -f "$CANDIDATE"
+    echo "NO BACKUP: Kloopy couldn't read the trackball (not connected, or in use by another program)." >&2
+    echo "Flashing can reset its buttons, macros and settings." >&2
+    if ! ask "Go on without a backup?"; then
+      echo "Cancelled. Nothing was flashed." >&2
+      exit 1
+    fi
   fi
-fi
+}
 
 # A drive that is already mounted may belong to another device (a second Ploopy, a Pico):
 # copying there would flash the wrong board. Ask first.
-if PRE_MNT="$(find_rp2)"; then
+mount_rp2
+if ! PRE_MNT="$(find_rp2)" && [[ -e "$BLOCK" ]]; then
+  echo "A bootloader drive is already there, but couldn't be mounted: $MOUNT_ERROR" >&2
+  echo "It may belong to another device. Unplug it and run this again." >&2
+  exit 1
+fi
+if [[ -n "$PRE_MNT" ]]; then
   echo "A bootloader drive is already mounted at $PRE_MNT." >&2
   echo "It may belong to another device; firmware for the wrong board can damage it." >&2
-  if [[ -t 0 ]]; then
-    read -r -p "Copy the $DEVICE firmware to it anyway? [y/N] " ANSWER
-  else
-    ANSWER=n
-  fi
-  if [[ ! "$ANSWER" =~ ^[Yy]$ ]]; then
+  if ! ask "Copy the $DEVICE firmware to it anyway?"; then
     echo "Cancelled. Unplug the other device (or eject $PRE_MNT) and run this again." >&2
     exit 1
   fi
@@ -127,26 +160,39 @@ for i in "${!BOOT_STEPS[@]}"; do
   echo "  $((i + 1)). ${BOOT_STEPS[$i]}"
 done
 
-MOUNT_TRIED=0
 for _ in {1..60}; do
-  # KDE usually auto-mounts the drive; if not, mount it via udisks (no root needed)
-  if [[ "$MOUNT_TRIED" == 0 && -e /dev/disk/by-label/RPI-RP2 ]] && ! find_rp2 >/dev/null && command -v udisksctl >/dev/null; then
-    MOUNT_TRIED=1
-    udisksctl mount --no-user-interaction -b /dev/disk/by-label/RPI-RP2 >/dev/null 2>&1 || true
-  fi
+  mount_rp2
   if MNT="$(find_rp2)"; then
+    if (( $(count_rp2) > 1 )); then
+      echo "More than one bootloader drive is connected, so it isn't clear which is the trackball's." >&2
+      echo "Nothing was flashed. Unplug the other devices and run this again." >&2
+      exit 1
+    fi
     echo "Found RP2040 bootloader at $MNT — copying $(basename "$TARGET_UF2") ..."
-    cp "$TARGET_UF2" "$MNT/"
-    sync
-    echo "Flashed successfully! The trackball will reboot automatically."
+    BEFORE="$(ploopy_count)"
+    # it restarts as soon as it has everything, which can look like an error here
+    cp "$TARGET_UF2" "$MNT/" || echo "(the copy ended with an error; checking whether the trackball comes back)" >&2
+    sync || true
+    BACK=0
+    for _ in {1..30}; do
+      sleep 1
+      if [[ ! -e "$MNT/INFO_UF2.TXT" ]] && (( $(ploopy_count) > BEFORE )); then BACK=1; break; fi
+    done
+    if [[ "$BACK" == 1 ]]; then
+      echo "Flashed. The trackball restarted and is back."
+    else
+      echo "The firmware was copied, but the trackball hasn't come back, so this isn't checked." >&2
+      echo "Unplug it and plug it in again without holding a button." >&2
+    fi
     if [[ -n "$BACKUP" ]]; then
-      echo "If the button map was reset, restore it with:"
+      echo "If its buttons, macros or settings were reset, restore them with:"
       echo "  $SCRIPT_DIR/bin/kloopy --device $DEVICE --import-json \"$BACKUP\""
     fi
-    exit 0
+    exit $((1 - BACK))
   fi
   sleep 1
 done
+[[ -n "$MOUNT_ERROR" ]] && echo "The drive couldn't be mounted: $MOUNT_ERROR" >&2
 
 echo "Timed out waiting for the RPI-RP2 drive. If Dolphin shows 'RPI-RP2', click it to mount and re-run." >&2
 exit 1

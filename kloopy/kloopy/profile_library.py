@@ -83,7 +83,7 @@ def _read(path: Path, backup: bool) -> Optional[Entry]:
             entry = Entry(path, backup_reason(path.stem) if backup else str(data.get("name") or path.stem),
                           str(data.get("device", "aplus")), f"{when:%Y-%m-%d %H:%M}", _contents(data),
                           "" if backup else str(data.get("notes") or ""))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     _cache[path] = (key, entry)
     return entry

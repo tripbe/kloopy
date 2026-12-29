@@ -228,6 +228,8 @@ def encode_buffer(macros: Sequence[Sequence[MacroStep]], buffer_size: int) -> by
     out = bytearray()
     for steps in macros:
         out += encode_macro(steps) + b"\x00"
+        if len(out) > 1 << 20:
+            break  # far too much: no need to know how much
     if len(out) > buffer_size:
         raise MacroError(
             f"Macros need {len(out)} bytes but the trackball has room for {buffer_size}"
@@ -363,9 +365,10 @@ def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:
 
 
 def risky_steps(steps: Sequence[MacroStep]) -> bool:
-    """True if a macro types text or presses Meta/Win/Cmd combinations: what a macro
-    needs to open a run dialog or terminal and type a command."""
+    """True if a macro types text, also key by key, or presses a shortcut like Meta/Win/Cmd…: what a
+    macro needs to open a run dialog or terminal and type a command."""
     held: List[int] = []
+    typed = 0
     for step in steps:
         v = int(step.value) if step.kind in ("tap", "down", "up") else 0
         if step.kind == "text":
@@ -380,8 +383,18 @@ def risky_steps(steps: Sequence[MacroStep]) -> bool:
             gui = any(m in (0xE3, 0xE7) for m in held) or bool(v & 0x0800) or v in (0xE3, 0xE7)
             ctrl_alt = (v & 0x0500) == 0x0500 or (ctrl and alt)
             alt_f2 = (alt and v == 0x3B) or (bool(v & 0x0400) and (v & 0xFF) == 0x3B)
-            if gui or ctrl_alt or alt_f2:  # Meta…, Ctrl+Alt…, Alt+F2
+            # Ctrl+Esc opens the Windows Start menu, Alt+Space KRunner
+            menu = ((ctrl or bool(v & 0x0100)) and (v & 0xFF) == 0x29) or (
+                (alt or bool(v & 0x0400)) and (v & 0xFF) == 0x2C)
+            if gui or ctrl_alt or alt_f2 or menu:  # Meta…, Ctrl+Alt…, Alt+F2
                 return True
+            if not (ctrl or alt or v & 0x0500):
+                key = v & 0xFF
+                if key in (0x28, 0x58) and typed:  # Enter after something typed
+                    return True
+                typed += 0x04 <= key <= 0x27 or 0x2C <= key <= 0x38
+                if typed >= 3:
+                    return True
     return False
 
 

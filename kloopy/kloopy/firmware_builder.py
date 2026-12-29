@@ -366,21 +366,24 @@ def rp2_block_device() -> Optional[Path]:
 
 
 def try_mount_rp2() -> Optional[Path]:
-    """Mount the bootloader drive with udisks (no root needed on a desktop session)."""
+    """Mount the bootloader drive with udisks (no root needed on a desktop session). OSError: it didn't work."""
     mnt = find_rp2_mount()
     if mnt is not None:
         return mnt
     dev = rp2_block_device()
     if dev is None or shutil.which("udisksctl") is None:
         return None
-    subprocess.run(
+    done = subprocess.run(
         ["udisksctl", "mount", "--no-user-interaction", "-b", str(dev)],
         capture_output=True,
         text=True,
         timeout=15,
         check=False,
     )
-    return find_rp2_mount()
+    mnt = find_rp2_mount()
+    if mnt is None and done.returncode:
+        raise OSError((done.stderr or done.stdout or f"udisksctl ended with {done.returncode}").strip())
+    return mnt
 
 
 UF2_MAGIC_START0 = 0x0A324655  # "UF2\n"
@@ -425,11 +428,20 @@ def _uf2_family(data: bytes, name: str) -> Optional[int]:
     return families.pop()
 
 
+MAX_UF2_BYTES = 33 * 1024 * 1024  # a UF2 for all of the RP2040's 16 MB is twice that
+
+
+def _read_uf2(path: Path) -> bytes:
+    if Path(path).stat().st_size > MAX_UF2_BYTES:
+        raise ValueError(f"{Path(path).name} is far too big to be firmware for a trackball.")
+    return Path(path).read_bytes()
+
+
 def inspect_uf2(path: Path) -> str:
     """Check that a file is complete UF2 firmware for an RP2040 and describe it.
 
     Raises ValueError with a readable reason otherwise (wrong file, damaged, another chip)."""
-    data = Path(path).read_bytes()
+    data = _read_uf2(path)
     _uf2_family(data, Path(path).name)
     return f"{Path(path).name}: RP2040 UF2, {len(data) // 512} blocks ({len(data) // 1024} KiB)"
 
@@ -470,7 +482,7 @@ def check_firmware_file(path: Path, model: DeviceModel) -> FirmwareFile:
     from .firmware_variants import uf2_built, uf2_payload, uf2_recipe_id
 
     path = Path(path)
-    data = path.read_bytes()
+    data = _read_uf2(path)
     family = _uf2_family(data, path.name)
     products = _usb_products(uf2_payload(data))
     if products and not products & set(model.pids):

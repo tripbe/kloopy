@@ -3,6 +3,7 @@ for the ready-made firmware."""
 import hashlib
 import json
 import re
+import os
 import shutil
 import sys
 import subprocess
@@ -71,6 +72,17 @@ class ScriptHardeningTests(unittest.TestCase):
                                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("not UF2 firmware", r.stderr)
+            # nothing is flashed without a backup unless the user says so (no terminal: no)
+            (t / "kloopy" / "bin").mkdir()
+            (t / "kloopy" / "bin" / "kloopy").write_text("#!/bin/sh\nexit 1\n")
+            (t / "kloopy" / "bin" / "kloopy").chmod(0o755)
+            (t / "kloopy" / "firmware" / "kloopy-nano2-own.uf2").write_bytes(b"UF2\n" + bytes(508))
+            r = subprocess.run(["bash", str(t / "kloopy" / "flash-firmware.sh"), "nano2"], capture_output=True,
+                               text=True, timeout=60, stdin=subprocess.DEVNULL,
+                               env={**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(t / "config")})
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("NO BACKUP", r.stderr)
+            self.assertIn("Nothing was flashed", r.stderr)
 
 
 class PrebuiltChecksumTests(unittest.TestCase):

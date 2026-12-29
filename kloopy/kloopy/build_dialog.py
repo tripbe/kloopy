@@ -11,7 +11,7 @@ import logging
 import re
 from pathlib import Path
 import time
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QProcess, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor
@@ -167,7 +167,9 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._backup_file = ""  # the last one made here
         self._stage = "idle"  # idle | build | wait_rp2 | wait_device | stalled | done
         self._deadline = 0.0
-        self._mount_tried = False
+        self._mount_in, self._mount_error, self._drive_was_there = 0, "", False
+        self._unsure_recipe = False
+        self._build_cmd: List[str] = []
         self._next_note = 0.0
         self._uf2: Path = fb.uf2_path(model)  # what gets flashed: the build output or a chosen file
         self._sha = ""  # of that file when it was checked
@@ -985,7 +987,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._show_buttons()
 
     def start(self) -> None:
-        self._file_mode = False
+        self._file_mode = self._unsure_recipe = False
         self._start_run("build")
         self._library_entry = None
         self._built = ""
@@ -996,21 +998,32 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._uf2 = fm.output_uf2(self.model, recipe)
         # The cloud build gets the recipe as JSON; the installed app's bundle is read-only
         frozen_cloud = resources.FROZEN and method == fm.METHOD_CLOUD
-        kdir = None if frozen_cloud else fm.prepare_build(self.model, recipe)
+        try:
+            kdir = None if frozen_cloud else fm.prepare_build(self.model, recipe)
+            cmd = fm.build_command(self.model, recipe, method)
+            cwd = str(fm.method_cwd(method))
+        except (OSError, ValueError) as exc:
+            self._fail(f"The build couldn't start: {exc}", "")
+            return
+        self._build_cmd = cmd
         if kdir is not None:
             self._say(f"Wrote build options (recipe {recipe.recipe_id:08x}) to {kdir}/build_opts.*")
-        cmd = fm.build_command(self.model, recipe, method)
         self._say(f"Building {fm.describe_recipe(recipe)} with {fm.METHOD_LABELS[method]}")
         if fm.platform_note(method):
             self._say(fm.platform_note(method))
         self._proc = QProcess(self)
-        self._proc.setWorkingDirectory(str(fm.method_cwd(method)))
+        self._proc.setWorkingDirectory(cwd)
         self._proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._proc.readyReadStandardOutput.connect(
             lambda: self._append(bytes(self._proc.readAllStandardOutput()).decode(errors="replace"))
         )
         self._proc.finished.connect(self._on_build_finished)
+        self._proc.errorOccurred.connect(self._on_build_error)
         self._proc.start(cmd[0], cmd[1:])
+
+    def _on_build_error(self, error) -> None:
+        if error == QProcess.ProcessError.FailedToStart and self._stage == "build":  # finished doesn't come then
+            self._fail(f"The build couldn't start: {self._proc.errorString()}", "")
 
     def _on_build_finished(self, code: int, _status) -> None:
         if self._stage != "build":
@@ -1022,6 +1035,9 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         try:  # local, container and cloud builds get the same check as a chosen file
             found = fb.check_firmware_file(uf2, self.model)
             self._sha, self._want_recipe, self._built = found.sha256, found.recipe_id or 0, found.built
+            want = self._build_recipe.recipe_id if self._build_recipe is not None and not self._expect_stock else None
+            if want is not None and found.recipe_id not in (None, want):
+                raise ValueError("it has other options than the ones chosen here. Another build may have been running.")
             self._say(f"Build OK: {found.about}")
         except (OSError, ValueError) as exc:
             self._fail(f"The build didn't produce usable firmware: {exc}", "")
@@ -1157,6 +1173,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                             "from people you trust.")
         self._set_own_settings(own_settings)
         self._file_mode = True
+        # an exported backup: what the trackball had said about its firmware stayed in the library
+        self._unsure_recipe = own_settings and not (entry is not None and entry.meta.get("reported"))
         self._library_entry = entry
         self._expect_stock = stock
         self._uf2 = uf2
@@ -1220,6 +1238,11 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
 
     def _begin_flash(self) -> None:
         self._device_gone = False
+        self._mount_in, self._mount_error = 0, ""
+        # One waiting there unmounted counts as one that was there before, too
+        self._drive_was_there = fb.find_rp2_mount() is None and fb.rp2_block_device() is not None
+        if self._drive_was_there:
+            self._mount_drive()
         self._drive_ok = None
         self._several_drives = False
         self._drive_polls = 0
@@ -1248,9 +1271,24 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             self._say(f"Using the bootloader drive that was already mounted at {pre}.")
         else:
             self._request_boot()
-        self._mount_tried = False
         self._deadline = time.monotonic() + RP2_WAIT_S
         self._timer.start()
+
+    def _mount_drive(self) -> Optional[Path]:
+        """Where nothing mounts drives by itself. The first try can come too early, so try now and then."""
+        self._mount_in -= 1
+        if self._mount_in > 0:
+            return None
+        self._mount_in = 4
+        if not self._mount_error:
+            self._say("Bootloader drive found, mounting…")
+        try:
+            return fb.try_mount_rp2()
+        except Exception as exc:  # udisksctl missing/timeout: keep waiting for KDE
+            if str(exc) != self._mount_error:
+                self._mount_error = str(exc)
+                self._append(f"  mount failed: {exc}\n")
+            return None
 
     def _drive_is_ours(self, mnt: Path) -> bool:
         """Whether to copy to the bootloader drive that appeared. It is the trackball's if the
@@ -1261,10 +1299,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 self._say("More than one bootloader drive (RPI-RP2) is connected. Unplug the devices that aren't "
                           "the trackball; Kloopy waits.")
             return False
-        if mnt == self._drive_ok or (self._device_gone and not self._several_drives):
+        if mnt == self._drive_ok or (self._device_gone and not self._several_drives and not self._drive_was_there):
             return True
         self._drive_polls += 1
-        if self._drive_polls < 4 and not self._several_drives:
+        if self._drive_polls < 4 and not self._several_drives and not self._drive_was_there:
             return False  # the system may still list the trackball that just left
         self._timer.stop()  # no polling behind the question
         ok = self._confirm_premounted(mnt)
@@ -1356,7 +1394,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
 
     def _in_bootloader_already(self) -> bool:
         """The trackball isn't in the window and a drive is there: what is connected are other ones."""
-        return not self._can_backup() and bool(fb.find_rp2_mounts())
+        return not self._can_backup() and bool(fb.find_rp2_mounts() or fb.rp2_block_device() is not None)
 
     def _target_present(self) -> list:
         """The trackball being flashed, never another one of its model."""
@@ -1369,15 +1407,13 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 self._boot_confirming = False
                 self.btn_ask_again.setVisible(False)
             else:
+                self._device_gone = False  # back without a copy: a drive that appears now isn't its own
                 self._watch_boot_confirmation()
             mnt = fb.find_rp2_mount()
-            if mnt is None and not self._mount_tried and fb.rp2_block_device() is not None:
-                self._mount_tried = True
-                self._say("Bootloader drive found, mounting…")
-                try:
-                    mnt = fb.try_mount_rp2()
-                except Exception as exc:  # udisksctl missing/timeout: keep waiting for KDE
-                    self._append(f"  mount failed: {exc}\n")
+            if mnt is None and fb.rp2_block_device() is not None:
+                mnt = self._mount_drive()
+            elif mnt is None:
+                self._drive_was_there = False  # that one is gone
             if mnt is None:
                 self._copy_at = 0.0
             if mnt is not None and self._drive_is_ours(mnt) and self._button_let_go():
@@ -1391,7 +1427,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 self._start_device_wait()
             # with the drive there, the time to let go of the button counts too
             elif self._stage == "wait_rp2" and time.monotonic() > max(self._deadline, self._copy_at + 1):
-                self._fail("Timed out waiting for the RPI-RP2 bootloader drive.")
+                self._fail("Timed out waiting for the RPI-RP2 bootloader drive."
+                           + (f" It was there, but couldn't be mounted: {self._mount_error}" if self._mount_error else ""))
         elif self._stage == "wait_device":
             now = time.monotonic()
             found = self._target_present()
@@ -1472,7 +1509,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         if tel is None:
             if self._expect_stock:
                 self._say("Trackball is back with Ploopy's stock firmware.")
-            elif self._want_recipe or not self._file_mode:
+            elif (self._want_recipe and not self._unsure_recipe) or not self._file_mode:
                 problem = "The trackball is back, but without Kloopy's firmware, which the file has."
             else:
                 # a chosen file may well be stock firmware: still reconnect and restore
@@ -1486,6 +1523,9 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             self._say(f"Trackball is back: custom firmware v{tel.protocol_version} ({flags}).")
             if self._expect_stock:
                 problem = "The trackball is back, but it still runs Kloopy's firmware."
+            elif self._want_recipe and tel.recipe_id != self._want_recipe and self._unsure_recipe:
+                self._say("Its firmware doesn't say the same as the file. A backup file can hold remains of older "
+                          "firmware, so Kloopy can't check this one.")
             elif self._want_recipe and tel.recipe_id != self._want_recipe:
                 has = f"{tel.recipe_id:08x}" if tel.recipe_id else "none"
                 problem = ("The trackball is back, but with different firmware than the file "
@@ -1648,6 +1688,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._show_buttons()
 
     def _fail(self, msg: str, help_topic: str = FLASH_STUCK) -> None:
+        if self._stage == "wait_rp2" and self._device_gone and self._backup_file:
+            # holding the button while plugging in may have reset it, and the next backup would hold that
+            msg += (f" If its buttons or settings are gone then, import the backup {Path(self._backup_file).name} "
+                    "before you flash again (Profiles page, Backups).")
         self._stage = "done"
         self._offer_help(help_topic)
         self._timer.stop()
@@ -1660,6 +1704,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
 
     def cancel(self) -> None:
         if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            fm.stop_container(self._build_cmd)
             kill_process_tree(int(self._proc.processId()))  # make -j runs as children of bash
             self._proc.kill()
             self._proc.waitForFinished(3000)
@@ -1669,9 +1714,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                        + (" or put your buttons, macros and settings back. They are kept under backups/ in the settings folder."
                           if restore else "."), MAP_GONE if restore else FLASH_STUCK)
         elif self._stage == "wait_rp2" and self._device_gone:
-            self._fail(f"Cancelled. Nothing was flashed. {REPLUG_NOTE}"
-                       + (f" If its buttons or settings are gone then, import the backup {Path(self._backup_file).name} "
-                          "before you flash again (Profiles page, Backups)." if self._backup_file else ""))
+            self._fail(f"Cancelled. Nothing was flashed. {REPLUG_NOTE}")
         else:
             confirmed = self._boot_confirming and self._boot_last == BOOT_CONFIRMED
             self._withdraw_hold()
@@ -1726,7 +1769,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         )
         if ans != QMessageBox.StandardButton.Yes:
             return False
-        self.cancel()
+        if self.is_busy():  # it may have finished behind the question
+            self.cancel()
         return True
 
     def closeEvent(self, event) -> None:  # noqa: N802
