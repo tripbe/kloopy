@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.8.0 (not released yet)
+## 0.8.0 (2026-12-29)
 
 - **More keyboard layouts for text in macros:** Belgian, Brazilian, Danish, Italian, Norwegian, Polish, Portuguese,
   Spanish, Swedish / Finnish, Swiss German, Swiss French and US International, besides US, UK, German and French. All were
