@@ -555,6 +555,7 @@ class CustomFirmwarePanel(QWidget):
         self.telemetry: Optional[LiveTelemetry] = None
         self.cfg: CustomFwConfig = CustomFwConfig()
         self._saved_snapshot: Optional[Dict] = None  # what is stored on the trackball, part by part
+        self._own_seen: Optional[Dict] = None  # for refresh_own_changes()
         self.undo_base: Optional[Dict] = None  # the settings before the edits that have no undo step yet
         self._syncing: bool = False
         self._current_layer: int = 0
@@ -1828,6 +1829,7 @@ class CustomFirmwarePanel(QWidget):
         """
         self.client = None
         self.telemetry = None
+        self._own_seen = None
         self._has_leds = False
         self._sections_on = {key: True for key in self.sections}  # stock firmware reports none
         self._per_layer = False
@@ -1962,10 +1964,32 @@ class CustomFirmwarePanel(QWidget):
                 self.client.write_leds(live)
         for part in parts:
             self.mark_saved(part)
+        self._own_seen = None  # what we wrote is no change made on the trackball
 
     def commit_wheels(self) -> None:
         """Store wheel settings already written to the trackball."""
         self._commit(["wheels"])
+
+    def refresh_own_changes(self, dpi_index: Optional[int] = None) -> bool:
+        """Show what was changed with the trackball's own buttons since the last look. True: something was.
+        Not while something here waits to be saved: store() puts both together.
+        dpi_index: the trackball's DPI step, if just read."""
+        if self.client is None or self._saved_snapshot is None or self.dirty_parts():
+            return False
+        client, now = self.client, CustomFwConfig()
+        now.wheels, now.leds, now.hardware = client.read_wheels(), client.read_leds(), client.read_hardware()
+        if client.has_extras:
+            now.extras, now.hardware.sensor_angle_deg = client.read_extras()
+        got = now.to_dict()
+        theirs = {p: got[p] for p in ("wheels", "leds", "hardware", "extras")}
+        other_step = dpi_index is not None and dpi_index != self._saved_snapshot["hardware"]["active_dpi_index"]
+        before, self._own_seen = self._own_seen, theirs
+        if not other_step and before in (None, theirs):
+            return False
+        self.load_config_into_ui(CustomFwConfig.from_dict({**self.ui_snapshot(), **theirs}))
+        self.mark_saved()
+        self.configEdited.emit()
+        return True
 
     def _take_over_own_changes(self, parts: List[str]) -> None:
         """The trackball's buttons change settings too (DPI step, drag scroll on and off, brightness):

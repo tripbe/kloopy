@@ -19,8 +19,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Nothing gets lost when an answer from the trackball does:** macros that couldn't be read are never overwritten with
   empty ones, a half-written macro isn't played and can be saved again, a button that couldn't be written isn't shown
   as saved, and a lost answer is no longer taken for "Ploopy's own firmware".
-- **Settings you change on the trackball itself** (DPI step, drag scroll, LED brightness) stay when you save something
-  else in the window.
+- **Settings you change on the trackball itself** (DPI step, drag scroll, LED brightness) show in the window by
+  themselves, and stay when you save something else there.
 - **Safer flashing:** a bootloader drive that was there before is never used without asking, also when it wasn't mounted;
   mounting is tried again and says what went wrong; cancelling a container build really ends it. `flash-firmware.sh`
   now saves the settings too, asks before it goes on without a backup, and checks that the trackball comes back.

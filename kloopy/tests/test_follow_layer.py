@@ -57,6 +57,33 @@ class FollowLayerTests(unittest.TestCase):
         self.dev.active_layer = layer
         self.tick(win, ticks)
 
+    # ---- settings changed on the trackball ----
+    def test_settings_changed_with_the_trackballs_buttons(self):
+        for follow in (True, False):
+            win = self.window(follow=follow)
+            panel, client = win.custom_fw_panel, win.custom_fw_panel.client
+            hw = client.read_hardware()
+            hw.active_dpi_index = step = (hw.active_dpi_index + 2) % 5
+            client.write_hardware(hw)
+            self.tick(win)
+            self.assertEqual(panel.cmb_active_dpi.currentIndex(), step)
+            self.assertFalse(panel.is_dirty())
+            hw.drag_scroll_toggle = not hw.drag_scroll_toggle  # not in the quick reading
+            client.write_hardware(hw)
+            self.tick(win, 25)
+            self.assertEqual(panel.cmb_drag_mode.currentIndex() == 1, hw.drag_scroll_toggle)
+            with mock.patch.object(panel, "load_config_into_ui") as load:
+                self.tick(win, 50)
+                load.assert_not_called()
+            # not over something that isn't saved yet
+            panel.spn_sniper_dpi.setValue(350)
+            hw.active_dpi_index = 0
+            client.write_hardware(hw)
+            self.tick(win, 25)
+            self.assertEqual((panel.spn_sniper_dpi.value(), panel.cmb_active_dpi.currentIndex()), (350, step))
+            panel.store(["hardware"])
+            self.assertEqual((panel.spn_sniper_dpi.value(), panel.cmb_active_dpi.currentIndex()), (350, 0))
+
     # ---- the switch --------------------------------------------------------
     def test_off_by_default_and_remembered(self):
         win = MainWindow(device=MockPloopyDevice(), store=self.store)

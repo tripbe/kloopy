@@ -10,11 +10,13 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QAbstractSpinBox, QApplication, QCheckBox, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
 
 from . import dragged
+from .hid_device import HidDeviceError
 
 UI_KEY = "follow_layer"
 TICK_MS = 150
 SETTLE_S = 0.25  # a layer held for a moment, or passed while turning a wheel, doesn't count
 TYPING_S = 10.0  # a text field left alone for this long doesn't hold the window back any more
+SETTINGS_S = 3.0  # how often to look for settings changed with the trackball's buttons
 RETRY_S = 5.0  # a trackball that doesn't answer costs up to a second per try
 
 TIP = ("When the layer changes on the trackball, show that layer here.\n"
@@ -55,7 +57,8 @@ class FollowLayerMixin:
         self._fl_seen: Optional[int] = None  # the last reading
         self._fl_since = 0.0  # when it was first read
         self._fl_done: Optional[int] = None  # the last layer that was dealt with
-        self._fl_retry_at = 0.0
+        self._fl_retry_at = self._fl_settings_at = 0.0
+        self._fl_dpi_shown = None
 
     def _on_follow_toggled(self, on: bool) -> None:
         self.profile_store.update_ui_state(**{UI_KEY: on})
@@ -86,6 +89,7 @@ class FollowLayerMixin:
         layer = self._read_active_layer(now)
         if layer is None:
             return
+        self._look_at_settings(now)
         if layer != self._fl_seen:
             self._fl_seen, self._fl_since = layer, now
         self.layer_bar.set_active(layer)
@@ -98,14 +102,34 @@ class FollowLayerMixin:
             if layer < self.layer_combo.count():
                 self.layer_combo.setCurrentIndex(layer)
 
+    _fl_dpi: Optional[int] = None  # the DPI step, read along with the layer
+    _fl_dpi_shown: Optional[int] = None
+    _fl_settings_at: float = 0.0
+
+    def _look_at_settings(self, now: float) -> None:
+        """The trackball's buttons change settings: a new DPI step shows at once, the rest every few seconds."""
+        step = self._fl_dpi is not None and self._fl_dpi != self._fl_dpi_shown
+        if (not step and now < self._fl_settings_at) or self._busy_here(now):
+            return
+        self._fl_settings_at = now + SETTINGS_S
+        try:
+            if self.custom_fw_panel.refresh_own_changes(self._fl_dpi if step else None):
+                self._log("Settings were changed on the trackball.")
+            self._fl_dpi_shown = self._fl_dpi
+        except (HidDeviceError, OSError):
+            pass  # the next look at the layer notices a lost connection
+
     def _read_active_layer(self, now: float) -> Optional[int]:
+        self._fl_dpi = None
         if self._watch_timer.isActive():  # it reads the same thing
+            self._fl_dpi = self._watch_last.active_dpi_index if self._watch_last is not None else None
             return self._watch_last.active_layer if self._watch_last is not None else None
         client = self.custom_fw_panel.client
         if client is None or now < self._fl_retry_at:
             return None
         tel = client.probe_telemetry()
         if tel is not None:
+            self._fl_dpi = tel.active_dpi_index
             return tel.active_layer
         self._fl_retry_at = time.monotonic() + RETRY_S
         if not self.device.connected:
