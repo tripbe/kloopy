@@ -106,6 +106,7 @@ THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
 
 
 LAYER_MESSAGES = ("off", "wheel", "all")
+COPIED_MESSAGES = ("off", "trackball", "all")  # "Copied": never, after a copy with the trackball, after every copy
 
 
 # what a trackball can have its own value for (hud.json "trackballs": {serial: {key: value}});
@@ -140,6 +141,8 @@ class HudSettings:
     action_message_ms: int = 800   # ... for this long (300-3000)
     layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
     layer_message_ms: int = 800    # ... for this long (300-3000)
+    copied_message: str = "trackball"  # "Copied" after the clipboard changed: COPIED_MESSAGES
+    copied_message_ms: int = 800   # ... for this long (300-3000)
     trackball_on: bool = True      # per trackball only: the guide for this trackball (off: ignored)
     trackballs: Dict[str, Dict[str, object]] = field(default_factory=dict)  # serial → what differs
 
@@ -185,6 +188,12 @@ class HudSettings:
             s.layer_message_ms = max(300, min(3000, int(d.get("layer_message_ms", s.layer_message_ms))))
         except (TypeError, ValueError):
             pass
+        try:
+            s.copied_message_ms = max(300, min(3000, int(d.get("copied_message_ms", s.copied_message_ms))))
+        except (TypeError, ValueError):
+            pass
+        if d.get("copied_message") in COPIED_MESSAGES:
+            s.copied_message = d["copied_message"]
         if d.get("layer_message") in LAYER_MESSAGES:
             s.layer_message = d["layer_message"]
         if d.get("position") in ("pointer", "center"):
@@ -431,6 +440,7 @@ class DeviceLink:
         self.layer_colors: Dict[int, str] = {}  # "#rrggbb" per layer: the A+ LED colours, else Kloopy's
         self.wheel_cfg = None  # CustomFwConfig with wheels + hardware (A+), for the wheel rows
         self.long = None  # LongFlicks: the long flicks' actions (firmware with has_long)
+        self.codes: List[int] = []  # the 8 gestures' keycodes (firmware without per-layer cells)
         self.ball_mode = 0  # BALL_* now (EVT_BALL_MODE), 0 = the pointer
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
@@ -514,6 +524,7 @@ class DeviceLink:
             self.cells = [row[col:col + 8] for row in self.keymap]
         else:
             self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
+        self.codes = list(g.keycodes[:8])  # the gestures' keycodes (firmware without per-layer cells)
         tel = self.telemetry
         if tel is not None and tel.has(CAP_LEDS):
             from .custom_channel import qmk_hs_to_hex
@@ -639,6 +650,16 @@ class DeviceLink:
             if direction < len(self.cells[n]) and self.cells[n][direction] != KC_TRNS:
                 return 0
         return 0
+
+    def action_code(self, layer: int, direction: int, is_long: bool = False) -> int:
+        """The keycode a gesture sends with `layer` on top: its long or short action."""
+        if not 0 <= direction < 8:
+            return 0
+        if is_long:
+            return self.long_code(layer, direction)
+        if self.per_layer and self.cells:
+            return layer_gesture_codes(self.cells, layer, self.base_layer)[direction]
+        return self.codes[direction] if direction < len(self.codes) else 0
 
     def long_labels_for(self, layer: int, dirs) -> List[Tuple[str, str]]:
         """The outer band's labels: for the directions the firmware says have a long action
@@ -1572,8 +1593,9 @@ class GestureRing(QWidget):
         text = fm.elidedText(self.message, Qt.TextElideMode.ElideRight, size * 0.95)
         w, h = fm.horizontalAdvance(text) + fm.height() * 1.4, fm.height() * 1.8
         box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+        # without a layer colour a thin outline, so a light pill shows on a light window too
         p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
-                 else (QPen(t.edge, 1.5) if t.edge else Qt.PenStyle.NoPen))
+                 else QPen(t.edge or t.faded(90), 1.5))
         p.setBrush(t.fill())
         p.drawRoundedRect(box, h / 2, h / 2)
         p.setPen(t.text)
@@ -2420,6 +2442,8 @@ class HudController(QObject):
         if ev.kind == EVT_GESTURE_AUTO:
             self._on_auto(link, ev)
             return
+        if ev.kind == EVT_GESTURE_END:
+            self._note_copy(link, ev)
         if self.paused:
             return  # the training shows the gestures
         if self._held is not None:
@@ -2567,6 +2591,37 @@ class HudController(QObject):
         """The ring is in use: held open, a gesture on its way, or a fired direction still
         lit. A ring that is only fading out isn't: a message replaces it at once."""
         return self._held is not None or self._active is not None or self._flash.isActive()
+
+    # -- "Copied" --
+
+    def attach_clipboard(self, watcher) -> None:
+        """A ClipboardWatcher: its `changed` says the clipboard changed (never what it holds)."""
+        self._clipboard = watcher
+        watcher.changed.connect(self._clipboard_changed)
+
+    def _note_copy(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """A gesture that sent Copy: a clipboard change in the next moment is the trackball's."""
+        if not (ev.sent and 0 <= ev.direction < 8):
+            return
+        code = link.action_code(link.active_layer, ev.direction, ev.is_long)
+        if is_copy_code(code):
+            self._copy_from = (link, time.monotonic() + COPY_WINDOW_S)
+
+    def _clipboard_changed(self) -> None:
+        """The clipboard really changed (a Ctrl+C in a terminal that copies nothing doesn't
+        count): "Copied", as the settings want it. One message: it replaces an action message
+        in place; never over a ring in use, never during the training's pause."""
+        mode = self.settings.copied_message
+        link, until = getattr(self, "_copy_from", (None, 0.0))
+        self._copy_from = (None, 0.0)
+        ours = link is not None and time.monotonic() < until and self.links.get(link.key) is link
+        if mode == "off" or (mode == "trackball" and not ours):
+            return
+        if not self.settings.enabled or self.paused or self._ring_busy():
+            return
+        if ours and not self.settings_for(link).trackball_on:
+            return
+        self._show_message("Copied", None, self.settings.copied_message_ms, link if ours else None)
 
     def _show_action_message(self, link: DeviceLink, ev: GestureEvent) -> None:
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
@@ -2813,6 +2868,93 @@ def link_label(links: Dict[str, Optional["DeviceLink"]], link: "DeviceLink") -> 
     same = sorted(k for k, v in links.items()
                   if v is not None and v.device.model.model_id == link.device.model.model_id)
     return f"{name} ({same.index(link.key) + 1})" if len(same) > 1 and link.key in same else name
+
+
+COPY_WINDOW_S = 1.5  # a clipboard change this soon after a Copy gesture is the trackball's
+
+
+def is_copy_code(code: int) -> bool:
+    """Ctrl+C, Cmd+C, Ctrl+Insert or the Copy key."""
+    from .keycodes import parse_keycode
+
+    if not code:
+        return False
+    if code == 0x007C:  # the Copy key (HID usage 0x7C, QMK KC_COPY)
+        return True
+    for name in ("LCTL(KC_C)", "RCTL(KC_C)", "LGUI(KC_C)", "RGUI(KC_C)", "LCTL(KC_INS)"):
+        try:
+            if code == parse_keycode(name):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+class ClipboardWatcher(QObject):
+    """Says when the clipboard changed, never what it holds. KDE Plasma: Klipper's D-Bus
+    signal clipboardHistoryUpdated (it also comes when the same text is copied again, and
+    twice for a new text: collapsed here). X11 and Windows: QClipboard.dataChanged, which
+    reports the change without reading anything. Elsewhere (GNOME on Wayland, macOS) nothing
+    reports it without tricks: `ok` is False and the settings window says so."""
+
+    changed = pyqtSignal()
+    COLLAPSE_MS = 250
+
+    def __init__(self, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.ok, self.how = False, ""
+        self._collapse = QTimer(self)
+        self._collapse.setSingleShot(True)
+        self._collapse.setInterval(self.COLLAPSE_MS)
+        self._collapse.timeout.connect(self.changed)
+        how = clipboard_source()
+        if how == "klipper":
+            from PyQt6.QtDBus import QDBusConnection
+
+            bus = QDBusConnection.sessionBus()
+            self.ok = bus.connect("org.kde.klipper", "/klipper", "org.kde.klipper.klipper",
+                                  "clipboardHistoryUpdated", self._signal)
+        elif how == "qt":
+            QGuiApplication.clipboard().dataChanged.connect(self._signal)
+            self.ok = True
+        self.how = how if self.ok else ""
+
+    @pyqtSlot()
+    def _signal(self) -> None:
+        if not self._collapse.isActive():
+            self._collapse.start()
+
+
+def clipboard_source() -> str:
+    """How the guide can learn that the clipboard changed here: "klipper", "qt" or ""."""
+    if platform_support.desktop() == "kde" and _klipper_running():
+        return "klipper"
+    if platform_support.IS_WINDOWS:
+        return "qt"
+    wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+    if platform_support.IS_LINUX and not wayland:
+        return "qt"  # X11: the clipboard owner changing is reported to everyone
+    return ""
+
+
+def _klipper_running() -> bool:
+    try:
+        from PyQt6.QtDBus import QDBusConnection
+
+        iface = QDBusConnection.sessionBus().interface()
+        reply = iface.isServiceRegistered("org.kde.klipper") if iface is not None else None
+        return bool(reply.value()) if reply is not None else False
+    except Exception:
+        return False
+
+
+def copied_message_note() -> str:
+    """For the settings window: "" when "Copied" works here, else why it doesn't."""
+    if clipboard_source():
+        return ""
+    if platform_support.desktop() == "kde":
+        return "Needs KDE's clipboard (Klipper) running."
+    return "This system doesn't tell other programs when something is copied."
 
 
 def _present_paths() -> set:
@@ -3161,6 +3303,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
+    clipboard = ClipboardWatcher(app)
+    if clipboard.ok:
+        ctl.attach_clipboard(clipboard)  # "Copied" (it never reads what was copied)
     app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()
