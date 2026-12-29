@@ -1924,6 +1924,8 @@ class PlatformSupportTests(unittest.TestCase):
                         hangs.append("read(n, 0) on a blocking device")
                     return []
                 cmd = written[-1][1]
+                if cmd == 0x08:  # not Kloopy's firmware
+                    return [0xFF, *written[-1][2:33]]
                 return [cmd, 0x00, 0x0C] + [0] * 29 if cmd == 0x01 else [cmd, 8] + [0] * 30
 
             def close(self):
@@ -2259,7 +2261,7 @@ class DeviceSelectionMemoryTests(unittest.TestCase):
             store.update_ui_state(last_device={"kind": "hid", "model_id": "nano2", "path": "/dev/old"})
             with mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [adept, nano]), \
                  mock.patch.object(main_window, "PloopyDevice",
-                                   lambda device_path=None, model=None: MockPloopyDevice(model=model or MODEL_APLUS)):
+                                   lambda device_path=None, model=None, serial="": MockPloopyDevice(model=model or MODEL_APLUS)):
                 win3 = MainWindow(store=store)
                 self.assertEqual(win3.device_combo.currentData(), ("hid", "nano2", "/dev/n1"))
                 win3.close()
@@ -2267,7 +2269,7 @@ class DeviceSelectionMemoryTests(unittest.TestCase):
             store.update_ui_state(last_device={"kind": "hid", "model_id": "thumb", "path": "/dev/t"})
             with mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [adept]), \
                  mock.patch.object(main_window, "PloopyDevice",
-                                   lambda device_path=None, model=None: MockPloopyDevice(model=model or MODEL_APLUS)):
+                                   lambda device_path=None, model=None, serial="": MockPloopyDevice(model=model or MODEL_APLUS)):
                 win4 = MainWindow(store=store)
                 self.assertEqual(win4.device_combo.currentData(), ("hid", "adept", "/dev/a1"))
                 win4.close()

@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         class Device:
             """A plugged-in trackball: behaves like the simulated one, but isn't one."""
 
-            def __init__(self, device_path=None, model=None):
+            def __init__(self, device_path=None, model=None, serial=""):
                 self._sim = MockPloopyDevice(model=model or MODELS_BY_ID["aplus"])
 
             def __getattr__(self, name):

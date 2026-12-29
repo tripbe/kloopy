@@ -371,6 +371,7 @@ class MacroEditor(QWidget):
         """Show the macros read from `device` (None: nothing to edit)."""
         self.recorder.cancel()  # its steps belong to the macros shown before
         self._show_rec_notice("")
+        self.write_failed = False  # the trackball may hold a mix of the old and the new macros
         self._device = device
         self._buffer_size = buffer_size
         self._saved = [layouts.typed_slot(s) for s in slots]
@@ -418,7 +419,9 @@ class MacroEditor(QWidget):
         self.recorder.stop()
         try:
             data = encode_buffer([s.steps for s in self.slots()], self._buffer_size)
+            self.write_failed = True
             self._device.write_macro_buffer(data)
+            self.write_failed = False
         except (MacroError, Exception) as exc:  # HidDeviceError comes from the device layer
             QMessageBox.warning(self, "Macros Not Saved", str(exc))
             return False

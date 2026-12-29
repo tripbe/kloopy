@@ -88,6 +88,7 @@ from .custom_channel import (
 )
 from . import firmware_list, firmware_log, macro_presets, platform_support
 from .layer_views import layer_short_name
+from .reconnect import overlay
 from .keycodes import (
     PICKER_CATEGORIES,
     action_label,
@@ -159,6 +160,9 @@ def flashed_text(found: firmware_log.Installed, expert: bool = False,
 
 LAYER_FX_LABELS = (("As above", "auto"), ("Breathing", "breathe"), ("Flash", "laser"),
                    ("Rainbow", "rainbow"), ("Follows the ball", "motion"), ("Steady", "steady"))
+
+
+OWN_CHANGES = ("wheels", "gestures", "leds", "hardware", "extras")  # settings the trackball's buttons can change
 
 
 class GestureCompassWidget(QWidget):
@@ -522,6 +526,7 @@ class CustomFirmwarePanel(QWidget):
 
     ledColorsChanged = pyqtSignal(dict)  # Dict[int, QColor] for TrackballCanvas
     handRequested = pyqtSignal()  # change between left and right hand (left_hand.py)
+    rereadWanted = pyqtSignal()  # what is on the trackball isn't known any more: connect again
     settingsReset = pyqtSignal(dict)  # everything set to defaults; carries the old settings
     tapHoldDone = pyqtSignal()  # write the tap/hold slots
     configEdited = pyqtSignal()
@@ -1090,6 +1095,9 @@ class CustomFirmwarePanel(QWidget):
         self.cmb_led_idle.activated.connect(
             lambda _i: self.spn_led_idle.setValue(self.cmb_led_idle.currentData()))
         self.spn_led_idle.valueChanged.connect(self._show_led_idle)
+        self.spn_led_idle.setToolTip("In steps of 10 seconds")
+        self.spn_led_idle.editingFinished.connect(
+            lambda: self.spn_led_idle.setValue(-(-self.spn_led_idle.value() // 10) * 10))
         self._show_led_idle()
         self.led_idle_box = QWidget()
         ih = QHBoxLayout(self.led_idle_box)
@@ -1840,7 +1848,7 @@ class CustomFirmwarePanel(QWidget):
 
         self.btn_bootloader.setEnabled(not is_offline)
         self.btn_backup.setEnabled(not is_offline and client is not None)
-        telemetry = client.probe_telemetry() if client is not None else None
+        telemetry = client.probe_telemetry(strict=True) if client is not None else None
         if client is not None and serial is not None:
             self._installed = firmware_log.installed(model_id, serial, telemetry)
             self._show_flashed()
@@ -1959,12 +1967,34 @@ class CustomFirmwarePanel(QWidget):
         """Store wheel settings already written to the trackball."""
         self._commit(["wheels"])
 
+    def _take_over_own_changes(self, parts: List[str]) -> None:
+        """The trackball's buttons change settings too (DPI step, drag scroll on and off, brightness):
+        show those in these parts, which are about to be written, unless they were changed here as well."""
+        if self._saved_snapshot is None:
+            return
+        client, now = self.client, CustomFwConfig()
+        if "wheels" in parts:
+            now.wheels = client.read_wheels()
+        if "gestures" in parts:
+            now.gestures = client.read_gestures()
+        if "leds" in parts:
+            now.leds = client.read_leds()
+        if "hardware" in parts or "extras" in parts:
+            now.hardware = client.read_hardware()
+            if client.has_extras:
+                now.extras, now.hardware.sensor_angle_deg = client.read_extras()
+        theirs, mine = now.to_dict(), self.ui_snapshot()
+        merged = {p: overlay(self._saved_snapshot[p], mine[p], theirs[p]) for p in parts if p in OWN_CHANGES}
+        if any(merged[p] != mine[p] for p in merged):
+            self.load_config_into_ui(CustomFwConfig.from_dict({**mine, **merged}))
+
     def store(self, parts: List[str]) -> None:
         """Write and store only these parts as shown; the others stay as they are."""
         if self.client is None or not parts:
             return
-        cfg, client = self.collect_config_from_ui(), self.client
         parts = list(parts)
+        self._take_over_own_changes(parts)
+        cfg, client = self.collect_config_from_ui(), self.client
         if "wheels" in parts:
             client.write_wheels(cfg.wheels)
         if "gestures" in parts:
@@ -2321,7 +2351,7 @@ class CustomFirmwarePanel(QWidget):
             self.cfg.leds.pulse_gesture = self.chk_pulse_gesture.isChecked()
             self.cfg.leds.pulse_layers = self.chk_pulse_layers.isChecked()
             self.cfg.leds.pulse_sniper = self.chk_pulse_sniper.isChecked()
-        self.cfg.leds.idle_timeout_sec = self.spn_led_idle.value()
+        self.cfg.leds.idle_timeout_sec = -(-self.spn_led_idle.value() // 10) * 10  # as it is stored
         if tel is not None and tel.has_led_ext:  # else keep the values
             self.cfg.leds.idle_dim = self.chk_led_dim.isChecked()
             self.cfg.leds.sniper_color = self.chk_led_sniper.isChecked()
@@ -2701,6 +2731,10 @@ class CustomFirmwarePanel(QWidget):
         old, hw = copy.deepcopy(self._saved_snapshot), self.cfg.hardware
         try:
             self.client.reset_defaults()
+        except Exception as exc:
+            QMessageBox.warning(self, "Reset Failed", str(exc))
+            return
+        try:
             self.cfg = self.client.read_all()
             if hw.mirrored or hw.left_handed:  # the button map stays, so the hand and its wheels do too
                 self.cfg.hardware.mirrored, self.cfg.hardware.left_handed = hw.mirrored, hw.left_handed
@@ -2714,4 +2748,8 @@ class CustomFirmwarePanel(QWidget):
             self.settingsReset.emit(old)
             self.statusMessage.emit("Reset the settings to defaults.")
         except Exception as exc:
-            QMessageBox.warning(self, "Reset Failed", str(exc))
+            QMessageBox.warning(self, "Settings reset", "The settings are reset, but the trackball didn't answer "
+                                f"afterwards. Kloopy reads them again.\n{exc}")
+            self.rereadWanted.emit()
+            if self.client is not None and old:
+                self.settingsReset.emit(old)

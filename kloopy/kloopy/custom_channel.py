@@ -1169,10 +1169,23 @@ class CustomChannelClient:
         self.has_sysinfo = False
         self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
 
-    def probe_telemetry(self) -> Optional[LiveTelemetry]:
-        try:
-            resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
-        except Exception:
+    def probe_telemetry(self, strict: bool = False) -> Optional[LiveTelemetry]:
+        """None: not Kloopy's firmware, or no answer. strict: no answer, also not to a second try, raises
+        HidDeviceError, for where it would be taken for Ploopy's own firmware."""
+        from .hid_device import DeviceRejected, HidDeviceError
+
+        for left in (1, 0) if strict else (0,):
+            try:
+                resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_INFO)
+                break
+            except DeviceRejected:
+                return None
+            except HidDeviceError:
+                if strict and not left:
+                    raise
+            except Exception:
+                return None
+        else:
             return None
         if len(resp) < 13 or resp[0] == 0xFF or bytes(resp[3:6]) != CUSTOM_MAGIC:
             return None
@@ -1521,7 +1534,7 @@ class CustomChannelClient:
             VAL_LEDS_LAYERS,
             max(0, min(255, l.brightness)),
             flags,
-            max(0, min(255, l.idle_timeout_sec // 10)),
+            max(0, min(255, -(-l.idle_timeout_sec // 10))),  # rounded up: 0 is never
             *hs_bytes,
             l.gesture_hs[0] & 0xFF,
             l.gesture_hs[1] & 0xFF,

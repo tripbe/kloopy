@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .custom_channel import CustomFwConfig
-from .reconnect import REOPENED
+from .reconnect import REOPENED, overlay
 
 AT_ONCE = "at_once"
 ON_SAVE = "on_save"
@@ -224,6 +224,9 @@ class SavingMixin:
                 self._report(f"Not saved on the trackball: {exc}", 10000)
                 return False
             self._report(f"Saved: {what_changed(old, now)}.", 4000)
+            # with what the trackball's own buttons had changed; Undo leaves that alone
+            stored = panel.ui_snapshot()
+            old, now = {p: overlay(now[p], old[p], stored[p]) for p in parts}, stored
         self._settings_failed = None
         panel.undo_base = {**now, DRAFT: base[DRAFT]}
         self._push_undo(lambda: self._restore_settings(old))

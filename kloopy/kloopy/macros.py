@@ -210,12 +210,12 @@ def decode_macro(data: bytes) -> List[MacroStep]:
         elif op == SS_DELAY:
             j = i + 2
             digits = ""
-            while j < len(data) and chr(data[j]).isdigit():
+            while j < len(data) and 0x30 <= data[j] <= 0x39:
                 digits += chr(data[j])
                 j += 1
             if j < len(data) and data[j] == ord("|"):
                 j += 1
-            steps.append(MacroStep("delay", int(digits or "0")))
+            steps.append(MacroStep("delay", min(MAX_DELAY_MS, int(digits[-9:] or "0"))))
             i = j
         else:
             i += 2  # unknown command: skip it like the firmware would

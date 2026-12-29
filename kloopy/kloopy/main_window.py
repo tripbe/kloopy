@@ -765,6 +765,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         self.custom_fw_panel.chk_accel_en.toggled.connect(lambda _on: self._update_accel_hints())
         self._init_left_hand()
         self.custom_fw_panel.settingsReset.connect(self._on_settings_reset)
+        self.custom_fw_panel.rereadWanted.connect(self.reconnect_device)
         self.custom_fw_panel.tapHoldDone.connect(self._save_taphold)
         self._settings_timer = QTimer(self)
         self._settings_timer.setInterval(TICK_MS)
@@ -1400,6 +1401,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                         )
             else:
                 discovered: List[DiscoveredDevice] = self._find_trackballs()
+                self._listed_serials = {d.path: d.serial for d in discovered}
                 for d, label in zip(discovered, device_labels(discovered)):
                     self.device_combo.addItem(label, ("hid", d.model.model_id, d.path))
                     self.device_combo.setItemData(
@@ -1436,12 +1438,14 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         return next((i for i in range(self.device_combo.count())
                      if self.device_combo.itemData(i) == ("mock", model_id, None)), 0)
 
+    _listed_serials: Dict[str, str] = {}  # path in the Trackball list -> serial number
+
     def _find_trackballs(self) -> List[DiscoveredDevice]:
         return list_connected_ploopy_devices()
 
     @staticmethod
     def _device_for(found: DiscoveredDevice) -> PloopyDevice:
-        return PloopyDevice(device_path=found.path, model=found.model)
+        return PloopyDevice(device_path=found.path, model=found.model, serial=found.serial)
 
     # ---- the user's names for the trackballs (trackball_names.py) ----
     def _real_device(self):
@@ -1526,7 +1530,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
         self.model = model
         if hid_path is not None:
-            self.device = PloopyDevice(device_path=hid_path, model=model)
+            self.device = PloopyDevice(device_path=hid_path, model=model, serial=self._listed_serials.get(hid_path, ""))
             if isinstance(self.kde_mouse, MockKdeMouseBackend):
                 self.kde_mouse = KWinMouseBackend()
         else:
@@ -1574,7 +1578,19 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         except HidDeviceError as exc:
             self._report(f"Could not read macros: {exc}", 6000)
             slots = []
+        self._macros_unread = bool(info.macro_count) and not slots
         self.macro_editor.set_slots(self.device if slots else None, slots, info.macro_buffer_size)
+
+    _macros_unread = False  # the trackball has macros, but which wasn't readable
+
+    def _need_macros(self) -> None:
+        """Before writing macros: know the ones that are there, as all are written at once. Raises
+        HidDeviceError when they still can't be read."""
+        if self._macros_unread and getattr(self.device, "info", None):
+            self._load_macros(self.device.info)
+        if self._macros_unread:
+            raise HidDeviceError("The macros on the trackball couldn't be read, so none were written. "
+                                 "Unplug the trackball, plug it in again and try once more.")
 
     def _current_macros(self) -> Optional[List[MacroSlot]]:
         """Saved macros for profiles/backups; None when there are none to keep."""
@@ -1583,6 +1599,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
     def _write_macros(self, slots: List[MacroSlot]) -> None:
         """Write macros (padded/trimmed to the device's slot count) and show them."""
+        self._need_macros()
         n = self._macro_count
         slots = list(slots[:n]) + [MacroSlot() for _ in range(n - min(n, len(slots)))]
         size = self.device.info.macro_buffer_size if getattr(self.device, "info", None) else 0
@@ -2873,8 +2890,14 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                     4000,
                 )
             except HidDeviceError as exc:
+                try:  # show what the trackball has
+                    old = self.device.get_keycode(layer, col)
+                except HidDeviceError:
+                    pass
+                self.keymap[layer][col] = self._saved_keymap[layer][col] = old
                 self._warn("HID Write Error", str(exc))
-                self.status_badge.setText("Disconnected")
+                if not self.device.connected:
+                    self.status_badge.setText("Disconnected")
         else:
             self._report(
                 f"Offline preview updated: L{layer} #{col + 1} {btn_name} -> {format_keycode(kc)}",
@@ -2909,8 +2932,17 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             try:
                 self.device.set_keymap(self.keymap)
             except HidDeviceError as exc:
+                self.keymap = before
+                try:  # a part may have been written
+                    self._saved_keymap = self.device.get_keymap()
+                    if not self._holding():
+                        self.keymap = [list(r) for r in self._saved_keymap]
+                except HidDeviceError:
+                    pass
+                self._refresh_canvas_and_summary()
                 self._warn("HID Write Error", str(exc))
-                self.status_badge.setText("Disconnected")
+                if not self.device.connected:
+                    self.status_badge.setText("Disconnected")
                 return False
         self._saved_keymap = [list(r) for r in self.keymap]
         self._refresh_canvas_and_summary()
@@ -3290,7 +3322,11 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         profile = self._full_profile("snapshot")
         profile.keymap = [list(r) for r in self.keymap]
         profile.layer_names = list(self.layer_names)
-        profile.macros = copy.deepcopy(self.macro_editor.saved_slots()) if self._macro_count else None
+        try:
+            self._need_macros()
+            profile.macros = copy.deepcopy(self.macro_editor.saved_slots()) if self._macro_count else None
+        except HidDeviceError:
+            profile.macros = None
         if self._has_custom_fw:
             try:  # what is on the trackball, not unsaved edits in the window
                 profile.custom_config = self.custom_fw_panel.client.read_all()
@@ -3317,6 +3353,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
         if profile.macros is not None:
             if self._macro_count:
                 try:
+                    self._need_macros()
                     slots = copy.deepcopy(profile.macros)
                     # a usevia.app file has no macro names: a macro that stays the same keeps yours
                     for new, old in zip(slots, self.macro_editor.saved_slots()):
@@ -3606,6 +3643,11 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
 
     def _apply_layer_import(self, profile, mapping: Dict[int, int], path: Path) -> bool:
         """Write only the chosen layers, their wheel turning and the macros they use."""
+        try:
+            self._need_macros()  # the ones a layer brings go into empty slots
+        except HidDeviceError as exc:
+            self._warn("Layers Not Imported", str(exc))
+            return False
         current = self.macro_editor.saved_slots() if self._macro_count else []
         plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col)
         plan.notes += self._match_hand(plan, profile, mapping)
@@ -3616,10 +3658,11 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
                 slots[i] = m
             self._write_macros(slots)
         targets = sorted(set(mapping.values()))
-        self._write_full_keymap(
+        if not self._write_full_keymap(
             plan.keymap, record_undo=False, status_msg=f"Imported layer(s) {', '.join(map(str, targets))} from {path.name} "
                                     f"(backup: {backup.name})",
-        )
+        ):
+            return False
         for dst, name in plan.names.items():
             self._set_layer_name(dst, "" if self._is_default_name(dst, name) else name)
         self._import_action_names(plan.action_names)
@@ -4002,7 +4045,7 @@ class MainWindow(TrainingMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin,
             return self.device if self.device is source_device and self.device.connected else None
 
         def open_device(found: DiscoveredDevice):
-            dev = PloopyDevice(device_path=found.path, model=found.model)
+            dev = self._device_for(found)
             try:
                 dev.connect()
                 # connect() looks for the model elsewhere when the path is gone: that could be the source
