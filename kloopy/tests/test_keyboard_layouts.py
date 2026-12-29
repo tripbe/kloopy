@@ -128,8 +128,9 @@ class DetectTests(unittest.TestCase):
             for hkl, want in ((0x04070409, "de"), (0x04090407, "us"), (0x0809_0809, "gb"), (-0x0FFDFBF7, None)):
                 windll.user32.GetKeyboardLayout.return_value = hkl
                 self.assertEqual(real_detect_layout(), want)
-        with mock.patch.object(sys, "platform", "darwin"):
-            self.assertIsNone(real_detect_layout())
+        for name, want in (("", None), ("German", "de-mac"), ("Klingon", None)):
+            with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(kl, "_mac_active", lambda: name):
+                self.assertEqual(real_detect_layout(), want)
 
 
 class PageTests(unittest.TestCase):
