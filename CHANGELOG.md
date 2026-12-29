@@ -78,11 +78,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   recording (Win+R, Alt+Tab), no lone Win or Alt key stays in the macro.
 - **Fixed: Kloopy crashed when it quit**, after its window had closed. Your settings were not affected.
 
-Known problems, planned for 0.7.1:
+Good to know:
 
-- "Open a program…" may not work on Windows and macOS. If the launcher doesn't open or stays empty, try "Wait Longer" in
-  the Try It window, or add short waits between the first steps.
-- Recording a macro was reported not to work on Windows. "+ Text…" and "+ Key / Shortcut…" add the same steps by hand.
+- "Open a program…" waits a moment for the launcher (Alt+F2, Win+R or Cmd+Space). If it opens too slowly on your computer,
+  click "Wait Longer" in the Try It window.
+- A macro is only on the trackball after you click "Save Macros".
 
 ## 0.6.0 (2026-12-28)
 

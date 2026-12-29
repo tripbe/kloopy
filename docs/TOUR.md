@@ -132,6 +132,16 @@ and profiles and backups include macros.
 "+ Start a Program…" adds all the steps that open a program by its name: Alt+F2 on Linux, Win+R on
 Windows, Cmd+Space on macOS, then the name and Enter. If the program doesn't start, make the waits longer.
 
+**Scripts, or programs without a launcher:** use a shortcut of your own. Put any free shortcut on a button, a gesture or a
+wheel, for example Shift+F12, and give the same shortcut to the program or script in your system's settings:
+
+- KDE Plasma: System Settings, Shortcuts, add an application or a command.
+- Windows: Properties of a shortcut on the desktop or in the Start menu, "Shortcut key". It takes Ctrl+Alt with a letter,
+  or function keys.
+- macOS 12 or later: the Shortcuts app, in the details of a shortcut, "Add Keyboard Shortcut".
+
+This needs no macro and works without Kloopy running.
+
 **Keyboard layout of the computer** makes text come out as you wrote it: US, German (with or without dead keys), UK or
 French, for Linux and Windows. A macro's text is right only on a computer with that layout.
 

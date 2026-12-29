@@ -7,7 +7,7 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 
 - **"Open a program…" and recording a macro**: reported on 2026-12-28 as not working (Windows; the first also on macOS).
-  Tested again by the user on 2026-12-29 with 0.7.0: everything works. No code was changed for it; the cause of the first
+  Tested again by the user on 2026-12-29 with 0.7.0: everything works, on the Mac too. No code was changed for it; the cause of the first
   report is not known. Perhaps the macros were never saved: the button was called "Done" until `1bea817`.
 - **Windows app without Qt's OpenSSL plugin** (8 MB; done in `packaging/windows/kloopy.spec`). Left: build it, look that
   the three files are gone, then test downloads and the GitHub build from the app.
@@ -28,21 +28,13 @@ keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware need
   "Convert for another system" does.
 - Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
 
-## Launch keys: start programs and scripts through the system's shortcuts (0.8, agreed 2026-12-29)
+## Start programs and scripts with a shortcut of your own (0.8, agreed 2026-12-29)
 
-The trackball only presses a key combination; the system decides what it starts (KDE: System Settings, Shortcuts; Windows:
-"Shortcut key" of a Start menu or desktop shortcut; macOS 12 or later: the Shortcuts app). Kloopy itself never starts
-programs, needs no macro slot for this, and it works without Kloopy running. No new firmware expected.
+Works today without new code: put any free shortcut on a button, gesture or wheel and assign the same one to a program or
+script in the system's settings. Tried by the user on KDE with Shift+F12. Kloopy itself never starts programs.
 
-- Actions "Launch 1" to "Launch 8" for buttons, gestures and wheels, with a name of the user's own that the guide shows too.
-- First find the keys, per system: F13 to F24 are the same on every layout, but Linux gives some of them other meanings
-  and Macs only know them up to about F20. Test on KDE, then Windows and macOS.
-- A short guide for each system, with a button that opens the right settings page where possible.
-- "Press it now": after a few seconds the trackball sends the key, so the system's shortcut field can record it. Check
-  whether the firmware can already do this; otherwise the user presses the trackball button.
-- Not at first: creating the system's shortcuts from Kloopy.
-
-"Open a program…" stays as the way without any setup.
+- No fixed "Launch" keys: the user picks the shortcut. (KDE's settings didn't take F14.)
+- The tip is in the tour and the help (built). Left: try the steps on Windows and macOS.
 
 ## Guided training: learn the trackball by playing (0.7, agreed 2026-12-28)
 
