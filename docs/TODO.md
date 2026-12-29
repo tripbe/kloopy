@@ -4,6 +4,15 @@ Planned features that are agreed in principle but not started. Platform work
 (Windows, macOS, GNOME) is tracked in [PLATFORMS.md](PLATFORMS.md#still-to-do). Ideas that are
 not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
+## Release plan (2026-12-29)
+
+- **0.8:** switch to this computer's system with one click; keyboard layout for buttons, gestures and wheels; Mac keyboard
+  layouts; then a thorough code review of the app and the firmware, with its findings fixed before the release. No new
+  firmware is planned; a finding in the firmware would change that.
+- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. No new features.
+- **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
+- **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system, more games.
+
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 
 - **"Open a program…" and recording a macro**: reported on 2026-12-28 as not working (Windows; the first also on macOS).
