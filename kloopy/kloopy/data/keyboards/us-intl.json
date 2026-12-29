@@ -1,0 +1,12 @@
+{
+  "name": "US International, with dead keys",
+  "plain": ["`1234567890-=", "qwertyuiop[]", "asdfghjkl;'\\", "zxcvbnm,./"],
+  "shift": ["~!@#$%^&*()_+", "QWERTYUIOP{}", "ASDFGHJKL:\"|", "ZXCVBNM<>?"],
+  "iso": "",
+  "altgr": {},
+  "altgr_shift": {},
+  "dead": "`'~^\"",
+  "xkb": ["us(intl)"],
+  "windows": [],
+  "note": "Windows gives it no number of its own, so it is only found on Linux."
+}

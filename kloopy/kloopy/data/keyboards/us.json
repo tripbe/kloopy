@@ -1,0 +1,11 @@
+{
+  "name": "US",
+  "plain": ["`1234567890-=", "qwertyuiop[]", "asdfghjkl;'\\", "zxcvbnm,./"],
+  "shift": ["~!@#$%^&*()_+", "QWERTYUIOP{}", "ASDFGHJKL:\"|", "ZXCVBNM<>?"],
+  "iso": "",
+  "altgr": {},
+  "altgr_shift": {},
+  "dead": "",
+  "xkb": ["us", "us(altgr-weur)", "us(altgr-intl)"],
+  "windows": ["0409"]
+}

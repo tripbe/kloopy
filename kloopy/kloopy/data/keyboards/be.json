@@ -1,0 +1,11 @@
+{
+  "name": "Belgian",
+  "plain": ["²&é\"'(§è!çà)-", "azertyuiop $", "qsdfghjklmùµ", "wxcvbn,;:="],
+  "shift": ["³1234567890°_", "AZERTYUIOP *", "QSDFGHJKLM%£", "WXCVBN?./+"],
+  "iso": "<>",
+  "altgr": {"|": "1", "@": "2", "#": "3", "^": "6", "{": "9", "}": "0", "[": "[", "]": "]", "€": "e", "`": "\\", "~": "/", "\\": "iso"},
+  "altgr_shift": {},
+  "dead": "`~",
+  "xkb": ["be"],
+  "windows": ["080C", "0813"]
+}

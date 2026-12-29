@@ -1,0 +1,12 @@
+{
+  "name": "Italian",
+  "plain": ["\\1234567890'ì", "qwertyuiopè+", "asdfghjklòàù", "zxcvbnm,.-"],
+  "shift": ["|!\"£$%&/()=?^", "QWERTYUIOPé*", "ASDFGHJKLç°§", "ZXCVBNM;:_"],
+  "iso": "<>",
+  "altgr": {"@": ";", "#": "'", "[": "[", "]": "]", "€": "e"},
+  "altgr_shift": {"{": "[", "}": "]"},
+  "dead": "",
+  "xkb": ["it"],
+  "windows": ["0410"],
+  "note": "Without ~ and `, which Windows has no key for."
+}

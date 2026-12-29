@@ -1,0 +1,11 @@
+{
+  "name": "UK",
+  "plain": ["`1234567890-=", "qwertyuiop[]", "asdfghjkl;'#", "zxcvbnm,./"],
+  "shift": ["¬!\"£$%^&*()_+", "QWERTYUIOP{}", "ASDFGHJKL:@~", "ZXCVBNM<>?"],
+  "iso": "\\|",
+  "altgr": {"€": "4"},
+  "altgr_shift": {},
+  "dead": "",
+  "xkb": ["gb"],
+  "windows": ["0809"]
+}

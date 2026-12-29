@@ -1,0 +1,7 @@
+{
+  "name": "German, no dead keys",
+  "based_on": "de",
+  "dead": "",
+  "xkb": ["de(nodeadkeys)", "at(nodeadkeys)"],
+  "windows": []
+}

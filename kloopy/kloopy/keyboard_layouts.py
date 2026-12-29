@@ -11,20 +11,24 @@ they are stored ("stored"), both ways. The firmware knows nothing about it.
   their place (on a French keyboard they need Shift, but shortcuts go by the key).
 - A dead key (^ on a German keyboard) is followed by a space, which makes it appear at once.
 
+Each keyboard is a file in data/keyboards/, so a new one needs no code (README.md there).
 The tables are for Linux and Windows. Macs place some characters elsewhere (@ on a German Mac is Option+L).
 """
 
 from __future__ import annotations
 
 import configparser
+import json
+import logging
 import os
 import re
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .macros import MacroError, MacroSlot, MacroStep
+from .resources import DATA_DIR
 
 ALTGR, SHIFT, SPACE, ISO_KEY = 0xE6, 0xE1, 0x2C, 0x64
 US = "us"
@@ -39,43 +43,54 @@ _HID = ([0x35, *range(0x1E, 0x28), 0x2D, 0x2E]
         + [0x1D, 0x1B, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38])
 
 
+KEYBOARDS_DIR = DATA_DIR / "keyboards"
+ISO = "iso"  # in the files: the key that US keyboards don't have
+
+
 @dataclass(frozen=True)
 class Layout:
+    """One file of data/keyboards/. A space in a row: no character that Linux and Windows agree on."""
+
     key: str
     name: str
     plain: str
     shift: str
-    iso: str  # the extra key: alone, with Shift
-    altgr: Dict[str, object]  # character → the US character of its key, or ISO_KEY
-    dead: str = ""  # characters among plain, shift and altgr that wait for the next key
+    iso: str = ""  # the extra key: alone, with Shift
+    altgr: Dict[str, str] = field(default_factory=dict)  # character → the US character of its key, or "iso"
+    altgr_shift: Dict[str, str] = field(default_factory=dict)
+    dead: str = ""  # characters that wait for the next key
+    xkb: Tuple[str, ...] = ()  # Linux: "de", or with a variant "de(nodeadkeys)"
+    windows: Tuple[str, ...] = ()  # Windows: the layout's number, "0407"
 
 
-LAYOUTS: Dict[str, Layout] = {lay.key: lay for lay in (
-    Layout(US, "US", _US_PLAIN, _US_SHIFT, "", {}),
-    Layout("de", "German",
-           "^1234567890ß´" + "qwertzuiopü+" + "asdfghjklöä#" + "yxcvbnm,.-",
-           "°!\"§$%&/()=?`" + "QWERTZUIOPÜ*" + "ASDFGHJKLÖÄ'" + "YXCVBNM;:_",
-           "<>",
-           {"{": "7", "[": "8", "]": "9", "}": "0", "\\": "-", "@": "q", "€": "e", "~": "]", "|": ISO_KEY,
-            "²": "2", "³": "3", "µ": "m"},
-           "^´`"),
-    Layout("gb", "UK",
-           "`1234567890-=" + "qwertyuiop[]" + "asdfghjkl;'#" + "zxcvbnm,./",
-           "¬!\"£$%^&*()_+" + "QWERTYUIOP{}" + "ASDFGHJKL:@~" + "ZXCVBNM<>?",
-           "\\|",
-           {"€": "4"}),
-    Layout("fr", "French",
-           "²&é\"'(-è_çà)=" + "azertyuiop\x00$" + "qsdfghjklmù*" + "wxcvbn,;:!",
-           "\x001234567890°+" + "AZERTYUIOP¨£" + "QSDFGHJKLM%µ" + "WXCVBN?./§",
-           "<>",
-           # not ~ and `: dead keys on Windows, but not on Linux. ^ has a second key that is dead on both
-           {"#": "3", "{": "4", "[": "5", "|": "6", "\\": "8", "^": "9", "@": "0", "]": "-",
-            "}": "=", "€": "e"},
-           "¨"),
-)}
+def read_layout(path: Path) -> Layout:
+    """ValueError for a file that can't be right."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if "based_on" in data:
+        base = json.loads((path.parent / f"{data['based_on']}.json").read_text(encoding="utf-8"))
+        data = {**base, **data}
+    lay = Layout(path.stem, data["name"], "".join(data["plain"]), "".join(data["shift"]), data.get("iso", ""),
+                 data.get("altgr", {}), data.get("altgr_shift", {}), data.get("dead", ""), tuple(data.get("xkb", ())),
+                 tuple(data.get("windows", ())))
+    on = {*lay.altgr.values(), *lay.altgr_shift.values()}
+    if (len(lay.plain), len(lay.shift)) != (len(_HID), len(_HID)) or len(lay.iso) not in (0, 2) \
+            or not on <= {ISO, *_US_PLAIN}:
+        raise ValueError(f"{path.name}: rows or keys are wrong")
+    return lay
 
 
-LAYOUTS["de-nodead"] = replace(LAYOUTS["de"], key="de-nodead", name="German, no dead keys", dead="")
+def _read_all(folder: Path) -> Dict[str, Layout]:
+    """US first, the others by name. A file that can't be read is left out."""
+    found = {US: Layout(US, "US", _US_PLAIN, _US_SHIFT, xkb=("us",), windows=("0409",))}
+    for path in sorted(folder.glob("*.json")):
+        try:
+            found[path.stem] = read_layout(path)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logging.getLogger("kloopy").warning("Keyboard layout left out: %s (%s)", path.name, exc)
+    return dict(sorted(found.items(), key=lambda kv: (kv[0] != US, kv[1].name)))
+
+
+LAYOUTS: Dict[str, Layout] = _read_all(KEYBOARDS_DIR)
 
 Atom = Tuple[Tuple[str, object], ...]  # what one character is stored as, as (kind, value) of its steps
 
@@ -85,7 +100,7 @@ def _atoms(lay: Layout) -> Dict[str, Atom]:
     out: Dict[str, Atom] = {c: (("text", c),) for c in " \n\t"}
 
     def add(char: str, atom: Atom) -> None:
-        if char != "\x00":
+        if char != " ":
             out.setdefault(char, atom + ((("text", " "),) if char in lay.dead else ()))
 
     for typed, stored in ((lay.plain, _US_PLAIN), (lay.shift, _US_SHIFT)):
@@ -94,9 +109,11 @@ def _atoms(lay: Layout) -> Dict[str, Atom]:
     for i, char in enumerate(lay.iso):
         tap = (("tap", ISO_KEY),)
         add(char, (("down", SHIFT), *tap, ("up", SHIFT)) if i else tap)
-    for char, on in lay.altgr.items():
-        code = on if isinstance(on, int) else _HID[_US_PLAIN.index(on)]
-        add(char, (("down", ALTGR), ("tap", code), ("up", ALTGR)))
+    for chars, shift in ((lay.altgr, False), (lay.altgr_shift, True)):
+        for char, on in chars.items():
+            code = ISO_KEY if on == ISO else _HID[_US_PLAIN.index(on)]
+            keys = (("down", ALTGR), ("tap", code), ("up", ALTGR))
+            add(char, (("down", SHIFT), *keys, ("up", SHIFT)) if shift else keys)
     return out
 
 
@@ -211,15 +228,12 @@ def stored_slot(slot: MacroSlot) -> MacroSlot:
     return MacroSlot(slot.name, to_stored(slot.steps, slot.layout), known(slot.layout))
 
 
-_WINDOWS = {0x0409: US, 0x0407: "de", 0x0809: "gb", 0x040C: "fr"}
+_WINDOWS = {int(number, 16): lay.key for lay in LAYOUTS.values() for number in lay.windows}
+_XKB = {name: lay.key for lay in LAYOUTS.values() for name in lay.xkb}
 
 
 def _from_xkb(layout: str, variant: str) -> Optional[str]:
-    layout = {"at": "de"}.get(layout, layout)
-    if layout == "de" and variant == "nodeadkeys":
-        return "de-nodead"
-    ours = {"us": ("", "altgr-weur", "altgr-intl"), "de": ("",), "gb": ("",), "fr": ("",)}
-    return layout if variant in ours.get(layout, ()) else None
+    return _XKB.get(f"{layout}({variant})" if variant else layout)
 
 
 def detect() -> Optional[str]:
