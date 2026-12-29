@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from .glyphs import BOTH, CCW, CW
+from .keyboard_layouts import US, meant_code, stored_code
 from .keycodes import (
     QK_LCTL,
     QK_LGUI,
@@ -1162,12 +1163,20 @@ class CustomChannelClient:
     def __init__(self, xfer_fn) -> None:
         """`xfer_fn(cmd, *args) -> bytes` sends a 32-byte VIA command and returns 32-byte reply."""
         self._xfer = xfer_fn
+        self._device = getattr(xfer_fn, "__self__", None)
         # Set by probe_telemetry(); VAL_EXTRAS is only read/written when the firmware has it
         self.has_extras = False
         self.has_led_ext = self.has_layer_fx = self.has_dirs = self.has_more = self.has_long = False
         self.has_taphold = False
         self.has_sysinfo = False
         self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
+
+    # keys are what they mean on the computer's keyboard; the trackball holds what to press (key_layouts.py)
+    def _key(self, hi: int, lo: int) -> int:
+        return meant_code(_u16_be(hi, lo), getattr(self._device, "key_layout", US))
+
+    def _put_key(self, code: int) -> Tuple[int, int]:
+        return _put_u16_be(stored_code(code, getattr(self._device, "key_layout", US)))
 
     def probe_telemetry(self, strict: bool = False) -> Optional[LiveTelemetry]:
         """None: not Kloopy's firmware, or no answer. strict: no answer, also not to a second try, raises
@@ -1284,10 +1293,10 @@ class CustomChannelClient:
     def read_taphold(self, slot: int) -> TapHoldSlot:
         r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_TAPHOLD, slot & 0xFF)
         return TapHoldSlot(
-            tap=_u16_be(r[4], r[5]),
-            hold=_u16_be(r[6], r[7]),
-            double_tap=_u16_be(r[8], r[9]),
-            tap_hold=_u16_be(r[10], r[11]),
+            tap=self._key(r[4], r[5]),
+            hold=self._key(r[6], r[7]),
+            double_tap=self._key(r[8], r[9]),
+            tap_hold=self._key(r[10], r[11]),
             term_ms=r[12] * 10,
             movement=bool(r[13] & 0x01),
         )
@@ -1298,10 +1307,10 @@ class CustomChannelClient:
             PLOOPY_CUSTOM_CHANNEL,
             VAL_TAPHOLD,
             slot & 0xFF,
-            *_put_u16_be(s.tap),
-            *_put_u16_be(s.hold),
-            *_put_u16_be(s.double_tap),
-            *_put_u16_be(s.tap_hold),
+            *self._put_key(s.tap),
+            *self._put_key(s.hold),
+            *self._put_key(s.double_tap),
+            *self._put_key(s.tap_hold),
             max(0, min(255, (s.term_ms + 5) // 10)),
             0x01 if s.movement else 0,
         )
@@ -1390,11 +1399,11 @@ class CustomChannelClient:
             layers.append(
                 WheelLayerConfig(
                     left_mode=lr[4],
-                    left_cw=_u16_be(lr[5], lr[6]),
-                    left_ccw=_u16_be(lr[7], lr[8]),
+                    left_cw=self._key(lr[5], lr[6]),
+                    left_ccw=self._key(lr[7], lr[8]),
                     right_mode=lr[9],
-                    right_cw=_u16_be(lr[10], lr[11]),
-                    right_ccw=_u16_be(lr[12], lr[13]),
+                    right_cw=self._key(lr[10], lr[11]),
+                    right_ccw=self._key(lr[12], lr[13]),
                 )
             )
         return WheelSettings(
@@ -1436,11 +1445,11 @@ class CustomChannelClient:
             VAL_WHEEL_LAYER,
             layer & 0x07,
             wl.left_mode & 0x07,
-            *_put_u16_be(wl.left_cw),
-            *_put_u16_be(wl.left_ccw),
+            *self._put_key(wl.left_cw),
+            *self._put_key(wl.left_ccw),
             wl.right_mode & 0x07,
-            *_put_u16_be(wl.right_cw),
-            *_put_u16_be(wl.right_ccw),
+            *self._put_key(wl.right_cw),
+            *self._put_key(wl.right_ccw),
         )
 
     def write_wheels(self, w: WheelSettings) -> None:
@@ -1453,7 +1462,7 @@ class CustomChannelClient:
     def read_gestures(self) -> GestureSettings:
         r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_GESTURES)
         flags = r[3]
-        kcs = [_u16_be(r[5 + i * 2], r[6 + i * 2]) for i in range(8)]
+        kcs = [self._key(r[5 + i * 2], r[6 + i * 2]) for i in range(8)]
         return GestureSettings(
             enabled=bool(flags & 0x01),
             blink_on_trigger=bool(flags & 0x02),
@@ -1472,7 +1481,7 @@ class CustomChannelClient:
         )
         kc_bytes: List[int] = []
         for kc in g.keycodes[:8]:
-            kc_bytes.extend(_put_u16_be(kc))
+            kc_bytes.extend(self._put_key(kc))
         self._xfer(
             CMD_CUSTOM_SET_VALUE,
             PLOOPY_CUSTOM_CHANNEL,
@@ -1632,7 +1641,7 @@ class CustomChannelClient:
     def read_more(self) -> MoreSettings:
         r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MORE)
         return MoreSettings(
-            dragact2_keys=[_u16_be(r[7 + i * 2], r[8 + i * 2]) for i in range(4)],
+            dragact2_keys=[self._key(r[7 + i * 2], r[8 + i * 2]) for i in range(4)],
             dragact2_step=max(5, r[3]),
             dragact_pause_ms=r[4] * 10,
             dragact2_pause_ms=r[5] * 10,
@@ -1640,7 +1649,7 @@ class CustomChannelClient:
         )
 
     def write_more(self, m: MoreSettings) -> None:
-        keys = [b for kc in (list(m.dragact2_keys) + [0] * 4)[:4] for b in _put_u16_be(kc)]
+        keys = [b for kc in (list(m.dragact2_keys) + [0] * 4)[:4] for b in self._put_key(kc)]
         self._xfer(
             CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MORE,
             max(5, min(255, m.dragact2_step)),
@@ -1655,7 +1664,7 @@ class CustomChannelClient:
         keys = []
         for layer in range(8):
             row = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, layer)
-            keys.append([_u16_be(row[4 + i * 2], row[5 + i * 2]) for i in range(8)])
+            keys.append([self._key(row[4 + i * 2], row[5 + i * 2]) for i in range(8)])
         return LongFlicks(on=bool(r[4] & 1), limit=_u16_be(r[5], r[6]), keys=keys)
 
     def write_long(self, m: LongFlicks) -> None:
@@ -1663,7 +1672,7 @@ class CustomChannelClient:
                    *_put_u16_be(max(LONG_MIN, min(LONG_MAX, m.limit))))
         for layer, row in enumerate(m.keys[:8]):
             self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, layer,
-                       *(b for kc in row[:8] for b in _put_u16_be(0 if kc == 1 else kc)))
+                       *(b for kc in row[:8] for b in self._put_key(0 if kc == 1 else kc)))
 
     def read_extras(self) -> Tuple[ExtrasSettings, int]:
         """Returns (extras, full-range sensor angle in degrees)."""
@@ -1681,10 +1690,10 @@ class CustomChannelClient:
             scroll_trigger=(lock >> 4) & 0x03,
             layer_a=r[6] if r[6] <= 7 else DS_LAYER_OFF,
             layer_b=r[7] if r[7] <= 7 else DS_LAYER_OFF,
-            drag_action_keys=[_u16_be(r[8 + i * 2], r[9 + i * 2]) for i in range(4)],
+            drag_action_keys=[self._key(r[8 + i * 2], r[9 + i * 2]) for i in range(4)],
             drag_action_step=max(5, r[16]),
             taskswitch_mods=r[17] or MOD_LALT,
-            taskswitch_key=_u16_be(r[18], r[19]) or 0x002B,
+            taskswitch_key=self._key(r[18], r[19]) or 0x002B,
             taskswitch_hold_ms=r[20] * 10,
             mode_idle_s=0 if r[23] == _MODE_IDLE_NEVER else r[23] or MODE_IDLE_DEFAULT_S,
         )
@@ -1694,7 +1703,7 @@ class CustomChannelClient:
         lock = (e.caps_trigger & 0x03) | ((e.num_trigger & 0x03) << 2) | ((e.scroll_trigger & 0x03) << 4)
         key_bytes: List[int] = []
         for kc in e.drag_action_keys[:4]:
-            key_bytes.extend(_put_u16_be(kc))
+            key_bytes.extend(self._put_key(kc))
         self._xfer(
             CMD_CUSTOM_SET_VALUE,
             PLOOPY_CUSTOM_CHANNEL,
@@ -1707,7 +1716,7 @@ class CustomChannelClient:
             *key_bytes,
             max(5, min(255, e.drag_action_step)),
             (e.taskswitch_mods & 0xFF) or MOD_LALT,
-            *_put_u16_be(e.taskswitch_key & 0xFF),
+            *self._put_key(e.taskswitch_key & 0xFF),
             max(0, min(255, e.taskswitch_hold_ms // 10)),
             *_put_u16_be(max(-180, min(180, sensor_angle_deg))),
             min(MODE_IDLE_MAX_S, e.mode_idle_s) if e.mode_idle_s > 0 else _MODE_IDLE_NEVER,

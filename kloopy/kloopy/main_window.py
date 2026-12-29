@@ -91,8 +91,10 @@ from .devices import ALL_MODELS, DeviceModel, MODEL_APLUS, MODELS_BY_ID, buttons
 from .file_drop import FileDrop
 from .github_dialog import GitHubFilesDialog, read_capped
 from .github_files import GitHubError
+from .keyboard_layouts import US as US_LAYOUT
 from .keyboard_layouts import detect as detect_layout
 from .keyboard_layouts import known as known_layout
+from .keyboard_layouts import meant_keymap
 from .preset_preview import KIND_PRESETS, PreviewContext, detect_kind, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
@@ -3933,7 +3935,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, TrackballInfoMixin, TrayIconMi
                 raise HidDeviceError("the trackball's settings can't be read")
             wide = self.model.gesture_cells_col >= 0
             return KeptSettings(client.read_all(), tel,
-                                own_gesture_layers(self.model, self.device.get_keymap()) if wide else [])
+                                own_gesture_layers(self.model, self.device.get_keymap(), self.device.key_layout) if wide else [])
 
         def backup() -> Optional[str]:
             # VIA resets the button map when the firmware's build date changes, and holding a button
@@ -4182,12 +4184,14 @@ class MainWindow(TrainingMixin, SystemOfferMixin, TrackballInfoMixin, TrayIconMi
                 return f" Macros NOT restored ({exc}); import the pre_flash backup to get them back."
             return " Restored your macros."
 
-        if keymap is None and self._is_left() \
-                and self.keymap == self.model.factory_keymap_list(len(self.keymap)):
-            # the settings survive a flash: the new firmware's right-handed buttons don't fit them
+        layout = self.device.key_layout
+        if keymap is None and (self._is_left() or layout != US_LAYOUT) \
+                and self.keymap == meant_keymap(self.model.factory_keymap_list(len(self.keymap)), layout):
+            # the new firmware's buttons are for the right hand and a US keyboard
             self._write_full_keymap([self._layer_defaults(i).keys for i in range(len(self.keymap))], hold=False,
-                                    status_msg="Mirrored the default button map for the left hand.")
-            return "Reconnected. The button map has its defaults, for the left hand." + restore_macros()
+                                    status_msg="Set the default button map for your hand and keyboard.")
+            return ("Reconnected. The button map has its defaults" + (", for the left hand." if self._is_left() else ".")
+                    + restore_macros())
         if keymap is None:
             return "Reconnected. Button map left as the new firmware set it." + restore_macros()
         n = len(self.keymap)  # the new firmware's layer count

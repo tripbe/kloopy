@@ -50,6 +50,10 @@ keyboard. In macros this is solved (`keyboard_layouts.py`). No new firmware need
   "Convert for another system" does.
 - Profiles and presets need to say which layout they were made for (missing = US). Tap/hold slots and Drag Action keys count too.
 
+State 2026-12-29: the translation is in (`key_layouts.py`; `hid_device.py` and `custom_channel.py` translate when they
+read and write). Profiles and backups hold what a key means, so they need no layout field, and old files read as US.
+Still missing: the window part, to choose the layout and to ask what should happen to the shortcuts.
+
 ## Start programs and scripts with a shortcut of your own (0.8, agreed 2026-12-29)
 
 Works today without new code: put any free shortcut on a button, gesture or wheel and assign the same one to a program or

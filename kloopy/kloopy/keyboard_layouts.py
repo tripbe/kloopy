@@ -139,6 +139,25 @@ _KEYS = {key: _keys(lay) for key, lay in LAYOUTS.items()}
 _KEYS_BACK = {key: {to: code for code, to in keys.items()} for key, keys in _KEYS.items()}
 
 
+def _basic_part(code: int) -> bool:
+    """Whether the low byte is a key: alone, with modifiers, or the tap of a Mod-Tap or Layer-Tap key."""
+    return 0 <= code < 0x5000
+
+
+def stored_code(code: int, key: str) -> int:
+    """The keycode the trackball needs so that a computer with this layout gets `code`, named as on a US keyboard."""
+    return code & 0xFF00 | _KEYS[known(key)].get(code & 0xFF, code & 0xFF) if _basic_part(code) else code
+
+
+def meant_code(code: int, key: str) -> int:
+    """The other way round: what a stored keycode does on a computer with this layout."""
+    return code & 0xFF00 | _KEYS_BACK[known(key)].get(code & 0xFF, code & 0xFF) if _basic_part(code) else code
+
+
+def meant_keymap(rows: Iterable[Sequence[int]], key: str) -> List[List[int]]:
+    return [[meant_code(c, key) for c in row] for row in rows]
+
+
 def _key_step(step: MacroStep, keys: Dict[int, int]) -> MacroStep:
     return MacroStep(step.kind, keys.get(int(step.value), step.value)) if step.kind in ("tap", "down", "up") else step
 
@@ -236,9 +255,22 @@ def _from_xkb(layout: str, variant: str) -> Optional[str]:
     return _XKB.get(f"{layout}({variant})" if variant else layout)
 
 
+def _kde_active() -> int:
+    """Which of the layouts set up in Plasma is on: 0 for the first one, also if it can't be asked."""
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusMessage
+
+        ask = QDBusMessage.createMethodCall("org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts", "getLayout")
+        ask.setAutoStartService(False)
+        got = QDBusConnection.sessionBus().call(ask, timeout=500).arguments()
+        return got[0] if len(got) == 1 and type(got[0]) is int and got[0] >= 0 else 0
+    except (ImportError, RuntimeError):
+        return 0
+
+
 def detect() -> Optional[str]:
     """The layout this computer seems to use, to suggest it; None if unknown or not in our list.
-    On Linux the first one that is set up, as the active one can't be asked for everywhere."""
+    On KDE the active one, elsewhere on Linux the first one that is set up."""
     if sys.platform == "win32":
         try:
             import ctypes
@@ -253,8 +285,11 @@ def detect() -> Optional[str]:
         kde = configparser.ConfigParser(strict=False, interpolation=None)
         kde.read(Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kxkbrc", encoding="utf-8")
         if kde.get("Layout", "Use", fallback="") == "true" and kde.get("Layout", "LayoutList", fallback=""):
-            return _from_xkb(*(kde.get("Layout", k, fallback="").split(",")[0].strip()
-                               for k in ("LayoutList", "VariantList")))
+            lists = [kde.get("Layout", k, fallback="").split(",") for k in ("LayoutList", "VariantList")]
+            n = _kde_active()
+            if n >= len(lists[0]):
+                n = 0
+            return _from_xkb(*(names[n].strip() if n < len(names) else "" for names in lists))
         system = Path("/etc/X11/xorg.conf.d/00-keyboard.conf").read_text(encoding="utf-8")
     except (OSError, ValueError, configparser.Error):
         return None
@@ -262,4 +297,5 @@ def detect() -> Optional[str]:
     return _from_xkb(found.get("Layout", ""), found.get("Variant", ""))
 
 
-__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "known", "stored_slot", "to_stored", "to_typed", "typed_slot"]
+__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "known", "meant_code", "meant_keymap", "stored_code",
+           "stored_slot", "to_stored", "to_typed", "typed_slot"]

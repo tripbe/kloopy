@@ -91,7 +91,8 @@ from .devices import (
     model_for_usb,
     with_gesture_cells,
 )
-from . import platform_support
+from . import key_layouts, platform_support
+from .keyboard_layouts import US, meant_code, meant_keymap, stored_code
 
 RAW_USAGE_PAGE = 0xFF60  # QMK raw HID interface
 RAW_USAGE = 0x61
@@ -503,6 +504,7 @@ class PloopyDevice:
         self.timeout_s = timeout_s
         self._t = None  # _HidrawTransport or _HidapiTransport while connected
         self.info: Optional[DeviceInfo] = None
+        self.key_layout = US  # the computer's keyboard; keys are translated when read and written (key_layouts.py)
         self._serial = serial  # of the trackball it is for, "" = any; never shown or logged
         # Gesture event reports (custom_channel.EVT_*) that arrive while waiting for a reply
         # go here instead of being taken for the reply; None drops them.
@@ -542,6 +544,7 @@ class PloopyDevice:
         self._t = _open_transport(path)
 
         self.device_path, self._serial = path, serial
+        self.key_layout = key_layouts.get(serial)
         try:
             ver_resp = self._ask(CMD_GET_PROTOCOL_VERSION)
             protocol_version = (ver_resp[1] << 8) | ver_resp[2]
@@ -720,9 +723,10 @@ class PloopyDevice:
 
     def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
         resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_KEYCODE, layer, row, col)
-        return (resp[4] << 8) | resp[5]
+        return meant_code((resp[4] << 8) | resp[5], self.key_layout)
 
     def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
+        keycode = stored_code(keycode, self.key_layout)
         hi = (keycode >> 8) & 0xFF
         lo = keycode & 0xFF
         self._xfer(CMD_DYNAMIC_KEYMAP_SET_KEYCODE, layer, row, col, hi, lo)
@@ -747,7 +751,7 @@ class PloopyDevice:
             off, n = len(raw), min(28, size - len(raw))
             resp = self._xfer(CMD_DYNAMIC_KEYMAP_GET_BUFFER, off >> 8, off & 0xFF, n)
             raw += bytes(resp[4:4 + n])
-        codes = [(raw[i] << 8) | raw[i + 1] for i in range(0, size, 2)]
+        codes = [meant_code((raw[i] << 8) | raw[i + 1], self.key_layout) for i in range(0, size, 2)]
         return [codes[layer * cols:(layer + 1) * cols] for layer in range(n_layers)]
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
@@ -824,6 +828,7 @@ class MockPloopyDevice:
         layer_gestures: bool = False,
         more_settings: bool = False,
     ) -> None:
+        self.key_layout = US
         self.more_settings = more_settings and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
         # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
         self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
@@ -883,7 +888,7 @@ class MockPloopyDevice:
         self.connected = False
 
     def get_keycode(self, layer: int, col: int, row: int = 0) -> int:
-        return self._keymap[layer][col]
+        return meant_code(self._keymap[layer][col], self.key_layout)
 
     def read_macro_buffer(self, length: Optional[int] = None) -> bytes:
         size = len(self._macro_buf)
@@ -898,15 +903,15 @@ class MockPloopyDevice:
         self._macro_buf[: len(data)] = data
 
     def set_keycode(self, layer: int, col: int, keycode: int, row: int = 0) -> None:
-        self._keymap[layer][col] = keycode & 0xFFFF
+        self._keymap[layer][col] = stored_code(keycode & 0xFFFF, self.key_layout)
 
     def get_keymap(self) -> List[List[int]]:
-        return [list(r) for r in self._keymap]
+        return meant_keymap(self._keymap, self.key_layout)
 
     read_keymap_buffer = get_keymap
 
     def set_keymap(self, keymap: List[List[int]]) -> None:
-        self._keymap = [list(r[: self.model.cols]) for r in keymap]
+        self._keymap = [[stored_code(c, self.key_layout) for c in r[: self.model.cols]] for r in keymap]
 
     def get_matrix_state(self) -> List[bool]:
         return [False] * self.model.cols

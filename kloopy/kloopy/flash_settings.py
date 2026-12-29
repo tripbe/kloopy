@@ -27,6 +27,7 @@ from .custom_channel import (
     MoreSettings,
 )
 from .devices import DeviceModel
+from .keyboard_layouts import US, meant_code
 
 _PARTS = (("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS), ("hardware", CAP_HARDWARE),
           ("extras", CAP_EXTRAS))
@@ -53,14 +54,15 @@ class KeptSettings:
     gesture_layers: List[int] = field(default_factory=list)
 
 
-def own_gesture_layers(model: DeviceModel, keymap: Sequence[Sequence[int]]) -> List[int]:
-    """The layers whose gesture cells hold something else than the factory's, nothing or transparent."""
+def own_gesture_layers(model: DeviceModel, keymap: Sequence[Sequence[int]], layout: str = US) -> List[int]:
+    """The layers whose gesture cells hold something else than the factory's, nothing or transparent.
+    layout: the keyboard layout the keys in `keymap` were read for."""
     first = model.gesture_cells_col
     if first < 0:
         return []
     factory = model.factory_keymap_list(len(keymap))
     return [i for i, row in enumerate(keymap)
-            if any(kc not in (0x0000, 0x0001, old) for kc, old in zip(row[first:], factory[i][first:]))]
+            if any(kc not in (0x0000, 0x0001, old, meant_code(old, layout)) for kc, old in zip(row[first:], factory[i][first:]))]
 
 
 def carry_gestures(model: DeviceModel, keymap: Sequence[Sequence[int]],
