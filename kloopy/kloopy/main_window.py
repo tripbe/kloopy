@@ -66,6 +66,7 @@ from .convert_start import ConvertMixin
 from .trackball_info_page import TrackballInfoMixin
 from .tray_icons import TrayIconMixin
 from .button_test import ButtonTestMixin
+from .key_layout_choice import KeyLayoutMixin
 from .system_offer import SystemOfferMixin
 from .training_window import TrainingMixin
 from .canvas import INHERITED, TrackballCanvas
@@ -358,7 +359,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
-class MainWindow(TrainingMixin, SystemOfferMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
+class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin, TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin,
                  ReconnectMixin, FlashWindowMixin, QMainWindow):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -1723,6 +1724,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, TrackballInfoMixin, TrayIconMi
         self._refresh_model_specific_ui()
         self._queue_hand_offer()
         self._system_setup_read()
+        self._use_macro_layout()
         self.selected_col = min(self.selected_col, self.model.cols - 1)
         self._refresh_canvas_and_summary()
 
