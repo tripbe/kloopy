@@ -421,6 +421,16 @@ class MacroEditor(QWidget):
     def names(self) -> Dict[int, str]:
         return {i: s.name for i, s in enumerate(self._saved) if s.name}
 
+    def rename(self, idx: int, name: str) -> None:
+        """From elsewhere in Kloopy: counts at once, as a name is only stored in Kloopy. Unsaved steps stay unsaved."""
+        if 0 <= idx < len(self._saved):
+            self._saved[idx].name = self._slots[idx].name = name.strip()
+            if idx == self._current:
+                self.edt_name.setText(self._slots[idx].name)
+            if idx < self.slot_list.count():
+                self.slot_list.item(idx).setText(self._slot_text(idx))
+            self._update_dirty()
+
     def titles(self) -> Dict[int, str]:
         """Name, or the start of the steps, for every saved macro that is not empty."""
         return {i: macro_title(i, s) for i, s in enumerate(self.saved_slots()) if s.name or s.steps}

@@ -52,6 +52,50 @@ class AssignPaneTests(_Home, unittest.TestCase):
         picker.save_icon(parse_keycode("LCTL(KC_C)"), "kloopy:cut")
         self.assertIn("nano2:0", ri.load_choices(store.base_dir))
 
+    def test_macros_and_tap_hold_slots(self):
+        from kloopy.keycodes import QK_MACRO
+        from kloopy.macros import MacroSlot, MacroStep
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        store = ProfileStore(base_dir=self.home / "kloopy")
+        w = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=store)
+        self.addCleanup(w.deleteLater)
+        text = [MacroStep("text", "hi")]
+        w._write_macros([MacroSlot("One", text), MacroSlot("Two", text)])
+        w.macro_editor.select_slot(0)
+        w.macro_editor.append_steps(text)  # not saved
+        picker, code = w.picker, QK_MACRO + 1
+        picker.set_current_code(code, 3)
+        self.assertEqual((picker.name_edit.text(), picker.name_edit.isHidden()), ("Two", False))
+        self.assertTrue(picker.name_only_here.isHidden())
+        picker.name_edit.setText("Mail")
+        picker.name_edit.setModified(True)
+        picker._commit_name()
+        self.assertEqual(w.macro_editor.names(), {0: "One", 1: "Mail"})
+        self.assertEqual(w.macro_names_store.get("nano2", w._names_of)[1], "Mail")
+        self.assertTrue(w.macro_editor.is_dirty())  # the unsaved step is still there, and still unsaved
+        self.assertEqual(len(w.macro_editor.saved_slots()[0].steps), 1)
+        picker.set_current_code(code, 3)  # the window went back to its selected button
+        self.assertEqual(picker.name_edit.text(), "Mail")
+        # its icon: on every layer of this trackball, on no other one
+        self.assertFalse(picker.btn_icon.isHidden())
+        picker.save_icon(code, "kloopy:copy")
+        choices = ri.load_choices(store.base_dir)
+        self.assertNotIn("all", choices)
+        self.assertEqual(picker._current_icon(), "kloopy:copy")
+        for layer in (0, 7):
+            self.assertEqual(ri.layer_choices(choices, "nano2", w._names_of)[layer], {code: "kloopy:copy"})
+        self.assertEqual(ri.layer_choices(choices, "aplus", "other"), {})
+        self.assertEqual(ri.from_backup(ri.for_backup("nano2", w._names_of, store.base_dir)), {"slots": {code: "kloopy:copy"}})
+        # a tap/hold slot has an icon but no name; a layer key has neither
+        picker.set_current_code(0x7E4F, 0)
+        self.assertEqual((picker.name_row.isHidden(), picker.name_edit.isHidden(), picker.btn_icon.isHidden()), (False, True, False))
+        picker.set_current_code(0x5261, 0)
+        self.assertTrue(picker.name_row.isHidden())
+        # a removed macro takes its icon along
+        w._write_macros([MacroSlot("One", text)])
+        self.assertEqual(ri.load_choices(store.base_dir), {})
+
 
 
 if __name__ == "__main__":

@@ -625,7 +625,10 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
         self.picker.nameChanged.connect(self._set_action_name)
-        self.picker.icon_owner = lambda: (self.store.base_dir, self.model.model_id, self._names_of)
+        # not in a preview: its settings folder is thrown away with it
+        self.picker.icon_owner = lambda: None if self._preview is not None else (
+            self.store.base_dir, self.model.model_id, self._names_of)
+        self.picker.macro_name = lambda i: self.macro_editor.names().get(i, "")
         self.picker.macroRequested.connect(self.new_macro)
         self.picker.macroTextRequested.connect(self.new_sign_macro)
         self.picker.layoutRequested.connect(lambda: self._open_settings("key_layout"))
@@ -1654,6 +1657,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
     def _on_macros_saved(self) -> None:
         self.macro_names_store.set(self.model.model_id, self.macro_editor.names(), self._names_of)
         self._macro_layouts.set(self.model.model_id, slot_layouts(self.macro_editor.saved_slots()), self._names_of)
+        ring_icons.forget_empty_macros([i for i, s in enumerate(self.macro_editor.saved_slots()) if not s.steps],
+                                       self.model.model_id, self._names_of, self.store.base_dir)
         self._update_picker_context()
         self._refresh_canvas_and_summary()
 
@@ -2071,6 +2076,12 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
     def _set_action_name(self, code: int, name: str, layer: int = -1) -> None:
         """Name a keycode everywhere it is used, or only on one layer; "" removes the name."""
         name = clean_action_name(name)
+        if QK_MACRO <= code <= QK_MACRO_MAX:  # the same name as on the Macros page
+            self.macro_editor.rename(code - QK_MACRO, name)
+            self._on_macros_saved()
+            self._report(f"Macro {code - QK_MACRO} is now called “{name}”" if name
+                         else f"Macro {code - QK_MACRO} has no name any more", 4000)
+            return
         if layer >= 0:
             names = dict(self.layer_action_names.get(layer, {}))
             names.pop(code, None)

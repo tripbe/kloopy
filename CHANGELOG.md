@@ -23,6 +23,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   in their real places, and the search finds them. For signs such as @ it offers a macro. A line below the keyboard says
   which layout is used and lets you change it. With a US keyboard nothing else changes, and what is stored stays the same.
 - **On a Mac** it says Option and Cmd everywhere.
+- **Macros have their name and an icon in the Assign pane:** rename a macro where you assign it, and choose its icon for the
+  gesture guide. Tap / Hold slots can have an icon too. These icons belong to one trackball.
 - **Replace a saved profile with the current state** (Profiles page, More). Backups say in plain words why they were made,
   and files that can't be read are named.
 - **Carry a profile over to another model,** for example from the A+ to the Adept. Open the file or saved profile; Kloopy asks

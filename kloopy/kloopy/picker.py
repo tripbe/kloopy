@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import (
 
 from .dragged import KEYCODE_MIME
 from .plain_text import plain
-from . import platform_support
+from . import platform_support, ring_icons
 from .platform_support import make_private
 from .keyboard_layouts import LAYOUTS, US, cannot_type, code_of_sign
 from .keyboard_view import KeyboardPage, gui_key_name
@@ -63,6 +63,7 @@ from .keycodes import (
     PICKER_CATEGORIES,
     QK_LAYER_TAP_MIN,
     QK_MACRO,
+    QK_MACRO_MAX,
     QK_DF,
     QK_MO,
     QK_OSL,
@@ -756,7 +757,8 @@ class KeyPickerWidget(QWidget):
         self.name_only_here.toggled.connect(self._on_only_here)
         nh.addWidget(self.name_only_here)
         # the icon in the gesture guide (icon_chooser); only where the window says whose it is
-        self.icon_owner = None  # () -> (settings folder, model id, serial or ""): asked each time
+        self.icon_owner = None  # () -> (settings folder, model id, serial or ""), or None: asked each time
+        self.macro_name = None  # (macro number) -> its name; the window that can rename macros sets it
         self.btn_icon = QPushButton("Icon…")
         self.btn_icon.setToolTip("The icon for this action in the on-screen gesture guide (stored in Kloopy)")
         self.btn_icon.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # like the checkbox: no name saved by leaving the field
@@ -895,10 +897,14 @@ class KeyPickerWidget(QWidget):
         old_scope = self._name_scope()
         self._name_code, self._name_layer = code, layer
         self.name_edit.setModified(False)
-        self.name_row.setVisible(code is not None and can_name(code))
+        nameable, slot = code is not None and self._can_name(code), code is not None and ring_icons.is_slot(code)
+        self.name_row.setVisible(nameable or (slot and self._icons_for() is not None))
+        self.name_edit.setVisible(nameable)
+        self.name_only_here.setVisible(nameable and not slot)  # a macro has one name, and one icon on each trackball
         if code is not None:
             keys = builtin_description(code)
-            self.name_label.setText(f"Name for {keys if len(keys) <= 40 else keys[:39] + '…'}:")
+            keys = keys if len(keys) <= 40 else keys[:39] + "…"
+            self.name_label.setText(f"Name for {keys}:" if nameable else f"{keys}:")
             if not same or self._own_name(code, layer):
                 self.name_only_here.blockSignals(True)
                 self.name_only_here.setChecked(bool(self._own_name(code, layer)))
@@ -910,19 +916,31 @@ class KeyPickerWidget(QWidget):
             self._emit_name(old, typed, old_scope)
 
     # ---- the user's own names ---------------------------------------------
+    @staticmethod
+    def _is_macro(code: int) -> bool:
+        return QK_MACRO <= code <= QK_MACRO_MAX
+
+    def _can_name(self, code: int) -> bool:
+        return self.macro_name is not None if self._is_macro(code) else can_name(code)
+
     def _own_name(self, code: int, layer: int) -> str:
         """The stored name for one layer, or with layer -1 the one for everywhere."""
+        if self._is_macro(code):
+            return self.macro_name(code - QK_MACRO) if self.macro_name is not None and layer < 0 else ""
         return user_action_name(code) if layer < 0 else self._layer_names.get(layer, {}).get(code, "")
 
+    def _only_here(self) -> bool:
+        return self.name_only_here.isChecked() and not ring_icons.is_slot(self._name_code or 0)
+
     def _name_scope(self) -> int:
-        return self._name_layer if self.name_only_here.isChecked() else -1
+        return self._name_layer if self._only_here() else -1
 
     def _fill_name(self) -> None:
-        code, here = self._name_code, self.name_only_here.isChecked()
+        code, here = self._name_code, self._only_here()
         self.name_edit.setText(self._own_name(code, self._name_scope()))
         everywhere = user_action_name(code)
         self.name_edit.setPlaceholderText(
-            f"empty: {everywhere}" if here and everywhere
+            "the macro's name, as on the Macros page" if self._is_macro(code) else f"empty: {everywhere}" if here and everywhere
             else ("your own name on this layer" if here else "your own name (shown everywhere)"))
 
     def _on_only_here(self, _on: bool) -> None:
@@ -931,24 +949,25 @@ class KeyPickerWidget(QWidget):
         self._show_icon()
 
     # ---- the icon in the gesture guide --------------------------------------
+    def _icons_for(self):
+        return self.icon_owner() if self.icon_owner is not None else None
+
     def _current_icon(self) -> str:
         """The icon id the action has now: the user's (as the guide finds it), else automatic ("")."""
-        from . import ring_icons
-
-        if self.icon_owner is None or self._name_code is None:
+        if self._icons_for() is None or self._name_code is None:
             return ""
-        base_dir, model_id, serial = self.icon_owner()
+        base_dir, model_id, serial = self._icons_for()
         choices = ring_icons.load_choices(base_dir)
-        if self.name_only_here.isChecked():
+        if self._only_here() or ring_icons.is_slot(self._name_code):
             per_layer = ring_icons.layer_choices(choices, model_id, serial)
             return per_layer.get(self._name_layer, {}).get(self._name_code, "")
         return choices.get("all", {}).get(self._name_code, "")
 
     def _show_icon(self) -> None:
-        from . import ring_icons
         from .icon_chooser import icon_from_image
 
-        show = self.icon_owner is not None and self._name_code is not None and can_name(self._name_code)
+        show = self._icons_for() is not None and self._name_code is not None and (
+            can_name(self._name_code) or ring_icons.is_slot(self._name_code))
         self.btn_icon.setVisible(show)
         if not show:
             return
@@ -959,10 +978,9 @@ class KeyPickerWidget(QWidget):
         self.btn_icon.setText("Icon…" if not icon_id.startswith("app:") else "Icon: program…")
 
     def _choose_icon(self) -> None:
-        from . import ring_icons
         from .icon_chooser import IconChooser
 
-        if self.icon_owner is None or self._name_code is None:
+        if self._icons_for() is None or self._name_code is None:
             return
         code = self._name_code
         dlg = IconChooser(builtin_description(code), self._current_icon(), self.icon_owner()[0], parent=self)
@@ -972,10 +990,10 @@ class KeyPickerWidget(QWidget):
 
     def save_icon(self, code: int, icon_id: str) -> None:
         """Store the icon for `code` where the checkbox says (this layer or everywhere)."""
-        from . import ring_icons
-
         base_dir, model_id, serial = self.icon_owner()
-        if self.name_only_here.isChecked():
+        if ring_icons.is_slot(code):
+            scope = ring_icons.slot_scope(model_id, serial)
+        elif self.name_only_here.isChecked():
             scope = ring_icons.scope_for(model_id, self._name_layer, serial, base_dir)
         else:
             scope = "all"
@@ -984,7 +1002,7 @@ class KeyPickerWidget(QWidget):
 
     def _emit_name(self, code: int, text: str, layer: int = -1) -> None:
         name = clean_action_name(text)
-        if can_name(code) and name != self._own_name(code, layer):
+        if self._can_name(code) and name != self._own_name(code, layer):
             self.nameChanged.emit(code, name, layer)
 
     def _commit_name(self) -> None:
@@ -996,7 +1014,7 @@ class KeyPickerWidget(QWidget):
     def build_name_menu(self, code: int, layer: int = -1) -> Optional[QMenu]:
         """Right-click on an action in the list: name, rename or remove the name. layer: for
         an entry of "My names" that counts on one layer only."""
-        if not can_name(code):
+        if not self._can_name(code):
             return None
         menu = QMenu(self)
         own = self._own_name(code, layer)

@@ -103,6 +103,7 @@ three (with icons only, the settings window recommends it when it is off).
   macOS: the icon the system shows for the program). Kloopy ships no program logos.
 - **Your own choice:** **Icon…** next to the action's name in the Assign pane picks one of
   Kloopy's icons or a program on this computer, for every layer or only this one, like the name.
+  The icon of a macro or a Tap / Hold slot counts on every layer, but only on its own trackball.
   It is kept in `action_icons.json` in Kloopy's settings folder, as an id (`kloopy:copy`, or
   `app:` and the program's name in the system's list), never as a path. A program that isn't
   installed any more counts as no choice. The file says which programs are installed, so it

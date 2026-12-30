@@ -36,6 +36,7 @@ MAX_ICON_SIDE = 1024           # nor is a picture larger than this (it would be 
 MAX_THEME_DEPTH = 4            # Inherits= followed this far
 SHIPPED_STROKE = "2.5"         # Tabler's 2 is thin at the ring's sizes
 ICONS_FILE = "action_icons.json"
+SLOTS = "slots"  # "<serial or model>:slots": the icons of that trackball's macros and tap/hold slots
 _ON_MAIN = object()  # the loader: this one is read on the main thread
 ID_RE = re.compile(r"(kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
 
@@ -139,7 +140,40 @@ def save_choice(keycode: int, icon_id: str, scope: str = "all", base_dir: Option
     write_file(path, json.dumps(out, indent=2) + "\n")
 
 
+def _slot_choices(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, str]:
+    """Icons of macros and tap/hold slots: they count on every layer, but only on their own trackball."""
+    return (choices.get(f"{serial}:{SLOTS}", {}) if serial else {}) or choices.get(f"{model_id}:{SLOTS}", {})
+
+
+def slot_scope(model_id: str, serial: str = "") -> str:
+    """Where the icon of a macro or a tap/hold slot goes."""
+    return f"{serial or model_id}:{SLOTS}"
+
+
+def is_slot(keycode: int) -> bool:
+    """A macro or a tap/hold slot: the same number is something else on another trackball."""
+    from .keycodes import QK_MACRO, QK_MACRO_MAX
+
+    return QK_MACRO <= keycode <= QK_MACRO_MAX or 0x7E4F <= keycode <= 0x7E56
+
+
+def forget_empty_macros(empty: Iterable[int], model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> None:
+    """A macro that was removed takes its icon along, so that the next one in its slot doesn't get it."""
+    from .keycodes import QK_MACRO
+
+    have = load_choices(base_dir).get(slot_scope(model_id, serial), {})
+    for i in empty:
+        if QK_MACRO + i in have:
+            save_choice(QK_MACRO + i, "", slot_scope(model_id, serial), base_dir)
+
+
 def layer_choices(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
+    """What counts on each layer of this trackball: the layer's own choices, then those for its macros and slots."""
+    layers, slots = _own_layers(choices, model_id, serial), _slot_choices(choices, model_id, serial)
+    return {i: {**slots, **layers.get(i, {})} for i in range(32)} if slots else layers
+
+
+def _own_layers(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
     """layer → keycode → id: the trackball's own entries ("<serial>:<layer>"), else its model's,
     the same order as the layer-only names (MacroNames.get_per_layer)."""
     def of(owner: str) -> Dict[int, Dict[int, str]]:
@@ -159,8 +193,8 @@ def scope_for(model_id: str, layer: int, serial: str = "", base_dir: Optional[Pa
     if not serial:
         return f"{model_id}:{layer}"
     choices = load_choices(base_dir)
-    if not layer_choices(choices, "", serial):
-        for other, entries in layer_choices(choices, model_id).items():
+    if not _own_layers(choices, "", serial):
+        for other, entries in _own_layers(choices, model_id).items():
             for code, icon in entries.items():
                 save_choice(code, icon, f"{serial}:{other}", base_dir)
     return f"{serial}:{layer}"
@@ -170,7 +204,8 @@ def for_backup(model_id: str, serial: str = "", base_dir: Optional[Path] = None)
     """The user's choices for a backup file: "all" and layer numbers → keycode → id. Only Kloopy's own icons: which
     programs are installed is nobody's business."""
     choices = load_choices(base_dir)
-    found = {"all": choices.get("all", {}), **{str(i): e for i, e in layer_choices(choices, model_id, serial).items()}}
+    found = {"all": choices.get("all", {}), SLOTS: _slot_choices(choices, model_id, serial),
+             **{str(i): e for i, e in _own_layers(choices, model_id, serial).items()}}
     own = {k: {str(code): v for code, v in e.items() if v.startswith("kloopy:")} for k, e in found.items()}
     return {k: e for k, e in own.items() if e}
 
@@ -180,14 +215,14 @@ def from_backup(raw) -> Dict[str, Dict[int, str]]:
     if not isinstance(raw, dict):
         return {}
     out = {k: {c: v for c, v in _clean(e).items() if v.startswith("kloopy:")} for k, e in raw.items()
-           if k == "all" or (isinstance(k, str) and k.isdecimal() and int(k) < 32)}
+           if k in ("all", SLOTS) or (isinstance(k, str) and k.isdecimal() and int(k) < 32)}
     return {k: e for k, e in out.items() if e}
 
 
 def fill_in(icons: Dict[str, Dict[int, str]], model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> None:
     """Icons from a backup, where the user has none chosen now."""
     for where, entries in icons.items():
-        scope = "all" if where == "all" else scope_for(model_id, int(where), serial, base_dir)
+        scope = "all" if where == "all" else slot_scope(model_id, serial) if where == SLOTS else scope_for(model_id, int(where), serial, base_dir)
         have = load_choices(base_dir).get(scope, {})
         for code, icon in entries.items():
             if code not in have:
