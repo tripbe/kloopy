@@ -56,6 +56,7 @@ class AppRules:
 
     apps: Dict[str, Layer] = field(default_factory=dict)
     otherwise: Optional[Layer] = 0
+    on: bool = True  # off keeps the rules; independent of whether the guide shows anything
     ask: bool = False  # ask before switching to a program's layer
     message: bool = True  # say on the screen that the layer was switched
     delay_ms: int = 300  # a program must be in front this long, so that Alt+Tab past it switches nothing
@@ -102,7 +103,7 @@ def rules_from_dict(d) -> AppRules:
         otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
     delay = d.get("delay_ms")
     delay = max(DELAY_MS[0], min(DELAY_MS[1], delay)) if type(delay) is int else AppRules.delay_ms
-    return AppRules(apps=apps, otherwise=otherwise, ask=d.get("ask") is True, message=d.get("message") is not False,
+    return AppRules(apps=apps, otherwise=otherwise, on=d.get("on") is not False, ask=d.get("ask") is True, message=d.get("message") is not False,
                     delay_ms=delay)
 
 
@@ -132,6 +133,12 @@ def save_rules(rules: AppRules, path: Optional[Path] = None) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def switching_wanted(path: Optional[Path] = None) -> bool:
+    """The background process is needed for this, also when the guide itself is switched off."""
+    rules = load_rules(path)
+    return rules.on and bool(rules.apps)
 
 
 def app_id(program_id: str) -> Optional[str]:

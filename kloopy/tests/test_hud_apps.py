@@ -13,6 +13,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PyQt6.QtCore import Qt  # noqa: E402
+
 from kloopy import hud, hud_apps  # noqa: E402
 from kloopy import hud_link  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
@@ -20,7 +22,7 @@ from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_apps import AppLayerChoice, AppRules, rules_from_dict  # noqa: E402
 
-from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup  # noqa: E402,F401
+from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin  # noqa: E402,F401
 
 
 def setUpModule():
@@ -124,7 +126,7 @@ class ControllerTests(unittest.TestCase):
         self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
                                      open_devices=open_devices, present_keys=lambda: {"mock"})
         self.addCleanup(self.ctl.stop)
-        self.ctl.app_rules = AppRules(apps={"vlc": 3, "org.kde.konsole": 2}, otherwise=0)
+        self.ctl.app_rules = AppRules(delay_ms=0, apps={"vlc": 3, "org.kde.konsole": 2}, otherwise=0)
         self.ctl.scan()
         self.link = self.ctl.links["mock"]
 
@@ -165,21 +167,21 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.dev.active_layer, 0)
         self.dev.can_set_layer = True
         self.link.telemetry = self.link.client.probe_telemetry()
-        self.ctl.app_rules = AppRules(apps={"vlc": 31})
+        self.ctl.app_rules = AppRules(delay_ms=0, apps={"vlc": 31})
         self.ctl.app_in_front(("other",))
         self.ctl.app_in_front(("vlc",))
         self.assertEqual(self.dev.active_layer, 0)  # the Nano 2 has fewer layers
 
     def test_layer_by_name(self):
         self.link.layer_names = {0: "Base", 3: "Media"}
-        self.ctl.app_rules = AppRules(apps={"vlc": "media"}, otherwise="Base")
+        self.ctl.app_rules = AppRules(delay_ms=0, apps={"vlc": "media"}, otherwise="Base")
         self.ctl.app_in_front(("vlc",))
         self.assertEqual(self.dev.active_layer, 3)
         self.ctl.app_in_front(("firefox",))
         self.assertEqual(self.dev.active_layer, 0)
 
     def test_no_rules_nothing_happens(self):
-        self.ctl.app_rules = AppRules(apps={})
+        self.ctl.app_rules = AppRules(delay_ms=0, apps={})
         self.ctl.app_in_front(("vlc",))
         self.assertEqual(self.dev.active_layer, 0)
 
@@ -193,6 +195,178 @@ class ControllerTests(unittest.TestCase):
             self.ctl.app_in_front(("vlc", "secret-app-id"))
             hud.log.debug("end")
         self.assertFalse(any("vlc" in line or "secret" in line for line in logs.output))
+
+
+class DelayAndMessageTests(unittest.TestCase):
+    """delay_ms: a program must stay in front this long; message: the layer's name after the
+    guide switched by itself, once, also when layer messages are on."""
+
+    def setUp(self):
+        ControllerTests.setUp(self)
+        self.shown = []
+        real = self.ctl._show_message
+        self.ctl._show_message = lambda text, color, ms, link=None: (self.shown.append(text), real(text, color, ms, link))
+        self.link.layer_names = {0: "Base", 2: "Terminal", 3: "Media"}
+
+    def deliver(self):
+        for ev in self.link.poll():
+            self.ctl.handle(self.link, ev)
+
+    def rules(self, **kw):
+        self.ctl.app_rules = AppRules(apps={"vlc": 3, "org.kde.konsole": 2}, otherwise=0, **kw)
+
+    def test_waits_for_the_delay(self):
+        self.rules(delay_ms=60)
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.dev.active_layer, 0)
+        spin(150)
+        self.assertEqual(self.dev.active_layer, 3)
+
+    def test_alt_tab_past_switches_nothing(self):
+        self.rules(delay_ms=60)
+        self.ctl.app_in_front(("vlc",))
+        spin(20)
+        self.ctl.app_in_front(("org.kde.konsole",))  # each change starts the time again
+        spin(40)
+        self.assertEqual(self.dev.active_layer, 0)  # 60 ms after VLC, but Konsole came meanwhile
+        spin(80)
+        self.assertEqual(self.dev.active_layer, 2)  # only the newest
+        self.ctl.app_in_front(("vlc",))
+        spin(20)
+        self.ctl.app_in_front(("org.kde.konsole",))  # back before the time was up
+        spin(150)
+        self.assertEqual(self.dev.active_layer, 2)
+
+    def test_going_back_waits_too(self):
+        self.rules(delay_ms=60)
+        self.ctl.app_in_front(("vlc",))
+        spin(150)
+        self.ctl.app_in_front(("firefox",))
+        self.assertEqual(self.dev.active_layer, 3)
+        spin(150)
+        self.assertEqual(self.dev.active_layer, 0)
+
+    def test_message_with_the_layers_name(self):
+        self.rules(delay_ms=0)
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.shown, ["Media"])
+
+    def test_one_message_with_layer_messages_on(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=0, layer_message="all"))
+        self.rules(delay_ms=0)
+        self.ctl.app_in_front(("vlc",))
+        self.dev._emit(hud.EVT_LAYER, bytes([3, 0]))  # the firmware's layer event for that switch
+        self.deliver()
+        self.assertEqual(self.shown, ["Media"])
+        self.dev.simulate_layer(2)  # a switch by hand still has its layer message
+        self.deliver()
+        self.assertEqual(self.shown, ["Media", "Terminal"])
+
+    def test_message_off_shows_none(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=0, layer_message="all"))
+        self.rules(delay_ms=0, message=False)
+        self.ctl.app_in_front(("vlc",))
+        self.dev._emit(hud.EVT_LAYER, bytes([3, 0]))
+        self.deliver()
+        self.assertEqual(self.shown, [])
+        self.assertEqual(self.dev.active_layer, 3)
+
+    def test_no_message_when_it_failed(self):
+        self.rules(delay_ms=0)
+        with mock.patch.object(self.link.client, "set_runtime", side_effect=OSError("gone")):
+            self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.shown, [])
+
+
+class AskTests(unittest.TestCase):
+    """ask: "Switch to Media?" at the pointer first; Switch says yes, anything else no."""
+
+    def setUp(self):
+        self.devs = [MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for _ in range(2)]
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            out = []
+            for i, dev in enumerate(self.devs):
+                if f"k{i}" not in known:
+                    link = hud.DeviceLink(dev, f"k{i}")
+                    if link.start():
+                        out.append(link)
+            return out
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k0", "k1"})
+        self.addCleanup(self.ctl.stop)
+        self.ctl.app_rules = AppRules(apps={"vlc": "Media"}, otherwise=0, ask=True, delay_ms=0)
+        self.ctl.scan()
+        for link in self.ctl.links.values():
+            link.layer_names = {0: "Base", 3: "Media"}
+        self.addCleanup(lambda: self.ctl._prompt is not None and self.ctl._prompt.deleteLater())
+
+    def prompt(self):
+        return self.ctl._prompt
+
+    def click(self, on_button=True):
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtTest import QTest
+        r = self.prompt().button_rect()
+        at = r.center().toPoint() if on_button else QPoint(int(r.left() - 30), int(r.center().y()))
+        QTest.mouseClick(self.prompt(), Qt.MouseButton.LeftButton, pos=at)
+
+    def layers(self):
+        return [d.active_layer for d in self.devs]
+
+    def test_asks_once_for_all_trackballs_and_switch_says_yes(self):
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.layers(), [0, 0])
+        self.assertTrue(self.prompt().asking())
+        self.assertEqual(self.prompt().text, "Switch to Media?")
+        self.assertEqual(set(self.ctl._app_asking), {"k0", "k1"})  # one question
+        self.click()
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.layers(), [3, 3])
+
+    def test_ignored_means_no_and_not_again_until_it_comes_anew(self):
+        self.ctl.app_in_front(("vlc",))
+        self.prompt().cancel()  # its time ran out
+        self.assertEqual(self.layers(), [0, 0])
+        self.ctl._apply_app_layers()  # the rules file changed, say: not asked again
+        self.assertFalse(self.prompt().asking())
+        self.ctl.app_in_front(("firefox",))
+        self.ctl.app_in_front(("vlc",))  # comes to the front anew
+        self.assertTrue(self.prompt().asking())
+
+    def test_a_click_beside_the_button_is_no(self):
+        self.ctl.app_in_front(("vlc",))
+        self.click(on_button=False)
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.layers(), [0, 0])
+
+    def test_another_program_takes_the_question_away(self):
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_in_front(("firefox",))
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.ctl._app_asking, {})
+
+    def test_going_back_is_not_asked(self):
+        self.ctl.app_in_front(("vlc",))
+        self.click()
+        self.ctl.app_in_front(("firefox",))
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.layers(), [0, 0])
+
+    def test_never_takes_the_focus(self):
+        self.ctl.app_in_front(("vlc",))
+        w = self.prompt()
+        self.assertTrue(w.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.assertTrue(w.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating))
+        self.assertEqual(w.focusPolicy(), Qt.FocusPolicy.NoFocus)
+
+    def test_paused_takes_it_away(self):
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.pause(10)
+        self.assertFalse(self.prompt().asking())
 
 
 class ThreadedSwitchTests(unittest.TestCase):
@@ -281,10 +455,14 @@ class SavingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "new" / ha.APP_LAYERS_FILE
             for rules in (ha.AppRules({"vlc": "Media", "org.kde.konsole": 2}, None), ha.AppRules({}, "Büro"), ha.AppRules(),
-                          ha.AppRules({"vlc": 3}, 0, ask=True, message=False, delay_ms=0)):
+                          ha.AppRules({"vlc": 3}, 0, ask=True, message=False, delay_ms=0, on=False)):
                 ha.save_rules(rules, path)
                 self.assertEqual(ha.load_rules(path), rules)
                 self.assertEqual([p.name for p in path.parent.iterdir()], [ha.APP_LAYERS_FILE])
+            for rules, wanted in ((ha.AppRules({"vlc": 3}), True), (ha.AppRules({"vlc": 3}, on=False), False), (ha.AppRules(), False)):
+                ha.save_rules(rules, path)
+                self.assertEqual(ha.switching_wanted(path), wanted)
+            self.assertFalse(ha.switching_wanted(path.with_name("missing.json")))
             ha.save_rules(ha.AppRules({"../x": 1, "vlc": 99}, 0), path)
             self.assertEqual(ha.load_rules(path).apps, {})
 
