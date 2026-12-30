@@ -13,6 +13,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PyQt6.QtCore import Qt  # noqa: E402
+
 from kloopy import hud, hud_apps  # noqa: E402
 from kloopy import hud_link  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
@@ -274,6 +276,97 @@ class DelayAndMessageTests(unittest.TestCase):
         with mock.patch.object(self.link.client, "set_runtime", side_effect=OSError("gone")):
             self.ctl.app_in_front(("vlc",))
         self.assertEqual(self.shown, [])
+
+
+class AskTests(unittest.TestCase):
+    """ask: "Switch to Media?" at the pointer first; Switch says yes, anything else no."""
+
+    def setUp(self):
+        self.devs = [MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for _ in range(2)]
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            out = []
+            for i, dev in enumerate(self.devs):
+                if f"k{i}" not in known:
+                    link = hud.DeviceLink(dev, f"k{i}")
+                    if link.start():
+                        out.append(link)
+            return out
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k0", "k1"})
+        self.addCleanup(self.ctl.stop)
+        self.ctl.app_rules = AppRules(apps={"vlc": "Media"}, otherwise=0, ask=True, delay_ms=0)
+        self.ctl.scan()
+        for link in self.ctl.links.values():
+            link.layer_names = {0: "Base", 3: "Media"}
+        self.addCleanup(lambda: self.ctl._prompt is not None and self.ctl._prompt.deleteLater())
+
+    def prompt(self):
+        return self.ctl._prompt
+
+    def click(self, on_button=True):
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtTest import QTest
+        r = self.prompt().button_rect()
+        at = r.center().toPoint() if on_button else QPoint(int(r.left() - 30), int(r.center().y()))
+        QTest.mouseClick(self.prompt(), Qt.MouseButton.LeftButton, pos=at)
+
+    def layers(self):
+        return [d.active_layer for d in self.devs]
+
+    def test_asks_once_for_all_trackballs_and_switch_says_yes(self):
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.layers(), [0, 0])
+        self.assertTrue(self.prompt().asking())
+        self.assertEqual(self.prompt().text, "Switch to Media?")
+        self.assertEqual(set(self.ctl._app_asking), {"k0", "k1"})  # one question
+        self.click()
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.layers(), [3, 3])
+
+    def test_ignored_means_no_and_not_again_until_it_comes_anew(self):
+        self.ctl.app_in_front(("vlc",))
+        self.prompt().cancel()  # its time ran out
+        self.assertEqual(self.layers(), [0, 0])
+        self.ctl._apply_app_layers()  # the rules file changed, say: not asked again
+        self.assertFalse(self.prompt().asking())
+        self.ctl.app_in_front(("firefox",))
+        self.ctl.app_in_front(("vlc",))  # comes to the front anew
+        self.assertTrue(self.prompt().asking())
+
+    def test_a_click_beside_the_button_is_no(self):
+        self.ctl.app_in_front(("vlc",))
+        self.click(on_button=False)
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.layers(), [0, 0])
+
+    def test_another_program_takes_the_question_away(self):
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_in_front(("firefox",))
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.ctl._app_asking, {})
+
+    def test_going_back_is_not_asked(self):
+        self.ctl.app_in_front(("vlc",))
+        self.click()
+        self.ctl.app_in_front(("firefox",))
+        self.assertFalse(self.prompt().asking())
+        self.assertEqual(self.layers(), [0, 0])
+
+    def test_never_takes_the_focus(self):
+        self.ctl.app_in_front(("vlc",))
+        w = self.prompt()
+        self.assertTrue(w.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.assertTrue(w.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating))
+        self.assertEqual(w.focusPolicy(), Qt.FocusPolicy.NoFocus)
+
+    def test_paused_takes_it_away(self):
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.pause(10)
+        self.assertFalse(self.prompt().asking())
 
 
 class ThreadedSwitchTests(unittest.TestCase):

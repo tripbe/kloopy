@@ -224,6 +224,9 @@ class HudController(QObject):
         self._app_problems: set = set()  # each problem is logged once
         self._app_busy: set = set()   # trackballs with a switch under way (at most one each)
         self._app_again: set = set()  # ... whose app changed meanwhile: decide again when it is done
+        self._prompt = None           # hud_ask.AskPrompt, made when first asked
+        self._app_asking: Dict[str, int] = {}  # trackball key -> the layer the open question is for
+        self._app_asked: Optional[tuple] = None  # the program asked about: not again until it comes anew
         self._app_quiet: Dict[str, tuple] = {}  # key -> (layer, until): the layer event of the guide's own switch
         # a program must stay in front for AppRules.delay_ms: Alt+Tab past it switches nothing
         self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
@@ -240,6 +243,8 @@ class HudController(QObject):
         """Release every trackball. Reader threads close their device themselves (within
         HIDAPI_WAIT_MAX_S on hidapi); with `wait` (quitting) this waits for them."""
         self._running = False
+        self._app_delay.stop()
+        self._app_cancel_question()
         for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
             t.stop()
         self._held = self._active = None
@@ -338,7 +343,11 @@ class HudController(QObject):
 
     def app_in_front(self, ids: tuple) -> None:
         """Another app is in front (its ids, never logged): switch to its layer."""
-        self._app_ids = tuple(ids)
+        ids = tuple(ids)
+        if ids != self._app_ids:  # another program: an open question goes, and it may ask again
+            self._app_cancel_question()
+            self._app_asked = None
+        self._app_ids = ids
         self._app_delay.stop()
         if self.app_rules.delay_ms <= 0:
             self._apply_app_layers()
@@ -351,6 +360,9 @@ class HudController(QObject):
         if self._active is not None or self._held is not None:
             self._app_waiting = True  # never during a gesture
             return
+        from .hud_apps import layer_number
+
+        asks: Dict[str, int] = {}
         for key, link in list(self.links.items()):
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
@@ -363,7 +375,51 @@ class HudController(QObject):
             info = getattr(link.device, "info", None)
             if layer is None or (info is not None and layer >= info.layer_count):
                 continue
+            # a program's own layer can be asked about first; going back never is (the guide switched)
+            if self.app_rules.ask and layer == layer_number(self.app_rules.layer_for(self._app_ids), link.layer_names):
+                asks[key] = layer
+                continue
             self._app_switch(key, link, layer)
+        if asks and self._app_asked != self._app_ids:
+            self._app_ask(asks)
+
+    def _app_ask(self, asks: Dict[str, int]) -> None:
+        """One question for all trackballs: "Switch to Media?" at the pointer. Ignored, it
+        means no, and the same program isn't asked about again until it comes to the front anew."""
+        self._app_asked = self._app_ids
+        self._app_asking = dict(asks)
+        key, layer = next(iter(asks.items()))
+        link = self.links[key]
+        text, color = f"Switch to {link.layer_title(layer)}?", link.layer_color(layer)
+        if self._prompt is None:
+            from .hud_ask import AskPrompt
+
+            self._prompt = AskPrompt(self.ring, self.ring.mode if self.ring.mode != "embedded" else "window")
+            self._prompt.answered.connect(self._app_answer)
+            self._prompt.destroyed.connect(lambda *_: setattr(self, "_prompt", None))
+
+        def show(pos: Optional[QPoint]) -> None:
+            if self._app_asking and self._prompt is not None:
+                self._prompt.ask(text, color, pos)
+
+        if self.settings.position == "pointer":
+            self.cursor.request(show)
+        else:
+            show(None)
+
+    def _app_answer(self, yes: bool) -> None:
+        asking, self._app_asking = self._app_asking, {}
+        if not yes:
+            return
+        for key, layer in asking.items():
+            link = self.links.get(key)
+            if link is not None and key not in self._app_busy:
+                self._app_switch(key, link, layer)
+
+    def _app_cancel_question(self) -> None:
+        self._app_asking = {}
+        if self._prompt is not None:
+            self._prompt.cancel()
 
     def _app_switch(self, key: str, link: DeviceLink, layer: int) -> None:
         """Switch one trackball: at once when this thread owns its device, else in a thread
@@ -653,6 +709,7 @@ class HudController(QObject):
         quits meanwhile) and the trackball's modes stay as they are. Sent again every few
         seconds; when that stops, the guide is back by itself."""
         first = not self.paused
+        self._app_cancel_question()
         self._pause_until = time.monotonic() + seconds
         self._unpause.start(int(seconds * 1000))
         for link in self.links.values():
