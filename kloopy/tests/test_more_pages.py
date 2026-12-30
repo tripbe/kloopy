@@ -163,7 +163,7 @@ class ChangesTests(Base):
         edit(profile)
         self.assertTrue(win.open_preview(profile, Path("vlc.json")))
         self.addCleanup(win._leave_preview)
-        return win, win.changes_page.lbl.text()
+        return win, "\n".join([win.changes_page.lbl.text()] + [r.label.text() for r in win.changes_page.rows])
 
     def test_list(self):
         def edit(p):
@@ -181,7 +181,7 @@ class ChangesTests(Base):
             self.assertIn("Button 7: go to “", text)
             self.assertIn("Getting back", text)
             self.assertIn("Button 7 on “", text)
-            self.assertNotIn("<i>", text)  # names from a file are not markup
+            self.assertNotIn("<i>", win.changes_page.lbl.text())  # names from a file are not markup
             win._on_button_selected(0)
             self.assertEqual(win.page, "buttons")
             self.assertFalse(win._nav_items["changes"].isHidden())

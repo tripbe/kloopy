@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import ring_icons
+from . import button_messages, ring_icons
 from .plain_text import QMessageBox, plain
 from .custom_channel import CustomChannelClient, CustomFwConfig, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
@@ -75,6 +75,7 @@ class TrackballSnapshot:
     layer_names: Dict[int, str]
     action_names: Dict[int, str]
     layer_action_names: Dict[int, Dict[int, str]]
+    messages: Optional[Dict[int, Dict[button_messages.Key, str]]] = None  # button texts; None: leave them alone
 
     def key(self) -> str:
         """Equal for two snapshots with the same content."""
@@ -288,6 +289,7 @@ class PreviewState:
     snapshot: TrackballSnapshot  # the trackball when the preview began
     mapping: Optional[Dict[int, int]]  # file layer → target; None = the whole profile
     baseline: Optional[TrackballSnapshot] = None  # the same, as the simulated trackball reports it
+    filled: Optional[TrackballSnapshot] = None  # with the file on top, before the user's own edits
     applied: str = ""  # TrackballSnapshot.key() before the user's own edits
     notes: List[str] = field(default_factory=list)
     reach: Optional[int] = None  # layer 0 column that leads to the new layer
@@ -382,7 +384,7 @@ class PreviewMixin:
     def _fill_preview(self) -> None:
         """(Re)build the simulated trackball: the real one's state, then the file."""
         st = self._preview
-        st.baseline = None  # no comparing while it is being filled
+        st.baseline = st.filled = None  # no comparing while it is being filled
         st.show_now = False
         snap, model = st.snapshot, self.model
         old_tmp, st.tmp = st.tmp, tempfile.TemporaryDirectory(prefix="kloopy-preview-")
@@ -398,6 +400,7 @@ class PreviewMixin:
         for layer, names in snap.layer_action_names.items():
             save_layer_action_names(model.model_id, layer, names, base)
         set_action_names(snap.action_names)
+        button_messages.save(snap.messages or {}, model.model_id, "", base)
 
         custom = snap.profile.custom_config is not None or (
             not st.live.connected and st.profile.custom_config is not None)
@@ -439,7 +442,8 @@ class PreviewMixin:
         st.notes = [*getattr(st.profile, "import_notes", ()), *self._import_notes]
         self._undo_stack = []
         self.btn_undo.setEnabled(False)
-        st.applied = self._snapshot().key()
+        st.filled = self._snapshot()
+        st.applied = st.filled.key()
         if st.mapping:
             self.layer_combo.setCurrentIndex(min(st.mapping.values()))
         elif st.target is not None:  # one converted layer
@@ -572,6 +576,9 @@ class PreviewMixin:
         st.mapping = None if mapping == "all" else mapping
         self._fill_preview()
 
+    def _is_reach(self, col: int) -> bool:
+        return self.keymap[0][col] == QK_TG | self._preview.target
+
     def _preview_set_reach(self, col: Optional[int]) -> None:
         """Put "Toggle layer" on a layer 0 button or gesture, and take it back from the last one."""
         st = self._preview
@@ -610,7 +617,8 @@ class PreviewMixin:
         if st.conversion is not None:
             self._show_conversion(st.conversion, now)
         else:
-            self.changes_page.show_changes(describe_changes(st.baseline, now, ch, st.notes))
+            self.changes_page.show_changes(describe_changes(
+                st.baseline, now, ch, st.notes, st.filled, self._keep_choices(now)))
         self.changes_page.show_kde(self._kde_changes())
         self._show_check_marks(now, not st.show_now)
         if st.show_now:

@@ -79,6 +79,7 @@ from .keycodes import (
     ploopy_mouse_items_for_model,
 )
 from .basic_ui import ActionTiles, heading, muted
+from .message_row import MessageBox
 
 QK_LALT = 0x0400
 QK_LCTL = 0x0100
@@ -777,6 +778,8 @@ class KeyPickerWidget(QWidget):
         nb.setContentsMargins(0, 0, 0, 0)
         nb.addWidget(self.name_row)
         v.addWidget(self.name_box)
+        self.message_box = MessageBox()  # the main window shows it for buttons
+        v.addWidget(self.message_box)
         if naming:
             self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.list.customContextMenuRequested.connect(self._show_name_menu)

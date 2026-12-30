@@ -10,7 +10,9 @@ from PyQt6.QtWidgets import (
     QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from .custom_channel import DS_LAYER_OFF, MOD_LALT, MOD_LCTL, MOD_LGUI, MOD_LSFT, MODE_IDLE_MAX_S
+from .custom_channel import (
+    ACCEL_SMOOTH_MAX_MS, DS_LAYER_OFF, MOD_LALT, MOD_LCTL, MOD_LGUI, MOD_LSFT, MODE_IDLE_MAX_S, VERTICAL_MAX, VERTICAL_MIN,
+)
 from .explain import AccelerationCurve, add_to_title, HelpButton, label_with_help
 from .explain_pictures import DragScrollPicture, Movie, SniperPicture
 from .help_window import ACCELERATION, DRAG_ACTION, DRAG_SCROLL, SNIPER, TASK_SWITCHER
@@ -46,6 +48,12 @@ class HardwarePanelMixin:
         self.spn_sniper_dpi = QSpinBox()
         self.spn_sniper_dpi.setRange(100, 4000)
         self.spn_sniper_dpi.setSingleStep(50)
+        self.spn_vertical = QSpinBox()
+        self.spn_vertical.setRange(VERTICAL_MIN, VERTICAL_MAX)
+        self.spn_vertical.setSingleStep(5)
+        self.spn_vertical.setSuffix(" %")
+        self.spn_vertical.setToolTip("How fast the pointer moves up and down, compared with left and right.\n"
+                                     "100 % = the same.")
         self.spn_sensor_angle = QSpinBox()
         self.spn_sensor_angle.setRange(-60, 60)
         self.spn_sensor_angle.setSuffix("°")
@@ -56,6 +64,7 @@ class HardwarePanelMixin:
         df.addRow("Speed:", self.cmb_active_dpi)
         df.addRow(label_with_help("Sniper DPI:", self.sniper_help(), self.spn_sniper_dpi),
                   self.spn_sniper_dpi)
+        df.addRow("Vertical speed:", self.spn_vertical)
         df.addRow("Sensor rotation angle:", self.spn_sensor_angle)
         df.addRow("", self.chk_hw_lefty)
         v.addWidget(dpi_box)
@@ -136,6 +145,15 @@ class HardwarePanelMixin:
         af.addRow("Growth rate:", self.spn_acc_growth)
         af.addRow("Offset:", self.spn_acc_offset)
         af.addRow("Minimum factor:", self.spn_acc_limit)
+        self.spn_acc_smooth = QSpinBox()
+        self.spn_acc_smooth.setRange(0, ACCEL_SMOOTH_MAX_MS)
+        self.spn_acc_smooth.setSuffix(" ms")
+        self.spn_acc_smooth.setSpecialValueText("off")
+        self.spn_acc_smooth.setToolTip("The acceleration goes by the average speed of the last moments, so it changes less "
+                                       "abruptly.\nThe movement itself isn't delayed. Try 5 to 20 ms.")
+        self.chk_accel_en.toggled.connect(self.spn_acc_smooth.setEnabled)
+        self.spn_acc_smooth.setEnabled(False)
+        af.addRow("Averaging:", self.spn_acc_smooth)
         v.addWidget(acc_box)
         v.addStretch(1)
         self._show_accel_hint()
@@ -305,6 +323,8 @@ class HardwarePanelMixin:
             edt.setText(format_keycode(kc))
         self.spn_dragact_step.setValue(e.drag_action_step)
         self.spn_mode_idle.setValue(e.mode_idle_s)
+        self.spn_vertical.setValue(e.vertical_pct)
+        self.spn_acc_smooth.setValue(e.accel_smooth_ms)
         if self._has_long:
             self.chk_long.setChecked(self.cfg.long.on)
             self.spn_long.setValue(self.cfg.long.limit)
@@ -340,6 +360,8 @@ class HardwarePanelMixin:
         e.drag_action_step = self.spn_dragact_step.value()
         if self.telemetry is not None and self.telemetry.has_modes:  # else keep the value
             e.mode_idle_s = self.spn_mode_idle.value()
+        if self.telemetry is not None and self.telemetry.has_pointer_extras:
+            e.vertical_pct, e.accel_smooth_ms = self.spn_vertical.value(), self.spn_acc_smooth.value()
         if self._has_more:  # else keep the values
             m = self.cfg.more
             m.dragact2_keys = self._keys_from(self._dragact2_edits, m.dragact2_keys)
