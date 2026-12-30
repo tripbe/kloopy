@@ -312,3 +312,13 @@ loads, and a higher format number is refused. A theme's name is shown as plain t
 what a file leaves out is worked out from its three colours as before, so the built-in themes look exactly as they
 did. This is meant as the pattern for later plugin kinds in 0.9: data that Kloopy checks and draws, never code it
 runs.
+
+## 24. Guide icons: no program logos, ids instead of paths (2027-01)
+
+Programs' icons are trademarks, so Kloopy ships none: the guide shows the icon of a program installed on the computer
+it runs on, read where the system keeps it (Linux: the icon theme; Windows and macOS: the system's own icon for the
+program). Kloopy's own icons are a small one-colour set from Tabler Icons (MIT) that takes the theme's colour. A choice
+by hand is stored as an id (`kloopy:<name>`, `app:<the program's name in the system's list>`), never as a path, so no
+file someone else made can point Kloopy at a file to read, and a theme can't name icons at all. Icons are read in a
+thread with size limits and kept in memory; the ring never waits for one, and a missing or damaged icon shows the name.
+Which programs are installed is personal: `action_icons.json` stays out of profiles, backups and logs.

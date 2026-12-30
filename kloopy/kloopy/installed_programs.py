@@ -12,7 +12,7 @@ import shlex
 import shutil
 import struct
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
@@ -27,6 +27,9 @@ BIGGEST = 256 * 1024
 class Program:
     name: str  # as the system shows it
     typed: str  # what opens it in the launcher
+    # for the gesture guide's icons, not part of what makes two the same:
+    ident: str = field(default="", compare=False)  # a plain name for it: the .desktop file's id, the shortcut's or app's name
+    icon: str = field(default="", compare=False)   # Linux: Icon= (a name or a file); Windows: the .exe or .lnk; macOS: the .app
 
 
 def _files(folder: Path, ending: str, folders: bool = False, deep: int = 4) -> Iterator[Path]:
@@ -106,7 +109,7 @@ def _linux(src: ProgramSources) -> List[Program]:
             else:  # Alt+F2 runs commands there
                 typed = "" if in_terminal else shlex.join(command)
             if name and typed:
-                out.append(Program(name, typed))
+                out.append(Program(name, typed, ident, e.get("Icon", "")))
     return out
 
 
@@ -168,7 +171,8 @@ def _windows(src: ProgramSources) -> List[Program]:
                 typed = known.get(target) or (exe if parent in path else "")
             if not typed or " " in typed:  # Win+R takes what follows a space for an argument
                 typed = '"' + "\\".join((prefix, *parts)) + '"'
-            out.append(Program(file.stem, typed[:-4] if typed.lower().endswith(".exe") else typed))
+            out.append(Program(file.stem, typed[:-4] if typed.lower().endswith(".exe") else typed, file.stem,
+                               target if target.endswith(".exe") else str(file)))
     return out
 
 
@@ -176,7 +180,8 @@ def _windows(src: ProgramSources) -> List[Program]:
 
 def _macos(src: ProgramSources) -> List[Program]:
     """Spotlight finds an app by its name."""
-    return [Program(app.stem, app.stem) for folder, _p in src.folders for app in _files(folder, ".app", folders=True, deep=1)]
+    return [Program(app.stem, app.stem, app.stem, str(app))
+            for folder, _p in src.folders for app in _files(folder, ".app", folders=True, deep=1)]
 
 
 # ---- all ----

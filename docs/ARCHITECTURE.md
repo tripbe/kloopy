@@ -254,6 +254,9 @@ capability byte and still jumps at once.
 │  ├── ring_themes.py     Guide theme files: values only, checked; │
 │  │                      shipped in data/themes, own in themes/   │
 │  ├── theme_editor.py    "Edit a Copy" of a theme, readability    │
+│  ├── ring_icons.py      Guide icons: Kloopy's set, the user's     │
+│  │                      choices (ids), icon theme, loader thread │
+│  ├── icon_chooser.py    "Icon…" in the Assign pane               │
 │  └── about_dialog.py    Help → About: version, credits, licences │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │

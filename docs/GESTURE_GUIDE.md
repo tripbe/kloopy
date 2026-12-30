@@ -60,7 +60,8 @@ checked for personal data before adding.*
   ball has moved far enough), the **name in the middle** (the action's full name in the middle of the
   ring: off, so the layer stays there; once the gesture would fire; or, the default, already fainter
   while the ball rolls towards a direction, solid once letting go would carry it out; only the
-  middle announces it, the action itself lights up only then), **long flicks** (the outer ring
+  middle announces it, the action itself lights up only then), what the boxes **show** (names, icons and names, or icons
+  only; see [Icons](#icons)), **long flicks** (the outer ring
   for long flicks always, or only when you get close: the lit direction's field, with its piece of
   the dashed line, fades in once the ball has gone far enough for the short flick; learning and the
   training always show the whole ring), the theme (dark, light, like the desktop, high contrast, the highlight in
@@ -87,6 +88,29 @@ How the window is placed depends on the system:
 | X11, other Wayland desktops | an always-on-top tool window |
 | Windows | an always-on-top tool window that doesn't activate |
 | macOS | an accessory app (no Dock icon, never takes focus) with a window that stays visible while other apps are active |
+
+## Icons
+
+With **Show: Icons and names** or **Icons only** the ring has an icon for each action that has
+one; an action without an icon keeps its name, and the full name in the middle works with all
+three (with icons only, the settings window recommends it when it is off).
+
+- **Actions:** Kloopy's own one-colour icons for common actions (copy, paste, undo, desktops,
+  tabs, windows, tiling, media, volume, zoom, search, lock, screenshot), in the theme's text
+  colour, in the lit text colour when lit. They come from Tabler Icons (MIT).
+- **Programs:** a macro made with "Open a program" shows the program's own icon from this
+  computer (Linux: the icon theme, KDE's or GTK's, else Breeze, hicolor and Adwaita; Windows and
+  macOS: the icon the system shows for the program). Kloopy ships no program logos.
+- **Your own choice:** **Icon…** next to the action's name in the Assign pane picks one of
+  Kloopy's icons or a program on this computer, for every layer or only this one, like the name.
+  It is kept in `action_icons.json` in Kloopy's settings folder, as an id (`kloopy:copy`, or
+  `app:` and the program's name in the system's list), never as a path. A program that isn't
+  installed any more counts as no choice. The file says which programs are installed, so it
+  isn't in profiles, backups or logs.
+
+Icons are read in the background and kept in memory, so the ring never waits for them; until
+an icon is there, and for one that is damaged or larger than 512 KB, the name shows. The
+settings window's preview shows "Example: Launcher" with programs found on this computer.
 
 ## Theme files
 

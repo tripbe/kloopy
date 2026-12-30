@@ -766,6 +766,31 @@ def _windows_app_paths() -> Dict[str, str]:
     return out
 
 
+def program_icon(ref: str, size: int):
+    """Windows and macOS: a program's own icon as a QImage of `size`, from its .exe, .lnk or .app,
+    as the system's file manager shows it; None if there is none. Main thread only (the system's
+    icon calls are); the program is never started. Linux reads the icon theme (ring_icons)."""
+    from PyQt6.QtCore import QFileInfo, QSize
+    from PyQt6.QtWidgets import QFileIconProvider
+
+    if not ref or "\x00" in ref:
+        return None
+    path = Path(ref)
+    if IS_WINDOWS:
+        if path.suffix.lower() not in (".exe", ".lnk") or not path.is_file():
+            return None
+    elif IS_MACOS:
+        if path.suffix.lower() != ".app" or not path.is_dir():
+            return None
+    else:
+        return None
+    icon = QFileIconProvider().icon(QFileInfo(str(path)))
+    if icon.isNull():
+        return None
+    image = icon.pixmap(QSize(size, size)).toImage()
+    return None if image.isNull() else image
+
+
 def program_sources() -> ProgramSources:
     path_dirs = tuple(Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p)
     if IS_WINDOWS:

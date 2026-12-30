@@ -51,24 +51,65 @@ class GuidePreview(QWidget):
 
     SIZE = 330
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    # with fewer programs than this the example is filled up with Kloopy's own icons
+    LAUNCHER_FILL = (("Copy", "copy"), ("Paste", "paste"), ("Next Desktop", "desktop-next"), ("Undo", "undo"))
+
+    def __init__(self, parent: Optional[QWidget] = None, programs=None) -> None:
+        """programs: () -> made-up programs for the example (docs pictures, tests); None: the
+        programs on this computer, read only once icons are switched on."""
         super().__init__(parent)
         self.setFixedSize(self.SIZE + 20, self.SIZE + 20)
         self.setAccessibleName("Preview of the gesture guide")
         self.ring = GestureRing("window", self.SIZE)  # never shown, only painted
         self.ring.setParent(self, Qt.WindowType.Widget)
         self.ring.hide()
-        codes = recommended_gestures(platform_support.desktop())[1]
-        self.ring.set_labels([gesture_label(k) for k in codes], False)
+        self._codes = recommended_gestures(platform_support.desktop())[1]
+        self._programs = programs
+        self._loader = None  # ring_icons.IconLoader, made once icons are on
+        self._settings: Optional[HudSettings] = None
+
+    def _launcher(self):
+        """Labels and icons for "Example: Launcher": programs found here that have an icon (up to
+        eight), filled up with Kloopy's icons. Nothing is written; nothing is logged."""
+        from . import ring_icons
+
+        if self._loader is None:
+            self._loader = ring_icons.IconLoader(self._programs, parent=self)
+            self._loader.changed.connect(self._loaded)
+        programs = sorted(self._loader.installed() or [], key=lambda p: p.name.lower())
+        self._loader.want([f"app:{p.ident}" for p in programs if p.ident])
+        shown = [(p.name, self._loader.image(f"app:{p.ident}"), False) for p in programs
+                 if p.ident and self._loader.image(f"app:{p.ident}") is not None][:8]
+        for name, icon in self.LAUNCHER_FILL:
+            if len(shown) >= 4:
+                break
+            shown.append((name, ring_icons.shipped_image(icon), True))
+        labels = [(name, "") for name, _i, _t in shown] + [("", "")] * (8 - len(shown))
+        icons = [(image, tint) for _n, image, tint in shown] + [None] * (8 - len(shown))
+        return labels, icons
+
+    def _loaded(self) -> None:
+        if self._settings is not None and self._settings.icons != "names":
+            self.show_look(self._settings)
 
     def show_look(self, settings: HudSettings) -> None:
-        color = LAYER_RING_COLORS[2].name()
-        self.ring.set_layer(2, "Control", color)
+        self._settings = settings
+        if settings.icons != "names":
+            labels, icons = self._launcher()
+            color = LAYER_RING_COLORS[3].name()
+            self.ring.set_labels(labels, False)
+            self.ring.set_layer(3, "Example: Launcher", color)
+        else:
+            labels, icons = [gesture_label(k) for k in self._codes], []
+            color = LAYER_RING_COLORS[2].name()
+            self.ring.set_labels(labels, False)
+            self.ring.set_layer(2, "Control", color)
         self.ring.set_layer_color(color if settings.layer_border else None)
         self.ring.apply_look(settings)
+        self.ring.set_icons(icons)
         self.ring.set_ring_size(self.SIZE)
         # a long flick East, so both "Long flicks" choices show (an example; the trackball may have none)
-        self.ring.set_long([("Close Window", "")] + [("", "")] * 3 + [("Maximize", "")] + [("", "")] * 3)
+        self.ring.set_long([("Example: Close Window", "")] + [("", "")] * 3 + [("Example: Maximize", "")] + [("", "")] * 3)
         self.ring.begin(40)
         if settings.centre_name == "towards" and settings.long_band != "near":  # announced only
             self.ring.move_to(26, 3, GESTURE_NONE)
@@ -129,6 +170,7 @@ class HudSettingsDialog(QDialog):
             platform_support.hud_command()
         ),
         trackballs: Optional[Callable[[HudSettings], List[Tuple[str, str]]]] = None,
+        example_programs=None,  # () -> made-up programs for "Example: Launcher" (tests, pictures)
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("On-screen gesture guide")
@@ -323,6 +365,23 @@ class HudSettingsDialog(QDialog):
                                    "lights up once letting go would carry it out.")
         form.addRow("Name in the middle:", self.cmb_centre)
 
+        self.cmb_icons = QComboBox()
+        self.cmb_icons.addItem("Names", "names")
+        self.cmb_icons.addItem("Icons and names", "both")
+        self.cmb_icons.addItem("Icons only", "icons")
+        self.cmb_icons.setCurrentIndex(max(0, self.cmb_icons.findData(s.icons)))
+        self.cmb_icons.setToolTip("Kloopy's icons for common actions, a program's own icon for a macro that opens it, "
+                                  "or one you chose in Kloopy's Assign pane. An action without an icon shows its name.")
+        form.addRow("Show:", self.cmb_icons)
+        self.lbl_icons_hint = QLabel("With icons only, the action's name in the middle of the ring helps: "
+                                     "choose \"Already while rolling towards it\" under \"Name in the middle\".")
+        self.lbl_icons_hint.setWordWrap(True)
+        self.lbl_icons_hint.setTextFormat(Qt.TextFormat.PlainText)
+        form.addRow("", self.lbl_icons_hint)
+        self.cmb_icons.currentIndexChanged.connect(self._icons_hint)
+        self.cmb_centre.currentIndexChanged.connect(self._icons_hint)
+        self._icons_hint()
+
         self.cmb_long = QComboBox()
         self.cmb_long.addItem("Always", "always")
         self.cmb_long.addItem("Only when you get close", "near")
@@ -405,7 +464,7 @@ class HudSettingsDialog(QDialog):
         self.chk_debug.setToolTip("Every gesture and what the guide did with it, for finding out "
                                   "why the ring didn't appear. Off: the guide logs nothing.")
         form.addRow(self.chk_debug)
-        self.preview = GuidePreview()
+        self.preview = GuidePreview(programs=example_programs)
         side = QVBoxLayout()
         side.addWidget(self.preview)
         side.addStretch(1)
@@ -414,7 +473,7 @@ class HudSettingsDialog(QDialog):
         both.addSpacing(12)
         both.addLayout(side)
         lay.addLayout(both)
-        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_long, self.cmb_theme):
+        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_icons, self.cmb_long, self.cmb_theme):
             cmb.currentIndexChanged.connect(self._update_preview)
         for sld in (self.sld_opacity, self.sld_text):
             sld.valueChanged.connect(self._update_preview)
@@ -569,6 +628,10 @@ class HudSettingsDialog(QDialog):
             self._own.pop(self._view, None)
             self._show_view()
             self._update_preview()
+
+    def _icons_hint(self, *_args) -> None:
+        self.lbl_icons_hint.setVisible(self.cmb_icons.currentData() == "icons"
+                                       and self.cmb_centre.currentData() == "off")
 
     # -- themes --
 
@@ -729,6 +792,7 @@ class HudSettingsDialog(QDialog):
             style=self.cmb_style.currentData(),
             centre_name=self.cmb_centre.currentData(),
             long_band=self.cmb_long.currentData(),
+            icons=self.cmb_icons.currentData(),
             layer_border=self.chk_border.isChecked(),
             show_keys=self.chk_keys.isChecked(),
             text_size=self.sld_text.value(),
