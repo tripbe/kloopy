@@ -248,8 +248,8 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
     if profile.notes:
         out.append(f"<p><i>{_e(profile.notes)}</i></p>")
     if ctx.model is not None and model.model_id != ctx.model.model_id:
-        warnings.append(f"This layout is for the {model.name}, but the {ctx.model.name} is selected; "
-                        "it can only be applied to the matching trackball.")
+        warnings.append(f"This layout is for the {model.name}, but the {ctx.model.name} is selected. "
+                        "When you go on, Kloopy asks which button becomes which.")
     used = set()
 
     def col_head(c: int) -> str:

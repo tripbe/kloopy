@@ -3365,13 +3365,18 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         except Exception as exc:
             self._warn("Failed to Load Profile", str(exc))
             return
+        if profile.device != self.model.model_id and preview:
+            profile = self._carry_over(path)
+            if profile is not None:
+                self.open_preview(profile, path)
+            return
         if profile.device != self.model.model_id:
             QMessageBox.warning(
                 self,
                 "Device Mismatch",
                 f"Profile '{profile.name}' is for {profile.model.name}, "
                 f"but {self.model.name} is currently selected.\n"
-                "Switch the Trackball list first and try again.",
+                "Open it on the Profiles page: there you can carry it over to this trackball.",
             )
             return
         if preview:
@@ -3382,6 +3387,21 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self._apply_layer_import(profile, {i: i for i in profile.layer_indices}, path)
         else:
             self._apply_whole_profile(profile, f"pre_profile_{path.stem}", f"Applied profile '{profile.name}'")
+
+    def _carry_over(self, path: Path) -> Optional[Profile]:
+        """A file for another model, as a profile for this one: asks which button becomes which. None: not wanted."""
+        from . import carry_dialog, model_transfer
+
+        if self._blocked_by_flash("Opening a preview") or (
+                self._preview is not None and not self.close_preview("opening another file", always_ask=False)):
+            return None
+        try:
+            profile = load_whole_layout_json(path)  # with its gestures per layer, whatever this trackball has
+            mapping = carry_dialog.ask(profile, self.model, basic_name, self)
+            return None if mapping is None else model_transfer.carry_over(profile, mapping, self._snapshot().profile)
+        except (OSError, ValueError) as exc:
+            self._warn("Not Carried Over", str(exc))
+            return None
 
     # ---- writing a whole profile, and taking it back ----------------------
     def _snapshot(self) -> "TrackballSnapshot":
@@ -3705,6 +3725,9 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self._warn("Import Failed", f"Could not parse {path.name}:\n{exc}")
             return False
 
+        if profile.device != self.model.model_id and confirm:
+            profile = self._carry_over(path)
+            return profile is not None and self.open_preview(profile, path)
         if profile.device != self.model.model_id:
             QMessageBox.warning(
                 self,

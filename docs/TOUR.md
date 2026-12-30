@@ -242,7 +242,11 @@ backup opens as a preview too, so you see what you get before restoring it. **Ti
 the newest 30 of each trackball to the trash, after asking.
 
 **Export…** asks for the layers and the format first: a Kloopy file, or a VIA layout for usevia.app
-(the button map only).
+(the button map and the macros). You can leave the macros out; Kloopy names the ones that type text.
+
+A file or profile **for another model** can be carried over: Kloopy asks which button becomes which, starting with the
+ones that do the same job, and shows the result as a preview. Gestures, macros, Tap / Hold slots and settings come along;
+scroll wheels, LEDs and the sensor's angle stay as they are on your trackball.
 
 ### This computer's shortcuts
 

@@ -19,6 +19,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
 - **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
   have rolled far enough for the short one.
+- **Carry a profile over to another model,** for example from the A+ to the Adept. Open the file or saved profile; Kloopy asks
+  which button becomes which and suggests the ones that do the same job. Gestures, macros, Tap / Hold slots, names and
+  settings come along. Wheels, LEDs and the sensor's angle stay as they are. You see it all in a preview first.
 - **Restoring a backup is exact now.** Macros and names you added later go, and the preview lists them. Before, they stayed
   and the preview said nothing differs. The same goes for your saved profiles. Files you export never delete anything of the
   person who imports them. Backups made by older versions don't say whether there were macros; Kloopy tells you then.
