@@ -536,7 +536,8 @@ def _worktree_git_mounts(repo: Path) -> List[str]:
     """In a git worktree, .git is a file pointing into the main checkout's .git folder
     ("gitdir: /path/.git/worktrees/<name>"). Inside the container that path doesn't exist,
     and every git command there fails ("not a git repository"). Mount the shared .git
-    folder read-only at the same path, so the pointer resolves. [] for a normal checkout."""
+    folder read-only at the same path, so the pointer resolves. [] for a normal checkout.
+    On Windows there is no such path in the container: ValueError, with what to do."""
     dotgit = Path(repo) / ".git"
     if not dotgit.is_file():
         return []
@@ -546,6 +547,9 @@ def _worktree_git_mounts(repo: Path) -> List[str]:
         return []
     if not line.startswith("gitdir:"):
         return []
+    if platform_support.IS_WINDOWS:
+        raise ValueError("this Kloopy folder is a git worktree, and on Windows the container can't build from one. "
+                         "Use a normal copy, made with “git clone”.")
     gitdir = Path(line.split(":", 1)[1].strip())
     if not gitdir.is_absolute():
         gitdir = (Path(repo) / gitdir).resolve()

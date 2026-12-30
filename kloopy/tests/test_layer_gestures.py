@@ -560,7 +560,19 @@ class WorktreeContainerTests(unittest.TestCase):
             wt.mkdir()
             (wt / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
             common = (main / ".git").resolve()
-            self.assertEqual(fm._worktree_git_mounts(wt), ["-v", f"{common}:{common}:ro"])
+            with mock.patch.object(fm.platform_support, "IS_WINDOWS", False):
+                self.assertEqual(fm._worktree_git_mounts(wt), ["-v", f"{common}:{common}:ro"])
             plain = Path(tmp) / "plain"
             (plain / ".git").mkdir(parents=True)
-            self.assertEqual(fm._worktree_git_mounts(plain), [])
+            for windows in (False, True):
+                with mock.patch.object(fm.platform_support, "IS_WINDOWS", windows):
+                    self.assertEqual(fm._worktree_git_mounts(plain), [])
+
+    def test_worktree_on_windows_says_what_to_do(self):
+        """Docker there answers "mount denied: … too many colons": a C: path can't be one in the container."""
+        from kloopy import firmware_manager as fm
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".git").write_text("gitdir: C:/kloopy/.git/worktrees/wt\n")
+            with mock.patch.object(fm.platform_support, "IS_WINDOWS", True):
+                with self.assertRaisesRegex(ValueError, "git clone"):
+                    fm._worktree_git_mounts(Path(tmp))
