@@ -1,5 +1,5 @@
 """Esc closes the gesture guide's ring held open (gestures without a held button), KDE on
-Wayland. The ring never takes the keyboard, so Esc is taken as a global shortcut, and only
+Wayland (macOS: mac_esc.py; esc_key() picks the one for this system). The ring never takes the keyboard, so Esc is taken as a global shortcut, and only
 while such a ring is on the screen.
 
 A small KWin script holds it: registerShortcut with a "_k_session:" name, which kglobalaccel
@@ -30,6 +30,23 @@ SHORTCUT = "_k_session:kloopy-hud-esc"  # "_k_session:": never saved in kglobals
 WATCH_MS = 500    # the script checks this often that the guide still exists
 MAX_MS = 90_000   # ... and gives Esc back after this long unless loaded again
 RELOAD_MS = 60_000  # the guide loads it again this often while the ring stays open
+
+
+def can_take_esc() -> bool:
+    """The guide can take Esc here while its ring is held open."""
+    here = platform_support.desktop()
+    return here == "macos" or (here == "kde" and platform_support.hud_window_mode() in ("layer-shell", "xwayland"))
+
+
+def esc_key() -> Optional[QObject]:
+    """What takes Esc on this system (ok, held, grab(), release(), pressed, stop()); None if nothing can."""
+    if not can_take_esc():
+        return None
+    if platform_support.desktop() == "macos":
+        from .mac_esc import MacEscKey
+
+        return MacEscKey()
+    return KWinEscKey()
 
 
 def script_text(service: str, guide: str) -> str:

@@ -67,7 +67,7 @@ class HudSettings:
     color_text: str = "#ebebf0"
     color_accent: str = "#3daee9"
     learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
-    esc_closes: bool = True        # Esc closes a ring held open (gestures without a held button): KDE
+    esc_closes: bool = True        # Esc closes a ring held open (gestures without a held button): KDE, macOS
     held_faint: bool = False       # a ring held open turns faint while the ball rests
     action_message: bool = False   # after a quick gesture (ring not shown): "→ Next Desktop" briefly
     action_message_ms: int = 800   # ... for this long (300-3000)

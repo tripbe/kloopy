@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 
 from . import platform_support, ring_themes
 from .hud_preview import GuidePreview
+from .hud_esc import can_take_esc
 from .hud_settings import PER_TRACKBALL_KEYS, HudSettings, load_settings, save_settings
 from .plain_text import QMessageBox
 
@@ -391,10 +392,8 @@ class HudSettingsDialog(QDialog):
         self.lbl_esc_note = QLabel("While that ring is open, other programs don't get Esc.")
         self.lbl_esc_note.setWordWrap(True)
         form.addRow(self.lbl_esc_note)
-        esc_here = platform_support.desktop() == "kde" and platform_support.hud_window_mode() in ("layer-shell",
-                                                                                                    "xwayland")
-        for w in (self.chk_esc, self.lbl_esc_note):  # only where the guide can take Esc (KDE)
-            form.setRowVisible(w, esc_here)
+        for w in (self.chk_esc, self.lbl_esc_note):  # only where the guide can take Esc
+            form.setRowVisible(w, can_take_esc())
 
         self.chk_debug = _check("Write a debug log (hud.log in Kloopy's settings folder)", s.debug,
                                 "Every gesture and what the guide did with it, for finding out "

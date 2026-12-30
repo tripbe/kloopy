@@ -190,5 +190,57 @@ class ScriptTests(unittest.TestCase):
         self.assertTrue(hud.HudSettings.from_dict({"esc_closes": "no"}).esc_closes)
 
 
+
+class MacEscTests(unittest.TestCase):
+    def key(self, register=0):
+        from kloopy.mac_esc import MacEscKey
+
+        lib = mock.Mock()
+        lib.InstallEventHandler.return_value = 0
+        lib.RegisterEventHotKey.return_value = register
+        return MacEscKey(lib), lib
+
+    def test_esc_is_taken_only_while_held(self):
+        key, lib = self.key()
+        got = []
+        key.pressed.connect(lambda: got.append(1))
+        key.deliver()
+        self.assertEqual((got, key.held), ([], False))
+        lib.RegisterEventHotKey.assert_not_called()
+        key.grab()
+        key.grab()
+        lib.RegisterEventHotKey.assert_called_once()
+        self.assertEqual(lib.RegisterEventHotKey.call_args.args[:2], (53, 0))  # plain Esc
+        key.deliver()
+        key.release()
+        key.deliver()  # pressed just before the ring closed
+        self.assertEqual(got, [1])
+        lib.UnregisterEventHotKey.assert_called_once()
+        key.grab()
+        key.stop()
+        self.assertEqual(lib.UnregisterEventHotKey.call_count, 2)
+        lib.RemoveEventHandler.assert_called_once()
+        key.grab()
+        self.assertFalse(key.held)
+
+    def test_taken_by_another_program(self):
+        key, lib = self.key(register=-9878)
+        key.grab()
+        self.assertFalse(key.held)  # so the ring doesn't say "Esc to end"
+        key.release()
+        lib.UnregisterEventHotKey.assert_not_called()
+
+    def test_each_system_gets_its_own(self):
+        from kloopy import hud_esc
+
+        for desktop, mode, name in (("macos", "window", "mac"), ("kde", "layer-shell", "kwin"), ("kde", "window", None),
+                                    ("windows", "window", None), ("gnome", "plain", None)):
+            with mock.patch.object(hud_esc.platform_support, "desktop", lambda d=desktop: d), \
+                    mock.patch.object(hud_esc.platform_support, "hud_window_mode", lambda m=mode: m), \
+                    mock.patch.object(hud_esc, "KWinEscKey", lambda: "kwin"), \
+                    mock.patch("kloopy.mac_esc.MacEscKey", lambda: "mac"):
+                self.assertEqual((hud_esc.esc_key(), hud_esc.can_take_esc()), (name, name is not None))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -201,7 +201,7 @@ class HudController(QObject):
         self._scan = _timer(self, SCAN_MS, self.scan)
         self._delay = _timer(self, self.settings.delay_ms, self._delay_elapsed, single=True)
         self._flash = _timer(self, FLASH_MS, self._flash_done, single=True)
-        # Esc closes a ring held open (hud_esc.KWinEscKey, set by build_hud; None: not here)
+        # Esc closes a ring held open (hud_esc.esc_key(), set by build_hud; None: not here)
         self.esc = None
         self._esc_busy = False  # switching the gestures off after Esc: under way
         # a ring held open (gestures without a held button): from open_held to close_held
@@ -1727,14 +1727,13 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
         watcher.directoryChanged.connect(watch_apps)
         watcher.fileChanged.connect(watch_apps)
         app.aboutToQuit.connect(stop_apps)
-    if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
-        from .hud_esc import KWinEscKey
+    from .hud_esc import esc_key
 
-        esc = KWinEscKey()
-        if esc.ok:
-            ctl.esc = esc
-            esc.pressed.connect(ctl.esc_pressed)
-            app.aboutToQuit.connect(esc.stop)
+    esc = esc_key()
+    if esc is not None and esc.ok:
+        ctl.esc = esc
+        esc.pressed.connect(ctl.esc_pressed)
+        app.aboutToQuit.connect(esc.stop)
     clipboard = None
 
     def watch_clipboard(_=None) -> None:  # "Copied" only while the guide shows things

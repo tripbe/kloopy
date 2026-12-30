@@ -175,7 +175,7 @@ In `hud.json` a theme file is stored as `"theme_file": "<id>"` next to `"theme":
 Kloopy without theme files shows Dark and keeps the choice. A theme file that was deleted or is
 damaged shows Dark too, and works again once it is back.
 
-## Esc closes the ring held open (KDE Plasma on Wayland)
+## Esc closes the ring held open (KDE Plasma on Wayland, macOS)
 
 With gestures without a held button (Gestures on / off, or Learn gestures from the tray), the
 ring stays open. **Esc** then switches those gestures off on the trackball and closes the ring;
@@ -191,17 +191,19 @@ is still plainly on; the next movement brings it back at once.
 
 - Esc is taken only while that ring is on the screen, never while the gesture button is held,
   and only plain Esc. While it is taken, other programs don't get Esc.
-- The ring never takes the keyboard. A small KWin script holds Esc as a session shortcut, which
+- The ring never takes the keyboard. On KDE, a small KWin script holds Esc as a session shortcut, which
   is never written to the shortcut settings (kglobalshortcutsrc). The guide unloads the script
   when the ring closes, the trackball is unplugged, the guide is paused (also by Kloopy's
   training, which uses Esc itself) or quits.
 - If the guide crashes, the script notices within half a second (it asks D-Bus whether the
   guide is still there) and gives Esc back; in any case after 90 seconds unless the guide
   renews it. A KWin restart drops it too.
+- On macOS it is a hot key, which needs no permission. macOS gives Esc back when the guide ends, also
+  after a crash. If another program has reserved Esc, the ring doesn't offer it.
 - It needs firmware that can switch the gestures off from the computer. Elsewhere (X11,
-  Windows, macOS) the setting isn't offered yet.
+  Windows) the setting isn't offered yet.
 
-## A layer for the app in front (experimental, KDE Plasma on Wayland)
+## A layer for the app in front (experimental, KDE Plasma on Wayland and macOS)
 
 The guide can switch the trackball to a layer when another app comes to the front: for
 example the Media layer for VLC and a layer with copy and paste for Konsole. The rules are in
@@ -219,7 +221,7 @@ example the Media layer for VLC and a layer with copy and paste for Konsole. The
   and layer 6 on an A+; a trackball without a layer of that name is left alone). The id is the window's *desktop file name*
   (`org.kde.konsole`) or its *window class* (`vlc`), in any case. System Settings › Window
   Management › Window Rules › Add New… › Detect Window Properties shows both for a window you
-  click.
+  click. On macOS it is the app's bundle id (`com.apple.Safari`) or its file name (`safari`).
 - **otherwise:** the layer for an app without a rule, `null` to leave the layer as it is. The
   guide only goes back if it had switched the layer itself: a layer you chose with a button
   stays until the next app that has a rule.
