@@ -56,6 +56,21 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(DeviceRejected):
                 c.write_long(cfg.long)
 
+    def test_any_button_ends_gestures(self):
+        dev, c, tel = client()
+        self.assertTrue(tel.has_button_end)
+        cfg = c.read_all()
+        self.assertFalse(cfg.extras.button_ends_gestures)
+        cfg.extras.button_ends_gestures = True
+        c.write_all(cfg)
+        c.reload_eeprom()
+        self.assertEqual(c.read_all(), cfg)
+        self.assertTrue(cc.CustomFwConfig.from_dict(cfg.to_file()).extras.button_ends_gestures)
+        self.assertTrue(cfg.extras.end_on_keypress is cfg.extras.wiggle_toggle is False)
+        dev.button_end = False  # older firmware: not in its files, so a file doesn't switch it off elsewhere
+        self.assertFalse(c.probe_telemetry().has_button_end)
+        self.assertNotIn("button_ends_gestures", c.read_all().to_file()["extras"])
+
     def test_files(self):
         _dev, c, _tel = client()
         cfg = c.read_all()
@@ -70,6 +85,8 @@ class ProtocolTests(unittest.TestCase):
                      "#define RT_TARGET_BALL_MODE   0x%02X" % cc.RT_TARGET_BALL_MODE,
                      "#define PK_BALL_IDLE_DEFAULT_S %d" % cc.MODE_IDLE_DEFAULT_S):
             self.assertIn(text, core)
+        self.assertIn("#define PK_CAP4_BUTTON_ENDS_GESTURES 0x%02X" % cc.CAP4_BUTTON_ENDS_GESTURES, core)
+        self.assertIn("#define DS2_FLAG_BUTTON_ENDS_GESTURES 0x04", core)
         for name, value in (("DEFAULT", cc.LONG_DEFAULT), ("MIN", cc.LONG_MIN), ("MAX", cc.LONG_MAX)):
             self.assertIn(f"#define PK_LONG_{name} {value}\n", more)
         self.assertIn("PK_EVT_BALL_MODE     = 0x%02X" % cc.EVT_BALL_MODE, events)

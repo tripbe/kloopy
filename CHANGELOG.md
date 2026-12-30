@@ -30,6 +30,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gesture guide: the ring held open no longer greys out** while the ball rests, which made it look switched off. Fading
   it is now a setting ("Fade the ring held open while the ball rests"), and then it stays more visible than before. With
   Esc taken, the ring says "Esc to end".
+- **Any trackball button can end "Gestures on / off"** (firmware): a setting, off by default. The button that ends it does
+  nothing else, as with "Learn gestures". Layers where the ball makes gestures are left out, as you need their buttons.
 - **Settings is a page now,** last in the list on the left, instead of a window behind a button. "Layers for programs" is
   a page too. Both also work without a trackball.
 - **Basic mode shows every layer,** the empty ones in grey. They replace the "+ Layer" button.

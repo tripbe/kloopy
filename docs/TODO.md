@@ -40,6 +40,11 @@ macOS tell nobody. Left:
   The button event planned for 0.8.9 (next section) would solve it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
 
+## Preview: keep single buttons (0.8.9, agreed 2026-12-30)
+
+While a layer or profile is only shown, a button, gesture or wheel turning can go back to what is on the trackball now, and
+back to the file's version. Loading a layer uses only empty macro and Tap / Hold slots, so what a kept button runs stays.
+
 ## Pointer: separate vertical speed, steadier speed measurement (0.8.9, firmware, agreed 2026-12-30)
 
 Ideas from Raw Accel's guide, no code from there.

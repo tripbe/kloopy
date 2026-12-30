@@ -52,6 +52,7 @@ CAP3_LAYER_STEP = 0x20    # layer up/down (0x7E5C, 0x7E5D), "Gestures on/off" en
 CAP3_MORE = 0x10          # VAL_MORE: build option "More settings memory"
 CAP3_MODES = 0x40         # ball modes (0x7E5E-0x7E62), VAL_EXTRAS byte 23; with CAP3_MORE and gestures per layer also VAL_LONG
 CAP3_VALID = 0x80
+CAP4_BUTTON_ENDS_GESTURES = 0x10  # VAL_INFO byte 18, above the build options: any button can end "Gestures on / off"
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
 LED_EXT_LAYER_FX = 0x20   # VAL_LEDS_EXT flags: the effects are in the packet
@@ -606,6 +607,7 @@ class ExtrasSettings:
 
     end_on_keypress: bool = False
     wiggle_toggle: bool = False  # shake the ball back and forth (any direction) to toggle drag scroll
+    button_ends_gestures: bool = False  # any button ends "Gestures on / off" and does nothing else (CAP4)
     straighten_pct: int = 0  # 0 = off, 100 = fully one-dimensional
     caps_trigger: int = LOCK_TRIGGER_OFF
     num_trigger: int = LOCK_TRIGGER_OFF
@@ -623,6 +625,7 @@ class ExtrasSettings:
         return {
             "end_on_keypress": self.end_on_keypress,
             "wiggle_toggle": self.wiggle_toggle,
+            "button_ends_gestures": self.button_ends_gestures,
             "straighten_pct": self.straighten_pct,
             "caps_trigger": self.caps_trigger,
             "num_trigger": self.num_trigger,
@@ -673,6 +676,7 @@ class ExtrasSettings:
         return cls(
             end_on_keypress=bool(d.get("end_on_keypress", False)),
             wiggle_toggle=bool(d.get("wiggle_toggle", False)),
+            button_ends_gestures=bool(d.get("button_ends_gestures", False)),
             straighten_pct=max(0, min(100, int(d.get("straighten_pct", 0)))),
             caps_trigger=trig(d.get("caps_trigger", 0)),
             num_trigger=trig(d.get("num_trigger", 0)),
@@ -801,6 +805,7 @@ Field = Tuple[str, str]  # (part of CustomFwConfig, its field; "" = the part as 
 LATER_SETTINGS: Dict[Field, str] = {
     ("gestures", "auto_off_s"): "has_layer_step",
     ("extras", "mode_idle_s"): "has_modes",
+    ("extras", "button_ends_gestures"): "has_button_end",
     ("leds", "fade"): "has_led_fade",
     **{("leds", f): "has_led_pulse" for f in
        ("pulse_style", "pulse_drag_scroll", "pulse_gesture", "pulse_layers", "pulse_sniper")},
@@ -949,6 +954,11 @@ class LiveTelemetry:
     def has_layer_step(self) -> bool:
         """Layer up / layer down, "Gestures on / off" ends at rest, layer keys on the wheels."""
         return bool(self.caps3 and self.caps3 & CAP3_LAYER_STEP)
+
+    @property
+    def has_button_end(self) -> bool:
+        """Any trackball button can end "Gestures on / off" (a setting)."""
+        return bool(self.build_flags and self.build_flags & CAP4_BUTTON_ENDS_GESTURES)
 
     @property
     def has_ball_keys(self) -> bool:
@@ -1684,6 +1694,7 @@ class CustomChannelClient:
         extras = ExtrasSettings(
             end_on_keypress=bool(r[3] & 0x01),
             wiggle_toggle=bool(r[3] & 0x02),
+            button_ends_gestures=bool(r[3] & 0x04),
             straighten_pct=min(100, r[4]),
             caps_trigger=lock & 0x03,
             num_trigger=(lock >> 2) & 0x03,
@@ -1708,7 +1719,8 @@ class CustomChannelClient:
             CMD_CUSTOM_SET_VALUE,
             PLOOPY_CUSTOM_CHANNEL,
             VAL_EXTRAS,
-            (0x01 if e.end_on_keypress else 0x00) | (0x02 if e.wiggle_toggle else 0x00),
+            (0x01 if e.end_on_keypress else 0x00) | (0x02 if e.wiggle_toggle else 0x00)
+            | (0x04 if e.button_ends_gestures else 0x00),
             max(0, min(100, e.straighten_pct)),
             lock,
             e.layer_a if 0 <= e.layer_a <= 7 else DS_LAYER_OFF,

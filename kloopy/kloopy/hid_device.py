@@ -40,6 +40,7 @@ from .custom_channel import (
     CAP3_MODES,
     CAP3_MORE,
     CAP3_VALID,
+    CAP4_BUTTON_ENDS_GESTURES,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
@@ -837,6 +838,7 @@ class MockPloopyDevice:
         self._rt_drag_scroll = False
         self._rt_sniper = False
         self.build_date = "2026-12-25"  # "": firmware from before the third capability byte
+        self.button_end = True  # False: firmware from before 0.8.9
         self.modes = True  # False: firmware from before CAP3_MODES (0.7)
         self.ball_mode = 0  # BALL_*
         self.build_time = ""  # "23:43"; "": firmware from before 0.6
@@ -1033,7 +1035,7 @@ class MockPloopyDevice:
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = self.active_layer & 0xFF
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0) | self.ball_mode << 4
-                pkt[18] = 0x03  # build flags: hi-res + matrix test
+                pkt[18] = 0x03 | (CAP4_BUTTON_ENDS_GESTURES if self.button_end else 0)  # hi-res + matrix test
                 pkt[19] = 8  # layer count
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
                 dpi_idx = hw[6] if hw else 1

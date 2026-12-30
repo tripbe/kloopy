@@ -23,6 +23,7 @@ FEATURES: Tuple[Tuple[object, str], ...] = (
     ("has_layer_gestures", "gestures per layer"),
     ("has_events", "gesture guide on the screen"),
     ("has_ball_keys", "gestures on / off, next flick, zoom with the ball"),
+    ("has_button_end", "any button can end “Gestures on / off”"),
     (cc.CAP_HARDWARE, "DPI steps, Sniper, pointer acceleration, sensor angle"),
     (cc.CAP_EXTRAS, "Drag actions, task switcher, more ways to start drag scroll"),
     (cc.CAP_TAPHOLD, "Tap / Hold"),

@@ -848,7 +848,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 write_u16_be(&data[14], PK_DPI_MIN);
                 write_u16_be(&data[16], PK_DPI_MAX);
                 /* build-time options (Build & Flash dialog) */
-                data[18] = 0
+                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES
 #ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
                            | 0x01
 #endif
@@ -1579,6 +1579,16 @@ static void layer_step(bool up) {
     }
 }
 
+/* Whether a real button press now only gives the pointer back: always while learning, with the
+ * setting also for "Gestures on / off". Not where the layer makes the gestures: its buttons have
+ * to work. And not while a ball mode interrupts them: the button ends that first. */
+static bool button_ends_gestures(void) {
+    pk_gesture_auto_t mode = pk_gesture_auto_get();
+    return mode >= PK_GESTURE_AUTO_LEARN ||
+           (mode == PK_GESTURE_AUTO_ON && (ext_cfg.ds2_flags & DS2_FLAG_BUTTON_ENDS_GESTURES) &&
+            !pk_gesture_auto_kept() && ball_mode == PK_BALL_POINTER);
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     last_activity_timer = timer_read32();
 
@@ -1592,15 +1602,15 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
 
-    /* Learning gestures (started by the guide): any real button gives the pointer back, and does
-     * nothing else. The gesture cells are pressed by the gestures themselves. */
+    /* Learning gestures (started by the guide), and "Gestures on / off" with that setting: any real
+     * button gives the pointer back, and does nothing else. The gesture cells are pressed by the gestures themselves. */
     static uint8_t learn_ended_by = 0xFF; /* its release is swallowed too */
 #if PK_OPT_LAYER_GESTURES
     bool real_button = record->event.key.col < PK_GESTURE_CELL_COL;
 #else
     bool real_button = record->event.key.col < MATRIX_COLS; /* not pk_tap_action() */
 #endif
-    if (real_button && record->event.pressed && pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN) {
+    if (real_button && record->event.pressed && button_ends_gestures()) {
         learn_ended_by = record->event.key.col;
         pk_gesture_auto_off();
         return false;

@@ -385,6 +385,7 @@
     "extras": {
       "end_on_keypress": false,
       "wiggle_toggle": false,
+      "button_ends_gestures": false,
       "straighten_pct": 0,
       "caps_trigger": 0,
       "num_trigger": 0,

@@ -173,6 +173,10 @@ void pk_gesture_auto_keep_on(void) {
     auto_keep = true;
 }
 
+bool pk_gesture_auto_kept(void) {
+    return auto_mode == PK_GESTURE_AUTO_ON && auto_keep;
+}
+
 void pk_gesture_set_idle(uint8_t seconds) {
     auto_idle_ms = (uint32_t)seconds * 1000;
 }

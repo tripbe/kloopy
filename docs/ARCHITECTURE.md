@@ -160,6 +160,11 @@ bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check read
 time (hour with bit 0x80 set, minute; 0 before 0.6). The firmware file has the same after the marker `KLBD`,
 so `firmware_log.py` can tell whether the trackball still runs the file Kloopy flashed.
 
+Byte 26 is full. Newer capabilities are in byte 18, above the build options (bits 0-3), and zero on older firmware:
+0x10 any trackball button can end "Gestures on / off" (`VAL_EXTRAS` byte 3 bit 0x04, `ds2_flags`; off by default). The
+button that ends it does nothing else. Layers where the ball makes gestures are left out, as their buttons have to work.
+Three bits (0x20, 0x40, 0x80) are free.
+
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
 firmware is handled gracefully.

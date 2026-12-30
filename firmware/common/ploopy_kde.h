@@ -157,7 +157,8 @@ typedef struct __attribute__((packed)) {
     uint8_t           accel_limit_x100;
     /* ---- Extras (appended in protocol v2; ext2_version guards migration) ---- */
     uint8_t           ext2_version;
-    uint8_t           ds2_flags;         /* bit0: end drag scroll on any other key press, bit1: wiggle toggles drag scroll */
+    uint8_t           ds2_flags;         /* bit0: end drag scroll on any other key press, bit1: wiggle toggles drag scroll,
+                                        bit2: any button ends "Gestures on / off" */
     uint8_t           ds_straighten_pct; /* 0 = off, 100 = fully one-dimensional */
     uint8_t           ds_lock_trigger;   /* 2 bits each: caps (0-1), num (2-3), scroll (4-5); 0 off, 1 when lit, 2 when unlit */
     uint8_t           ds_layer_a;        /* drag scroll while this layer is on top; 0xFF = off */
@@ -202,6 +203,7 @@ typedef struct __attribute__((packed)) {
 
 #define DS2_FLAG_END_ON_KEYPRESS 0x01
 #define DS2_FLAG_WIGGLE_TOGGLE   0x02
+#define DS2_FLAG_BUTTON_ENDS_GESTURES 0x04 /* "Gestures on / off": any real button only ends it */
 #define DS_LAYER_OFF             0xFF
 
 _Static_assert(sizeof(pk_config_t) <= EECONFIG_USER_DATA_SIZE, "pk_config_t exceeds EECONFIG_USER_DATA_SIZE");
@@ -331,6 +333,9 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 #define PK_CAP2_LED_FADE 0x10
 /* VAL_INFO byte 24: VAL_LEDS_LAYERS byte 28 is the LED pulse (pk_config_t.led_pulse) */
 #define PK_CAP2_LED_PULSE 0x20
+/* VAL_INFO byte 18, above the build options (bits 0-3): more capabilities, as byte 26 is full.
+ * Zero on older firmware. */
+#define PK_CAP4_BUTTON_ENDS_GESTURES 0x10 /* DS2_FLAG_BUTTON_ENDS_GESTURES */
 /* VAL_INFO byte 26: third capability byte (zero on older firmware). Bytes 27-29 are the
  * build date then: year (two digits), month, day, each BCD. */
 #define PK_CAP3_LED_EXT 0x01 /* VAL_LEDS_EXT */

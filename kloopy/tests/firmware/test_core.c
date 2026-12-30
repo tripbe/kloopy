@@ -167,6 +167,46 @@ static void gesture_layers_come_back(void) {
     pk_more.gesture_layers = 0;
 }
 
+static void any_button_ends_gestures(void) {
+    for (int setting = 0; setting < 2; setting++) {
+        boot();
+        ext_cfg.ds2_flags = setting ? DS2_FLAG_BUTTON_ENDS_GESTURES : 0;
+        keymap[0][0] = PKC_GESTURE_LOCK;
+        keymap[0][3] = KC_A;
+        held         = 0;
+        button(0, true);
+        button(0, false);
+        CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON); /* the key for it switches it on */
+        button(3, true);
+        CHECK(pk_gesture_auto_get() == (setting ? PK_GESTURE_AUTO_OFF : PK_GESTURE_AUTO_ON));
+        CHECK(held == (setting ? 0 : KC_A)); /* the button that ends it does nothing else */
+        button(3, false);
+        CHECK(held == 0);
+        if (setting) { /* and works again from the next press on */
+            button(3, true);
+            CHECK(held == KC_A);
+            button(3, false);
+            CHECK(held == 0);
+        } else {
+            button(0, true);
+            button(0, false);
+        }
+        CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF);
+        if (setting) { /* its own key ends it, too, instead of switching it on again */
+            button(0, true);
+            button(0, false);
+            button(0, true);
+            button(0, false);
+            CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF);
+        }
+        pk_gesture_auto_keep_on(); /* a layer for gestures: its buttons have to work */
+        button(3, true);
+        CHECK(held == KC_A && pk_gesture_auto_get() == PK_GESTURE_AUTO_ON);
+        button(3, false);
+        pk_gesture_auto_off();
+    }
+}
+
 static void drag_action_follows_the_ball(void) {
     boot();
     keymap[0][2] = PKC_DRAG_ACTION;
@@ -266,6 +306,7 @@ int main(void) {
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
     gesture_layers_come_back();
+    any_button_ends_gestures();
     drag_action_follows_the_ball();
     no_key_stays_down();
     slot_ends_its_own_drag_scroll();
