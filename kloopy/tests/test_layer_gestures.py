@@ -86,7 +86,7 @@ class ModelTests(unittest.TestCase):
         self.assertIn("#    define PK_GESTURE_CELL_COL 1", cfg)
         # switching between the plain and the wider button map resets it (pk_check_layer_count)
         self.assertIn("(DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))",
-                      (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8"))
+                      (REPO / "firmware/common/pk_core.h").read_text(encoding="utf-8"))
         hdr = (REPO / "firmware/common/ploopy_kde.h").read_text(encoding="utf-8")
         self.assertIn(f"#define PK_CAP2_LAYER_GESTURES 0x{cc.CAP2_LAYER_GESTURES:02X}", hdr)
 
