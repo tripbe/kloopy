@@ -34,7 +34,7 @@ OPTIONAL_COLORS = ("box", "edge", "line", "lit_text")
 COLORS = REQUIRED_COLORS + OPTIONAL_COLORS
 # key: (lowest, highest); numbers outside are clamped
 NUMBERS: Dict[str, Tuple[float, float]] = {
-    "back_alpha": (30, 100),   # percent: how solid the disc is
+    "back_alpha": (0, 100),    # percent: how solid the disc is; 0: none (edge and lines stay)
     "box_alpha": (30, 100),    # percent: how solid the boxes and slices are
     "corner": (0, 50),         # percent of a box's height: its corners' radius
     "line_width": (1, 8),      # pixels: the ball's line

@@ -66,10 +66,15 @@ def theme_file_from(theme: RingTheme, name: str) -> rt.ThemeFile:
     return rt.ThemeFile(rt.check_name(name[:rt.MAX_NAME]), colors, numbers, theme.font)
 
 
+SEE_THROUGH_NOTE = ("The background is see-through: how readable the text on it is depends on what is "
+                    "behind the ring.")
+
+
 def readability(theme: RingTheme) -> List[str]:
-    """What is hard to read with these colours, in words for the user; [] for nothing."""
+    """What is hard to read with these colours, in words for the user; [] for nothing. With a
+    see-through disc, text on it can't be checked: the desktop behind it decides."""
     out = []
-    if contrast(theme.text, theme.back) < TEXT_MIN:
+    if not theme.see_through and contrast(theme.text, theme.back) < TEXT_MIN:
         out.append(f"The text is hard to read on the background ({contrast(theme.text, theme.back):.1f}:1).")
     if theme.box is not None and contrast(theme.text, theme.box) < TEXT_MIN:
         out.append(f"The text is hard to read on the boxes ({contrast(theme.text, theme.box):.1f}:1).")
@@ -214,7 +219,8 @@ class ThemeEditor(QDialog):
         self.preview.ring.theme = lambda: rendered
         self.preview.show_look(self._look)
         problems = readability(rendered)
-        self.lbl_readable.setText(" ".join(problems) if problems else "Easy to read.")
+        note = [SEE_THROUGH_NOTE] if rendered.see_through else []
+        self.lbl_readable.setText(" ".join(problems + note) if problems or note else "Easy to read.")
         self.btn_fix.setVisible(bool(problems))
         try:
             rt.check_name(theme.name)

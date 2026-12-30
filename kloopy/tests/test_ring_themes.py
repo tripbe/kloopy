@@ -57,8 +57,8 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(set(t.colors), set(rt.COLORS))
 
     def test_numbers_clamped(self):
-        t = rt.parse(raw(dict(GOOD, back_alpha=5, corner=900, line_width=-3, edge_width=1e300)))
-        self.assertEqual(t.numbers, {"back_alpha": 30, "corner": 50, "line_width": 1, "edge_width": 6})
+        t = rt.parse(raw(dict(GOOD, back_alpha=-5, box_alpha=5, corner=900, line_width=-3, edge_width=1e300)))
+        self.assertEqual(t.numbers, {"back_alpha": 0, "box_alpha": 30, "corner": 50, "line_width": 1, "edge_width": 6})
 
     def refused(self, data, words):
         with self.assertRaises(rt.ThemeError) as cm:
@@ -247,6 +247,80 @@ class SettingsTests(_TempConfig, unittest.TestCase):
         rt.save_own(rt.parse(raw(GOOD)), own)  # restored: works again
         rt.forget()
         self.assertEqual(hud.ring_theme(s, app.palette()).back.name(), "#102030")
+
+
+class SeeThroughTests(_TempConfig, unittest.TestCase):
+    """"Background solid" at 0 %: the disc is gone, edge and lines stay; boxes, slices and the
+    long ring keep a fill of their own; panels and messages stay solid."""
+
+    def ring(self, style, box=False, state="lit"):
+        colors = dict(GOOD["colors"], **({"box": "#405060"} if box else {}))
+        own = rt.save_own(rt.parse(raw(dict(GOOD, colors=colors, back_alpha=0))))
+        r = hud.GestureRing("window", 300)
+        self.addCleanup(r.deleteLater)
+        r.apply_look(hud.HudSettings(style=style, size=300, theme="file:" + own))
+        r.set_labels([("Next", "Ctrl+Right")] + [("Other", "")] * 7, False)
+        r.set_layer_color("#40c080")
+        if state == "long":
+            r.set_long([("Close", "Alt+F4")] + [("", "")] * 7)
+        r.begin(40)
+        r.opacity = 1.0
+        return r
+
+    def image(self, r):
+        from PyQt6.QtGui import QImage
+        r.resize(r.ring_size + r.panel_width(), r.ring_size)
+        img = QImage(r.width(), r.height(), QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        r.render(img)
+        return img
+
+    def test_the_disc_and_the_pies_middle_are_gone(self):
+        t = hud.theme_from_file(rt.parse(raw(dict(GOOD, back_alpha=0))))
+        for more in (0, 10, 20, 255):
+            self.assertEqual(t.disc_fill(more).alpha(), 0)
+        self.assertEqual(t.fill(10).alpha(), hud.RingTheme.BOX_FLOOR + 10)
+        self.assertGreaterEqual(t.panel_fill().alpha(), 205)
+        self.assertTrue(t.see_through)
+        disc = self.image(self.ring("disc"))
+        self.assertEqual(disc.pixelColor(150, 85).alpha(), 0)    # on the disc, between North's box and the middle
+        self.assertGreater(disc.pixelColor(150, 2).alpha(), 0)   # the layer's edge stays
+        pie = self.image(self.ring("pie"))
+        self.assertEqual(pie.pixelColor(150, 175).alpha(), 0)    # the pie's middle, beside the ball's dot
+
+    def test_boxes_slices_and_long_ring_keep_a_fill(self):
+        for box in (False, True):
+            disc = self.image(self.ring("disc", box))
+            self.assertGreaterEqual(disc.pixelColor(52, 150).alpha(), hud.RingTheme.BOX_FLOOR - 1, box)  # West's box
+            pie = self.image(self.ring("pie", box))
+            self.assertGreaterEqual(pie.pixelColor(150, 255).alpha(), hud.RingTheme.BOX_FLOOR - 1, box)  # a slice
+            long = self.image(self.ring("disc", box, "long"))
+            self.assertGreaterEqual(long.pixelColor(288, 150).alpha(), hud.RingTheme.BOX_FLOOR - 1, box)  # East's long field
+            self.assertEqual(long.pixelColor(150, 288).alpha(), 0, box)  # no long action South: empty, as before
+
+    def test_panels_and_messages_stay_solid(self):
+        r = self.ring("disc")
+        r.set_buttons([("#1 Left", "Left Click", "")], "Control")
+        self.assertGreaterEqual(self.image(r).pixelColor(300 + 40, 150).alpha(), 200)
+        m = self.ring("disc")
+        m.message = "Copied"
+        self.assertGreaterEqual(self.image(m).pixelColor(150, 150).alpha(), 200)
+
+    def test_built_in_themes_unchanged(self):
+        from PyQt6.QtWidgets import QApplication
+        for name in hud.THEMES:
+            t = hud.ring_theme(hud.HudSettings(theme=name), QApplication.palette())
+            self.assertFalse(t.see_through, name)
+            self.assertEqual((t.fill(10).alpha(), t.disc_fill().alpha(), t.panel_fill().alpha()),
+                             (min(255, t.alpha + 10), t.alpha, t.alpha), name)
+
+    def test_the_editor_says_it_depends_on_the_desktop(self):
+        from kloopy import theme_editor as te
+        dim = hud.theme_from_file(rt.parse(raw(dict(GOOD, back_alpha=20,
+                                                    colors=dict(GOOD["colors"], text="#203040")))))
+        self.assertFalse([w for w in te.readability(dim) if "background" in w])  # no number for text on it
+        solid = hud.theme_from_file(rt.parse(raw(dict(GOOD, colors=dict(GOOD["colors"], text="#203040")))))
+        self.assertTrue([w for w in te.readability(solid) if "background" in w])
 
 
 class LookTests(_TempConfig, unittest.TestCase):

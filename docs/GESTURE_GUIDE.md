@@ -118,7 +118,8 @@ asking. Your themes are in Kloopy's settings folder under `themes/`.
 | `colors.edge` | edge lines | `#rrggbb` |
 | `colors.line` | the ball's line and dot | `#rrggbb` |
 | `colors.lit_text` | the text on the lit box | `#rrggbb` |
-| `back_alpha`, `box_alpha` | how solid the background and the boxes are | 30–100 (percent) |
+| `back_alpha` | how solid the disc is; 0 leaves only the edge and the lines, boxes keep a background of their own | 0–100 (percent) |
+| `box_alpha` | how solid the boxes and slices are | 30–100 (percent) |
 | `corner` | the boxes' corner radius | 0–50 (percent of their height) |
 | `line_width` | the ball's line | 1–8 (pixels) |
 | `edge_width` | every edge line; 0 for none | 0–6 (pixels) |
@@ -130,7 +131,8 @@ are moved to its edge. A file is refused as a whole, with a message saying why, 
 has a wrong value, the file is larger than 8 KB, isn't UTF-8 (or starts with a byte order mark),
 has a key twice, or holds NaN or infinity. Keys this Kloopy doesn't know are left out, so a
 theme made for a later Kloopy still loads. The editor warns when text is hard to read on its
-background (below 4.5:1, lit text below 3:1) and offers to fix it.
+background (below 4.5:1, lit text below 3:1) and offers to fix it; with a disc under half solid
+it says instead that the desktop behind the ring decides.
 
 In `hud.json` a theme file is stored as `"theme_file": "<id>"` next to `"theme": "dark"`, so a
 Kloopy without theme files shows Dark and keeps the choice. A theme file that was deleted or is

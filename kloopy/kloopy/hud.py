@@ -344,10 +344,31 @@ class RingTheme:
     def line_color(self) -> QColor:
         return self.line if self.line is not None else self.accent
 
+    BOX_FLOOR = 77     # 30 %: boxes, slices and the long ring stay readable on a see-through disc
+    PANEL_FLOOR = 205  # the button panel and messages sit on the desktop: as solid as "dark" at least
+
     def fill(self, more: int = 0) -> QColor:
+        """The background colour for boxes, slices and the long ring: at least BOX_FLOOR."""
         c = QColor(self.back)
-        c.setAlpha(min(255, self.alpha + more))
+        c.setAlpha(min(255, max(self.alpha, self.BOX_FLOOR) + more))
         return c
+
+    def disc_fill(self, more: int = 0) -> QColor:
+        """The disc itself and the pie's middle: exactly as solid as the theme says (0: none)."""
+        c = QColor(self.back)
+        c.setAlpha(0 if self.alpha <= 0 else min(255, self.alpha + more))
+        return c
+
+    def panel_fill(self, more: int = 0) -> QColor:
+        """The button panel and messages, which have no disc behind them."""
+        c = QColor(self.back)
+        c.setAlpha(min(255, max(self.alpha, self.PANEL_FLOOR) + more))
+        return c
+
+    @property
+    def see_through(self) -> bool:
+        """The disc is under half solid: boxes on it need a fill of their own."""
+        return self.alpha < 128
 
     def faded(self, alpha: int) -> QColor:
         c = QColor(self.text)
@@ -1596,7 +1617,7 @@ class GestureRing(QWidget):
             return
         if self.style == "disc":
             p.setPen(t.edge_pen(None, 2) if self.border_color is None else QPen(Qt.PenStyle.NoPen))
-            p.setBrush(t.fill())
+            p.setBrush(t.disc_fill())
             p.drawEllipse(c, radius, radius)
         if self.border_color is not None and self.style == "disc":  # the layer's colour as the edge
             width = max(3.0, size / 80)
@@ -1650,7 +1671,8 @@ class GestureRing(QWidget):
                 fill = t.box_fill(t.fill(10))
                 text = t.text if name else t.faint
             else:
-                fill = t.box_fill(t.faded(28))
+                # a tint over the disc; on a see-through disc a fill of their own, as "Labels only"
+                fill = t.box_fill(t.fill(10) if t.see_through else t.faded(28))
                 text = t.text if name else t.faint
             line = (self.border_color or t.edge) if self.style == "labels" else None
             edge = t.pen(line, max(1.5, size / 180))
@@ -1718,7 +1740,7 @@ class GestureRing(QWidget):
             self._paint_slice_text(p, box, name or "—", keys if self.show_keys else "", size, color)
         width = max(3.0, size / 90)
         p.setPen(QPen(self.border_color or t.edge or t.faded(110), width))
-        p.setBrush(t.fill(20))
+        p.setBrush(t.disc_fill(20))
         p.drawEllipse(c, inner - width - 2, inner - width - 2)
         self._paint_ball_path(p, c, inner / self.threshold, inner + radius * 0.06, t)
         full_name, faint = self._centre_name()
@@ -1865,7 +1887,7 @@ class GestureRing(QWidget):
         # without a layer colour a thin outline, so a light pill shows on a light window too
         p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
                  else QPen(t.edge or t.faded(90), 1.5))
-        p.setBrush(t.fill())
+        p.setBrush(t.panel_fill())
         p.drawRoundedRect(box, h / 2, h / 2)
         p.setPen(t.text)
         p.setFont(font)
@@ -1989,7 +2011,7 @@ class GestureRing(QWidget):
         x0 = 0 if self.panel_left else size
         panel = QRectF(x0 + 6, 4, pw - 12, size - 8)
         p.setPen(t.edge_pen(None, 2))
-        p.setBrush(t.fill(10))
+        p.setBrush(t.panel_fill(10))
         p.drawRoundedRect(panel, 14, 14)
         if self.buttons_title:
             head = self._font()
@@ -2014,7 +2036,7 @@ class GestureRing(QWidget):
         top = (size - height) / 2
         panel = QRectF(x0 + 6, top, pw - 12, height)
         p.setPen(t.edge_pen(None, 2))
-        p.setBrush(t.fill())
+        p.setBrush(t.panel_fill())
         p.drawRoundedRect(panel, 14, 14)
         head = self._font()
         head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
