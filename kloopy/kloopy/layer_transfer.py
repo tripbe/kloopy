@@ -215,7 +215,8 @@ def plan_import(
 
     # tap/hold slots: the same way
     here = list(current_taphold or ())
-    taken = {_taphold_slot(kc) for i, row in enumerate(current_keymap) if i not in mapping.values() for kc in row}
+    # also the ones on the layers that are filled: in a preview, the user may keep a button there
+    taken = {_taphold_slot(kc) for row in current_keymap for kc in row}
     for src in used_taphold(chosen):
         slot = copy.deepcopy(tapholds.get(src))
         if slot is None:

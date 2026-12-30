@@ -43,6 +43,7 @@ from .hid_device import (
 )
 from .kde_mouse import KdeMouseSettings, KWinMouseBackend, MockKdeMouseBackend
 from .kde_mouse_page import KdeMousePageMixin
+from .keep_mine import KeepMineMixin
 from .key_layout_choice import KeyLayoutMixin
 from .keyboard_layouts import detect as detect_layout, known as known_layout, show_signs, US as US_LAYOUT
 from .keycodes import (
@@ -102,7 +103,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
 class MainWindow(
         ShortcutBuilderMixin, WheelBoxMixin, KdeMousePageMixin, LayerActionsMixin, ButtonMenuMixin,
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
-        TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin,
+        TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""

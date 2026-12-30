@@ -90,6 +90,11 @@ class GesturesPanelMixin:
         self.spn_gest_off.setSuffix(" s without movement")
         self.spn_gest_off.setToolTip("“Gestures on / off” switches itself off when the ball rests this long.\n"
                                      "Layers where the ball always makes gestures don't use it.")
+        self.chk_gest_button = QCheckBox("Any trackball button ends it")
+        self.chk_gest_button.setToolTip("For “Gestures on / off”: the button then does nothing else.\n"
+                                        "Layers where the ball always makes gestures are left out, because their "
+                                        "buttons have to work.")
+        self.chk_gest_button.toggled.connect(self._on_gesture_opts_changed)
         for spn in (self.spn_gest_thresh, self.spn_gest_off):
             spn.valueChanged.connect(self._on_gesture_opts_changed)
 
@@ -99,6 +104,7 @@ class GesturesPanelMixin:
         of.addRow(self.chk_gest_blink)
         of.addRow("Flick distance:", self.spn_gest_thresh)
         of.addRow("“Gestures on / off” ends after:", self.spn_gest_off)
+        of.addRow(self.chk_gest_button)
         opts.addWidget(opt_box)
         opts.addWidget(self._build_long_box())
 

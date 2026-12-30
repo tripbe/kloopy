@@ -484,6 +484,7 @@ class CustomFirmwarePanel(
             set_row_visible(w, on)
         step = tel is not None and tel.has_layer_step
         set_row_visible(self.spn_gest_off, step)
+        set_row_visible(self.chk_gest_button, tel is not None and tel.has_button_end)
         self.gest_tiles.set_layer_step(step)
         # the LED page is the same in both modes, apart from numbers and a few words
         set_row_visible(self.chk_gest_blink, self._model_leds)
@@ -553,6 +554,7 @@ class CustomFirmwarePanel(
             self.chk_gest_blink.setChecked(g.blink_on_trigger)
             self.spn_gest_thresh.setValue(g.threshold)
             self.spn_gest_off.setValue(g.auto_off_s)
+            self.chk_gest_button.setChecked(cfg.extras.button_ends_gestures)
             self._refresh_compass()
 
             # LEDs
@@ -624,6 +626,8 @@ class CustomFirmwarePanel(
         self.cfg.gestures.threshold = self.spn_gest_thresh.value()
         if self.telemetry is not None and self.telemetry.has_layer_step:  # else keep the value
             self.cfg.gestures.auto_off_s = self.spn_gest_off.value()
+        if self.telemetry is not None and self.telemetry.has_button_end:  # it is stored with the extras
+            self.cfg.extras.button_ends_gestures = self.chk_gest_button.isChecked()
 
         self.cfg.leds.enabled = self.chk_led_enabled.isChecked()
         self.cfg.leds.brightness = self.spn_led_bright.value()

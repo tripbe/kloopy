@@ -51,6 +51,7 @@ class ButtonMenuMixin:
                            else self._basic_title(col))
         head.setEnabled(False)
         m.addSeparator()
+        self._add_keep_actions(m, col)
         if self.ui_mode != EXPERT:
             self._add_copy_actions(m, col, label)
             self._add_macro_actions(m, layer, col)
