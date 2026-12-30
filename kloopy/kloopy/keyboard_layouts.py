@@ -124,6 +124,16 @@ def _atoms(lay: Layout) -> Dict[str, Atom]:
 _ATOMS = {key: _atoms(lay) for key, lay in LAYOUTS.items()}
 
 
+def key_of_sign(char: str, key: str) -> Optional[int]:
+    """The key, by its US name, that has this sign on it, alone or with Shift; None: it needs AltGr, or there is none."""
+    lay = LAYOUTS[known(key)]
+    for row in (lay.plain, lay.shift):
+        if char != " " and char in row:
+            code = _HID[row.index(char)]
+            return _KEYS_BACK[lay.key].get(code, code)
+    return ISO_KEY if char and char in lay.iso else None
+
+
 def without_key(key: str) -> List[int]:
     """The keys, by their US names, whose sign is on no key of its own with this layout: a shortcut with one of them
     goes to some other key, so it may do nothing or something else."""

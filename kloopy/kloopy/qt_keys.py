@@ -103,3 +103,19 @@ def qmk_for_qt_key(key: int, mac: bool = False) -> Optional[int]:
     if key in QT_KEY_TO_QMK:
         return QT_KEY_TO_QMK[key]
     return _SHIFTED.get(key)
+
+
+def shortcut_key(key: int, layout: str) -> Optional[int]:
+    """The key of a recorded shortcut, by its US name (DECISIONS 22), on a computer with this keyboard layout. Qt
+    reports the sign, so Ctrl+Shift+1 comes as "!" and the key right of L as "Ö" on a German keyboard. None: no key
+    has this sign on its own or with Shift."""
+    key = int(key)
+    if not 0x20 < key < 0x10000 or 0x41 <= key <= 0x5A:  # keys without a sign, and letters: they are what they mean
+        return QT_KEY_TO_QMK.get(key)
+    from .keyboard_layouts import key_of_sign  # late import: it needs the layout files
+
+    sign = chr(key)
+    found = key_of_sign(sign, layout)
+    if found is None:
+        found = key_of_sign(sign.lower(), layout)
+    return QT_KEY_TO_QMK.get(key) if found is None and sign.isdigit() else found

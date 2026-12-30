@@ -650,16 +650,36 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.lbl_no_place.setWordWrap(True)
         self.lbl_no_place.hide()
         v.addWidget(self.lbl_no_place)
-        v.addWidget(muted("Kloopy backs up the trackball right before flashing and puts back what the flash has "
-                          "reset. If the trackball "
-                          "asks you to confirm, hold one of its buttons for 2 seconds, then let go. Don't unplug it until Kloopy "
-                          "says it's done."))
+        self.lbl_how = QLabel()
+        self.lbl_how.setWordWrap(True)
+        self.chk_restore.toggled.connect(lambda _on: self._show_how())
+        self._show_how()
+        v.addWidget(self.lbl_how)
         v.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(body)
         return scroll
+
+    def _show_how(self) -> None:
+        """What the user has to do after Flash. Only Kloopy's firmware can restart for flashing by itself."""
+        if self.telemetry is not None and self.telemetry.boot_mode != "off":
+            self.lbl_how.setText(
+                "Kloopy backs up the trackball right before flashing and puts back what the flash has reset. If the "
+                "trackball asks you to confirm, hold one of its buttons for 2 seconds, then let go. Don't unplug it "
+                "until Kloopy says it's done.")
+            return
+        steps = MANUAL_BOOT_STEPS.get(self.model.model_id, "Unplug it, hold its boot button and plug it back in.")
+        after = ("Kloopy makes a backup first and puts your buttons and macros back afterwards."
+                 if self._can_restore and self.chk_restore.isChecked() else
+                 "Kloopy makes a backup first; the one you chose brings its own buttons, macros and settings."
+                 if self._can_restore and self._own_settings else
+                 "Kloopy makes a backup first, but you chose not to put it back." if self._can_restore else "")
+        self.lbl_how.setText(
+            ("<b>The firmware on this trackball can't switch to flashing by itself.</b> " if self._can_restore else "")
+            + f"After you click Flash, wait until Kloopy asks for it, then do this within two minutes: {steps} "
+            f"This also resets the trackball. {after} Have a second mouse or the keyboard ready.")
 
     _STEPS = (("build", "Build the firmware"), ("backup", "Back up your buttons, macros and settings"),
               ("wait_rp2", "Restart the trackball for flashing and copy the firmware"),
@@ -784,6 +804,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.chk_flash.setVisible(building)
         self.lbl_no_place.hide()
         self._no_place_again = True
+        self._show_how()
         self._go(PAGE_CHECK)
         self._no_place_timer.start(0)
 
@@ -848,7 +869,10 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         name = saved.name if isinstance(saved, fm.Recipe) else "Custom"
         kind = self.cmb_kind.currentData() or fm.KIND_KLOOPY
         opts = {} if kind == fm.KIND_STOCK else self.options()
-        return fm.Recipe(name, self.model.model_id, kind, opts)
+        recipe = fm.Recipe(name, self.model.model_id, kind, opts)
+        if isinstance(saved, fm.Recipe) and recipe.normalized().recipe_id != saved.normalized().recipe_id:
+            recipe.name = f"{name} (changed)"  # not what is saved under that name
+        return recipe
 
     def _apply_recipe(self, recipe: fm.Recipe) -> None:
         self.cmb_kind.setCurrentIndex(max(0, self.cmb_kind.findData(recipe.kind)))
@@ -887,9 +911,20 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             return
         r = self.current_recipe()
         r.name = name.strip()
+        if not (isinstance(cur, fm.Recipe) and r.name == cur.name) and not self._may_replace(r):
+            return
         path = fm.save_recipe(r)
         self._recipe_note(f"Saved recipe “{r.name}” to {path}")
         self._reload_recipes(select=r.name)
+
+    def _may_replace(self, r: "fm.Recipe") -> bool:
+        """Asks when another recipe with other options has this name already."""
+        same = [o for o in fm.list_recipes(r.model_id) if o.name == r.name]
+        if not same or same[0].recipe_id == r.normalized().recipe_id:
+            return True
+        return QMessageBox.question(
+            self, "Replace Recipe", f"There is already a recipe “{r.name}” with other options. Replace it?"
+        ) == QMessageBox.StandardButton.Yes
 
     def _delete_recipe(self) -> None:
         r = self.cmb_recipe.currentData()
@@ -913,6 +948,8 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             QMessageBox.warning(
                 self, "Different Product", f"This recipe is for “{r.model_id}”, not the {self.model.short_name}."
             )
+            return
+        if not self._may_replace(r):
             return
         fm.save_recipe(r)
         self._reload_recipes(select=r.name)
@@ -1037,7 +1074,11 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             self._sha, self._want_recipe, self._built = found.sha256, found.recipe_id or 0, found.built
             want = self._build_recipe.recipe_id if self._build_recipe is not None and not self._expect_stock else None
             if want is not None and found.recipe_id not in (None, want):
-                raise ValueError("it has other options than the ones chosen here. Another build may have been running.")
+                raise ValueError(
+                    "it has other options than the ones chosen here. "
+                    + ("Your copy of Kloopy on GitHub is probably older than this Kloopy and doesn't know one of them. "
+                       "“Set Up Building…” shows how to update it." if self._build_method == fm.METHOD_CLOUD
+                       else "Another build may have been running."))
             self._say(f"Build OK: {found.about}")
         except (OSError, ValueError) as exc:
             self._fail(f"The build didn't produce usable firmware: {exc}", "")
@@ -1051,7 +1092,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             except OSError as exc:
                 self._say(f"Could not add the build to the firmware library: {exc}")
         if not self.chk_flash.isChecked():
-            self._finish("✔ Built and kept in the library. Flash it later from “An earlier build, file or backup”.")
+            self._finish("✔ Built and kept in the library. Flash it later: “Something kept on this computer”.")
             return
         self._begin_flash()
 

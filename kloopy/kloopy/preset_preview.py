@@ -20,6 +20,7 @@ from .glyphs import CCW, CW
 from . import macro_presets as mp
 from .devices import DeviceModel
 from .keycodes import describe_keycode, format_keycode
+from .keyboard_layouts import LAYOUTS, US, detect, typed_slot
 from .macros import MacroError, MacroStep, encode_buffer, risky_steps, summarize
 from .profiles import Profile, load_layout_json
 
@@ -285,16 +286,22 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
         out.append("</ul>")
     if n_macros:
         out.append("<h4>Macros</h4><ul>")
+        here = detect()
+        foreign = []
         sensitive = []
         risky = []
         for i, m in sorted(macros.items()):
             if not m.steps:
                 continue
-            if _layout_sensitive(m.steps):
+            shown = typed_slot(m)
+            if shown.layout == US and _layout_sensitive(m.steps):
                 sensitive.append(m.name or f"macro {i}")
+            elif shown.layout != US and here is not None and here != shown.layout:
+                foreign.append(f"{m.name or f'macro {i}'} ({LAYOUTS[shown.layout].name})")
             if risky_steps(m.steps):
                 risky.append(m.name or f"macro {i}")
-            out.append(f"<li><b>{i}: {_e(m.name or 'unnamed')}</b> — {_e(summarize(m.steps, None))}</li>")
+            made_for = f" <i>(for the keyboard layout {_e(LAYOUTS[shown.layout].name)})</i>" if shown.layout != US else ""
+            out.append(f"<li><b>{i}: {_e(m.name or 'unnamed')}</b>{made_for} — {_e(summarize(shown.steps, None))}</li>")
         out.append("</ul>")
         if risky:
             warnings.insert(0, RISKY_WARNING.format(names=", ".join(risky)))
@@ -305,6 +312,9 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
         if sensitive and ctx.us_layout is not True:
             warnings.append("Text is typed as on a US keyboard layout; on other layouts these macros type "
                             "some characters wrong: " + ", ".join(sensitive))
+        if foreign:
+            warnings.append("Made for another keyboard layout than this computer's, so these macros type some "
+                            "characters wrong here: " + ", ".join(foreign))
     if used & set(KLOOPY_KEYCODES) and not ctx.custom_fw:
         warnings.append("The layout uses Kloopy firmware functions; on stock firmware those buttons do nothing.")
     elif used & set(TAPHOLD_KEYCODES) and not ctx.taphold:

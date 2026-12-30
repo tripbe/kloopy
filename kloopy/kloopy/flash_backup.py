@@ -80,8 +80,10 @@ def read_twice(board: picoboot.Picoboot, progress: Optional[Callable[[int, int],
 
 
 def keep(flash: bytes, model: DeviceModel, base: Optional[Path] = None,
-         now: Optional[_dt.datetime] = None, reported: Optional[Tuple[int, str]] = None) -> Backup:
+         now: Optional[_dt.datetime] = None, reported: Optional[Tuple[int, str]] = None,
+         trackball: str = "") -> Backup:
     """Put what was read into the firmware library. ValueError: it is another trackball's firmware.
+    trackball: the user's own name for it, never its serial number.
     reported: (recipe id, build time) from the trackball before (firmware_log.reported). The flash alone
     can't tell: flashing smaller firmware leaves the end of the one before, with its marks."""
     now = now or _dt.datetime.now()
@@ -92,10 +94,14 @@ def keep(flash: bytes, model: DeviceModel, base: Optional[Path] = None,
         path.write_bytes(data)
         found = fb.check_firmware_file(path, model)
         about = {} if reported is None else dict(recipe_id=reported[0], built_at=reported[1], reported=True)
+        if trackball:
+            about["trackball"] = trackball
         entry = fm.add_file_to_library(found, model.model_id, base, now, source=fm.FROM_TRACKBALL,
                                        settings=has_settings(flash), **about)
     if entry.from_trackball:  # the same again isn't stored twice, but it is this recent
         entry.meta["added_at"] = f"{now:%Y-%m-%d %H:%M}"
+        if trackball:
+            entry.meta["trackball"] = trackball
         fm.write_meta(entry, entry.meta)
     if hashlib.sha256(entry.uf2.read_bytes()).hexdigest() != hashlib.sha256(data).hexdigest():
         raise OSError("the backup file could not be read back")

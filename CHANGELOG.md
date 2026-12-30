@@ -12,6 +12,21 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   also for long flicks. The layer moves to a small line above it. The Minimal style now shows the long flick's action, too.
   The name already shows, fainter, while you roll towards a gesture, and turns solid when it would fire. In the guide's
   settings, "Name in the middle" changes that or switches it off.
+- **Restoring a backup is exact now.** Macros and names you added later go, and the preview lists them. Before, they stayed
+  and the preview said nothing differs. The same goes for your saved profiles. Files you export never delete anything of the
+  person who imports them. Backups made by older versions don't say whether there were macros; Kloopy tells you then.
+- **Profiles and exports are never saved without your macros silently.** If they can't be read, Kloopy asks.
+- **Export:** you can leave the macros out, and see which ones type text that others could read. The text for usevia.app files
+  said that they hold the button map only; they hold the macros too.
+- **Mouse settings of the computer (KDE) in a file** are listed under "What changes", with a choice. They are off for files
+  that aren't your own profiles.
+- **Flashing from Ploopy's original firmware:** Kloopy shows before you start that you have to unplug the trackball and hold a
+  button. It used to say "Don't unplug it".
+- **Build recipes** with similar names no longer replace each other, and a changed recipe isn't shown under the old name.
+- **Firmware backups** in the list show when they were made and the trackball's name.
+- **Recording a shortcut** works with keys such as ö, ß and < if your layout is chosen in the settings, and with signs that
+  need Shift. If a key can't be recorded, Kloopy says so.
+- **Preview of a file:** the text of macros made for another keyboard layout is shown as it is typed.
 - **Switching systems and Mod-Tap keys:** for a key that holds Ctrl and taps a letter, Kloopy now offers the version with
   Cmd on a Mac, and the other way round. Before, it only listed the key.
 - **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose

@@ -1860,7 +1860,7 @@ class CustomFirmwarePanel(QWidget):
             if client is None:
                 self.fw_banner.setText("No trackball is connected.")
             else:
-                self.fw_banner.setText("Ploopy's own firmware")
+                self.fw_banner.setText("Firmware that isn't Kloopy's, for example Ploopy's original")
                 self._set_running_text("Buttons and layers work. Choosing gestures, scrolling and the settings kept "
                                        "on the trackball need Kloopy's firmware.")
             self._set_controls_enabled(False)

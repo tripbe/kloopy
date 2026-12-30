@@ -87,7 +87,7 @@ def _kept(entry: fm.LibraryEntry) -> Row:
     elif entry.from_file:
         kind, where, about = FILE, "File from disk", f"Added on {added}." if added else ""
     else:
-        cloud = entry.meta.get("source") == fm.METHOD_CLOUD
+        cloud = entry.meta.get("source") in (fm.METHOD_CLOUD, fm.METHOD_LABELS[fm.METHOD_CLOUD])
         kind, where = BUILD, "Your build, on GitHub" if cloud else "Your build"
         about = fm.describe_recipe(entry.recipe) if entry.recipe else ""
     return Row(kind, entry.title, entry.built_at, where, entry.uf2, str(entry.meta.get("uf2_sha256", "")), about,

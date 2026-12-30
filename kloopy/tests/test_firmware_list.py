@@ -77,7 +77,7 @@ class RowTests(ListCase):
         found = self.rows()
         ready = len(fv.variants_for("aplus"))
         self.assertEqual([r.kind for r in found], [fl.READY] * (ready + 1) + [fl.FILE, fl.BUILD, fl.BACKUP])
-        self.assertEqual([r.title for r in found[ready:]], ["Standard", "a.uf2", "Evening", "Backup"])
+        self.assertEqual([r.title for r in found[ready:]], ["Standard", "a.uf2", "Evening", "Backup, 2026-12-28 12:01"])
         self.assertEqual(found[0].entry, None)
         self.assertEqual(len({r.key for r in found}), len(found))
         self.assertIn(fl.EXPERIMENTAL, found[1].marks)

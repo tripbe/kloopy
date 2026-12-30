@@ -8,6 +8,7 @@ from typing import Callable, List, Sequence, Tuple
 
 from PyQt6.QtCore import QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -217,8 +218,21 @@ class ChangesPage(QScrollArea):
         self.lists.hide()
         v.addWidget(self.lists)
         v.addWidget(self.lbl)
+        self.chk_kde = QCheckBox("Also change the mouse settings of this computer (KDE)")
+        self.chk_kde.hide()
+        v.addWidget(self.chk_kde)
+        self.lbl_kde = muted("")
+        self.lbl_kde.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_kde.hide()
+        v.addWidget(self.lbl_kde)
         v.addStretch(1)
         self.setWidget(inner)
+
+    def show_kde(self, lines: Sequence[str]) -> None:
+        """The file's KDE mouse settings, where they differ from this computer's."""
+        self.lbl_kde.setText("\n".join(lines))
+        self.chk_kde.setVisible(bool(lines))
+        self.lbl_kde.setVisible(bool(lines))
 
     def show_converted(self, items, ticked, also: str, expert: bool, mine: int = 0, note: str = "") -> None:
         """also: what else the preview changes, "" for nothing. mine: how many entries the user changed since."""

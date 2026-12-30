@@ -49,6 +49,7 @@ BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x0036: ("KC_COMM", ","),
     0x0037: ("KC_DOT", "."),
     0x0038: ("KC_SLSH", "/"),
+    0x0064: ("KC_NUBS", "Extra key next to left Shift"),
     0x0039: ("KC_CAPS", "Caps Lock"),
     # Function keys
     **{0x003A + i: (f"KC_F{i + 1}", f"F{i + 1}") for i in range(12)},

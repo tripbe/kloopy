@@ -364,6 +364,8 @@ class PreviewMixin:
             bool(self.device.connected),
         )
         self._preview = PreviewState(profile, path, live, snapshot, mapping, conversion=conversion)
+        # they belong to this computer: a file from elsewhere doesn't change them unless the user wants it
+        self.changes_page.chk_kde.setChecked(Path(self.store.base_dir).resolve() in Path(path).resolve().parents)
         try:
             self._fill_preview()
         except Exception as exc:
@@ -606,6 +608,7 @@ class PreviewMixin:
             self._show_conversion(st.conversion, now)
         else:
             self.changes_page.show_changes(describe_changes(st.baseline, now, ch, st.notes))
+        self.changes_page.show_kde(self._kde_changes())
         self._show_check_marks(now, not st.show_now)
         if st.show_now:
             self._paint_now()
@@ -655,6 +658,16 @@ class PreviewMixin:
         custom = self._preview.snapshot.profile.custom_config is not None and live.client is not None
         return keymap, live.client.read_all().to_dict() if custom else None
 
+    def _kde_changes(self) -> List[str]:
+        st = self._preview
+        if st is None or st.mapping is not None or st.profile.kde_mouse is None or not self.kde_mouse.available:
+            return []
+        return self.kde_mouse_settings.differences(st.profile.kde_mouse)
+
+    def _kde_from_preview(self):
+        """The file's KDE mouse settings, if they differ from this computer's and the user wants them."""
+        return self._preview.profile.kde_mouse if self._kde_changes() and self.changes_page.chk_kde.isChecked() else None
+
     def _commit_text(self, new: TrackballSnapshot, ch: Changes) -> str:
         """What will be written (security review, finding 3: macros that type or press system
         shortcuts are named, because files can come from the internet)."""
@@ -685,7 +698,7 @@ class PreviewMixin:
             lines.append("Settings (gestures, long flicks, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
         if ch.names:
             lines.append("Names")
-        if st.mapping is None and st.profile.kde_mouse is not None and self.kde_mouse.available:
+        if self._kde_from_preview() is not None:
             lines.append("KDE mouse settings of this computer")
         if st.target and st.reach is None and not ways_to(new, st.target):
             lines.append(f"\nNothing leads to layer {st.target} yet (see \"Get there with\").")
@@ -699,7 +712,7 @@ class PreviewMixin:
         self._flush_preview_edits()
         new = self._snapshot()
         ch = compare(st.baseline, new)
-        whole_kde = st.profile.kde_mouse if st.mapping is None else None
+        whole_kde = self._kde_from_preview()
         if not ch and whole_kde is None:
             self._report("The preview is the same as the trackball: nothing to write.", 5000)
             return False

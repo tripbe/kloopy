@@ -439,7 +439,8 @@ class PagesTests(unittest.TestCase):
         win = self.window(BASIC, custom=False)
         panel = win.custom_fw_panel
         self.assertTrue(win.show_page("firmware"))
-        self.assertEqual(panel.fw_banner.text(), "Ploopy's own firmware")
+        self.assertEqual(panel.fw_banner.text(),
+                         "Firmware that isn't Kloopy's, for example Ploopy's original")
         self.assertFalse(panel.btn_fw_info.isHidden())
         self.assertEqual(panel.firmware_card.selected().variant_id, "standard")
         self.assertTrue(panel.btn_update.isHidden() and panel.btn_go_back.isHidden())

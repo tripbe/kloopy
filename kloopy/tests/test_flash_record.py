@@ -187,7 +187,7 @@ class TextTests(steps.Base):
         self.assertNotIn("Built on", text)  # firmware like the file's would report its date
 
     def test_the_check_page_shows_the_time(self):
-        tel = SimpleNamespace(recipe_id=0x1234, build_date="2026-12-26", build_time="23:43", build_flags=None)
+        tel = SimpleNamespace(boot_mode="jump", recipe_id=0x1234, build_date="2026-12-26", build_time="23:43", build_flags=None)
         dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: False, telemetry=tel)
         self.addCleanup(dlg.deleteLater)
         self.assertIn("2026-12-26 23:43", dlg.lbl_now.text())

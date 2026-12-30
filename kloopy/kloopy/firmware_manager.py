@@ -125,7 +125,19 @@ def _slug(text: str) -> str:
 
 
 def recipe_path(recipe: Recipe, base: Optional[Path] = None) -> Path:
-    return recipes_dir(base) / f"{recipe.model_id}-{_slug(recipe.name)}.json"
+    """Where a recipe with this name is, or goes. Names that would end up as the same file (夜 and 昼, or
+    "My/Recipe" and "My Recipe") get one with a mark of its own."""
+    plain = recipes_dir(base) / f"{recipe.model_id}-{_slug(recipe.name)}.json"
+    mark = hashlib.sha256(recipe.name.encode("utf-8")).hexdigest()[:8]
+    marked = plain.with_name(f"{plain.stem}-{mark}.json")
+    if marked.exists():
+        return marked
+    if not plain.exists():
+        return plain
+    try:
+        return plain if load_recipe(plain).name == recipe.name else marked
+    except (OSError, ValueError):
+        return marked  # not ours to overwrite
 
 
 def save_recipe(recipe: Recipe, base: Optional[Path] = None) -> Path:
@@ -232,7 +244,8 @@ class LibraryEntry:
         if own:
             return own
         if self.from_trackball:
-            return "Backup"
+            made, of = str(self.meta.get("added_at") or ""), str(self.meta.get("trackball") or "")
+            return "Backup" + (f" of {of}" if of else "") + (f", {made}" if made else "")
         recipe = None if self.from_file else self.recipe
         return recipe.name if recipe is not None and recipe.name else self.name
 

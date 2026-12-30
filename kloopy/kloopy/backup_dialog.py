@@ -412,7 +412,8 @@ class BackupDialog(BootHoldMixin, QDialog):
             flash = flash_backup.read_twice(board, progress)
             self._restart(board, let_go)  # it is needed again; the file can be written without it
             board = None
-            kind, result = READ, flash_backup.keep(flash, self.model, reported=reported(self.telemetry))
+            kind, result = READ, flash_backup.keep(flash, self.model, reported=reported(self.telemetry),
+                                                       trackball=self._called.name)
         except picoboot.NoAccess as exc:
             kind, result = NO_ACCESS, str(exc)
         except Exception as exc:

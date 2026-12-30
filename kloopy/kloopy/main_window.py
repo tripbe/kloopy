@@ -59,7 +59,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .glyphs import CW, rotation_icon
-from . import own_names, platform_support, resources, trackball_names
+from . import own_names, platform_support, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
 from .convert_start import ConvertMixin
@@ -167,7 +167,7 @@ from .layer_transfer import (
 )
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
-from .qt_keys import QT_KEY_TO_QMK
+from .qt_keys import shortcut_key
 from . import file_dialogs
 from . import profile_library
 from .live_layer import result_text
@@ -204,6 +204,7 @@ class ShortcutRecorderButton(QPushButton):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__("Record Keyboard Shortcut…", parent)
         self._recording = False
+        self.layout_key = lambda: "us"  # the keyboard layout set for the trackball
         self.setCheckable(True)
         self.clicked.connect(self._toggle_recording)
 
@@ -230,6 +231,7 @@ class ShortcutRecorderButton(QPushButton):
             Qt.Key.Key_Meta,
             Qt.Key.Key_Super_L,
             Qt.Key.Key_Super_R,
+            Qt.Key.Key_AltGr,
         ):
             event.accept()
             return
@@ -241,8 +243,11 @@ class ShortcutRecorderButton(QPushButton):
             event.accept()
             return
 
-        basic = QT_KEY_TO_QMK.get(key)
+        basic = shortcut_key(key, self.layout_key())
         if basic is None:
+            sign = f"“{chr(key).lower()}”" if 0x20 < key < 0x10000 else "That key"
+            self.setText(f"{sign} can't be recorded. Press another, or Esc")
+            self.setToolTip("Kloopy goes by the layout chosen in Settings, “Keyboard layout for shortcuts”")
             event.accept()
             return
 
@@ -718,6 +723,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         rec_group = QGroupBox("Keyboard Recorder (non-global shortcuts)")
         rv = QVBoxLayout(rec_group)
         self.recorder_btn = ShortcutRecorderButton()
+        self.recorder_btn.layout_key = lambda: getattr(self.device, "key_layout", "us")
         self.recorder_btn.shortcutCaptured.connect(self._apply_keycode_to_selected)
         rv.addWidget(self.recorder_btn)
         cv.addWidget(rec_group)
@@ -3825,6 +3831,17 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             return
         self._export(self._profile_to_save(f"ploopy-{self.model.model_id}"), f"ploopy-{self.model.model_id}-layout")
 
+    @staticmethod
+    def _macros_in_file(profile: Profile) -> str:
+        """For the export window: how many macros there are, and that others can read what they type."""
+        macros = file_macros(profile)
+        typing = [m.name or f"Macro {i}" for i, m in macros.items() if any(s.kind == "text" for s in m.steps)]
+        if not macros:
+            return ""
+        return f"{len(macros)} macro{'s' if len(macros) != 1 else ''}." + (
+            " Anyone with the file can read the text these type: " + ", ".join(typing[:4])
+            + (f" and {len(typing) - 4} more" if len(typing) > 4 else "") + "." if typing else "")
+
     def _export_saved_profile(self, path: Path) -> None:
         """Export… on the Profiles tab: a saved profile or backup."""
         try:
@@ -3840,7 +3857,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         profile = replace(profile, complete=False)  # for others too: importing it deletes nothing of theirs
         layers = file_layers(profile)
         everything = [fl.index for fl in layers]
-        chosen, via = everything, False
+        chosen, via, with_macros = everything, False, True
         if len(layers) > 1:
             whole = profile.layer_indices is None
             dlg = LayerPickDialog(
@@ -3851,12 +3868,14 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                 [(fl.index, fl.name, layer_summary(fl, self._overview_label)) for fl in layers],
                 checked=everything, ok_text="Save…",
                 formats=(("Kloopy file", "kloopy"),
-                         ("Other: VIA layout for usevia.app (button map of all layers only)", "via"))
+                         ("Other: VIA layout for usevia.app (button map of all layers, and macros)", "via"))
                 if whole else (),
+                macros=self._macros_in_file(profile),
             )
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return None
             chosen, via = dlg.chosen(), dlg.format() == "via"
+            with_macros = dlg.chk_macros.isChecked()
         fn, _ = file_dialogs.save_file(
             self, "layout", "Export", f"{file_name.removesuffix('-layout') if via else file_name}"
             + (".layout.json" if via else ".json"),
@@ -3869,6 +3888,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         if not via and chosen != everything:
             profile = make_layer_profile(profile, chosen) if profile.layer_indices is None \
                 else keep_layers(profile, chosen)
+        if not with_macros:
+            profile = replace(profile, macros=None, layer_macros={})
         try:
             out = save_layout_json(path, profile, via_format=via)
         except OSError as exc:
@@ -3928,14 +3949,13 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             return
         if not self._confirm_unsaved("restarting the trackball"):
             return
-        uf2_path = resources.output_firmware_dir() / custom_uf2_name(self.model)
         ans = QMessageBox.question(
             self,
             f"Reboot {self.model.short_name} into Bootloader",
             f"Reboot your {self.model.short_name} into RP2040 UF2 bootloader mode (RPI-RP2 USB drive)?\n\n"
-            "Note: Use a second mouse or keyboard to complete flashing:\n"
-            f"  ./flash-firmware.sh {self.model.model_id}\n"
-            f"  (UF2: {uf2_path})\n\n"
+            "To install firmware, the Firmware page is easier: it does this by itself, with a backup.\n\n"
+            "Here you copy a firmware file (.uf2) to the RPI-RP2 drive yourself. Have a second mouse or the "
+            "keyboard ready.\n\n"
             "To cancel without flashing, simply unplug and replug the trackball.",
         )
         if ans != QMessageBox.StandardButton.Yes:
@@ -3972,7 +3992,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             )
             return
         self._report(
-            "Trackball entered RP2040 bootloader. Run ./flash-firmware.sh or copy the UF2 to RPI-RP2.",
+            "The trackball is in flashing mode: copy a firmware file (.uf2) for it to the RPI-RP2 drive.",
             10000,
         )
 
