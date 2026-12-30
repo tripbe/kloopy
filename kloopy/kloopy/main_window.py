@@ -627,6 +627,11 @@ class MainWindow(
 
         HudSettingsDialog(self).exec()
 
+    def _open_app_layers(self) -> None:
+        from .app_layers_dialog import AppLayersDialog
+
+        AppLayersDialog(self).exec()
+
     def _show_about(self) -> None:
         from .about_dialog import AboutDialog
 
