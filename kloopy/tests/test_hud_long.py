@@ -13,6 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kloopy import hud  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE, LongFlicks  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
@@ -27,7 +28,7 @@ def setUpModule():
     _hud_setup()
     from tests import test_hud
     unittest.addModuleCleanup(test_hud.tearDownModule)
-    p = mock.patch.object(hud, "load_macro_names", lambda model_id, serial="": {})
+    p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
     p.start()
     unittest.addModuleCleanup(p.stop)
 

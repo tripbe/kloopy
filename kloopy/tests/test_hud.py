@@ -17,6 +17,7 @@ from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from kloopy import hud, hud_settings, platform_support  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
@@ -81,8 +82,8 @@ class FakeCursor:
 class HudTests(unittest.TestCase):
     def setUp(self):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
-        self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {}  # never the user's own names
+        self._macro_names = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {}  # never the user's own names
         self.ring = hud.GestureRing("window", 300)
         self.cursor = FakeCursor()
 
@@ -100,7 +101,7 @@ class HudTests(unittest.TestCase):
         self.ctl.scan()
 
     def tearDown(self):
-        hud.load_macro_names = self._macro_names
+        hud_link.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
 
@@ -235,8 +236,8 @@ class HudTrayAndPanelTests(unittest.TestCase):
         self.patch = mock.patch.multiple(keycodes, _IS_WINDOWS=False, _IS_MACOS=False)
         self.patch.start()
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
-        self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {}
+        self._macro_names = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {}
         self.ring = hud.GestureRing("window", 300)
 
         def open_devices(known):
@@ -257,7 +258,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
         self.ctl.start()
 
     def tearDown(self):
-        hud.load_macro_names = self._macro_names
+        hud_link.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
         self.patch.stop()
@@ -521,8 +522,8 @@ class ReaderThreadTests(unittest.TestCase):
         from unittest import mock
         dev = self.WaitingMock(model=MODEL_NANO2)
         ring = hud.GestureRing("window", 300)
-        hud_load = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {}
+        hud_load = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {}
 
         def open_devices(known):
             if "mock" in known:
@@ -533,7 +534,7 @@ class ReaderThreadTests(unittest.TestCase):
         ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=0),
                                 open_devices=open_devices, present_keys=lambda: {"mock"})
         try:
-            with mock.patch.object(hud, "RENEW_MS", 200):
+            with mock.patch.object(hud_link, "RENEW_MS", 200):
                 ctl.start()
                 self.assertIn("mock", ctl.readers)
                 self.assertFalse(ctl._poll.isActive())    # nothing polls
@@ -562,7 +563,7 @@ class ReaderThreadTests(unittest.TestCase):
             self.assertTrue(reader.isFinished())
             self.assertEqual(dev._events_until, 0.0)          # lease released from the owning thread
         finally:
-            hud.load_macro_names = hud_load
+            hud_link.load_macro_names = hud_load
             ring.deleteLater()
 
     def test_lost_device_is_dropped(self):
@@ -739,8 +740,8 @@ class GuideLookTests(unittest.TestCase):
 
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"})]
+        self.patches = [mock.patch.object(hud_link, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud_link, "load_layer_names", lambda m, serial="": {1: "Browsing"})]
         for p in self.patches:
             p.start()
 
@@ -820,8 +821,8 @@ class GuideLookTests(unittest.TestCase):
 class GuidePictureAndMinimalTests(unittest.TestCase):
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {})]
+        self.patches = [mock.patch.object(hud_link, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud_link, "load_layer_names", lambda m, serial="": {})]
         for p in self.patches:
             p.start()
 
@@ -894,8 +895,8 @@ class GuidePictureAndMinimalTests(unittest.TestCase):
 class GuideLayerBadgeTests(unittest.TestCase):
     def test_layer_in_the_middle_and_picture_without_gesture_cells(self):
         from unittest import mock
-        with mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}), \
-             mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"}):
+        with mock.patch.object(hud_link, "load_macro_names", lambda m, serial="": {}), \
+             mock.patch.object(hud_link, "load_layer_names", lambda m, serial="": {1: "Browsing"}):
             dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
             link = hud.DeviceLink(dev, "n")
             self.assertTrue(link.start())

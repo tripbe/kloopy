@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kloopy import hud  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2, MODELS_BY_ID  # noqa: E402
@@ -22,14 +23,14 @@ N = MODEL_NANO2.short_name
 from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
 
 
-_REAL_MACRO_NAMES = hud.load_macro_names  # setUpModule replaces it for the other tests
+_REAL_MACRO_NAMES = hud_link.load_macro_names  # setUpModule replaces it for the other tests
 
 
 def setUpModule():
     _hud_setup()
     from tests import test_hud
     unittest.addModuleCleanup(test_hud.tearDownModule)  # its patches are started again by the next module
-    p = mock.patch.object(hud, "load_macro_names", lambda model_id, serial="": {})
+    p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
     p.start()
     unittest.addModuleCleanup(p.stop)
 
@@ -299,7 +300,7 @@ class TrackballNamesTests(unittest.TestCase):
         layer_store.set("nano2", {1: "B's own"}, self.SERIALS["b"])
         MacroNames(self.base).set("nano2", {0: "A's macro"}, self.SERIALS["a"])
         with mock.patch("kloopy.profiles.default_config_dir", lambda: self.base), \
-             mock.patch.object(hud, "load_macro_names", _REAL_MACRO_NAMES):
+             mock.patch.object(hud_link, "load_macro_names", _REAL_MACRO_NAMES):
             for link in (self.a, self.b):
                 link.refresh_labels()
         self.assertEqual(self.a.layer_names[1], "Model's name")
