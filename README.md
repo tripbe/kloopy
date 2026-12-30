@@ -172,16 +172,16 @@ The same window is also the firmware manager:
   back) and the build options. Save, delete, import and export them; they live in the
   settings folder under `recipes/`. A Kloopy build carries the recipe's fingerprint, and
   the trackball reports it, so the dialog shows which recipe it runs.
-- **Build with:** *QMK on this computer* (the tools above; on a Mac see
-  [docs/BUILD_MACOS.md](docs/BUILD_MACOS.md)), *QMK container* (Docker or
-  Podman with QMK's official `qmk_cli` image; no QMK install, works on Windows and macOS,
-  step by step for Windows in [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md);
-  the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
-  (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy
-  downloads the result; needs the GitHub CLI `gh`, logged in, and the workflow on the
-  default branch). Builds only start in a repo you may write to: fork this one, enable
-  workflows in your fork's Actions tab (GitHub turns them off in new forks), and give Kloopy
-  its name. Without one it uses the repo your checkout's `origin` points to.
+- **Build with** one of three ways:
+  - *QMK on this computer:* the tools above; on a Mac see [docs/BUILD_MACOS.md](docs/BUILD_MACOS.md).
+  - *QMK container:* Docker or Podman with QMK's official `qmk_cli` image. No QMK install; works on Windows, step by step in
+    [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md), and should on macOS (not tested yet). The QMK checkout is kept in the
+    user's cache folder, about 1.4 GB.
+  - *GitHub Actions:* **needs your own copy (fork) of this repo.** Only the maintainers can start builds in
+    `tripbe/kloopy`. Fork it, enable workflows in your fork's Actions tab (GitHub turns them off in new forks), install the
+    GitHub CLI `gh` and log in, and give Kloopy your fork's name. The `build-recipe.yml` workflow there builds the firmware
+    and Kloopy downloads the result. Without a name Kloopy uses the repo your checkout's `origin` points to. It is the
+    only way the installed app can build.
 - **Set Up Building…** shows what is missing for each of these, step by step, with the commands.
 - **Firmware page:** every build is kept with its recipe, date, build method and git commit, and
   every file from disk that Kloopy flashed (the newest 10 of each per product, plus the one flashed last).

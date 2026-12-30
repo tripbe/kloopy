@@ -80,5 +80,9 @@ Kloopy's Firmware page, select it in the list and choose **Flash…**. A build t
 
 ## Without installing QMK
 
-Kloopy can also build in a container (Docker Desktop or Podman; not tested on a Mac yet) or with GitHub Actions. **Set up
-building…** in the firmware window shows the steps.
+- **On GitHub (GitHub Actions):** this also works in the installed app, but **you need your own copy (fork) of Kloopy on
+  GitHub**. Only the maintainers can start builds in `tripbe/kloopy`. You also need a free GitHub account and the GitHub
+  CLI (`brew install gh`, then `gh auth login`).
+- **In a container** (Docker Desktop or Podman), from Kloopy's source: not tested on a Mac yet.
+
+**Set Up Building…** in the firmware window shows the steps for each way, one at a time.
