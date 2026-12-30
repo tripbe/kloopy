@@ -345,7 +345,8 @@ class HudController(QObject):
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
                 continue
-            layer = self._app_choice.target(key, self.app_rules, self._app_ids, link.active_layer)
+            layer = self._app_choice.target(key, self.app_rules, self._app_ids, link.active_layer,
+                                            link.layer_names)
             info = getattr(link.device, "info", None)
             if layer is None or (info is not None and layer >= info.layer_count):
                 continue

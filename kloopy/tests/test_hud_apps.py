@@ -36,11 +36,21 @@ class RulesTests(unittest.TestCase):
     def test_checked(self):
         r = rules_from_dict({"apps": {"VLC": 3, "org.kde.konsole": 2, "bad id!": 1, "big": 99, "neg": -1,
                                       "flag": True, "text": "2", "": 1}, "otherwise": 0})
-        self.assertEqual(r.apps, {"vlc": 3, "org.kde.konsole": 2})
+        self.assertEqual(r.apps, {"vlc": 3, "org.kde.konsole": 2, "text": "2"})  # "2": a layer's name
         self.assertEqual(r.otherwise, 0)
         self.assertIsNone(rules_from_dict({"apps": {}, "otherwise": None}).otherwise)
-        self.assertEqual(rules_from_dict({"otherwise": "x"}).otherwise, 0)
+        self.assertEqual(rules_from_dict({"otherwise": 99}).otherwise, 0)
         self.assertEqual(rules_from_dict([1, 2]).apps, {})
+
+    def test_layer_names(self):
+        r = rules_from_dict({"apps": {"vlc": " Media ", "x": "", "y": "a" * 65, "z": "tab\tname"},
+                             "otherwise": "Pick a layer"})
+        self.assertEqual(r.apps, {"vlc": "Media"})
+        self.assertEqual(r.otherwise, "Pick a layer")
+        names = {0: "Pick a layer", 3: "Media", 6: "media"}
+        self.assertEqual(hud_apps.layer_number("MEDIA", names), 3)  # the first with that name
+        self.assertIsNone(hud_apps.layer_number("Editing", names))
+        self.assertEqual(hud_apps.layer_number(5, names), 5)
 
     def test_first_id_with_a_rule(self):
         r = AppRules(apps={"org.kde.konsole": 2, "vlc": 3})
@@ -82,6 +92,16 @@ class ChoiceTests(unittest.TestCase):
         c = AppLayerChoice()
         c.switched("k", 3)
         self.assertIsNone(c.target("k", AppRules(apps={"vlc": 3}, otherwise=None), ("firefox",), 3))
+
+    def test_by_name_on_each_trackball(self):
+        rules = AppRules(apps={"vlc": "Media", "org.kde.konsole": "Editing"}, otherwise="Pick a layer")
+        nano, aplus = {0: "Pick a layer", 3: "Media"}, {0: "Pick a layer", 6: "Media", 7: "Editing"}
+        c = AppLayerChoice()
+        self.assertEqual(c.target("n", rules, ("vlc",), 0, nano), 3)
+        self.assertEqual(c.target("a", rules, ("vlc",), 0, aplus), 6)
+        c.switched("n", 3)
+        self.assertEqual(c.target("n", rules, ("org.kde.konsole",), 3, nano), 0)  # no Editing here: back
+        self.assertEqual(c.target("a", rules, ("org.kde.konsole",), 0, aplus), 7)
 
     def test_per_trackball(self):
         c = AppLayerChoice()
@@ -149,6 +169,14 @@ class ControllerTests(unittest.TestCase):
         self.ctl.app_in_front(("other",))
         self.ctl.app_in_front(("vlc",))
         self.assertEqual(self.dev.active_layer, 0)  # the Nano 2 has fewer layers
+
+    def test_layer_by_name(self):
+        self.link.layer_names = {0: "Base", 3: "Media"}
+        self.ctl.app_rules = AppRules(apps={"vlc": "media"}, otherwise="Base")
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.dev.active_layer, 3)
+        self.ctl.app_in_front(("firefox",))
+        self.assertEqual(self.dev.active_layer, 0)
 
     def test_no_rules_nothing_happens(self):
         self.ctl.app_rules = AppRules(apps={})

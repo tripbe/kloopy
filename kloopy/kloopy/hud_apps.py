@@ -25,7 +25,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Tuple
+from typing import Callable, Dict, Iterable, Optional, Tuple, Union
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 
@@ -36,6 +36,9 @@ log = logging.getLogger("kloopy.hud")
 APP_LAYERS_FILE = "app_layers.json"
 MAX_RULES = 200
 MAX_LAYER = 31
+MAX_NAME = 64
+
+Layer = Union[int, str]  # a layer's number, or its name as given in Kloopy ("Media")
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
 
 
@@ -47,12 +50,13 @@ _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
 @dataclass(frozen=True)
 class AppRules:
     """app id (lower case: "vlc", "org.kde.konsole") → layer; `otherwise`: the layer for an
-    app without a rule, None to leave the layer as it is."""
+    app without a rule, None to leave the layer as it is. A layer is its number or its name,
+    which each trackball looks up in its own layer names (Media is 3 on one, 6 on another)."""
 
-    apps: Dict[str, int] = field(default_factory=dict)
-    otherwise: Optional[int] = 0
+    apps: Dict[str, Layer] = field(default_factory=dict)
+    otherwise: Optional[Layer] = 0
 
-    def layer_for(self, ids: Iterable[str]) -> Optional[int]:
+    def layer_for(self, ids: Iterable[str]) -> Optional[Layer]:
         for app_id in ids:
             layer = self.apps.get(app_id.lower())
             if layer is not None:
@@ -66,25 +70,42 @@ def rules_path() -> Path:
     return default_config_dir() / APP_LAYERS_FILE
 
 
+def _valid_layer(value) -> Optional[Layer]:
+    if type(value) is int:
+        return value if 0 <= value <= MAX_LAYER else None
+    if isinstance(value, str) and value.strip() and len(value) <= MAX_NAME and value.isprintable():
+        return value.strip()
+    return None
+
+
 def rules_from_dict(d) -> AppRules:
-    """Only what is valid: app ids of letters, digits and . _ + -, layers 0–31. Anything else
-    is left out (the rest still counts)."""
+    """Only what is valid: app ids of letters, digits and . _ + -, layers 0–31 or a layer's
+    name. Anything else is left out (the rest still counts)."""
     if not isinstance(d, dict):
         return AppRules(apps={})
-    apps: Dict[str, int] = {}
+    apps: Dict[str, Layer] = {}
     raw = d.get("apps")
     if isinstance(raw, dict):
         for app_id, layer in raw.items():
             if len(apps) >= MAX_RULES:
                 break
-            if isinstance(app_id, str) and _ID_RE.fullmatch(app_id) and type(layer) is int \
-                    and 0 <= layer <= MAX_LAYER:
+            layer = _valid_layer(layer)
+            if isinstance(app_id, str) and _ID_RE.fullmatch(app_id) and layer is not None:
                 apps[app_id.lower()] = layer
-    otherwise: Optional[int] = 0
+    otherwise: Optional[Layer] = 0
     if "otherwise" in d:
         o = d["otherwise"]
-        otherwise = o if (o is None or (type(o) is int and 0 <= o <= MAX_LAYER)) else 0
+        otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
     return AppRules(apps=apps, otherwise=otherwise)
+
+
+def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]:
+    """A rule's layer on one trackball: the number, or the layer with that name (any case);
+    None when it has no layer of that name."""
+    if layer is None or type(layer) is int:
+        return layer
+    want = layer.casefold()
+    return next((n for n, name in sorted(names.items()) if name and name.strip().casefold() == want), None)
 
 
 def load_rules(path: Optional[Path] = None) -> AppRules:
@@ -103,17 +124,21 @@ class AppLayerChoice:
     def __init__(self) -> None:
         self._ours: Dict[str, int] = {}  # trackball key → the layer this switched it to
 
-    def target(self, key: str, rules: AppRules, ids: Tuple[str, ...], active_layer: int) -> Optional[int]:
-        """The layer to switch to now, or None to leave it."""
+    def target(self, key: str, rules: AppRules, ids: Tuple[str, ...], active_layer: int,
+               names: Optional[Dict[int, str]] = None) -> Optional[int]:
+        """The layer to switch to now, or None to leave it. names: the trackball's layer
+        names, for rules that name the layer."""
         ours = self._ours.get(key)
         if ours is not None and ours != active_layer:
             del self._ours[key]  # changed by hand since: it stays until a rule says otherwise
             ours = None
-        want = rules.layer_for(ids)
-        if want is None:  # no rule: back only from a layer this chose
-            if ours is None or rules.otherwise is None:
+        want = layer_number(rules.layer_for(ids), names or {})
+        if want is None:  # no rule (or none for this trackball): back only from a layer this chose
+            if ours is None:
                 return None
-            want = rules.otherwise
+            want = layer_number(rules.otherwise, names or {})
+            if want is None:
+                return None
         return None if want == active_layer else want
 
     def switched(self, key: str, layer: int) -> None:

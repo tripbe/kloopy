@@ -176,12 +176,14 @@ example the Media layer for VLC and a layer with copy and paste for Konsole. The
 
 ```json
 {
-  "apps": {"vlc": 3, "org.kde.konsole": 2},
+  "apps": {"vlc": "Media", "org.kde.konsole": 2},
   "otherwise": 0
 }
 ```
 
-- **apps:** the app's id and its layer (0–31). The id is the window's *desktop file name*
+- **apps:** the app's id and its layer: a number (0–31), or the layer's name as given in
+  Kloopy, which each trackball looks up in its own names (Media can be layer 3 on a Nano 2
+  and layer 6 on an A+; a trackball without a layer of that name is left alone). The id is the window's *desktop file name*
   (`org.kde.konsole`) or its *window class* (`vlc`), in any case. System Settings › Window
   Management › Window Rules › Add New… › Detect Window Properties shows both for a window you
   click.
