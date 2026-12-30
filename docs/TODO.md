@@ -13,7 +13,8 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **0.9:** cleanup (duplicate code, very large files). Two new features: a plugin
   system for desktops and systems, and messages for buttons (both below). Themes for the gesture ring (below). In the firmware: separate vertical speed and
   a steadier speed measurement for the acceleration (below).
-- **Beta:** bug fixes only. **1.0:** a new name, if there is one; first stable release, the last one for Intel Macs (DECISIONS 21).
+- **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
+- **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
   collection of their own.
