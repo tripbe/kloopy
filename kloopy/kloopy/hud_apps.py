@@ -23,7 +23,7 @@ import logging
 import os
 import re
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Optional, Tuple, Union
 
@@ -55,6 +55,8 @@ class AppRules:
 
     apps: Dict[str, Layer] = field(default_factory=dict)
     otherwise: Optional[Layer] = 0
+    ask: bool = False  # ask before switching to a program's layer
+    message: bool = True  # say on the screen that the layer was switched
 
     def layer_for(self, ids: Iterable[str]) -> Optional[Layer]:
         for app_id in ids:
@@ -96,7 +98,7 @@ def rules_from_dict(d) -> AppRules:
     if "otherwise" in d:
         o = d["otherwise"]
         otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
-    return AppRules(apps=apps, otherwise=otherwise)
+    return AppRules(apps=apps, otherwise=otherwise, ask=d.get("ask") is True, message=d.get("message") is not False)
 
 
 def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]:
@@ -120,11 +122,10 @@ def load_rules(path: Optional[Path] = None) -> AppRules:
 def save_rules(rules: AppRules, path: Optional[Path] = None) -> None:
     """Write the rules; only what load_rules would take. The guide reads them when the file changes."""
     path = path or rules_path()
-    clean = rules_from_dict({"apps": rules.apps, "otherwise": rules.otherwise})
+    clean = asdict(rules_from_dict(asdict(rules)))
     platform_support.make_private(path.parent)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"apps": clean.apps, "otherwise": clean.otherwise}, indent=2, ensure_ascii=False) + "\n",
-                   encoding="utf-8")
+    tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
 
 

@@ -225,12 +225,20 @@ class SavingTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "new" / ha.APP_LAYERS_FILE
-            for rules in (ha.AppRules({"vlc": "Media", "org.kde.konsole": 2}, None), ha.AppRules({}, "Büro"), ha.AppRules()):
+            for rules in (ha.AppRules({"vlc": "Media", "org.kde.konsole": 2}, None), ha.AppRules({}, "Büro"), ha.AppRules(),
+                          ha.AppRules({"vlc": 3}, 0, ask=True, message=False)):
                 ha.save_rules(rules, path)
                 self.assertEqual(ha.load_rules(path), rules)
                 self.assertEqual([p.name for p in path.parent.iterdir()], [ha.APP_LAYERS_FILE])
             ha.save_rules(ha.AppRules({"../x": 1, "vlc": 99}, 0), path)
             self.assertEqual(ha.load_rules(path).apps, {})
+
+    def test_ask_and_message_have_safe_defaults(self):
+        from kloopy.hud_apps import rules_from_dict
+
+        for d in ({}, {"ask": 1, "message": 0}, {"ask": "yes", "message": None}):
+            r = rules_from_dict(d)
+            self.assertEqual((r.ask, r.message), (False, True), d)
 
     def test_the_id_of_a_program(self):
         from kloopy.hud_apps import app_id
