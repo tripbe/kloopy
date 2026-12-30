@@ -8,11 +8,12 @@ import json
 import os
 from pathlib import Path
 import re
+import unicodedata
 from typing import Dict, List, Optional
 
-from . import platform_support
+from . import backup_origin, platform_support
 from .platform_support import make_private
-from .custom_channel import CustomFwConfig, WheelLayerConfig
+from .custom_channel import TAPHOLD_SLOTS, CustomFwConfig, TapHoldSlot, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import clean_action_names, format_keycode, parse_keycode
@@ -96,6 +97,7 @@ class Profile:
     layer_indices: Optional[List[int]] = None
     layer_wheels: Dict[int, WheelLayerConfig] = field(default_factory=dict)  # layer → wheel turning
     layer_macros: Dict[int, MacroSlot] = field(default_factory=dict)  # file slot → macro
+    layer_taphold: Dict[int, TapHoldSlot] = field(default_factory=dict)  # file slot → tap/hold slot
     layer_long: Dict[int, List[int]] = field(default_factory=dict)  # layer → long flicks, where the file has them
     # A layer file: layer → how many cells the file really had, when that differs from the
     # model (a file from the firmware with or without gesture cells); its rows are fitted.
@@ -108,6 +110,8 @@ class Profile:
     # A backup or saved profile of this trackball: what it doesn't hold (macros, names) wasn't there,
     # so restoring it removes what came later. Never for exported files: those must not delete anything.
     complete: bool = False
+    # Read from a backup: the user's choices of Kloopy's own icons (ring_icons.for_backup). Never written from here.
+    icons: Dict[str, Dict[int, str]] = field(default_factory=dict)
     # What the imported file held that isn't in this profile, or needs attention: plain
     # sentences for the user, never saved
     import_notes: List[str] = field(default_factory=list)
@@ -174,6 +178,8 @@ class Profile:
                                           for i, row in sorted(self.layer_long.items())}
             if self.layer_macros:
                 payload["layer_macros"] = [dict(m.to_dict(), slot=i) for i, m in sorted(self.layer_macros.items())]
+            if self.layer_taphold:
+                payload["layer_taphold"] = [dict(s.to_dict(), slot=i) for i, s in sorted(self.layer_taphold.items())]
         return payload
 
     def layer_names_in_use(self, layer: int, row: List[int]) -> Dict[int, str]:
@@ -209,6 +215,7 @@ class Profile:
         for wheel in self.layer_wheels.values():
             walk(wheel.to_dict())
         used |= {kc for row in self.layer_long.values() for kc in row}
+        used |= {kc for s in self.layer_taphold.values() for kc in (s.tap, s.hold, s.double_tap, s.tap_hold)}
         return used
 
     def to_via_layout_dict(self) -> Dict:
@@ -342,6 +349,7 @@ class Profile:
             created_at=str(data.get("created_at", "")),
             kde_mouse=kde_mouse,
             complete=data.get("complete") is True,
+            icons=_icons(data.get("icons")),
             device=model.model_id,
             custom_config=custom_cfg,
             macros=macros,
@@ -349,6 +357,14 @@ class Profile:
             layer_action_names=_layer_action_names(enumerate(data["layers"])),
             import_notes=notes,
         )
+
+
+def _icons(raw) -> Dict[str, Dict[int, str]]:
+    if not raw:
+        return {}
+    from . import ring_icons  # needs Qt, this module doesn't
+
+    return ring_icons.from_backup(raw)
 
 
 def _flat(value) -> List:
@@ -433,11 +449,16 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         for m in raw_m:
             if isinstance(m, dict) and isinstance(m.get("slot"), int):
                 macros[m["slot"]] = MacroSlot.from_dict(m)
+    taphold: Dict[int, TapHoldSlot] = {}
+    raw_t = data.get("layer_taphold")
+    for t in raw_t if isinstance(raw_t, list) else ():
+        if isinstance(t, dict) and isinstance(t.get("slot"), int) and 0 <= t["slot"] < TAPHOLD_SLOTS:
+            taphold[t["slot"]] = TapHoldSlot.from_dict(t)
     return cls(
         name=str(data.get("name") or fallback_name), keymap=keymap, layer_names=names,
         notes=str(data.get("notes", "")), created_at=str(data.get("created_at", "")), device=model.model_id,
         layer_indices=indices, layer_wheels=wheels, layer_macros=macros, layer_cols=layer_cols,
-        layer_long=long_flicks,
+        layer_long=long_flicks, layer_taphold=taphold,
         hand=data["hand"] if data.get("hand") in ("left", "right") else "",
         action_names=_action_names_from_dict(data),
         layer_action_names=_layer_action_names((e["layer"], e) for e in data["layers"]),
@@ -447,9 +468,9 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
 Profile._layers_from_dict = classmethod(_layers_from_dict)
 
 
-def save_layout_json(path: Path, profile: Profile, via_format: bool = False) -> Path:
-    """Write a layout Profile to an arbitrary JSON file path."""
-    payload = profile.to_via_layout_dict() if via_format else profile.to_dict()
+def save_layout_json(path: Path, profile: Profile, via_format: bool = False, extra: Optional[Dict] = None) -> Path:
+    """Write a layout Profile to an arbitrary JSON file path. extra: what only this file says, not the profile."""
+    payload = profile.to_via_layout_dict() if via_format else {**profile.to_dict(), **(extra or {})}
     path.parent.mkdir(parents=True, exist_ok=True)
     write_file(path, json.dumps(payload, indent=2) + "\n")
     return path
@@ -457,7 +478,7 @@ def save_layout_json(path: Path, profile: Profile, via_format: bool = False) -> 
 
 def load_layout_json(path: Path, expected_model: Optional[DeviceModel] = None) -> Profile:
     """Load a layout Profile from an arbitrary JSON file (native or VIA format)."""
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict):
         raise ValueError("Layout JSON root must be an object")
     return Profile.from_dict(data, fallback_name=path.stem, expected_model=expected_model)
@@ -467,7 +488,7 @@ def load_whole_layout_json(path: Path) -> Profile:
     """As it is in the file, for copying it: also gestures per layer, whichever trackball is connected."""
     from .devices import LAYER_GESTURE_MODELS, with_gesture_cells
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict):
         raise ValueError("Layout JSON root must be an object")
     model = _infer_model_from_dict(data, fallback=MODEL_APLUS)
@@ -487,8 +508,9 @@ def _free_path(path: Path) -> Path:
 
 
 def _slugify(name: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9._+-]+", "_", name.strip()).strip("_")
-    return slug or "profile"
+    """A file name: letters and digits of any language stay. Short enough for every system, in bytes."""
+    slug = re.sub(r"[^\w.+-]+", "_", unicodedata.normalize("NFC", name).strip()).strip("_")
+    return slug.encode("utf-8")[:150].decode("utf-8", "ignore") or "profile"
 
 
 def profile_name_prefix(short_name: str, now: Optional["datetime.datetime"] = None) -> str:
@@ -560,13 +582,18 @@ class ProfileStore:
         if path.exists():
             path.unlink()
 
-    def save_full_backup(self, profile: Profile, label: str) -> Path:
-        """A backup of everything `profile` holds: settings, macros and names too."""
+    def save_full_backup(self, profile: Profile, label: str, serial: Optional[str] = None) -> Path:
+        """A backup of everything `profile` holds: settings, macros and names too. serial: of the trackball it is
+        from; the file only says which one in a way that means nothing elsewhere (backup_origin.py)."""
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         full = replace(profile, name=f"Backup ({profile.model.short_name} {label}) {ts}",
                        notes=f"Automatic backup before {label}", complete=True)
         path = _free_path(self.backups_dir / f"backup_{profile.device}_{ts}_{_slugify(label)}.json")
-        return save_layout_json(path, full)
+        from . import ring_icons
+
+        extra = {backup_origin.FIELD: backup_origin.origin(serial, self.base_dir),
+                 "icons": ring_icons.for_backup(profile.device, serial or "", self.base_dir)}
+        return save_layout_json(path, full, extra={k: v for k, v in extra.items() if v})
 
     def save_backup(
         self,

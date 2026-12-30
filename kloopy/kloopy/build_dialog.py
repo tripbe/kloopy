@@ -790,7 +790,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             found.warnings.clear()
         warnings = [f"<b>{html.escape(w)}</b>" for w in found.warnings] + warnings
         if found.known:
-            self.lbl_changes.setText("What changes\n" + "\n".join(f"  •  {c}" for c in found.changes))
+            self.lbl_changes.setText("What changes\n" + "\n".join(f"  •  {c}" for c in found.changes) + self._news(found.news))
         elif self.telemetry is not None and not self._expect_stock:
             self.lbl_changes.setText("Kloopy can't compare this one with what the trackball runs now: it isn't known which "
                                      "options it was built with.")
@@ -978,6 +978,13 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
                 w.setValue(int(opt.default))  # type: ignore[union-attr]
 
     # ---- flow ----
+
+    @staticmethod
+    def _news(news: List[str], most: int = 8) -> str:
+        if not news:
+            return ""
+        more = [f"  •  and {len(news) - most} more, see the changelog"] if len(news) > most else []
+        return "\n\nNew since the firmware on your trackball\n" + "\n".join([f"  •  {n}" for n in news[:most]] + more)
 
     def _append(self, text: str) -> None:
         self.log.moveCursor(QTextCursor.MoveOperation.End)
@@ -1749,6 +1756,12 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             kill_process_tree(int(self._proc.processId()))  # make -j runs as children of bash
             self._proc.kill()
             self._proc.waitForFinished(3000)
+            if self._stage == "build" and self._build_method == fm.METHOD_CLOUD:
+                stopped = fm.stop_cloud_build(self._build_cmd, self.log.toPlainText())
+                self._fail("Cancelled. Nothing was flashed. " + (
+                    "The build on GitHub was stopped too." if stopped else
+                    "If the build has started on GitHub, it goes on there; it doesn't touch your trackball."), "")
+                return
         if self._stage in ("wait_device", "stalled"):
             restore = self._can_restore and self.chk_restore.isChecked()
             self._fail("Cancelled. The new firmware is already on the trackball, but Kloopy didn't check it"

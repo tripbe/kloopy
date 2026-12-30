@@ -214,6 +214,9 @@ capability byte and still jumps at once.
 │  ├── glyphs.py          Rotation arrows / icons per system       │
 │  ├── layer_views.py     Layer tabs, "All layers", layer chooser  │
 │  ├── layer_transfer.py  Layer files: export / import some layers │
+│  ├── model_transfer.py  A profile for another model: which       │
+│  │                      button becomes which                     │
+│  ├── carry_dialog.py    The window that asks for it              │
 │  ├── way_out.py         Finds layers without a way back          │
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
@@ -230,6 +233,7 @@ capability byte and still jumps at once.
 │  ├── settings_dialog.py Kloopy's own settings                    │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
+│  ├── backup_origin.py   Which trackball a backup is from         │
 │  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
 │  ├── tray_icons.py      When Kloopy shows its own icon           │
@@ -272,6 +276,7 @@ capability byte and still jumps at once.
 │  ├── firmware_list.py   All firmware here, go back, compare      │
 │  ├── firmware_page.py   The Firmware page's list                 │
 │  ├── firmware_log.py    What was flashed to which trackball      │
+│  ├── firmware_news.py   New firmware features (CHANGELOG)        │
 │  ├── backup_dialog.py   The window for a firmware backup         │
 │  ├── boot_hold.py       The 2 s hold, and letting go again       │
 │  ├── build_setup.py     Steps to set up each way of building     │

@@ -24,30 +24,15 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Review of firmware manager, profiles and keyboards (0.8.9, agreed 2026-12-30)
 
-Fixes first:
-
-- Restoring a backup is exact: macros and names added later go, and the preview shows it.
-- "Save Current…" and Export never leave out macros silently.
-- Export for usevia.app: say that macros and their text are in the file, and offer to leave them out.
-- KDE mouse settings in a file: shown under "What changes", with a choice; off for files from others.
-- Flashing from firmware that isn't Kloopy's: the right steps before Flash.
-- Build recipes: never replace another one silently; a changed recipe doesn't keep the old name.
-- Firmware backups: date and trackball name in the list.
-- Recording a shortcut: keys such as ö or < are recorded, or Kloopy says why not.
-- File preview: macro text in the macro's own keyboard layout.
-- Wrong texts on the firmware pages.
-
-Then:
+Done: the ten fixes, carrying a profile over to another model, Tap / Hold slots in layer files, news in "Update…", cloud
+builds over a bad connection, backups that say which trackball they are from. What differs from now is in the preview of a
+backup. Still open (in work on `ui-0.8.9`):
 
 - The on-screen keyboard, buttons and search show what the chosen layout types (ö, ß, @, €), with the extra key next to
   the left Shift. What is stored stays the same (DECISIONS 22).
 - The layout in effect below the keyboard, with a way to change it; unknown layouts are named as such.
-- Backups: which trackball, and what differs from now. Replace a profile instead of adding a new one.
-- "Update…" says what is new in the firmware.
-- Layer files take the Tap / Hold slots they use along.
+- Replace a profile with the current setup instead of adding a new one.
 - Mac names (Option, Cmd) everywhere on a Mac.
-- Cloud builds: cope with a lost connection, and Cancel stops the build on GitHub or says that it goes on.
-- Carry a profile over to another model (A+, Nano 2, Adept): choose which button becomes which, see it in the preview.
 
 ## "Copied" message in the gesture guide (built for 0.8)
 

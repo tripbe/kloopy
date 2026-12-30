@@ -166,6 +166,34 @@ def scope_for(model_id: str, layer: int, serial: str = "", base_dir: Optional[Pa
     return f"{serial}:{layer}"
 
 
+def for_backup(model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
+    """The user's choices for a backup file: "all" and layer numbers → keycode → id. Only Kloopy's own icons: which
+    programs are installed is nobody's business."""
+    choices = load_choices(base_dir)
+    found = {"all": choices.get("all", {}), **{str(i): e for i, e in layer_choices(choices, model_id, serial).items()}}
+    own = {k: {str(code): v for code, v in e.items() if v.startswith("kloopy:")} for k, e in found.items()}
+    return {k: e for k, e in own.items() if e}
+
+
+def from_backup(raw) -> Dict[str, Dict[int, str]]:
+    """What for_backup() wrote, checked."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {k: {c: v for c, v in _clean(e).items() if v.startswith("kloopy:")} for k, e in raw.items()
+           if k == "all" or (isinstance(k, str) and k.isdecimal() and int(k) < 32)}
+    return {k: e for k, e in out.items() if e}
+
+
+def fill_in(icons: Dict[str, Dict[int, str]], model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> None:
+    """Icons from a backup, where the user has none chosen now."""
+    for where, entries in icons.items():
+        scope = "all" if where == "all" else scope_for(model_id, int(where), serial, base_dir)
+        have = load_choices(base_dir).get(scope, {})
+        for code, icon in entries.items():
+            if code not in have:
+                save_choice(code, icon, scope, base_dir)
+
+
 def chosen_icon(keycode: int, choices: Dict[str, Dict[int, str]], layer_scopes: Sequence[str] = ()) -> str:
     """The user's icon for a keycode: the layer's own first (in the order names are looked up),
     then the one for all; "" for none."""

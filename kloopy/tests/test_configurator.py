@@ -3502,7 +3502,7 @@ class LayerTransferTests(unittest.TestCase):
         prof = self._profile_with_layer3()
         prof.keymap[3][4] = 0x7E4F
         plan = lt.plan_import([[1] * 8 for _ in range(8)], [], lt.make_layer_profile(prof, [3]), {3: 3})
-        self.assertTrue(any("tap/hold slot 1" in n for n in plan.notes))
+        self.assertTrue(any("Tap/hold slot 1" in n for n in plan.notes))
 
     def _window(self, tmp, custom=True):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

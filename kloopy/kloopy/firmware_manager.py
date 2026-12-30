@@ -613,6 +613,18 @@ def stop_container(cmd: List[str]) -> None:
             pass
 
 
+def stop_cloud_build(cmd: List[str], log: str) -> bool:
+    """Stop the run on GitHub that a cloud build_command() started; its number is in the log. True: GitHub took it."""
+    found = re.findall(r"/actions/runs/(\d+)", log)
+    if not found or "--repo" not in cmd:
+        return False
+    try:
+        return subprocess.run(["gh", "run", "cancel", found[-1], "-R", cmd[cmd.index("--repo") + 1]],
+                              capture_output=True, timeout=10, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def prepare_build(model: DeviceModel, recipe: Recipe) -> Optional[Path]:
     """Write the recipe's build options (with its fingerprint) for local and container
     builds. Stock firmware has no options. Returns the keymap dir written, if any."""
