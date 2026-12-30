@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from kloopy.custom_channel import (
     CustomFwConfig,
     CustomChannelClient,
@@ -1818,7 +1818,7 @@ def setUpModule():
     from unittest import mock
     from kloopy import main_window
 
-    _no_hardware = mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [])
+    _no_hardware = patch_window("list_connected_ploopy_devices", lambda: [])
     _no_hardware.start()
     # Firmware manager: only the (patched) local build counts, and recipes / the library
     # live in a temporary settings folder, never the real one
@@ -2259,16 +2259,16 @@ class DeviceSelectionMemoryTests(unittest.TestCase):
             nano = DiscoveredDevice(path="/dev/n1", model=main_window.MODELS_BY_ID["nano2"],
                                     hid_name="Nano 2", vid=0x5043, pid=0x4CE5)
             store.update_ui_state(last_device={"kind": "hid", "model_id": "nano2", "path": "/dev/old"})
-            with mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [adept, nano]), \
-                 mock.patch.object(main_window, "PloopyDevice",
+            with patch_window("list_connected_ploopy_devices", lambda: [adept, nano]), \
+                 patch_window("PloopyDevice",
                                    lambda device_path=None, model=None, serial="": MockPloopyDevice(model=model or MODEL_APLUS)):
                 win3 = MainWindow(store=store)
                 self.assertEqual(win3.device_combo.currentData(), ("hid", "nano2", "/dev/n1"))
                 win3.close()
             # remembered trackball unplugged: first entry, not its offline preview
             store.update_ui_state(last_device={"kind": "hid", "model_id": "thumb", "path": "/dev/t"})
-            with mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: [adept]), \
-                 mock.patch.object(main_window, "PloopyDevice",
+            with patch_window("list_connected_ploopy_devices", lambda: [adept]), \
+                 patch_window("PloopyDevice",
                                    lambda device_path=None, model=None, serial="": MockPloopyDevice(model=model or MODEL_APLUS)):
                 win4 = MainWindow(store=store)
                 self.assertEqual(win4.device_combo.currentData(), ("hid", "adept", "/dev/a1"))
@@ -2396,9 +2396,9 @@ class ProfileNameTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = ProfileStore(Path(tmp))
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=store)
-            with mock.patch.object(main_window.QInputDialog, "getText", lambda *a, **k: ("Work", True)):
+            with mock.patch("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("Work", True)):
                 win._save_profile()
-            with mock.patch.object(main_window.QInputDialog, "getText", lambda *a, **k: ("", True)):
+            with mock.patch("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("", True)):
                 win._save_profile()
             names = sorted(p.name for p in store.list_profiles())
             self.assertEqual(len(names), 2, names)

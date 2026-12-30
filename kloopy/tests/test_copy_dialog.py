@@ -11,7 +11,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_trackball_copy import configured  # noqa: E402
-from tests_support import qt_app  # noqa: E402
+from kloopy.macros import MacroNames  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtGui import QTextDocument  # noqa: E402
 from PyQt6.QtWidgets import QInputDialog, QMessageBox  # noqa: E402
@@ -442,11 +443,11 @@ class MainWindowTests(CopyCase):
             def __init__(self, **_kw):
                 pass
 
-        p = mock.patch.object(mw, "PloopyDevice", Fake)
+        p = patch_window("PloopyDevice", Fake)
         p.start()
         self.addCleanup(p.stop)
         for ball in (self.source, self.target):
-            ball.__class__ = mw.PloopyDevice
+            ball.__class__ = Fake
 
     def close(self):
         dlg = self.win._open_flash_dialog()
@@ -483,7 +484,7 @@ class MainWindowTests(CopyCase):
         self.assertEqual(kept.custom_config, before.settings.config)
 
     def test_the_names_go_along_and_come_back(self):
-        layers = mw.MacroNames(self.win.store.base_dir, "layer_names.json")
+        layers = MacroNames(self.win.store.base_dir, "layer_names.json")
         self.win._serial = "S-a"  # not looked up for a simulated trackball
         layers.set("aplus", {3: "Music"}, "S-a")
         layers.set("aplus", {4: "Old"}, "S-b")

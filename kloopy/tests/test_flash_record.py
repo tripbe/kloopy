@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import test_flash_steps as steps  # noqa: E402
+from tests_support import patch_window  # noqa: E402
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import custom_tabs, firmware_builder as fb, firmware_log as log, firmware_manager as fm  # noqa: E402
 from kloopy import firmware_variants as fv  # noqa: E402
@@ -199,7 +200,7 @@ class FirmwarePageTests(steps.Base):
         self.usb.build_date, self.usb.build_time = "2026-12-26", "23:43"
         self.usb.recipe_id = 0x1234
         self.serial = serial
-        for p in (mock.patch("kloopy.main_window.list_connected_ploopy_devices", lambda: []),
+        for p in (patch_window("list_connected_ploopy_devices", lambda: []),
                   mock.patch.object(MainWindow, "_look_up_serial", lambda _w: self.serial)):
             p.start()
             self.addCleanup(p.stop)

@@ -10,7 +10,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
 from PyQt6.QtGui import QKeyEvent  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
@@ -22,7 +22,8 @@ from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.kde_mouse import KdeMouseSettings  # noqa: E402
 from kloopy.macros import MacroSlot, MacroStep  # noqa: E402
-from kloopy.main_window import MainWindow, ShortcutRecorderButton  # noqa: E402
+from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy.shortcut_builder import ShortcutRecorderButton  # noqa: E402
 from kloopy.preset_preview import PreviewContext, preview  # noqa: E402
 from kloopy.profiles import ProfileStore, load_layout_json  # noqa: E402
 from kloopy.qt_keys import shortcut_key  # noqa: E402
@@ -105,7 +106,7 @@ class WindowTests(unittest.TestCase):
 
     def export(self, with_macros, fmt="kloopy"):
         out = self.elsewhere / "out.json"
-        with mock.patch("kloopy.main_window.LayerPickDialog") as dlg, \
+        with patch_window("LayerPickDialog") as dlg, \
                 mock.patch("kloopy.main_window.file_dialogs.save_file", return_value=(str(out), "")):
             dlg.return_value.exec.return_value = 1
             dlg.return_value.chosen.return_value = list(range(8))

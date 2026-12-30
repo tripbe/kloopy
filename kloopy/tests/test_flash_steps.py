@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
@@ -464,7 +464,7 @@ class HeldButtonTests(FlashCase):
         cfg.leds.brightness, cfg.hardware.sniper_dpi = 77, 300
         client.write_all(cfg, save=True)
         win.reconnect_device()
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             made.return_value.brings_settings.return_value = False
             win._open_build_flash_dialog()
@@ -614,7 +614,7 @@ class BackupFromTheTrackballTests(Base):
         dev = MockPloopyDevice(model=MODEL_APLUS)
         win = mw.MainWindow(device=dev, store=ProfileStore(base_dir=self.tmp / "store"))
         self.addCleanup(win.close)
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             made.return_value.brings_settings.return_value = False
             win._open_build_flash_dialog()

@@ -9,7 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 
 from kloopy import backup_dialog, button_test as bt  # noqa: E402
 from kloopy import copy_dialog as cd  # noqa: E402
@@ -96,7 +96,7 @@ class ButtonTestCase(unittest.TestCase):
             def __init__(self, **_kw):
                 pass
 
-        self.patch(mock.patch.object(mw, "PloopyDevice", Fake))
+        self.patch(patch_window("PloopyDevice", Fake))
         for ball in self.balls.values():
             ball.__class__ = Fake
 

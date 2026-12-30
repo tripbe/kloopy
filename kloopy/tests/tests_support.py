@@ -69,3 +69,36 @@ from kloopy import platform_support  # noqa: E402
 
 real_program_sources = platform_support.program_sources
 platform_support.program_sources = lambda: platform_support.ProgramSources("linux", [])
+
+
+class patch_window:
+    """mock.patch for a name the main window's code uses, in every module that code is spread over
+    (main_window.py and its mixins). Fails if none of them has the name."""
+
+    MODULES = ("main_window", "shortcut_builder", "wheel_box", "kde_mouse_page", "layer_actions", "button_menu",
+               "profile_window", "trackball_tools")
+
+    def __init__(self, name, new=None, **kwargs):
+        import importlib
+        from unittest import mock
+
+        self.new = mock.MagicMock(**kwargs) if new is None else new
+        modules = [importlib.import_module("kloopy." + m) for m in self.MODULES]
+        self._patches = [mock.patch.object(m, name, self.new) for m in modules if hasattr(m, name)]
+        if not self._patches:
+            raise AttributeError(f"no module of the main window has {name}")
+
+    def start(self):
+        for p in self._patches:
+            p.start()
+        return self.new
+
+    def stop(self):
+        for p in reversed(self._patches):
+            p.stop()
+
+    def __enter__(self):
+        return self.start()
+
+    def __exit__(self, *_exc):
+        self.stop()

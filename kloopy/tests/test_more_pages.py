@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 
 from kloopy import main_window  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
@@ -49,8 +49,8 @@ class Base(unittest.TestCase):
                     raise HidDeviceError("Permission denied opening /dev/x. Install the rule.")
                 return self._sim.connect()
 
-        for p in (mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: list(self.plugged)),
-                  mock.patch.object(main_window, "PloopyDevice", Device)):
+        for p in (patch_window("list_connected_ploopy_devices", lambda: list(self.plugged)),
+                  patch_window("PloopyDevice", Device)):
             p.start()
             self.addCleanup(p.stop)
 

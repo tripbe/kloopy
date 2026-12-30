@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_flash_steps import FlashCase  # noqa: E402
 from test_picoboot import FakeUsb  # noqa: E402
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import backup_dialog as bk  # noqa: E402
@@ -518,7 +518,7 @@ class MainWindowTests(BackupCase):
         self.win.close()
 
     def open(self):
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bk, "available", return_value=True):
             self.win._open_backup_dialog()
         return self.win._open_flash_dialog()
@@ -573,7 +573,7 @@ class MainWindowTests(BackupCase):
         dlg = self.open()
         keymap = copy.deepcopy(self.win.keymap)
         path = None
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(self.win, "_after_flash", return_value="ok") as after, \
                 mock.patch.object(self.win.store, "save_full_backup", return_value=Path("pre_flash.json")) as save:
             path = dlg._before()

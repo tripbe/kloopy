@@ -10,7 +10,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QInputDialog, QMessageBox  # noqa: E402
 
 from kloopy import keycodes as kc  # noqa: E402
@@ -87,7 +87,7 @@ class ExactRestoreTests(unittest.TestCase):
     def test_exporting_a_backup_makes_a_file_for_others(self):
         backup = self.win.store.save_full_backup(self.win._full_profile("x"), "pre_flash")
         out = self.win.store.base_dir / "shared.json"
-        with mock.patch("kloopy.main_window.LayerPickDialog") as dlg, \
+        with patch_window("LayerPickDialog") as dlg, \
                 mock.patch("kloopy.main_window.file_dialogs.save_file", return_value=(str(out), "")):
             dlg.return_value.exec.return_value = 1
             dlg.return_value.chosen.return_value = list(range(8))

@@ -28,7 +28,8 @@ from kloopy.keycodes import (  # noqa: E402
 )
 from kloopy.layer_transfer import make_layer_profile  # noqa: E402
 from kloopy.left_hand import RestoreLayerDialog  # noqa: E402
-from kloopy.main_window import KdeLayer3Dialog, MainWindow  # noqa: E402
+from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy.shortcut_builder import KdeLayer3Dialog  # noqa: E402
 from kloopy.pages import BASIC, EXPERT  # noqa: E402
 from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json  # noqa: E402
 from kloopy.saving import ON_SAVE  # noqa: E402

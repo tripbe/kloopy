@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import main_window as mw  # noqa: E402
@@ -57,7 +57,7 @@ class FlashSettingsTests(unittest.TestCase):
         self.win._write_macros([MacroSlot("Hi", [MacroStep("text", "hi")])])
 
     def window_args(self):
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             self.win._build_flash_dialog = None  # the one before was a mock
             made.return_value.brings_settings.return_value = False
@@ -67,7 +67,7 @@ class FlashSettingsTests(unittest.TestCase):
     def backup(self):
         """The callbacks of the firmware window, with the backup made."""
         args = self.window_args()
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice):
+        with patch_window("PloopyDevice", MockPloopyDevice):
             self.file = Path(args["backup"]())
         return args
 
@@ -164,7 +164,7 @@ class FlashSettingsTests(unittest.TestCase):
 
     def test_settings_that_cannot_be_read_stop_the_flash(self):
         args = self.window_args()
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(CustomChannelClient, "read_all", side_effect=HidDeviceError("no")):
             with self.assertRaises(HidDeviceError):
                 args["backup"]()
