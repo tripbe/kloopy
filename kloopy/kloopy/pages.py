@@ -717,6 +717,10 @@ class PagesMixin:
                 if (e.caps_trigger, e.num_trigger, e.scroll_trigger, e.layer_a, e.layer_b) != (
                         off.caps_trigger, off.num_trigger, off.scroll_trigger, off.layer_a, off.layer_b):
                     out.append("drag scroll that starts by itself")
+                if e.vertical_pct != 100:
+                    out.append(f"vertical speed ({e.vertical_pct} %)")
+                if e.accel_smooth_ms and cfg.hardware.accel_enabled:
+                    out.append(f"averaged acceleration ({e.accel_smooth_ms} ms)")
                 if e.wiggle_toggle:
                     out.append("wiggle the ball for drag scroll")
                 if e.straighten_pct:

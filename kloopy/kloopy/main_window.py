@@ -41,6 +41,7 @@ from .help_window import LAYERS, open_help, report_text
 from .hid_device import (
     DiscoveredDevice, HidDeviceError, list_connected_ploopy_devices, MockPloopyDevice, PloopyDevice,
 )
+from .message_row import MessageMixin
 from .kde_mouse import KdeMouseSettings, KWinMouseBackend, MockKdeMouseBackend
 from .kde_mouse_page import KdeMousePageMixin
 from .keep_mine import KeepMineMixin
@@ -103,7 +104,7 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
 class MainWindow(
         ShortcutBuilderMixin, WheelBoxMixin, KdeMousePageMixin, LayerActionsMixin, ButtonMenuMixin,
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
-        TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, SavingMixin, PagesMixin,
+        TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
@@ -407,6 +408,7 @@ class MainWindow(
         self.picker.layoutRequested.connect(lambda: self._open_settings("key_layout"))
         self.picker.macroEditRequested.connect(lambda: self.edit_macro())
         self.picker.macroTryRequested.connect(lambda: self.try_macro())
+        self._build_message_box()
 
     def _build_macro_editor(self) -> None:
         """The Macros page."""
@@ -1341,6 +1343,7 @@ class MainWindow(
         if self.model.gesture_cells_col >= 0:
             self._show_layer_gestures(self.keymap, self.layer_action_names)
         self._show_side_wheel()
+        self._show_message_box()
         target = self.wheel_target()
         if self.gesture_chosen:
             self.picker.set_current_code(self.custom_fw_panel.gesture_code(), self.current_layer)

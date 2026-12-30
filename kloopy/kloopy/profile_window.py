@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtWidgets import QDialog, QInputDialog
 
-from . import file_dialogs, ring_icons
+from . import button_messages, file_dialogs, ring_icons
 from .basic_ui import basic_name
 from .custom_channel import CAP_TAPHOLD, LongFlicks, MoreSettings
 from .github_dialog import GitHubFilesDialog, read_capped
@@ -148,6 +148,7 @@ class ProfileWindowMixin:
             layer_names=self.layer_names_store.get(self.model.model_id, self._names_of),
             action_names=load_action_names(self.store.base_dir),
             layer_action_names=load_layer_action_names(self.model.model_id, self.store.base_dir, self._names_of),
+            messages=button_messages.load(self.model.model_id, self._names_of, self.store.base_dir),
         )
 
     def _backup_and_push_undo(self, label: str) -> Optional[Path]:
@@ -296,6 +297,8 @@ class ProfileWindowMixin:
         self.layer_names_store.set(model_id, snap.layer_names, self._names_of)
         for layer in set(self.layer_action_names) | set(snap.layer_action_names):
             save_layer_action_names(model_id, layer, snap.layer_action_names.get(layer, {}), base, self._names_of)
+        if snap.messages is not None:
+            button_messages.save(snap.messages, model_id, self._names_of, base)
         self._sync_layer_combo(len(self.keymap))
         self._save_action_names(snap.action_names)
 

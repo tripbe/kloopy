@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import ring_icons
+from . import button_messages, ring_icons
 from .plain_text import QMessageBox, plain
 from .custom_channel import CustomChannelClient, CustomFwConfig, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
@@ -75,6 +75,7 @@ class TrackballSnapshot:
     layer_names: Dict[int, str]
     action_names: Dict[int, str]
     layer_action_names: Dict[int, Dict[int, str]]
+    messages: Optional[Dict[int, Dict[button_messages.Key, str]]] = None  # button texts; None: leave them alone
 
     def key(self) -> str:
         """Equal for two snapshots with the same content."""
@@ -399,6 +400,7 @@ class PreviewMixin:
         for layer, names in snap.layer_action_names.items():
             save_layer_action_names(model.model_id, layer, names, base)
         set_action_names(snap.action_names)
+        button_messages.save(snap.messages or {}, model.model_id, "", base)
 
         custom = snap.profile.custom_config is not None or (
             not st.live.connected and st.profile.custom_config is not None)

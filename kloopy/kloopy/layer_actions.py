@@ -13,7 +13,7 @@ from typing import Dict, List
 from PyQt6.QtGui import QAction, QColor
 from PyQt6.QtWidgets import QInputDialog, QMenu, QSystemTrayIcon
 
-from . import file_dialogs
+from . import button_messages, file_dialogs
 from .canvas import INHERITED
 from .custom_channel import describe_wheel_turn, turn_inherited, WHEEL_MODE_INHERIT
 from .devices import key_in_effect, names_in_effect
@@ -295,6 +295,7 @@ class LayerActionsMixin:
         new.layer_action_names = {
             moves.get(i, i): {remap_layer_key(kc, moves): n for kc, n in own.items()}
             for i, own in new.layer_action_names.items()}
+        new.messages = button_messages.swapped(new.messages or {}, src, dst)
         new.action_names = {remap_layer_key(kc, moves): n for kc, n in new.action_names.items()}
         if self._write_layers(new, f"move_layer_{src}_to_{dst}", f"Moved layer {src} to layer {dst}" if empty else f"Swapped layers {src} and {dst}"):
             self.layer_combo.setCurrentIndex(dst)

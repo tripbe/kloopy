@@ -479,6 +479,8 @@ class CustomFirmwarePanel(
         self.dragact2_box.setVisible(self._has_more)
         set_row_visible(self.spn_dragact_pause, self._has_more)
         set_row_visible(self.spn_mode_idle, tel is not None and tel.has_modes)
+        for w in (self.spn_vertical, self.spn_acc_smooth):
+            set_row_visible(w, tel is not None and tel.has_pointer_extras)
         self._show_long()
         for w in (self.chk_gest_4way, self.spn_gest_thresh):
             set_row_visible(w, on)
