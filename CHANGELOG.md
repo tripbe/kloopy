@@ -47,6 +47,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   nothing else, as with "Learn gestures". Layers where the ball makes gestures are left out, as you need their buttons.
 - **Settings is a page now,** last in the list on the left, instead of a window behind a button. "Layers for programs" is
   a page too. Both also work without a trackball.
+- **Gesture guide: a button's own text.** The guide shows the text you gave a button in the Assign pane when you press
+  it, and "Copied" now also counts a copy with a button ("After a copy with the trackball"). (firmware)
 - **Basic mode shows every layer,** the empty ones in grey. They replace the "+ Layer" button.
 - **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
   have rolled far enough for the short one.

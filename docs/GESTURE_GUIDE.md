@@ -25,7 +25,11 @@ gestures never show the ring at all (see the delay below).
   "Next Tab") and its keys ("Ctrl+Tab"), or a macro's name. The direction the ball is rolling
   lights up; the one that fired flashes before the ring disappears.
 - **The middle** names the active layer, with the names you gave the layers in Kloopy.
-- **"Copied"** appears for a moment when a gesture really copied something. In the guide's settings you can have it after
+- **A button's own text:** give a button a text in Kloopy's Assign pane ("Screenshot", "Copy URL"), and the guide
+  shows it for a moment when you press that button, for as long as "Copied" stays. A button with Tap / Hold
+  actions can have a text for each. The trackball only says which button it was; the texts stay on this computer
+  and are never written to the guide's log.
+- **"Copied"** appears for a moment when a gesture or a button really copied something. In the guide's settings you can have it after
   every copy or never, and choose how long it stays. The guide only learns that the clipboard changed, never what is in it.
   It works on KDE Plasma, X11 and Windows; macOS and GNOME on Wayland don't tell programs about a copy.
 - **Layer menus:** with the *Gestures per layer* firmware, layer 0 can be a menu: each
@@ -179,8 +183,10 @@ hiding the ring alone wouldn't stop the ball from making gestures. If the trackb
 take it, the ring says so and stays, and other programs get Esc back. Setting: **Esc closes the ring held open**, on by default.
 
 The ring held open stays fully visible for as long as it is on, and with Esc taken it says
-"Esc to end" under the layer. (Any trackball button ends only learning and practice,
-not Gestures on / off, so the line doesn't say that.) **Fade the ring held open while the ball
+"Esc to end" under the layer. Any trackball button ends learning and practice; it ends Gestures
+on / off only with that setting in Kloopy, and not on a layer that makes the gestures itself (its
+buttons keep working). With the setting the line says "Any button to end", or "Esc or any button
+to end". **Fade the ring held open while the ball
 rests** (off by default) turns it see-through after 2 seconds without movement, to 55 %, so it
 is still plainly on; the next movement brings it back at once.
 

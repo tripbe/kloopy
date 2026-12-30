@@ -123,6 +123,12 @@ class DeviceLink:
         self.serial = serial  # USB serial number: finds the user's name for it; never logged
         self.keep_lease = False  # stop() leaves the event lease running (guide paused for training)
         self._canvas = None  # the trackball drawn for the panel's picture, made once
+        # button messages (button_messages.py): the user's texts, the Tap / Hold slots their
+        # buttons use, and whether any button ends "Gestures on / off" (and where not)
+        self.button_messages: Dict[int, Dict[Tuple[int, int], str]] = {}
+        self.taphold: Dict[int, object] = {}  # slot -> custom_channel.TapHoldSlot
+        self.button_ends = False
+        self.gesture_layers: set = set()  # layers where the ball makes the gestures (they stay on)
         # only for switching layers by program (the guide shows nothing): no event lease, no
         # reader thread, no labels; the active layer is read when needed
         self.quiet = False
@@ -257,6 +263,8 @@ class DeviceLink:
         self.action_names = load_action_names_per_layer(model_id, serial=self.serial)
         self._read_icon_sources()
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
+        self.reload_button_messages()
+        self._read_button_side(self.telemetry)
         if self.per_layer:
             col = self.device.model.gesture_cells_col
             self.cells = [row[col:col + 8] for row in self.keymap]
@@ -281,6 +289,53 @@ class DeviceLink:
             except Exception as exc:
                 log.info("%s: long flicks not read: %s", self.log_name(), exc)
                 self.long = None
+
+    def reload_button_messages(self) -> None:
+        """The user's button texts, from the file (no device: any thread). Never logged."""
+        from .button_messages import load
+
+        try:
+            self.button_messages = load(self.device.model.model_id, self.serial)
+        except Exception:
+            self.button_messages = {}
+
+    def _read_button_side(self, tel) -> None:
+        """What a button press does, for "Copied" and the ring's line: the Tap / Hold slots its
+        buttons use, and "any button ends Gestures on / off" with the layers where it doesn't.
+        Only with firmware that says which button was pressed; a few exchanges."""
+        from .custom_channel import CAP_TAPHOLD, TAPHOLD_KEY_BASE
+
+        self.taphold, self.button_ends, self.gesture_layers = {}, False, set()
+        if tel is None or not getattr(tel, "has_button_events", False):
+            return
+        try:
+            if tel.has(CAP_TAPHOLD):
+                used = {kc - TAPHOLD_KEY_BASE for row in self.keymap for kc in row
+                        if TAPHOLD_KEY_BASE <= kc < TAPHOLD_KEY_BASE + 8}
+                self.taphold = {n: self.client.read_taphold(n) for n in sorted(used)}
+            if getattr(tel, "has_button_end", False):
+                self.button_ends = self.client.read_extras()[0].button_ends_gestures
+                if getattr(tel, "has_more", False):
+                    self.gesture_layers = set(self.client.read_more().gesture_layers)
+        except Exception as exc:
+            log.info("%s: button settings not read: %s", self.log_name(), exc)
+
+    def button_code(self, layer: int, button: int, what: int) -> int:
+        """The keycode a button sends (EVT_BUTTON): its key, or for a Tap / Hold slot the
+        action `what` names. 0 when unknown."""
+        from .custom_channel import BUTTON_DOUBLE_TAP, BUTTON_HOLD, BUTTON_TAP, BUTTON_TAP_HOLD, TAPHOLD_KEY_BASE
+
+        rows = self.keymap or []
+        if not (0 <= layer < len(rows) and 0 <= button < len(rows[layer])):
+            return 0
+        kc = rows[layer][button]
+        if TAPHOLD_KEY_BASE <= kc < TAPHOLD_KEY_BASE + 8:
+            slot = self.taphold.get(kc - TAPHOLD_KEY_BASE)
+            if slot is None:
+                return 0
+            return {BUTTON_TAP: slot.tap, BUTTON_HOLD: slot.hold, BUTTON_DOUBLE_TAP: slot.double_tap,
+                    BUTTON_TAP_HOLD: slot.tap_hold}.get(what, 0)
+        return kc
 
     @property
     def base_layer(self) -> int:
