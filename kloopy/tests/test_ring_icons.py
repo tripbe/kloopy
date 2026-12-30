@@ -34,6 +34,16 @@ FAKE = [Program("Fake Browser", "fakebrowser", "fakebrowser.desktop", "fakebrows
         Program("Fake Mail", "fakemail", "fakemail.desktop", "")]
 
 
+def as_linux():
+    """Linux's way of finding program icons, on any system the tests run on (on Windows the
+    loader would read icons on the main thread instead, and macOS has its own)."""
+    import contextlib
+    stack = contextlib.ExitStack()
+    for name, value in (("IS_LINUX", True), ("IS_WINDOWS", False), ("IS_MACOS", False)):
+        stack.enter_context(mock.patch.object(platform_support, name, value))
+    return stack
+
+
 def setUpModule():
     _hud_setup()
     from tests import test_hud
@@ -49,8 +59,12 @@ class _Home:
         self.home = Path(self.tmp.name)
         data = self.home / "share"
         env = {"XDG_DATA_HOME": str(data), "XDG_DATA_DIRS": str(self.home / "system"),
-               "XDG_CONFIG_HOME": str(self.home / "config"), "HOME": str(self.home)}
-        for p in (mock.patch.dict(os.environ, env), mock.patch.object(Path, "home", lambda: self.home)):
+               "XDG_CONFIG_HOME": str(self.home / "config"), "APPDATA": str(self.home / "config"),
+               "HOME": str(self.home)}
+        # the settings folder on every system: XDG_CONFIG_HOME on Linux, APPDATA on Windows,
+        # ~/Library/Application Support on macOS (Path.home), and config_base_dir for certain
+        for p in (mock.patch.dict(os.environ, env), mock.patch.object(Path, "home", lambda: self.home),
+                  mock.patch.object(platform_support, "config_base_dir", lambda: self.home / "config")):
             p.start()
             self.addCleanup(p.stop)
         hicolor = data / "icons" / "hicolor"
@@ -161,6 +175,7 @@ class ThemeTests(_Home, unittest.TestCase):
         img.save(str(mine / "48x48" / "apps" / "fakebrowser.png"))
         self.assertEqual(ri.find_linux_icon("fakebrowser").suffix, ".png")  # the desktop's theme first
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the icon theme lookup is Linux's")
     def test_paths(self):
         own = self.home / "share" / "icons" / "hicolor" / "scalable" / "apps" / "fakebrowser.svg"
         self.assertEqual(ri.find_linux_icon(str(own)), own.resolve())
@@ -197,7 +212,7 @@ class LoaderTests(_Home, unittest.TestCase):
         loader = self.loader()
         ids = ["kloopy:copy", "app:fakebrowser.desktop", "app:fakenotes.desktop", "app:fakemail.desktop",
                "app:uninstalled.desktop", "kloopy:no-such"]
-        with mock.patch.object(platform_support, "IS_LINUX", True):
+        with as_linux():
             self.wait(loader, ids)
         self.assertIsNotNone(loader.image("kloopy:copy"))
         self.assertIsNotNone(loader.image("app:fakebrowser.desktop"))
@@ -224,7 +239,7 @@ class LoaderTests(_Home, unittest.TestCase):
 
     def test_never_logs_programs(self):
         loader = self.loader()
-        with self.assertNoLogs("kloopy", "DEBUG"), mock.patch.object(platform_support, "IS_LINUX", True):
+        with self.assertNoLogs("kloopy", "DEBUG"), as_linux():
             self.wait(loader, ["app:fakebrowser.desktop", "app:broken.desktop"])
 
 
@@ -269,9 +284,18 @@ class RingTests(unittest.TestCase):
             self.assertNotEqual(self.image(self.ring("icons", style)), names, style)
 
     def test_prev_and_next_desktop_fit_with_their_icons(self):
-        """360 px and 100 % text, "Icons and names" on the disc and with labels only: no "…"."""
-        for style in ("disc", "labels"):
+        """360 px and 100 % text, "Icons and names" on the disc and with labels only: no "…",
+        also with a wider font (Windows' Segoe UI cut them before): the font gets a little
+        smaller first."""
+        for style, stretch in (("disc", 100), ("labels", 100), ("disc", 115), ("labels", 115), ("disc", 125)):
             r = self.ring("both", style)
+            real_font = r._font
+
+            def wide(real_font=real_font, stretch=stretch):
+                font = real_font()
+                font.setStretch(stretch)
+                return font
+            r._font = wide
             drawn = []
             real = QPainter.drawText
 
@@ -282,7 +306,7 @@ class RingTests(unittest.TestCase):
             with mock.patch.object(QPainter, "drawText", spy):
                 self.image(r)
             for name in ("Prev Desktop", "Next Desktop"):
-                self.assertIn(name, drawn, style)
+                self.assertIn(name, drawn, (style, stretch))
 
     def test_an_action_without_an_icon_shows_its_name(self):
         r = self.ring("icons")
@@ -332,11 +356,11 @@ class GuideTests(_Home, unittest.TestCase):
 
     def test_the_users_choice_first_and_a_missing_program_falls_back(self):
         ri.save_choice(parse_keycode("LCTL(KC_C)"), "app:fakenotes.desktop")
-        self.link.refresh_labels()
-        self.assertEqual(self.link.icon_candidates(0)[2], ["app:fakenotes.desktop", "kloopy:copy"])
         loader = ri.IconLoader(programs=lambda: FAKE)
         self.addCleanup(loader.deleteLater)
-        with mock.patch.object(platform_support, "IS_LINUX", True):
+        with as_linux():  # the macro is made for KDE / Linux: read as on Linux, on any system
+            self.link.refresh_labels()
+            self.assertEqual(self.link.icon_candidates(0)[2], ["app:fakenotes.desktop", "kloopy:copy"])
             hud.icon_entries(self.link, 0, loader)
             self.assertTrue(spin_until(lambda: loader.installed() is not None and loader.known("kloopy:copy"), 5000))
             hud.icon_entries(self.link, 0, loader)
@@ -407,7 +431,7 @@ class LongAndLayerIconTests(_Home, unittest.TestCase):
         loader = ri.IconLoader(programs=lambda: FAKE, parent=self.ctl)
         loader.changed.connect(self.ctl._apply_icons)
         self.ctl.icons = loader
-        with mock.patch.object(platform_support, "IS_LINUX", True):
+        with as_linux():
             self.dev.simulate_gesture([(30, 0, 0)])
             self.dev._events.pop()  # held: no END
             for ev in self.link.poll():

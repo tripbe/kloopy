@@ -22,7 +22,7 @@ from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_apps import AppLayerChoice, AppRules, rules_from_dict  # noqa: E402
 
-from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin  # noqa: E402,F401
+from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
 
 
 def setUpModule():
@@ -219,8 +219,7 @@ class DelayAndMessageTests(unittest.TestCase):
         self.rules(delay_ms=60)
         self.ctl.app_in_front(("vlc",))
         self.assertEqual(self.dev.active_layer, 0)
-        spin(150)
-        self.assertEqual(self.dev.active_layer, 3)
+        self.assertTrue(spin_until(lambda: self.dev.active_layer == 3, 5000))
 
     def test_alt_tab_past_switches_nothing(self):
         self.rules(delay_ms=60)
@@ -229,8 +228,7 @@ class DelayAndMessageTests(unittest.TestCase):
         self.ctl.app_in_front(("org.kde.konsole",))  # each change starts the time again
         spin(40)
         self.assertEqual(self.dev.active_layer, 0)  # 60 ms after VLC, but Konsole came meanwhile
-        spin(80)
-        self.assertEqual(self.dev.active_layer, 2)  # only the newest
+        self.assertTrue(spin_until(lambda: self.dev.active_layer == 2, 5000))  # only the newest
         self.ctl.app_in_front(("vlc",))
         spin(20)
         self.ctl.app_in_front(("org.kde.konsole",))  # back before the time was up
@@ -238,13 +236,14 @@ class DelayAndMessageTests(unittest.TestCase):
         self.assertEqual(self.dev.active_layer, 2)
 
     def test_going_back_waits_too(self):
+        """Waits for the state, not a fixed time: the first message's paint can take longer than
+        the delay on a slow first font load (seen on Windows)."""
         self.rules(delay_ms=60)
         self.ctl.app_in_front(("vlc",))
-        spin(150)
+        self.assertTrue(spin_until(lambda: self.dev.active_layer == 3, 5000))
         self.ctl.app_in_front(("firefox",))
-        self.assertEqual(self.dev.active_layer, 3)
-        spin(150)
-        self.assertEqual(self.dev.active_layer, 0)
+        self.assertEqual(self.dev.active_layer, 3)  # not at once: the delay first
+        self.assertTrue(spin_until(lambda: self.dev.active_layer == 0, 5000))
 
     def test_message_with_the_layers_name(self):
         self.rules(delay_ms=0)

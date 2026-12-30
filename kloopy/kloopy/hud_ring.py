@@ -100,6 +100,32 @@ def towards_direction(x: float, y: float, threshold: int, previous: int = GESTUR
     return d
 
 
+FIT_SMALLEST = 0.82  # a name too wide for its box is set up to this much smaller before it is cut
+
+
+def _fitted(text: str, font: QFont, width: float):
+    """(font, text) that fit `width`: the font as it is when the text fits (the usual case,
+    so nothing changes then), else a little smaller, and only then cut with "…". Wider fonts
+    (Windows' Segoe UI, a stretched font) keep "Prev Desktop" whole that way."""
+    fm = QFontMetricsF(font)
+    if fm.horizontalAdvance(text) <= width:
+        return font, text
+    size = font.pointSizeF()
+    if size > 0:
+        smaller = QFont(font)
+        step = size * 0.04
+        points = size - step
+        while points >= size * FIT_SMALLEST - 1e-6:
+            smaller.setPointSizeF(points)
+            sfm = QFontMetricsF(smaller)
+            if sfm.horizontalAdvance(text) <= width:
+                return smaller, text
+            points -= step
+        smaller.setPointSizeF(size * FIT_SMALLEST)
+        return smaller, QFontMetricsF(smaller).elidedText(text, Qt.TextElideMode.ElideRight, width)
+    return font, fm.elidedText(text, Qt.TextElideMode.ElideRight, width)
+
+
 def _lit_fill(t: RingTheme, fired: bool) -> QColor:
     """A lit direction's fill: the highlight, a little lighter for the one that fired."""
     return t.accent.lighter(115) if fired else t.accent
@@ -730,7 +756,6 @@ class GestureRing(QWidget):
         # the boxes keep their place and size (bigger ones would overlap): larger text is
         # shortened with "…" where it doesn't fit; for more room, make the ring bigger
         box_w, box_h = size * 0.30, size * 0.105
-        name_fm, keys_fm = QFontMetricsF(name_font), QFontMetricsF(keys_font)
         for d in self.directions():
             name, keys = self.labels[d] if d < len(self.labels) else ("", "")
             angle = math.radians(45 * d)  # 0 = east, clockwise on screen
@@ -763,20 +788,20 @@ class GestureRing(QWidget):
                 self._draw_icon(p, QRectF(box.center().x() - side / 2, box.top() + box_h * 0.08, side, side),
                                 icon, text)
                 p.setPen(text)
-                p.setFont(name_font)
-                p.drawText(box.adjusted(4, side + box_h * 0.06, -4, -1), Qt.AlignmentFlag.AlignCenter,
-                           name_fm.elidedText(name or "—", Qt.TextElideMode.ElideRight, box.width() - 8))
+                font, shown = _fitted(name or "—", name_font, box.width() - 8)
+                p.setFont(font)
+                p.drawText(box.adjusted(4, side + box_h * 0.06, -4, -1), Qt.AlignmentFlag.AlignCenter, shown)
                 continue
-            name = name_fm.elidedText(name, Qt.TextElideMode.ElideRight, box.width() - 8) if name else name
-            keys = keys_fm.elidedText(keys, Qt.TextElideMode.ElideRight, box.width() - 8) if keys else keys
+            name_f, name = _fitted(name, name_font, box.width() - 8) if name else (name_font, name)
+            keys_f, keys = _fitted(keys, keys_font, box.width() - 8) if keys else (keys_font, keys)
             p.setPen(text)
             if keys and self.show_keys:
-                p.setFont(name_font)
+                p.setFont(name_f)
                 p.drawText(box.adjusted(4, 2, -4, -box_h * 0.42), Qt.AlignmentFlag.AlignCenter, name)
-                p.setFont(keys_font)
+                p.setFont(keys_f)
                 p.drawText(box.adjusted(4, box_h * 0.52, -4, -2), Qt.AlignmentFlag.AlignCenter, keys)
             else:
-                p.setFont(name_font)
+                p.setFont(name_f)
                 p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
         if centre_name is not None:
             self._paint_centre_name(p, centre_name, full_name, size, t, faint=faint)
