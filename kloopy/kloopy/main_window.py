@@ -337,7 +337,7 @@ class MainWindow(
         return bar
 
     def _build_layer_row(self) -> None:
-        """The layer tabs, "+ Layer" and "All layers"."""
+        """The layer tabs and "All layers"."""
         # Layer selector bar
         self.layer_row = QWidget()
         layer_row = QHBoxLayout(self.layer_row)
@@ -367,10 +367,6 @@ class MainWindow(
         self.layer_bar.restoreRequested.connect(self._restore_layer)
         self.layer_bar.activateRequested.connect(self._activate_layer)
         layer_row.addWidget(self.layer_bar)
-        self.btn_add_layer = QPushButton("+ Layer")
-        self.btn_add_layer.setToolTip("Start using an empty layer")
-        self.btn_add_layer.clicked.connect(self._add_layer)
-        layer_row.addWidget(self.btn_add_layer)
         layer_row.addWidget(HelpButton(LAYERS, "Layers", LayersPicture))
         layer_row.addStretch(1)
         layer_row.addWidget(self._build_follow_layer())

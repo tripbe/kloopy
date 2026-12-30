@@ -360,20 +360,18 @@ class PagesTests(unittest.TestCase):
         tiles.btn_else.click()
         self.assertFalse(tiles.common.isHidden())
 
-    def test_only_used_layers_and_a_new_one(self):
+    def test_every_layer_is_shown_and_empty_ones_are_grey(self):
         win = self.window(BASIC)
         bar = win.layer_bar
-        shown = [bar.tabText(i) for i in range(bar.count()) if bar.isTabVisible(i)]
-        self.assertNotIn("Custom 1", shown)
-        self.assertIn("Control", shown)
-        free = win._free_layer()
-        self.assertEqual(free, 1)
-        with mock.patch("kloopy.pages.QInputDialog.getText", return_value=("Video", True)):
-            win.btn_add_layer.click()
-        self.assertEqual((win.current_layer, bar.tabText(free)), (free, "Video"))
-        win.layer_combo.setCurrentIndex(0)
-        self.assertTrue(bar.isTabVisible(free))  # named: it stays
+        self.assertEqual(bar.count(), 8)
+        self.assertTrue(all(bar.isTabVisible(i) for i in range(bar.count())))
+        self.assertEqual((bar.tabText(1), bar.tabText(2)), ("Custom 1", "Control"))
+        self.assertNotEqual(bar.tabTextColor(1), bar.tabTextColor(2))
+        win._set_layer_name(1, "Video")
+        self.assertEqual((bar.tabText(1), bar.tabTextColor(1)), ("Video", bar.tabTextColor(2)))
+        self.assertIn(3, win._unused_layers())
         win.set_ui_mode(EXPERT)
+        self.assertEqual(bar.tabTextColor(3), bar.tabTextColor(2))
         self.assertTrue(all(bar.isTabVisible(i) for i in range(bar.count())))
         self.assertTrue(bar.tabText(2).startswith("2 · "))
 

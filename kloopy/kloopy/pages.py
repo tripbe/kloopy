@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QFormLayout,
     QFrame,
-    QInputDialog,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -478,7 +477,6 @@ class PagesMixin:
         for w in (self.raw_group, *self.shortcut_extras, self.selection_summary, self.lbl_layer_row,
                   self.preview_bar.btn_save):
             w.setVisible(expert)
-        self.btn_add_layer.setVisible(not expert)
         self.canvas.set_show_codes(expert)
         for w in (self.btn_export, self.btn_live_test, self.btn_overview, self.btn_log):
             w.setVisible(expert)
@@ -614,35 +612,21 @@ class PagesMixin:
         self.picker.set_selection((layer, col, target), title, note)
 
     def _unused_layers(self) -> Set[int]:
-        """Layers basic mode leaves out: empty and unnamed ones, and the base layer for the other
-        hand."""
+        """Empty layers without a name of the user's: basic mode shows them greyed."""
         named = self.layer_names_store.get(self.model.model_id, self._names_of)
-        out = {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
-        if 1 in self._fixed_layers():
-            out.add(1 - base_layer(self.model, self._layer_key_cfg()))
-        return out - {self.current_layer}
+        return {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
+
+    def _hidden_layers(self) -> Set[int]:
+        """What basic mode leaves out: the base layer for the other hand."""
+        if 1 not in self._fixed_layers():
+            return set()
+        return {1 - base_layer(self.model, self._layer_key_cfg())} - {self.current_layer}
 
     def _show_used_layers(self) -> None:
-        unused = self._unused_layers()
-        self.layer_bar.set_basic(self.ui_mode == BASIC, unused)
+        hidden = self._hidden_layers()
+        self.layer_bar.set_basic(self.ui_mode == BASIC, hidden, self._unused_layers())
         self.custom_fw_panel.set_layer_titles(
-            [layer_short_name(i, n) for i, n in enumerate(self.layer_names)], unused)
-
-    def _free_layer(self) -> int:
-        """The first empty layer, or -1."""
-        fixed = self.layer_bar.fixed
-        return next((i for i in sorted(self._unused_layers()) if i not in fixed), -1)
-
-    def _add_layer(self) -> None:
-        free = self._free_layer()
-        if free < 0:
-            self._report("Every layer is in use.", 5000)
-            return
-        name, ok = QInputDialog.getText(self, "New layer", "Name of the layer, for example “Video”:")
-        if ok and name.strip():
-            self._set_layer_name(free, name)
-            self.layer_combo.setCurrentIndex(free)
-            self._report(f"“{name.strip()}” is ready. Give a button “Go to a layer…” to get there.", 8000)
+            [layer_short_name(i, n) for i, n in enumerate(self.layer_names)], hidden)
 
     def _show_firmware_info(self) -> None:
         dlg = FirmwareInfoDialog(self.model, self, expert=self.ui_mode == EXPERT)

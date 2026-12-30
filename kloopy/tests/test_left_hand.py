@@ -298,7 +298,7 @@ class LayerTests(HandCase):
         win._set_layer_name(1, "")
         win = self.window(custom=False)
         self.assertEqual((win.layer_bar.fixed, win.layer_names[1]), ({0, 1}, "L1: Base (Left)"))
-        self.assertIn(1, win._unused_layers() | {win.current_layer})
+        self.assertIn(1, win._hidden_layers() | {win.current_layer})
         for model in ("nano2", "adept"):
             win = self.window(model=model)
             self.assertEqual(win.layer_bar.fixed, {0})
