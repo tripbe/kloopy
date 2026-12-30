@@ -10,6 +10,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   now remembers what this computer had before you convert, and puts exactly that back.
 - **Gesture guide: the full name in the middle of the ring.** Roll towards a gesture, and its name shows there in full,
   also for long flicks. The layer moves to a small line above it. The Minimal style now shows the long flick's action, too.
+  The name already shows, fainter, while you roll towards a gesture, and turns solid when it would fire. In the guide's
+  settings, "Name in the middle" changes that or switches it off.
 - **Switching systems and Mod-Tap keys:** for a key that holds Ctrl and taps a letter, Kloopy now offers the version with
   Cmd on a Mac, and the other way round. Before, it only listed the key.
 - **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose
