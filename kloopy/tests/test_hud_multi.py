@@ -579,3 +579,28 @@ class KeyLayoutChangeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeySignsTests(KeyLayoutChangeTests):
+    """The keys in the guide's labels carry the signs of the trackball's keyboard layout
+    (keyboard_layouts.show_signs): Ö for ; on a German one. Only while its labels are made."""
+
+    def test_german_signs_in_the_labels(self):
+        from kloopy import key_layouts
+        from kloopy.keycodes import key_signs_shown, parse_keycode
+        col = self.dev.model.gesture_cells_col
+        self.dev.set_keycode(0, col, parse_keycode("LCTL(KC_SCLN)"))
+        self.link.refresh_labels()
+        self.assertNotIn("Ö", self.east()[1])  # US
+        key_layouts.put(self.SERIAL, "de")
+        self.ctl.settings_folder_changed()
+        self.link.refresh_labels()
+        self.assertIn("Ö", "".join(self.east()))
+        self.assertEqual(key_signs_shown(), {})  # the process setting is back to US afterwards
+
+    def test_two_layouts_do_not_mix(self):
+        from kloopy.keycodes import key_signs_shown
+        self.dev.key_layout = "de"
+        with self.link.key_signs():
+            self.assertTrue(key_signs_shown())
+        self.assertEqual(key_signs_shown(), {})
