@@ -7,6 +7,7 @@ Where to look comes from platform_support.program_sources().
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -30,6 +31,12 @@ class Program:
     # for the gesture guide's icons, not part of what makes two the same:
     ident: str = field(default="", compare=False)  # a plain name for it: the .desktop file's id, the shortcut's or app's name
     icon: str = field(default="", compare=False)   # Linux: Icon= (a name or a file); Windows: the .exe or .lnk; macOS: the .app
+    app_id: str = field(default="", compare=False)  # what the system calls it when it is in front, if that isn't ident
+
+    @property
+    def front_id(self) -> str:
+        """For "Layers for programs". `ident` stays as it is: chosen icons are stored with it."""
+        return self.app_id or self.ident
 
 
 def _files(folder: Path, ending: str, folders: bool = False, deep: int = 4) -> Iterator[Path]:
@@ -178,9 +185,18 @@ def _windows(src: ProgramSources) -> List[Program]:
 
 # ---- macOS ----
 
+def _bundle_id(app: Path) -> str:
+    """"com.apple.Safari", or "" if the app doesn't say (such as iPad apps)."""
+    try:
+        value = plistlib.loads(_read(app / "Contents" / "Info.plist")).get("CFBundleIdentifier", "")
+    except Exception:  # not there, or damaged in any of the ways plistlib knows
+        return ""
+    return value if isinstance(value, str) else ""
+
+
 def _macos(src: ProgramSources) -> List[Program]:
     """Spotlight finds an app by its name."""
-    return [Program(app.stem, app.stem, app.stem, str(app))
+    return [Program(app.stem, app.stem, app.stem, str(app), _bundle_id(app))
             for folder, _p in src.folders for app in _files(folder, ".app", folders=True, deep=1)]
 
 

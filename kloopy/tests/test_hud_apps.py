@@ -469,6 +469,48 @@ class KWinScriptTests(unittest.TestCase):
 
 
 
+class MacTests(unittest.TestCase):
+    def test_once_per_change(self):
+        from kloopy.mac_front_app import MacActiveApp
+
+        now, got = ["com.apple.Safari"], []
+        w = MacActiveApp(read=lambda: now[0])
+        self.addCleanup(w.stop)
+        self.assertTrue(w.ok)
+        w.changed.connect(got.append)
+        for now[0] in ("com.apple.Safari", "com.apple.Safari", None, "com.apple.Safari", "", "org.videolan.vlc"):
+            w.look()
+        self.assertEqual(got, [("com.apple.Safari",), ("",), ("org.videolan.vlc",)])
+        rules = hud_apps.AppRules({"com.apple.safari": 3})
+        self.assertEqual([rules.layer_for(ids) for ids in got], [3, 0, 0])
+        w.stop()
+        self.assertFalse(w._timer.isActive())
+
+    def test_without_macos_it_says_so(self):
+        from kloopy import mac_front_app
+
+        with mock.patch.object(mac_front_app, "_reader", side_effect=OSError("x")), self.assertLogs("kloopy.hud"):
+            self.assertFalse(mac_front_app.MacActiveApp().ok)
+
+    @unittest.skipUnless(hud_apps.platform_support.IS_MACOS, "asks macOS")
+    def test_the_real_one(self):
+        from kloopy.mac_front_app import MacActiveApp
+
+        w = MacActiveApp()
+        self.addCleanup(w.stop)
+        self.assertTrue(w.ok)
+        w.look()
+
+    def test_each_system_gets_its_own(self):
+        for desktop, wayland, name in (("macos", False, "MacActiveApp"), ("kde", True, "KWinActiveApp"), ("kde", False, None),
+                                       ("gnome", True, None)):
+            with mock.patch.object(hud_apps.platform_support, "desktop", lambda d=desktop: d), \
+                    mock.patch.object(hud_apps.platform_support, "wayland_session", lambda w=wayland: w), \
+                    mock.patch.object(hud_apps, "KWinActiveApp", lambda: "KWinActiveApp"), \
+                    mock.patch("kloopy.mac_front_app.MacActiveApp", lambda: "MacActiveApp"):
+                self.assertEqual((hud_apps.watch_app_in_front(), hud_apps.can_watch_apps()), (name, name is not None))
+
+
 class SavingTests(unittest.TestCase):
     def test_what_is_saved_reads_back(self):
         import tempfile

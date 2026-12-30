@@ -1705,14 +1705,15 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
     apps = None
-    if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
-        from .hud_apps import KWinActiveApp
+    from .hud_apps import can_watch_apps, watch_app_in_front
 
-        def watch_apps(_=None) -> None:  # the KWin script only while switching is on and has rules
+    if can_watch_apps():
+
+        def watch_apps(_=None) -> None:  # only while switching is on and has rules
             nonlocal apps
             wanted = ctl.app_rules.on and bool(ctl.app_rules.apps)
             if apps is None and wanted:
-                apps = KWinActiveApp()
+                apps = watch_app_in_front()
                 if apps.ok:
                     apps.changed.connect(ctl.app_in_front)
                     log.info("A layer for the app in front: on")

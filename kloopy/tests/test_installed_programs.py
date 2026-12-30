@@ -1,6 +1,7 @@
 """The list of installed programs: read from made-up folders, never from this computer's."""
 
 import os
+import plistlib
 import struct
 import sys
 import tempfile
@@ -121,6 +122,16 @@ class MacTests(Case):
             (self.tmp / app).mkdir(parents=True)
         self.assertEqual(ip.read(ProgramSources("macos", [(self.tmp, "")])),
                          [Program("Safari", "Safari"), Program("Terminal", "Terminal")])
+
+    def test_the_id_in_front_is_the_bundles(self):
+        for app, data in (("Safari", plistlib.dumps({"CFBundleIdentifier": "com.apple.Safari"}, fmt=plistlib.FMT_BINARY)),
+                          ("Bad", b"no plist"), ("Odd", plistlib.dumps({"CFBundleIdentifier": 5}))):
+            (self.tmp / f"{app}.app/Contents").mkdir(parents=True)
+            (self.tmp / f"{app}.app/Contents/Info.plist").write_bytes(data)
+        (self.tmp / "iPad.app").mkdir()
+        found = {p.name: (p.ident, p.front_id) for p in ip.read(ProgramSources("macos", [(self.tmp, "")]))}
+        self.assertEqual(found, {"Safari": ("Safari", "com.apple.Safari"), "Bad": ("Bad", "Bad"), "Odd": ("Odd", "Odd"),
+                                 "iPad": ("iPad", "iPad")})  # ident unchanged: chosen icons are stored with it
 
 
 class SourcesTests(unittest.TestCase):

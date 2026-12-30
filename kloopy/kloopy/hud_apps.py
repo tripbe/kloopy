@@ -1,4 +1,4 @@
-"""A layer for the app in front (proof of concept, KDE Wayland): which app is in front, and
+"""A layer for the app in front (KDE Wayland and macOS): which app is in front, and
 the layer the rules in app_layers.json give it.
 
 Two separate parts, so other desktops can be added later and other features can use the
@@ -6,7 +6,8 @@ same app id:
 
 - KWinActiveApp says which app is in front: a small KWin script sends the active window's
   app ids (its resource class and desktop file name, never its title) to the guide over
-  D-Bus each time another window becomes active.
+  D-Bus each time another window becomes active. On macOS it is mac_front_app.MacActiveApp;
+  watch_app_in_front() picks the one for this system.
 - AppRules (app_layers.json, plain checked data) gives an app its layer; AppLayerChoice
   decides per trackball what to switch to, as agreed: a rule switches when the app in front
   changes; a layer chosen by hand stays until the next app change; for an app without a rule
@@ -142,7 +143,7 @@ def switching_wanted(path: Optional[Path] = None) -> bool:
 
 
 def app_id(program_id: str) -> Optional[str]:
-    """The rule's app id for an installed program (installed_programs.Program.ident, "org.kde.konsole.desktop"),
+    """The rule's app id for an installed program (installed_programs.Program.front_id, "org.kde.konsole.desktop"),
     or for a typed one; None if it can't be one."""
     text = program_id.strip().removesuffix(".desktop").lower()
     return text if _ID_RE.fullmatch(text) else None
@@ -209,6 +210,24 @@ def switch_layer(layer: int, path: Optional[str]) -> Tuple[bool, str]:
 # ---------------------------------------------------------------------------
 # Which app is in front (KDE: a KWin script)
 # ---------------------------------------------------------------------------
+
+
+def can_watch_apps() -> bool:
+    """Kloopy can find out here which program is in front."""
+    here = platform_support.desktop()
+    return here == "macos" or (here == "kde" and platform_support.wayland_session())
+
+
+def watch_app_in_front() -> Optional[QObject]:
+    """Tells which program is in front (attributes ok and ids, signal changed, stop()); None if this system
+    can't. For the process with the event loop, in its main thread."""
+    if not can_watch_apps():
+        return None
+    if platform_support.desktop() == "macos":
+        from .mac_front_app import MacActiveApp
+
+        return MacActiveApp()
+    return KWinActiveApp()
 
 
 class _AppReceiver(QObject):

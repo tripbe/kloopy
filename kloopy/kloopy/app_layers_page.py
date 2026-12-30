@@ -103,13 +103,15 @@ class AddProgramDialog(QDialog):
     @property
     def app_id(self) -> Optional[str]:
         program = self.picker.program
-        return hud_apps.app_id(program.ident if program is not None and program.ident else self.picker.text)
+        return hud_apps.app_id(program.front_id if program is not None and program.front_id else self.picker.text)
 
     def _check(self) -> None:
         self.btn_ok.setEnabled(self.app_id is not None)
         self.lbl.setText(
             "This isn't a program in the list, and its id can't have spaces or special characters."
             if self.picker.text and self.app_id is None else
+            "Not in the list? Type its id, for example com.apple.finder. The Terminal shows it with: "
+            "osascript -e 'id of app \"Finder\"'" if platform_support.desktop() == "macos" else
             "Not in the list? Type its id, for example org.kde.konsole. KDE shows it in System Settings › Window "
             "Management › Window Rules › Add New… › Detect Window Properties, as the desktop file name.")
 
@@ -292,7 +294,7 @@ class AppLayersPage(QWidget):
 
     def _show_programs(self) -> None:
         """Names and icons, once the installed programs are read; until then (and for others) the id."""
-        known = {hud_apps.app_id(p.ident): p for p in self.icons.installed() or ()}
+        known = {hud_apps.app_id(p.front_id): p for p in self.icons.installed() or ()}
         wanted = {a: f"app:{known[a].ident}" for a in self._rows if a in known}
         self.icons.want(wanted.values())
         for app_id, (icon, name, ident, cmb, btn) in self._rows.items():
@@ -367,7 +369,7 @@ class AppLayersPage(QWidget):
     def show_problem(self) -> None:
         text, button = "", ""
         if not guide_start.can_switch_here():
-            text = "This works only in KDE Plasma on Wayland for now. You can fill in the list, but nothing " \
+            text = "This works only in KDE Plasma on Wayland and on macOS for now. You can fill in the list, but nothing " \
                    "switches on this computer."
         elif guide_start.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
             text, button = "Kloopy's background program does the switching, and it isn't running.", "Start it"

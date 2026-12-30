@@ -17,8 +17,8 @@ QUESTION_KEY = "guide_question_open"
 
 
 def can_switch_here() -> bool:
-    """The program in front is only known from KWin (hud_apps.KWinActiveApp)."""
-    return platform_support.wayland_session() and platform_support.desktop() == "kde"
+    """Kloopy can find out here which program is in front."""
+    return hud_apps.can_watch_apps()
 
 
 def switching_wanted() -> bool:

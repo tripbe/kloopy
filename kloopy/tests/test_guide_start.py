@@ -23,9 +23,9 @@ from kloopy.settings_page import SettingsPage
 
 
 class WhereItWorksTests(unittest.TestCase):
-    def test_only_kde_on_wayland(self):
+    def test_kde_on_wayland_and_macos(self):
         for wayland, desktop, works in ((True, "kde", True), (False, "kde", False), (True, "gnome", False),
-                                        (False, "windows", False), (False, "macos", False)):
+                                        (False, "windows", False), (False, "macos", True)):
             with mock.patch("kloopy.platform_support.wayland_session", return_value=wayland), \
                     mock.patch("kloopy.platform_support.desktop", return_value=desktop):
                 self.assertEqual(guide_start.can_switch_here(), works)
