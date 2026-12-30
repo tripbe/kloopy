@@ -22,6 +22,14 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Carry a profile over to another model,** for example from the A+ to the Adept. Open the file or saved profile; Kloopy asks
   which button becomes which and suggests the ones that do the same job. Gestures, macros, Tap / Hold slots, names and
   settings come along. Wheels, LEDs and the sensor's angle stay as they are. You see it all in a preview first.
+- **Layer files take their Tap / Hold slots along,** with the macros those slots run. Importing puts them into free slots.
+  The import window also says when a file has long flicks, and when your firmware can't use them.
+- **"Update…" says what is new** in the firmware since the one on your trackball.
+- **Building on GitHub copes with a lost connection:** Kloopy asks GitHub how the build went instead of calling it failed.
+  Cancel also stops the build on GitHub.
+- **Backups say which trackball they are from,** by the name you gave it, and "Tidy Up" keeps the newest 30 of each trackball,
+  not of each model. The file doesn't hold the serial number.
+- Profile names in any language keep their letters in the file name, and files saved by Windows editors open.
 - **Restoring a backup is exact now.** Macros and names you added later go, and the preview lists them. Before, they stayed
   and the preview said nothing differs. The same goes for your saved profiles. Files you export never delete anything of the
   person who imports them. Backups made by older versions don't say whether there were macros; Kloopy tells you then.

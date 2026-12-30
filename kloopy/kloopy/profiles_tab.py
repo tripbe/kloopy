@@ -168,20 +168,22 @@ class ProfilesTab(QWidget):
         self.tree.setSortingEnabled(False)
         self.tree.clear()
         for e in lib.entries(self._store_fn(), self.backups):
-            text = f"{e.name} {e.when} {e.contents} {e.notes}".lower()
+            text = f"{e.name} {e.when} {e.contents} {e.notes} {e.trackball}".lower()
             if not all(w in text for w in words):
                 continue
             if only and e.device != model.model_id:
                 hidden += 1
                 continue
             device = MODELS_BY_ID[e.device].short_name if e.device in MODELS_BY_ID else e.device
+            if e.trackball:
+                device = f"{e.trackball} ({device.removeprefix('Ploopy ')})"
             it = QTreeWidgetItem([e.name, e.when, e.contents, device])
             it.setData(NAME, Qt.ItemDataRole.UserRole, str(e.path))
             it.setToolTip(NAME, plain(f"{e.name}\n{e.path}" + (f"\n\n{e.notes}" if e.notes else "")))
             it.setToolTip(CONTENTS, plain(e.contents))
             self._entries[str(e.path)] = e
             self.tree.addTopLevelItem(it)
-        self.tree.setColumnHidden(DEVICE, only)
+        self.tree.setColumnHidden(DEVICE, only and not any(e.trackball for e in self._entries.values()))
         self.tree.setSortingEnabled(True)
         self.tree.blockSignals(False)
         self._hidden = hidden

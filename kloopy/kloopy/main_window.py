@@ -163,7 +163,7 @@ from .macros import (
     write_slots,
 )
 from .layer_transfer import (
-    file_layers, file_macros, keep_layers, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers,
+    file_layers, file_macros, file_taphold, keep_layers, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers,
 )
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
 from .picker import KeyPickerWidget
@@ -3439,7 +3439,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
 
     def _save_backup_or_warn(self, profile, label: str) -> Optional[Path]:
         try:
-            return self.store.save_full_backup(profile, label)
+            return self.store.save_full_backup(profile, label, self._serial)
         except OSError as exc:
             self._warn("Backup Not Saved", f"Nothing was changed, because the backup couldn't be saved first: {exc}")
             return None
@@ -3760,8 +3760,14 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                          + ("All layers: they replace yours. Some layers: only the macros those layers use, in free slots."
                             if is_full else "The chosen layers' macros go into free slots.")
                          + (f" ⚠ Typing text or system shortcuts: {', '.join(risky)}." if risky else ""))
-        if any(l.wheel is not None for l in layers) and self.model.model_id == "aplus":
-            extra.append("Wheel turning of the chosen layers comes along.")
+        along = [text for text, there in (
+            ("wheel turning", self.model.model_id == "aplus" and any(l.wheel is not None for l in layers)),
+            ("long flicks", self._fw_has("has_long") and any(any(l.long or ()) for l in layers)),
+            ("Tap / Hold slots, in free slots", self._taphold_slots() is not None and file_taphold(profile))) if there]
+        if along:
+            extra.append(f"Of the chosen layers, these come along too: {'; '.join(along)}.")
+        if not self._fw_has("has_long") and any(any(l.long or ()) for l in layers):
+            extra.append("⚠ The file has long flicks. They need the firmware with all features, so they are left out.")
         intro = (f"Import from {path.name} ({profile.name}) into your {self.model.short_name}. "
                  + ("All layers = the whole profile, with its settings, as before. Some layers = only those layers. "
                     if is_full else "This is a layer file: only these layers change. ")
@@ -3789,7 +3795,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             return False
         current = self.macro_editor.saved_slots() if self._macro_count else []
         plan = plan_import(self.keymap, current, profile, mapping, gesture_col=self.model.gesture_cells_col,
-                           busy={i for _key, i, _where in self._macro_uses()})
+                           busy={i for _key, i, _where in self._macro_uses()}, current_taphold=self._taphold_slots())
         plan.notes += self._match_hand(plan, profile, mapping)
         backup = self._backup_and_push_undo(f"pre_import_{path.stem}")
         if backup is None:
@@ -3832,6 +3838,13 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                     notes.append(f"The wheel turning wasn't saved: {exc}")
             elif self.model.model_id == "aplus":
                 notes.append("The wheel turning in the file needs the Kloopy firmware; it wasn't applied.")
+        if plan.taphold:
+            cfg = self.custom_fw_panel.collect_config_from_ui()
+            for i, slot in plan.taphold.items():
+                cfg.taphold[i] = slot
+            self.custom_fw_panel.load_config_into_ui(cfg)
+            if not self.custom_fw_panel.push_to_device_and_save():
+                notes.append("The tap/hold slots weren't saved.")
         long = {dst: row for dst, row in plan.long.items() if dst < 8}
         if self._fw_has("has_long"):
             cfg = self.custom_fw_panel.collect_config_from_ui()
@@ -4125,7 +4138,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             settings = read_settings()  # can't be read: no backup, so no flash
             path = self.store.save_full_backup(
                 replace(self._full_profile(label), keymap=keymap, macros=slots,
-                        custom_config=copy.deepcopy(settings.config) if settings else None), label)
+                        custom_config=copy.deepcopy(settings.config) if settings else None), label, self._serial)
             kept.update(keymap=keymap, macros=macros, settings=settings)
             return str(path)
 
@@ -4250,7 +4263,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                 replace(self._full_profile("pre_copy"), keymap=setup.keymap, macros=macros,
                         layer_names=self._names_of_layers(len(setup.keymap), dlg.target_serial),
                         layer_action_names=old_names.actions,
-                        custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None), "pre_copy")
+                        custom_config=copy.deepcopy(setup.settings.config) if setup.settings else None),
+                "pre_copy", dlg.target_serial)
 
         dlg = CopyDialog(self.model, source=source, in_window=lambda: self._in_window()[0], others=self._other_trackballs, open_device=open_device, select=select,
                          before=lambda: self._confirm_unsaved("copying to another trackball"), save_backup=save_backup,

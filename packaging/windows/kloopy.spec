@@ -16,6 +16,7 @@ datas = [
     (str(REPO / "firmware" / "variants.json"), "firmware"),  # ready-made variants: names, fingerprints
     (str(REPO / "firmware" / "prebuilt"), "firmware/prebuilt"),
     (str(REPO / "LICENSE"), "."),
+    (str(REPO / "CHANGELOG.md"), "."),  # what is new in the firmware (firmware_news.py)
     (str(REPO / "THIRD_PARTY_NOTICES.md"), "."),
     (str(REPO / "LICENSES"), "LICENSES"),
     (str(REPO / "kloopy" / "kloopy" / "data"), "kloopy/data"),  # presets.json (macro_presets.py)

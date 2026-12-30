@@ -736,7 +736,7 @@ class PreviewMixin:
         now = replace(st.snapshot.profile, keymap=keymap,
                       custom_config=None if config is None else CustomFwConfig.from_dict(config))
         try:  # before leaving the preview: without a backup it stays open, with everything changed in it
-            backup = st.live.store.save_full_backup(now, f"pre_import_{st.path.stem}")
+            backup = st.live.store.save_full_backup(now, f"pre_import_{st.path.stem}", self._serial)
         except OSError as exc:
             self._warn("Backup Not Saved", f"Nothing was written, because the backup couldn't be saved first: {exc}\n"
                                            "The preview stays open.")

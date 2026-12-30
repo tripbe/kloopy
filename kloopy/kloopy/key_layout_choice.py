@@ -201,7 +201,7 @@ class KeyLayoutMixin:
         try:
             profile = self._read_keys()
             found = key_layouts.changes(profile, old, new)
-            backup = self.profile_store.save_full_backup(profile, "pre_keyboard_layout") if write and found else None
+            backup = self.profile_store.save_full_backup(profile, "pre_keyboard_layout", self._serial) if write and found else None
             key_layouts.put(serial, new)
         except Exception as exc:
             self._warn(title, f"Nothing was changed: {exc}")
