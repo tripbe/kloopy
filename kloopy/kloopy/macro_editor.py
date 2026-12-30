@@ -553,7 +553,8 @@ class MacroEditor(QWidget):
     def _slot_text(self, i: int) -> str:
         slot = self._slots[i]
         name = slot.name or ("(empty)" if not slot.steps else "")
-        body = summarize(slot.steps, 40) if slot.steps else ""
+        with layouts.signs_of(slot.layout):
+            body = summarize(slot.steps, 40) if slot.steps else ""
         sep = " — " if name and body else ""
         return f"M{i}  {name}{sep}{body}"
 
@@ -575,8 +576,10 @@ class MacroEditor(QWidget):
     def _refresh_steps(self, select: int = -1) -> None:
         self.step_list.clear()
         if 0 <= self._current < len(self._slots):
-            for step in self._slots[self._current].steps:
-                it = QListWidgetItem(self._step_text(step))
+            slot = self._slots[self._current]
+            for step in slot.steps:
+                with layouts.signs_of(slot.layout):
+                    it = QListWidgetItem(self._step_text(step))
                 it.setData(Qt.ItemDataRole.UserRole, step)
                 self.step_list.addItem(it)
         if select >= 0:
@@ -646,9 +649,11 @@ class MacroEditor(QWidget):
         self.append_steps(steps)
 
     def _add_key(self) -> None:
-        dlg = KeyDialog(self)
-        dlg.keyChosen.connect(lambda code: self.append_steps(steps_for_keycode(code)))
-        dlg.exec()
+        layout = self._layout_for_new_steps()
+        with layouts.signs_of(layout):
+            dlg = KeyDialog(self, layout=layout)
+            dlg.keyChosen.connect(lambda code: self.append_steps(steps_for_keycode(code)))
+            dlg.exec()
         dlg.deleteLater()
 
     def _add_text(self) -> None:
@@ -679,8 +684,10 @@ class MacroEditor(QWidget):
         else:
             row = self.step_list.row(item)
             tap = step.kind == "tap"
-            dlg = KeyDialog(self, current=int(step.value), single=not tap)
-            dlg.exec()
+            layout = self._layout_for_new_steps()
+            with layouts.signs_of(layout):
+                dlg = KeyDialog(self, current=int(step.value), single=not tap, layout=layout)
+                dlg.exec()
             dlg.deleteLater()
             if dlg.chosen is None:
                 return

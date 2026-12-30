@@ -21,7 +21,7 @@ from . import macro_presets as mp
 from .devices import DeviceModel
 from .keycodes import describe_keycode, format_keycode
 from .keyboard_layouts import LAYOUTS, US, detect, typed_slot
-from .macros import MacroError, MacroStep, encode_buffer, risky_steps, summarize
+from .macros import MacroError, MacroStep, describe_macro, encode_buffer, risky_steps, summarize
 from .profiles import Profile, load_layout_json
 
 KIND_PRESETS = "presets"
@@ -301,7 +301,7 @@ def _preview_profile(data: bytes, name: str, ctx: PreviewContext) -> Preview:
             if risky_steps(m.steps):
                 risky.append(m.name or f"macro {i}")
             made_for = f" <i>(for the keyboard layout {_e(LAYOUTS[shown.layout].name)})</i>" if shown.layout != US else ""
-            out.append(f"<li><b>{i}: {_e(m.name or 'unnamed')}</b>{made_for} — {_e(summarize(shown.steps, None))}</li>")
+            out.append(f"<li><b>{i}: {_e(m.name or 'unnamed')}</b>{made_for} — {_e(describe_macro(m, None))}</li>")
         out.append("</ul>")
         if risky:
             warnings.insert(0, RISKY_WARNING.format(names=", ".join(risky)))

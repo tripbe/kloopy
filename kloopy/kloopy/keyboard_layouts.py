@@ -19,6 +19,7 @@ trackball for a US-style keyboard, where the key below Esc and the extra key are
 from __future__ import annotations
 
 import configparser
+import contextlib
 import json
 import logging
 import os
@@ -26,8 +27,9 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
+from .keycodes import key_signs_shown, set_key_signs
 from .macros import MacroError, MacroSlot, MacroStep
 from .resources import DATA_DIR
 
@@ -60,6 +62,7 @@ class Layout:
     altgr: Dict[str, str] = field(default_factory=dict)  # character → the US character of its key, or "iso"
     altgr_shift: Dict[str, str] = field(default_factory=dict)
     dead: str = ""  # characters that wait for the next key
+    printed: Dict[str, str] = field(default_factory=dict)  # for a space in `plain`: the US character of the key → its sign
     xkb: Tuple[str, ...] = ()  # Linux: "de", or with a variant "de(nodeadkeys)"
     windows: Tuple[str, ...] = ()  # Windows: the layout's number, "0407"
     mac: Tuple[str, ...] = ()  # macOS: the layout's name in its settings files, "German"
@@ -72,9 +75,9 @@ def read_layout(path: Path) -> Layout:
         base = json.loads((path.parent / f"{data['based_on']}.json").read_text(encoding="utf-8"))
         data = {**base, **data}
     lay = Layout(path.stem, data["name"], "".join(data["plain"]), "".join(data["shift"]), data.get("iso", ""),
-                 data.get("altgr", {}), data.get("altgr_shift", {}), data.get("dead", ""), tuple(data.get("xkb", ())),
-                 tuple(data.get("windows", ())), tuple(data.get("mac", ())))
-    on = {*lay.altgr.values(), *lay.altgr_shift.values()}
+                 data.get("altgr", {}), data.get("altgr_shift", {}), data.get("dead", ""),
+                 data.get("printed", {}), tuple(data.get("xkb", ())), tuple(data.get("windows", ())), tuple(data.get("mac", ())))
+    on = {*lay.altgr.values(), *lay.altgr_shift.values(), *lay.printed}
     if (len(lay.plain), len(lay.shift)) != (len(_HID), len(_HID)) or len(lay.iso) not in (0, 2) \
             or not on <= {ISO, *_US_PLAIN}:
         raise ValueError(f"{path.name}: rows or keys are wrong")
@@ -175,6 +178,40 @@ def stored_code(code: int, key: str) -> int:
 def meant_code(code: int, key: str) -> int:
     """The other way round: what a stored keycode does on a computer with this layout."""
     return code & 0xFF00 | _KEYS_BACK[known(key)].get(code & 0xFF, code & 0xFF) if _basic_part(code) else code
+
+
+def key_signs(key: str) -> Dict[int, str]:
+    """What the keys type on a computer with this layout, by their US names: {KC_SCLN: "Ö"} for German. Only those that
+    differ from a US keyboard. Everything that shows a key takes its sign from here, through show_signs(); what a
+    keycode means and what is stored don't change (DECISIONS 22)."""
+    lay = LAYOUTS[known(key)]
+    if lay.key == US:
+        return {}
+    out = {}
+    for us, code in zip(_US_PLAIN, _HID):
+        i = _HID.index(stored_code(code, lay.key))
+        sign = lay.plain[i] if lay.plain[i] != " " else lay.printed.get(_US_PLAIN[i], "")
+        if sign and sign != us:
+            out[code] = sign.upper() if sign.upper() == lay.shift[i] else sign  # like the letters: Ö, but ß
+    if lay.iso:
+        out[ISO_KEY] = lay.iso[0]
+    return out
+
+
+def show_signs(key: str) -> None:
+    """From now on, name keys as on a computer with this layout, everywhere in this process."""
+    set_key_signs(key_signs(key))
+
+
+@contextlib.contextmanager
+def signs_of(key: str) -> Iterator[None]:
+    """The same for a moment: a macro can be for another layout than the trackball's shortcuts."""
+    before = key_signs_shown()
+    show_signs(key)
+    try:
+        yield
+    finally:
+        set_key_signs(before)
 
 
 def meant_keymap(rows: Iterable[Sequence[int]], key: str) -> List[List[int]]:
@@ -349,5 +386,5 @@ def detect() -> Optional[str]:
     return _from_xkb(found.get("Layout", ""), found.get("Variant", ""))
 
 
-__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "known", "meant_code", "meant_keymap", "stored_code",
-           "stored_slot", "to_stored", "to_typed", "typed_slot"]
+__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "key_signs", "known", "meant_code", "meant_keymap",
+           "show_signs", "signs_of", "stored_code", "stored_slot", "to_stored", "to_typed", "typed_slot"]

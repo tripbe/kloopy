@@ -98,8 +98,10 @@ from .keycodes import (
     format_keycode,
     parse_keycode,
     short_button_label,
+    with_key_sign,
 )
 
+_PRESET_KEYS = [a for cat in ("KDE Plasma 6", "Editing & Browser", "Media & System") for a in PICKER_CATEGORIES[cat]]
 
 
 def running_firmware_text(model_id: str, recipe_id: Optional[int], build_date: str = "",
@@ -551,6 +553,7 @@ class CustomFirmwarePanel(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self._preset_combos: List[QComboBox] = []
         self.client: Optional[CustomChannelClient] = None
         self.telemetry: Optional[LiveTelemetry] = None
         self.cfg: CustomFwConfig = CustomFwConfig()
@@ -811,13 +814,20 @@ class CustomFirmwarePanel(QWidget):
         h.addWidget(line_edit, stretch=1)
         cmb = QComboBox()
         cmb.addItem("Preset…", None)
-        for label, code in PICKER_CATEGORIES["KDE Plasma 6"] + PICKER_CATEGORIES["Editing & Browser"] + PICKER_CATEGORIES["Media & System"]:
-            cmb.addItem(label, code)
+        for label, code in _PRESET_KEYS:
+            cmb.addItem(with_key_sign(label, code), code)
+        self._preset_combos.append(cmb)
         cmb.currentIndexChanged.connect(
             lambda idx, c=cmb, e=line_edit: self._pick_preset_into(c, e, idx, on_pick)
         )
         h.addWidget(cmb)
         return row_w
+
+    def show_key_signs(self) -> None:
+        """Another keyboard layout: the same shortcuts with other signs."""
+        for cmb in self._preset_combos:
+            for i, (label, code) in enumerate(_PRESET_KEYS, 1):  # 0 is "Preset…"
+                cmb.setItemText(i, with_key_sign(label, code))
 
     def _pick_preset_into(self, combo: QComboBox, edit: QLineEdit, idx: int, on_pick=None) -> None:
         code = combo.itemData(idx)

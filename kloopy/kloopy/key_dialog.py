@@ -8,6 +8,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .devices import MODEL_APLUS
+from .keyboard_layouts import US
 from .keycodes import builtin_description, format_human_shortcut
 from .macros import macro_key_problem
 from .picker import KeyPickerWidget
@@ -24,8 +25,10 @@ class KeyDialog(QDialog):
 
     keyChosen = pyqtSignal(int)
 
-    def __init__(self, parent: Optional[QWidget] = None, current: Optional[int] = None, single: bool = False) -> None:
-        """single: no shortcuts, for steps that only press or only release a key."""
+    def __init__(self, parent: Optional[QWidget] = None, current: Optional[int] = None, single: bool = False,
+                 layout: str = US) -> None:
+        """single: no shortcuts, for steps that only press or only release a key. layout: the macro's; its signs have
+        to be in use while this window is open (keyboard_layouts.signs_of)."""
         super().__init__(parent)
         self._adding = current is None
         self._added: List[int] = []
@@ -37,6 +40,7 @@ class KeyDialog(QDialog):
         self.picker = KeyPickerWidget(only=problem, only_hint=(
             f"Click {what} to add it to the macro." if self._adding else f"Click {what} to put it in this step."))
         # the model only decides about the trackball's own actions, which no macro can hold
+        self.picker.set_layout_key(layout)
         self.picker.set_context(MODEL_APLUS, has_custom_fw=False, layer_names=())
         self.picker.set_recent(RECENT)
         self.picker.set_current_code(current)

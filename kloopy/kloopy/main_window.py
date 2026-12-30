@@ -95,7 +95,7 @@ from .github_files import GitHubError
 from .keyboard_layouts import US as US_LAYOUT
 from .keyboard_layouts import detect as detect_layout
 from .keyboard_layouts import known as known_layout
-from .keyboard_layouts import meant_keymap
+from .keyboard_layouts import meant_keymap, show_signs
 from .preset_preview import KIND_PRESETS, PreviewContext, detect_kind, detect_us_layout
 from .hid_device import (
     DiscoveredDevice,
@@ -113,7 +113,6 @@ from .kde_mouse import (
     slider_to_scroll_factor,
 )
 from .keycodes import (
-    BUILDER_KEYS,
     QK_TO,
     gesture_tap_problem,
     LAYER_DOWN,
@@ -145,6 +144,7 @@ from .log_pane import LogPane, get_logger, watch_changes
 from .macro_editor import MacroEditor
 from .macro_start import MacroStartMixin
 from .macros import (
+    describe_macro,
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
     MACRO_LAYOUTS_FILE,
@@ -157,16 +157,14 @@ from .macros import (
     read_slots,
     risky_steps,
     save_layer_action_names,
-    shown_steps,
     slot_layouts,
-    summarize,
     write_slots,
 )
 from .layer_transfer import (
     file_layers, file_macros, keep_layers, layer_summary, make_layer_profile, plan_import, remap_wheel, swap_layers,
 )
 from .layer_views import LayerBar, LayerPickDialog, LayersOverview, layer_short_name
-from .picker import KeyPickerWidget
+from .picker import KeyPickerWidget, fill_keys
 from .qt_keys import shortcut_key
 from . import file_dialogs
 from . import profile_library
@@ -663,8 +661,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         key_row = QHBoxLayout()
         key_row.addWidget(QLabel("Key:"))
         self.builder_key_combo = QComboBox()
-        for label, code in BUILDER_KEYS:
-            self.builder_key_combo.addItem(label, code)
+        fill_keys(self.builder_key_combo)
         self.builder_key_combo.currentIndexChanged.connect(self._update_builder_preview)
         key_row.addWidget(self.builder_key_combo, stretch=1)
         btn_apply_builder = QPushButton("Set")
@@ -1694,6 +1691,16 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             fw_tag = " • Kloopy firmware" if self._has_custom_fw else ""
             self.status_badge.setText(f"VIA v{info.protocol_version} • {len(self.keymap)}L{fw_tag}")
 
+    def _show_key_signs(self) -> None:
+        """Name keys as on the keyboard this trackball is for. Before anything that shows keys is filled."""
+        # a preview's own trackball knows no layout; it stands for the real one
+        device = self._preview.live.device if self._preview is not None else self.device
+        layout = getattr(device, "key_layout", US_LAYOUT)
+        show_signs(layout)
+        self.picker.set_layout_key(layout)
+        fill_keys(self.builder_key_combo)
+        self.custom_fw_panel.show_key_signs()
+
     def reconnect_device(self) -> None:
         self._release_button_test()
         self._own_name = ""
@@ -1702,6 +1709,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             info = self.device.connect()
             self._note_moved_device_path()
             self.model = info.model
+            self._show_key_signs()
             self._macro_count = info.macro_count
             self.canvas.set_model(buttons_only(self.model))
             self.keymap = self.device.get_keymap()
@@ -1733,6 +1741,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self._report(f"Connected: {info.name}, {len(self.keymap)} layers, {fw}.", 4000)
         except HidDeviceError as exc:
             error = str(exc)
+            self._show_key_signs()
             self._has_custom_fw = False
             self._macro_count = 0
             self.macro_editor.set_slots(None, [], 0)
@@ -1773,7 +1782,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         if not slot.steps:
             return f"<br><b>Macro {i}:</b> empty. “Edit Macro…” fills it"
         name = f"{html.escape(slot.name)}: " if slot.name else ""
-        return f"<br><b>Macro {i}:</b> {name}{html.escape(summarize(shown_steps(slot), limit=160))}"
+        return f"<br><b>Macro {i}:</b> {name}{html.escape(describe_macro(slot, 160))}"
 
     def _button_tooltip(self, col: int, layer: Optional[int] = None) -> str:
         """Tooltip for a button: everything it does on `layer` (default: the shown layer)."""
@@ -2615,6 +2624,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         dlg.resize(720, 560)
         lay = QVBoxLayout(dlg)
         picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json")
+        picker.set_layout_key(self.picker.keyboard.view.layout_key)
         picker.set_context(
             self.model,
             has_custom_fw=self._has_custom_fw,

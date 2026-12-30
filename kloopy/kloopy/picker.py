@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import html
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -46,7 +46,10 @@ from .keycodes import (
     TRANSPARENT_LABEL,
     ACTION_NAME_MAX,
     action_names,
+    builder_keys,
     builtin_description,
+    key_name,
+    with_key_sign,
     can_name,
     clean_action_name,
     LAYER_STEP_KEYS,
@@ -55,7 +58,6 @@ from .keycodes import (
     user_action_name,
     mac_shortcut,
     BASIC_KEYCODES,
-    BUILDER_KEYS,
     PICKER_CATEGORIES,
     QK_LAYER_TAP_MIN,
     QK_MACRO,
@@ -68,6 +70,7 @@ from .keycodes import (
     describe_keycode,
     mod_tap_keycode,
     format_human_shortcut,
+    key_signs_shown,
     format_keycode,
     parse_keycode,
     ploopy_mouse_items_for_model,
@@ -269,7 +272,7 @@ def _keyboard_actions() -> List[KeyAction]:
             return "Editing"
         if 0x4A <= code <= 0x52 or code in (0x46, 0x48):
             return "Navigation"
-        if 0x2D <= code <= 0x38:
+        if 0x2D <= code <= 0x38 or code == 0x64 and code in key_signs_shown():
             return "Symbols"
         if 0x53 <= code <= 0x63:
             return "Numpad"
@@ -280,10 +283,10 @@ def _keyboard_actions() -> List[KeyAction]:
         return None
 
     out: List[KeyAction] = []
-    for code, (_name, label) in sorted(BASIC_KEYCODES.items()):
+    for code in sorted(BASIC_KEYCODES):
         sub = sub_for(code)
         if sub:
-            out.append(KeyAction(label, code, (cat, sub), "key"))
+            out.append(KeyAction(key_name(code, alone=True), code, (cat, sub), "key"))
     return out
 
 
@@ -363,7 +366,7 @@ def build_catalog(
     mine += [KeyAction(name, code, (MY_NAMES_CATEGORY, f"Only on layer {layer}"), builtin_description(code), layer)
              for layer, names in sorted((layer_action_names or {}).items())
              for code, name in sorted(names.items(), key=lambda kv: kv[1].lower())]
-    return (
+    found = (
         mine
         + (_kde_actions() if include_kde else [])
         + _mouse_actions(model, has_custom_fw, has_ball_keys, has_more, has_modes)
@@ -375,6 +378,7 @@ def build_catalog(
         + _keyboard_actions()
         + special
     )
+    return [replace(a, label=with_key_sign(a.label, a.code)) for a in found]
 
 
 def search_catalog(catalog: Sequence[KeyAction], text: str) -> List[KeyAction]:
@@ -420,6 +424,17 @@ def layer_keycode(kind: str, layer: int, tap_key: int = 0x0004) -> int:
     return base | layer
 
 
+def fill_keys(combo: QComboBox) -> None:
+    """The keys to choose from, named as on the computer's keyboard. What was chosen stays."""
+    now = combo.currentData()
+    combo.blockSignals(True)
+    combo.clear()
+    for label, code in builder_keys():
+        combo.addItem(label, code)
+    combo.setCurrentIndex(max(0, combo.findData(now)))
+    combo.blockSignals(False)
+
+
 class _LayerForm(QWidget):
     keycodeChosen = pyqtSignal(int)
 
@@ -433,8 +448,7 @@ class _LayerForm(QWidget):
             self.cmb_kind.addItem(text, fn)
         self.cmb_layer = QComboBox()
         self.cmb_tap = QComboBox()
-        for label, code in BUILDER_KEYS:
-            self.cmb_tap.addItem(label, code)
+        fill_keys(self.cmb_tap)
         for c in (self.cmb_kind, self.cmb_layer):  # long names must not widen the window
             c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(16)
@@ -541,8 +555,7 @@ class _ModTapForm(QWidget):
         form.addRow("Hold:", mods_row)
         form.addRow("", self.chk_right)
         self.cmb_tap = QComboBox()
-        for label, code in BUILDER_KEYS:
-            self.cmb_tap.addItem(label, code)
+        fill_keys(self.cmb_tap)
         self.cmb_tap.currentIndexChanged.connect(self._update)
         form.addRow("Tap:", self.cmb_tap)
         v.addLayout(form)
@@ -767,6 +780,13 @@ class KeyPickerWidget(QWidget):
                     b.setEnabled(False)
 
     # ---- public API -------------------------------------------------------
+    def set_layout_key(self, layout: str) -> None:
+        """The keyboard layout to show, with its signs already in use (keyboard_layouts.show_signs)."""
+        self.keyboard.view.set_layout_key(layout)
+        for form in (self.layer_form, self.modtap_form):
+            fill_keys(form.cmb_tap)
+            form._update()
+
     def set_expert(self, on: bool) -> None:
         """Basic mode: tiles with the common actions, and the search, instead of the tree;
         no key codes, no Mod-Tap page."""

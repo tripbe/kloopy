@@ -550,6 +550,15 @@ def shown_steps(slot: "MacroSlot") -> List[MacroStep]:
     return typed_slot(slot).steps
 
 
+def describe_macro(slot: "MacroSlot", limit: Optional[int] = 60) -> str:
+    """summarize() with its text as it will appear, and its keys as on the keyboard it was made for."""
+    from .keyboard_layouts import signs_of, typed_slot
+
+    shown = typed_slot(slot)
+    with signs_of(shown.layout):
+        return summarize(shown.steps, limit)
+
+
 def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
     """What to call a macro on buttons and in lists: its name, else the start of what it does
     ("“git status⏎…”"), else "Macro N" for an empty slot."""
@@ -557,7 +566,7 @@ def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
     if name:
         return name
     if slot.steps:
-        text = summarize(shown_steps(slot), limit=limit)
+        text = describe_macro(slot, limit)
         if text.startswith("Type “"):
             text = text[len("Type "):]  # “git status⏎” says enough on a small button
         if text:

@@ -1,11 +1,12 @@
-"""A clickable US (ANSI) keyboard for the Assign pane, like usevia.app's key picker.
+"""A clickable keyboard for the Assign pane, like usevia.app's key picker, with the signs of the layout chosen for
+the trackball. A key carries what it means (DECISIONS 22), so the picture for a German computer has KC_Z beside KC_T.
 
 Clicking a key emits its QMK keycode, combined with the modifiers switched on below the
 keyboard (Ctrl + C gives LCTL(KC_C)). The key on the selected button is highlighted.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, pyqtSignal
@@ -23,7 +24,8 @@ from PyQt6.QtWidgets import (
 )
 
 from .dragged import KEYCODE_MIME, run_drag
-from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode
+from .keyboard_layouts import ISO_KEY, LAYOUTS, US, key_signs, known, meant_code
+from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode, key_name
 from .plain_text import plain
 
 MOD_MASK = 0x1F00  # QMK's modifier bits on a basic keycode (left Ctrl/Shift/Alt/GUI, right flag)
@@ -107,6 +109,28 @@ def _layout(mac: bool, gui: str = "") -> Tuple[List[Key], List[Key]]:
     return keys, pad
 
 
+def _for_layout(keys: List[Key], layout: str) -> List[Key]:
+    """The main block (as on a US keyboard) with the keys where they are on this layout, and what is on them."""
+    signs = key_signs(layout)
+    if not signs:
+        return keys
+    # macOS takes a trackball for a US-style keyboard, where these two are the other way round (keyboard_layouts.py)
+    swap = {0x35: ISO_KEY, ISO_KEY: 0x35} if LAYOUTS[layout].mac and ISO_KEY in signs else {}
+    out: List[Key] = []
+    for k in keys:
+        if k.code == 0xE1 and ISO_KEY in signs:
+            out += [replace(k, w=1.25), Key("", ISO_KEY, k.x + 1.25, k.y)]
+        else:
+            out.append(k)
+    for i, k in enumerate(out):
+        if k.code <= 0x27 or 0x2D <= k.code <= 0x38 or k.code == ISO_KEY:
+            code = meant_code(swap.get(k.code, k.code), layout)
+            sign = signs.get(code)
+            digit = 0x1E <= code <= 0x27
+            out[i] = replace(k, code=code, label=f"{sign} {k.label}" if digit and sign else sign or key_name(code))
+    return out
+
+
 MOD_KEYS = {QK_LCTL: 0xE0, QK_LSFT: 0xE1, QK_LALT: 0xE2, QK_LGUI: 0xE3}  # the right-hand keys: + 4
 
 
@@ -119,7 +143,9 @@ class KeyboardView(QWidget):
 
     def __init__(self, mac: bool = False, gui: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self._main, self._pad = _layout(mac, gui)
+        self._us, self._pad = _layout(mac, gui)
+        self._main = self._us
+        self.layout_key = US
         self._numpad = False
         self._current_key: Optional[int] = None
         self._current_mods = 0
@@ -134,6 +160,14 @@ class KeyboardView(QWidget):
         self.setSizePolicy(sp)
 
     # ---- public ------------------------------------------------------------
+    def set_layout_key(self, layout: str) -> None:
+        """The keyboard layout to draw. Its signs in tooltips come from keyboard_layouts.show_signs()."""
+        if known(layout) != self.layout_key:
+            self.layout_key = known(layout)
+            self._main = _for_layout(self._us, self.layout_key)
+            self._hover = self._press = None
+            self.update()
+
     def set_numpad(self, on: bool) -> None:
         self._numpad = on
         self.updateGeometry()

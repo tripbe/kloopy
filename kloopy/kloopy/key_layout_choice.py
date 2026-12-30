@@ -19,7 +19,7 @@ from .basic_ui import WrappedLabel
 from .convert_dialog import Choice
 from .convert_start import place_text
 from .convert_system import LINUX, value_at
-from .keyboard_layouts import LAYOUTS, US, detect
+from .keyboard_layouts import LAYOUTS, US, detect, signs_of
 from .keycodes import describe_keycode
 from .macros import load_action_names
 
@@ -167,8 +167,9 @@ class KeyLayoutMixin:
         how = LEAVE
         if found:
             where = Choice(LINUX, LINUX)
-            rows = [(place_text(self.model, e, where), describe_keycode(e.old),
-                     describe_keycode(key_layouts.reads_as(e.old, old, new))) for e in found]
+            with signs_of(new):
+                then = [describe_keycode(key_layouts.reads_as(e.old, old, new)) for e in found]
+            rows = [(place_text(self.model, e, where), describe_keycode(e.old), t) for e, t in zip(found, then)]
             dlg = KeyLayoutDialog(self.trackball_title(), new, rows, parent or self)
             try:
                 if not dlg.exec():
@@ -231,8 +232,8 @@ class KeyLayoutMixin:
         n, name = len(found), LAYOUTS[new].name
         what = "" if not n else (f" {n} shortcut{'s' if n != 1 else ''} " +
                                  (f"written (backup: {backup.name})." if write else "now shown differently."))
-        lost = [describe_keycode(c) for c in key_layouts.unreliable(
-            profile, new, (lambda c: c) if write else (lambda c: key_layouts.reads_as(c, old, new)))]
+        with signs_of(old):  # named as before; left alone, the keys show what is on them now
+            lost = [describe_keycode(c) for c in key_layouts.unreliable(profile, new, lambda c: c)] if write else []
         if lost:
             what += f" Not reliable, as that sign has no key of its own there: {', '.join(lost)}."
         self._report(f"Keyboard layout for shortcuts: {name}.{what}", 15000 if lost else 10000)

@@ -14,8 +14,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from .custom_channel import MOD_LALT, MOD_LGUI, WHEEL_MODE_CUSTOM_KEYS, TapHoldSlot
 from .keycodes import (
-    BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, QK_MACRO, QK_MACRO_MAX, QK_MOD_TAP_MAX, QK_MOD_TAP_MIN,
-    QK_RMODS, builtin_description, layer_of_key, parse_keycode, remap_layer_key)
+    QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, QK_MACRO, QK_MACRO_MAX, QK_MOD_TAP_MAX, QK_MOD_TAP_MIN,
+    QK_RMODS, builtin_description, key_name, layer_of_key, parse_keycode, remap_layer_key)
 from .macro_presets import LAUNCHERS, SYSTEMS
 from .macros import MacroSlot, MacroStep, macro_title, steps_for_keycode
 
@@ -178,7 +178,7 @@ def key_text(code: int, system: str) -> str:
             _MOD_WORDS[system][{0: 0, 1: 3, 2: 2, 3: 1}[(code - 0xE0) % 4]])
     ctrl, gui, alt, shift = _MOD_WORDS[system]
     held = [w for bit, w in ((QK_LCTL, ctrl), (QK_LGUI, gui), (QK_LALT, alt), (QK_LSFT, shift)) if code & bit]
-    key = BASIC_KEYCODES.get(code & 0xFF, ("", f"0x{code & 0xFF:02X}"))[1]
+    key = key_name(code & 0xFF)
     return f"Hold {'+'.join(held)} / Tap {key}" if mod_tap else "+".join(held + [key])
 
 
