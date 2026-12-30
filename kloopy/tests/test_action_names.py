@@ -247,7 +247,7 @@ class WindowTests(NamesCase):
     def test_field_hidden_for_layer_keys(self):
         self.win._write_single_keycode(self.win.current_layer, 0, kc.QK_MO + 1)
         self.win._refresh_canvas_and_summary()
-        self.assertTrue(self.win.picker.name_row.isHidden())
+        self.assertTrue(self.win.picker.name_edit.isHidden())
         self.assertIsNone(self.win.picker.build_name_menu(kc.QK_MO + 1))
 
     def test_import_keeps_your_own_name(self):

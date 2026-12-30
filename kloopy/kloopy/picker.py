@@ -624,6 +624,7 @@ class KeyPickerWidget(QWidget):
     macroEditRequested = pyqtSignal()
     macroTryRequested = pyqtSignal()
     layoutRequested = pyqtSignal()  # the user wants another keyboard layout
+    iconStored = pyqtSignal(int)  # keycode: the user chose its icon, or went back to the automatic one
     nameChanged = pyqtSignal(int, str, int)  # keycode, the user's name ("" = remove), layer (-1 = all)
 
     def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
@@ -999,6 +1000,7 @@ class KeyPickerWidget(QWidget):
             scope = "all"
         ring_icons.save_choice(code, icon_id, scope, base_dir)
         self._show_icon()
+        self.iconStored.emit(code)
 
     def _emit_name(self, code: int, text: str, layer: int = -1) -> None:
         name = clean_action_name(text)

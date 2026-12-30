@@ -625,6 +625,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
         self.picker.nameChanged.connect(self._set_action_name)
+        self.picker.iconStored.connect(self._icon_stored)
         # not in a preview: its settings folder is thrown away with it
         self.picker.icon_owner = lambda: None if self._preview is not None else (
             self.store.base_dir, self.model.model_id, self._names_of)
@@ -2073,13 +2074,23 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             self._set_layer_name(idx, name)
 
     # ---- the user's own names for actions ----------------------------------
+    def _in_the_ring(self) -> str:
+        """Names and icons are stored at once, but the gesture guide shows what is on the trackball."""
+        if self._preview is not None:
+            return ""
+        return (". The gesture ring shows what is on the trackball: click “Save on trackball” first" if self.pending_items()
+                else ". The gesture ring shows it from the next gesture")
+
+    def _icon_stored(self, code: int) -> None:
+        self._report(f"The icon for {describe_keycode(code)} is stored{self._in_the_ring()}.", 8000)
+
     def _set_action_name(self, code: int, name: str, layer: int = -1) -> None:
         """Name a keycode everywhere it is used, or only on one layer; "" removes the name."""
         name = clean_action_name(name)
         if QK_MACRO <= code <= QK_MACRO_MAX:  # the same name as on the Macros page
             self.macro_editor.rename(code - QK_MACRO, name)
             self._on_macros_saved()
-            self._report(f"Macro {code - QK_MACRO} is now called “{name}”" if name
+            self._report(f"Macro {code - QK_MACRO} is now called “{name}”{self._in_the_ring()}" if name
                          else f"Macro {code - QK_MACRO} has no name any more", 4000)
             return
         if layer >= 0:
@@ -2088,7 +2099,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             if name:
                 names[code] = name
             self._save_layer_action_names({layer: names})
-            self._report(f"{builtin_description(code)} is now called “{name}” on layer {layer}" if name
+            self._report(f"{builtin_description(code)} is now called “{name}” on layer {layer}{self._in_the_ring()}" if name
                          else f"{builtin_description(code)} has no name of its own on layer {layer} any more", 4000)
             return
         names = load_action_names(self.store.base_dir)
@@ -2097,7 +2108,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         else:
             names.pop(code, None)
         self._save_action_names(names)
-        self._report(f"{builtin_description(code)} is now called “{name}”" if name
+        self._report(f"{builtin_description(code)} is now called “{name}”{self._in_the_ring()}" if name
                      else f"{builtin_description(code)} has its built-in name again", 4000)
 
     def _save_layer_action_names(self, by_layer: Dict[int, Dict[int, str]]) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -87,10 +88,18 @@ class AssignPaneTests(_Home, unittest.TestCase):
             self.assertEqual(ri.layer_choices(choices, "nano2", w._names_of)[layer], {code: "kloopy:copy"})
         self.assertEqual(ri.layer_choices(choices, "aplus", "other"), {})
         self.assertEqual(ri.from_backup(ri.for_backup("nano2", w._names_of, store.base_dir)), {"slots": {code: "kloopy:copy"}})
-        # a tap/hold slot has an icon but no name; a layer key has neither
-        picker.set_current_code(0x7E4F, 0)
-        self.assertEqual((picker.name_row.isHidden(), picker.name_edit.isHidden(), picker.btn_icon.isHidden()), (False, True, False))
-        picker.set_current_code(0x5261, 0)
+        # tap/hold slots and layer keys have an icon but no name here; a transparent button has neither
+        for other in (0x7E4F, 0x5205, 0x5261):
+            picker.set_current_code(other, 0)
+            self.assertEqual((picker.name_row.isHidden(), picker.name_edit.isHidden(), picker.btn_icon.isHidden()),
+                             (False, True, False))
+        picker.save_icon(0x5205, "kloopy:cut")
+        self.assertEqual(ri.layer_choices(ri.load_choices(store.base_dir), "nano2", w._names_of)[3][0x5205], "kloopy:cut")
+        self.assertIn("from the next gesture", w._in_the_ring())
+        with mock.patch.object(w, "pending_items", return_value=["x"]):
+            self.assertIn("Save on trackball", w._in_the_ring())
+        picker.save_icon(0x5205, "")
+        picker.set_current_code(1, 0)
         self.assertTrue(picker.name_row.isHidden())
         # a removed macro takes its icon along
         w._write_macros([MacroSlot("One", text)])

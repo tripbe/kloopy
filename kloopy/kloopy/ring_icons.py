@@ -36,7 +36,7 @@ MAX_ICON_SIDE = 1024           # nor is a picture larger than this (it would be 
 MAX_THEME_DEPTH = 4            # Inherits= followed this far
 SHIPPED_STROKE = "2.5"         # Tabler's 2 is thin at the ring's sizes
 ICONS_FILE = "action_icons.json"
-SLOTS = "slots"  # "<serial or model>:slots": the icons of that trackball's macros and tap/hold slots
+SLOTS = "slots"  # "<serial or model>:slots": the icons of that trackball's macros, tap/hold slots and layers
 _ON_MAIN = object()  # the loader: this one is read on the main thread
 ID_RE = re.compile(r"(kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
 
@@ -141,20 +141,21 @@ def save_choice(keycode: int, icon_id: str, scope: str = "all", base_dir: Option
 
 
 def _slot_choices(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, str]:
-    """Icons of macros and tap/hold slots: they count on every layer, but only on their own trackball."""
+    """Icons of macros, tap/hold slots and layer keys: they count on every layer, but only on their own trackball."""
     return (choices.get(f"{serial}:{SLOTS}", {}) if serial else {}) or choices.get(f"{model_id}:{SLOTS}", {})
 
 
 def slot_scope(model_id: str, serial: str = "") -> str:
-    """Where the icon of a macro or a tap/hold slot goes."""
+    """Where the icon of a macro, a tap/hold slot or a layer key goes."""
     return f"{serial or model_id}:{SLOTS}"
 
 
 def is_slot(keycode: int) -> bool:
-    """A macro or a tap/hold slot: the same number is something else on another trackball."""
-    from .keycodes import QK_MACRO, QK_MACRO_MAX
+    """A macro, a tap/hold slot or a layer key: the same number is something else on another trackball."""
+    from .keycodes import QK_DF, QK_MACRO, QK_MACRO_MAX, QK_MO, QK_OSL, QK_TG, QK_TO, QK_TT
 
-    return QK_MACRO <= keycode <= QK_MACRO_MAX or 0x7E4F <= keycode <= 0x7E56
+    return (QK_MACRO <= keycode <= QK_MACRO_MAX or 0x7E4F <= keycode <= 0x7E56
+            or keycode & ~0x1F in (QK_TO, QK_MO, QK_DF, QK_TG, QK_OSL, QK_TT))
 
 
 def forget_empty_macros(empty: Iterable[int], model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> None:
