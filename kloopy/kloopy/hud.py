@@ -111,6 +111,8 @@ LAYER_MESSAGES = ("off", "wheel", "all")
 # the action's full name in the middle of the ring: never (the layer stays), once the gesture
 # would fire, or already (fainter) while the ball rolls towards a direction
 CENTRE_NAMES = ("off", "fires", "towards")
+LONG_BANDS = ("always", "near")  # the long flicks' ring: always, or a field once the short flick is reached
+NEAR_FADE_MS = 120
 TOWARDS_FROM = 0.25      # of the flick distance: below it nothing is announced (no flicker)
 TOWARDS_HYSTERESIS = 6.0  # degrees past a slice's border before the announced one changes
 TOWARDS_FAINT = 0.7      # opacity of what is only announced (0.5 was too weak on light themes)
@@ -136,6 +138,7 @@ class HudSettings:
     debug: bool = False        # write hud.log in Kloopy's settings folder (otherwise warnings only)
     style: str = "disc"        # "disc" (behind the labels), "pie" (slices), "labels" (only) or "minimal"
     centre_name: str = "towards"  # the action's name in the middle: CENTRE_NAMES
+    long_band: str = "always"  # LONG_BANDS: when the long flicks' ring shows
     layer_border: bool = True  # the ring's edge in the layer's colour (A+ LED colour, else Kloopy's)
     show_keys: bool = True     # the shortcut keys under each action's name
     text_size: int = 100       # labels' text size in percent (80-150)
@@ -174,6 +177,8 @@ class HudSettings:
             s.style = d["style"]
         if d.get("centre_name") in CENTRE_NAMES:
             s.centre_name = d["centre_name"]
+        if d.get("long_band") in LONG_BANDS:
+            s.long_band = d["long_band"]
         if d.get("theme") in THEMES:
             s.theme = d["theme"]
         # a theme file: "theme_file" next to "theme": "dark", which a Kloopy without theme
@@ -1223,6 +1228,14 @@ class GestureRing(QWidget):
         self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._fade.valueChanged.connect(self._set_opacity)
         self._fade.finished.connect(self._fade_done)
+        # "Only when you get close": the one long field shown, and how far it has faded in
+        self._near_dir = GESTURE_NONE
+        self._near_alpha = 0.0
+        self._near_fade = QVariantAnimation(self)
+        self._near_fade.setDuration(NEAR_FADE_MS)
+        self._near_fade.setStartValue(0.0)
+        self._near_fade.setEndValue(1.0)
+        self._near_fade.valueChanged.connect(self._set_near_alpha)
         self.layer = make_layer_surface(self) if mode == "layer-shell" else None
         self.buttons: List[Tuple[str, str, str]] = []  # the button panel beside the ring
         self.picture = None  # or a QPixmap of the trackball (panel as a picture)
@@ -1332,17 +1345,20 @@ class GestureRing(QWidget):
         self.vector, self.threshold = (0, 0), max(1, threshold)
         self.hot = self.fired = self.toward = GESTURE_NONE
         self.hot_long = self.fired_long = False
+        self._update_near()
         self.update()
 
     def move_to(self, x: int, y: int, direction: int, is_long: bool = False) -> None:
         self.vector, self.hot, self.hot_long = (x, y), direction, is_long
         self.toward = direction if direction != GESTURE_NONE else towards_direction(
             x, y, self.threshold, self.toward, self.four_way)
+        self._update_near()
         self.update()
 
     def flash(self, direction: int, is_long: bool = False) -> None:
         self.fired, self.hot = direction, direction
         self.fired_long = self.hot_long = is_long
+        self._update_near()
         self.update()
 
     def set_long(self, labels: List[Tuple[str, str]]) -> None:
@@ -1351,7 +1367,36 @@ class GestureRing(QWidget):
         labels = list(labels) if any(n for n, _k in labels) else []
         if labels != self.long_labels:
             self.long_labels = labels
+            self._update_near()
             self.update()
+
+    def _long_always(self) -> bool:
+        """The whole long ring shows: the setting says so, or the ring teaches (the training's
+        rings are embedded; learn mode has its line in the middle)."""
+        return self.look.long_band != "near" or self.embedded or bool(getattr(self, "hint", ()))
+
+    def _update_near(self) -> None:
+        """"Only when you get close": the field of the lit direction, once the ball has gone far
+        enough for the short flick and that direction has a long action; faded in quickly, gone
+        at once when the ball comes back or turns."""
+        d = self.fired if self.fired != GESTURE_NONE else self.hot
+        if d == GESTURE_NONE or d >= len(self.long_labels) or not self.long_labels[d][0] \
+                or d not in self.directions():
+            d = GESTURE_NONE
+        if d == self._near_dir:
+            return
+        self._near_dir = d
+        self._near_fade.stop()
+        self._near_alpha = 0.0
+        if d != GESTURE_NONE:
+            if self.isVisible() and not self.embedded:
+                self._near_fade.start()
+            else:  # nothing on screen to fade: a picture or a test shows it at once
+                self._near_alpha = 1.0
+
+    def _set_near_alpha(self, value) -> None:
+        self._near_alpha = float(value)
+        self.update()
 
     LONG_SCALE = 0.76  # with long flicks, the ring of short ones takes this share of the size
 
@@ -1548,9 +1593,22 @@ class GestureRing(QWidget):
         sweep = 360 / len(dirs) - 4
         outer_rect = QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2)
         inner_rect = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
+        near = not self._long_always()
+        if near and (self._near_dir == GESTURE_NONE or self._near_alpha <= 0):
+            p.end()  # nothing yet; the short flicks' ring keeps its size and place
+            return
         p.setPen(QPen(t.faded(120), max(1.5, size / 220), Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(c, inner - 2, inner - 2)  # where long begins
+        line_r = inner - 2
+        if near:  # only the piece at the field: how much further to go
+            p.setOpacity(self.opacity * self.max_opacity * self._near_alpha)
+            line_rect = QRectF(c.x() - line_r, c.y() - line_r, line_r * 2, line_r * 2)
+            arc = QPainterPath()
+            arc.arcMoveTo(line_rect, -45 * self._near_dir - sweep / 2)
+            arc.arcTo(line_rect, -45 * self._near_dir - sweep / 2, sweep)
+            p.drawPath(arc)
+        else:
+            p.drawEllipse(c, line_r, line_r)  # where long begins
         font = self._font()
         font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
         font.setBold(True)
@@ -1558,7 +1616,7 @@ class GestureRing(QWidget):
         p.setFont(font)
         for d in dirs:
             name = self.long_labels[d][0] if d < len(self.long_labels) else ""
-            if not name:
+            if not name or near and d != self._near_dir:
                 continue
             start = -45 * d - sweep / 2
             path = QPainterPath()

@@ -67,10 +67,12 @@ class GuidePreview(QWidget):
         self.ring.set_layer_color(color if settings.layer_border else None)
         self.ring.apply_look(settings)
         self.ring.set_ring_size(self.SIZE)
+        # a long flick East, so both "Long flicks" choices show (an example; the trackball may have none)
+        self.ring.set_long([("Close Window", "")] + [("", "")] * 3 + [("Maximize", "")] + [("", "")] * 3)
         self.ring.begin(40)
-        if settings.centre_name == "towards":  # rolling East, not far enough yet: announced only
+        if settings.centre_name == "towards" and settings.long_band != "near":  # announced only
             self.ring.move_to(26, 3, GESTURE_NONE)
-        else:
+        else:  # far enough for the short flick: with "Only when you get close" East's field shows
             self.ring.move_to(44, 0, 0)
         self.ring.opacity = 1.0
         self.update()
@@ -321,6 +323,15 @@ class HudSettingsDialog(QDialog):
                                    "lights up once letting go would carry it out.")
         form.addRow("Name in the middle:", self.cmb_centre)
 
+        self.cmb_long = QComboBox()
+        self.cmb_long.addItem("Always", "always")
+        self.cmb_long.addItem("Only when you get close", "near")
+        self.cmb_long.setCurrentIndex(max(0, self.cmb_long.findData(s.long_band)))
+        self.cmb_long.setToolTip("The outer ring for long flicks (firmware with long flicks). \"Only when you "
+                                 "get close\": a direction's field appears once the ball has gone far enough "
+                                 "for the short flick. Learning and the training always show the whole ring.")
+        form.addRow("Long flicks:", self.cmb_long)
+
         self.cmb_theme = QComboBox()
         self._fill_themes(s.theme)
         form.addRow("Theme:", self.cmb_theme)
@@ -403,7 +414,7 @@ class HudSettingsDialog(QDialog):
         both.addSpacing(12)
         both.addLayout(side)
         lay.addLayout(both)
-        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_theme):
+        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_long, self.cmb_theme):
             cmb.currentIndexChanged.connect(self._update_preview)
         for sld in (self.sld_opacity, self.sld_text):
             sld.valueChanged.connect(self._update_preview)
@@ -717,6 +728,7 @@ class HudSettingsDialog(QDialog):
             debug=self.chk_debug.isChecked(),
             style=self.cmb_style.currentData(),
             centre_name=self.cmb_centre.currentData(),
+            long_band=self.cmb_long.currentData(),
             layer_border=self.chk_border.isChecked(),
             show_keys=self.chk_keys.isChecked(),
             text_size=self.sld_text.value(),

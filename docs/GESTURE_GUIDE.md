@@ -60,7 +60,10 @@ checked for personal data before adding.*
   ball has moved far enough), the **name in the middle** (the action's full name in the middle of the
   ring: off, so the layer stays there; once the gesture would fire; or, the default, already fainter
   while the ball rolls towards a direction, solid once letting go would carry it out; only the
-  middle announces it, the action itself lights up only then), the theme (dark, light, like the desktop, high contrast, the highlight in
+  middle announces it, the action itself lights up only then), **long flicks** (the outer ring
+  for long flicks always, or only when you get close: the lit direction's field, with its piece of
+  the dashed line, fades in once the ball has gone far enough for the short flick; learning and the
+  training always show the whole ring), the theme (dark, light, like the desktop, high contrast, the highlight in
   the layer's colour, or your own three colours; Nord, Solarized Dark and Light, Dracula, Breeze
   Dark and Light; and your own theme files, see [Theme files](#theme-files); the window shows a
   preview),
