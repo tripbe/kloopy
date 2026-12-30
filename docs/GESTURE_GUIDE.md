@@ -93,7 +93,9 @@ How the window is placed depends on the system:
 
 With **Show: Icons and names** or **Icons only** the ring has an icon for each action that has
 one; an action without an icon keeps its name, and the full name in the middle works with all
-three (with icons only, the settings window recommends it when it is off).
+three (with icons only, the settings window recommends it when it is off). The long flicks in
+the outer ring get their icons the same way, upright in the band. A layer switch shows only an
+icon you chose for it; without one it keeps the layer's name.
 
 - **Actions:** Kloopy's own one-colour icons for common actions (copy, paste, undo, desktops,
   tabs, windows, tiling, media, volume, zoom, search, lock, screenshot), in the theme's text
