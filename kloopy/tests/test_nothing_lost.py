@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from kloopy import macros as macro_file
@@ -151,7 +151,7 @@ class ExportTests(WindowCase):
     def test_a_second_profile_in_the_same_minute(self):
         win, _dev = self.window()
         with mock.patch.object(QInputDialog, "getText", return_value=("", True)), \
-                mock.patch("kloopy.main_window.prefixed_profile_name", return_value="A+ now"):
+                patch_window("prefixed_profile_name", return_value="A+ now"):
             win._save_profile()
             win._save_profile()
         self.assertEqual(len(win.profile_store.list_profiles()), 2)

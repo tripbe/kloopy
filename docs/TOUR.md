@@ -10,7 +10,8 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 ![Basic mode](screenshots/basic-buttons.png)
 
 The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
-(A+), Profiles, Trackball Info and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros
+(A+), Layers for programs, Profiles, Trackball Info, Firmware and Settings, with common actions as tiles, a search and
+sliders. **Expert** adds Macros
 and Tap / Hold, and every other setting and key code. The switch is at the top right and in
 Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
 settings that are in use. The pictures below show expert mode.
@@ -92,7 +93,7 @@ The line under a tab marks the layer the trackball itself is on. With **Follow t
 window goes to that layer whenever it changes on the trackball. It waits while a window or menu is open or you
 are typing, and it only changes what you see. It needs the Kloopy firmware.
 
-**Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
+**Saving is your choice**, on the **Settings** page. *At once* (the default): every change is on the trackball
 right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
 click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
 In both cases macros and tap/hold slots have a Save button of their own (**Save Macros**, **Save Slots**), so half a macro never lands on
@@ -170,6 +171,9 @@ With the Kloopy firmware, these settings change over USB, without flashing.
   trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
   burkfers and Wimads. The **?** beside it explains the values and draws the curve they make, live. Other settings whose
   name doesn't say enough have a **?** too.
+- **Averaging** (firmware 0.8.9): the acceleration goes by the average speed of the last moments, so it changes less
+  abruptly. The movement itself isn't delayed. Off by default; try 5 to 20 ms.
+- **Vertical speed** (firmware 0.8.9): how fast the pointer moves up and down compared with sideways, 25 to 250 %.
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
@@ -234,7 +238,7 @@ use. Importing a profile or layer file, or opening one on the Profiles page, sho
 ### Profiles and backups
 
 The **Profiles** page lists what you saved, newest first, with what is in each file. Double-click one
-to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, and
+to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, replaces it with the current setup, and
 keeps notes; removed files go to the trash.
 
 **Backups** shows the ones Kloopy makes before every import, profile switch and flash, and why. A
@@ -242,7 +246,11 @@ backup opens as a preview too, so you see what you get before restoring it. **Ti
 the newest 30 of each trackball to the trash, after asking.
 
 **Export…** asks for the layers and the format first: a Kloopy file, or a VIA layout for usevia.app
-(the button map only).
+(the button map and the macros). You can leave the macros out; Kloopy names the ones that type text.
+
+A file or profile **for another model** can be carried over: Kloopy asks which button becomes which, starting with the
+ones that do the same job, and shows the result as a preview. Gestures, macros, Tap / Hold slots and settings come along;
+scroll wheels, LEDs and the sensor's angle stay as they are on your trackball.
 
 ### This computer's shortcuts
 
@@ -251,8 +259,10 @@ are for another system, Kloopy offers **Switch to …** above the picture. It as
 preview, and remembers your answers on that computer. A backup is saved first, and Undo brings the old ones back.
 
 A trackball presses keys by their position, like a keyboard. On a computer with a German or French layout, for example, choose it
-in **Settings… → Keyboard layout for shortcuts**, so that Ctrl+Z on a button really is Ctrl+Z. Kloopy lists the
-shortcuts this affects and asks first. Text in macros has a layout of its own, on the Macros page.
+under **Settings → Keyboard layout for shortcuts**, so that Ctrl+Z on a button really is Ctrl+Z. Kloopy lists the
+shortcuts this affects and asks first. The on-screen keyboard, the buttons and the search then show your keyboard's signs,
+such as Ö or <; the line below the on-screen keyboard says which layout is used. Text in macros has a layout of its own, on
+the Macros page.
 
 ### Right-click a button
 
@@ -304,6 +314,9 @@ layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what 
 - **put it into**: the layer a single layer goes to. Kloopy suggests the layer with the same name,
   else an empty one. "Choose & map layers…" takes only some
   layers of a file with several, each into the layer you say.
+- **Keep single things of yours**: right-click a button, gesture or wheel and choose "Keep mine", or tick it under "What
+  changes". "Use the file's" takes it back. If the button needs a macro or slot that holds something else in the file, Kloopy
+  says so and leaves it.
 - **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
 - Everything else works as usual, so you can change buttons, names, macros and settings first.
 - **Put on trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
@@ -369,8 +382,8 @@ five steps at most:
 2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
 3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
 4. **Sniper:** click small targets, first at your normal speed, then with Sniper. Change either speed while you play.
-5. **Acceleration:** click the same targets with pointer acceleration on and off, and try other values for all four of its
-   settings, or the defaults. A dot on the curve shows how fast the ball rolls (KDE with the flat profile, Windows
+5. **Acceleration:** click the same targets with pointer acceleration on and off, and try other values for all of its
+   settings (with firmware 0.8.9 also the averaging), or the defaults. A dot on the curve shows how fast the ball rolls (KDE with the flat profile, Windows
    without “Enhance pointer precision”).
 6. **Short and long:** flick into the inner or the outer ring, as long flicks with their own action need it. It shows whether
    your hand can tell the two apart. Choose 5 to 40 flicks for a round; the rounds add up. From 40 flicks on it says whether this
@@ -433,7 +446,8 @@ from 0.6 or later).
 | ![Nano 2 gesture wheel](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
 
 The **gesture guide** shows the gestures at the pointer while the gesture button is held a
-moment: the direction the ball is rolling lights up, and the one that fired flashes. It
+moment: the direction the ball is rolling lights up, its full name shows in the middle of the
+ring, and the one that fired flashes. It
 names the active layer and your macros. It runs on its own (`kloopy --hud`), next to Kloopy
 or without it, never takes the keyboard focus and lets clicks through. It needs firmware
 with gesture events (on by default; a build option leaves them out); on KDE Wayland it uses layer-shell and a
@@ -445,6 +459,24 @@ settings or quits it; its tooltip says how many trackballs send gesture events. 
 new tray icons start in the hidden area (^), and on GNOME without the AppIndicator extension
 there is no tray: the settings in Kloopy still work there. More screenshots, why it exists
 and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
+
+**The guide is optional.** Kloopy asks before it starts for the first time. You can change your answer at any time in
+Settings, under "Gesture guide"; there, "In the background" also decides whether it starts when you log in and what
+happens when you quit Kloopy.
+
+**Layers for programs** (experimental, KDE Plasma on Wayland, macOS and Windows): the page **Layers for programs** gives a program its
+own layer, for example Media for VLC. The trackball switches when the program comes to the front, and back when you
+leave it. A layer you chose with a button stays until the next program from the list. A short delay keeps Alt+Tab from
+switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
+without the ring, and nothing is stored on the trackball.
+
+**Copy and paste in a terminal:** Ctrl+C ends the running program there. The actions "Copy in a terminal" and "Paste in a
+terminal" (Ctrl+Shift+C and Ctrl+Shift+V) are under Editing. Put them on a layer of their own and choose that layer for your
+terminal in "Layers for programs"; then the same button copies everywhere.
+
+**Messages for buttons** (firmware 0.8.9): tick "Show a message" below the actions on the Buttons page and type a text, for
+example "Screenshot". The guide shows it when you press the button. A Tap / Hold slot has one for each action. It says that
+the button was pressed, not that it worked.
 
 **Learn gestures** in the tray menu keeps the guide open while you try your gestures; any trackball button ends it. A
 setting decides whether their actions are carried out meanwhile. The guide can also show the name of the action after a
@@ -471,7 +503,8 @@ the setup was made for and what it is for now, and whether to convert the whole 
 preview then shows three lists:
 
 - **Please check** has the shortcuts without a single clear match. Take one of the suggestions with a click, change the
-  action yourself, or tick it off. These buttons have a "?" in the picture.
+  action yourself, or tick it off. A key that is held for Ctrl or Cmd is here too, because only you know which one you
+  mean. These buttons have a "?" in the picture.
 - **Converted** shows the old and the new shortcut.
 - **Unchanged** is what works the same everywhere.
 
@@ -514,6 +547,9 @@ Kloopy stands on the work of others:
   features, including lock-key and layer triggers for drag scroll, drag actions and the
   task switcher. The drag-scroll straightening and task-switch code is adapted from
   [plodah/qmk_modules](https://github.com/plodah/qmk_modules) (GPL-2.0).
+- **[Obosob](https://github.com/obosob)**: the
+  [Adept keymap](https://github.com/obosob/qmk_firmware/blob/2b1d6e6c31ac3ddf1e023143d46acafaac1103e5/keyboards/ploopyco/madromys/keymaps/obosob/keymap.c)
+  that plodah's drag-scroll straightening is adapted from.
 - **[Qt](https://www.qt.io/)** and **[PyQt6](https://www.riverbankcomputing.com/software/pyqt/)**
   (Riverbank Computing): the desktop UI.
 - **[KDE Plasma](https://kde.org/plasma-desktop/)**: the desktop Kloopy is made for. Its

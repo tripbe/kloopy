@@ -25,7 +25,11 @@ gestures never show the ring at all (see the delay below).
   "Next Tab") and its keys ("Ctrl+Tab"), or a macro's name. The direction the ball is rolling
   lights up; the one that fired flashes before the ring disappears.
 - **The middle** names the active layer, with the names you gave the layers in Kloopy.
-- **"Copied"** appears for a moment when a gesture really copied something. In the guide's settings you can have it after
+- **A button's own text:** give a button a text in Kloopy's Assign pane ("Screenshot", "Copy URL"), and the guide
+  shows it for a moment when you press that button, for as long as "Copied" stays. A button with Tap / Hold
+  actions can have a text for each. The trackball only says which button it was; the texts stay on this computer
+  and are never written to the guide's log.
+- **"Copied"** appears for a moment when a gesture or a button really copied something. In the guide's settings you can have it after
   every copy or never, and choose how long it stays. The guide only learns that the clipboard changed, never what is in it.
   It works on KDE Plasma, X11 and Windows; macOS and GNOME on Wayland don't tell programs about a copy.
 - **Layer menus:** with the *Gestures per layer* firmware, layer 0 can be a menu: each
@@ -57,13 +61,25 @@ checked for personal data before adding.*
   size, placement (at the pointer or in the middle of the screen, and above, below or beside the
   pointer), opacity, the style (a disc behind the labels, pie slices like the wheel on the Gestures
   page, labels only without circles, or minimal: only the action you're flicking towards, big, once the
-  ball has moved far enough), the theme (dark, light, like the desktop, high contrast, the highlight in
-  the layer's colour, or your own three colours; the window shows a preview),
+  ball has moved far enough), the **name in the middle** (the action's full name in the middle of the
+  ring: off, so the layer stays there; once the gesture would fire; or, the default, already fainter
+  while the ball rolls towards a direction, solid once letting go would carry it out; only the
+  middle announces it, the action itself lights up only then), what the boxes **show** (names, icons and names, or icons
+  only; see [Icons](#icons)), **long flicks** (the outer ring
+  for long flicks always, or only when you get close: the lit direction's field, with its piece of
+  the dashed line, fades in once the ball has gone far enough for the short flick; learning and the
+  training always show the whole ring), the theme (dark, light, like the desktop, high contrast, the highlight in
+  the layer's colour, or your own three colours; Nord, Solarized Dark and Light, Dracula, Breeze
+  Dark and Light; and your own theme files, see [Theme files](#theme-files); the window shows a
+  preview),
   text size, the shortcut keys under each action on or off, the ring's edge in the layer's colour
   (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the
   button panel: a list of the layer's buttons (on the A+ with the two wheels' turning too), or a
   picture of the trackball as Kloopy draws it, with that layer's actions and colour.
-- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it. It
+- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it.
+  **Pause** lasts until you resume it or the guide starts again: it isn't saved, and the icon
+  stays so you can resume it. To switch the guide off for good, untick **Show the guide** in
+  its settings. The tray icon
   shows the active layer ("L1" in the layer's colour, the name in its tooltip), read with each
   lease renewal, so up to 4 seconds after a layer switch, and at once when a gesture starts.
 - If the ring didn't show, switch on **Write a debug log** in its settings (or start it with
@@ -79,6 +95,163 @@ How the window is placed depends on the system:
 | X11, other Wayland desktops | an always-on-top tool window |
 | Windows | an always-on-top tool window that doesn't activate |
 | macOS | an accessory app (no Dock icon, never takes focus) with a window that stays visible while other apps are active |
+
+## Icons
+
+With **Show: Icons and names** or **Icons only** the ring has an icon for each action that has
+one; an action without an icon keeps its name, and the full name in the middle works with all
+three (with icons only, the settings window recommends it when it is off). The long flicks in
+the outer ring get their icons the same way, upright in the band. A layer switch shows only an
+icon you chose for it; without one it keeps the layer's name.
+
+- **Actions:** Kloopy's own one-colour icons for common actions (copy, paste, undo, desktops,
+  tabs, windows, tiling, media, volume, zoom, search, lock, screenshot), in the theme's text
+  colour, in the lit text colour when lit. They come from Tabler Icons (MIT).
+- **Programs:** a macro made with "Open a program" shows the program's own icon from this
+  computer (Linux: the icon theme, KDE's or GTK's, else Breeze, hicolor and Adwaita; Windows and
+  macOS: the icon the system shows for the program). Kloopy ships no program logos.
+- **Your own choice:** **Icon…** next to the action's name in the Assign pane picks one of
+  Kloopy's icons or a program on this computer, for every layer or only this one, like the name.
+  The icon of a macro, a Tap / Hold slot or a layer switch counts on every layer, but only on its own trackball.
+  It is kept in `action_icons.json` in Kloopy's settings folder, as an id (`kloopy:copy`, or
+  `app:` and the program's name in the system's list), never as a path. A program that isn't
+  installed any more counts as no choice. The file says which programs are installed, so it
+  isn't in profiles, backups or logs.
+
+Icons are read in the background and kept in memory, so the ring never waits for them; until
+an icon is there, and for one that is damaged or larger than 512 KB, the name shows. The
+settings window's preview shows "Example: Launcher" with programs found on this computer.
+
+## Theme files
+
+A theme is a small JSON file with values only: a name, colours and a few numbers. It can't
+hold code, pictures, paths or links, so a theme from anyone is safe to import. **Edit a Copy…**
+under the theme makes one from any theme (Kloopy's own ones can't be changed, only copied),
+**Import…** and **Export…** read and write the files, **Delete** removes one of yours after
+asking. Your themes are in Kloopy's settings folder under `themes/`.
+
+```json
+{
+  "kloopy_theme": 1,
+  "name": "Nord",
+  "colors": {
+    "back": "#2e3440",
+    "text": "#eceff4",
+    "accent": "#88c0d0",
+    "box": "#434c5e",
+    "lit_text": "#2e3440"
+  },
+  "corner": 33,
+  "font": "Noto Sans"
+}
+```
+
+| Key | What | Values |
+|---|---|---|
+| `kloopy_theme` | the format, required | `1` (a higher number: "made for a newer Kloopy") |
+| `name` | shown in the list, required | 1–40 characters of plain text |
+| `colors.back`, `.text`, `.accent` | the background, the text, the highlight; required | `#rrggbb` |
+| `colors.box` | boxes and slices | `#rrggbb` |
+| `colors.edge` | edge lines | `#rrggbb` |
+| `colors.line` | the ball's line and dot | `#rrggbb` |
+| `colors.lit_text` | the text on the lit box | `#rrggbb` |
+| `back_alpha` | how solid the disc is; 0 leaves only the edge and the lines, boxes keep a background of their own | 0–100 (percent) |
+| `box_alpha` | how solid the boxes and slices are (also without `box`); on a disc under half solid they are otherwise as solid as the button panel | 30–100 (percent) |
+| `corner` | the boxes' corner radius | 0–50 (percent of their height) |
+| `line_width` | the ball's line | 1–8 (pixels) |
+| `edge_width` | every edge line; 0 for none | 0–6 (pixels) |
+| `font` | a font family; one that isn't installed gives the system's font | up to 64 characters |
+
+Everything but the three required colours may be left out; it is then worked out from them
+as for the built-in themes, so three colours make a complete theme. Numbers outside their range
+are moved to its edge. A file is refused as a whole, with a message saying why, if a known key
+has a wrong value, the file is larger than 8 KB, isn't UTF-8 (or starts with a byte order mark),
+has a key twice, or holds NaN or infinity. Keys this Kloopy doesn't know are left out, so a
+theme made for a later Kloopy still loads. The editor warns when text is hard to read on its
+background (below 4.5:1, lit text below 3:1) and offers to fix it; with a disc under half solid
+it says instead that the desktop behind the ring decides.
+
+In `hud.json` a theme file is stored as `"theme_file": "<id>"` next to `"theme": "dark"`, so a
+Kloopy without theme files shows Dark and keeps the choice. A theme file that was deleted or is
+damaged shows Dark too, and works again once it is back.
+
+## Esc closes the ring held open (KDE Plasma on Wayland, macOS, Windows)
+
+With gestures without a held button (Gestures on / off, or Learn gestures from the tray), the
+ring stays open. **Esc** then switches those gestures off on the trackball and closes the ring;
+hiding the ring alone wouldn't stop the ball from making gestures. If the trackball doesn't
+take it, the ring says so and stays, and other programs get Esc back. Setting: **Esc closes the ring held open**, on by default.
+
+The ring held open stays fully visible for as long as it is on, and with Esc taken it says
+"Esc to end" under the layer. Any trackball button ends learning and practice; it ends Gestures
+on / off only with that setting in Kloopy, and not on a layer that makes the gestures itself (its
+buttons keep working). With the setting the line says "Any button to end" (Esc works too). **Fade the ring held open while the ball
+rests** (off by default) turns it see-through after 2 seconds without movement, to 55 %, so it
+is still plainly on; the next movement brings it back at once.
+
+- Esc is taken only while that ring is on the screen, never while the gesture button is held,
+  and only plain Esc. While it is taken, other programs don't get Esc.
+- The ring never takes the keyboard. On KDE, a small KWin script holds Esc as a session shortcut, which
+  is never written to the shortcut settings (kglobalshortcutsrc). The guide unloads the script
+  when the ring closes, the trackball is unplugged, the guide is paused (also by Kloopy's
+  training, which uses Esc itself) or quits.
+- If the guide crashes, the script notices within half a second (it asks D-Bus whether the
+  guide is still there) and gives Esc back; in any case after 90 seconds unless the guide
+  renews it. A KWin restart drops it too.
+- On macOS and Windows it is a hot key, which needs no permission. The system gives Esc back when the guide
+  ends, also after a crash. If another program has reserved Esc, the ring doesn't offer it.
+- It needs firmware that can switch the gestures off from the computer. Elsewhere (X11,
+  GNOME) the setting isn't offered yet.
+
+## A layer for the app in front (experimental, KDE Plasma on Wayland, macOS and Windows)
+
+The guide can switch the trackball to a layer when another app comes to the front: for
+example the Media layer for VLC and a layer with copy and paste for Konsole. The rules are in
+`app_layers.json` in Kloopy's settings folder; without that file nothing changes:
+
+```json
+{
+  "apps": {"vlc": "Media", "org.kde.konsole": 2},
+  "otherwise": 0
+}
+```
+
+- **apps:** the app's id and its layer: a number (0–31), or the layer's name as given in
+  Kloopy, which each trackball looks up in its own names (Media can be layer 3 on a Nano 2
+  and layer 6 on an A+; a trackball without a layer of that name is left alone). The id is the window's *desktop file name*
+  (`org.kde.konsole`) or its *window class* (`vlc`), in any case. System Settings › Window
+  Management › Window Rules › Add New… › Detect Window Properties shows both for a window you
+  click. On macOS it is the app's bundle id (`com.apple.Safari`) or its file name (`safari`).
+  On Windows it is the name of the program's file without `.exe` (`vlc`), with `_` for spaces and brackets. The Task
+  Manager shows it (right-click the program › Go to details).
+- **otherwise:** the layer for an app without a rule, `null` to leave the layer as it is. The
+  guide only goes back if it had switched the layer itself: a layer you chose with a button
+  stays until the next app that has a rule.
+- **delay_ms** (300, 0–3000): a program must stay in front this long before the guide
+  switches, going back included, so passing it with Alt+Tab switches nothing.
+- **message** (on): the layer's name briefly, like a layer message, after the guide switched
+  by itself (only one message, also with layer messages on).
+- **ask** (off): ask first, "Switch to Media?" with a **Switch** button just above the pointer.
+  It never takes the keyboard from the program in front. Ignoring it for 4 seconds, or a
+  click beside the button, means no, and that program isn't asked about again until it comes
+  to the front anew. Another program takes the question away. Going back to *otherwise* is
+  never asked, since the guide made the switch. Several trackballs get one question.
+- It never switches during a gesture (it waits until the gesture is over), nor to a layer
+  the trackball doesn't have. It needs firmware that can switch layers from the computer.
+  The switch is not stored on the trackball.
+- A small KWin script tells the guide which app is in front. It sends only the window's
+  class and desktop file name, never its title, and the guide never logs them. The script
+  is loaded only while there are rules, and removed when the guide quits. Windows calls the guide when another
+  program comes to the front; the taskbar, the Start menu and Alt+Tab don't count as programs.
+
+The guide reads the file again when it changes. Other desktops come later.
+
+**Without the guide:** the background process also runs when the guide itself is switched off
+but switching layers by program is on. It then shows no ring and no "Copied", asks the
+trackballs for no gesture events, and reads the active layer when it needs it. The message after
+a switch and the question before one still show if they are on, because they belong to the
+switching. The tray texts then say "switching layers by program". With both off, the process
+releases the trackballs and quits, tray icon included; at login it doesn't start.
 
 ## The background process
 

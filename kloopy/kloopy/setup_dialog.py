@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import List, Optional
 
 from PyQt6.QtCore import QEvent, Qt, QTimer, QUrl, pyqtSignal
@@ -25,6 +26,7 @@ from .basic_ui import MAIN_STYLE, heading, muted
 from .log_pane import get_logger
 
 POLL_MS = 50
+PAUSE_S = 3.0  # after a look: coming back to the window starts no other one, in case the look itself took the focus
 
 
 class _Look:
@@ -109,6 +111,7 @@ class BuildSetupDialog(QDialog):
         self._look: Optional[_Look] = None
         self._again = False  # something changed during the look
         self._was_away = False
+        self._looked_at = 0.0  # when the last look ended
         self._shown: Optional[tuple] = None
         self._draft: Optional[str] = None  # typed, but not saved
         self.edt_repo: Optional[QLineEdit] = None
@@ -141,6 +144,13 @@ class BuildSetupDialog(QDialog):
             self.cmb_method.hide()
             form.addRow("Build with:", QLabel(fm.METHOD_LABELS[ways[0]]))
         v.addLayout(form)
+        note = bs.installed_app_note()
+        if note:
+            self.lbl_installed = QLabel(note)
+            self.lbl_installed.setTextFormat(Qt.TextFormat.RichText)
+            self.lbl_installed.setOpenExternalLinks(True)
+            self.lbl_installed.setWordWrap(True)
+            v.addWidget(self.lbl_installed)
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         v.addWidget(line)
@@ -193,6 +203,7 @@ class BuildSetupDialog(QDialog):
             return
         self._timer.stop()
         self._look = None
+        self._looked_at = time.monotonic()
         if self._again or look.method != self.method:
             self._again = False
             self.check()
@@ -218,7 +229,8 @@ class BuildSetupDialog(QDialog):
             self._was_away = True
         elif self._was_away:  # back from the terminal or the browser
             self._was_away = False
-            self.check()
+            if self._look is None and time.monotonic() - self._looked_at >= PAUSE_S:
+                self.check()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._stop()

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import html
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QDialog,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -37,15 +38,20 @@ from PyQt6.QtWidgets import (
 
 from .dragged import KEYCODE_MIME
 from .plain_text import plain
-from . import platform_support
+from . import platform_support, ring_icons
 from .platform_support import make_private
+from .keyboard_layouts import LAYOUTS, US, cannot_type, code_of_sign
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
     TRANSPARENT_LABEL,
     ACTION_NAME_MAX,
     action_names,
+    builder_keys,
     builtin_description,
+    key_name,
+    mod_words,
+    with_key_sign,
     can_name,
     clean_action_name,
     LAYER_STEP_KEYS,
@@ -54,10 +60,10 @@ from .keycodes import (
     user_action_name,
     mac_shortcut,
     BASIC_KEYCODES,
-    BUILDER_KEYS,
     PICKER_CATEGORIES,
     QK_LAYER_TAP_MIN,
     QK_MACRO,
+    QK_MACRO_MAX,
     QK_DF,
     QK_MO,
     QK_OSL,
@@ -67,11 +73,13 @@ from .keycodes import (
     describe_keycode,
     mod_tap_keycode,
     format_human_shortcut,
+    key_signs_shown,
     format_keycode,
     parse_keycode,
     ploopy_mouse_items_for_model,
 )
 from .basic_ui import ActionTiles, heading, muted
+from .message_row import MessageBox
 
 QK_LALT = 0x0400
 QK_LCTL = 0x0100
@@ -81,6 +89,7 @@ QK_LGUI = 0x0800
 LAYERS_CATEGORY = "Layers"
 MY_NAMES_CATEGORY = "My names"
 NAME_LAYER_ROLE = Qt.ItemDataRole.UserRole + 1  # list item: the one layer its name counts on
+MACRO_TEXT_ROLE = Qt.ItemDataRole.UserRole + 2  # list item: not a keycode, but a new macro that types this
 RECENT_LIMIT = 12
 
 
@@ -156,16 +165,24 @@ def _kde_actions() -> List[KeyAction]:
 
 def _editing_actions() -> List[KeyAction]:
     cat = "Editing"
+    redo = ("Redo (Ctrl+Shift+Z)", "Redo (Ctrl+Y)")  # the usual one first
+    if platform_support.IS_WINDOWS:
+        redo = redo[::-1]
     items = _from_old(
         "Editing & Browser",
         {
             "Clipboard": ("Copy (Ctrl+C)", "Paste (Ctrl+V)", "Cut (Ctrl+X)"),
-            "Undo & Redo": ("Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Redo (Ctrl+Y)"),
+            "Undo & Redo": ("Undo (Ctrl+Z)", *redo),
             "Keys": ("Escape", "Enter", "Delete"),
         },
     )
     items = [KeyAction(i.label, i.code, (cat, i.path[1])) for i in items]
-    items[3:3] = [KeyAction("Select All (Ctrl+A)", QK_LCTL | 0x0004, (cat, "Clipboard"))]
+    items[3:3] = [
+        KeyAction("Select All (Ctrl+A)", QK_LCTL | 0x0004, (cat, "Clipboard")),
+        # Ctrl+C there ends the running program
+        KeyAction("Copy in a terminal (Ctrl+Shift+C)", QK_LCTL | QK_LSFT | 0x0006, (cat, "Clipboard"), "console konsole"),
+        KeyAction("Paste in a terminal (Ctrl+Shift+V)", QK_LCTL | QK_LSFT | 0x0019, (cat, "Clipboard"), "console konsole"),
+    ]
     items += [
         KeyAction("Save (Ctrl+S)", QK_LCTL | 0x0016, (cat, "Common")),
         KeyAction("Find (Ctrl+F)", QK_LCTL | 0x0009, (cat, "Common"), "search"),
@@ -268,7 +285,7 @@ def _keyboard_actions() -> List[KeyAction]:
             return "Editing"
         if 0x4A <= code <= 0x52 or code in (0x46, 0x48):
             return "Navigation"
-        if 0x2D <= code <= 0x38:
+        if 0x2D <= code <= 0x38 or code == 0x64 and code in key_signs_shown():
             return "Symbols"
         if 0x53 <= code <= 0x63:
             return "Numpad"
@@ -279,10 +296,10 @@ def _keyboard_actions() -> List[KeyAction]:
         return None
 
     out: List[KeyAction] = []
-    for code, (_name, label) in sorted(BASIC_KEYCODES.items()):
+    for code in sorted(BASIC_KEYCODES):
         sub = sub_for(code)
         if sub:
-            out.append(KeyAction(label, code, (cat, sub), "key"))
+            out.append(KeyAction(key_name(code, alone=True), code, (cat, sub), "key"))
     return out
 
 
@@ -362,7 +379,7 @@ def build_catalog(
     mine += [KeyAction(name, code, (MY_NAMES_CATEGORY, f"Only on layer {layer}"), builtin_description(code), layer)
              for layer, names in sorted((layer_action_names or {}).items())
              for code, name in sorted(names.items(), key=lambda kv: kv[1].lower())]
-    return (
+    found = (
         mine
         + (_kde_actions() if include_kde else [])
         + _mouse_actions(model, has_custom_fw, has_ball_keys, has_more, has_modes)
@@ -374,6 +391,7 @@ def build_catalog(
         + _keyboard_actions()
         + special
     )
+    return [replace(a, label=with_key_sign(a.label, a.code)) for a in found]
 
 
 def search_catalog(catalog: Sequence[KeyAction], text: str) -> List[KeyAction]:
@@ -419,6 +437,17 @@ def layer_keycode(kind: str, layer: int, tap_key: int = 0x0004) -> int:
     return base | layer
 
 
+def fill_keys(combo: QComboBox) -> None:
+    """The keys to choose from, named as on the computer's keyboard. What was chosen stays."""
+    now = combo.currentData()
+    combo.blockSignals(True)
+    combo.clear()
+    for label, code in builder_keys():
+        combo.addItem(label, code)
+    combo.setCurrentIndex(max(0, combo.findData(now)))
+    combo.blockSignals(False)
+
+
 class _LayerForm(QWidget):
     keycodeChosen = pyqtSignal(int)
 
@@ -432,8 +461,7 @@ class _LayerForm(QWidget):
             self.cmb_kind.addItem(text, fn)
         self.cmb_layer = QComboBox()
         self.cmb_tap = QComboBox()
-        for label, code in BUILDER_KEYS:
-            self.cmb_tap.addItem(label, code)
+        fill_keys(self.cmb_tap)
         for c in (self.cmb_kind, self.cmb_layer):  # long names must not widen the window
             c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(16)
@@ -528,7 +556,7 @@ class _ModTapForm(QWidget):
         form = QFormLayout()
         mods_row = QHBoxLayout()
         self.chk_mods = []
-        for bit, label in ((0x01, "Ctrl"), (0x02, "Shift"), (0x04, "Alt"), (0x08, "Meta")):
+        for bit, label in ((0x01, "Ctrl"), (0x02, "Shift"), (0x04, mod_words()["Alt"]), (0x08, mod_words()["Meta"])):
             c = QCheckBox(label)
             c.setProperty("bit", bit)
             c.toggled.connect(self._update)
@@ -540,8 +568,7 @@ class _ModTapForm(QWidget):
         form.addRow("Hold:", mods_row)
         form.addRow("", self.chk_right)
         self.cmb_tap = QComboBox()
-        for label, code in BUILDER_KEYS:
-            self.cmb_tap.addItem(label, code)
+        fill_keys(self.cmb_tap)
         self.cmb_tap.currentIndexChanged.connect(self._update)
         form.addRow("Tap:", self.cmb_tap)
         v.addLayout(form)
@@ -602,8 +629,11 @@ class KeyPickerWidget(QWidget):
 
     keycodeChosen = pyqtSignal(int)
     macroRequested = pyqtSignal(str)  # a new macro for the selection: macro_start.TEXT, PROGRAM or STEPS
+    macroTextRequested = pyqtSignal(str)  # a new macro that types this
     macroEditRequested = pyqtSignal()
     macroTryRequested = pyqtSignal()
+    layoutRequested = pyqtSignal()  # the user wants another keyboard layout
+    iconStored = pyqtSignal(int)  # keycode: the user chose its icon, or went back to the automatic one
     nameChanged = pyqtSignal(int, str, int)  # keycode, the user's name ("" = remove), layer (-1 = all)
 
     def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
@@ -696,6 +726,9 @@ class KeyPickerWidget(QWidget):
             mac=platform_support.IS_MACOS, gui=gui_key_name(system, platform_support.desktop())
         )
         self.keyboard.keycodeChosen.connect(self._choose)
+        self.keyboard.layoutRequested.connect(self.layoutRequested.emit)
+        self.keyboard.can_change_layout = naming  # the main window's; elsewhere it is only said
+        self.keyboard.show_layout()
         self.stack.addWidget(self.keyboard)  # index 2
         split.addWidget(self.stack)
         split.setStretchFactor(0, 0)
@@ -733,12 +766,23 @@ class KeyPickerWidget(QWidget):
         self.name_only_here.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.name_only_here.toggled.connect(self._on_only_here)
         nh.addWidget(self.name_only_here)
+        # the icon in the gesture guide (icon_chooser); only where the window says whose it is
+        self.icon_owner = None  # () -> (settings folder, model id, serial or ""), or None: asked each time
+        self.macro_name = None  # (macro number) -> its name; the window that can rename macros sets it
+        self.btn_icon = QPushButton("Icon…")
+        self.btn_icon.setToolTip("The icon for this action in the on-screen gesture guide (stored in Kloopy)")
+        self.btn_icon.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # like the checkbox: no name saved by leaving the field
+        self.btn_icon.clicked.connect(self._choose_icon)
+        self.btn_icon.hide()
+        nh.addWidget(self.btn_icon)
         self.name_row.hide()
         self.name_box = QWidget()  # hidden in basic mode, whatever the row shows
         nb = QVBoxLayout(self.name_box)
         nb.setContentsMargins(0, 0, 0, 0)
         nb.addWidget(self.name_row)
         v.addWidget(self.name_box)
+        self.message_box = MessageBox()  # the main window shows it for buttons
+        v.addWidget(self.message_box)
         if naming:
             self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.list.customContextMenuRequested.connect(self._show_name_menu)
@@ -758,6 +802,14 @@ class KeyPickerWidget(QWidget):
                     b.setEnabled(False)
 
     # ---- public API -------------------------------------------------------
+    def set_layout_key(self, layout: str) -> None:
+        """The keyboard layout to show, with its signs already in use (keyboard_layouts.show_signs)."""
+        self.keyboard.view.set_layout_key(layout)
+        self.keyboard.show_layout()
+        for form in (self.layer_form, self.modtap_form):
+            fill_keys(form.cmb_tap)
+            form._update()
+
     def set_expert(self, on: bool) -> None:
         """Basic mode: tiles with the common actions, and the search, instead of the tree;
         no key codes, no Mod-Tap page."""
@@ -857,42 +909,113 @@ class KeyPickerWidget(QWidget):
         old_scope = self._name_scope()
         self._name_code, self._name_layer = code, layer
         self.name_edit.setModified(False)
-        self.name_row.setVisible(code is not None and can_name(code))
+        nameable, slot = code is not None and self._can_name(code), code is not None and ring_icons.is_slot(code)
+        self.name_row.setVisible(nameable or (slot and self._icons_for() is not None))
+        self.name_edit.setVisible(nameable)
+        self.name_only_here.setVisible(nameable and not slot)  # a macro has one name, and one icon on each trackball
         if code is not None:
             keys = builtin_description(code)
-            self.name_label.setText(f"Name for {keys if len(keys) <= 40 else keys[:39] + '…'}:")
+            keys = keys if len(keys) <= 40 else keys[:39] + "…"
+            self.name_label.setText(f"Name for {keys}:" if nameable else f"{keys}:")
             if not same or self._own_name(code, layer):
                 self.name_only_here.blockSignals(True)
                 self.name_only_here.setChecked(bool(self._own_name(code, layer)))
                 self.name_only_here.blockSignals(False)
             self.name_only_here.setText(f"only on layer {layer}")
             self._fill_name()
+            self._show_icon()
         if typed is not None and old is not None:  # another button was clicked before Enter
             self._emit_name(old, typed, old_scope)
 
     # ---- the user's own names ---------------------------------------------
+    @staticmethod
+    def _is_macro(code: int) -> bool:
+        return QK_MACRO <= code <= QK_MACRO_MAX
+
+    def _can_name(self, code: int) -> bool:
+        return self.macro_name is not None if self._is_macro(code) else can_name(code)
+
     def _own_name(self, code: int, layer: int) -> str:
         """The stored name for one layer, or with layer -1 the one for everywhere."""
+        if self._is_macro(code):
+            return self.macro_name(code - QK_MACRO) if self.macro_name is not None and layer < 0 else ""
         return user_action_name(code) if layer < 0 else self._layer_names.get(layer, {}).get(code, "")
 
+    def _only_here(self) -> bool:
+        return self.name_only_here.isChecked() and not ring_icons.is_slot(self._name_code or 0)
+
     def _name_scope(self) -> int:
-        return self._name_layer if self.name_only_here.isChecked() else -1
+        return self._name_layer if self._only_here() else -1
 
     def _fill_name(self) -> None:
-        code, here = self._name_code, self.name_only_here.isChecked()
+        code, here = self._name_code, self._only_here()
         self.name_edit.setText(self._own_name(code, self._name_scope()))
         everywhere = user_action_name(code)
         self.name_edit.setPlaceholderText(
-            f"empty: {everywhere}" if here and everywhere
+            "the macro's name, as on the Macros page" if self._is_macro(code) else f"empty: {everywhere}" if here and everywhere
             else ("your own name on this layer" if here else "your own name (shown everywhere)"))
 
     def _on_only_here(self, _on: bool) -> None:
         if self._name_code is not None and not self.name_edit.isModified():
             self._fill_name()  # else keep what was typed; Enter saves it for the new choice
+        self._show_icon()
+
+    # ---- the icon in the gesture guide --------------------------------------
+    def _icons_for(self):
+        return self.icon_owner() if self.icon_owner is not None else None
+
+    def _current_icon(self) -> str:
+        """The icon id the action has now: the user's (as the guide finds it), else automatic ("")."""
+        if self._icons_for() is None or self._name_code is None:
+            return ""
+        base_dir, model_id, serial = self._icons_for()
+        choices = ring_icons.load_choices(base_dir)
+        if self._only_here() or ring_icons.is_slot(self._name_code):
+            per_layer = ring_icons.layer_choices(choices, model_id, serial)
+            return per_layer.get(self._name_layer, {}).get(self._name_code, "")
+        return choices.get("all", {}).get(self._name_code, "")
+
+    def _show_icon(self) -> None:
+        from .icon_chooser import icon_from_image
+
+        show = self._icons_for() is not None and self._name_code is not None and (
+            can_name(self._name_code) or ring_icons.is_slot(self._name_code))
+        self.btn_icon.setVisible(show)
+        if not show:
+            return
+        icon_id = self._current_icon() or ring_icons.builtin_icon(self._name_code)
+        image = ring_icons.shipped_image(icon_id[len("kloopy:"):], 48) if icon_id.startswith("kloopy:") else None
+        # a program's icon isn't read here (that takes the program list): its name says enough
+        self.btn_icon.setIcon(icon_from_image(image, self.palette().buttonText().color(), 20))
+        self.btn_icon.setText("Icon…" if not icon_id.startswith("app:") else "Icon: program…")
+
+    def _choose_icon(self) -> None:
+        from .icon_chooser import IconChooser
+
+        if self._icons_for() is None or self._name_code is None:
+            return
+        code = self._name_code
+        dlg = IconChooser(builtin_description(code), self._current_icon(), self.icon_owner()[0], parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.save_icon(code, dlg.chosen_id)
+
+    def save_icon(self, code: int, icon_id: str) -> None:
+        """Store the icon for `code` where the checkbox says (this layer or everywhere)."""
+        base_dir, model_id, serial = self.icon_owner()
+        if ring_icons.is_slot(code):
+            scope = ring_icons.slot_scope(model_id, serial)
+        elif self.name_only_here.isChecked():
+            scope = ring_icons.scope_for(model_id, self._name_layer, serial, base_dir)
+        else:
+            scope = "all"
+        ring_icons.save_choice(code, icon_id, scope, base_dir)
+        self._show_icon()
+        self.iconStored.emit(code)
 
     def _emit_name(self, code: int, text: str, layer: int = -1) -> None:
         name = clean_action_name(text)
-        if can_name(code) and name != self._own_name(code, layer):
+        if self._can_name(code) and name != self._own_name(code, layer):
             self.nameChanged.emit(code, name, layer)
 
     def _commit_name(self) -> None:
@@ -904,7 +1027,7 @@ class KeyPickerWidget(QWidget):
     def build_name_menu(self, code: int, layer: int = -1) -> Optional[QMenu]:
         """Right-click on an action in the list: name, rename or remove the name. layer: for
         an entry of "My names" that counts on one layer only."""
-        if not can_name(code):
+        if not self._can_name(code):
             return None
         menu = QMenu(self)
         own = self._own_name(code, layer)
@@ -1060,9 +1183,14 @@ class KeyPickerWidget(QWidget):
             # an action with your own name is listed once, under that name
             mine = {a.code for a in matches if a.path[0] == MY_NAMES_CATEGORY and a.layer is None}
             matches = [a for a in matches if a.code not in mine or a.path[0] == MY_NAMES_CATEGORY]
+            typed = self._typed_code(text)
+            if self._is_sign(text):  # the key with "<" on it, before names that contain one
+                matches.sort(key=lambda a: a.code != typed)
             for act in matches:
                 self._add_item(act.label, act.code, " › ".join(p for p in act.path if p), act.layer)
-            code = self._typed_code(text)
+            code = typed
+            if code is None and self._is_sign(text):
+                self._offer_sign_macro(text)
             if code is not None and all(a.code != code for a in matches):
                 problem = self._only(code) if self._only is not None else None
                 if problem:
@@ -1112,6 +1240,23 @@ class KeyPickerWidget(QWidget):
         it.setToolTip(plain(tip))
         self.list.addItem(it)
 
+    def _is_sign(self, text: str) -> bool:
+        """One sign to look up on the computer's keyboard. With US, everything stays as typed."""
+        return self.keyboard.view.layout_key != US and len(text) == 1 and not (text.isascii() and text.isalnum())
+
+    def _offer_sign_macro(self, sign: str) -> None:
+        name = LAYOUTS[self.keyboard.view.layout_key].name
+        if cannot_type(sign, self.keyboard.view.layout_key):
+            return
+        if self._only is not None or not self._macros:
+            self._add_note(f"“{sign}” is on no key of its own with the layout {name}.")
+            return
+        it = QListWidgetItem(f"Type “{sign}” with a macro…")
+        it.setData(MACRO_TEXT_ROLE, sign)
+        it.setToolTip(plain(f"With the layout {name}, “{sign}” needs {'Option' if platform_support.IS_MACOS else 'AltGr'}. "
+                            "A macro can press that too."))
+        self.list.addItem(it)
+
     def _add_note(self, text: str) -> None:
         it = QListWidgetItem(text)
         it.setFlags(Qt.ItemFlag.NoItemFlags)
@@ -1121,11 +1266,15 @@ class KeyPickerWidget(QWidget):
         code = item.data(Qt.ItemDataRole.UserRole)
         if code is not None:
             self._choose(int(code))
+        elif item.data(MACRO_TEXT_ROLE):
+            self.macroTextRequested.emit(item.data(MACRO_TEXT_ROLE))
 
     def _typed_code(self, text: str) -> Optional[int]:
         """The keycode the search text names, as in ctrl+c, KC_VOLU or 0x0106."""
         if self._only is not None and len(text) == 1 and text.isdigit():
             text = f"KC_{text}"  # the key 5, not the keycode 5 (which is B)
+        if self._is_sign(text):
+            return code_of_sign(text, self.keyboard.view.layout_key)
         try:
             return parse_keycode(text)
         except ValueError:
@@ -1146,6 +1295,8 @@ class KeyPickerWidget(QWidget):
             if code is not None and item.flags() & Qt.ItemFlag.ItemIsEnabled:
                 self._choose(int(code))
                 return
+        if self.list.count() and self.list.item(0).data(MACRO_TEXT_ROLE):
+            self._on_item_activated(self.list.item(0))
 
     def set_tap_only(self, on: bool, wheel_turn: bool = False) -> None:
         """A gesture cell or a wheel's turning direction is selected: actions that need a hold, or

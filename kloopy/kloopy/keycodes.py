@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 import sys as _sys
 
 _IS_MACOS = _sys.platform == "darwin"
@@ -49,6 +49,7 @@ BASIC_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x0036: ("KC_COMM", ","),
     0x0037: ("KC_DOT", "."),
     0x0038: ("KC_SLSH", "/"),
+    0x0064: ("KC_NUBS", "Extra key next to left Shift"),
     0x0039: ("KC_CAPS", "Caps Lock"),
     # Function keys
     **{0x003A + i: (f"KC_F{i + 1}", f"F{i + 1}") for i in range(12)},
@@ -275,6 +276,13 @@ _MASK_TO_WRAPPER: Dict[int, str] = {
 # Layer keycode bases (QMK v13, verified TG(2) == 0x5262)
 QK_MOD_TAP_MIN = 0x2000  # MT(mods, kc): tap = kc, hold = mods (5-bit mods: C S A G, bit 4 = right)
 QK_MOD_TAP_MAX = 0x3FFF
+
+
+def mod_words() -> Dict[str, str]:
+    """What the keys Alt and Meta are called here: Option and Cmd on a Mac."""
+    return {"Alt": "Option", "Meta": "Cmd"} if _IS_MACOS else {"Alt": "Alt", "Meta": "Meta"}
+
+
 _MT_MOD_NAMES = ((0x01, "CTL", "Ctrl"), (0x02, "SFT", "Shift"), (0x04, "ALT", "Alt"), (0x08, "GUI", "Meta"))
 
 
@@ -287,7 +295,7 @@ def _mt_mod_text(mods: int, qmk: bool) -> str:
     side = "R" if mods & 0x10 else "L"
     if qmk:
         return "|".join(f"MOD_{side}{n}" for bit, n, _h in _MT_MOD_NAMES if mods & bit) or "0"
-    names = [h for bit, _n, h in _MT_MOD_NAMES if mods & bit]
+    names = [mod_words().get(h, h) for bit, _n, h in _MT_MOD_NAMES if mods & bit]
     return ("Right " if mods & 0x10 else "") + "+".join(names)
 
 
@@ -600,6 +608,47 @@ def action_names() -> Dict[int, str]:
     return dict(_action_names)
 
 
+# ---------------------------------------------------------------------------
+# What is printed on the keys of the computer's keyboard
+# ---------------------------------------------------------------------------
+_key_signs: Dict[int, str] = {}  # keycode → sign, where it isn't the US one; set by keyboard_layouts.show_signs()
+_DIGITS = range(0x1E, 0x28)
+
+
+def set_key_signs(signs: Dict[int, str]) -> None:
+    global _key_signs
+    _key_signs = dict(signs)
+
+
+def key_signs_shown() -> Dict[int, str]:
+    return dict(_key_signs)
+
+
+def key_name(code: int, alone: bool = False) -> str:
+    """The label of a basic keycode. alone: pressed without other keys. On a French keyboard the key 1 types "&"
+    then, but a shortcut with it is still Ctrl+1."""
+    label = BASIC_KEYCODES.get(code, ("", f"0x{code:02X}"))[1]
+    if 0xE0 <= code <= 0xE7:
+        side, name = label.split(" ")
+        return f"{side} {mod_words().get(name, name)}"
+    sign = _key_signs.get(code)
+    if sign is None:
+        return label
+    if code in _DIGITS:
+        return f"{sign} (key {label})" if alone else label
+    return sign
+
+
+def with_key_sign(label: str, code: int) -> str:
+    """"Zoom In (Ctrl+=)" with the sign that is on the key: (Ctrl++) on a German keyboard."""
+    basic = code & 0xFF
+    if basic in _key_signs and 0x0100 <= code <= 0x1FFF:
+        us = f"+{BASIC_KEYCODES[basic][1]})"
+        if label.endswith(us):
+            return f"{label[:-len(us)]}+{key_name(basic)})"
+    return label
+
+
 # In the functions below, `names` are the names for one layer only (keycode → name). They win over
 # the names used everywhere: Space can be "Play / Pause" on a VLC layer and nothing elsewhere.
 TRANSPARENT_LABEL = "Transparent (does what layer 0 does)"  # exactly: devices.key_in_effect
@@ -634,16 +683,11 @@ def describe_keycode(code: int, names: LayerNames = None) -> str:
 def builtin_description(code: int) -> str:
     """describe_keycode without the user's own names."""
     code &= 0xFFFF
-    if _IS_MACOS:
-        if code in MAC_COMBO_NAMES:
-            return MAC_COMBO_NAMES[code]
-    elif _IS_WINDOWS:
-        if code in WINDOWS_COMBO_NAMES:
-            return WINDOWS_COMBO_NAMES[code]
-    elif code in FRIENDLY_COMBO_NAMES:
-        return FRIENDLY_COMBO_NAMES[code]
+    combos = MAC_COMBO_NAMES if _IS_MACOS else WINDOWS_COMBO_NAMES if _IS_WINDOWS else FRIENDLY_COMBO_NAMES
+    if code in combos:
+        return with_key_sign(combos[code], code)
     if code in BASIC_KEYCODES:
-        return BASIC_KEYCODES[code][1]
+        return key_name(code, alone=True)
     if code in PLOOPY_CUSTOM_KEYCODES:
         return PLOOPY_CUSTOM_KEYCODES[code][1]
     if QK_MACRO <= code <= QK_MACRO_MAX:
@@ -651,14 +695,10 @@ def builtin_description(code: int) -> str:
 
     if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
         layer = (code >> 8) & 0x0F
-        basic = code & 0xFF
-        b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
-        return f"Hold L{layer} / Tap {b_label}"
+        return f"Hold L{layer} / Tap {key_name(code & 0xFF, alone=True)}"
 
     if QK_MOD_TAP_MIN <= code <= QK_MOD_TAP_MAX:
-        basic = code & 0xFF
-        b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
-        return f"Hold {_mt_mod_text((code >> 8) & 0x1F, False)} / Tap {b_label}"
+        return f"Hold {_mt_mod_text((code >> 8) & 0x1F, False)} / Tap {key_name(code & 0xFF, alone=True)}"
 
     for name, base, verb in (
         ("TG", QK_TG, "Toggle L"),
@@ -673,7 +713,6 @@ def builtin_description(code: int) -> str:
 
     if 0x0100 <= code <= 0x1FFF:
         mods = code & 0x1F00
-        basic = code & 0x00FF
         parts: List[str] = []
         r = "R" if (mods & QK_RMODS) else ""
         if mods & QK_LCTL:
@@ -681,11 +720,10 @@ def builtin_description(code: int) -> str:
         if mods & QK_LSFT:
             parts.append(f"{r}Shift")
         if mods & QK_LALT:
-            parts.append(f"{r}Alt")
+            parts.append(f"{r}{mod_words()['Alt']}")
         if mods & QK_LGUI:
-            parts.append(f"{r}{'Win' if _IS_WINDOWS else 'Meta'}")
-        b_label = BASIC_KEYCODES.get(basic, (f"0x{basic:02X}", f"0x{basic:02X}"))[1]
-        parts.append(b_label)
+            parts.append(f"{r}{'Win' if _IS_WINDOWS else mod_words()['Meta']}")
+        parts.append(key_name(code & 0xFF))
         return "+".join(parts)
 
     return f"0x{code:04X}"
@@ -777,11 +815,16 @@ _HUMAN_MOD_TOKENS: Dict[str, int] = {
     "LALT": QK_LALT,
     "RALT": QK_RMODS | QK_LALT,
     "ALTGR": QK_RMODS | QK_LALT,
+    "OPTION": QK_LALT,
+    "OPT": QK_LALT,
+    "ROPTION": QK_RMODS | QK_LALT,
     "META": QK_LGUI,
     "SUPER": QK_LGUI,
     "WIN": QK_LGUI,
     "GUI": QK_LGUI,
     "CMD": QK_LGUI,
+    "COMMAND": QK_LGUI,
+    "RCMD": QK_RMODS | QK_LGUI,
     "LMETA": QK_LGUI,
     "LSUPER": QK_LGUI,
     "LWIN": QK_LGUI,
@@ -852,6 +895,16 @@ _HUMAN_KEY_TOKENS: Dict[str, int] = {
 }
 
 
+def _key_token(text: str) -> Optional[int]:
+    """The key called "enter", ";" or "ö". One that shows another sign now ("\\" on a British keyboard) gives way to
+    the key that has the sign."""
+    code = _HUMAN_KEY_TOKENS.get(text.upper())
+    if code is not None and (code not in _key_signs or code in _DIGITS):
+        return code
+    return next((c for c, sign in _key_signs.items()
+                 if c not in _DIGITS and sign.casefold() == text.casefold()), code)
+
+
 def _parse_human_shortcut(text: str) -> Optional[int]:
     """Parse human shortcuts like 'meta-alt-c', 'Ctrl+Meta+Left', 'alt+space', 'ctrl+-'."""
     s = text.strip()
@@ -883,11 +936,10 @@ def _parse_human_shortcut(text: str) -> Optional[int]:
         mod_mask |= _HUMAN_MOD_TOKENS[u]
 
     key_tok = parts[-1].upper()
-    if key_tok in _HUMAN_KEY_TOKENS:
-        basic = _HUMAN_KEY_TOKENS[key_tok]
-    elif key_tok in _NAME_TO_CODE and _NAME_TO_CODE[key_tok] <= 0xFF:
+    basic = _key_token(parts[-1])
+    if basic is None and key_tok in _NAME_TO_CODE and _NAME_TO_CODE[key_tok] <= 0xFF:
         basic = _NAME_TO_CODE[key_tok]
-    else:
+    if basic is None:
         return None
 
     return mod_mask | basic
@@ -927,6 +979,12 @@ BUILDER_KEYS: List[Tuple[str, int]] = [
     (".", 0x0037),
     ("/", 0x0038),
 ]
+
+
+def builder_keys() -> List[Tuple[str, int]]:
+    """BUILDER_KEYS as they are on the computer's keyboard, with its extra key if it has one."""
+    out = [(_key_signs.get(code, label) if code not in _DIGITS else label, code) for label, code in BUILDER_KEYS]
+    return out + ([(_key_signs[0x64], 0x64)] if 0x64 in _key_signs else [])
 
 
 _BASIC_TO_HUMAN_KEY: Dict[int, str] = {
@@ -971,8 +1029,9 @@ def format_human_shortcut(code: int) -> Optional[str]:
     if not (0x0100 <= code <= 0x1FFF):
         return None
     basic = code & 0x00FF
-    key_name = _BASIC_TO_HUMAN_KEY.get(basic)
-    if key_name is None:
+    key = _key_signs.get(basic) if basic not in _DIGITS else None
+    key = key or _BASIC_TO_HUMAN_KEY.get(basic)
+    if key is None:
         return None
     mods = code & 0x1F00
     r = "R" if (mods & QK_RMODS) else ""
@@ -980,14 +1039,14 @@ def format_human_shortcut(code: int) -> Optional[str]:
     if mods & QK_LCTL:
         parts.append(f"{r}Ctrl")
     if mods & QK_LGUI:
-        parts.append(f"{r}Meta")
+        parts.append(f"{r}{mod_words()['Meta']}")
     if mods & QK_LALT:
-        parts.append(f"{r}Alt")
+        parts.append(f"{r}{mod_words()['Alt']}")
     if mods & QK_LSFT:
         parts.append(f"{r}Shift")
     if not parts:
         return None
-    parts.append(key_name)
+    parts.append(key)
     return "+".join(parts)
 
 
@@ -1062,8 +1121,9 @@ def parse_keycode(text: str) -> int:
     if human is not None:
         return human
 
-    if upper in _HUMAN_KEY_TOKENS:
-        return _HUMAN_KEY_TOKENS[upper]
+    key = _key_token(s)
+    if key is not None:
+        return key
 
     raise ValueError(f"Unrecognized QMK keycode or shortcut: {text!r}")
 
@@ -1363,21 +1423,4 @@ def ploopy_mouse_items_for_model(
         if has_more:
             model_specific.append(("Drag Action 2 On/Off (without holding)", 0x7E60))
     return common_mouse + model_specific + tail
-
-
-def layer_items_for_model(layer_names: Sequence[str]) -> List[Tuple[str, int]]:
-    """Return Layer keycodes labeled with the active model's layer names."""
-    n = len(layer_names)
-    items: List[Tuple[str, int]] = []
-    for verb, fn, base in (
-        ("Toggle", "TG", QK_TG),
-        ("Hold", "MO", QK_MO),
-        ("Tap-Toggle", "TT", QK_TT),
-        ("One-Shot", "OSL", QK_OSL),
-        ("Switch To", "TO", QK_TO),
-    ):
-        for i in range(n):
-            lname = layer_names[i]
-            items.append((f"{verb} {lname} — {fn}({i})", base | i))
-    return items
 

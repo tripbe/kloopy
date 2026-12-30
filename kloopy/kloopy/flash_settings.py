@@ -34,12 +34,13 @@ _PARTS = (("wheels", CAP_WHEELS), ("gestures", CAP_GESTURES), ("leds", CAP_LEDS)
 # The day each of them came into the firmware, for a file that only says when it was built. One built
 # on that very day may have it or not.
 _SINCE = {"has_led_fade": "2026-12-21", "has_led_pulse": "2026-12-21", "has_led_ext": "2026-12-25",
-          "has_layer_fx": "2026-12-25", "has_dirs": "2026-12-25", "has_layer_step": "2026-12-26", "has_modes": "2026-12-28"}
+          "has_layer_fx": "2026-12-25", "has_dirs": "2026-12-25", "has_layer_step": "2026-12-26", "has_modes": "2026-12-28",
+          "has_button_end": "2026-12-30", "has_pointer_extras": "2026-12-30"}
 _PARTS_SINCE = {"extras": "2026-12-15", "taphold": "2026-12-18", "long": "2026-12-28"}
 _PART_NAMES = {"wheels": "scroll wheels", "gestures": "gestures", "leds": "LED ring", "hardware": "pointer and drag scroll",
                "extras": "extra drag scroll settings and task switcher", "taphold": "tap/hold slots",
                "more": "second drag action, pauses and gesture layers", "long": "long flicks"}
-_LATER_NAMES = {"has_modes": "when drag scroll and other ball modes end by themselves", "has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
+_LATER_NAMES = {"has_pointer_extras": "vertical speed and averaged speed", "has_button_end": "any button ends “Gestures on / off”", "has_modes": "when drag scroll and other ball modes end by themselves", "has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
                 "has_led_pulse": "LED pulse", "has_led_ext": "LED colours for Sniper and Caps Lock, dimming and pulse speed",
                 "has_layer_fx": "LED effects per layer", "has_dirs": "LED colours for each direction"}
 

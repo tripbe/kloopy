@@ -13,7 +13,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
+from PyQt6.QtCore import QProcess  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import build_dialog as bd  # noqa: E402
@@ -464,7 +465,7 @@ class HeldButtonTests(FlashCase):
         cfg.leds.brightness, cfg.hardware.sniper_dpi = 77, 300
         client.write_all(cfg, save=True)
         win.reconnect_device()
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             made.return_value.brings_settings.return_value = False
             win._open_build_flash_dialog()
@@ -480,6 +481,69 @@ class HeldButtonTests(FlashCase):
         self.assertNotIn("NOT", said)
         self.assertEqual(client.read_all(), before)
         self.assertEqual(dev.get_keymap()[0][0], 0x0005)
+
+
+class CancelBuildTests(Base):
+    """However the build's process ends after Cancel, it was cancelled: not failed, and never finished."""
+
+    def cancelled(self, method, ends_well, cancel=lambda dlg: dlg.cancel()):
+        flag = self.tmp / f"end-{method}-{ends_well}"
+        dlg = bd.BuildFlashDialog(MODEL_APLUS, lambda: None, backup=lambda: "x", can_backup=lambda: True)
+        self.addCleanup(dlg.deleteLater)
+        program = (f"import os, sys, time\nwhile not os.path.exists({str(flag)!r}): time.sleep(0.01)\n"
+                   f"sys.exit({0 if ends_well else 137})")
+
+        def stop(_cmd):  # the container is stopped, and with it the command that shows its output
+            flag.touch()
+            dlg._proc.waitForFinished(5000)
+
+        fm = firmware_manager
+        with mock.patch.object(dlg.cmb_method, "currentData", lambda *_: method), \
+                mock.patch.object(fm, "prepare_build", lambda *_: None), \
+                mock.patch.object(fm, "build_command", lambda *_: [sys.executable, "-c", program]), \
+                mock.patch.object(fm, "method_cwd", lambda _m: self.tmp), \
+                mock.patch.object(fm, "stop_container", stop), \
+                mock.patch.object(fm, "stop_cloud_build", return_value=True) as cloud:
+            dlg.start()
+            self.assertTrue(dlg._proc.waitForStarted(5000))
+            cancel(dlg)
+            self.app.processEvents()
+        log = dlg.log.toPlainText()
+        self.assertEqual(dlg._stage, "done")
+        self.assertIn("Cancelled. Nothing was flashed.", log)
+        self.assertNotIn("Build failed", log)
+        self.assertNotIn("Build OK", log)
+        self.assertEqual(dlg._proc.state(), QProcess.ProcessState.NotRunning)
+        self.assertIs(dlg._proc.parent(), dlg)  # it goes with the window
+        return cloud.called
+
+    def test_only_says_cancelled(self):
+        for ends_well in (False, True):
+            with self.subTest(ends_well=ends_well):
+                self.assertFalse(self.cancelled(firmware_manager.METHOD_CONTAINER, ends_well))
+
+    def test_twice_also_when_the_process_wont_end(self):
+        def twice(dlg):
+            dlg.cancel()
+            dlg.cancel()
+            with mock.patch.object(dlg._proc, "state", lambda: QProcess.ProcessState.Running):
+                dlg.cancel()
+
+        self.cancelled(firmware_manager.METHOD_CONTAINER, False, twice)
+
+    def test_closing_the_window_cancels_too(self):
+        def close(dlg):
+            dlg.show()
+            with mock.patch.object(bd.QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                self.assertFalse(dlg.close())
+            self.assertEqual(dlg._stage, "build")  # it goes on
+            with mock.patch.object(bd.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                self.assertTrue(dlg.close())
+
+        self.cancelled(firmware_manager.METHOD_CONTAINER, False, close)
+
+    def test_the_build_on_github_is_stopped_too(self):
+        self.assertTrue(self.cancelled(firmware_manager.METHOD_CLOUD, False))
 
 
 class TwoOfOneModelTests(FlashCase):
@@ -614,7 +678,7 @@ class BackupFromTheTrackballTests(Base):
         dev = MockPloopyDevice(model=MODEL_APLUS)
         win = mw.MainWindow(device=dev, store=ProfileStore(base_dir=self.tmp / "store"))
         self.addCleanup(win.close)
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made:
             made.return_value.brings_settings.return_value = False
             win._open_build_flash_dialog()

@@ -20,7 +20,7 @@ from typing import List, Optional, Tuple
 from . import firmware_builder as fb
 from . import firmware_manager as fm
 from . import resources
-from .platform_support import make_private
+from .platform_support import NO_WINDOW, make_private
 from .cloud_build import WORKFLOW, valid_repo
 
 ARCH, DEBIAN, FEDORA, SUSE, MAC, WINDOWS, OTHER = "arch", "debian", "fedora", "suse", "mac", "windows", ""
@@ -63,7 +63,7 @@ _QMK = {
     ARCH: "sudo pacman -S --needed qmk git base-devel",
     DEBIAN: "sudo apt install build-essential git gcc-arm-none-eabi libnewlib-arm-none-eabi pipx && pipx install qmk",
     FEDORA: "sudo dnf install make git arm-none-eabi-gcc-cs arm-none-eabi-newlib pipx && pipx install qmk",
-    MAC: "brew install bash qmk/qmk/qmk",  # macOS' own bash is too old for fetch-qmk.sh
+    MAC: "curl -fsSL https://install.qmk.fm | sh",  # needs Homebrew (docs/BUILD_MACOS.md)
 }
 
 
@@ -88,10 +88,21 @@ def _run(*args: str) -> Tuple[bool, str]:
     """(worked, what it printed)."""
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_S, stdin=subprocess.DEVNULL,
-                           env={**os.environ, "GH_PROMPT_DISABLED": "1"})
+                           env={**os.environ, "GH_PROMPT_DISABLED": "1"}, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return False, ""
     return r.returncode == 0, r.stdout.strip()
+
+
+def installed_app_note() -> str:
+    """Why the installed app offers only GitHub, and what to do for the other ways (HTML); "" from source."""
+    if not resources.FROZEN:
+        return ""
+    here = system()
+    page = {MAC: "docs/BUILD_MACOS.md", WINDOWS: "docs/BUILD_WINDOWS.md"}.get(here, "README.md")
+    address = f"https://github.com/{resources.DEFAULT_GITHUB_REPO}/blob/main/{page}"
+    return ("The installed Kloopy can only build on GitHub. To build on this computer instead, start Kloopy from its "
+            f'source: <a href="{address}">how to do that</a>.')
 
 
 def steps(method: str) -> List[Step]:
@@ -109,7 +120,9 @@ def _local() -> List[Step]:
     tree = Path(os.environ.get("QMK_DIR", fb.APP_DIR.parent / "qmk_firmware"))
     return [
         Step("Install QMK and the compiler",
-             f"Not found: {', '.join(missing)}." if missing else "Everything is there.", not missing,
+             (f"Not found: {', '.join(missing)}."
+              + (" The command is QMK's own installer. It needs Homebrew (brew.sh); docs/BUILD_MACOS.md has all steps."
+                 if here == MAC else "")) if missing else "Everything is there.", not missing,
              _QMK.get(here, ""), "" if here in _QMK else "https://docs.qmk.fm/newbs_getting_started"),
         Step("Download QMK's source",
              "Ploopy's version of it and the modules Kloopy uses, about 1 GB.",
@@ -122,7 +135,8 @@ def _container() -> List[Step]:
     here, runtime = system(), fm.container_runtime()
     out = [Step("Install Docker Desktop" if here == WINDOWS else "Install Podman (or Docker)",
                 "It runs the build in a closed environment that brings all tools along. The first build downloads "
-                "about 1 GB.", runtime is not None, _PODMAN.get(here, ""),
+                "several GB (the tools take about 4 GB on the disk, QMK's source about 1.4 GB).",
+                runtime is not None, _PODMAN.get(here, ""),
                 "" if here in _PODMAN else "https://docs.docker.com/get-started/get-docker/")]
     running = _run(runtime, "info")[0] if runtime else None
     if runtime == "podman":

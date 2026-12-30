@@ -1,6 +1,6 @@
 """How changes reach the trackball: at once (with Undo), or when the user clicks Save.
 
-The user chooses in the Settings window. Either way there is one path per kind of change:
+The user chooses on the Settings page. Either way there is one path per kind of change:
 
 * buttons and gestures go through MainWindow._write_single_keycode / _write_full_keymap;
 * the firmware's settings are edited on their pages and picked up by
@@ -64,6 +64,8 @@ VALUE_NAMES = {
     "drag_scroll_invert_h": "Invert horizontal drag scroll", "drag_scroll_vertical_only": "Vertical only",
     "straighten_pct": "Straightening", "vert_speed_div": "Vertical scroll divisor",
     "horiz_speed_div": "Horizontal scroll divisor", "deadzone": "Resting deadzone", "brightness": "LED brightness",
+    "vertical_pct": "Vertical speed", "accel_smooth_ms": "Averaging",
+    "button_ends_gestures": "Any button ends “Gestures on / off”",
 }
 
 

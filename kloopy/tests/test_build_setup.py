@@ -1,5 +1,6 @@
 """What is still to set up for building firmware."""
 
+import ast
 import os
 import shlex
 import tempfile
@@ -8,8 +9,24 @@ from pathlib import Path
 from unittest import mock
 
 from kloopy import build_setup as bs
+from kloopy import cloud_build
 from kloopy import firmware_manager as fm
 from kloopy import resources
+
+
+class NoConsoleWindowTests(unittest.TestCase):
+    """The installed app on Windows has no console, so each program that Kloopy asks something opened one. It took the
+    focus from "Set Up Building", which looks again when it gets the focus back: windows without end."""
+
+    def test_every_program_that_is_asked_gets_no_window(self):
+        for module in (bs, fm, cloud_build):
+            calls = [n for n in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8")))
+                     if isinstance(n, ast.Call) and ast.unparse(n.func) == "subprocess.run"
+                     and any(k.arg == "capture_output" for k in n.keywords)]  # the others write to the build log
+            self.assertTrue(calls)
+            for n in calls:
+                self.assertIn("NO_WINDOW", " ".join(ast.unparse(k.value) for k in n.keywords if k.arg == "creationflags"),
+                              f"{module.__name__}, line {n.lineno}")
 
 
 class BuildSetupTests(unittest.TestCase):
@@ -34,6 +51,13 @@ class BuildSetupTests(unittest.TestCase):
 
     def done(self, method):
         return [s.done for s in bs.steps(method)]
+
+    def test_the_installed_app_says_how_to_build_here(self):
+        for here, page in ((bs.MAC, "BUILD_MACOS.md"), (bs.WINDOWS, "BUILD_WINDOWS.md"), (bs.DEBIAN, "README.md")):
+            with mock.patch.object(bs, "system", lambda here=here: here):
+                self.assertIn(page, bs.installed_app_note())
+        with mock.patch.object(resources, "FROZEN", False):
+            self.assertEqual(bs.installed_app_note(), "")
 
     def test_github_from_nothing_to_ready(self):
         cloud = fm.METHOD_CLOUD

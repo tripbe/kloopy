@@ -22,7 +22,7 @@ from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
-from kloopy.settings_dialog import SettingsDialog  # noqa: E402
+from kloopy.settings_page import SettingsPage  # noqa: E402
 
 KEEP, STOP, CANCEL = "Keep it running", "Quit it too", "Cancel"
 
@@ -160,7 +160,7 @@ class GuideOnQuitTests(unittest.TestCase):
         self.assertIn("own icon", self.told.call_args.args[2])
 
     def test_setting(self):
-        dlg = SettingsDialog(self.win)
+        dlg = SettingsPage(self.win)
         self.addCleanup(dlg.deleteLater)
         self.assertEqual(dlg.cmb_guide.currentText(), "Ask")
         dlg.show()

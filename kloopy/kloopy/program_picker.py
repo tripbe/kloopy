@@ -17,8 +17,10 @@ from .plain_text import plain
 class ProgramPicker(QWidget):
     changed = pyqtSignal()
 
-    def __init__(self, text: str = "", parent=None) -> None:
+    def __init__(self, text: str = "", parent=None, launcher: bool = True) -> None:
+        """launcher: the text is typed into the launcher (a macro); else only the program itself counts."""
         super().__init__(parent)
+        self._launcher = launcher
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         self.edit = QLineEdit(text)
@@ -57,6 +59,14 @@ class ProgramPicker(QWidget):
         """For people: the program's own name if it was picked."""
         return self._picked.name if self._picked is not None and self._picked.typed == self.text else self.text
 
+    @property
+    def program(self) -> Optional[Program]:
+        """The installed program meant: the one picked, or one whose name was typed in full."""
+        if self._picked is not None and self._picked.typed == self.text:
+            return self._picked
+        text = self.text.casefold()
+        return next((p for p in self._programs if text and text in (p.name.casefold(), p.typed.casefold())), None)
+
     def _look(self) -> None:
         found = self._reader.programs
         if found is None:
@@ -73,7 +83,7 @@ class ProgramPicker(QWidget):
         for p in hits:
             item = QListWidgetItem(p.name if names.count(p.name) == 1 else f"{p.name} ({p.typed})")
             item.setData(Qt.ItemDataRole.UserRole, p)
-            item.setToolTip(plain(f"Types: {p.typed}"))
+            item.setToolTip(plain(f"Types: {p.typed}") if self._launcher else "")
             self.list.addItem(item)
         self.list.setCurrentRow(-1)
         self.list.blockSignals(False)

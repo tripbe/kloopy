@@ -28,7 +28,8 @@ from kloopy.keycodes import (  # noqa: E402
 )
 from kloopy.layer_transfer import make_layer_profile  # noqa: E402
 from kloopy.left_hand import RestoreLayerDialog  # noqa: E402
-from kloopy.main_window import KdeLayer3Dialog, MainWindow  # noqa: E402
+from kloopy.main_window import MainWindow  # noqa: E402
+from kloopy.shortcut_builder import KdeLayer3Dialog  # noqa: E402
 from kloopy.pages import BASIC, EXPERT  # noqa: E402
 from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json  # noqa: E402
 from kloopy.saving import ON_SAVE  # noqa: E402
@@ -297,7 +298,7 @@ class LayerTests(HandCase):
         win._set_layer_name(1, "")
         win = self.window(custom=False)
         self.assertEqual((win.layer_bar.fixed, win.layer_names[1]), ({0, 1}, "L1: Base (Left)"))
-        self.assertIn(1, win._unused_layers() | {win.current_layer})
+        self.assertIn(1, win._hidden_layers() | {win.current_layer})
         for model in ("nano2", "adept"):
             win = self.window(model=model)
             self.assertEqual(win.layer_bar.fixed, {0})

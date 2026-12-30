@@ -7,53 +7,35 @@ import datetime
 import hashlib
 import html
 import logging
-
 import re
-from pathlib import Path
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Callable, List, Optional, Tuple
 
-from PyQt6.QtCore import QProcess, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont, QTextCursor
-from PyQt6.QtWidgets import (
-    QComboBox,
-    QInputDialog,
-    QCheckBox,
-    QDialog,
-    QFormLayout,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QPlainTextEdit,
-    QPushButton,
-    QRadioButton,
-    QScrollArea,
-    QStackedWidget,
-    QSpinBox,
-    QVBoxLayout,
-    QWidget,
+from PyQt6.QtCore import pyqtSignal, QProcess, QTimer
+from PyQt6.QtGui import QTextCursor
+from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
+
+from . import (
+    file_dialogs, firmware_builder as fb, firmware_list, firmware_log, firmware_manager as fm,
+    firmware_variants as fv, flash_backup, platform_support, resources, trackball_names,
 )
-
-from .followed import Followed
-from .flash_settings import KeptSettings, gestures_lost, no_place_for, no_place_in_build
-from .plain_text import QMessageBox
-from .setup_dialog import BuildSetupDialog
-from . import file_dialogs
-from . import firmware_builder as fb
-from . import flash_backup
-from . import firmware_list, firmware_log
-from . import firmware_manager as fm
-from . import firmware_variants as fv
-from . import platform_support, resources, trackball_names
-from .basic_ui import MAIN_STYLE, heading, muted, short_file_name
-from .firmware_page import FirmwareTable
-from .help_window import FLASH_STUCK, MAP_GONE, open_help
-from .boot_hold import LET_GO, LET_GO_S, BootHoldMixin
+from .basic_ui import MAIN_STYLE, short_file_name
+from .boot_hold import BootHoldMixin, LET_GO, LET_GO_S
+from .build_pages import (
+    BUILD, BuildPagesMixin, FILE, LIBRARY, MANUAL_BOOT_STEPS, PAGE_CHECK, PAGE_CHOOSE, PAGE_FLASH, READY,
+)
+from .build_recipes import RecipesMixin
 from .custom_channel import BOOT_CONFIRMED, CustomChannelClient, LiveTelemetry
 from .devices import DeviceModel
-from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
+from .flash_settings import gestures_lost, KeptSettings, no_place_for, no_place_in_build
+from .followed import Followed
+from .help_window import FLASH_STUCK, MAP_GONE, open_help
+from .hid_device import HidDeviceError, list_connected_ploopy_devices, PloopyDevice
 from .log_pane import get_logger
+from .plain_text import QMessageBox
+from .setup_dialog import BuildSetupDialog
+
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -65,17 +47,6 @@ WAIT_NOTE_EVERY_S = 15
 POLL_MS = 500
 # a drive that is still there this long after the copy is a new one: the trackball restarts within a second or two
 SAME_DRIVE_S = 10
-
-# Manual bootloader steps per model (used when the firmware can't be asked to reboot)
-MANUAL_BOOT_STEPS: Dict[str, str] = {
-    "aplus": "Unplug the A+, hold Button #1 (lower-left, not a wheel) and plug it back in, then let go.",
-    "nano2": "Unplug the Nano 2, hold its button (or bridge the two gold BOOT vias) and plug it back in, then let go.",
-    "adept": "Unplug the Adept, hold the bottom-left button (left click) and plug it back in, then let go.",
-    # QMK bootmagic key, matrix 0,3 (keyboards/ploopyco/<board>/info.json)
-    "classic": "Unplug the Classic, hold the back button (lower left) and plug it back in, then let go.",
-    "thumb": "Unplug the Thumb, hold the middle button and plug it back in, then let go.",
-    "mouse": "Unplug the Mouse, hold the rear side button (back) and plug it back in, then let go.",
-}
 
 
 # Bootmagic declares the whole memory empty before it starts the bootloader
@@ -93,11 +64,7 @@ _children = platform_support.child_pids
 kill_process_tree = platform_support.kill_process_tree
 
 
-PAGE_CHOOSE, PAGE_CHECK, PAGE_FLASH = range(3)
-READY, FILE, LIBRARY, BUILD = "ready", "file", "library", "build"  # where the firmware comes from
-
-
-class BuildFlashDialog(BootHoldMixin, QDialog):
+class BuildFlashDialog(BuildPagesMixin, RecipesMixin, BootHoldMixin, QDialog):
     """New firmware for a model in three steps: choose it, check it, flash it. Not modal.
 
     reboot_to_bootloader: asks the connected trackball to enter its bootloader; returns
@@ -262,56 +229,6 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._go(PAGE_CHOOSE)
         self.resize(*((680, 520) if basic else (800, 760)))
 
-    # ---- the three pages ----
-
-    def _choose_page(self, basic: bool) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(0, 0, 0, 0)
-        which = heading("Which firmware should " + (self._called.screen if self._called.name else
-                                                    f"the {self._called.screen}") + " get?")
-        which.setTextFormat(Qt.TextFormat.PlainText)  # it can hold the user's name for it
-        v.addWidget(which)
-        self._sources: Dict[str, QRadioButton] = {}
-        self._details = QStackedWidget()
-        panels = {READY: self._ready_panel, FILE: self._file_panel, LIBRARY: self._library_panel,
-                  BUILD: self._build_panel}
-        for key, title in ((READY, "Ready-made by Kloopy"), (FILE, "A firmware file (.uf2) on this computer"),
-                           (LIBRARY, "Something kept on this computer: a build, file or backup"),
-                           (BUILD, "Build your own, or Ploopy's original firmware")):
-            btn = QRadioButton(title)
-            self._sources[key] = btn
-            v.addWidget(btn)
-            panel = panels[key]()
-            self._details.addWidget(panel)
-            btn.toggled.connect(lambda on, w=panel: on and self._show_source(w))
-        self._sources[READY].setVisible(self._prebuilt is not None)
-        self._sources[READY].setEnabled(self._prebuilt is not None)
-        builds = self.table.row() is not None
-        self._sources[LIBRARY].setVisible(builds or not basic)
-        self._sources[LIBRARY].setEnabled(builds)
-        self._sources[LIBRARY].setToolTip("" if builds else "Nothing kept on this computer yet")
-        self._sources[BUILD].setVisible(not basic)
-        self.no_tools = QWidget()
-        nt = QHBoxLayout(self.no_tools)
-        nt.setContentsMargins(24, 0, 0, 0)
-        nt.addWidget(muted("Building isn't set up on this computer. The ready-made firmware doesn't need it."), stretch=1)
-        self.btn_setup_first = QPushButton("Set Up Building…")
-        self.btn_setup_first.clicked.connect(lambda: self._open_setup())
-        nt.addWidget(self.btn_setup_first)
-        v.addWidget(self.no_tools)
-        self._show_build_possible()
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.HLine)
-        v.addWidget(line)
-        v.addWidget(self._details, stretch=1)
-        return page
-
-    def _show_source(self, panel: QWidget) -> None:
-        self._details.setCurrentWidget(panel)
-        if hasattr(self, "btn_next"):
-            self._show_buttons()
-
     # ---- for the main window, which has one flash window at most ----
     @property
     def stage(self) -> str:
@@ -369,336 +286,12 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
     def source(self) -> str:
         return next((k for k, b in self._sources.items() if b.isChecked()), FILE)
 
-    @staticmethod
-    def _text_panel(text: str) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(0, 6, 0, 0)
-        lbl = QLabel(text)
-        lbl.setWordWrap(True)
-        v.addWidget(lbl)
-        v.addStretch(1)
-        return w
-
-    def _file_panel(self) -> QWidget:
-        return self._text_panel(
-            "Choose a .uf2 file, for example one that you built or downloaded. Kloopy looks into the file "
-            "and shows what it finds before anything is flashed.")
-
-    def _library_panel(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(0, 6, 0, 0)
-        self.table = FirmwareTable()
-        self.table.show_rows([r for r in firmware_list.rows(self.model, tel=self.telemetry) if r.entry is not None])
-        self.table.itemDoubleClicked.connect(lambda *_: self.next())
-        v.addWidget(self.table)
-        v.addWidget(muted("To rename, pin or delete them, use the Firmware page."))
-        v.addStretch(1)
-        return w
-
-    def _ready_panel(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(0, 6, 0, 0)
-        self.cmb_variant = QComboBox()
-        for var in self._variants:
-            label = var.name
-            if self._running_variant and var.id == self._running_variant.id:
-                label += "  (running now)"
-            self.cmb_variant.addItem(label, var.id)
-            self.cmb_variant.setItemData(
-                self.cmb_variant.count() - 1, var.description, Qt.ItemDataRole.ToolTipRole
-            )
-        if self._variant is not None:
-            self.cmb_variant.setCurrentIndex(self._variants.index(self._variant))
-        self.cmb_variant.currentIndexChanged.connect(self._on_variant_changed)
-        v.addWidget(self.cmb_variant)
-        self.lbl_variant = QLabel()
-        self.lbl_variant.setWordWrap(True)
-        v.addWidget(self.lbl_variant)
-        v.addStretch(1)
-        self._show_variant()
-        return w
-
-    def _build_panel(self) -> QWidget:
-        model = self.model
-        body = QWidget()
-        v = QVBoxLayout(body)
-        v.setContentsMargins(0, 6, 6, 0)
-        rform = QFormLayout()
-        rrow = QHBoxLayout()
-        self.cmb_recipe = QComboBox()
-        self.cmb_recipe.setToolTip("Saved combinations of firmware and build options for this product")
-        self.cmb_recipe.currentIndexChanged.connect(self._recipe_chosen)
-        rrow.addWidget(self.cmb_recipe, stretch=1)
-        self.btn_recipe_save = QPushButton("Save As…")
-        self.btn_recipe_save.clicked.connect(self._save_recipe)
-        self.btn_recipe_delete = QPushButton("Delete")
-        self.btn_recipe_delete.clicked.connect(self._delete_recipe)
-        self.btn_recipe_import = QPushButton("Import…")
-        self.btn_recipe_import.clicked.connect(self._import_recipe)
-        self.btn_recipe_export = QPushButton("Export…")
-        self.btn_recipe_export.clicked.connect(self._export_recipe)
-        for b in (self.btn_recipe_save, self.btn_recipe_delete, self.btn_recipe_import, self.btn_recipe_export):
-            rrow.addWidget(b)
-        rform.addRow("Recipe:", rrow)
-        self.lbl_recipe = muted("")
-        self.lbl_recipe.hide()
-        rform.addRow("", self.lbl_recipe)
-        self.cmb_kind = QComboBox()
-        self.cmb_kind.addItem("Kloopy's firmware (options below)", fm.KIND_KLOOPY)
-        self.cmb_kind.addItem("Ploopy's original firmware, with VIA", fm.KIND_STOCK)
-        self.cmb_kind.setToolTip(
-            "Ploopy's original firmware is built from Ploopy's QMK source: the board's default "
-            "keymap with VIA. Kloopy's extra settings are not available with it."
-        )
-        self.cmb_kind.currentIndexChanged.connect(lambda _i: self._show_kind())
-        rform.addRow("Firmware:", self.cmb_kind)
-        self.cmb_method = QComboBox()
-        # what a method needs can be long; it must not make the page wider than the window
-        self.cmb_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.cmb_method.setMinimumContentsLength(20)
-        self.cmb_method.currentIndexChanged.connect(lambda _i: self._show_method_note())
-        self.btn_setup = QPushButton("Set Up Building…")
-        self.btn_setup.setToolTip("What each way of building needs, step by step")
-        self.btn_setup.clicked.connect(lambda: self._open_setup(self.cmb_method.currentData() or ""))
-        mrow = QHBoxLayout()
-        mrow.addWidget(self.cmb_method, stretch=1)
-        mrow.addWidget(self.btn_setup)
-        rform.addRow("Build with:", mrow)
-        self.lbl_method = muted("")
-        rform.addRow("", self.lbl_method)
-        self._fill_methods()
-        v.addLayout(rform)
-
-        self.options_box = QGroupBox("Options that are fixed when the firmware is built")
-        form = QFormLayout(self.options_box)
-        self._widgets: Dict[str, QWidget] = {}
-        opts = fb.load_options(model)
-        for opt in fb.options_for(self.model):
-            help_text = fb.option_help(opt, model)
-            if opt.is_bool:
-                w = QCheckBox(opt.label)
-                w.setChecked(bool(opts[opt.key]))
-                form.addRow("", w)
-            else:
-                w = QSpinBox()
-                w.setRange(fb.option_minimum(opt, model), opt.maximum)
-                w.setValue(int(opts[opt.key]))
-                if opt.suffix:
-                    w.setSuffix(opt.suffix)
-                form.addRow(opt.label + ":", w)
-            w.setToolTip(help_text)
-            # visible one-line explanation under each option
-            cap = QLabel(help_text)
-            cap.setWordWrap(True)
-            cap.setStyleSheet("color: palette(placeholder-text); font-size: 85%;")
-            form.addRow("", cap)
-            self._widgets[opt.key] = w
-        hires = self._widgets["hires_scroll"]
-        assert isinstance(hires, QCheckBox)
-        hires.toggled.connect(lambda on: self._widgets["hires_multiplier"].setEnabled(on))
-        self._widgets["hires_multiplier"].setEnabled(hires.isChecked())
-        self.btn_defaults = QPushButton("Defaults")
-        self.btn_defaults.clicked.connect(self._reset_defaults)
-        form.addRow("", self.btn_defaults)
-        v.addWidget(self.options_box)
-        for text in (
-            f"<b>Hardware:</b> {fb.hardware_summary(model)}",
-            "<b>Always included:</b> " + ", ".join(fb.COMMON_FEATURES),
-            *fb.firmware_notes(model),
-        ):
-            v.addWidget(muted(text))
-        v.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(body)
-        return scroll
-
     # ---- the ways to build ----
-
-    def _fill_methods(self, select: str = "") -> None:
-        """What can build here now: any of local QMK, a container or the cloud."""
-        self._methods = fm.available_methods()
-        self.cmb_method.blockSignals(True)
-        self.cmb_method.clear()
-        for m in (fm.METHOD_LOCAL, fm.METHOD_CONTAINER, fm.METHOD_CLOUD):
-            missing = fm.method_missing(m)
-            self.cmb_method.addItem(fm.METHOD_LABELS[m] + (f" — needs {missing}" if missing else ""), m)
-            item = self.cmb_method.model().item(self.cmb_method.count() - 1)  # type: ignore[union-attr]
-            if missing:
-                item.setEnabled(False)
-            note = fm.platform_note(m)
-            if note:
-                item.setToolTip(note)
-        if self._methods:
-            method = select if select in self._methods else self._methods[0]
-            self.cmb_method.setCurrentIndex(self.cmb_method.findData(method))
-        self.cmb_method.blockSignals(False)
-        self._show_method_note()
-
-    def _show_method_note(self) -> None:
-        """Where a cloud build runs: having the GitHub CLI says nothing about being allowed to start one."""
-        repo = fm.github_repo() if self._methods and self.cmb_method.currentData() == fm.METHOD_CLOUD else ""
-        text = f"Builds run in {repo} on GitHub." if repo else ""
-        if repo == resources.DEFAULT_GITHUB_REPO:
-            text += " Only its owner can start them there. Everybody else needs their own copy: “Set Up Building…”."
-        self.lbl_method.setText(text)
-        self.lbl_method.setVisible(bool(text))
-
-    def _show_build_possible(self) -> None:
-        self._sources[BUILD].setEnabled(not self._basic and bool(self._methods))
-        self.no_tools.setVisible(not self._basic and not self._methods)
-
-    def _open_setup(self, method: str = "") -> None:
-        dlg = self._setup = BuildSetupDialog(self, method)
-        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dlg.finished.connect(lambda _r: self._setup_closed())
-        dlg.chosen.connect(self._use_method)
-        dlg.open()
-
-    def _close_setup(self) -> None:
-        if self._setup is not None:
-            self._setup.close()
-
-    def _setup_closed(self) -> None:
-        """Programs may have been installed, or another fork chosen."""
-        self._setup = None
-        if not self.is_busy():
-            self._fill_methods(self.cmb_method.currentData() or "")
-            self._show_build_possible()
-
-    def _use_method(self, method: str) -> None:
-        if self.is_busy():
-            return
-        self._fill_methods(method)
-        self._show_build_possible()
-        if self._sources[BUILD].isEnabled():
-            self._go(PAGE_CHOOSE)  # the check page would still show the choice before
-            self._sources[BUILD].setChecked(True)
-
-    def _check_page(self, telemetry: Optional[LiveTelemetry]) -> QWidget:
-        from .custom_tabs import running_firmware_text
-
-        body = QWidget()
-        v = QVBoxLayout(body)
-        v.setContentsMargins(0, 0, 6, 0)
-        v.addWidget(heading("Is this right?"))
-        now = QGroupBox(f"On {self._called.screen} now".replace("&", "&&") if self._called.name else "On the trackball now")
-        nl = QVBoxLayout(now)
-        if telemetry is not None:
-            text = running_firmware_text(self.model.model_id, telemetry.recipe_id, telemetry.build_date or "",
-                                         telemetry.build_time or "")
-            if telemetry.build_flags is not None:
-                flags = fb.describe_build_flags(telemetry.build_flags, telemetry.build_layer_count or 0)
-                text += f"<br><small>{html.escape(flags)}</small>"
-        elif self._can_backup():
-            text = "Firmware that isn't Kloopy's, for example Ploopy's original."
-        else:
-            text = "No trackball is connected."
-        self.lbl_now = QLabel(text)
-        self.lbl_now.setWordWrap(True)
-        nl.addWidget(self.lbl_now)
-        v.addWidget(now)
-        new = QGroupBox("New firmware")
-        wl = QVBoxLayout(new)
-        self.lbl_new = QLabel()
-        self.lbl_new.setWordWrap(True)
-        wl.addWidget(self.lbl_new)
-        self.lbl_changes = QLabel()
-        self.lbl_changes.setTextFormat(Qt.TextFormat.PlainText)
-        self.lbl_changes.setWordWrap(True)
-        wl.addWidget(self.lbl_changes)
-        self.lbl_warn = QLabel()
-        self.lbl_warn.setWordWrap(True)
-        wl.addWidget(self.lbl_warn)
-        self.chk_sure = QCheckBox(f"I'm sure this firmware is for the {self.model.short_name}")
-        self.chk_sure.toggled.connect(lambda _on: self._show_buttons())
-        wl.addWidget(self.chk_sure)
-        if self.model.experimental:
-            exp = QLabel(
-                "<b>Experimental:</b> Kloopy's firmware for the "
-                f"{self.model.short_name} builds, but has not been tested on a real one yet. "
-                "Keep Ploopy's original firmware at hand."
-            )
-            exp.setWordWrap(True)
-            wl.addWidget(exp)
-        v.addWidget(new)
-        self.chk_flash = QCheckBox("Flash it after building")
-        self.chk_flash.setChecked(True)
-        self.chk_flash.toggled.connect(lambda _on: self._show_buttons())
-        v.addWidget(self.chk_flash)
-        self.chk_restore = QCheckBox(self.RESTORE)
-        self.chk_restore.toggled.connect(lambda _on: self._own_settings and self._no_place_timer.start(0))
-        self._can_restore = self._can_backup()
-        self.chk_restore.setChecked(self._can_restore)
-        self.chk_restore.setEnabled(self._can_restore)
-        self.chk_restore.setToolTip(
-            "Kloopy backs them up right before flashing" if self._can_restore
-            else "No trackball connected, so there is nothing to back up")
-        v.addWidget(self.chk_restore)
-        self.lbl_no_backup = QLabel(
-            "<b>No trackball is connected, so nothing can be backed up.</b> To flash it now you hold a button while "
-            "plugging it in, and that resets it: its buttons, macros and settings will be lost. To keep them, plug "
-            "it in normally before you go on.")
-        self.lbl_no_backup.setWordWrap(True)
-        self.lbl_no_backup.setVisible(not self._can_restore)
-        v.addWidget(self.lbl_no_backup)
-        self.lbl_no_place = QLabel()
-        self.lbl_no_place.setWordWrap(True)
-        self.lbl_no_place.hide()
-        v.addWidget(self.lbl_no_place)
-        v.addWidget(muted("Kloopy backs up the trackball right before flashing and puts back what the flash has "
-                          "reset. If the trackball "
-                          "asks you to confirm, hold one of its buttons for 2 seconds, then let go. Don't unplug it until Kloopy "
-                          "says it's done."))
-        v.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(body)
-        return scroll
 
     _STEPS = (("build", "Build the firmware"), ("backup", "Back up your buttons, macros and settings"),
               ("wait_rp2", "Restart the trackball for flashing and copy the firmware"),
               ("wait_device", "Wait for the trackball and check its firmware"),
               ("restore", "Put your buttons, macros and settings back"))
-
-    def _flash_page(self, basic: bool) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(0, 0, 0, 0)
-        self.status = heading("")
-        v.addWidget(self.status)
-        self.lbl_result = QLabel()
-        self.lbl_result.setWordWrap(True)
-        self.lbl_result.hide()
-        v.addWidget(self.lbl_result)
-        self._step = ""
-        self._step_mark = ""
-        self._step_rows: Dict[str, QLabel] = {}
-        for key, _text in self._STEPS:
-            self._step_rows[key] = QLabel()
-            v.addWidget(self._step_rows[key])
-        self.btn_log = QPushButton("Show Details")
-        self.btn_log.setCheckable(True)
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        mono = QFont("monospace")
-        mono.setStyleHint(QFont.StyleHint.Monospace)
-        self.log.setFont(mono)
-        self.log.setMaximumBlockCount(5000)
-        self.log.setMinimumHeight(150)
-        self.btn_log.toggled.connect(self.log.setVisible)
-        self.btn_log.toggled.connect(lambda on: self.btn_log.setText("Hide Details" if on else "Show Details"))
-        v.addWidget(self.btn_log, alignment=Qt.AlignmentFlag.AlignLeft)
-        v.addWidget(self.log, stretch=1)
-        self.btn_log.setChecked(not basic)
-        self.log.setVisible(not basic)
-        v.addStretch(0 if not basic else 1)
-        return page
 
     # ---- moving between them ----
 
@@ -770,7 +363,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             found.warnings.clear()
         warnings = [f"<b>{html.escape(w)}</b>" for w in found.warnings] + warnings
         if found.known:
-            self.lbl_changes.setText("What changes\n" + "\n".join(f"  •  {c}" for c in found.changes))
+            self.lbl_changes.setText("What changes\n" + "\n".join(f"  •  {c}" for c in found.changes) + self._news(found.news))
         elif self.telemetry is not None and not self._expect_stock:
             self.lbl_changes.setText("Kloopy can't compare this one with what the trackball runs now: it isn't known which "
                                      "options it was built with.")
@@ -784,6 +377,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self.chk_flash.setVisible(building)
         self.lbl_no_place.hide()
         self._no_place_again = True
+        self._show_how()
         self._go(PAGE_CHECK)
         self._no_place_timer.start(0)
 
@@ -835,112 +429,14 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
         self._new_build = (recipe.normalized(self.model), "", method != fm.METHOD_CLOUD)
         self._show_check(about, [NOT_KLOOPY_NOTE] if recipe.stock else [], building=True)
 
-    # ---- options ----
-
-    def options(self) -> Dict[str, fb.OptionValue]:
-        out: Dict[str, fb.OptionValue] = {}
-        for key, w in self._widgets.items():
-            out[key] = w.isChecked() if isinstance(w, QCheckBox) else w.value()  # type: ignore[union-attr]
-        return fb.normalize_options(out, self.model)
-
-    def current_recipe(self) -> fm.Recipe:
-        saved = self.cmb_recipe.currentData()
-        name = saved.name if isinstance(saved, fm.Recipe) else "Custom"
-        kind = self.cmb_kind.currentData() or fm.KIND_KLOOPY
-        opts = {} if kind == fm.KIND_STOCK else self.options()
-        return fm.Recipe(name, self.model.model_id, kind, opts)
-
-    def _apply_recipe(self, recipe: fm.Recipe) -> None:
-        self.cmb_kind.setCurrentIndex(max(0, self.cmb_kind.findData(recipe.kind)))
-        if not recipe.stock:
-            opts = fb.normalize_options(recipe.options, self.model)
-            for opt in fb.options_for(self.model):
-                w = self._widgets[opt.key]
-                if isinstance(w, QCheckBox):
-                    w.setChecked(bool(opts[opt.key]))
-                else:
-                    w.setValue(int(opts[opt.key]))  # type: ignore[union-attr]
-
-    def _reload_recipes(self, select: str = "") -> None:
-        self.cmb_recipe.blockSignals(True)
-        self.cmb_recipe.clear()
-        self.cmb_recipe.addItem("Current options (not saved)", None)
-        for r in fm.list_recipes(self.model.model_id):
-            self.cmb_recipe.addItem(r.name, r)
-            if r.name == select:
-                self.cmb_recipe.setCurrentIndex(self.cmb_recipe.count() - 1)
-        self.cmb_recipe.blockSignals(False)
-        self.btn_recipe_delete.setEnabled(isinstance(self.cmb_recipe.currentData(), fm.Recipe))
-
-    def _recipe_chosen(self, _index: int) -> None:
-        r = self.cmb_recipe.currentData()
-        self.btn_recipe_delete.setEnabled(isinstance(r, fm.Recipe))
-        if isinstance(r, fm.Recipe):
-            self._apply_recipe(r)
-
-    def _save_recipe(self) -> None:
-        cur = self.cmb_recipe.currentData()
-        name, ok = QInputDialog.getText(
-            self, "Save Recipe", "Name for this recipe:", text=cur.name if isinstance(cur, fm.Recipe) else ""
-        )
-        if not ok or not name.strip():
-            return
-        r = self.current_recipe()
-        r.name = name.strip()
-        path = fm.save_recipe(r)
-        self._recipe_note(f"Saved recipe “{r.name}” to {path}")
-        self._reload_recipes(select=r.name)
-
-    def _delete_recipe(self) -> None:
-        r = self.cmb_recipe.currentData()
-        if not isinstance(r, fm.Recipe):
-            return
-        ans = QMessageBox.question(self, "Delete Recipe", f"Delete the recipe “{r.name}”?")
-        if ans == QMessageBox.StandardButton.Yes:
-            fm.delete_recipe(r)
-            self._reload_recipes()
-
-    def _import_recipe(self) -> None:
-        path = file_dialogs.open_file(self, "recipe", "Import Recipe", "Kloopy recipe (*.json)")
-        if not path:
-            return
-        try:
-            r = fm.load_recipe(Path(path))
-        except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Not a Recipe", f"{path}: {exc}")
-            return
-        if r.model_id != self.model.model_id:
-            QMessageBox.warning(
-                self, "Different Product", f"This recipe is for “{r.model_id}”, not the {self.model.short_name}."
-            )
-            return
-        fm.save_recipe(r)
-        self._reload_recipes(select=r.name)
-        self._apply_recipe(r)
-
-    def _export_recipe(self) -> None:
-        r = self.current_recipe()
-        path, _ = file_dialogs.save_file(
-            self, "recipe", "Export Recipe", fm.recipe_path(r).name, "Kloopy recipe (*.json)")
-        if path:
-            import json as _json
-
-            Path(path).write_text(_json.dumps(r.to_json(), indent=2) + "\n")
-            self._recipe_note(f"Exported recipe to {path}")
-
-    def _recipe_note(self, text: str) -> None:
-        self.lbl_recipe.setText(html.escape(text))
-        self.lbl_recipe.show()
-
-    def _reset_defaults(self) -> None:
-        for opt in fb.options_for(self.model):
-            w = self._widgets[opt.key]
-            if isinstance(w, QCheckBox):
-                w.setChecked(bool(opt.default))
-            else:
-                w.setValue(int(opt.default))  # type: ignore[union-attr]
-
     # ---- flow ----
+
+    @staticmethod
+    def _news(news: List[str], most: int = 8) -> str:
+        if not news:
+            return ""
+        more = [f"  •  and {len(news) - most} more, see the changelog"] if len(news) > most else []
+        return "\n\nNew since the firmware on your trackball\n" + "\n".join([f"  •  {n}" for n in news[:most]] + more)
 
     def _append(self, text: str) -> None:
         self.log.moveCursor(QTextCursor.MoveOperation.End)
@@ -1037,7 +533,11 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             self._sha, self._want_recipe, self._built = found.sha256, found.recipe_id or 0, found.built
             want = self._build_recipe.recipe_id if self._build_recipe is not None and not self._expect_stock else None
             if want is not None and found.recipe_id not in (None, want):
-                raise ValueError("it has other options than the ones chosen here. Another build may have been running.")
+                raise ValueError(
+                    "it has other options than the ones chosen here. "
+                    + ("Your copy of Kloopy on GitHub is probably older than this Kloopy and doesn't know one of them. "
+                       "“Set Up Building…” shows how to update it." if self._build_method == fm.METHOD_CLOUD
+                       else "Another build may have been running."))
             self._say(f"Build OK: {found.about}")
         except (OSError, ValueError) as exc:
             self._fail(f"The build didn't produce usable firmware: {exc}", "")
@@ -1051,7 +551,7 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
             except OSError as exc:
                 self._say(f"Could not add the build to the firmware library: {exc}")
         if not self.chk_flash.isChecked():
-            self._finish("✔ Built and kept in the library. Flash it later from “An earlier build, file or backup”.")
+            self._finish("✔ Built and kept in the library. Flash it later: “Something kept on this computer”.")
             return
         self._begin_flash()
 
@@ -1704,10 +1204,19 @@ class BuildFlashDialog(BootHoldMixin, QDialog):
 
     def cancel(self) -> None:
         if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            # its end is no result any more: neither "Build failed" nor a finished build that would be flashed
+            if self._stage == "build":  # not when cancelled before, and it still hasn't ended
+                self._proc.finished.disconnect(self._on_build_finished)
             fm.stop_container(self._build_cmd)
             kill_process_tree(int(self._proc.processId()))  # make -j runs as children of bash
             self._proc.kill()
             self._proc.waitForFinished(3000)
+            if self._stage == "build" and self._build_method == fm.METHOD_CLOUD:
+                stopped = fm.stop_cloud_build(self._build_cmd, self.log.toPlainText())
+                self._fail("Cancelled. Nothing was flashed. " + (
+                    "The build on GitHub was stopped too." if stopped else
+                    "If the build has started on GitHub, it goes on there; it doesn't touch your trackball."), "")
+                return
         if self._stage in ("wait_device", "stalled"):
             restore = self._can_restore and self.chk_restore.isChecked()
             self._fail("Cancelled. The new firmware is already on the trackball, but Kloopy didn't check it"

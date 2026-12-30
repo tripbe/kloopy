@@ -12,13 +12,27 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from . import backup_origin
 from .profiles import ProfileStore, _slugify
 
 KEEP_BACKUPS = 30  # "Tidy up" keeps the newest ones of each trackball
 
 _BACKUP_REASONS = (("pre_flash", "before flashing"), ("pre_undo", "before Undo"),
                    ("pre_import_", "before importing "), ("pre_profile_", "before the profile "),
-                   ("not_written_", "couldn't be written: "))
+                   ("not_written_", "couldn't be written: "), ("pre_factory_reset", "before resetting the button map"),
+                   ("pre_keyboard_layout", "before changing the keyboard layout"), ("pre_training", "before the training"),
+                   ("pre_copy", "before copying from another trackball"),
+                   ("cli_import_", "before importing "))
+_LAYER_REASONS = ((r"pre_kde_layer(\d+)", r"before setting up layer \1 for KDE"),
+                  (r"copy_layer_(\d+)_to_(\d+)", r"before copying layer \1 to layer \2"),
+                  (r"move_layer_(\d+)_to_(\d+)", r"before moving layer \1 to layer \2"),
+                  (r"swap_wheels_layer_(\d+)", r"before swapping the wheels on layer \1"),
+                  (r"restore_layer_(\d+)", r"before restoring the defaults of layer \1"),
+                  (r"clear_layer_(\d+)", r"before clearing layer \1"),
+                  (r"left_hand_layer", r"before converting the left-hand layer"),
+                  (r"(left|right)_wheel_on_layers", r"before changing the \1 wheel on other layers"),
+                  (r"(left|right)_hand", r"before setting up for the \1 hand"),
+                  (r"pre_(.+)", r"before \1"))  # one this version doesn't know
 
 
 def backup_reason(stem: str) -> str:
@@ -27,6 +41,9 @@ def backup_reason(stem: str) -> str:
     for start, words in _BACKUP_REASONS:
         if reason.startswith(start):
             return words + (reason[len(start):] if start.endswith("_") else "")
+    for pattern, words in _LAYER_REASONS:
+        if re.fullmatch(pattern, reason):
+            return re.sub(pattern, words, reason).replace("_", " ")
     return reason.replace("_", " ")
 
 
@@ -38,6 +55,8 @@ class Entry:
     when: str  # "2026-12-24 13:52", sorts as text
     contents: str
     notes: str = ""
+    origin: str = ""  # backups: a mark of the trackball it is from; "" = not known
+    trackball: str = ""  # backups: the name the user had given it
 
 
 _cache: Dict[Path, Tuple[Tuple[int, int], Optional[Entry]]] = {}
@@ -74,15 +93,18 @@ def _read(path: Path, backup: bool) -> Optional[Entry]:
         if path in _cache and _cache[path][0] == key:
             return _cache[path][1]
         entry = None
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         if isinstance(data, dict) and isinstance(data.get("layers"), list):
             try:
                 when = datetime.fromisoformat(str(data.get("created_at", ""))).replace(tzinfo=None)
             except ValueError:
                 when = datetime.fromtimestamp(st.st_mtime)
+            raw = data.get(backup_origin.FIELD)
+            came = raw if backup and isinstance(raw, dict) else {}
             entry = Entry(path, backup_reason(path.stem) if backup else str(data.get("name") or path.stem),
                           str(data.get("device", "aplus")), f"{when:%Y-%m-%d %H:%M}", _contents(data),
-                          "" if backup else str(data.get("notes") or ""))
+                          "" if backup else str(data.get("notes") or ""), str(came.get("id") or ""),
+                          str(came.get("name") or "")[:60])
     except (OSError, ValueError, RecursionError):
         return None
     _cache[path] = (key, entry)
@@ -96,6 +118,12 @@ def entries(store: ProfileStore, backups: bool = False) -> List[Entry]:
     return sorted(found, key=lambda e: (e.when, e.path.name), reverse=True)
 
 
+def unreadable(store: ProfileStore, backups: bool = False) -> List[str]:
+    """The names of the files that are damaged or no profile at all."""
+    folder = store.backups_dir if backups else store.profiles_dir
+    return sorted(p.name for p in folder.glob("*.json") if _read(p, backups) is None and p.exists())
+
+
 def _write(path: Path, data: dict) -> None:
     """Whole or not at all: a full disk must not leave half a profile."""
     tmp = path.with_suffix(".tmp")
@@ -107,7 +135,7 @@ def _write(path: Path, data: dict) -> None:
 
 
 def _load(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def rename(store: ProfileStore, path: Path, name: str) -> Path:
@@ -136,7 +164,7 @@ def add(store: ProfileStore, name: str, data: dict) -> Path:
     new = store.profile_path(name)
     if new.exists():
         raise FileExistsError(f"There is already a profile called '{name}'.")
-    _write(new, {**data, "name": name})
+    _write(new, {**{k: v for k, v in data.items() if k != backup_origin.FIELD}, "name": name})
     return new
 
 
@@ -155,14 +183,15 @@ def set_notes(path: Path, notes: str) -> None:
 
 
 def old_backups(store: ProfileStore, keep: int = KEEP_BACKUPS) -> List[Entry]:
-    """What "Tidy up" removes: all but the newest `keep` of each trackball. Previews that
-    couldn't be written stay: they are the only copy."""
+    """What "Tidy up" removes: all but the newest `keep` of each trackball (of each model, where the
+    file doesn't say which trackball). Previews that couldn't be written stay: they are the only copy."""
     seen: Dict[str, int] = {}
     out = []
     for e in entries(store, backups=True):
         if "_not_written_" in e.path.stem:
             continue
-        seen[e.device] = seen.get(e.device, 0) + 1
-        if seen[e.device] > keep:
+        which = e.origin or e.device
+        seen[which] = seen.get(which, 0) + 1
+        if seen[which] > keep:
             out.append(e)
     return out

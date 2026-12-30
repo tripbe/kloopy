@@ -7,14 +7,13 @@ there is one value per setting. When a hidden setting is in use, a line above th
 
 from __future__ import annotations
 
-from typing import Dict, List, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFormLayout,
     QFrame,
-    QInputDialog,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -38,17 +37,21 @@ EXPERT = "expert"
 
 # key, title, only in expert mode
 PAGES: Tuple[Tuple[str, str, bool], ...] = (
+    ("connect", "Trackball", False),  # only without one: NoTrackballPage
     ("changes", "What changes", False),  # only while a preview is open
     ("buttons", "Buttons", False),
     ("gestures", "Gestures", False),
     ("pointer", "Pointer && Scrolling", False),
     ("leds", "LED ring", False),
+    ("apps", "Layers for programs", False),
     ("profiles", "Profiles", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
-    ("memory", "Trackball Info", False),  # this and the last one are set apart: no settings
+    ("memory", "Trackball Info", False),  # from here on set apart: nothing about buttons and gestures
     ("firmware", "Firmware", False),
+    ("settings", "Settings", False),
 )
+COMPUTER_PAGES = {"connect", "apps", "settings"}  # about this computer: they need no trackball
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
 SIDE_WHEEL_PAGES = {"buttons", "macros", "taphold"}  # where the gesture wheel can stand under it
 PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
@@ -83,6 +86,36 @@ class StatusBadge(QLabel):
         short = ("Connected" if self._full.startswith("VIA")
                  else "Preview without a trackball" if self._full.startswith("Offline") else self._full)
         super().setText(self._full if on else short)
+
+
+class LazyPage(QWidget):
+    """A page that is made when it is first shown, and looks again whenever it is shown after that."""
+
+    def __init__(self, make: Callable[[], QWidget]) -> None:
+        super().__init__()
+        self._make = make
+        self.made: Optional[QWidget] = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+
+    @property
+    def page(self) -> QWidget:
+        if self.made is None:
+            self.made = self._make()
+            self.layout().addWidget(self.made)
+        return self.made
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        if self.made is None:
+            self.page.show()  # added while its parent is being shown, it would wait for the next event
+        elif not event.spontaneous():
+            self.made.refresh()
+        super().showEvent(event)
+
+    def changed(self) -> None:
+        """Another trackball or mode, while the page may be on the screen."""
+        if self.made is not None and self.isVisible():
+            self.made.refresh()
 
 
 class PagesMixin:
@@ -131,6 +164,7 @@ class PagesMixin:
         col.addStretch(1)
         self.pointer_scroll = self._scroll(pointer)
         self.changes_page = ChangesPage()
+        self.changes_page.keepChanged.connect(self._use_side)
         self._connect_conversion()
         buttons = QWidget()
         self._buttons_slot = QVBoxLayout(buttons)
@@ -148,6 +182,9 @@ class PagesMixin:
             "taphold": self._scroll(s["taphold"]),
             "firmware": self._scroll(panel),
             "memory": self._build_info_page(),
+            "connect": self._build_no_trackball(),
+            "apps": self._build_apps_page(),
+            "settings": self._build_settings_page(),
         }
         self.page_index: Dict[str, int] = {}
         self._nav_items: Dict[str, QListWidgetItem] = {}
@@ -175,7 +212,7 @@ class PagesMixin:
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.nav.addItem(item)
             self._nav_items[key] = item
-        self.nav.setFixedWidth(self.nav.fontMetrics().horizontalAdvance("Pointer & Scrolling") + 44)
+        self.nav.setFixedWidth(self.nav.fontMetrics().horizontalAdvance("Layers for programs") + 44)
         self.right_tabs.tabBar().hide()
         self.right_tabs.setDocumentMode(True)
         self.right_tabs.currentChanged.connect(self._on_page_changed)
@@ -189,6 +226,28 @@ class PagesMixin:
         self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
         self.custom_fw_panel.gest_tiles.macroRequested.connect(self.new_macro)
         self.custom_fw_panel.gest_tiles.macroEditRequested.connect(lambda: self.edit_macro())
+
+    def _build_apps_page(self) -> LazyPage:
+        def make() -> QWidget:
+            from .app_layers_page import AppLayersPage
+
+            return AppLayersPage(self)
+        self.apps_page = LazyPage(make)
+        return self.apps_page
+
+    def _build_settings_page(self) -> LazyPage:
+        def make() -> QWidget:
+            from .settings_page import SettingsPage
+
+            return SettingsPage(self)
+        self.settings_page = LazyPage(make)
+        return self.settings_page
+
+    def _open_settings(self, part: object = "") -> None:
+        """part: what to show first, "key_layout" or "background"."""
+        self.show_page("settings")
+        if isinstance(part, str) and part:
+            self.settings_page.page.show_part(part)
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -305,10 +364,10 @@ class PagesMixin:
         if moved or other:
             self._refresh_canvas_and_summary()
         self._update_expert_note()
+        self._refresh_stuck_row()
+        self.experimental_note.setVisible(self.model.experimental and self.page not in COMPUTER_PAGES)
         if self.page == "gestures":
-            from .hud import load_settings
-
-            self.custom_fw_panel.chk_guide.setChecked(load_settings().enabled)
+            self._show_guide_choice()
         self._refresh_basic()
         if self.page == "profiles":
             self._offer_copy()
@@ -420,7 +479,11 @@ class PagesMixin:
         return self.selected_col != before
 
     # ---- what is shown -----------------------------------------------------
+    _page_before = "buttons"  # to go back to when the trackball is there again
+
     def _page_available(self, key: str) -> bool:
+        if key == "connect" or self._no_trackball:
+            return key in COMPUTER_PAGES and (key != "connect" or self._no_trackball)
         if key in EXPERT_PAGES and self.ui_mode != EXPERT:
             return False
         panel, custom = self.custom_fw_panel, self.model.supports_custom_fw
@@ -447,9 +510,14 @@ class PagesMixin:
             on = self._page_available(key)
             self.right_tabs.setTabVisible(index, on)
             self._nav_items[key].setHidden(not on)
-        self._nav_line.setHidden(not expert)
+        self._nav_line.setHidden(not expert or self._no_trackball)
         if not self._page_available(before):
-            self.right_tabs.setCurrentIndex(self.page_index["buttons"])
+            if self._no_trackball:
+                self._page_before = before
+            back = self._page_before if self._page_available(self._page_before) else "buttons"
+            self.right_tabs.setCurrentIndex(self.page_index["connect" if self._no_trackball else back])
+            if not self._no_trackball:
+                self._page_before = "buttons"
         locked = self.model.supports_custom_fw and not self._has_custom_fw
         for bar in self._lock_bars:
             bar.setVisible(locked and expert)
@@ -469,7 +537,6 @@ class PagesMixin:
         self.lbl_experimental.setText(
             f"Kloopy hasn't been tested on a real {self.model.short_name} yet. "
             "<a href='more' style='color:#1f5f90'>What does that mean?</a>")
-        self.experimental_note.setVisible(self.model.experimental)
         self.computer_section.setVisible(self._kde_mouse_supported and expert)
         self.custom_fw_panel.set_expert(expert)
         self.info_page.changed(expert)
@@ -480,7 +547,6 @@ class PagesMixin:
         for w in (self.raw_group, *self.shortcut_extras, self.selection_summary, self.lbl_layer_row,
                   self.preview_bar.btn_save):
             w.setVisible(expert)
-        self.btn_add_layer.setVisible(not expert)
         self.canvas.set_show_codes(expert)
         for w in (self.btn_export, self.btn_live_test, self.btn_overview, self.btn_log):
             w.setVisible(expert)
@@ -493,20 +559,19 @@ class PagesMixin:
             self.log_dock.hide()
         self._on_page_changed(self.right_tabs.currentIndex())
         self._show_no_trackball()
+        self.apps_page.changed()
+        self.settings_page.changed()
 
     # ---- no trackball ------------------------------------------------------
     def _build_no_trackball(self) -> QWidget:
         page = self.no_trackball = NoTrackballPage(self._find_trackballs)
         page.lookAgain.connect(self._look_again)
         page.previewRequested.connect(self._try_without_trackball)
-        page.hide()
         return page
 
     def _show_no_trackball(self) -> None:
-        """The page instead of the others, and only what makes sense there in the top row."""
+        """Without a trackball, only what makes sense then in the top row."""
         off = self._no_trackball
-        self.no_trackball.setVisible(off)
-        self.pages_body.setVisible(not off)
         for w in (self.btn_undo, self.btn_import, self.status_badge):
             w.setVisible(not off)
         if off:
@@ -615,47 +680,22 @@ class PagesMixin:
         self.picker.tiles.set_current(code, gesture, wheel_turn=target in ("cw", "ccw"))
         self.picker.set_selection((layer, col, target), title, note)
 
-    def _set_guide(self, on: bool) -> None:
-        """The gesture guide's own on/off setting; a running guide follows it."""
-        from . import hud, platform_support
-        from .hud_settings_dialog import guide_running
-
-        settings = hud.load_settings()
-        settings.enabled = on
-        hud.save_settings(settings)
-        if on and platform_support.has_screen() and not guide_running():
-            platform_support.start_detached(platform_support.hud_command())
-
     def _unused_layers(self) -> Set[int]:
-        """Layers basic mode leaves out: empty and unnamed ones, and the base layer for the other
-        hand."""
+        """Empty layers without a name of the user's: basic mode shows them greyed."""
         named = self.layer_names_store.get(self.model.model_id, self._names_of)
-        out = {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
-        if 1 in self._fixed_layers():
-            out.add(1 - base_layer(self.model, self._layer_key_cfg()))
-        return out - {self.current_layer}
+        return {i for i, row in enumerate(self.keymap) if i and i not in named and all(kc in (0, 1) for kc in row)}
+
+    def _hidden_layers(self) -> Set[int]:
+        """What basic mode leaves out: the base layer for the other hand."""
+        if 1 not in self._fixed_layers():
+            return set()
+        return {1 - base_layer(self.model, self._layer_key_cfg())} - {self.current_layer}
 
     def _show_used_layers(self) -> None:
-        unused = self._unused_layers()
-        self.layer_bar.set_basic(self.ui_mode == BASIC, unused)
+        hidden = self._hidden_layers()
+        self.layer_bar.set_basic(self.ui_mode == BASIC, hidden, self._unused_layers())
         self.custom_fw_panel.set_layer_titles(
-            [layer_short_name(i, n) for i, n in enumerate(self.layer_names)], unused)
-
-    def _free_layer(self) -> int:
-        """The first empty layer, or -1."""
-        fixed = self.layer_bar.fixed
-        return next((i for i in sorted(self._unused_layers()) if i not in fixed), -1)
-
-    def _add_layer(self) -> None:
-        free = self._free_layer()
-        if free < 0:
-            self._report("Every layer is in use.", 5000)
-            return
-        name, ok = QInputDialog.getText(self, "New layer", "Name of the layer, for example “Video”:")
-        if ok and name.strip():
-            self._set_layer_name(free, name)
-            self.layer_combo.setCurrentIndex(free)
-            self._report(f"“{name.strip()}” is ready. Give a button “Go to a layer…” to get there.", 8000)
+            [layer_short_name(i, n) for i, n in enumerate(self.layer_names)], hidden)
 
     def _show_firmware_info(self) -> None:
         dlg = FirmwareInfoDialog(self.model, self, expert=self.ui_mode == EXPERT)
@@ -677,6 +717,10 @@ class PagesMixin:
                 if (e.caps_trigger, e.num_trigger, e.scroll_trigger, e.layer_a, e.layer_b) != (
                         off.caps_trigger, off.num_trigger, off.scroll_trigger, off.layer_a, off.layer_b):
                     out.append("drag scroll that starts by itself")
+                if e.vertical_pct != 100:
+                    out.append(f"vertical speed ({e.vertical_pct} %)")
+                if e.accel_smooth_ms and cfg.hardware.accel_enabled:
+                    out.append(f"averaged acceleration ({e.accel_smooth_ms} ms)")
                 if e.wiggle_toggle:
                     out.append("wiggle the ball for drag scroll")
                 if e.straighten_pct:

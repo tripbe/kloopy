@@ -18,6 +18,7 @@ datas = [
     (str(REPO / "firmware" / "variants.json"), "firmware"),  # ready-made variants: names, fingerprints
     (str(REPO / "firmware" / "prebuilt"), "firmware/prebuilt"),
     (str(REPO / "LICENSE"), "."),
+    (str(REPO / "CHANGELOG.md"), "."),  # what is new in the firmware (firmware_news.py)
     (str(REPO / "THIRD_PARTY_NOTICES.md"), "."),
     (str(REPO / "LICENSES"), "LICENSES"),
     (str(REPO / "kloopy" / "kloopy" / "data"), "kloopy/data"),  # presets.json (macro_presets.py)
@@ -27,7 +28,7 @@ a = Analysis(
     [str(REPO / "packaging" / "windows" / "kloopy_entry.py")],
     pathex=[str(REPO / "kloopy")],
     datas=datas,
-    hiddenimports=["hid", "kloopy.cloud_build", "usb.backend.libusb1", "libusb_package"],
+    hiddenimports=["hid", "kloopy.cloud_build", "usb.backend.libusb1", "libusb_package", "PyQt6.QtSvg"],
     excludes=["tkinter", "unittest", "pydoc_data", "PyQt6.QtWebEngineCore", "PyQt6.QtQml",
               "PyQt6.QtQuick", "PyQt6.QtMultimedia", "PyQt6.QtPdf", "PyQt6.Qt3DCore"],
     noarchive=False,

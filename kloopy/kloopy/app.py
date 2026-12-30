@@ -164,7 +164,7 @@ def run_cli_import(in_path: Path, device_id: Optional[str] = None) -> int:
         backup = ProfileStore().save_full_backup(
             Profile(name="", keymap=current, layer_names=list(info.model.layer_names[: len(current)]),
                     device=info.model.model_id, custom_config=settings,
-                    macros=current_macros if any(m.steps for m in current_macros) else None),
+                    macros=current_macros if info.macro_count else None),
             label=f"cli_import_{in_path.stem}",
         )
         dev.set_keymap(profile.keymap[: info.layer_count])

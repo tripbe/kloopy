@@ -27,11 +27,12 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from . import button_messages, ring_icons
 from .plain_text import QMessageBox, plain
 from .custom_channel import CustomChannelClient, CustomFwConfig, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
-from .hid_device import HidDeviceError, MockPloopyDevice
+from .hid_device import MockPloopyDevice
 from .keycodes import (
     QK_DF,
     QK_LAYER_TAP_MIN,
@@ -51,6 +52,7 @@ from .macros import (
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
     MacroNames,
+    MacroSlot,
     encode_buffer,
     load_action_names,
     macro_title,
@@ -73,6 +75,7 @@ class TrackballSnapshot:
     layer_names: Dict[int, str]
     action_names: Dict[int, str]
     layer_action_names: Dict[int, Dict[int, str]]
+    messages: Optional[Dict[int, Dict[button_messages.Key, str]]] = None  # button texts; None: leave them alone
 
     def key(self) -> str:
         """Equal for two snapshots with the same content."""
@@ -137,8 +140,9 @@ def compare(old: TrackballSnapshot, new: TrackballSnapshot) -> Changes:
         db.wheels.layers = copy.deepcopy(ca.wheels.layers)
         ch.settings = da != db.to_dict()
     ma, mb = old.profile.macros or [], new.profile.macros or []
+    none = MacroSlot().to_dict()  # no list at all is the same as empty macros
     ch.macros = [i for i in range(max(len(ma), len(mb)))
-                 if (ma[i].to_dict() if i < len(ma) else None) != (mb[i].to_dict() if i < len(mb) else None)]
+                 if (ma[i].to_dict() if i < len(ma) else none) != (mb[i].to_dict() if i < len(mb) else none)]
     ch.names = (old.layer_names, old.action_names, old.layer_action_names) != (
         new.layer_names, new.action_names, new.layer_action_names)
     return ch
@@ -285,6 +289,7 @@ class PreviewState:
     snapshot: TrackballSnapshot  # the trackball when the preview began
     mapping: Optional[Dict[int, int]]  # file layer → target; None = the whole profile
     baseline: Optional[TrackballSnapshot] = None  # the same, as the simulated trackball reports it
+    filled: Optional[TrackballSnapshot] = None  # with the file on top, before the user's own edits
     applied: str = ""  # TrackballSnapshot.key() before the user's own edits
     notes: List[str] = field(default_factory=list)
     reach: Optional[int] = None  # layer 0 column that leads to the new layer
@@ -362,6 +367,8 @@ class PreviewMixin:
             bool(self.device.connected),
         )
         self._preview = PreviewState(profile, path, live, snapshot, mapping, conversion=conversion)
+        # they belong to this computer: a file from elsewhere doesn't change them unless the user wants it
+        self.changes_page.chk_kde.setChecked(Path(self.store.base_dir).resolve() in Path(path).resolve().parents)
         try:
             self._fill_preview()
         except Exception as exc:
@@ -377,7 +384,7 @@ class PreviewMixin:
     def _fill_preview(self) -> None:
         """(Re)build the simulated trackball: the real one's state, then the file."""
         st = self._preview
-        st.baseline = None  # no comparing while it is being filled
+        st.baseline = st.filled = None  # no comparing while it is being filled
         st.show_now = False
         snap, model = st.snapshot, self.model
         old_tmp, st.tmp = st.tmp, tempfile.TemporaryDirectory(prefix="kloopy-preview-")
@@ -393,6 +400,7 @@ class PreviewMixin:
         for layer, names in snap.layer_action_names.items():
             save_layer_action_names(model.model_id, layer, names, base)
         set_action_names(snap.action_names)
+        button_messages.save(snap.messages or {}, model.model_id, "", base)
 
         custom = snap.profile.custom_config is not None or (
             not st.live.connected and st.profile.custom_config is not None)
@@ -403,6 +411,8 @@ class PreviewMixin:
             simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0,
             more_settings=like is not None and like.more is not None)
         dev.modes = like is None or like.long is not None or ("extras", "mode_idle_s") not in like.unsaid
+        dev.button_end = like is None or ("extras", "button_ends_gestures") not in like.unsaid
+        dev.pointer_extras = like is None or ("extras", "vertical_pct") not in like.unsaid
         info = getattr(st.live.device, "info", None)
         if info is not None and st.live.connected:
             dev.info = replace(dev.info, macro_count=info.macro_count, macro_buffer_size=info.macro_buffer_size)
@@ -432,7 +442,8 @@ class PreviewMixin:
         st.notes = [*getattr(st.profile, "import_notes", ()), *self._import_notes]
         self._undo_stack = []
         self.btn_undo.setEnabled(False)
-        st.applied = self._snapshot().key()
+        st.filled = self._snapshot()
+        st.applied = st.filled.key()
         if st.mapping:
             self.layer_combo.setCurrentIndex(min(st.mapping.values()))
         elif st.target is not None:  # one converted layer
@@ -565,6 +576,9 @@ class PreviewMixin:
         st.mapping = None if mapping == "all" else mapping
         self._fill_preview()
 
+    def _is_reach(self, col: int) -> bool:
+        return self.keymap[0][col] == QK_TG | self._preview.target
+
     def _preview_set_reach(self, col: Optional[int]) -> None:
         """Put "Toggle layer" on a layer 0 button or gesture, and take it back from the last one."""
         st = self._preview
@@ -603,7 +617,9 @@ class PreviewMixin:
         if st.conversion is not None:
             self._show_conversion(st.conversion, now)
         else:
-            self.changes_page.show_changes(describe_changes(st.baseline, now, ch, st.notes))
+            self.changes_page.show_changes(describe_changes(
+                st.baseline, now, ch, st.notes, st.filled, self._keep_choices(now)))
+        self.changes_page.show_kde(self._kde_changes())
         self._show_check_marks(now, not st.show_now)
         if st.show_now:
             self._paint_now()
@@ -653,6 +669,16 @@ class PreviewMixin:
         custom = self._preview.snapshot.profile.custom_config is not None and live.client is not None
         return keymap, live.client.read_all().to_dict() if custom else None
 
+    def _kde_changes(self) -> List[str]:
+        st = self._preview
+        if st is None or st.mapping is not None or st.profile.kde_mouse is None or not self.kde_mouse.available:
+            return []
+        return self.kde_mouse_settings.differences(st.profile.kde_mouse)
+
+    def _kde_from_preview(self):
+        """The file's KDE mouse settings, if they differ from this computer's and the user wants them."""
+        return self._preview.profile.kde_mouse if self._kde_changes() and self.changes_page.chk_kde.isChecked() else None
+
     def _commit_text(self, new: TrackballSnapshot, ch: Changes) -> str:
         """What will be written (security review, finding 3: macros that type or press system
         shortcuts are named, because files can come from the internet)."""
@@ -671,7 +697,8 @@ class PreviewMixin:
         if ch.macros:
             filled = [i for i in ch.macros if i < len(macros) and macros[i].steps]
             lines.append(f"{len(ch.macros)} macro(s)" + (": " + ", ".join(
-                macros[i].name or f"Macro {i}" for i in filled) if filled else ""))
+                macros[i].name or f"Macro {i}" for i in filled) if filled else "")
+                + (f"; {len(ch.macros) - len(filled)} removed" if len(filled) < len(ch.macros) else ""))
             risky = [macros[i].name or f"Macro {i}" for i in filled if risky_steps(macros[i].steps)]
             if risky:
                 lines.append(f"⚠ Typing text or system shortcuts: {', '.join(risky)}")
@@ -682,7 +709,7 @@ class PreviewMixin:
             lines.append("Settings (gestures, long flicks, drag actions, wheel keys, tap/hold slots, LEDs, DPI)")
         if ch.names:
             lines.append("Names")
-        if st.mapping is None and st.profile.kde_mouse is not None and self.kde_mouse.available:
+        if self._kde_from_preview() is not None:
             lines.append("KDE mouse settings of this computer")
         if st.target and st.reach is None and not ways_to(new, st.target):
             lines.append(f"\nNothing leads to layer {st.target} yet (see \"Get there with\").")
@@ -696,7 +723,7 @@ class PreviewMixin:
         self._flush_preview_edits()
         new = self._snapshot()
         ch = compare(st.baseline, new)
-        whole_kde = st.profile.kde_mouse if st.mapping is None else None
+        whole_kde = self._kde_from_preview()
         if not ch and whole_kde is None:
             self._report("The preview is the same as the trackball: nothing to write.", 5000)
             return False
@@ -720,7 +747,7 @@ class PreviewMixin:
         now = replace(st.snapshot.profile, keymap=keymap,
                       custom_config=None if config is None else CustomFwConfig.from_dict(config))
         try:  # before leaving the preview: without a backup it stays open, with everything changed in it
-            backup = st.live.store.save_full_backup(now, f"pre_import_{st.path.stem}")
+            backup = st.live.store.save_full_backup(now, f"pre_import_{st.path.stem}", self._serial)
         except OSError as exc:
             self._warn("Backup Not Saved", f"Nothing was written, because the backup couldn't be saved first: {exc}\n"
                                            "The preview stays open.")
@@ -732,6 +759,8 @@ class PreviewMixin:
             self._setup_seen = None  # half of it is there: not a setup to remember
         elif ok and st.conversion is not None and st.conversion.switched:
             self._learn_switch(st.conversion.original, new.profile, st.conversion.entries)
+        elif ok and st.conversion is not None and st.conversion.leaving:
+            self._remember_before_leaving(st.conversion.original)
         elif ok:
             self._setup_seen = ()  # saved here, not just read
         self.layer_combo.setCurrentIndex(layer)
@@ -765,6 +794,8 @@ class PreviewMixin:
             custom_config=new.profile.custom_config if ch.config else None))
         if ch.names:
             self._store_names(new)
+        if st.profile.icons:
+            ring_icons.fill_in(st.profile.icons, self.model.model_id, self._names_of, self.store.base_dir)
         self._refresh_canvas_and_summary()
         self._report(f"'{st.profile.name}' is on the trackball"
                      + (f"; not written: {', '.join(left_out)}" if left_out else "")

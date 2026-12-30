@@ -30,11 +30,14 @@ import tempfile
 import time
 import uuid
 
+from .platform_support import NO_WINDOW
+
 WORKFLOW = "build-recipe.yml"
 
 
 def _gh(*args: str, capture: bool = True) -> str:
-    res = subprocess.run(["gh", *args], capture_output=capture, text=True)
+    # without capture, NO_WINDOW would lose gh's output on Windows: it isn't passed on then
+    res = subprocess.run(["gh", *args], capture_output=capture, text=True, creationflags=NO_WINDOW if capture else 0)
     if res.returncode != 0:
         msg = (res.stderr or res.stdout or "").strip() if capture else ""
         raise SystemExit(f"gh {' '.join(args[:2])} failed: {msg}")
@@ -67,7 +70,7 @@ def _remote_branch_sha(repo: str, ref: str) -> str:
     try:
         res = subprocess.run(
             ["gh", "api", f"repos/{repo}/branches/{ref}", "--jq", ".commit.sha"],
-            capture_output=True, text=True,
+            capture_output=True, text=True, creationflags=NO_WINDOW,
         )
     except OSError as exc:  # gh isn't installed: can't check
         raise SystemExit(f"gh api failed: {exc}") from None
@@ -92,7 +95,8 @@ def missing_branch_message(repo: str, ref: str) -> str:
 def _local_head() -> str:
     try:
         return subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10,
+            creationflags=NO_WINDOW,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -101,7 +105,8 @@ def _local_head() -> str:
 def _current_branch() -> str:
     try:
         return subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10,
+            creationflags=NO_WINDOW,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -162,6 +167,46 @@ def find_run(runs, request: str, ref: str, since: datetime):
     return "", pending
 
 
+LOST_S = 10 * 60    # GitHub can't be reached for this long: give up
+
+
+def _patiently(*args: str) -> str:
+    """A gh command that only reads, tried again while the connection is away."""
+    waited, told = 0, False
+    while True:
+        try:
+            return _gh(*args)
+        except SystemExit as exc:
+            if waited >= LOST_S or not _connection_lost(str(exc)):
+                raise
+        if not told:
+            print("GitHub can't be reached; trying again …", flush=True)
+            told = True
+        time.sleep(10)
+        waited += 10
+
+
+def _connection_lost(message: str) -> bool:
+    text = message.lower()
+    return any(w in text for w in (
+        "error connecting", "could not resolve", "no such host", "timeout", "timed out", "connection re", "network is",
+        "tls handshake", "unexpected eof", "http 500", "http 502", "http 503", "http 504", "no route to host", "dial tcp"))
+
+
+def wait_for(run_id: str, repo: str) -> bool:
+    """Until the run is over. True: it succeeded. "gh run watch" also ends when the connection drops, so the run
+    itself is asked how it went."""
+    while True:
+        # no NO_WINDOW: its output belongs in the build log, see _gh
+        res = subprocess.run(["gh", "run", "watch", run_id, "-R", repo, "--exit-status", "-i", "10"])
+        if res.returncode == 0:
+            return True
+        run = json.loads(_patiently("run", "view", run_id, "-R", repo, "--json", "status,conclusion"))
+        if run.get("status") == "completed":
+            return run.get("conclusion") == "success"
+        time.sleep(5)
+
+
 def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
     from . import firmware_builder as fb
     from . import firmware_manager as fm
@@ -210,7 +255,7 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
     while True:
         time.sleep(3)
         waited += 3
-        runs = json.loads(_gh(
+        runs = json.loads(_patiently(
             "run", "list", "-R", repo, "-w", WORKFLOW, "-L", "20",
             "--json", "databaseId,displayTitle,createdAt,event,headBranch,status",
         ))
@@ -227,11 +272,15 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
     if not run_id:
         raise SystemExit("The cloud build did not start (no run found). Check the repo's Actions tab.")
     print(f"Build running: https://github.com/{repo}/actions/runs/{run_id}", flush=True)
-    res = subprocess.run(["gh", "run", "watch", run_id, "-R", repo, "--exit-status", "-i", "10"])
-    if res.returncode != 0:
+    try:
+        good = wait_for(run_id, repo)
+    except SystemExit as exc:
+        raise SystemExit(f"{exc}\nKloopy lost sight of the build. It may still finish: "
+                         f"https://github.com/{repo}/actions/runs/{run_id}") from None
+    if not good:
         raise SystemExit(f"The cloud build failed. Log: gh run view {run_id} -R {repo} --log-failed")
     with tempfile.TemporaryDirectory() as tmp:
-        _gh("run", "download", run_id, "-R", repo, "-n", f"kloopy-recipe-{request}", "-D", tmp)
+        _patiently("run", "download", run_id, "-R", repo, "-n", f"kloopy-recipe-{request}", "-D", tmp)
         files = list(Path(tmp).rglob("*.uf2"))
         if len(files) != 1:
             raise SystemExit(f"Expected one .uf2 in the download, found {len(files)}")

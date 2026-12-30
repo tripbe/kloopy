@@ -40,6 +40,10 @@ from .custom_channel import (
     CAP3_MODES,
     CAP3_MORE,
     CAP3_VALID,
+    CAP4_BUTTON_ENDS_GESTURES,
+    CAP4_BUTTON_EVENTS,
+    CAP4_POINTER,
+    EVT_BUTTON,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
     CMD_CUSTOM_SAVE,
@@ -64,11 +68,9 @@ from .custom_channel import (
     SAVE_OP_BOOTLOADER,
     SAVE_OP_RELOAD,
     SAVE_OP_RESET_DEFAULTS,
-    VAL_GESTURES,
     VAL_HARDWARE,
     VAL_EVENTS,
     VAL_INFO,
-    VAL_LEDS_LAYERS,
     VAL_RUNTIME,
     VAL_SYSINFO,
     LONG_DEFAULT,
@@ -77,7 +79,6 @@ from .custom_channel import (
     VAL_LONG,
     VAL_MORE,
     VAL_TAPHOLD,
-    VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
     is_event_report,
 )
@@ -449,14 +450,6 @@ def _open_transport(path: str):
     if hid_backend() == "hidapi":
         return _HidapiTransport(path)
     return _HidrawTransport(path)
-
-
-def find_aplus_via_hidraw() -> Optional[str]:
-    """Locate the /dev/hidraw* node for a connected Ploopy A+ Trackball."""
-    for dev in list_connected_ploopy_devices():
-        if dev.model.model_id == "aplus":
-            return dev.path
-    return None
 
 
 def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[DiscoveredDevice]:
@@ -848,6 +841,10 @@ class MockPloopyDevice:
         self._rt_drag_scroll = False
         self._rt_sniper = False
         self.build_date = "2026-12-25"  # "": firmware from before the third capability byte
+        # False: firmware from before 0.8.9
+        self.button_end = True
+        self.pointer_extras = True
+        self.button_events = True
         self.modes = True  # False: firmware from before CAP3_MODES (0.7)
         self.ball_mode = 0  # BALL_*
         self.build_time = ""  # "23:43"; "": firmware from before 0.6
@@ -1044,7 +1041,9 @@ class MockPloopyDevice:
                 pkt[16], pkt[17] = (dpi_max >> 8) & 0xFF, dpi_max & 0xFF
                 pkt[8] = self.active_layer & 0xFF
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0) | self.ball_mode << 4
-                pkt[18] = 0x03  # build flags: hi-res + matrix test
+                pkt[18] = 0x03 | (  # hi-res + matrix test
+                    (CAP4_BUTTON_ENDS_GESTURES if self.button_end else 0) | (CAP4_POINTER if self.pointer_extras else 0)
+                    | (CAP4_BUTTON_EVENTS if self.button_events and self.events_supported else 0))
                 pkt[19] = 8  # layer count
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
                 dpi_idx = hw[6] if hw else 1
@@ -1163,6 +1162,14 @@ class MockPloopyDevice:
         if layer != self.active_layer:
             self.active_layer = layer
             self._emit(EVT_LAYER, bytes([layer & 0xFF, 1 if by_wheel else 0]))
+
+    def simulate_button(self, button: int, what: int = 0) -> None:
+        """A button's action starts (custom_channel.BUTTON_*). Like the firmware, it says which layer it is from."""
+        layer = self.active_layer
+        if self._keymap[layer][button] == 1:  # transparent
+            layer = 0
+        if self.button_events:
+            self._emit(EVT_BUTTON, bytes([button, layer, what]))
 
     def read_event(self) -> Optional[bytes]:
         """Next queued event report, or None."""

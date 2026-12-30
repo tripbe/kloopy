@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 import math
 from typing import Any, Dict, List, Optional
 
-from .devices import DeviceModel, MODEL_APLUS, PLOOPY_VID
+from .devices import DeviceModel, MODEL_APLUS
 
 KWIN_SERVICE = "org.kde.KWin"
 KWIN_MANAGER_PATH = "/org/kde/KWin/InputDevice"
@@ -39,6 +39,18 @@ class KdeMouseSettings:
             "middle_emulation": bool(self.middle_emulation),
             "left_handed": bool(self.left_handed),
         }
+
+    def differences(self, new: "KdeMouseSettings") -> List[str]:
+        """What `new` changes, in plain words: "Scroll speed: 1 → 1.5"."""
+        names = {"scroll_factor": "Scroll speed", "natural_scroll": "Reversed scrolling",
+                 "pointer_acceleration": "Pointer speed", "flat_acceleration": "Acceleration switched off",
+                 "middle_emulation": "Middle click with left + right", "left_handed": "Left-handed buttons"}
+
+        def text(value: Any) -> str:
+            return ("on" if value else "off") if isinstance(value, bool) else f"{value:g}"
+
+        a, b = self.to_dict(), new.to_dict()
+        return [f"{name}: {text(a[key])} → {text(b[key])}" for key, name in names.items() if a[key] != b[key]]
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "KdeMouseSettings":

@@ -6,6 +6,7 @@
   "altgr": {"#": "3", "{": "4", "[": "5", "|": "6", "\\": "8", "^": "9", "@": "0", "]": "-", "}": "=", "€": "e"},
   "altgr_shift": {},
   "dead": "¨",
+  "printed": {"[": "^"},
   "xkb": ["fr"],
   "windows": ["040C"],
   "note": "Without ~ and `: dead keys on Windows, but not on Linux. ^ has a second key that is dead on both."

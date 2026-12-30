@@ -3,6 +3,107 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.8.9 (not released yet)
+
+- **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as
+  Ctrl+End, Win+S as Ctrl+S and Win+Left as Home, after "Convert for Another System…" and also with "Switch to …". Kloopy
+  now remembers what this computer had before you convert, and puts exactly that back.
+- **Gesture guide: the full name in the middle of the ring.** Roll towards a gesture, and its name shows there in full,
+  also for long flicks. The layer moves to a small line above it. The Minimal style now shows the long flick's action, too.
+  The name already shows, fainter, while you roll towards a gesture, and turns solid when it would fire. In the guide's
+  settings, "Name in the middle" changes that or switches it off.
+- **Gesture guide: long names are cut less often.** A name that is too wide for its box gets a little smaller first. On
+  Windows, "Prev Desktop" was shown as "Prev D…".
+- **Gesture guide: themes.** Choose Nord, Solarized, Dracula or Breeze, or make your own: colours, how solid the background
+  and the buttons are (the background down to nothing), line widths, corners and font. Kloopy warns when text is hard to
+  read. Themes are small files you can export and share.
+- **Gesture guide: icons.** Show icons, names or both. Actions such as Copy or Undo have built-in icons, a macro that
+  opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
+- **A layer for the program in front** (experimental, KDE Plasma on Wayland, macOS and Windows): for example your Media layer whenever VLC is
+  in front, and back again afterwards. The guide can say so on the screen or ask first, and waits a moment so that Alt+Tab
+  past a program switches nothing. Nothing is stored on the trackball. Set it up on the page "Layers for programs".
+- **The gesture guide is optional.** Kloopy asks before it starts for the first time; if you use it already, nothing
+  changes. Switched off, it no longer stays in the background or starts at login. The ring and the layers for programs
+  can be used without each other.
+- **Gesture guide: Esc closes the ring** that stays open for gestures without a held button (KDE Plasma on Wayland, macOS, Windows).
+  Esc switches those gestures off on the trackball, also learn and practice. Only while that ring is open do other
+  programs not get Esc; it is given back when the ring closes, and also if the guide crashes. Switch it off in the guide's
+  settings.
+- **Gesture guide: the ring held open no longer greys out** while the ball rests, which made it look switched off. Fading
+  it is now a setting ("Fade the ring held open while the ball rests"), and then it stays more visible than before. With
+  Esc taken, the ring says "Esc to end".
+- **Copy and paste in a terminal** (Ctrl+Shift+C, Ctrl+Shift+V) are ready-made actions. With "Layers for programs" the same
+  button can copy in a terminal, too, without ending the running program.
+- **GNOME's own shortcuts:** Kloopy can convert a setup to and from GNOME, and on GNOME it offers macros, Tap / Hold actions
+  and system switching that fit. GNOME used to be treated like KDE.
+- Fixed: on a Mac the wheel's quick choices "Zoom" and "Undo / Redo" used Ctrl instead of Cmd, and on Windows "Redo" was
+  the wrong shortcut. In the list of actions, Windows now has "Redo (Ctrl+Y)" first.
+- **Separate vertical speed** (firmware): the pointer can move slower or faster up and down than sideways, from 25 % to
+  250 %. Slow movements aren't lost. 100 % is as before.
+- **Steadier acceleration** (firmware): the acceleration can go by an average of the last few milliseconds instead of each
+  single report, so the pointer's speed jumps less. The movement itself isn't delayed. Off by default.
+- **Messages for buttons** (firmware): the gesture guide can show a short text of your own when you press a button, such as
+  "Copy" or "Screenshot", with Tap / Hold for each action. You type it below the actions on the Buttons page. The trackball
+  only tells which button it was, never the key; the texts stay on your computer. "Copied" now also counts a copy with a
+  button.
+- **Any trackball button can end "Gestures on / off"** (firmware): a setting, off by default. The button that ends it does
+  nothing else, as with "Learn gestures". Layers where the ball makes gestures are left out, as you need their buttons.
+- **Settings is a page now,** last in the list on the left, instead of a window behind a button. "Layers for programs" is
+  a page too. Both also work without a trackball.
+- **Preview of a file: keep single buttons of yours.** Right-click a button, gesture or wheel and choose "Keep mine", or tick
+  it under "What changes". "Use the file's" brings the file's action back.
+- **Basic mode shows every layer,** the empty ones in grey. They replace the "+ Layer" button.
+- **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
+  have rolled far enough for the short one.
+- **Kloopy shows the keys of your keyboard.** With a German layout the on-screen keyboard, buttons and lists show Ö, Ü and <,
+  in their real places, and the search finds them. For signs such as @ it offers a macro. A line below the keyboard says
+  which layout is used and lets you change it. With a US keyboard nothing else changes, and what is stored stays the same.
+- **On a Mac** it says Option and Cmd everywhere.
+- **Macros have their name and an icon in the Assign pane:** rename a macro where you assign it, and choose its icon for the
+  gesture guide. Tap / Hold slots, layer switches and long flicks can have an icon too. Kloopy says when the ring shows it.
+- **Replace a saved profile with the current state** (Profiles page, More). Backups say in plain words why they were made,
+  and files that can't be read are named.
+- **Carry a profile over to another model,** for example from the A+ to the Adept. Open the file or saved profile; Kloopy asks
+  which button becomes which and suggests the ones that do the same job. Gestures, macros, Tap / Hold slots, names and
+  settings come along. Wheels, LEDs and the sensor's angle stay as they are. You see it all in a preview first.
+- **Layer files take their Tap / Hold slots along,** with the macros those slots run. Importing puts them into free slots.
+  The import window also says when a file has long flicks, and when your firmware can't use them.
+- **"Update…" says what is new** in the firmware since the one on your trackball.
+- **Building the firmware on a Mac** works and is documented (docs/BUILD_MACOS.md). Kloopy finds the compiler from QMK's
+  installer by itself, and the build scripts no longer need Linux-only commands.
+- **Build the firmware on Windows with Docker:** a step-by-step guide (docs/BUILD_WINDOWS.md). Kloopy now says what to do if
+  its folder is a git worktree, which the container can't build from there.
+- Fixed: on Windows, "Set Up Building…" in the installed app opened terminal windows again and again.
+- Fixed: Cancel during a build on GitHub didn't stop it there, and Cancel showed "Build failed" first.
+- "Set Up Building…" in the installed app says that it can only build on GitHub, and how to build on your own computer.
+- The first download for a build says that it takes several minutes, and Kloopy names the real disk space a container build
+  needs.
+- Fixed: with "Layers for programs", the trackball could stay on a program's layer after you left the program.
+- **Building on GitHub copes with a lost connection:** Kloopy asks GitHub how the build went instead of calling it failed.
+  Cancel also stops the build on GitHub.
+- **Backups say which trackball they are from,** by the name you gave it, and "Tidy Up" keeps the newest 30 of each trackball,
+  not of each model. The file doesn't hold the serial number. The icons you chose from Kloopy's own set are in it too.
+- Profile names in any language keep their letters in the file name, and files saved by Windows editors open.
+- **Restoring a backup is exact now.** Macros and names you added later go, and the preview lists them. Before, they stayed
+  and the preview said nothing differs. The same goes for your saved profiles. Files you export never delete anything of the
+  person who imports them. Backups made by older versions don't say whether there were macros; Kloopy tells you then.
+- **Profiles and exports are never saved without your macros silently.** If they can't be read, Kloopy asks.
+- **Export:** you can leave the macros out, and see which ones type text that others could read. The text for usevia.app files
+  said that they hold the button map only; they hold the macros too.
+- **Mouse settings of the computer (KDE) in a file** are listed under "What changes", with a choice. They are off for files
+  that aren't your own profiles.
+- **Flashing from Ploopy's original firmware:** Kloopy shows before you start that you have to unplug the trackball and hold a
+  button. It used to say "Don't unplug it".
+- **Build recipes** with similar names no longer replace each other, and a changed recipe isn't shown under the old name.
+- **Firmware backups** in the list show when they were made and the trackball's name.
+- **Recording a shortcut** works with keys such as ö, ß and < if your layout is chosen in the settings, and with signs that
+  need Shift. If a key can't be recorded, Kloopy says so.
+- **Preview of a file:** the text of macros made for another keyboard layout is shown as it is typed.
+- **Switching systems and Mod-Tap keys:** for a key that holds Ctrl and taps a letter, Kloopy now offers the version with
+  Cmd on a Mac, and the other way round. Before, it only listed the key.
+- **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose
+  keymap the drag-scroll straightening goes back to.
+
 ## 0.8.0 (2026-12-29)
 
 - **More keyboard layouts for text in macros:** Belgian, Brazilian, Danish, Italian, Norwegian, Polish, Portuguese,

@@ -35,6 +35,19 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(sw.system_of(c.convert_setup(p, L, W).profile), W)
         self.assertEqual(sw.system_of(c.convert_setup(p, L, M).profile), M)
 
+    def test_kde_or_gnome(self):
+        def likely(*keys):
+            setup = kde()
+            setup.keymap = [[k(key) for key in keys]]
+            setup.macros = []
+            setup.custom_config = None
+            return sw.likely_systems(setup)
+        self.assertEqual(likely("LGUI(KC_W)", "LGUI(KC_PGUP)"), [L])
+        self.assertEqual(likely("LGUI(KC_H)", "LGUI(KC_PGUP)", "LGUI(KC_UP)"), [c.GNOME])
+        self.assertEqual(likely("KC_LGUI"), [])
+        self.assertEqual(likely("LALT(KC_GRV)", "LCTL(KC_Q)"), [L, c.GNOME])  # both have them
+        self.assertEqual(likely("LGUI(KC_COMM)", "LGUI(LALT(KC_UP))", "LGUI(KC_LEFT)"), [W])
+
     def test_nothing_to_go_by(self):
         p = setup()
         self.assertIsNone(sw.system_of(p))

@@ -19,6 +19,7 @@ trackball for a US-style keyboard, where the key below Esc and the extra key are
 from __future__ import annotations
 
 import configparser
+import contextlib
 import json
 import logging
 import os
@@ -26,8 +27,9 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
+from .keycodes import key_signs_shown, set_key_signs
 from .macros import MacroError, MacroSlot, MacroStep
 from .resources import DATA_DIR
 
@@ -60,6 +62,7 @@ class Layout:
     altgr: Dict[str, str] = field(default_factory=dict)  # character → the US character of its key, or "iso"
     altgr_shift: Dict[str, str] = field(default_factory=dict)
     dead: str = ""  # characters that wait for the next key
+    printed: Dict[str, str] = field(default_factory=dict)  # for a space in `plain`: the US character of the key → its sign
     xkb: Tuple[str, ...] = ()  # Linux: "de", or with a variant "de(nodeadkeys)"
     windows: Tuple[str, ...] = ()  # Windows: the layout's number, "0407"
     mac: Tuple[str, ...] = ()  # macOS: the layout's name in its settings files, "German"
@@ -72,9 +75,9 @@ def read_layout(path: Path) -> Layout:
         base = json.loads((path.parent / f"{data['based_on']}.json").read_text(encoding="utf-8"))
         data = {**base, **data}
     lay = Layout(path.stem, data["name"], "".join(data["plain"]), "".join(data["shift"]), data.get("iso", ""),
-                 data.get("altgr", {}), data.get("altgr_shift", {}), data.get("dead", ""), tuple(data.get("xkb", ())),
-                 tuple(data.get("windows", ())), tuple(data.get("mac", ())))
-    on = {*lay.altgr.values(), *lay.altgr_shift.values()}
+                 data.get("altgr", {}), data.get("altgr_shift", {}), data.get("dead", ""),
+                 data.get("printed", {}), tuple(data.get("xkb", ())), tuple(data.get("windows", ())), tuple(data.get("mac", ())))
+    on = {*lay.altgr.values(), *lay.altgr_shift.values(), *lay.printed}
     if (len(lay.plain), len(lay.shift)) != (len(_HID), len(_HID)) or len(lay.iso) not in (0, 2) \
             or not on <= {ISO, *_US_PLAIN}:
         raise ValueError(f"{path.name}: rows or keys are wrong")
@@ -124,6 +127,26 @@ def _atoms(lay: Layout) -> Dict[str, Atom]:
 _ATOMS = {key: _atoms(lay) for key, lay in LAYOUTS.items()}
 
 
+def key_of_sign(char: str, key: str) -> Optional[int]:
+    """The key, by its US name, that has this sign on it, alone or with Shift; None: it needs AltGr, or there is none."""
+    lay = LAYOUTS[known(key)]
+    for row in (lay.plain, lay.shift):
+        if char != " " and char in row:
+            code = _HID[row.index(char)]
+            return _KEYS_BACK[lay.key].get(code, code)
+    return ISO_KEY if char and char in lay.iso else None
+
+
+def code_of_sign(char: str, key: str) -> Optional[int]:
+    """What to assign so that this sign comes out: its key, with Shift where it needs it. None: only a macro can type
+    it (AltGr), or nothing can (cannot_type)."""
+    code, lay = key_of_sign(char, key), LAYOUTS[known(key)]
+    if code is None:
+        return None
+    alone = char in lay.plain or char in lay.iso[:1] or char.isalpha() and char.lower() in lay.plain
+    return code if alone else 0x0200 | code
+
+
 def without_key(key: str) -> List[int]:
     """The keys, by their US names, whose sign is on no key of its own with this layout: a shortcut with one of them
     goes to some other key, so it may do nothing or something else."""
@@ -165,6 +188,40 @@ def stored_code(code: int, key: str) -> int:
 def meant_code(code: int, key: str) -> int:
     """The other way round: what a stored keycode does on a computer with this layout."""
     return code & 0xFF00 | _KEYS_BACK[known(key)].get(code & 0xFF, code & 0xFF) if _basic_part(code) else code
+
+
+def key_signs(key: str) -> Dict[int, str]:
+    """What the keys type on a computer with this layout, by their US names: {KC_SCLN: "Ö"} for German. Only those that
+    differ from a US keyboard. Everything that shows a key takes its sign from here, through show_signs(); what a
+    keycode means and what is stored don't change (DECISIONS 22)."""
+    lay = LAYOUTS[known(key)]
+    if lay.key == US:
+        return {}
+    out = {}
+    for us, code in zip(_US_PLAIN, _HID):
+        i = _HID.index(stored_code(code, lay.key))
+        sign = lay.plain[i] if lay.plain[i] != " " else lay.printed.get(_US_PLAIN[i], "")
+        if sign and sign != us:
+            out[code] = sign.upper() if sign.upper() == lay.shift[i] else sign  # like the letters: Ö, but ß
+    if lay.iso:
+        out[ISO_KEY] = lay.iso[0]
+    return out
+
+
+def show_signs(key: str) -> None:
+    """From now on, name keys as on a computer with this layout, everywhere in this process."""
+    set_key_signs(key_signs(key))
+
+
+@contextlib.contextmanager
+def signs_of(key: str) -> Iterator[None]:
+    """The same for a moment: a macro can be for another layout than the trackball's shortcuts."""
+    before = key_signs_shown()
+    show_signs(key)
+    try:
+        yield
+    finally:
+        set_key_signs(before)
 
 
 def meant_keymap(rows: Iterable[Sequence[int]], key: str) -> List[List[int]]:
@@ -265,8 +322,9 @@ _MAC = {name: lay.key for lay in LAYOUTS.values() for name in lay.mac}
 _XKB = {name: lay.key for lay in LAYOUTS.values() for name in lay.xkb}
 
 
-def _from_xkb(layout: str, variant: str) -> Optional[str]:
-    return _XKB.get(f"{layout}({variant})" if variant else layout)
+def _from_xkb(layout: str, variant: str) -> Tuple[Optional[str], str]:
+    name = f"{layout}({variant})" if variant else layout
+    return _XKB.get(name), name
 
 
 def _mac_active() -> str:
@@ -311,18 +369,25 @@ def _kde_active() -> int:
 
 
 def detect() -> Optional[str]:
-    """The layout this computer seems to use, to suggest it; None if unknown or not in our list.
+    """The layout this computer seems to use, to suggest it; None if unknown or not in our list."""
+    return computer_layout()[0]
+
+
+def computer_layout() -> Tuple[Optional[str], str]:
+    """(our layout or None, the system's own name for it or ""). A name without a layout: one that Kloopy doesn't know.
     On KDE the active one, elsewhere on Linux the first one that is set up."""
     if sys.platform == "win32":
         try:
             import ctypes
 
             # the high word is the layout, the low word only the input language
-            return _WINDOWS.get((ctypes.windll.user32.GetKeyboardLayout(0) >> 16) & 0xFFFF)
+            number = (ctypes.windll.user32.GetKeyboardLayout(0) >> 16) & 0xFFFF
+            return _WINDOWS.get(number), f"{number:04X}" if number else ""
         except (AttributeError, OSError):
-            return None
+            return None, ""
     if sys.platform == "darwin":
-        return _MAC.get(_mac_active())
+        name = _mac_active()
+        return _MAC.get(name), name
     try:
         kde = configparser.ConfigParser(strict=False, interpolation=None)
         kde.read(Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kxkbrc", encoding="utf-8")
@@ -334,10 +399,10 @@ def detect() -> Optional[str]:
             return _from_xkb(*(names[n].strip() if n < len(names) else "" for names in lists))
         system = Path("/etc/X11/xorg.conf.d/00-keyboard.conf").read_text(encoding="utf-8")
     except (OSError, ValueError, configparser.Error):
-        return None
+        return None, ""
     found = {k: v.split(",")[0].strip() for k, v in re.findall(r'"Xkb(Layout|Variant)"\s+"([^"]*)"', system)}
     return _from_xkb(found.get("Layout", ""), found.get("Variant", ""))
 
 
-__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "known", "meant_code", "meant_keymap", "stored_code",
-           "stored_slot", "to_stored", "to_typed", "typed_slot"]
+__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "code_of_sign", "computer_layout", "depends_on_layout", "detect", "key_signs", "known", "meant_code", "meant_keymap",
+           "show_signs", "signs_of", "stored_code", "stored_slot", "to_stored", "to_typed", "typed_slot"]

@@ -6,6 +6,7 @@
 #include "pk_bootguard.h"
 #include "pk_events.h"
 #include "pk_gestures.h"
+#include "pk_pointer.h"
 #include "pk_taphold.h"
 
 #define CHECK(what) do { if (!(what)) { printf("line %d: %s\n", __LINE__, #what); failed++; } } while (0)
@@ -61,7 +62,14 @@ void reset_keyboard(void) { reboots++; }
 void dynamic_keymap_macro_send(uint8_t i) {}
 void dynamic_keymap_reset(void) { keymap_resets++; }
 void dynamic_keymap_macro_reset(void) {}
-void raw_hid_send(uint8_t *d, uint8_t n) {}
+static uint8_t  told[8][3]; /* the button events since the last look */
+static int      tells;
+void raw_hid_send(uint8_t *d, uint8_t n) { if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_BUTTON && tells < 8) memcpy(told[tells++], &d[4], 3); }
+static report_mouse_t raw_report;
+uint16_t pointing_device_get_cpi(void) { return 1000; }
+report_mouse_t pointing_device_get_report(void) { return raw_report; }
+bool pointing_device_accel_should_process(void);
+report_mouse_t pointing_device_task_pointing_device_accel_user(report_mouse_t);
 void pk_sysinfo_get(uint8_t *d) {}
 void via_custom_value_command_kb(uint8_t *, uint8_t);
 bool via_command_kb(uint8_t *, uint8_t);
@@ -167,6 +175,167 @@ static void gesture_layers_come_back(void) {
     pk_more.gesture_layers = 0;
 }
 
+static void any_button_ends_gestures(void) {
+    for (int setting = 0; setting < 2; setting++) {
+        boot();
+        ext_cfg.ds2_flags = setting ? DS2_FLAG_BUTTON_ENDS_GESTURES : 0;
+        keymap[0][0] = PKC_GESTURE_LOCK;
+        keymap[0][3] = KC_A;
+        held         = 0;
+        button(0, true);
+        button(0, false);
+        CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_ON); /* the key for it switches it on */
+        button(3, true);
+        CHECK(pk_gesture_auto_get() == (setting ? PK_GESTURE_AUTO_OFF : PK_GESTURE_AUTO_ON));
+        CHECK(held == (setting ? 0 : KC_A)); /* the button that ends it does nothing else */
+        button(3, false);
+        CHECK(held == 0);
+        if (setting) { /* and works again from the next press on */
+            button(3, true);
+            CHECK(held == KC_A);
+            button(3, false);
+            CHECK(held == 0);
+        } else {
+            button(0, true);
+            button(0, false);
+        }
+        CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF);
+        if (setting) { /* its own key ends it, too, instead of switching it on again */
+            button(0, true);
+            button(0, false);
+            button(0, true);
+            button(0, false);
+            CHECK(pk_gesture_auto_get() == PK_GESTURE_AUTO_OFF);
+        }
+        pk_gesture_auto_keep_on(); /* a layer for gestures: its buttons have to work */
+        button(3, true);
+        CHECK(held == KC_A && pk_gesture_auto_get() == PK_GESTURE_AUTO_ON);
+        button(3, false);
+        pk_gesture_auto_off();
+    }
+}
+
+static report_mouse_t point(int x, int y) {
+    fake_now++;
+    report_mouse_t r = pointing_device_task_user((report_mouse_t){.x = x, .y = y});
+    housekeeping_task_user();
+    return r;
+}
+
+static void vertical_speed(void) {
+    boot();
+    CHECK(pk_pointer_vertical_pct() == 100 && point(3, 7).y == 7); /* zeros of older settings */
+    pk_th_table.vertical_pct = 50;
+    pk_apply_runtime_config();
+    int x = 0, y = 0;
+    for (int i = 0; i < 100; i++) { report_mouse_t r = point(1, 1); x += r.x; y += r.y; }
+    CHECK(x == 100 && y == 50); /* slow movement isn't lost */
+    for (int i = 0; i < 100; i++) y += point(0, -1).y;
+    CHECK(y == 0);
+    pk_th_table.vertical_pct = 250;
+    CHECK(point(0, 20000).y == 32767); /* and doesn't wrap around */
+    pk_th_table.vertical_pct = 0xFF;
+    CHECK(point(0, 9).y == 9);
+    /* an app that doesn't know the two settings leaves them alone */
+    uint8_t d[32] = {id_custom_set_value, PLOOPY_CUSTOM_CHANNEL, VAL_EXTRAS};
+    d[24] = 80; d[25] = 12;
+    via_custom_value_command_kb(d, 32);
+    CHECK(pk_th_table.vertical_pct == 80 && pk_th_table.accel_smooth_ms == 12);
+    d[0] = id_custom_set_value; d[24] = d[25] = 0;
+    via_custom_value_command_kb(d, 32);
+    CHECK(pk_th_table.vertical_pct == 80 && pk_th_table.accel_smooth_ms == 12);
+    slot(0, KC_A, 0, 0); /* and slots don't touch them */
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
+    boot();
+    CHECK(pk_th_table.vertical_pct == 80 && pk_th_table.slots[0].tap == KC_A);
+    pk_taphold_reset();
+    CHECK(pk_pointer_vertical_pct() == 100 && pk_pointer_smooth_ms() == 0);
+}
+
+/* The factor drashna's module would come to for a report of x counts, ms after the last one */
+static float factor(int ms, int x) {
+    fake_now += ms;
+    raw_report = (report_mouse_t){.x = x};
+    CHECK(pointing_device_accel_should_process());
+    pointing_device_accel_config_t *c = &g_pointing_device_accel_config;
+    float v = (float)x / ms;
+    float f = 1 - (1 - c->limit) / powf(1 + expf(c->takeoff * (v - c->offset)), c->growth_rate / c->takeoff);
+    pointing_device_task_pointing_device_accel_user(raw_report);
+    return f;
+}
+
+static void steadier_acceleration(void) {
+    boot();
+    ext_cfg.hw_flags |= HW_FLAG_ACCEL;
+    pk_th_table.accel_smooth_ms = 0;
+    pk_apply_runtime_config();
+    float steady = factor(1, 3), slow = factor(1, 1), fast = factor(1, 5);
+    CHECK(slow < steady && steady < fast);
+    pk_th_table.accel_smooth_ms = 20;
+    pk_apply_runtime_config();
+    for (int i = 0; i < 400; i++) factor(1, 3);
+    CHECK(fabsf(factor(1, 3) - steady) < 0.001f); /* a steady movement: as without */
+    float lo = 1, hi = 0;
+    for (int i = 0; i < 400; i++) { /* the same speed, counted unevenly */
+        float f = factor(1, i % 2 ? 5 : 1);
+        if (f < lo) lo = f;
+        if (f > hi) hi = f;
+    }
+    CHECK(hi - lo < (fast - slow) / 10);
+    CHECK(fabsf((hi + lo) / 2 - steady) < 0.02f);
+    for (int i = 0; i < 20; i++) factor(1, 5); /* 20 ms: half way from 3 to 5 */
+    CHECK(fabsf(factor(1, 5) - factor(1000, 4000)) < 0.06f);
+    float first = factor(1000, 1); /* after a rest: nothing left of the speed before */
+    CHECK(first < slow);
+    CHECK(g_pointing_device_accel_config.growth_rate == ext_cfg.accel_growth_x100 / 100.0f);
+    CHECK(g_pointing_device_accel_config.limit == ext_cfg.accel_limit_x100 / 100.0f);
+    ext_cfg.hw_flags &= ~HW_FLAG_ACCEL;
+    pk_th_table.accel_smooth_ms = 0;
+}
+
+static bool only(int col, int layer, int what) {
+    bool ok = tells == 1 && told[0][0] == col && told[0][1] == layer && told[0][2] == what;
+    tells = 0;
+    return ok;
+}
+
+static void buttons_tell_the_guide(void) {
+    boot();
+    pk_events_request((uint8_t[32]){0, 0, 0, 0}); /* nobody listens */
+    tells = 0;
+    keymap[0][1] = KC_A;
+    button(1, true); button(1, false);
+    CHECK(tells == 0);
+    send(id_custom_get_value, VAL_EVENTS, 30, 0);
+    button(1, true); button(1, false);
+    CHECK(only(1, 0, PK_EVT_BUTTON_PRESS));
+    layer_on(2);
+    button(1, true); button(1, false);
+    CHECK(only(1, 0, PK_EVT_BUTTON_PRESS)); /* transparent: the layer it is from */
+    keymap[2][1] = KC_C;
+    button(1, true); button(1, false);
+    CHECK(only(1, 2, PK_EVT_BUTTON_PRESS));
+    layer_off(2);
+    keymap[0][8] = KC_A; /* a gesture's cell */
+    button(8, true); button(8, false);
+    CHECK(tells == 0);
+    keymap[0][2] = PKC_TH_0;
+    slot(0, KC_C, KC_V, 0);
+    button(2, true); roll(20, 0, 0);
+    CHECK(tells == 0); /* not decided yet */
+    button(2, false);
+    CHECK(only(2, 0, PK_EVT_BUTTON_TAP));
+    button(2, true); roll(400, 0, 0); button(2, false); roll(50, 0, 0);
+    CHECK(only(2, 0, PK_EVT_BUTTON_HOLD));
+    slot(0, KC_C, KC_V, PK_TH_FLAG_MOVEMENT);
+    button(2, true); roll(20, 5, 0); button(2, false); roll(50, 0, 0);
+    CHECK(only(2, 0, PK_EVT_BUTTON_HOLD));
+    button(2, true); roll(20, 0, 0); button(2, false); roll(50, 0, 0);
+    CHECK(only(2, 0, PK_EVT_BUTTON_TAP));
+    slot(0, 0, 0, 0);
+    send(id_custom_get_value, VAL_EVENTS, 0, 0);
+}
+
 static void drag_action_follows_the_ball(void) {
     boot();
     keymap[0][2] = PKC_DRAG_ACTION;
@@ -266,6 +435,10 @@ int main(void) {
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
     gesture_layers_come_back();
+    any_button_ends_gestures();
+    vertical_speed();
+    steadier_acceleration();
+    buttons_tell_the_guide();
     drag_action_follows_the_ball();
     no_key_stays_down();
     slot_ends_its_own_drag_scroll();

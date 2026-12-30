@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import firmware_manager as fm  # noqa: E402
@@ -144,7 +144,7 @@ class FlashWindowTests(unittest.TestCase):
         dlg._stage = "wait_rp2"
         with mock.patch.object(CustomChannelClient, "go_to_layer") as layer, \
                 mock.patch.object(self.win, "_apply_whole_profile") as apply, \
-                mock.patch.object(mw, "GitHubFilesDialog") as imports:
+                patch_window("GitHubFilesDialog") as imports:
             self.win._activate_layer(1)
             self.win._load_and_apply_profile(path)
             self.win._open_import_dialog()
@@ -175,7 +175,7 @@ class FlashWindowTests(unittest.TestCase):
             scan.assert_called_once()
 
     def test_another_trackball_is_never_backed_up_or_restarted(self):
-        with mock.patch.object(mw, "PloopyDevice", MockPloopyDevice), \
+        with patch_window("PloopyDevice", MockPloopyDevice), \
                 mock.patch.object(bd, "BuildFlashDialog") as made, \
                 mock.patch.object(self.win, "_reboot_for_flash", return_value="confirm") as reboot:
             self.win._open_build_flash_dialog()

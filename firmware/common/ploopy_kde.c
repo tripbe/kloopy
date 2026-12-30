@@ -11,10 +11,11 @@
 #include <string.h>
 #include "via.h"
 #include "dynamic_keymap.h"
-#include "version.h" /* QMK_BUILDDATE, reported in VAL_INFO */
 
+#include "pk_core.h"
 #include "pk_gestures.h"
 #include "pk_events.h"
+#include "pk_pointer.h"
 #include "pk_taphold.h"
 #include "pk_layers.h"
 #include "pk_bootguard.h"
@@ -22,55 +23,8 @@
 #include "dragscroll_straighten.h"
 #include "task_switch.h"
 
-#ifdef RGBLIGHT_ENABLE
-#    include "rgblight.h"
-#endif
-
-#ifndef PK_LED_FADE_MS
-#    define PK_LED_FADE_MS 180 /* one colour change; a blink phase is OPTION_CHANGE_BLINK_TIMEOUT */
-#endif
-#ifndef PK_LED_FADE_STEP_MS
-#    define PK_LED_FADE_STEP_MS 12
-#endif
-#ifndef PK_LED_BREATHE_MS
-#    define PK_LED_BREATHE_MS 2400
-#endif
-#ifndef PK_LED_RAINBOW_MS
-#    define PK_LED_RAINBOW_MS 10000 /* once round the colours */
-#endif
-#ifndef PK_LED_LASER_PERIOD_MS
-#    define PK_LED_LASER_PERIOD_MS 1600
-#endif
-#ifndef PK_LED_LASER_DECAY_MS
-#    define PK_LED_LASER_DECAY_MS 900
-#endif
-#ifndef OPTION_CHANGE_BLINK_TIMEOUT
-#    define OPTION_CHANGE_BLINK_TIMEOUT 200
-#endif
 #ifndef POINTING_DEVICE_GESTURES_THRESHOLD
 #    define POINTING_DEVICE_GESTURES_THRESHOLD 40
-#endif
-
-/* Delay before jumping to the bootloader, so the VIA reply reaches the host first */
-
-#ifdef PK_HAS_WHEELS
-#    define PK_CAP_WHEELS_BIT PK_CAP_WHEELS
-#else
-#    define PK_CAP_WHEELS_BIT 0
-#endif
-#ifdef RGBLIGHT_ENABLE
-#    define PK_CAP_LEDS_BIT PK_CAP_LEDS
-#else
-#    define PK_CAP_LEDS_BIT 0
-#endif
-#define PK_CAPABILITIES (PK_CAP_WHEELS_BIT | PK_CAP_GESTURES | PK_CAP_LEDS_BIT | PK_CAP_HARDWARE | PK_CAP_EXTRAS | PK_CAP_RUNTIME | PK_CAP_TAPHOLD | PK_CAP_SYSINFO)
-
-/* The A+ must keep its full feature set: fail the build if wheels or LEDs drop out */
-#if PK_DEVICE_TYPE == PK_DEVICE_APLUS
-#    if !defined(PK_HAS_WHEELS) || !defined(RGBLIGHT_ENABLE)
-#        error "A+ build lost wheels or LEDs (check keymap config.h / RGBLIGHT_ENABLE)"
-#    endif
-_Static_assert(PK_CAPABILITIES == 0xFF, "A+ must report every capability");
 #endif
 
 pk_config_t ext_cfg;
@@ -89,32 +43,6 @@ static float sensor_sin          = 0.0f;
 static float rot_acc_x           = 0.0f;
 static float rot_acc_y           = 0.0f;
 
-/* Non-blocking LED blink state */
-static uint8_t  blink_toggles_remaining = 0;
-static bool     blink_phase_on          = false;
-static uint32_t blink_step_timer        = 0;
-
-#ifdef RGBLIGHT_ENABLE
-/* LED fade: what the ring shows now (cur_*), where it fades from and to. */
-static uint8_t  led_cur_h = 0, led_cur_s = 0, led_cur_v = 0;
-static uint8_t  led_from_h, led_from_s, led_from_v;
-static uint8_t  led_to_h, led_to_s, led_to_v;
-static bool     led_fading      = false;
-static uint32_t led_fade_start  = 0;
-static uint32_t led_fade_step   = 0;
-static uint8_t  led_req_h = 0, led_req_s = 0, led_req_v = 0; /* last colour asked for */
-static uint8_t  led_pulse_now   = 0; /* the effect running now (LAYER_FX_*), 0 = none */
-static uint16_t led_motion      = 0; /* sensor counts since the last LED step */
-static uint8_t  led_motion_lvl  = 0; /* LAYER_FX_MOTION: 0 at rest .. 255 fast */
-static int16_t  led_move_x      = 0; /* where to, since the last LED step */
-static int16_t  led_move_y      = 0;
-static bool     led_dirs_on     = false; /* LAYER_FX_MOTION may show the directions' colours */
-static bool     led_dir_known   = false; /* led_dir_tint has a colour to go on from */
-static bool     led_cur_known   = false; /* first write always reaches the LEDs */
-static bool     led_req_known   = false;
-static uint32_t led_pulse_start = 0;
-#endif
-
 /* Drag scroll sources: a button (momentary / toggle / tap-dance) or automatic
  * (lock LED / layer). custom_drag_scroll_active is their OR. */
 static bool     ds_key_active        = false;
@@ -126,11 +54,6 @@ static bool     ds_td_ignore_release = false;
 static uint32_t ds_td_press_time     = 0;
 static uint32_t ds_td_last_tap       = 0;
 static bool     ds_td_have_tap       = false;
-
-/* QMK assigns layer_state only after layer_state_set_user() returns, so an LED
- * refresh from there would show the previous layer's colour. State changes set this
- * flag instead and housekeeping refreshes. */
-static bool leds_dirty = false;
 
 /* Drag action: ball movement becomes key taps while PKC_DRAG_ACTION is held */
 static bool     dragact_active      = false;
@@ -153,12 +76,10 @@ static uint8_t  ball_mode       = PK_BALL_POINTER;
 static bool     ball_wait_still = false;
 static uint32_t ball_since      = 0;
 static uint32_t ball_last_move  = 0;
-static bool     pk_ball_mode_set(uint8_t mode);
 
 #ifndef PK_TAPPING_TERM
 #    define PK_TAPPING_TERM 200
 #endif
-
 
 /* =========================================================================
  * Weak device hooks
@@ -185,19 +106,10 @@ __attribute__((weak)) uint8_t pk_device_led_layer(void) {
 }
 
 /* =========================================================================
- * Helpers: byte order, DPI, LEDs, blink, EEPROM
+ * Helpers: drag scroll, DPI, EEPROM
  * ========================================================================= */
 
-static uint16_t read_u16_be(const uint8_t *p) {
-    return ((uint16_t)p[0] << 8) | (uint16_t)p[1];
-}
-
-static void write_u16_be(uint8_t *p, uint16_t v) {
-    p[0] = (uint8_t)(v >> 8);
-    p[1] = (uint8_t)(v & 0xFF);
-}
-
-static uint16_t clamp_dpi(uint16_t d) {
+uint16_t pk_clamp_dpi(uint16_t d) {
     if (d < PK_DPI_MIN) return PK_DPI_MIN;
     if (d > PK_DPI_MAX) return PK_DPI_MAX;
     return d;
@@ -212,15 +124,19 @@ static void pk_update_drag_scroll(void) {
         drgstraight_reset();
     }
     custom_drag_scroll_active = active;
-    leds_dirty                = true;
+    pk_leds_dirty                = true;
 }
 
-static void pk_ds_key_set(bool on) {
+void pk_ds_key_set(bool on) {
     ds_key_active = on;
     if (!on) {
         ds_td_locked = false;
     }
     pk_update_drag_scroll();
+}
+
+bool pk_ds_key_is_on(void) {
+    return ds_key_active;
 }
 
 /* 2-bit lock trigger: 0 off, 1 while lit, 2 while unlit */
@@ -267,7 +183,7 @@ static float sw_cpi_acc_x = 0.0f;
 static float sw_cpi_acc_y = 0.0f;
 
 void pk_apply_cpi(void) {
-    leds_dirty = true; /* the sniper pulse follows sniper_active */
+    pk_leds_dirty = true; /* the sniper pulse follows sniper_active */
     uint16_t cpi = pk_current_cpi();
     if (cpi < PK_DPI_MIN) {
         sw_cpi_scale = (float)cpi / (float)PK_DPI_MIN;
@@ -280,307 +196,13 @@ void pk_apply_cpi(void) {
     pointing_device_set_cpi(cpi);
 }
 
-static uint16_t clamp_sniper(uint16_t d) {
+uint16_t pk_clamp_sniper(uint16_t d) {
     if (d < PK_SNIPER_MIN) return PK_SNIPER_MIN;
     if (d > PK_DPI_MAX) return PK_DPI_MAX;
     return d;
 }
 
-#ifdef RGBLIGHT_ENABLE
-static void led_put(uint8_t h, uint8_t s, uint8_t v) {
-    if (led_cur_known && h == led_cur_h && s == led_cur_s && v == led_cur_v) return;
-    led_cur_known = true;
-    led_cur_h = h;
-    led_cur_s = s;
-    led_cur_v = v;
-    rgblight_sethsv_noeeprom(h, s, v);
-}
-
-/* Show a colour: at once, or (LED_FLAG_FADE) fading there from what the ring shows
- * now. Fading from or to dark changes only the brightness, so the hue doesn't sweep
- * through other colours. A running pulse is applied on top in pk_led_fade_task. */
-static void pk_led_show(uint8_t h, uint8_t s, uint8_t v) {
-    if (led_req_known && h == led_req_h && s == led_req_s && v == led_req_v) return;
-    led_req_known = true;
-    led_req_h = h;
-    led_req_s = s;
-    led_req_v = v;
-    if (!(ext_cfg.led_flags & LED_FLAG_FADE)) {
-        led_fading = false;
-        led_to_h   = h;
-        led_to_s   = s;
-        led_to_v   = v;
-        if (!led_pulse_now) led_put(h, s, v);
-        return;
-    }
-    led_from_h     = led_cur_v ? led_cur_h : h;
-    led_from_s     = led_cur_v ? led_cur_s : s;
-    led_from_v     = led_cur_v;
-    led_to_h       = v ? h : led_from_h;
-    led_to_s       = v ? s : led_from_s;
-    led_to_v       = v;
-    led_fading     = true;
-    led_fade_start = timer_read32();
-    led_fade_step  = 0;
-}
-
-/* The effect (LAYER_FX_*, 0 = none) for what pk_refresh_leds is about to show. */
-static void led_pulse_set(uint8_t style) {
-    if (style == LAYER_FX_STEADY || style > LAYER_FX_MOTION) style = 0;
-    if (style && style != led_pulse_now) led_pulse_start = timer_read32(); /* laser: flash at once */
-    if (style != LAYER_FX_MOTION) led_dir_known = false;
-    led_pulse_now = style;
-}
-
-/* The style set for all states, if it is ticked for this one (LED_PULSE_DRAG_SCROLL, ...). */
-static uint8_t led_pulse_for(uint8_t state) {
-    return (ext_cfg.led_pulse & state) ? (ext_cfg.led_pulse & LED_PULSE_STYLE_MASK) : 0;
-}
-
-/* Per-layer effects: 3 bits each in layer_fx, layer 0 lowest. */
-static uint8_t layer_fx_get(uint8_t layer) {
-    uint32_t all = ext_cfg.layer_fx[0] | ((uint32_t)ext_cfg.layer_fx[1] << 8) | ((uint32_t)ext_cfg.layer_fx[2] << 16);
-    return (all >> (3 * layer)) & 0x07;
-}
-
-static void layer_fx_put(const uint8_t fx[8]) {
-    uint32_t all = 0;
-    for (uint8_t i = 0; i < 8; i++) {
-        all |= (uint32_t)(fx[i] <= LAYER_FX_MOTION ? fx[i] : LAYER_FX_AUTO) << (3 * i);
-    }
-    ext_cfg.layer_fx[0] = (uint8_t)all;
-    ext_cfg.layer_fx[1] = (uint8_t)(all >> 8);
-    ext_cfg.layer_fx[2] = (uint8_t)(all >> 16);
-}
-
-static uint8_t lerp8(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
-    return (uint8_t)(a + (((int16_t)b - (int16_t)a) * (int32_t)t) / 256);
-}
-
-/* Hues go the short way round the wheel (QMK hue is 0..255, wrapping). */
-static uint8_t lerp_hue(uint8_t a, uint8_t b, uint16_t t /* 0..256 */) {
-    return (uint8_t)(a + ((int8_t)(uint8_t)(b - a) * (int32_t)t) / 256);
-}
-
-/* A DIR_COLOR_* as hue and saturation; h and s come in as the layer's. */
-static void dir_color(uint8_t code, uint8_t *h, uint8_t *s) {
-    if (code == DIR_COLOR_LAYER) return;
-    if (code == DIR_COLOR_WHITE) {
-        *s = 0;
-        return;
-    }
-    *h = (uint8_t)((code - 1) * 256 / 14);
-    *s = 255;
-}
-
-/* A quarter of the way to the goal, at least 1. */
-static int16_t quarter(int16_t d) {
-    return d / 4 ? d / 4 : (d > 0) - (d < 0);
-}
-
-/* The colour for the way the ball rolls, mixed for diagonals; the layer's colour at rest.
- * Moves there in steps, so turning round doesn't flicker. h and s: the layer's, changed. */
-static void led_dir_tint(uint8_t *h, uint8_t *s) {
-    static int32_t vx, vy;            /* smoothed movement */
-    static uint8_t to_h, to_s;        /* where the colour goes */
-    static uint8_t now_h, now_s;
-    if (!led_dir_known) {
-        led_dir_known = true;
-        vx = vy = 0;
-        now_h = to_h = *h;
-        now_s = to_s = *s;
-    }
-    vx         = vx * 3 / 4 + led_move_x;
-    vy         = vy * 3 / 4 + led_move_y;
-    led_move_x = led_move_y = 0;
-    int32_t ax = vx < 0 ? -vx : vx, ay = vy < 0 ? -vy : vy;
-    if (!led_motion_lvl) {
-        to_h = *h;
-        to_s = *s;
-    } else if (ax + ay) { /* else: rolling out, keep the last direction */
-        uint8_t hh = *h, hs = *s, vh = *h, vs = *s;
-        dir_color(vx > 0 ? ext_cfg.dir_colors[0] >> 4 : ext_cfg.dir_colors[1] >> 4, &hh, &hs);
-        dir_color(vy < 0 ? ext_cfg.dir_colors[0] & 0x0F : ext_cfg.dir_colors[1] & 0x0F, &vh, &vs);
-        /* the sideways share; a direction is pure up to a quarter of the other one */
-        int32_t t = ax * 256 / (ax + ay);
-        t         = t < 64 ? 0 : t > 192 ? 256 : (t - 64) * 2;
-        to_h      = lerp_hue(vh, hh, (uint16_t)t);
-        to_s      = lerp8(vs, hs, (uint16_t)t);
-    }
-    now_h = (uint8_t)(now_h + quarter((int8_t)(uint8_t)(to_h - now_h)));
-    now_s = (uint8_t)(now_s + quarter((int16_t)to_s - now_s));
-    *h    = now_h;
-    *s    = now_s;
-}
-
-static int16_t add_move(int16_t sum, int16_t d) {
-    int32_t v = (int32_t)sum + d;
-    return (int16_t)(v > 30000 ? 30000 : v < -30000 ? -30000 : v);
-}
-#endif
-
-/* Called from housekeeping: advance a running fade and pulse. */
-void pk_led_fade_task(void) {
-#ifdef RGBLIGHT_ENABLE
-    if (!led_fading && !led_pulse_now) {
-        if (led_cur_h != led_to_h || led_cur_s != led_to_s || led_cur_v != led_to_v) {
-            led_put(led_to_h, led_to_s, led_to_v);  /* a pulse just ended */
-        }
-        return;
-    }
-    if (timer_elapsed32(led_fade_step) < PK_LED_FADE_STEP_MS) return;
-    led_fade_step = timer_read32();
-
-    uint8_t h = led_to_h, s = led_to_s, v = led_to_v;
-    if (led_fading) {
-        uint32_t elapsed  = timer_elapsed32(led_fade_start);
-        uint16_t duration = blink_toggles_remaining > 0 ? (OPTION_CHANGE_BLINK_TIMEOUT * 3 / 4) : PK_LED_FADE_MS;
-        if (elapsed >= duration) {
-            led_fading = false;
-        } else {
-            uint16_t t = (uint16_t)((elapsed * 256) / duration);
-            h          = lerp_hue(led_from_h, led_to_h, t);
-            s = lerp8(led_from_s, led_to_s, t);
-            v = lerp8(led_from_v, led_to_v, t);
-        }
-    }
-
-    if (led_pulse_now && v) {
-        uint32_t ms = timer_elapsed32(led_pulse_start);
-        /* pulse speed: slow stretches time to half, fast doubles it */
-        uint8_t speed = (ext_cfg.led_ext & LED_EXT_SPEED_MASK) >> LED_EXT_SPEED_SHIFT;
-        if (speed == 1) ms /= 2;
-        if (speed == 2) ms *= 2;
-        if (led_pulse_now == LED_PULSE_BREATHE) {
-            /* smooth in and out between a quarter and full brightness */
-            uint16_t ph  = (uint16_t)((ms % PK_LED_BREATHE_MS) * 512 / PK_LED_BREATHE_MS); /* 0..511 */
-            uint16_t tri = ph < 256 ? 255 - ph : ph - 256;                                   /* 255..0..255 */
-            uint32_t sm  = (uint32_t)tri * tri * (765 - 2 * tri) / 65025;                    /* smoothstep, 0..255 */
-            v            = (uint8_t)((uint32_t)v * (64 + sm * 192 / 255) / 256);
-        } else if (led_pulse_now == LAYER_FX_RAINBOW) {
-            h = (uint8_t)(h + (ms % PK_LED_RAINBOW_MS) * 256 / PK_LED_RAINBOW_MS); /* starts at the layer's hue */
-            s = 255;
-        } else if (led_pulse_now == LAYER_FX_MOTION) {
-            /* Counts per step at 1000 DPI, so it looks the same at every DPI: 120 (about 10
-             * inches a second) is full. Quick to rise, about half a second to fall. */
-            uint16_t cpi    = pk_current_cpi();
-            uint32_t target = (uint32_t)led_motion * 1000 / (cpi < PK_DPI_MIN ? PK_DPI_MIN : cpi) * 255 / 120;
-            if (target > 255) target = 255;
-            led_motion = 0;
-            if (target > led_motion_lvl) {
-                led_motion_lvl += (uint8_t)((target - led_motion_lvl + 1) / 2);
-            } else if (led_motion_lvl) {
-                led_motion_lvl -= led_motion_lvl / 16 + 1;
-            }
-            v = (uint8_t)((uint32_t)v * (64 + (uint32_t)led_motion_lvl * 192 / 255) / 256);
-            if (led_dirs_on) led_dir_tint(&h, &s);
-        } else {
-            /* laser: flash to full, white-hot core, then a slow fall back, repeated */
-            uint32_t t = ms % PK_LED_LASER_PERIOD_MS;
-            if (t < PK_LED_LASER_DECAY_MS) {
-                uint32_t k = 256 - t * 256 / PK_LED_LASER_DECAY_MS; /* 256..0 */
-                k          = k * k / 256;                            /* ease out: fast drop, long tail */
-                v          = (uint8_t)(v + ((255 - v) * k) / 256);
-                s          = (uint8_t)(s - ((uint32_t)(s - s / 4) * k) / 256);
-            }
-        }
-    }
-    led_put(h, s, v);
-#endif
-}
-
-#ifdef RGBLIGHT_ENABLE
-static bool led_idle_now(void) {
-    return ext_cfg.led_idle_timeout_div10 > 0 &&
-           timer_elapsed32(last_activity_timer) >= (uint32_t)ext_cfg.led_idle_timeout_div10 * 10000UL;
-}
-#endif
-
-void pk_refresh_leds(void) {
-#ifdef RGBLIGHT_ENABLE
-    if (!(ext_cfg.led_flags & 0x01) || ext_cfg.led_brightness == 0) {
-        led_pulse_set(false);
-        pk_led_show(0, 0, 0);
-        return;
-    }
-
-    bool    idle   = led_idle_now();
-    uint8_t bright = ext_cfg.led_brightness;
-    if (idle) {
-        if (!(ext_cfg.led_ext & LED_EXT_DIM)) {
-            led_pulse_set(false);
-            pk_led_show(0, 0, 0);
-            return;
-        }
-        bright = bright >= 16 ? bright / 8 : 1; /* the colours stay, without a pulse */
-    }
-
-    if (blink_toggles_remaining > 0) {
-        led_pulse_set(false);
-        if (blink_phase_on) {
-            pk_led_show(ext_cfg.blink_hs[0], ext_cfg.blink_hs[1], ext_cfg.led_brightness);
-        } else {
-            pk_led_show(0, 0, 0);
-        }
-        return;
-    }
-
-    if (gesture_led_active) {
-        led_pulse_set(idle ? 0 : led_pulse_for(LED_PULSE_GESTURE));
-        pk_led_show(ext_cfg.gesture_hs[0], ext_cfg.gesture_hs[1], bright);
-        return;
-    }
-
-    if ((custom_drag_scroll_active || ball_mode != PK_BALL_POINTER) && (ext_cfg.led_flags & 0x04)) {
-        led_pulse_set(idle ? 0 : led_pulse_for(LED_PULSE_DRAG_SCROLL));
-        pk_led_show(ext_cfg.drag_scroll_hs[0], ext_cfg.drag_scroll_hs[1], bright);
-        return;
-    }
-
-    uint8_t top_layer = pk_device_led_layer();
-    if (top_layer > 7) {
-        top_layer = 0;
-    }
-    uint8_t pulse = sniper_active ? led_pulse_for(LED_PULSE_SNIPER) : 0;
-    if (!pulse) {
-        uint8_t fx = layer_fx_get(top_layer);
-        if (fx != LAYER_FX_AUTO) {
-            pulse = fx;
-        } else if (top_layer != get_highest_layer(default_layer_state)) {
-            pulse = led_pulse_for(LED_PULSE_LAYERS);
-        }
-    }
-    const uint8_t *hs = ext_cfg.layer_hs[top_layer];
-    if (sniper_active && (ext_cfg.led_ext & LED_EXT_SNIPER)) {
-        hs = ext_cfg.sniper_hs;
-    } else if ((ext_cfg.led_ext & LED_EXT_CAPS) && host_keyboard_led_state().caps_lock) {
-        hs = ext_cfg.caps_hs;
-    }
-    /* the rainbow must not hide the Sniper or Caps Lock colour */
-    if (pulse == LAYER_FX_RAINBOW && hs != ext_cfg.layer_hs[top_layer]) pulse = 0;
-    /* nor may the directions' colours */
-    led_dirs_on = (ext_cfg.dir_colors[0] || ext_cfg.dir_colors[1]) && hs == ext_cfg.layer_hs[top_layer];
-    if (!led_dirs_on) led_dir_known = false;
-    led_pulse_set(idle ? 0 : pulse);
-    pk_led_show(hs[0], hs[1], bright);
-#endif
-}
-
-void pk_trigger_blink(uint8_t count) {
-#ifdef RGBLIGHT_ENABLE
-    if (!(ext_cfg.led_flags & 0x02) || !(ext_cfg.led_flags & 0x01) || count == 0) {
-        return;
-    }
-    blink_toggles_remaining = count * 2;
-    blink_phase_on          = true;
-    blink_step_timer        = timer_read32();
-    pk_refresh_leds();
-#else
-    (void)count;
-#endif
-}
-
-static uint8_t gesture_idle_seconds(void) {
+uint8_t pk_gesture_idle_seconds(void) {
     uint8_t n = ext_cfg.gesture_flags >> 3;
     return n == 0 ? 3 : n == 31 ? 0 : n;
 }
@@ -588,7 +210,7 @@ static uint8_t gesture_idle_seconds(void) {
 void pk_apply_runtime_config(void) {
     /* Sync 5 DPI presets + active CPI */
     for (uint8_t i = 0; i < 5; i++) {
-        dpi_array[i] = clamp_dpi(ext_cfg.dpi_presets[i]);
+        dpi_array[i] = pk_clamp_dpi(ext_cfg.dpi_presets[i]);
     }
     if (ext_cfg.active_dpi_index > 4) {
         ext_cfg.active_dpi_index = 1;
@@ -605,14 +227,9 @@ void pk_apply_runtime_config(void) {
 
     /* Sync gesture threshold */
     pk_gesture_set_threshold(ext_cfg.gesture_threshold >= 10 ? ext_cfg.gesture_threshold : 40);
-    pk_gesture_set_idle(gesture_idle_seconds());
+    pk_gesture_set_idle(pk_gesture_idle_seconds());
 
-    /* Sync pointer acceleration module */
-    g_pointing_device_accel_config.enabled     = (ext_cfg.hw_flags & HW_FLAG_ACCEL) != 0;
-    g_pointing_device_accel_config.takeoff     = (float)ext_cfg.accel_takeoff_x10 / 10.0f;
-    g_pointing_device_accel_config.growth_rate = (float)ext_cfg.accel_growth_x100 / 100.0f;
-    g_pointing_device_accel_config.offset      = (float)ext_cfg.accel_offset_x10 / 10.0f;
-    g_pointing_device_accel_config.limit       = (float)ext_cfg.accel_limit_x100 / 100.0f;
+    pk_pointer_apply(); /* acceleration and vertical speed */
 
     /* Keep ploopyco.c's internal drag scroll off so we handle tunable drag scroll here */
     is_drag_scroll = false;
@@ -657,15 +274,7 @@ static void pk_set_led_ext_defaults(void) {
     ext_cfg.caps_hs[1]   = 255;
 }
 
-/* The button map's shape as pk_config_t.keymap_layers records it: the layer count, plus
- * 0x40 when every layer has the 8 gesture cells and 0x20 when the bigger settings block
- * (pk_more.h) moves it (the usual firmware stores the plain
- * count, as before). */
-#define PK_KEYMAP_SHAPE \
-    (DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))
-_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT < 0x20, "the layer count must leave room for the shape bits");
-
-static void pk_set_factory_defaults(void) {
+void pk_set_factory_defaults(void) {
     memset(&ext_cfg, 0, sizeof(ext_cfg));
     ext_cfg.magic = PK_CONFIG_MAGIC;
 
@@ -718,12 +327,12 @@ static void pk_set_factory_defaults(void) {
     ext_cfg.drag_scroll_div_v_x10 = 3;  /* 0.3 */
     ext_cfg.drag_scroll_div_h_x10 = 10; /* 1.0 */
     ext_cfg.active_dpi_index      = 1;  /* 900 DPI */
-    ext_cfg.dpi_presets[0]        = clamp_dpi(600);
-    ext_cfg.dpi_presets[1]        = clamp_dpi(900);
-    ext_cfg.dpi_presets[2]        = clamp_dpi(1200);
-    ext_cfg.dpi_presets[3]        = clamp_dpi(1600);
-    ext_cfg.dpi_presets[4]        = clamp_dpi(2400);
-    ext_cfg.sniper_dpi            = clamp_sniper(300);
+    ext_cfg.dpi_presets[0]        = pk_clamp_dpi(600);
+    ext_cfg.dpi_presets[1]        = pk_clamp_dpi(900);
+    ext_cfg.dpi_presets[2]        = pk_clamp_dpi(1200);
+    ext_cfg.dpi_presets[3]        = pk_clamp_dpi(1600);
+    ext_cfg.dpi_presets[4]        = pk_clamp_dpi(2400);
+    ext_cfg.sniper_dpi            = pk_clamp_sniper(300);
     ext_cfg.sensor_angle_deg      = 0;
     ext_cfg.accel_takeoff_x10     = 20;
     ext_cfg.accel_growth_x100     = 25;
@@ -745,7 +354,7 @@ void pk_save_config(void) {
     eeconfig_update_kb(keyboard_config.raw);
 }
 
-static void pk_load_config(void) {
+void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     if (ext_cfg.mode_idle == 0xFF) ext_cfg.mode_idle = 0;
     if (ext_cfg.led_pulse == 0xFF) ext_cfg.led_pulse = 0; /* never written by older firmware */
@@ -780,423 +389,6 @@ void pointing_device_config_read(pointing_device_accel_config_t *config) {
 }
 
 /* =========================================================================
- * VIA Custom Channel 0x50 Handler
- * ========================================================================= */
-
-/* The recipe fingerprint once more as a constant next to a marker ("KLRI", then the id,
- * little-endian), so tools can read it from a firmware file without flashing it
- * (kloopy firmware_variants.uf2_recipe_id). VAL_INFO reads it from here; volatile, so the
- * compiler can't fold the constant into the code and the linker keeps the array. */
-const volatile uint32_t pk_recipe_marker[2] __attribute__((used)) = {0x49524C4BUL, (uint32_t)(PK_OPT_RECIPE_ID)};
-/* When it was built, the same way (kloopy firmware_variants.uf2_built): tells two builds of one recipe apart. */
-const volatile char pk_build_marker[] __attribute__((used)) = "KLBD" QMK_BUILDDATE;
-
-void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
-    (void)length;
-    uint8_t cmd_id     = data[0];
-    uint8_t channel_id = data[1];
-    uint8_t value_id   = data[2];
-
-    if (channel_id != PLOOPY_CUSTOM_CHANNEL) {
-        data[0] = id_unhandled;
-        return;
-    }
-
-    if (cmd_id == id_custom_save) {
-        if (value_id == SAVE_OP_RESET_DEFAULTS) {
-            pk_set_factory_defaults();
-            ext_cfg.keymap_layers = PK_KEYMAP_SHAPE; /* the button map stays, so its shape is still known */
-            pk_taphold_reset();
-#if PK_OPT_MORE_SETTINGS
-            pk_more_reset();
-#endif
-            pk_save_config();
-            pk_apply_runtime_config();
-        } else if (value_id == SAVE_OP_BOOTLOADER) {
-            /* Stock VIA has no bootloader command. Arms the on-device confirmation (or is
-             * refused when built without the jump); see pk_bootguard.h */
-            pk_bootguard_request();
-        } else if (value_id == SAVE_OP_RELOAD) {
-            pk_load_config();
-            pk_taphold_load();
-#if PK_OPT_MORE_SETTINGS
-            pk_more_load();
-#endif
-        } else {
-            pk_save_config();
-        }
-        return;
-    }
-
-    if (cmd_id == id_custom_get_value) {
-        switch (value_id) {
-            case VAL_INFO: {
-                data[3] = 'P';
-                data[4] = 'A';
-                data[5] = '+';
-                data[6] = PK_PROTOCOL_VERSION;
-                data[7] = PK_CAPABILITIES;
-                data[8] = get_highest_layer(layer_state);
-                data[9] = (custom_drag_scroll_active ? 0x01 : 0) |
-                          (sniper_active ? 0x02 : 0) |
-                          (gesture_led_active ? 0x04 : 0) | (ball_mode << 4) |
-                          ((ext_cfg.hw_flags & HW_FLAG_LEFT_HANDED) ? 0x08 : 0);
-                data[10] = ext_cfg.active_dpi_index;
-                write_u16_be(&data[11], pk_current_cpi());
-                /* v2 additions */
-                data[13] = PK_DEVICE_TYPE;
-                write_u16_be(&data[14], PK_DPI_MIN);
-                write_u16_be(&data[16], PK_DPI_MAX);
-                /* build-time options (Build & Flash dialog) */
-                data[18] = 0
-#ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
-                           | 0x01
-#endif
-#ifdef VIA_INSECURE
-                           | 0x02
-#endif
-#ifdef NKRO_ENABLE
-                           | 0x04
-#endif
-#ifdef CONSOLE_ENABLE
-                           | 0x08
-#endif
-                    ;
-                data[19] = DYNAMIC_KEYMAP_LAYER_COUNT;
-                /* recipe fingerprint (firmware manager); 0 = built without a recipe */
-                data[20] = (uint8_t)(pk_recipe_marker[1] >> 24);
-                data[21] = (uint8_t)(pk_recipe_marker[1] >> 16);
-                data[22] = (uint8_t)(pk_recipe_marker[1] >> 8);
-                data[23] = (uint8_t)(pk_recipe_marker[1]);
-                /* second capability byte and bootloader confirmation state (pk_bootguard.h) */
-                data[24] = pk_bootguard_caps() | PK_CAP2_EVENTS_IF_BUILT | PK_CAP2_LAYER_GESTURES_IF_BUILT | PK_CAP2_LED_FADE_IF_BUILT | PK_CAP2_SET_LAYER;
-                data[25] = pk_bootguard_state();
-                data[26] = PK_CAP3;
-                {
-                    const volatile char *p = &pk_build_marker[4]; /* "2019-11-05-11:29:54", as VIA reads it */
-                    data[27]      = ((p[2] & 0x0F) << 4) | (p[3] & 0x0F);
-                    data[28]      = ((p[5] & 0x0F) << 4) | (p[6] & 0x0F);
-                    data[29]      = ((p[8] & 0x0F) << 4) | (p[9] & 0x0F);
-                    data[30]      = 0x80 | ((p[11] & 0x0F) << 4) | (p[12] & 0x0F); /* 0x80: the time is there */
-                    data[31]      = ((p[14] & 0x0F) << 4) | (p[15] & 0x0F);
-                }
-                break;
-            }
-            case VAL_WHEEL_GLOBAL: {
-                data[3] = ext_cfg.vert_speed_div;
-                data[4] = ext_cfg.horiz_speed_div;
-                write_u16_be(&data[5], ext_cfg.keycode_tick_size);
-                write_u16_be(&data[7], ext_cfg.volume_tick_size);
-                write_u16_be(&data[9], ext_cfg.deadzone);
-                data[11] = ext_cfg.wheel_flags;
-                break;
-            }
-            case VAL_WHEEL_LAYER: {
-                uint8_t idx = data[3] & 0x07;
-                data[3]     = idx;
-                data[4]     = ext_cfg.wheel_layers[idx].left_mode;
-                write_u16_be(&data[5], ext_cfg.wheel_layers[idx].left_cw);
-                write_u16_be(&data[7], ext_cfg.wheel_layers[idx].left_ccw);
-                data[9] = ext_cfg.wheel_layers[idx].right_mode;
-                write_u16_be(&data[10], ext_cfg.wheel_layers[idx].right_cw);
-                write_u16_be(&data[12], ext_cfg.wheel_layers[idx].right_ccw);
-                break;
-            }
-            case VAL_GESTURES: {
-                data[3] = ext_cfg.gesture_flags;
-                data[4] = ext_cfg.gesture_threshold;
-                for (uint8_t i = 0; i < 8; i++) {
-                    write_u16_be(&data[5 + i * 2], ext_cfg.gesture_keycodes[i]);
-                }
-                break;
-            }
-            case VAL_LEDS_LAYERS: {
-                data[3] = ext_cfg.led_brightness;
-                data[4] = ext_cfg.led_flags;
-                data[5] = ext_cfg.led_idle_timeout_div10;
-                for (uint8_t i = 0; i < 8; i++) {
-                    data[6 + i * 2] = ext_cfg.layer_hs[i][0];
-                    data[7 + i * 2] = ext_cfg.layer_hs[i][1];
-                }
-                data[22] = ext_cfg.gesture_hs[0];
-                data[23] = ext_cfg.gesture_hs[1];
-                data[24] = ext_cfg.drag_scroll_hs[0];
-                data[25] = ext_cfg.drag_scroll_hs[1];
-                data[26] = ext_cfg.blink_hs[0];
-                data[27] = ext_cfg.blink_hs[1];
-                data[28] = ext_cfg.led_pulse;
-                break;
-            }
-#ifdef RGBLIGHT_ENABLE
-            case VAL_LEDS_EXT: {
-                data[3] = ext_cfg.led_ext;
-                data[4] = ext_cfg.sniper_hs[0];
-                data[5] = ext_cfg.sniper_hs[1];
-                data[6] = ext_cfg.caps_hs[0];
-                data[7] = ext_cfg.caps_hs[1];
-                for (uint8_t i = 0; i < 8; i++) data[8 + i] = layer_fx_get(i);
-                data[16] = ext_cfg.dir_colors[0];
-                data[17] = ext_cfg.dir_colors[1];
-                break;
-            }
-#endif
-            case VAL_HARDWARE: {
-                data[3] = ext_cfg.hw_flags;
-                data[4] = ext_cfg.drag_scroll_div_v_x10;
-                data[5] = ext_cfg.drag_scroll_div_h_x10;
-                data[6] = ext_cfg.active_dpi_index;
-                for (uint8_t i = 0; i < 5; i++) {
-                    write_u16_be(&data[7 + i * 2], ext_cfg.dpi_presets[i]);
-                }
-                write_u16_be(&data[17], ext_cfg.sniper_dpi);
-                {
-                    int16_t a = ext_cfg.sensor_angle_full; /* v1 field is int8: clamp */
-                    data[19]  = (uint8_t)(int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
-                }
-                data[20] = ext_cfg.accel_takeoff_x10;
-                data[21] = ext_cfg.accel_growth_x100;
-                data[22] = ext_cfg.accel_offset_x10;
-                data[23] = ext_cfg.accel_limit_x100;
-                break;
-            }
-            case VAL_TAPHOLD:
-                pk_taphold_get(data);
-                break;
-#if PK_OPT_GESTURE_EVENTS
-            case VAL_EVENTS:
-                pk_events_request(data);
-                break;
-#endif
-            case VAL_SYSINFO:
-                pk_sysinfo_get(data);
-                break;
-#if PK_OPT_MORE_SETTINGS
-            case VAL_MORE:
-                pk_more_get(data);
-                break;
-#endif
-#if PK_LONG_FLICKS
-            case VAL_LONG:
-                if (!pk_long_get(data)) {
-                    data[0] = id_unhandled;
-                }
-                break;
-#endif
-            case VAL_EXTRAS: {
-                data[3] = ext_cfg.ds2_flags;
-                data[4] = ext_cfg.ds_straighten_pct;
-                data[5] = ext_cfg.ds_lock_trigger;
-                data[6] = ext_cfg.ds_layer_a;
-                data[7] = ext_cfg.ds_layer_b;
-                for (uint8_t i = 0; i < 4; i++) {
-                    write_u16_be(&data[8 + i * 2], ext_cfg.dragact_keys[i]);
-                }
-                data[16] = ext_cfg.dragact_step;
-                data[17] = ext_cfg.ts_mods;
-                write_u16_be(&data[18], ext_cfg.ts_key);
-                data[20] = ext_cfg.ts_hold_x10ms;
-                write_u16_be(&data[21], (uint16_t)ext_cfg.sensor_angle_full);
-                data[23] = ext_cfg.mode_idle; /* PK_CAP3_MODES */
-                break;
-            }
-            default:
-                data[0] = id_unhandled;
-                break;
-        }
-        return;
-    }
-
-    if (cmd_id == id_custom_set_value) {
-        last_activity_timer = timer_read32();
-        switch (value_id) {
-            case VAL_WHEEL_GLOBAL: {
-                ext_cfg.vert_speed_div    = data[3] >= 1 ? data[3] : 1;
-                ext_cfg.horiz_speed_div   = data[4] >= 1 ? data[4] : 1;
-                ext_cfg.keycode_tick_size = read_u16_be(&data[5]);
-                if (ext_cfg.keycode_tick_size < 40) ext_cfg.keycode_tick_size = 40;
-                ext_cfg.volume_tick_size = read_u16_be(&data[7]);
-                if (ext_cfg.volume_tick_size < 40) ext_cfg.volume_tick_size = 40;
-                ext_cfg.deadzone = read_u16_be(&data[9]);
-                if (ext_cfg.deadzone < 36) ext_cfg.deadzone = 36;
-                ext_cfg.wheel_flags = data[11];
-                break;
-            }
-            case VAL_WHEEL_LAYER: {
-                uint8_t idx                          = data[3] & 0x07;
-                ext_cfg.wheel_layers[idx].left_mode  = data[4] & 0x07;
-                ext_cfg.wheel_layers[idx].left_cw    = read_u16_be(&data[5]);
-                ext_cfg.wheel_layers[idx].left_ccw   = read_u16_be(&data[7]);
-                ext_cfg.wheel_layers[idx].right_mode = data[9] & 0x07;
-                ext_cfg.wheel_layers[idx].right_cw   = read_u16_be(&data[10]);
-                ext_cfg.wheel_layers[idx].right_ccw  = read_u16_be(&data[12]);
-                break;
-            }
-            case VAL_GESTURES: {
-                ext_cfg.gesture_flags     = data[3];
-                ext_cfg.gesture_threshold = data[4] >= 10 ? data[4] : 10;
-                for (uint8_t i = 0; i < 8; i++) {
-                    ext_cfg.gesture_keycodes[i] = read_u16_be(&data[5 + i * 2]);
-                }
-                pk_gesture_set_threshold(ext_cfg.gesture_threshold);
-                pk_gesture_set_idle(gesture_idle_seconds());
-                break;
-            }
-            case VAL_LEDS_LAYERS: {
-                ext_cfg.led_brightness         = data[3];
-                ext_cfg.led_flags              = data[4];
-                ext_cfg.led_idle_timeout_div10 = data[5];
-                for (uint8_t i = 0; i < 8; i++) {
-                    ext_cfg.layer_hs[i][0] = data[6 + i * 2];
-                    ext_cfg.layer_hs[i][1] = data[7 + i * 2];
-                }
-                ext_cfg.gesture_hs[0]     = data[22];
-                ext_cfg.gesture_hs[1]     = data[23];
-                ext_cfg.drag_scroll_hs[0] = data[24];
-                ext_cfg.drag_scroll_hs[1] = data[25];
-                ext_cfg.blink_hs[0]       = data[26];
-                ext_cfg.blink_hs[1]       = data[27];
-                ext_cfg.led_pulse         = data[28];
-                pk_refresh_leds();
-                break;
-            }
-#ifdef RGBLIGHT_ENABLE
-            case VAL_LEDS_EXT: {
-                /* 0xFF would read as "never written": speed 3 doesn't exist, so it can't be */
-                if ((data[3] & LED_EXT_SPEED_MASK) == LED_EXT_SPEED_MASK) data[3] &= ~LED_EXT_SPEED_MASK;
-                ext_cfg.led_ext = (data[3] & (LED_EXT_SNIPER | LED_EXT_DIM | LED_EXT_CAPS | LED_EXT_SPEED_MASK)) |
-                                  LED_EXT_SET | LED_EXT_LAYER_FX | LED_EXT_DIRS;
-                ext_cfg.sniper_hs[0] = data[4];
-                ext_cfg.sniper_hs[1] = data[5];
-                ext_cfg.caps_hs[0]   = data[6];
-                ext_cfg.caps_hs[1]   = data[7];
-                /* an app that doesn't know them leaves the bit out: keep them */
-                if (data[3] & LED_EXT_LAYER_FX) layer_fx_put(&data[8]);
-                if (data[3] & LED_EXT_DIRS) {
-                    ext_cfg.dir_colors[0] = data[16];
-                    ext_cfg.dir_colors[1] = data[17];
-                }
-                pk_refresh_leds();
-                break;
-            }
-#endif
-            case VAL_HARDWARE: {
-                ext_cfg.hw_flags              = data[3];
-                ext_cfg.drag_scroll_div_v_x10 = data[4] >= 1 ? data[4] : 1;
-                ext_cfg.drag_scroll_div_h_x10 = data[5] >= 1 ? data[5] : 1;
-                ext_cfg.active_dpi_index      = data[6] <= 4 ? data[6] : 1;
-                for (uint8_t i = 0; i < 5; i++) {
-                    ext_cfg.dpi_presets[i] = clamp_dpi(read_u16_be(&data[7 + i * 2]));
-                }
-                ext_cfg.sniper_dpi        = clamp_sniper(read_u16_be(&data[17]));
-                ext_cfg.sensor_angle_deg  = (int8_t)data[19];
-                ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg; /* VAL_EXTRAS may follow with the full angle */
-                ext_cfg.accel_takeoff_x10 = data[20] >= 1 ? data[20] : 1;
-                ext_cfg.accel_growth_x100 = data[21] >= 1 ? data[21] : 1;
-                ext_cfg.accel_offset_x10  = data[22] >= 1 ? data[22] : 1;
-                ext_cfg.accel_limit_x100  = data[23] >= 1 ? data[23] : 1;
-                pk_apply_runtime_config();
-                break;
-            }
-            case VAL_RUNTIME: {
-                bool on;
-                if (data[3] == RT_TARGET_LAYER) {
-                    if (data[4] >= DYNAMIC_KEYMAP_LAYER_COUNT) {
-                        data[0] = id_unhandled;
-                        break;
-                    }
-                    /* only this layer, on top of the base layer for the handedness */
-                    layer_clear();
-                    pk_device_apply_runtime();
-                    pk_gesture_auto_off(); /* the way back to a pointer, too */
-                    pk_ball_mode_set(PK_BALL_POINTER);
-                    if (data[4] > 0) {
-                        layer_on(data[4]);
-                    }
-                    break;
-                }
-                if (data[3] == RT_TARGET_GESTURES) {
-                    if (data[4] == PK_GESTURE_AUTO_OFF) {
-                        pk_gesture_auto_off();
-                    } else if ((data[4] == PK_GESTURE_AUTO_LEARN || data[4] == PK_GESTURE_AUTO_PRACTICE) &&
-                               pk_events_active() && (ext_cfg.gesture_flags & 0x01)) {
-                        pk_ball_mode_set(PK_BALL_POINTER);
-                        pk_gesture_auto_set((pk_gesture_auto_t)data[4]);
-                    } else {
-                        data[0] = id_unhandled;
-                    }
-                    break;
-                }
-                if (data[3] == RT_TARGET_BALL_MODE) {
-                    if (!pk_ball_mode_set(data[4])) {
-                        data[0] = id_unhandled;
-                    }
-                    break;
-                }
-                if (data[3] == RT_TARGET_DRAG_SCROLL) {
-                    pk_ball_mode_set(PK_BALL_POINTER);
-                    on = data[4] == RT_ACTION_TOGGLE ? !ds_key_active : data[4] == RT_ACTION_ON;
-                    pk_ds_key_set(on);
-                } else if (data[3] == RT_TARGET_SNIPER) {
-                    on            = data[4] == RT_ACTION_TOGGLE ? !sniper_active : data[4] == RT_ACTION_ON;
-                    sniper_active = on;
-                    pk_apply_cpi();
-                } else {
-                    data[0] = id_unhandled;
-                    break;
-                }
-                pk_trigger_blink(on ? 1 : 2);
-                break;
-            }
-            case VAL_TAPHOLD:
-                pk_taphold_set(data);
-                break;
-#if PK_OPT_MORE_SETTINGS
-            case VAL_MORE:
-                pk_more_set(data);
-                break;
-#endif
-#if PK_LONG_FLICKS
-            case VAL_LONG:
-                if (!pk_long_set(data)) {
-                    data[0] = id_unhandled;
-                }
-                break;
-#endif
-            case VAL_EXTRAS: {
-                ext_cfg.ds2_flags         = data[3];
-                ext_cfg.ds_straighten_pct = data[4] > 100 ? 100 : data[4];
-                ext_cfg.ds_lock_trigger   = data[5] & 0x3F;
-                ext_cfg.ds_layer_a        = data[6] <= 7 ? data[6] : DS_LAYER_OFF;
-                ext_cfg.ds_layer_b        = data[7] <= 7 ? data[7] : DS_LAYER_OFF;
-                for (uint8_t i = 0; i < 4; i++) {
-                    ext_cfg.dragact_keys[i] = read_u16_be(&data[8 + i * 2]);
-                }
-                ext_cfg.dragact_step  = data[16] >= 5 ? data[16] : 5;
-                ext_cfg.ts_mods       = data[17] ? data[17] : MOD_LALT;
-                ext_cfg.ts_key        = read_u16_be(&data[18]) & 0xFF;
-                ext_cfg.ts_hold_x10ms = data[20];
-                ext_cfg.mode_idle     = data[23] == 0xFF ? 0 : data[23];
-                {
-                    int16_t a = (int16_t)read_u16_be(&data[21]);
-                    if (a > 180) a = 180;
-                    if (a < -180) a = -180;
-                    ext_cfg.sensor_angle_full = a;
-                    ext_cfg.sensor_angle_deg  = (int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
-                }
-                pk_apply_runtime_config();
-                break;
-            }
-            default:
-                data[0] = id_unhandled;
-                break;
-        }
-        return;
-    }
-
-    data[0] = id_unhandled;
-}
-
-/* =========================================================================
  * Gestures, Layer Changes, Lifecycle & Keycodes
  * ========================================================================= */
 
@@ -1223,7 +415,7 @@ static void pk_gesture_led_sync(void) {
     bool on = gesture_key_down || (pk_gesture_auto_get() != PK_GESTURE_AUTO_OFF && ball_mode == PK_BALL_POINTER);
     if (on != gesture_led_active) {
         gesture_led_active = on;
-        leds_dirty         = true;
+        pk_leds_dirty         = true;
     }
 }
 
@@ -1274,7 +466,7 @@ uint8_t pk_ball_mode_idle_s(void) {
 }
 
 /* False: there is no such mode in this firmware. */
-static bool pk_ball_mode_set(uint8_t mode) {
+bool pk_ball_mode_set(uint8_t mode) {
     if (mode > PK_BALL_ZOOM_CMD || (mode == PK_BALL_DRAG_ACTION_2 && !PK_OPT_MORE_SETTINGS)) {
         return false;
     }
@@ -1432,7 +624,7 @@ layer_state_t layer_state_set_user(layer_state_t state) {
 bool led_update_user(led_t led_state) {
     pk_update_lock_trigger(led_state);
     pk_update_drag_scroll();
-    leds_dirty = true; /* the Caps Lock colour */
+    pk_leds_dirty = true; /* the Caps Lock colour */
     return true;
 }
 
@@ -1488,29 +680,10 @@ void housekeeping_task_user(void) {
         tap_code16(MS_BTN1);
     }
 
-#ifdef RGBLIGHT_ENABLE
-    /* unused for the set time, or in use again: show it at once */
-    static bool was_idle = false;
-    bool        idle     = led_idle_now();
-    if (idle != was_idle) {
-        was_idle   = idle;
-        leds_dirty = true;
-    }
-#endif
-    if (leds_dirty) {
-        leds_dirty = false;
-        pk_refresh_leds();
-    }
-    pk_led_fade_task();
+    pk_leds_task();
 
     pk_bootguard_housekeeping();
-
-    if (blink_toggles_remaining > 0 && timer_elapsed32(blink_step_timer) >= OPTION_CHANGE_BLINK_TIMEOUT) {
-        blink_step_timer = timer_read32();
-        blink_toggles_remaining--;
-        blink_phase_on = !blink_phase_on;
-        pk_refresh_leds();
-    }
+    pk_blink_task();
 }
 
 /* ploopyco.c's process_record_kb() acts on the stock DPI_CONFIG and DRAG_SCROLL
@@ -1579,6 +752,16 @@ static void layer_step(bool up) {
     }
 }
 
+/* Whether a real button press now only gives the pointer back: always while learning, with the
+ * setting also for "Gestures on / off". Not where the layer makes the gestures: its buttons have
+ * to work. And not while a ball mode interrupts them: the button ends that first. */
+static bool button_ends_gestures(void) {
+    pk_gesture_auto_t mode = pk_gesture_auto_get();
+    return mode >= PK_GESTURE_AUTO_LEARN ||
+           (mode == PK_GESTURE_AUTO_ON && (ext_cfg.ds2_flags & DS2_FLAG_BUTTON_ENDS_GESTURES) &&
+            !pk_gesture_auto_kept() && ball_mode == PK_BALL_POINTER);
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     last_activity_timer = timer_read32();
 
@@ -1592,15 +775,15 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
 
-    /* Learning gestures (started by the guide): any real button gives the pointer back, and does
-     * nothing else. The gesture cells are pressed by the gestures themselves. */
+    /* Learning gestures (started by the guide), and "Gestures on / off" with that setting: any real
+     * button gives the pointer back, and does nothing else. The gesture cells are pressed by the gestures themselves. */
     static uint8_t learn_ended_by = 0xFF; /* its release is swallowed too */
 #if PK_OPT_LAYER_GESTURES
     bool real_button = record->event.key.col < PK_GESTURE_CELL_COL;
 #else
     bool real_button = record->event.key.col < MATRIX_COLS; /* not pk_tap_action() */
 #endif
-    if (real_button && record->event.pressed && pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN) {
+    if (real_button && record->event.pressed && button_ends_gestures()) {
         learn_ended_by = record->event.key.col;
         pk_gesture_auto_off();
         return false;
@@ -1624,7 +807,14 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     }
 
     if (!pk_taphold_process(keycode, record)) {
-        return false;
+        return false; /* tells the guide itself, once it knows which action it is */
+    }
+    if (real_button && record->event.pressed) {
+        uint8_t what = PK_EVT_BUTTON_PRESS;
+        if (IS_QK_MOD_TAP(keycode) || IS_QK_LAYER_TAP(keycode)) {
+            what = record->tap.count ? PK_EVT_BUTTON_TAP : PK_EVT_BUTTON_HOLD;
+        }
+        pk_events_button(record->event.key, layer_switch_get_layer(record->event.key), what);
     }
 
     /* "Next flick is a gesture": another button means the user changed their mind */
@@ -1810,88 +1000,6 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
  * Sensor Rotation + Tunable Drag Scroll, then device hook (wheels)
  * ========================================================================= */
 
-/* Wiggle gesture: shake the ball back and forth a few times to toggle drag scroll.
- * Useful on button-less setups (Nano 2). Left-right, up-down and diagonal shakes all
- * count: each axis is tracked on its own. A "flip" is a direction change after at
- * least WIGGLE_AMPLITUDE counts; WIGGLE_FLIPS flips on one axis, each within
- * WIGGLE_GAP_MS of the previous one, toggle drag scroll. */
-#ifndef WIGGLE_AMPLITUDE
-#    define WIGGLE_AMPLITUDE 25
-#endif
-#ifndef WIGGLE_FLIPS
-#    define WIGGLE_FLIPS 5
-#endif
-#ifndef WIGGLE_GAP_MS
-#    define WIGGLE_GAP_MS 300
-#endif
-#ifndef WIGGLE_COOLDOWN_MS
-#    define WIGGLE_COOLDOWN_MS 400
-#endif
-
-typedef struct {
-    int16_t  acc;       /* travel against the current direction */
-    int8_t   dir;       /* current stroke direction, 0 = none yet */
-    uint8_t  flips;
-    uint32_t last_flip;
-} pk_wiggle_axis_t;
-
-static pk_wiggle_axis_t wiggle_x, wiggle_y;
-
-/* Feed one axis; true when this axis completed a wiggle. */
-static bool pk_wiggle_axis(pk_wiggle_axis_t *a, int16_t v) {
-    if (a->flips && timer_elapsed32(a->last_flip) > WIGGLE_GAP_MS) {
-        a->flips = 0;
-        a->dir   = 0;
-        a->acc   = 0;
-    }
-    if (v == 0) {
-        return false;
-    }
-    /* Movement that keeps going the same way restarts acc, so each reversal only
-     * needs WIGGLE_AMPLITUDE counts however long the previous stroke was. */
-    if (a->dir != 0 && (v > 0) == (a->dir > 0)) {
-        a->acc = 0;
-        return false;
-    }
-    a->acc += v;
-    int8_t new_dir = a->acc >= WIGGLE_AMPLITUDE ? 1 : (a->acc <= -WIGGLE_AMPLITUDE ? -1 : 0);
-    if (new_dir == 0 || new_dir == a->dir) {
-        return false;
-    }
-    if (a->dir != 0) {
-        a->flips++;
-    }
-    a->dir       = new_dir;
-    a->acc       = 0;
-    a->last_flip = timer_read32();
-    return a->flips >= WIGGLE_FLIPS;
-}
-
-static void pk_wiggle_detect(int16_t x, int16_t y) {
-    static uint32_t cooldown = 0;
-    static bool     cooling  = false;
-
-    if (cooling) {
-        /* After a toggle, wait until the ball has been still for
-         * WIGGLE_COOLDOWN_MS, so one long shake can't toggle twice. */
-        if (timer_elapsed32(cooldown) < WIGGLE_COOLDOWN_MS) {
-            cooldown = timer_read32();
-            return;
-        }
-        cooling = false;
-    }
-    bool hit_x = pk_wiggle_axis(&wiggle_x, x);
-    bool hit_y = pk_wiggle_axis(&wiggle_y, y);
-    if (hit_x || hit_y) {
-        memset(&wiggle_x, 0, sizeof(wiggle_x));
-        memset(&wiggle_y, 0, sizeof(wiggle_y));
-        cooling  = true;
-        cooldown = timer_read32();
-        pk_ds_key_set(!ds_key_active);
-        pk_trigger_blink(ds_key_active ? 1 : 2);
-    }
-}
-
 report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
     /* Gestures first, as when they were a QMK module (ran before the kb/user hooks): the
      * movement of a gesture never reaches the code below. */
@@ -1901,12 +1009,7 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
     pk_taphold_motion(mouse_report.x, mouse_report.y);
     if (mouse_report.x != 0 || mouse_report.y != 0) {
         last_activity_timer = timer_read32();
-#ifdef RGBLIGHT_ENABLE
-        uint32_t moved = led_motion + (uint32_t)abs(mouse_report.x) + (uint32_t)abs(mouse_report.y);
-        led_motion     = moved > 0xFFFF ? 0xFFFF : (uint16_t)moved;
-        led_move_x     = add_move(led_move_x, mouse_report.x);
-        led_move_y     = add_move(led_move_y, mouse_report.y);
-#endif
+        pk_leds_motion(mouse_report.x, mouse_report.y);
 
         /* 0. Software CPI scale (sniper below the sensor's minimum) */
         if (sw_cpi_scale < 1.0f) {
@@ -2034,6 +1137,11 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             mouse_report.v = (mouse_hv_report_t)out_v;
             mouse_report.x = 0;
             mouse_report.y = 0;
+        }
+
+        /* 4. The ball moves the pointer */
+        else {
+            mouse_report.y = pk_pointer_vertical(mouse_report.y);
         }
     }
 

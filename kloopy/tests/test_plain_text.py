@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import QMimeData, QPointF, Qt
 from PyQt6.QtGui import QDropEvent, QTextDocument
@@ -48,7 +48,7 @@ class PlainTextTests(unittest.TestCase):
         for p in folder.glob("*.py"):
             text = p.read_text(encoding="utf-8")
             if "QMessageBox." in text and p.name != "plain_text.py":
-                self.assertRegex(text, r"from \.plain_text import QMessageBox", p.name)
+                self.assertRegex(text, r"from \.plain_text import .*\bQMessageBox\b", p.name)
 
     def test_names_in_the_window(self):
         from kloopy.devices import MODEL_APLUS
@@ -56,13 +56,13 @@ class PlainTextTests(unittest.TestCase):
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
         with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch("kloopy.main_window.list_connected_ploopy_devices", lambda: []):
+             patch_window("list_connected_ploopy_devices", lambda: []):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, simulate_custom_firmware=True),
                              store=ProfileStore(Path(tmp)))
             self.addCleanup(lambda: (win.custom_fw_panel.mark_saved(), win.close()))
             win.selected_col = 0
-            with mock.patch("kloopy.main_window.describe_keycode", return_value=EVIL), \
-                 mock.patch("kloopy.main_window.describe_wheel_turn", return_value=("x", EVIL)):
+            with patch_window("describe_keycode", return_value=EVIL), \
+                 patch_window("describe_wheel_turn", return_value=("x", EVIL)):
                 for mode in ("basic", "expert"):
                     win.set_ui_mode(mode)
                     for col in (0, 6):

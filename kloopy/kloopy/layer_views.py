@@ -6,6 +6,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple, Set
 from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QAbstractItemView,
     QComboBox,
     QDialog,
@@ -103,13 +104,14 @@ class LayerBar(QTabBar):
         width = sum(self.tabSizeHint(i).width() for i in range(self.count()) if self.isTabVisible(i))
         return QSize(width, super().sizeHint().height())
 
-    def set_basic(self, on: bool, hidden: Set[int]) -> None:
-        """Basic mode: no numbers, and only the layers in use."""
+    def set_basic(self, on: bool, hidden: Set[int], unused: Set[int]) -> None:
+        """Basic mode: no numbers, and the unused layers greyed."""
         self._basic = on
         for i in range(min(self.count(), len(self._names))):
             if self.tabText(i) != self._text(i):
                 self.setTabText(i, self._text(i))
             self.setTabVisible(i, not on or i not in hidden)
+            self.setTabTextColor(i, QColor("gray") if on and i in unused else QColor())  # QColor(): the usual one
         self.updateGeometry()
 
     def _text(self, i: int) -> str:
@@ -287,10 +289,11 @@ class LayerPickDialog(QDialog):
     def __init__(self, parent, title: str, intro: str, layers: Sequence[Tuple[int, str, str]],
                  checked: Sequence[int], targets: Optional[Sequence[str]] = None, ok_text: str = "OK",
                  mapping: Optional[Dict[int, int]] = None, what: str = "Buttons",
-                 formats: Sequence[Tuple[str, str]] = ()) -> None:
+                 formats: Sequence[Tuple[str, str]] = (), macros: str = "") -> None:
         """layers: (index, name, summary); targets: target layer names (import only);
         mapping: the targets to start with; what: heading of the summaries;
-        formats: (label, key) to choose from (export only); "via" always holds every layer."""
+        formats: (label, key) to choose from (export only); "via" always holds every layer;
+        macros: the label of the choice whether macros go into the file (export only)."""
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(760, 440)
@@ -340,6 +343,15 @@ class LayerPickDialog(QDialog):
             frow.addWidget(self.cmb_format, stretch=1)
             v.addLayout(frow)
             self.cmb_format.currentIndexChanged.connect(lambda *_: self._update())
+        self.chk_macros = QCheckBox("Include the macros")
+        self.chk_macros.setChecked(True)
+        self.chk_macros.setVisible(bool(macros))
+        v.addWidget(self.chk_macros)
+        self.lbl_macros = QLabel(macros)
+        self.lbl_macros.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_macros.setWordWrap(True)
+        self.lbl_macros.setVisible(bool(macros))
+        v.addWidget(self.lbl_macros)
         self.lbl_note = QLabel("")
         self.lbl_note.setWordWrap(True)
         v.addWidget(self.lbl_note)

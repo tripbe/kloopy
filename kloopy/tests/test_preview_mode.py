@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from kloopy.custom_channel import CustomFwConfig
@@ -257,16 +257,14 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(self.win._preview.target, 5)
 
     def test_the_preview_says_what_the_file_left_out(self):
-        from kloopy import main_window as mw
-
-        real = mw.load_layout_json
+        real = load_layout_json
 
         def load(*a, **kw):
             p = real(*a, **kw)
             p.import_notes = ["One macro was left out."]
             return p
 
-        with mock.patch.object(mw, "load_layout_json", load):
+        with patch_window("load_layout_json", load):
             self.open(layer_file())
         self.assertIn("One macro was left out.", self.win.preview_bar.lbl_changes.text())
 

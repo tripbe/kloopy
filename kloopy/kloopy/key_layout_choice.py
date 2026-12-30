@@ -1,4 +1,4 @@
-"""Choosing the keyboard layout a trackball's shortcuts are for: the box in the Settings window, the question
+"""Choosing the keyboard layout a trackball's shortcuts are for: the box on the Settings page, the question
 before anything changes, and MainWindow's part. What is translated, and where, is in key_layouts.py.
 
 The window holds what keys mean, so its own checks see no difference after "same shortcuts": the keys are written
@@ -19,7 +19,7 @@ from .basic_ui import WrappedLabel
 from .convert_dialog import Choice
 from .convert_start import place_text
 from .convert_system import LINUX, value_at
-from .keyboard_layouts import LAYOUTS, US, detect
+from .keyboard_layouts import LAYOUTS, US, computer_layout, detect, signs_of
 from .keycodes import describe_keycode
 from .macros import load_action_names
 
@@ -32,7 +32,7 @@ def layout_choices() -> List[str]:
 
 
 class KeyLayoutBox(QGroupBox):
-    """In the Settings window."""
+    """On the Settings page."""
 
     def __init__(self, win) -> None:
         super().__init__("Keyboard layout for shortcuts")
@@ -42,14 +42,20 @@ class KeyLayoutBox(QGroupBox):
                                "computer is set to, so that Ctrl+Z on a button really is Ctrl+Z."))
         self.combo = QComboBox()
         self.combo.setAccessibleName("Keyboard layout for shortcuts")
-        self._here = detect()
-        for key in layout_choices():
-            self.combo.addItem(LAYOUTS[key].name + (" (this computer)" if key == self._here else ""), key)
         self.combo.activated.connect(self._chosen)
         v.addWidget(self.combo)
         self.lbl = self._note("")
         self.lbl.setTextFormat(Qt.TextFormat.PlainText)  # the user's name for the trackball
         v.addWidget(self.lbl)
+        self.look_again()
+
+    def look_again(self) -> None:
+        """The computer's layout may have changed since the page was shown."""
+        self._here = detect()
+        self._unknown = "" if self._here else computer_layout()[1]  # its name, if Kloopy has no such layout
+        self.combo.clear()
+        for key in layout_choices():
+            self.combo.addItem(LAYOUTS[key].name + (" (this computer)" if key == self._here else ""), key)
         self.show_now()
 
     @staticmethod
@@ -65,6 +71,9 @@ class KeyLayoutBox(QGroupBox):
         other = self._here is not None and self._here != self.combo.currentData()
         self.lbl.setText(problem or f"For this trackball: {self._win.trackball_title()}. "
                          + (f"This computer seems to use “{LAYOUTS[self._here].name}”. " if other else "")
+                         + (f"This computer uses “{self._unknown}”, which Kloopy doesn't know. Choose the most similar one: "
+                            "keys that differ from it are shown with the wrong sign, and shortcuts with them may not "
+                            "work. " if self._unknown else "")
                          + "Text in macros has a layout of its own, on the Macros page.")
 
     def _chosen(self, _index: int) -> None:
@@ -167,8 +176,9 @@ class KeyLayoutMixin:
         how = LEAVE
         if found:
             where = Choice(LINUX, LINUX)
-            rows = [(place_text(self.model, e, where), describe_keycode(e.old),
-                     describe_keycode(key_layouts.reads_as(e.old, old, new))) for e in found]
+            with signs_of(new):
+                then = [describe_keycode(key_layouts.reads_as(e.old, old, new)) for e in found]
+            rows = [(place_text(self.model, e, where), describe_keycode(e.old), t) for e, t in zip(found, then)]
             dlg = KeyLayoutDialog(self.trackball_title(), new, rows, parent or self)
             try:
                 if not dlg.exec():
@@ -201,7 +211,7 @@ class KeyLayoutMixin:
         try:
             profile = self._read_keys()
             found = key_layouts.changes(profile, old, new)
-            backup = self.profile_store.save_full_backup(profile, "pre_keyboard_layout") if write and found else None
+            backup = self.profile_store.save_full_backup(profile, "pre_keyboard_layout", self._serial) if write and found else None
             key_layouts.put(serial, new)
         except Exception as exc:
             self._warn(title, f"Nothing was changed: {exc}")
@@ -231,8 +241,8 @@ class KeyLayoutMixin:
         n, name = len(found), LAYOUTS[new].name
         what = "" if not n else (f" {n} shortcut{'s' if n != 1 else ''} " +
                                  (f"written (backup: {backup.name})." if write else "now shown differently."))
-        lost = [describe_keycode(c) for c in key_layouts.unreliable(
-            profile, new, (lambda c: c) if write else (lambda c: key_layouts.reads_as(c, old, new)))]
+        with signs_of(old):  # named as before; left alone, the keys show what is on them now
+            lost = [describe_keycode(c) for c in key_layouts.unreliable(profile, new, lambda c: c)] if write else []
         if lost:
             what += f" Not reliable, as that sign has no key of its own there: {', '.join(lost)}."
         self._report(f"Keyboard layout for shortcuts: {name}.{what}", 15000 if lost else 10000)

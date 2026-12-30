@@ -1,0 +1,11 @@
+{
+  "kloopy_theme": 1,
+  "name": "Nord",
+  "colors": {
+    "back": "#2e3440",
+    "text": "#eceff4",
+    "accent": "#88c0d0",
+    "box": "#434c5e",
+    "lit_text": "#2e3440"
+  }
+}

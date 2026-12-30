@@ -54,7 +54,9 @@ that must not break are in [CLAUDE.md](../CLAUDE.md#do-not-break).
 │  • Classic/Thumb/Mouse: experimental     │
 ├─────────────────────────────────────────┤
 │  Shared core (firmware/common/)          │  ← device-independent logic
-│  • ploopy_kde.c/.h: settings, VIA ch.   │
+│  • ploopy_kde.c/.h: settings, buttons   │
+│  • pk_via.c: VIA channel; pk_leds.c     │
+│  • pk_pointer.c: vertical speed, accel. │
 │    DPI/sniper, drag scroll, gestures,    │
 │    LEDs, rotation, acceleration          │
 │  • pk_gestures.c: mouse gestures         │
@@ -93,7 +95,9 @@ EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes, or 512 with "More se
 ├── bytes 0–191:   pk_config_t (ploopy_kde.h)     ← magic, wheels, gestures, LEDs,
 │                                             DPI, drag scroll, extras (v2)
 ├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic "PTH1", 8-byte header +
-│                                             8 slots × 10 bytes (88 bytes used)
+│                                             8 slots × 10 bytes (88 bytes used).
+│                                             In the header, as pk_config_t is full: byte
+│                                             197 vertical speed, 198 averaged speed
 ├── bytes 288–511: pk_more_t (pk_more.h)          ← only with PK_OPT_MORE_SETTINGS; own magic
 │                                             "PKM1", 16 bytes used, the rest zero
 └── (VIA's area follows; changing the size moves it, and the firmware resets it:
@@ -134,7 +138,9 @@ its own request (`reply_verdict`: command byte plus the leading argument bytes t
 leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
 `--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
 Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
-whether turning a scroll wheel did it, so the guide can show it. Type 0x06 tells a ball mode and after how many
+whether turning a scroll wheel did it, so the guide can show it. Type 0x07 tells which button started an
+action (column, layer, and whether it was the tap, hold, double tap or tap-then-hold action), never which key; the texts
+for it are kept by `button_messages.py`. Type 0x06 tells a ball mode and after how many
 seconds at rest it ends; it is also sent after each request while a mode is on. For long flicks, start carries from how
 many counts a flick is long (bytes 8-9, 0 = off) and which directions have a long action (byte 10), move and end whether
 it is long now (bytes 9 and 6). The gesture guide gives each trackball a
@@ -159,6 +165,12 @@ byte 23 = seconds at rest that end one, `VAL_INFO` byte 9 bits 4-6 = the mode th
 bytes 27–29 are the build date (year, month, day, BCD, as VIA's own check reads it), bytes 30–31 the build
 time (hour with bit 0x80 set, minute; 0 before 0.6). The firmware file has the same after the marker `KLBD`,
 so `firmware_log.py` can tell whether the trackball still runs the file Kloopy flashed.
+
+Byte 26 is full. Newer capabilities are in byte 18, above the build options (bits 0-3), and zero on older firmware:
+0x10 any trackball button can end "Gestures on / off" (`VAL_EXTRAS` byte 3 bit 0x04, `ds2_flags`; off by default). The
+button that ends it does nothing else. Layers where the ball makes gestures are left out, as their buttons have to work.
+0x20 separate vertical speed and averaged speed (`VAL_EXTRAS` bytes 24-25: percent 25-250, half-life 0-100 ms; a 0 in
+byte 24 leaves both alone, for apps that don't know them). 0x40 `EVT_BUTTON`. One bit (0x80) is free.
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
@@ -204,9 +216,16 @@ capability byte and still jumps at once.
 ┌──────────────────────────────────────────────────────────────────┐
 │                        main_window.py                             │
 │  • Top-level window: device selector, pages, Import/Export, log  │
-│  • Profiles & backups, keyboard shortcuts, tray icon             │
+│  • Its other parts are mixins in files of their own (below)      │
 ├──────────────────────────────────────────────────────────────────┤
 │  Pages (pages.py: page list, modes; basic_ui.py: basic mode)   │
+│  ├── shortcut_builder.py The "Shortcut…" page, KDE layer wizard   │
+│  ├── wheel_box.py       What a selected wheel does (A+)          │
+│  ├── button_menu.py     Right-click menu: copy, paste, swap      │
+│  ├── layer_actions.py   Layer tabs: name, copy, move, clear      │
+│  ├── profile_window.py  Profiles, layer files, import, export    │
+│  ├── trackball_tools.py Opens flash, backup and copy windows     │
+│  ├── kde_mouse_page.py  KDE's own settings for the trackball     │
 │  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
@@ -214,11 +233,17 @@ capability byte and still jumps at once.
 │  ├── glyphs.py          Rotation arrows / icons per system       │
 │  ├── layer_views.py     Layer tabs, "All layers", layer chooser  │
 │  ├── layer_transfer.py  Layer files: export / import some layers │
+│  ├── model_transfer.py  A profile for another model: which       │
+│  │                      button becomes which                     │
+│  ├── carry_dialog.py    The window that asks for it              │
 │  ├── way_out.py         Finds layers without a way back          │
 │  ├── live_layer.py      Switch the trackball to a layer (trays,  │
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
 │  ├── follow_layer.py    The window follows the active layer      │
+│  ├── guide_start.py     Is the background process needed? Start it│
+│  ├── guide_offer.py     The question before the guide's first start│
+│  ├── app_layers_page.py Rules: which program gets which layer      │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
 │  ├── handedness.py      Left hand: mirrored layout; defaults     │
 │  ├── explain.py         The "?" beside a setting, its window     │
@@ -227,9 +252,10 @@ capability byte and still jumps at once.
 │  ├── help_window.py     Help window (data/help), report text     │
 │  ├── reconnect.py       Same trackball back: keep the edits      │
 │  ├── saving.py          At once or on Save; undo                 │
-│  ├── settings_dialog.py Kloopy's own settings                    │
+│  ├── settings_page.py  Kloopy's own settings                     │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
+│  ├── backup_origin.py   Which trackball a backup is from         │
 │  ├── profiles_tab.py    The Profiles page                        │
 │  ├── single_window.py   A second start shows the open window     │
 │  ├── tray_icons.py      When Kloopy shows its own icon           │
@@ -241,16 +267,49 @@ capability byte and still jumps at once.
 │  ├── macro_editor.py    Macro slot editor (steps, reorder)       │
 │  ├── macro_recorder.py  Typed keys → macro steps                 │
 │  ├── key_dialog.py      The picker, for the keys of a macro      │
-│  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
-│  │                      gestures, LEDs, tap/hold, sysinfo)       │
-│  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
+│  ├── custom_tabs.py     Custom firmware settings: load, change,  │
+│  │                      save; the pages are the panel_*.py:      │
+│  ├── panel_wheels.py    Scroll wheels                            │
+│  ├── panel_gestures.py  Gestures, long flicks                    │
+│  ├── gesture_compass.py Its wheel of eight directions            │
+│  ├── panel_leds.py      LED ring                                 │
+│  ├── panel_hardware.py  Pointer, sniper, drag scroll             │
+│  ├── panel_taphold.py   Tap / hold                               │
+│  ├── panel_firmware.py  What runs on the trackball, files        │
+│  ├── build_dialog.py    Build & Flash: check, backup, flash      │
+│  ├── build_pages.py     Its three pages                          │
+│  ├── build_recipes.py   Its build options and recipes            │
 │  ├── github_dialog.py   Import window: collection, my profiles,  │
 │  │                      backups, GitHub folder                   │
 │  ├── log_pane.py        Log + live watch (button presses, modes) │
 │  ├── hud.py             On-screen gesture guide (kloopy --hud):  │
-│  │                      own process, event lease, layer-shell    │
-│  │                      ring on KDE Wayland, KWin pointer query  │
+│  │                      own process, the controller, single      │
+│  │                      instance, logging; imports the rest back │
+│  ├── hud_settings.py    Guide settings: HudSettings, hud.json    │
+│  ├── hud_theme.py       RingTheme: colours, lines, font          │
+│  ├── hud_link.py        A trackball: DeviceLink, reader thread,  │
+│  │                      labels, icons to try, event lease        │
+│  ├── hud_ring.py        GestureRing: the ring, long band, panel  │
+│  ├── hud_platform.py    Pointer (Qt, KWin script), layer-shell   │
+│  ├── hud_tray.py        The guide's tray icon and menu           │
+│  ├── hud_clipboard.py   "Copied": which gestures copy, watcher   │
+│  ├── hud_preview.py     The ring as it will look (settings)      │
+│  ├── hud_apps.py        A layer for the app in front: KWin       │
+│  │                      script, app_layers.json rules            │
+│  ├── mac_front_app.py   The app in front on macOS                │
+│  ├── win_front_app.py   The app in front on Windows              │
+│  ├── mac_esc.py         Esc closes the held ring: macOS hot key  │
+│  ├── win_esc.py         Esc closes the held ring: Windows hot key│
+│  ├── hud_ask.py         "Switch to Media?" before an app layer   │
+│  ├── hud_esc.py         Esc closes the held ring: KWin script,   │
+│  │                      session shortcut, watchdog               │
 │  ├── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
+│  ├── ring_themes.py     Guide theme files: values only, checked; │
+│  │                      shipped in data/themes, own in themes/   │
+│  ├── theme_editor.py    "Edit a Copy" of a theme, readability    │
+│  ├── ring_icons.py      Guide icons: Kloopy's set, the user's     │
+│  │                      choices (ids), icon theme, loader thread │
+│  ├── icon_chooser.py    "Icon…" in the Assign pane               │
 │  └── about_dialog.py    Help → About: version, credits, licences │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │
@@ -266,6 +325,7 @@ capability byte and still jumps at once.
 │  ├── firmware_list.py   All firmware here, go back, compare      │
 │  ├── firmware_page.py   The Firmware page's list                 │
 │  ├── firmware_log.py    What was flashed to which trackball      │
+│  ├── firmware_news.py   New firmware features (CHANGELOG)        │
 │  ├── backup_dialog.py   The window for a firmware backup         │
 │  ├── boot_hold.py       The 2 s hold, and letting go again       │
 │  ├── build_setup.py     Steps to set up each way of building     │
@@ -304,7 +364,8 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
-│  ├── keyboard_layouts.py Text for other keyboards (data/)        │
+│  ├── keyboard_layouts.py Text for other keyboards (data/), and   │
+│  │                      the signs shown on keys: show_signs()   │
 │  ├── key_layouts.py    Keyboard of a trackball's shortcuts       │
 │  ├── key_layout_choice.py Choosing it, and the question          │
 │  ├── system_switch.py  One click to this system's shortcuts      │
@@ -322,6 +383,7 @@ capability byte and still jumps at once.
 │  ├── convert_dialog.py  Window: what to convert                  │
 │  ├── convert_lists.py   Lists: check, converted, same            │
 │  ├── via_names.py       Key names as usevia.app writes them      │
+│  ├── system_files.py    Keys per system, from data/systems       │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
 │  ├── github_files.py    Fetch files from GitHub (allowlist, caps)│
@@ -395,7 +457,7 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                   custom_tabs.py shows/hides its sections, pages.py the pages
 ```
 
-### Saving (`saving.py`, `settings_dialog.py`)
+### Saving (`saving.py`, `settings_page.py`)
 
 `saving_mode` (in `ui_state.json`) is `at_once` or `on_save`. Both use the same paths:
 

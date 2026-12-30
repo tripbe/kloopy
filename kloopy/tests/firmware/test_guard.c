@@ -19,6 +19,7 @@ void layer_on(uint8_t l) { (void)l; }
 void layer_off(uint8_t l) { (void)l; }
 void layer_invert(uint8_t l) { (void)l; }
 void layer_move(uint8_t l) { moved_to = l; }
+uint8_t layer_switch_get_layer(keypos_t k) { return 0; }
 void dynamic_keymap_macro_send(uint8_t id) { (void)id; }
 void eeconfig_read_user_datablock(void *d, uint8_t o, uint8_t s) { (void)o; memset(d, 0, s); }
 void eeconfig_update_user_datablock(const void *d, uint8_t o, uint8_t s) { (void)d; (void)o; (void)s; }

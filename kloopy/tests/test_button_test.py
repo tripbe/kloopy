@@ -9,7 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 
 from kloopy import backup_dialog, button_test as bt  # noqa: E402
 from kloopy import copy_dialog as cd  # noqa: E402
@@ -96,7 +96,7 @@ class ButtonTestCase(unittest.TestCase):
             def __init__(self, **_kw):
                 pass
 
-        self.patch(mock.patch.object(mw, "PloopyDevice", Fake))
+        self.patch(patch_window("PloopyDevice", Fake))
         for ball in self.balls.values():
             ball.__class__ = Fake
 
@@ -369,7 +369,7 @@ class GestureTests(ButtonTestCase):
         self.assertEqual((self.lit("a"), self.card("a").lbl_note.text()), ([2], bt.NO_EVENTS))
 
     def test_names_in_a_preview_are_left_alone(self):
-        with mock.patch("kloopy.hud.set_action_names") as names:
+        with mock.patch("kloopy.hud_link.set_action_names") as names:
             self.open()
             self.main.simulate_gesture([(60, 0, 0)], fired=0)
             self.tick()

@@ -20,7 +20,7 @@ apps (no Python needed) with the ready-made firmware inside:
 | macOS 11+, Apple silicon (M1 and newer) | [Kloopy-0.8.0-macos-arm64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.8.0/Kloopy-0.8.0-macos-arm64.dmg) | unsigned: right-click → Open the first time |
 | macOS 11+, Intel | [Kloopy-0.8.0-macos-x86_64.dmg](https://github.com/tripbe/kloopy/releases/download/v0.8.0/Kloopy-0.8.0-macos-x86_64.dmg) | unsigned: right-click → Open the first time |
 | Linux x86_64 (glibc 2.35+) | [Kloopy-0.8.0-x86_64.AppImage](https://github.com/tripbe/kloopy/releases/download/v0.8.0/Kloopy-0.8.0-x86_64.AppImage) | `chmod +x`, run; install the udev rule once (the app shows the command) |
-| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.8.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.8.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.8.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Firmware page → Load a Firmware File…) |
+| Firmware only | Standard: [A+](https://github.com/tripbe/kloopy/releases/download/v0.8.0/kloopy-aplus-standard.uf2) · [Nano 2](https://github.com/tripbe/kloopy/releases/download/v0.8.0/kloopy-nano2-standard.uf2) · [Adept](https://github.com/tripbe/kloopy/releases/download/v0.8.0/kloopy-adept-standard.uf2); more variants (gestures per layer, Nano 2 click / hold) on the release page | flash from Kloopy (Firmware page → Add File…, then Flash…) |
 
 Checksums: [SHA256SUMS](https://github.com/tripbe/kloopy/releases/download/v0.8.0/SHA256SUMS). What changed: [CHANGELOG.md](CHANGELOG.md). Older versions: [Releases page](https://github.com/tripbe/kloopy/releases). Newer, unreleased builds: the **Windows app**, **macOS app**
 and **Linux app** runs under [Actions](https://github.com/tripbe/kloopy/actions) (GitHub login
@@ -58,6 +58,8 @@ needed). Or run from source, see [Setup](#setup).
 | `CHANGELOG.md` | What changed in each release |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works (with a short video) |
+| `docs/BUILD_MACOS.md` | Building the firmware on a Mac, step by step |
+| `docs/BUILD_WINDOWS.md` | Building the firmware on Windows with Docker, step by step |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
 | `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
 | `docs/MULTI_AGENT_WORKFLOW.md` | How several coding agents work on this repo at once: one worktree each, handoffs via issues/PRs, roles, git hygiene |
@@ -149,7 +151,7 @@ The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders und
 
 ### Build & Flash from the app
 
-The configurator's **Build & Flash Firmware…** button (Firmware page, in expert mode) does the whole
+The configurator's **Build New…** button (Firmware page, in expert mode) does the whole
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
@@ -159,8 +161,8 @@ sensitivity, NKRO, debug console; on the Nano 2 also the button mode) are writte
 
 The window goes in three steps: choose the firmware, check it, flash it. Besides your own build it
 takes ready-made firmware (`firmware/prebuilt/`), an earlier build, or any other `.uf2` file; those
-need no QMK tools. **Load a Firmware File…** on the Firmware page (in both modes) goes straight to
-the file.
+need no QMK tools. **Add File…** on the Firmware page (in both modes) puts a file into
+the list there, and **Flash…** installs the selected one.
 
 ### Firmware manager
 
@@ -170,16 +172,18 @@ The same window is also the firmware manager:
   back) and the build options. Save, delete, import and export them; they live in the
   settings folder under `recipes/`. A Kloopy build carries the recipe's fingerprint, and
   the trackball reports it, so the dialog shows which recipe it runs.
-- **Build with:** *QMK on this computer* (the tools above), *QMK container* (Docker or
-  Podman with QMK's official `qmk_cli` image; no QMK install, works on Windows and macOS;
-  the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
-  (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy
-  downloads the result; needs the GitHub CLI `gh`, logged in, and the workflow on the
-  default branch). Builds only start in a repo you may write to: fork this one, enable
-  workflows in your fork's Actions tab (GitHub turns them off in new forks), and give Kloopy
-  its name. Without one it uses the repo your checkout's `origin` points to.
-- **Set up building…** shows what is missing for each of these, step by step, with the commands.
-- **Firmware Library…:** every build is kept with its recipe, date, build method and git commit, and
+- **Build with** one of three ways:
+  - *QMK on this computer:* the tools above; on a Mac see [docs/BUILD_MACOS.md](docs/BUILD_MACOS.md).
+  - *QMK container:* Docker or Podman with QMK's official `qmk_cli` image. No QMK install; works on Windows, step by step in
+    [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md), and should on macOS (not tested yet). The QMK checkout is kept in the
+    user's cache folder, about 1.4 GB.
+  - *GitHub Actions:* **needs your own copy (fork) of this repo.** Only the maintainers can start builds in
+    `tripbe/kloopy`. Fork it, enable workflows in your fork's Actions tab (GitHub turns them off in new forks), install the
+    GitHub CLI `gh` and log in, and give Kloopy your fork's name. The `build-recipe.yml` workflow there builds the firmware
+    and Kloopy downloads the result. Without a name Kloopy uses the repo your checkout's `origin` points to. It is the
+    only way the installed app can build.
+- **Set Up Building…** shows what is missing for each of these, step by step, with the commands.
+- **Firmware page:** every build is kept with its recipe, date, build method and git commit, and
   every file from disk that Kloopy flashed (the newest 10 of each per product, plus the one flashed last).
   Flash any of them again to go back.
 - **What is installed:** the Firmware page says when Kloopy flashed the trackball and from which file, and

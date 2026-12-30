@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from .platform_support import make_private
-from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names
+from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names, key_name
 
 SS_PREFIX = 0x01
 SS_TAP = 0x01
@@ -311,10 +311,6 @@ def from_via_expression(text: str) -> List[MacroStep]:
     return steps
 
 
-def macro_size(steps: Sequence[MacroStep]) -> int:
-    return len(encode_macro(steps)) + 1
-
-
 def simplify_presses(steps: Iterable[MacroStep]) -> List[MacroStep]:
     """Turn a press immediately followed by its release into a single tap."""
     out: List[MacroStep] = []
@@ -333,7 +329,7 @@ def simplify_presses(steps: Iterable[MacroStep]) -> List[MacroStep]:
 
 
 def _mod_names(held: Sequence[int]) -> str:
-    return "+".join(BASIC_KEYCODES[m][1].replace("Left ", "").replace("Right ", "R") for m in held)
+    return "+".join(key_name(m).replace("Left ", "").replace("Right ", "R") for m in held)
 
 
 def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:
@@ -550,6 +546,15 @@ def shown_steps(slot: "MacroSlot") -> List[MacroStep]:
     return typed_slot(slot).steps
 
 
+def describe_macro(slot: "MacroSlot", limit: Optional[int] = 60) -> str:
+    """summarize() with its text as it will appear, and its keys as on the keyboard it was made for."""
+    from .keyboard_layouts import signs_of, typed_slot
+
+    shown = typed_slot(slot)
+    with signs_of(shown.layout):
+        return summarize(shown.steps, limit)
+
+
 def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
     """What to call a macro on buttons and in lists: its name, else the start of what it does
     ("“git status⏎…”"), else "Macro N" for an empty slot."""
@@ -557,7 +562,7 @@ def macro_title(index: int, slot: "MacroSlot", limit: int = 28) -> str:
     if name:
         return name
     if slot.steps:
-        text = summarize(shown_steps(slot), limit=limit)
+        text = describe_macro(slot, limit)
         if text.startswith("Type “"):
             text = text[len("Type "):]  # “git status⏎” says enough on a small button
         if text:

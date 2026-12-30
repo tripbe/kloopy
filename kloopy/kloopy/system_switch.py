@@ -19,7 +19,7 @@ import os
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import convert_system as cs
 from .macros import MacroError, MacroStep, make_private
@@ -50,30 +50,61 @@ class Memory:
 
 # ---- which system a setup is for ----
 
-def system_of(profile, here: Optional[str] = None) -> Optional[str]:
-    """The system most of its shortcuts belong to; None if they say nothing or are split evenly. Only shortcuts
-    count that mean the same thing on every system that has them, or that exist on one system only. Split between
-    systems that aren't `here`: one of those, as it is for another one in any case."""
+_ALONE = range(0xE0, 0xE8)  # a modifier by itself: the overview on GNOME, but every system has a use for the key
+
+
+def _votes(profile, systems: Tuple[str, ...]) -> Counter:
+    """How many of its shortcuts say each system. Only those count that mean the same thing on every one of `systems`
+    that has them, or that exist on one of them only."""
     votes: Counter = Counter()
     for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries:
         if e.kind == "macro":
             started = cs.program_of(profile.macros[e.index])
             if started:
-                votes[started[0]] += 1
+                votes.update(s for s in systems if cs.same_launcher(started[0], s))
             continue
-        has = {system: a.name for a in cs.ACTIONS for system in cs.SYSTEMS if e.old in a.keys[system]}
-        if has and len(has) < len(cs.SYSTEMS) and len(set(has.values())) == 1:
-            for system in has:
-                votes[system] += 1
+        if e.old in _ALONE:
+            continue
+        has = {system: a.name for a in cs.ACTIONS for system in systems if e.old in a.keys[system]}
+        if has and len(has) < len(systems) and len(set(has.values())) == 1:
+            votes.update(has.keys())
+    return votes
+
+
+def likely_systems(profile) -> List[str]:
+    """The system most of its shortcuts belong to, several if they are split evenly, none if they say nothing.
+
+    KDE and GNOME have much in common and use a few keys for different things (Meta+Page Up), so each is compared with
+    the other systems on its own: GNOME can't make a setup for KDE, Windows or macOS look unclear. If both come out on
+    top, the one that knows more of the shortcuts is it."""
+    votes = _votes(profile, tuple(s for s in cs.SYSTEMS if s != cs.GNOME))
+    votes[cs.GNOME] = _votes(profile, tuple(s for s in cs.SYSTEMS if s != cs.LINUX))[cs.GNOME]
     best = [s for s in cs.SYSTEMS if votes[s] and votes[s] == max(votes.values())]
+    if cs.LINUX in best and cs.GNOME in best:
+        old = [e.old for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries if e.kind != "macro"
+               and e.old not in _ALONE]
+        knows = {s: sum(any(code in a.keys[s] for a in cs.ACTIONS) for code in old) for s in (cs.LINUX, cs.GNOME)}
+        if knows[cs.LINUX] != knows[cs.GNOME]:
+            best.remove(min(knows, key=lambda s: knows[s]))
+    return best
+
+
+def system_of(profile, here: Optional[str] = None) -> Optional[str]:
+    """The one likely system; None if there is none or `here` is one of several. Split between systems that aren't
+    `here`: one of those, as it is for another one in any case."""
+    best = likely_systems(profile)
     if len(best) == 1 or best and here is not None and here not in best:
         return best[0]
     return None
 
 
+def places_of(profile) -> Dict[str, Any]:
+    return {place_key(e): _plain(cs.value_at(profile, e)) for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries}
+
+
 def is_own(profile, memory: Memory) -> bool:
     """The setup is the one this computer had last, or differs only where it has nothing remembered."""
-    places = {place_key(e): _plain(cs.value_at(profile, e)) for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries}
+    places = places_of(profile)
     return bool(memory.own) and all(places.get(k, v) == v for k, v in memory.own.items())
 
 
@@ -167,8 +198,7 @@ def learn(memory: Memory, before, after, entries: List[cs.Entry]) -> None:
 
 def note_own(memory: Memory, profile) -> None:
     """The setup on the trackball is right for this computer."""
-    memory.own = {place_key(e): _plain(cs.value_at(profile, e))
-                  for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries}
+    memory.own = places_of(profile)
     if _switcher(profile) is not None:
         memory.own[SWITCHER] = _switcher(profile)
 
@@ -208,4 +238,4 @@ class SystemSetups:
         return True
 
 
-__all__ = ["Memory", "SystemSetups", "is_own", "learn", "note_own", "switch_setup", "system_of"]
+__all__ = ["Memory", "SystemSetups", "is_own", "learn", "likely_systems", "note_own", "places_of", "switch_setup", "system_of"]

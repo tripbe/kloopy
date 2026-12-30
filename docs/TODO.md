@@ -10,12 +10,30 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   layouts; a thorough code review with its findings fixed before the release. All parts were
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
-- **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. Two new features: a plugin
-  system for desktops and systems, and messages for buttons (both below).
-- **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
+- **0.8.1** is skipped (decided 2026-12-30); its fixes are in 0.8.9.
+- **0.8.9** (everything that was planned for 0.9): the fixes and improvements from the review of 2026-12-30 (next section);
+  cleanup (app done 2026-12-30; the firmware's `ploopy_kde.c` is split together with its new features, as each firmware
+  change has to be flashed and tested); a plugin system for desktops and systems, and messages for buttons; themes
+  and icons for the gesture ring. In the firmware: separate vertical speed and a steadier speed measurement for the
+  acceleration (all below).
+- **0.9:** free, for one more large pre-release if it is needed.
+- **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
+- **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
   collection of their own.
+
+## Review of firmware manager, profiles and keyboards (0.8.9, agreed 2026-12-30)
+
+All done: the ten fixes, carrying a profile over to another model, Tap / Hold slots in layer files, news in "Update…",
+cloud builds over a bad connection, backups that say which trackball they are from, the signs of the chosen keyboard
+layout, Mac names, replacing a profile. To test on real Windows and Mac computers: the key signs, an unknown layout, the
+Mac names. Known gap: the Brazilian extra key beside the right Shift is not drawn.
+
+## Building the firmware on Macs and Windows (0.8.9)
+
+Works on an M1 with QMK's installer (BUILD_MACOS.md) and on Windows in a container. Not tested yet: the container build on
+macOS, flashing a file that was built on a Mac, Intel Macs.
 
 ## "Copied" message in the gesture guide (built for 0.8)
 
@@ -24,31 +42,34 @@ clipboard changed; it never reads what was copied. KDE Plasma (Klipper's signal)
 macOS tell nobody. Left:
 
 - Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
-  The button event planned for 0.9 (next section) would solve it.
+  The firmware of 0.8.9 does (`EVT_BUTTON`); the guide has to use it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
 
-## Messages for buttons in the gesture guide (0.9, agreed 2026-12-29)
+## Preview: keep single buttons (0.8.9, agreed 2026-12-30)
 
-A button can show a short text of your own in the guide when pressed, such as "Copy" or "Screenshot", the way "Copied"
-is shown.
+While a layer or profile is only shown, a button, gesture or wheel turning can go back to what is on the trackball now, and
+back to the file's version. Loading a layer uses only empty macro and Tap / Hold slots, so what a kept button runs stays.
 
-- **Firmware:** a new event "button n pressed on layer m" with its own capability bit, only while the guide runs. It
-  names the button and the layer, never the key. Nothing is stored on the trackball. Mock and all three builds with it.
-- **App:** "Show a message" with a text for each button, off by default. Texts are kept on the computer, per
-  trackball, button and layer.
-- **Guide:** shows the text for as long as "Copied" is set to. A copy made with a button can then count for "Copied" too.
-- **To solve:** Tap / Hold, so that the text fits what was really sent. The text means "pressed", not "it worked": "Muted"
-  would also show when the sound comes back.
+## New firmware settings: what is left (0.8.9, 2026-12-30)
 
-## Plugins for desktops and systems (0.9, idea of 2026-12-29)
+Built, and tested on an A+ on Linux (KDE) on 2026-12-30: vertical speed, averaging, messages for buttons, any button ending
+"Gestures on / off". Left: the same on the Adept, the Nano 2 and Windows, with the system's own acceleration off.
+
+## Plugins for desktops and systems (0.8.9, idea of 2026-12-29)
 
 What differs between KDE, GNOME, Windows and macOS (shortcuts, tiling, launchers, clipboard, pointer settings) as
-separate parts, instead of spread through the app. To decide first: only parts that come with Kloopy, or also other
-people's. Foreign code would need a security concept; data files (as the keyboard layouts are now) would not.
+separate parts, instead of spread through the app. Decided 2026-12-30: data files only for now, Kloopy's own and other
+people's, checked like the keyboard layouts and ring themes (DECISIONS 23). What needs code stays in Kloopy; plugins with
+code would need a security concept first. The code cleanup it waited for is done.
 
-- Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
-  Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
-  Shift (needs new firmware).
+Done: one file per system for the shortcuts and the launcher (`kloopy/data/systems`, DECISIONS 25): KDE, GNOME, Windows and
+macOS. GNOME's keys are from its own source (settings schemas, 2026-12), not tried on a GNOME desktop yet.
+
+Copy and paste in terminals: solved with "Layers for programs" and two ready-made actions (Ctrl+Shift+C, Ctrl+Shift+V).
+On systems without "Layers for programs" they need a button of their own.
+
+Left: adding system files made by other people. The check for them exists (`system_files.parse`), but Kloopy only loads its
+own files; it needs a place in the window, and rules for a system without presets.
 
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 
@@ -142,7 +163,8 @@ a value and three with the own one; rounds with other DPI etc. aren't mixed. Sto
 From Raw Accel's guide (ideas only, no code; agreed 2026-12-29): a live dot on the acceleration curve, and a first Offset
 from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`. Measured only with
 KDE's flat profile, or on Windows with "Enhance pointer precision" off and the speed in the middle. To check on real
-trackballs. Not planned for 0.8, needs firmware: separate vertical speed, other curves, averaging the measured speed.
+trackballs. Planned for 0.8.9, needs firmware: separate vertical speed and averaging the measured speed (section below). Not planned:
+other curves.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 
@@ -235,7 +257,6 @@ The guide is built (`kloopy --hud`, see `docs/TOUR.md` and DECISIONS 10). Still 
 - A short message on a layer change.
 - KDE Wayland with mixed scaling: return the monitor's work area with the pointer (KWin) and
   place the ring by it; about 2 h.
-- The hovered action's full name in the centre of the ring.
 - A recommended gesture set for macOS.
 - macOS: test with Stage Manager on (Kando moves its window a second time right after showing
   it, or macOS pushes it aside); the Intel test Mac (macOS 11) has no Stage Manager.
@@ -310,7 +331,7 @@ The gesture guide reads the names of the trackball that sent the event.
 
 ## Convert a setup for another system (built for 0.7)
 
-Left: try the converted shortcuts on Windows and macOS (the table is `ACTIONS` in `convert_system.py`), and with a real
+Left: try the converted shortcuts on Windows and macOS (the keys are in `kloopy/data/systems`), and with a real
 trackball. A file with single layers can't be converted directly yet.
 
 ## Two trackballs of the same model: check on macOS

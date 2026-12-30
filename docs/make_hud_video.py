@@ -21,11 +21,12 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 app = QApplication([])
 
 from kloopy import hud  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 
-hud.load_macro_names = lambda m: {}
-hud.load_layer_names = lambda m: {0: "Base", 3: "Desktops"}
+hud_link.load_macro_names = lambda m, serial="": {}
+hud_link.load_layer_names = lambda m, serial="": {0: "Base", 3: "Desktops"}
 
 OUT = Path(tempfile.mkdtemp(prefix="kloopy-video-"))
 FRAMES = OUT / "frames"

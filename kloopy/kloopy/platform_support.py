@@ -424,6 +424,11 @@ def child_pids(pid: int) -> List[int]:
     return _children_linux(pid) if IS_LINUX else _children_pgrep(pid)
 
 
+# For subprocess' creationflags, when Kloopy only wants a program's answer. The installed app has no console, so
+# Windows would open one for each such program: it flashes up and takes the focus from Kloopy's window.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def kill_process_tree(pid: int) -> None:
     """Stop pid's descendants (deepest first), so Cancel also stops make and the compilers."""
     if pid <= 0:
@@ -433,7 +438,7 @@ def kill_process_tree(pid: int) -> None:
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             capture_output=True,
             timeout=15,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=NO_WINDOW,
         )
         return
     todo, seen = [pid], []
@@ -764,6 +769,31 @@ def _windows_app_paths() -> Dict[str, str]:
         except OSError:
             continue
     return out
+
+
+def program_icon(ref: str, size: int):
+    """Windows and macOS: a program's own icon as a QImage of `size`, from its .exe, .lnk or .app,
+    as the system's file manager shows it; None if there is none. Main thread only (the system's
+    icon calls are); the program is never started. Linux reads the icon theme (ring_icons)."""
+    from PyQt6.QtCore import QFileInfo, QSize
+    from PyQt6.QtWidgets import QFileIconProvider
+
+    if not ref or "\x00" in ref:
+        return None
+    path = Path(ref)
+    if IS_WINDOWS:
+        if path.suffix.lower() not in (".exe", ".lnk") or not path.is_file():
+            return None
+    elif IS_MACOS:
+        if path.suffix.lower() != ".app" or not path.is_dir():
+            return None
+    else:
+        return None
+    icon = QFileIconProvider().icon(QFileInfo(str(path)))
+    if icon.isNull():
+        return None
+    image = icon.pixmap(QSize(size, size)).toImage()
+    return None if image.isNull() else image
 
 
 def program_sources() -> ProgramSources:

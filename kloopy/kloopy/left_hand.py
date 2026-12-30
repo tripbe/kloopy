@@ -10,7 +10,7 @@ import copy
 import hashlib
 import time
 from types import SimpleNamespace
-from typing import List, Optional, Set
+from typing import List, Set
 
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout

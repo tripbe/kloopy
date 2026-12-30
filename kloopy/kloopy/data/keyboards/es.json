@@ -6,6 +6,7 @@
   "altgr": {"\\": "`", "|": "1", "@": "2", "#": "3", "€": "e", "[": "[", "]": "]", "{": "'", "}": "\\"},
   "altgr_shift": {},
   "dead": "`^",
+  "printed": {"'": "´"},
   "xkb": ["es"],
   "windows": ["040A"],
   "note": "Without ~: a dead key on Windows, but not on Linux."

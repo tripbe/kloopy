@@ -16,7 +16,8 @@ from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from kloopy import hud, platform_support  # noqa: E402
+from kloopy import hud, hud_settings, platform_support  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
@@ -81,8 +82,8 @@ class FakeCursor:
 class HudTests(unittest.TestCase):
     def setUp(self):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
-        self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {}  # never the user's own names
+        self._macro_names = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {}  # never the user's own names
         self.ring = hud.GestureRing("window", 300)
         self.cursor = FakeCursor()
 
@@ -100,7 +101,7 @@ class HudTests(unittest.TestCase):
         self.ctl.scan()
 
     def tearDown(self):
-        hud.load_macro_names = self._macro_names
+        hud_link.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
 
@@ -235,8 +236,8 @@ class HudTrayAndPanelTests(unittest.TestCase):
         self.patch = mock.patch.multiple(keycodes, _IS_WINDOWS=False, _IS_MACOS=False)
         self.patch.start()
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
-        self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {}
+        self._macro_names = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {}
         self.ring = hud.GestureRing("window", 300)
 
         def open_devices(known):
@@ -257,7 +258,7 @@ class HudTrayAndPanelTests(unittest.TestCase):
         self.ctl.start()
 
     def tearDown(self):
-        hud.load_macro_names = self._macro_names
+        hud_link.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
         self.patch.stop()
@@ -307,14 +308,17 @@ class HudTrayAndPanelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "hud.json"
             tray = hud.HudTray(self.ctl, path, QApplication.instance())
-            self.assertTrue(tray.act_show.isChecked())
-            tray.act_show.setChecked(False)                # Pause from the menu
-            self.assertFalse(hud.load_settings(path).enabled)
+            self.assertFalse(tray.act_show.isChecked())
+            self.assertEqual(tray.act_show.text(), "Pause the gesture guide")
+            tray.act_show.setChecked(True)                 # Pause from the menu: in memory only
+            self.assertFalse(path.exists())                # nothing saved: the guide doesn't quit
+            self.assertTrue(self.ctl.suspended)
             self.assertEqual(self.ctl.links, {})
             self.assertIn("paused", tray.icon.toolTip())
             self.assertEqual(tray.icon.icon().cacheKey(), tray._icon_paused.cacheKey())  # greyed
-            tray.act_show.setChecked(True)
-            self.assertTrue(hud.load_settings(path).enabled)
+            tray.act_show.setChecked(False)
+            self.assertFalse(self.ctl.suspended)
+            self.assertTrue(self.ctl.links)
             self.assertIn("1 trackball with gesture events", tray.icon.toolTip())
             self.ctl.live_count = 0
             self.assertIn("no trackball", tray.tooltip(self.ctl.settings))
@@ -361,48 +365,6 @@ class GuideModeAndStartTests(unittest.TestCase):
             self.assertEqual(ring.pos(), QPoint(350, 250))
         finally:
             ring.deleteLater()
-
-    def test_kloopy_starts_the_guide_once(self):
-        from unittest import mock
-        from kloopy import hud_settings_dialog
-        from kloopy.main_window import MainWindow
-        from kloopy.profiles import ProfileStore
-        started = []
-        with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(platform_support, "start_detached", started.append), \
-             mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
-             mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"):
-            win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
-            win.set_guide_on_quit("keep")  # closing it must not ask here
-            try:
-                self.assertEqual(started, [])  # offline preview: never
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False), \
-                     mock.patch.object(platform_support, "has_screen", lambda: False):
-                    win._maybe_start_guide()  # tests, screenshots: an invisible guide would block the real one
-                self.assertEqual(started, [])
-                win._guide_start_tried = False
-                screen = mock.patch.object(platform_support, "has_screen", lambda: True)
-                screen.start()
-                self.addCleanup(screen.stop)
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
-                    win._maybe_start_guide()
-                    win._maybe_start_guide()  # once per session
-                self.assertEqual(started, [["kloopy", "--hud"]])
-                self.assertTrue((Path(tmp) / "hud.json").exists())  # the choice is on record
-                win._guide_start_tried = False
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings(enabled=False)), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
-                    win._maybe_start_guide()  # switched off
-                win._guide_start_tried = False
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: True):
-                    win._maybe_start_guide()  # already running
-                self.assertEqual(len(started), 1)
-            finally:
-                win.close()
-                win.deleteLater()
 
 
 class KWinCursorTests(unittest.TestCase):
@@ -520,8 +482,8 @@ class ReaderThreadTests(unittest.TestCase):
         from unittest import mock
         dev = self.WaitingMock(model=MODEL_NANO2)
         ring = hud.GestureRing("window", 300)
-        hud_load = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {}
+        hud_load = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {}
 
         def open_devices(known):
             if "mock" in known:
@@ -532,7 +494,7 @@ class ReaderThreadTests(unittest.TestCase):
         ctl = hud.HudController(ring, FakeCursor(), hud.HudSettings(delay_ms=0),
                                 open_devices=open_devices, present_keys=lambda: {"mock"})
         try:
-            with mock.patch.object(hud, "RENEW_MS", 200):
+            with mock.patch.object(hud_link, "RENEW_MS", 200):
                 ctl.start()
                 self.assertIn("mock", ctl.readers)
                 self.assertFalse(ctl._poll.isActive())    # nothing polls
@@ -561,7 +523,7 @@ class ReaderThreadTests(unittest.TestCase):
             self.assertTrue(reader.isFinished())
             self.assertEqual(dev._events_until, 0.0)          # lease released from the owning thread
         finally:
-            hud.load_macro_names = hud_load
+            hud_link.load_macro_names = hud_load
             ring.deleteLater()
 
     def test_lost_device_is_dropped(self):
@@ -738,8 +700,8 @@ class GuideLookTests(unittest.TestCase):
 
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"})]
+        self.patches = [mock.patch.object(hud_link, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud_link, "load_layer_names", lambda m, serial="": {1: "Browsing"})]
         for p in self.patches:
             p.start()
 
@@ -819,8 +781,8 @@ class GuideLookTests(unittest.TestCase):
 class GuidePictureAndMinimalTests(unittest.TestCase):
     def setUp(self):
         from unittest import mock
-        self.patches = [mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}),
-                        mock.patch.object(hud, "load_layer_names", lambda m, serial="": {})]
+        self.patches = [mock.patch.object(hud_link, "load_macro_names", lambda m, serial="": {}),
+                        mock.patch.object(hud_link, "load_layer_names", lambda m, serial="": {})]
         for p in self.patches:
             p.start()
 
@@ -893,8 +855,8 @@ class GuidePictureAndMinimalTests(unittest.TestCase):
 class GuideLayerBadgeTests(unittest.TestCase):
     def test_layer_in_the_middle_and_picture_without_gesture_cells(self):
         from unittest import mock
-        with mock.patch.object(hud, "load_macro_names", lambda m, serial="": {}), \
-             mock.patch.object(hud, "load_layer_names", lambda m, serial="": {1: "Browsing"}):
+        with mock.patch.object(hud_link, "load_macro_names", lambda m, serial="": {}), \
+             mock.patch.object(hud_link, "load_layer_names", lambda m, serial="": {1: "Browsing"}):
             dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
             link = hud.DeviceLink(dev, "n")
             self.assertTrue(link.start())
@@ -915,6 +877,149 @@ class GuideLayerBadgeTests(unittest.TestCase):
                 self.assertIsNone(ring.layer)  # the layer-shell surface slot stays untouched
             finally:
                 ring.deleteLater()
+
+
+class GuideCentreNameTests(unittest.TestCase):
+    """The highlighted action's full name in the middle of the ring."""
+
+    LONG = "Move the window to the next desktop and follow it there " * 4
+
+    def _ring(self, style="disc", size=360, text_size=100, name="Next Desktop"):
+        ring = hud.GestureRing("window", size)
+        self.addCleanup(ring.deleteLater)
+        ring.apply_look(hud.HudSettings(style=style, size=size, text_size=text_size))
+        ring.set_labels([(name, "Ctrl+Right"), ("", "")] + [("Other", "")] * 6, False)
+        ring.set_layer(1, "Browsing")
+        ring.begin(40)
+        ring.opacity = 1.0
+        return ring
+
+    def _image(self, ring):
+        from PyQt6.QtGui import QImage, QPainter
+        img = QImage(ring.ring_size, ring.ring_size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        ring._paint(QPainter(img))
+        return img
+
+    def _spy(self, ring):
+        drawn = []
+        ring._paint_centre_name = lambda p, box, name, size, t, faint=False: drawn.append(name)
+        return drawn
+
+    def test_only_while_a_direction_with_an_action_is_highlighted(self):
+        for style in ("disc", "labels", "pie"):
+            ring = self._ring(style)
+            drawn = self._spy(ring)
+            badges = []
+            real_badge = ring._paint_layer_badge
+            ring._paint_layer_badge = lambda *a: (badges.append(1), real_badge(*a))
+            self._image(ring)
+            ring.move_to(60, 60, 1)  # a direction without an action
+            self._image(ring)
+            self.assertEqual(drawn, [], style)
+            self.assertEqual(len(badges), 2, style)  # the layer in the middle until then
+            ring.move_to(60, 0, 0)
+            self._image(ring)
+            ring.flash(0)
+            self._image(ring)
+            self.assertEqual(drawn, ["Next Desktop"] * 2, style)
+            self.assertEqual(len(badges), 2, style)  # never both in the middle
+
+    def test_long_flick_shows_the_long_action(self):
+        for style in ("disc", "labels", "pie"):
+            ring = self._ring(style)
+            ring.set_long([("Close Window", "Alt+F4")] + [("", "")] * 7)
+            drawn = self._spy(ring)
+            ring.move_to(60, 0, 0)
+            self._image(ring)
+            ring.move_to(160, 0, 0, is_long=True)
+            self._image(ring)
+            ring.flash(0, is_long=True)
+            self._image(ring)
+            ring.begin(40)
+            ring.flash(0)
+            self._image(ring)
+            self.assertEqual(drawn, ["Next Desktop", "Close Window", "Close Window", "Next Desktop"], style)
+
+    def test_long_flick_without_a_long_action_keeps_the_short_name(self):
+        ring = self._ring()
+        ring.set_long([("", "")] * 7 + [("Close Window", "")])
+        drawn = self._spy(ring)
+        ring.move_to(160, 0, 0, is_long=True)
+        self._image(ring)
+        self.assertEqual(drawn, ["Next Desktop"])
+
+    def test_minimal_shows_the_name_once_and_the_long_one_when_long(self):
+        ring = self._ring("minimal")
+        drawn = self._spy(ring)
+        ring.set_long([("Close Window", "Alt+F4")] + [("", "")] * 7)
+        ring.move_to(160, 0, 0, is_long=True)
+        long_lit = self._image(ring)
+        ring.move_to(60, 0, 0)
+        short_lit = self._image(ring)
+        self.assertEqual(drawn, [])  # "minimal" is the name already: nothing extra in the middle
+        same = self._ring("minimal", name="Close Window")
+        same.set_labels([("Close Window", "Alt+F4"), ("", "")] + [("Other", "")] * 6, False)
+        same.move_to(60, 0, 0)
+        self.assertEqual(long_lit, self._image(same))
+        self.assertNotEqual(long_lit, short_lit)
+
+    def test_training_never_gives_the_answer_away(self):
+        ring = self._ring()
+        ring.set_labels([("", "")] * 8, False)  # the way asked for, not shown yet
+        ring.set_target(2)
+        drawn = self._spy(ring)
+        ring.move_to(0, 60, 2)
+        self._image(ring)
+        self.assertEqual(drawn, [])
+
+    def test_above_a_learn_line(self):
+        ring = self._ring()
+        ring.set_hint(("Learning: hold still",))
+        boxes = []
+        ring._paint_centre_name = lambda p, box, *a, **kw: boxes.append(box)
+        ring.move_to(60, 0, 0)
+        self._image(ring)
+        radius = ring.ring_size / 2 - 2
+        self.assertLessEqual(boxes[0].bottom(), ring.ring_size / 2 + radius * 0.34)  # where the line starts
+
+    def test_long_names_stay_in_the_middle(self):
+        for style in ("disc", "labels", "pie"):
+            for size, text_size in ((240, 150), (360, 100), (600, 150)):
+                for name in (self.LONG, "Supercalifragilisticexpialidocious" * 3):
+                    ring = self._ring(style, size, text_size, name)
+                    ring.move_to(60, 0, 0)
+                    boxes = []
+                    real = ring._paint_centre_name
+
+                    def spy(p, box, *args, **kw):
+                        boxes.append(box)
+                        real(p, box, *args, **kw)
+
+                    ring._paint_centre_name = spy
+                    with_name = self._image(ring)
+                    ring._paint_centre_name = lambda *args, **kw: None
+                    without = self._image(ring)
+                    area = boxes[0].adjusted(-1, -1, 1, 1).toAlignedRect()
+                    changed = [(x, y) for x in range(size) for y in range(size)
+                               if with_name.pixel(x, y) != without.pixel(x, y)]
+                    self.assertTrue(changed, (style, size))
+                    self.assertTrue(all(area.contains(x, y) for x, y in changed), (style, size, name[:5]))
+
+    def test_fitting(self):
+        from PyQt6.QtGui import QFontMetricsF
+        ring = self._ring()
+        font, lines = ring._fit_centre_name("Next Desktop", 200, 100, 360)
+        self.assertEqual(" ".join(lines), "Next Desktop")
+        small, more = ring._fit_centre_name("Move the window to the next desktop", 120, 100, 360)
+        self.assertEqual(" ".join(more), "Move the window to the next desktop")  # nothing cut off
+        self.assertLessEqual(small.pointSizeF(), font.pointSizeF())
+        tiny, cut = ring._fit_centre_name(self.LONG, 100, 60, 360)
+        self.assertTrue(cut[-1].endswith("…"))
+        fm = QFontMetricsF(tiny)
+        self.assertLessEqual(fm.height() * len(cut), 60)
+        for line in cut:
+            self.assertLessEqual(fm.horizontalAdvance(line), 100)
 
 
 class GuideThemeTests(unittest.TestCase):

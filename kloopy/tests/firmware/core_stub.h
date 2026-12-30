@@ -16,7 +16,7 @@
 #define PK_DEVICE_TYPE 3
 typedef struct { uint8_t col, row; } keypos_t;
 typedef struct { keypos_t key; bool pressed; uint16_t time; } keyevent_t;
-typedef struct { keyevent_t event; } keyrecord_t;
+typedef struct { keyevent_t event; struct { uint8_t count; } tap; } keyrecord_t;
 typedef int16_t mouse_xy_report_t; typedef int16_t mouse_hv_report_t;
 typedef struct { uint8_t buttons; int16_t x,y,v,h; } report_mouse_t;
 typedef uint32_t layer_state_t;
@@ -38,6 +38,8 @@ enum {KC_NO,KC_TRNS,KC_A=4,KC_C=6,KC_V=0x19,KC_X=0x1B,KC_Z=0x1D,KC_TAB=0x2B,KC_R
 #define DPI_CONFIG 0x7E00
 #define DRAG_SCROLL 0x7E01
 #define QK_MACRO 0x7700
+#define IS_QK_MOD_TAP(k) ((k)>=0x2000&&(k)<=0x3FFF)
+#define IS_QK_LAYER_TAP(k) ((k)>=0x4000&&(k)<=0x4FFF)
 #define IS_QK_MACRO(k) ((k)>=0x7700&&(k)<=0x777F)
 #define IS_QK_MOMENTARY(k) ((k)>=0x5220&&(k)<=0x523F)
 #define IS_QK_TO(k) ((k)>=0x5200&&(k)<=0x521F)
@@ -58,7 +60,7 @@ extern uint32_t fake_now;
 uint8_t get_highest_layer(layer_state_t s); uint8_t get_mods(void);
 void register_mods(uint8_t); void unregister_mods(uint8_t); void register_code16(uint16_t); void unregister_code16(uint16_t); void tap_code16(uint16_t);
 void layer_on(uint8_t); void layer_off(uint8_t); void layer_invert(uint8_t); void layer_move(uint8_t); void layer_clear(void);
-led_t host_keyboard_led_state(void); void pointing_device_set_cpi(uint16_t);
+led_t host_keyboard_led_state(void); void pointing_device_set_cpi(uint16_t); uint16_t pointing_device_get_cpi(void); report_mouse_t pointing_device_get_report(void);
 void eeconfig_read_user_datablock(void*,uint32_t,uint32_t); void eeconfig_update_user_datablock(const void*,uint32_t,uint32_t); void eeconfig_update_kb(uint32_t);
 uint16_t keymap_key_to_keycode(uint8_t,keypos_t); uint8_t layer_switch_get_layer(keypos_t); void action_exec(keyevent_t);
 bool matrix_is_on(uint8_t,uint8_t); void reset_keyboard(void);

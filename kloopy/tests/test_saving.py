@@ -21,7 +21,7 @@ from kloopy.macros import MacroStep
 from kloopy.main_window import MainWindow
 from kloopy.profiles import ProfileStore
 from kloopy.saving import AT_ONCE, ON_SAVE
-from kloopy.settings_dialog import SettingsDialog
+from kloopy.settings_page import SettingsPage
 
 SAVE, DISCARD, CANCEL = (QMessageBox.StandardButton.Save, QMessageBox.StandardButton.Discard,
                          QMessageBox.StandardButton.Cancel)
@@ -354,7 +354,7 @@ class OnSaveTests(Base):
 
 class SettingsWindowTests(Base):
     def test_choice_is_stored_and_cancel_keeps_it(self):
-        dlg = SettingsDialog(self.win)
+        dlg = SettingsPage(self.win)
         self.addCleanup(dlg.deleteLater)
         self.assertTrue(dlg.rb_at_once.isChecked())
         dlg.rb_on_save.click()

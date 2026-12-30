@@ -201,6 +201,26 @@ class LayerStepUiTests(unittest.TestCase):
         panel.cfg.gestures.auto_off_s = 7
         self.assertEqual(panel.collect_config_from_ui().gestures.auto_off_s, 7)
 
+    def test_any_button_ends_gestures(self):
+        for mode in ("basic", "expert"):
+            win = self.window(mode)
+            panel = win.custom_fw_panel
+            win.show_page("gestures")
+            win.show()
+            self.assertTrue(panel.chk_gest_button.isVisible())
+            self.assertFalse(panel.chk_gest_button.isChecked())
+            panel.chk_gest_button.click()
+            win._settle_settings()
+            self.assertTrue(panel.client.read_all().extras.button_ends_gestures)  # it is on the trackball
+            win._undo()
+            self.assertFalse(panel.client.read_all().extras.button_ends_gestures)
+            self.assertFalse(panel.chk_gest_button.isChecked())
+        win.device.button_end = False  # older firmware
+        win.reconnect_device()
+        self.assertFalse(panel.chk_gest_button.isVisible())
+        panel.cfg.extras.button_ends_gestures = True
+        self.assertTrue(panel.collect_config_from_ui().extras.button_ends_gestures)
+
 
 if __name__ == "__main__":
     unittest.main()

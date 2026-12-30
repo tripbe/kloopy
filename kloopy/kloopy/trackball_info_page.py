@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QF
 
 from . import trackball_info as ti
 from . import trackball_names
-from .basic_ui import WrappedLabel, muted
+from .basic_ui import WrappedLabel
 from .help_window import about_lines
 from .hid_device import DiscoveredDevice, MockPloopyDevice
 from .log_pane import get_logger

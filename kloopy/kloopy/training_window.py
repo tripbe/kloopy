@@ -42,8 +42,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import long_flicks, trackball_names, training, training_stats
-from .basic_ui import heading, muted
+from . import long_flicks, training, training_stats
+from .basic_ui import heading
 from .canvas import TrackballCanvas, faded
 from .custom_channel import (
     AUTO_LEARN,

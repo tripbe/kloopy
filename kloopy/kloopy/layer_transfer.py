@@ -2,26 +2,27 @@
 
 A layer file is a Kloopy profile with ``"scope": "layers"``: only the chosen layers, each with
 its original number and name, the A+ wheel turning of those layers (``"wheels"``) and the
-macros those layers use (``"layer_macros"``, with their original slot numbers). Any profile or
-VIA layout can be a source too: its wheel settings and macros are used when it has them.
+macros and tap/hold slots those layers use (``"layer_macros"``, ``"layer_taphold"``, with their original slot numbers). Any profile or
+VIA layout can be a source too: its wheel settings, macros and tap/hold slots are used when it has them.
 
-Importing writes only the chosen layers. Macros go into free (empty) slots, or into a slot that
-already holds the same steps, and the buttons are pointed at the new slot numbers.
+Importing writes only the chosen layers. Macros and tap/hold slots go into free (empty) slots, or into
+a slot that already holds the same, and the buttons are pointed at the new slot numbers.
 """
 from __future__ import annotations
 
 import copy
 import re
 from dataclasses import dataclass, field, replace
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence
 
-from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, WheelLayerConfig
+from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, TapHoldSlot, WheelLayerConfig
 from .handedness import can_mirror
 from .keycodes import QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, remap_layer_key
 from .macros import MacroSlot
 
 LAYER_SCOPE = "layers"
-TAPHOLD_MIN, TAPHOLD_MAX = 0x7E4F, 0x7E4F + 7  # tap/hold slot keycodes (settings not carried)
+TAPHOLD_MIN, TAPHOLD_MAX = 0x7E4F, 0x7E4F + 7  # tap/hold slot keycodes
+_ACTIONS = ("tap", "hold", "double_tap", "tap_hold")
 
 
 @dataclass
@@ -36,6 +37,10 @@ class FileLayer:
 
 def _macro_slot(kc: int) -> Optional[int]:
     return kc - QK_MACRO if QK_MACRO <= kc <= QK_MACRO_MAX else None
+
+
+def _taphold_slot(kc: int) -> Optional[int]:
+    return kc - TAPHOLD_MIN if TAPHOLD_MIN <= kc <= TAPHOLD_MAX else None
 
 
 def file_layers(profile) -> List[FileLayer]:
@@ -72,6 +77,14 @@ def file_macros(profile) -> Dict[int, MacroSlot]:
     return {i: m for i, m in enumerate(profile.macros or []) if m.steps}
 
 
+def file_taphold(profile) -> Dict[int, TapHoldSlot]:
+    """The filled tap/hold slots the file carries, by their number in the file."""
+    if profile.layer_taphold:
+        return dict(profile.layer_taphold)
+    cfg = profile.custom_config
+    return {i: s for i, s in enumerate(cfg.taphold) if not s.empty} if cfg is not None else {}
+
+
 def wheel_keys(wheel: Optional[WheelLayerConfig]) -> List[int]:
     """The keys its turning sends."""
     if wheel is None:
@@ -84,8 +97,15 @@ def _codes(layer: FileLayer) -> List[int]:
     return [*layer.keys, *wheel_keys(layer.wheel), *(layer.long or ())]
 
 
-def used_macros(layers: Sequence[FileLayer]) -> List[int]:
-    return sorted({s for layer in layers for s in map(_macro_slot, _codes(layer)) if s is not None})
+def used_taphold(layers: Sequence[FileLayer]) -> List[int]:
+    return sorted({s for layer in layers for s in map(_taphold_slot, _codes(layer)) if s is not None})
+
+
+def used_macros(layers: Sequence[FileLayer], taphold: Optional[Dict[int, TapHoldSlot]] = None) -> List[int]:
+    """taphold: the file's slots; the macros in the ones the layers use count too."""
+    codes = [kc for layer in layers for kc in _codes(layer)]
+    codes += [getattr(taphold[i], n) for i in used_taphold(layers) if taphold and i in taphold for n in _ACTIONS]
+    return sorted({s for s in map(_macro_slot, codes) if s is not None})
 
 
 def make_layer_profile(full, indices: Sequence[int]):
@@ -100,13 +120,16 @@ def make_layer_profile(full, indices: Sequence[int]):
         for i in indices:
             if i < len(full.custom_config.wheels.layers):
                 wheels[i] = copy.deepcopy(full.custom_config.wheels.layers[i])
-    macros = {s: copy.deepcopy(full.macros[s]) for s in used_macros(layers)
+    slots = file_taphold(full)
+    slots = {i: copy.deepcopy(slots[i]) for i in used_taphold(layers) if i in slots}
+    macros = {s: copy.deepcopy(full.macros[s]) for s in used_macros(layers, slots)
               if full.macros and s < len(full.macros) and full.macros[s].steps}
     hands = {layer_is_left(full, i) for i in indices} if can_mirror(full.model) else set()
     return Profile(
         hand={True: "left", False: "right"}.get(hands.pop(), "") if len(hands) == 1 else "",
         name=full.name, keymap=[l.keys for l in layers], layer_names=[l.name for l in layers],
         device=full.device, notes=full.notes, layer_indices=indices, layer_wheels=wheels, layer_macros=macros,
+        layer_taphold=slots,
         layer_long={l.index: l.long for l in layers if l.long is not None},
         action_names=dict(full.action_names),  # to_dict() writes only the ones these layers use
         layer_action_names={i: dict(full.layer_action_names[i]) for i in indices if i in full.layer_action_names},
@@ -117,12 +140,13 @@ def keep_layers(profile, chosen: Sequence[int]):
     """A layer file with only the `chosen` ones of its layers, and the macros they use."""
     pos = [i for i, idx in enumerate(profile.layer_indices) if idx in chosen]
     layers = [file_layers(profile)[i] for i in pos]
-    used = used_macros(layers)
+    used, slots = used_macros(layers, profile.layer_taphold), used_taphold(layers)
     return replace(
         profile, keymap=[profile.keymap[i] for i in pos], layer_names=[l.name for l in layers],
         layer_indices=[l.index for l in layers],
         layer_wheels={i: w for i, w in profile.layer_wheels.items() if i in chosen},
         layer_macros={s: m for s, m in profile.layer_macros.items() if s in used},
+        layer_taphold={s: t for s, t in profile.layer_taphold.items() if s in slots},
         layer_long={i: row for i, row in profile.layer_long.items() if i in chosen},
         layer_cols={i: n for i, n in profile.layer_cols.items() if i in chosen},
         layer_action_names={i: n for i, n in profile.layer_action_names.items() if i in chosen},
@@ -137,6 +161,8 @@ class ImportPlan:
     long: Dict[int, List[int]] = field(default_factory=dict)  # target layer → long flicks
     macros: Dict[int, MacroSlot] = field(default_factory=dict)  # target slot → new macro
     macro_moves: Dict[int, int] = field(default_factory=dict)  # file slot → target slot
+    taphold: Dict[int, TapHoldSlot] = field(default_factory=dict)  # target slot → new tap/hold slot
+    taphold_moves: Dict[int, int] = field(default_factory=dict)  # file slot → target slot
     action_names: Dict[int, str] = field(default_factory=dict)  # the file's names the layers use
     # target layer → its new layer-only names; the layer is replaced, so its old ones go
     layer_action_names: Dict[int, Dict[int, str]] = field(default_factory=dict)
@@ -150,19 +176,21 @@ def plan_import(
     mapping: Dict[int, int],
     gesture_col: int = -1,
     busy: Iterable[int] = (),
+    current_taphold: Optional[Sequence[TapHoldSlot]] = None,
 ) -> ImportPlan:
     """What importing `mapping` (file layer → target layer) changes. Nothing is written here.
-    busy: macro slots that something runs, so that no macro is put there even if they are empty."""
+    busy: macro slots that something runs, so that no macro is put there even if they are empty.
+    current_taphold: the trackball's tap/hold slots, None if its firmware has none."""
     layers = {l.index: l for l in file_layers(profile)}
     keymap = [list(r) for r in current_keymap]
     plan = ImportPlan(keymap=keymap)
     chosen = [layers[s] for s in mapping if s in layers]
-    carried = file_macros(profile)
+    carried, tapholds = file_macros(profile), file_taphold(profile)
 
     # macros: reuse a slot with the same steps, else the first empty one
     slots = list(current_macros)
     taken = set(busy) | {_macro_slot(kc) for i, row in enumerate(current_keymap) if i not in mapping.values() for kc in row}
-    for src in used_macros(chosen):
+    for src in used_macros(chosen, tapholds if current_taphold is not None else None):
         macro = carried.get(src)
         if macro is None:
             plan.notes.append(f"Macro {src} isn't in the file: whatever runs it keeps pointing at your macro {src}.")
@@ -180,6 +208,36 @@ def plan_import(
         plan.macros[free] = copy.deepcopy(macro)
 
     moves = {s: d for s, d in mapping.items() if s != d}
+
+    def moved(kc: int) -> int:
+        s = _macro_slot(kc)
+        return remap_layer_key(QK_MACRO + plan.macro_moves[s] if s in plan.macro_moves else kc, moves)
+
+    # tap/hold slots: the same way
+    here = list(current_taphold or ())
+    # also the ones on the layers that are filled: in a preview, the user may keep a button there
+    taken = {_taphold_slot(kc) for row in current_keymap for kc in row}
+    for src in used_taphold(chosen):
+        slot = copy.deepcopy(tapholds.get(src))
+        if slot is None:
+            plan.notes.append(f"Tap/hold slot {src + 1} isn't in the file: whatever uses it runs what your slot holds.")
+            continue
+        if current_taphold is None:
+            plan.notes.append(f"Tap/hold slot {src + 1} was left out: this firmware has none.")
+            continue
+        for n in _ACTIONS:
+            setattr(slot, n, moved(getattr(slot, n)))
+        spot = next((i for i, s in enumerate(here) if s == slot), None)
+        if spot is None:
+            spot = next((i for i, s in enumerate(here) if s.empty and i not in taken), None)
+            if spot is None:
+                plan.notes.append(f"Tap/hold slot {src + 1} doesn't fit: no empty slot left. Whatever uses it runs what "
+                                  "your slot holds.")
+                continue
+            here[spot] = plan.taphold[spot] = slot
+        taken.add(spot)
+        plan.taphold_moves[src] = spot
+
     for src, dst in mapping.items():
         layer = layers.get(src)
         if layer is None or not (0 <= dst < len(keymap)):
@@ -191,14 +249,9 @@ def plan_import(
             plan.notes.append("The file has no gesture cells; your gestures on the layers it fills stay as they are.")
         elif layer.cols is not None and layer.cols > width:
             plan.notes.append("The file's gesture cells are left out: this firmware has none.")
-        def fitted(kc: int, dst: int = dst) -> int:
-            s = _macro_slot(kc)
-            if s is not None and s in plan.macro_moves:
-                kc = QK_MACRO + plan.macro_moves[s]
-            if TAPHOLD_MIN <= kc <= TAPHOLD_MAX:
-                plan.notes.append(f"Layer {dst} uses tap/hold slot {kc - TAPHOLD_MIN + 1}; its settings aren't in "
-                                  "layer files, so it runs whatever your slot holds.")
-            return remap_layer_key(kc, moves)  # e.g. "Toggle layer 4" inside layer 4
+        def fitted(kc: int) -> int:
+            s = _taphold_slot(kc)
+            return TAPHOLD_MIN + plan.taphold_moves[s] if s in plan.taphold_moves else moved(kc)
 
         row = []
         for col, kc in enumerate(layer.keys[:width]):
@@ -273,6 +326,3 @@ def layer_summary(layer: FileLayer, label) -> str:
     used = [label(k) for k in layer.keys if k != 0x0001]
     return ", ".join(used) if used else "(all transparent)"
 
-
-def default_target_names(names: Sequence[str]) -> List[Tuple[int, str]]:
-    return list(enumerate(names))

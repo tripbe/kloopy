@@ -7,12 +7,13 @@ Where to look comes from platform_support.program_sources().
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import shlex
 import shutil
 import struct
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
@@ -27,6 +28,15 @@ BIGGEST = 256 * 1024
 class Program:
     name: str  # as the system shows it
     typed: str  # what opens it in the launcher
+    # for the gesture guide's icons, not part of what makes two the same:
+    ident: str = field(default="", compare=False)  # a plain name for it: the .desktop file's id, the shortcut's or app's name
+    icon: str = field(default="", compare=False)   # Linux: Icon= (a name or a file); Windows: the .exe or .lnk; macOS: the .app
+    app_id: str = field(default="", compare=False)  # what the system calls it when it is in front, if that isn't ident
+
+    @property
+    def front_id(self) -> str:
+        """For "Layers for programs". `ident` stays as it is: chosen icons are stored with it."""
+        return self.app_id or self.ident
 
 
 def _files(folder: Path, ending: str, folders: bool = False, deep: int = 4) -> Iterator[Path]:
@@ -106,7 +116,7 @@ def _linux(src: ProgramSources) -> List[Program]:
             else:  # Alt+F2 runs commands there
                 typed = "" if in_terminal else shlex.join(command)
             if name and typed:
-                out.append(Program(name, typed))
+                out.append(Program(name, typed, ident, e.get("Icon", "")))
     return out
 
 
@@ -144,6 +154,8 @@ def _with_arguments(data: bytes) -> bool:
 def _windows(src: ProgramSources) -> List[Program]:
     """Win+R knows the programs on the PATH and those registered under App Paths; for the others it gets the
     Start menu's shortcut itself."""
+    from .hud_apps import exe_id  # late: it is only needed here
+
     out, seen = [], set()
     known = {target.lower(): name for name, target in src.app_paths.items() if target}  # some have no path
     path = {str(p).rstrip("\\").lower() for p in src.path_dirs}
@@ -168,15 +180,27 @@ def _windows(src: ProgramSources) -> List[Program]:
                 typed = known.get(target) or (exe if parent in path else "")
             if not typed or " " in typed:  # Win+R takes what follows a space for an argument
                 typed = '"' + "\\".join((prefix, *parts)) + '"'
-            out.append(Program(file.stem, typed[:-4] if typed.lower().endswith(".exe") else typed))
+            out.append(Program(file.stem, typed[:-4] if typed.lower().endswith(".exe") else typed, file.stem,
+                               target if target.endswith(".exe") else str(file),
+                               (exe_id(target) or "") if target.endswith(".exe") else ""))
     return out
 
 
 # ---- macOS ----
 
+def _bundle_id(app: Path) -> str:
+    """"com.apple.Safari", or "" if the app doesn't say (such as iPad apps)."""
+    try:
+        value = plistlib.loads(_read(app / "Contents" / "Info.plist")).get("CFBundleIdentifier", "")
+    except Exception:  # not there, or damaged in any of the ways plistlib knows
+        return ""
+    return value if isinstance(value, str) else ""
+
+
 def _macos(src: ProgramSources) -> List[Program]:
     """Spotlight finds an app by its name."""
-    return [Program(app.stem, app.stem) for folder, _p in src.folders for app in _files(folder, ".app", folders=True, deep=1)]
+    return [Program(app.stem, app.stem, app.stem, str(app), _bundle_id(app))
+            for folder, _p in src.folders for app in _files(folder, ".app", folders=True, deep=1)]
 
 
 # ---- all ----

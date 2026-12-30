@@ -6,7 +6,7 @@ import unittest
 from kloopy import convert_system as c
 from kloopy.custom_channel import MOD_LGUI, WHEEL_MODE_CUSTOM_KEYS, CustomFwConfig, TapHoldSlot
 from kloopy.devices import MODEL_APLUS, with_gesture_cells
-from kloopy.keycodes import parse_keycode as k
+from kloopy.keycodes import mod_tap_keycode, parse_keycode as k
 from kloopy.macro_presets import SYSTEM_PRESETS, launch_steps
 from kloopy.macros import MacroSlot, MacroStep, steps_for_keycode
 from kloopy.profiles import Profile
@@ -58,6 +58,19 @@ class KeyTests(unittest.TestCase):
         f = c.convert_key(k("LCTL(KC_F9)"), L, W)
         self.assertEqual((c.CHECK, c.SEVERAL, 2), (f.status, f.reason, len(f.choices)))
 
+    def test_hold_and_tap_key_offers_the_other_modifier(self):
+        a, ctrl, cmd = 0x04, c.QK_LCTL >> 8, c.QK_LGUI >> 8
+        for source, to, held, other in ((L, M, ctrl, cmd), (W, M, ctrl, cmd), (M, L, cmd, ctrl), (M, W, cmd, ctrl),
+                                        (L, M, ctrl | 0x10, cmd | 0x10), (L, M, ctrl | 2, cmd | 2)):
+            code, there = mod_tap_keycode(held, a), mod_tap_keycode(other, a)
+            f = c.convert_key(code, source, to)
+            self.assertEqual((c.CHECK, code, c.SEVERAL, (there, code)), (f.status, f.code, f.reason, f.choices))
+        self.assertEqual("Hold Cmd / Tap A", c.key_text(mod_tap_keycode(cmd, a), M))
+        self.assertEqual("Hold Ctrl+Shift / Tap Numpad +", c.key_text(mod_tap_keycode(ctrl | 2, 0x57), W))
+        self.assertEqual(c.UNCHANGED, c.convert_key(mod_tap_keycode(ctrl, a), L, W).status)
+        self.assertEqual(c.UNCHANGED, c.convert_key(mod_tap_keycode(2, a), L, M).status)
+        self.assertEqual((), c.convert_key(mod_tap_keycode(4, a), L, M).choices)  # Alt is Option
+
     def test_almost_the_same_is_only_offered(self):
         for keys, source, to, want in (("LGUI(KC_PGDN)", L, W, "LGUI(KC_DOWN)"), ("LGUI(KC_DOWN)", W, L, "LGUI(KC_PGDN)"),
                                        ("LGUI(KC_DOWN)", L, W, "LGUI(LALT(KC_DOWN))"), ("LGUI(KC_UP)", L, W, "LGUI(LALT(KC_UP))")):
@@ -73,9 +86,24 @@ class MacroTests(unittest.TestCase):
                     continue
                 slot = MacroSlot("x", launch_steps("vlc", source))
                 new, status, reason, program = c.convert_macro(slot, source, target)
+                if c.same_launcher(source, target):  # KDE and GNOME
+                    self.assertEqual((slot, c.UNCHANGED, "vlc"), (new, status, program))
+                    continue
                 self.assertEqual((c.CHECK, c.PROGRAM, "vlc"), (status, reason, program))
                 self.assertEqual([(s.kind, s.value) for s in launch_steps("vlc", target) if s.kind != "delay"],
                                  [(s.kind, s.value) for s in new.steps if s.kind != "delay"])
+
+    def test_gnome(self):
+        def becomes(key, source, target):
+            f = c.convert_key(k(key), source, target)
+            return f.status, f.code
+        self.assertEqual((c.CONVERTED, k("LGUI(KC_PGUP)")), becomes("LCG(KC_LEFT)", L, c.GNOME))
+        self.assertEqual((c.CONVERTED, k("LGUI(KC_UP)")), becomes("LGUI(KC_PGUP)", L, c.GNOME))  # maximize
+        self.assertEqual((c.CONVERTED, k("KC_LGUI")), becomes("LGUI(KC_W)", L, c.GNOME))  # overview
+        self.assertEqual((c.UNCHANGED, k("KC_LGUI")), becomes("KC_LGUI", c.GNOME, W))  # there it is the Start menu
+        self.assertEqual(c.CHECK, becomes("LGUI(KC_D)", L, c.GNOME)[0])  # GNOME has no key for the desktop
+        self.assertEqual("Overview (Super)", c._text(k("KC_LGUI"), c.GNOME, "Overview"))
+        self.assertEqual("Super+H", c.key_text(k("LGUI(KC_H)"), c.GNOME))
 
     def test_longer_waits_stay(self):
         steps = [MacroStep("delay", 2000) if s.kind == "delay" else s for s in launch_steps("vlc", L)]
@@ -90,7 +118,8 @@ class MacroTests(unittest.TestCase):
 
     def test_steps_say_the_system(self):
         for s in c.SYSTEMS:
-            self.assertEqual((s, "vlc"), c.program_of(MacroSlot("", launch_steps("vlc", s))))
+            first = c.LINUX if s == c.GNOME else s
+            self.assertEqual((first, "vlc"), c.program_of(MacroSlot("", launch_steps("vlc", s))))
         slot = MacroSlot("", launch_steps("vlc", W))
         self.assertEqual((slot, c.UNCHANGED), c.convert_macro(slot, L, W)[:2])  # it is for Windows already
         self.assertIsNone(c.program_of(MacroSlot("", launch_steps("vlc", L) + [MacroStep("tap", 4)])))

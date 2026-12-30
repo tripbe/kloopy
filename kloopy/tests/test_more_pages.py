@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import patch_window, qt_app  # noqa: E402
 
 from kloopy import main_window  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
@@ -49,8 +49,8 @@ class Base(unittest.TestCase):
                     raise HidDeviceError("Permission denied opening /dev/x. Install the rule.")
                 return self._sim.connect()
 
-        for p in (mock.patch.object(main_window, "list_connected_ploopy_devices", lambda: list(self.plugged)),
-                  mock.patch.object(main_window, "PloopyDevice", Device)):
+        for p in (patch_window("list_connected_ploopy_devices", lambda: list(self.plugged)),
+                  patch_window("PloopyDevice", Device)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -67,8 +67,9 @@ class Base(unittest.TestCase):
 
 class NoTrackballTests(Base):
     def on_page(self, win):
-        self.assertNotEqual(win.no_trackball.isHidden(), win.pages_body.isHidden())
-        return not win.no_trackball.isHidden()
+        shown = {k for k, item in win._nav_items.items() if not item.isHidden()}
+        self.assertEqual(win.page == "connect", shown == {"connect", "apps", "settings"})
+        return win.page == "connect"
 
     def test_found_by_itself(self):
         for mode in (BASIC, EXPERT):
@@ -79,7 +80,7 @@ class NoTrackballTests(Base):
             self.assertNotIn("Connected", win.statusBar().currentMessage())
             for w in (win.btn_import, win.btn_undo, win.device_combo, win.btn_reconnect):
                 self.assertTrue(w.isHidden())
-            self.assertFalse(win.btn_settings.isHidden() or win.mode_switch.isHidden())
+            self.assertFalse(win.mode_switch.isHidden())
             self.assertNotIn("last_device", self.store.load_ui_state())  # looking is not choosing
             win.no_trackball.poll()  # a hidden window doesn't look
             self.assertTrue(self.on_page(win))
@@ -98,6 +99,28 @@ class NoTrackballTests(Base):
             self.assertTrue(self.on_page(win) and win.no_trackball._timer.isActive())
             win.hide()
             self.store = ProfileStore(Path(tempfile.mkdtemp(dir=self.store.base_dir)))
+
+    def test_settings_without_a_trackball(self):
+        win = self.window()
+        win.show()
+        self.addCleanup(win.hide)
+        for key in ("settings", "apps"):
+            self.assertTrue(win.show_page(key))
+        self.assertFalse(win.settings_page.page.key_layout.combo.isEnabled())
+        self.assertFalse(win.show_page("buttons"))
+        self.plug()
+        with mock.patch.object(main_window, "device_labels", lambda found: [d.path for d in found]):
+            win.no_trackball.poll()  # it looks on every page
+        self.assertEqual((win.page, win.model.model_id), ("apps", "nano2"))
+        self.assertTrue(win._nav_items["connect"].isHidden())
+        win.show_page("profiles")
+        self.plugged = []
+        win.refresh_device_list()
+        self.assertEqual(win.page, "connect")
+        self.plug()
+        with mock.patch.object(main_window, "device_labels", lambda found: [d.path for d in found]):
+            win.no_trackball.poll()
+        self.assertEqual(win.page, "profiles")  # where it was
 
     def test_try_it_without(self):
         win = self.window()
@@ -140,7 +163,7 @@ class ChangesTests(Base):
         edit(profile)
         self.assertTrue(win.open_preview(profile, Path("vlc.json")))
         self.addCleanup(win._leave_preview)
-        return win, win.changes_page.lbl.text()
+        return win, "\n".join([win.changes_page.lbl.text()] + [r.label.text() for r in win.changes_page.rows])
 
     def test_list(self):
         def edit(p):
@@ -158,7 +181,7 @@ class ChangesTests(Base):
             self.assertIn("Button 7: go to “", text)
             self.assertIn("Getting back", text)
             self.assertIn("Button 7 on “", text)
-            self.assertNotIn("<i>", text)  # names from a file are not markup
+            self.assertNotIn("<i>", win.changes_page.lbl.text())  # names from a file are not markup
             win._on_button_selected(0)
             self.assertEqual(win.page, "buttons")
             self.assertFalse(win._nav_items["changes"].isHidden())

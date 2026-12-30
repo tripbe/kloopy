@@ -18,6 +18,7 @@ from PyQt6.QtCore import QPoint  # noqa: E402
 
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy import hud  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy.devices import (  # noqa: E402
     DEFAULT_GESTURE_KEYCODES,
     MODELS_BY_ID,
@@ -85,7 +86,7 @@ class ModelTests(unittest.TestCase):
         self.assertIn("#    define PK_GESTURE_CELL_COL 1", cfg)
         # switching between the plain and the wider button map resets it (pk_check_layer_count)
         self.assertIn("(DYNAMIC_KEYMAP_LAYER_COUNT | (PK_OPT_LAYER_GESTURES ? 0x40 : 0) | (PK_OPT_MORE_SETTINGS ? 0x20 : 0))",
-                      (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8"))
+                      (REPO / "firmware/common/pk_core.h").read_text(encoding="utf-8"))
         hdr = (REPO / "firmware/common/ploopy_kde.h").read_text(encoding="utf-8")
         self.assertIn(f"#define PK_CAP2_LAYER_GESTURES 0x{cc.CAP2_LAYER_GESTURES:02X}", hdr)
 
@@ -169,10 +170,10 @@ class HudLayerTests(unittest.TestCase):
         self.dev.set_keycode(0, 1 + 6, TO | 1)                     # N: Switch to layer 1
         self.dev.set_keycode(1, 1 + 6, parse_keycode("C(KC_T)"))   # N on layer 1: new tab
         self.dev.set_keycode(1, 1 + 5, TO | 0)                     # NW on layer 1: back
-        self._names = hud.load_layer_names
-        hud.load_layer_names = lambda model_id, serial="": {1: "Browsing"}
-        self._macro_names = hud.load_macro_names
-        hud.load_macro_names = lambda model_id, serial="": {0: "Clone + vibe"}
+        self._names = hud_link.load_layer_names
+        hud_link.load_layer_names = lambda model_id, serial="": {1: "Browsing"}
+        self._macro_names = hud_link.load_macro_names
+        hud_link.load_macro_names = lambda model_id, serial="": {0: "Clone + vibe"}
         self.dev.set_keycode(1, 1 + 1, 0x7700)                     # SE on layer 1: macro 0
         self.ring = hud.GestureRing("window", 300)
 
@@ -187,8 +188,8 @@ class HudLayerTests(unittest.TestCase):
         self.ctl.scan()
 
     def tearDown(self):
-        hud.load_layer_names = self._names
-        hud.load_macro_names = self._macro_names
+        hud_link.load_layer_names = self._names
+        hud_link.load_macro_names = self._macro_names
         self.ctl.stop()
         self.ring.deleteLater()
 
@@ -559,7 +560,19 @@ class WorktreeContainerTests(unittest.TestCase):
             wt.mkdir()
             (wt / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
             common = (main / ".git").resolve()
-            self.assertEqual(fm._worktree_git_mounts(wt), ["-v", f"{common}:{common}:ro"])
+            with mock.patch.object(fm.platform_support, "IS_WINDOWS", False):
+                self.assertEqual(fm._worktree_git_mounts(wt), ["-v", f"{common}:{common}:ro"])
             plain = Path(tmp) / "plain"
             (plain / ".git").mkdir(parents=True)
-            self.assertEqual(fm._worktree_git_mounts(plain), [])
+            for windows in (False, True):
+                with mock.patch.object(fm.platform_support, "IS_WINDOWS", windows):
+                    self.assertEqual(fm._worktree_git_mounts(plain), [])
+
+    def test_worktree_on_windows_says_what_to_do(self):
+        """Docker there answers "mount denied: … too many colons": a C: path can't be one in the container."""
+        from kloopy import firmware_manager as fm
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".git").write_text("gitdir: C:/kloopy/.git/worktrees/wt\n")
+            with mock.patch.object(fm.platform_support, "IS_WINDOWS", True):
+                with self.assertRaisesRegex(ValueError, "git clone"):
+                    fm._worktree_git_mounts(Path(tmp))

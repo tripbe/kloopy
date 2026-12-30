@@ -164,6 +164,48 @@ class ProfilesTabTests(unittest.TestCase):
             self.assertTrue(self.win.commit_preview())
         self.assertEqual(self.dev.get_keymap(), before)
 
+    def test_reasons_in_plain_words(self):
+        for label, words in (("pre_factory_reset", "before resetting the button map"), ("pre_flash", "before flashing"),
+                             ("pre_keyboard_layout", "before changing the keyboard layout"),
+                             ("copy_layer_1_to_2", "before copying layer 1 to layer 2"),
+                             ("pre_kde_layer3", "before setting up layer 3 for KDE"),
+                             ("left_hand", "before setting up for the left hand"),
+                             ("cli_import_my_file", "before importing my_file"), ("pre_some_thing", "before some thing")):
+            self.assertEqual(lib.backup_reason(f"backup_aplus_20261224-135237_{label}"), words)
+
+    def test_replace_with_current(self):
+        path = self.profile("Work", notes="for work")
+        self.tab.select(path)
+        self.dev.set_keycode(0, 0, K("KC_Z"))
+        self.win.reconnect_device()
+        before = path.read_text()
+
+        def click():
+            next(a for a in self.tab.build_menu().actions() if a.text().startswith("Replace with")).trigger()
+
+        with mock.patch.object(QMessageBox, "question", return_value=NO):
+            click()
+        self.assertEqual(path.read_text(), before)
+        with mock.patch.object(QMessageBox, "question", return_value=YES):
+            click()
+        now = load_layout_json(path)
+        self.assertEqual((now.name, now.notes, now.keymap[0][0], now.complete), ("Work", "for work", K("KC_Z"), True))
+        self.assertEqual(self.tab.names(), ["Work"])
+
+    def test_what_cannot_be_replaced(self):
+        path = self.profile("Nano", device="nano2")
+        self.tab.chk_this_model.setChecked(False)
+        self.tab.select(path)
+        self.assertFalse([a for a in self.tab.build_menu().actions() if a.text().startswith("Replace")])
+
+    def test_a_damaged_file_is_named(self):
+        (self.store.profiles_dir / "broken.json").write_text("{")
+        self.win._refresh_profile_list()
+        self.assertIn("1 file can't be read: broken.json.", self.tab.lbl_info.text())
+        (self.store.profiles_dir / "list.json").write_text("[]")
+        self.win._refresh_profile_list()
+        self.assertIn("2 files can't be read: broken.json, list.json.", self.tab.lbl_info.text())
+
     def test_tidy_up_keeps_the_newest_of_each_trackball(self):
         old = self.backup("20261101-080000")
         unwritten = self.backup("20261101-070000", label="not_written_vlc")

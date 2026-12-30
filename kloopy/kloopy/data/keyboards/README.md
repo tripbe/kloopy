@@ -11,6 +11,7 @@ name is kept in profiles and backups, so don't rename one.
 | `iso` | The key beside the left Shift that US keyboards don't have: alone, then with Shift. Empty if it isn't used |
 | `altgr`, `altgr_shift` | Characters with AltGr: the character, then the key as named on a US keyboard, or `iso` |
 | `dead` | Characters above that wait for the next key. Kloopy types a space after them |
+| `printed` | What is printed on a key that has a space in `plain`, only for showing it: the key as named on a US keyboard, then its sign |
 | `xkb` | Names on Linux, with the variant in brackets: `de(nodeadkeys)` |
 | `windows` | Numbers on Windows, as in the registry: `0407` |
 | `mac` | Names on macOS, as in its settings: `German`. On a Mac, AltGr is the right Option key |

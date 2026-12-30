@@ -15,6 +15,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from . import firmware_builder as fb
 from . import firmware_log
 from . import firmware_manager as fm
+from . import firmware_news
 from . import firmware_variants as fv
 from .devices import DeviceModel
 
@@ -87,7 +88,7 @@ def _kept(entry: fm.LibraryEntry) -> Row:
     elif entry.from_file:
         kind, where, about = FILE, "File from disk", f"Added on {added}." if added else ""
     else:
-        cloud = entry.meta.get("source") == fm.METHOD_CLOUD
+        cloud = entry.meta.get("source") in (fm.METHOD_CLOUD, fm.METHOD_LABELS[fm.METHOD_CLOUD])
         kind, where = BUILD, "Your build, on GitHub" if cloud else "Your build"
         about = fm.describe_recipe(entry.recipe) if entry.recipe else ""
     return Row(kind, entry.title, entry.built_at, where, entry.uf2, str(entry.meta.get("uf2_sha256", "")), about,
@@ -180,6 +181,7 @@ class Comparison:
     known: bool = False  # False: nothing to compare, or not possible
     changes: List[str] = field(default_factory=list)  # "Gestures per layer: off → on"
     warnings: List[str] = field(default_factory=list)  # what no longer fits
+    news: List[str] = field(default_factory=list)  # new in the firmware since the one on the trackball
 
 
 def running_options(model: DeviceModel, tel) -> Dict[str, fb.OptionValue]:
@@ -233,6 +235,7 @@ def compare(model: DeviceModel, tel, recipe: Optional[fm.Recipe], built: str = "
         age = "" if not n else (", newer" if built[:n] > was[:n] else ", older" if built[:n] < was[:n] else
                                 ", built at the same time" if n > 10 else ", built on the same day")
         out.changes.append(f"The same build options{age}")
+    out.news = firmware_news.between(model, firmware_log.reported(tel)[1], built)
     if "layer_count" not in now:
         return out
     had, gets = int(now["layer_count"]), int(new["layer_count"])

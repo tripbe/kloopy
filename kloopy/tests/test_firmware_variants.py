@@ -106,7 +106,7 @@ class VariantFileTests(unittest.TestCase):
             self.assertEqual([v.id for v in fv.load_variants(f)], ["good-1_a"])
 
     def test_firmware_marker_matches(self):
-        src = (REPO / "firmware/common/ploopy_kde.c").read_text(encoding="utf-8")
+        src = (REPO / "firmware/common/pk_via.c").read_text(encoding="utf-8")
         self.assertIn("pk_recipe_marker[2] __attribute__((used)) = {0x49524C4BUL", src)
         self.assertEqual(struct.pack("<I", 0x49524C4B), fv.RECIPE_MARKER)
 

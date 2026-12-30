@@ -1,0 +1,551 @@
+"""Icons for the gesture guide's ring: which icon an action has, and loading it without delay.
+
+An action's icon is named by an id, never a path:
+- "kloopy:<name>": one of Kloopy's own one-colour icons (data/icons, from Tabler Icons, MIT), tinted
+  with the theme's text colour;
+- "app:<ident>": a program installed on this computer, by the plain name installed_programs gives
+  it (the .desktop file's id, the shortcut's or app's name). Its own icon is used: Linux reads the
+  icon theme, Windows and macOS ask the system (platform_support.program_icon).
+
+Which one: the user's choice for the action (action_icons.json: per keycode, for all trackballs and
+per layer, as the names), else the program a macro opens, else the icon for a built-in action by its
+name. A program that isn't installed any more counts as no choice. Images are read in a thread,
+size-limited, and kept in memory; until one is there, and for a damaged one, the name shows.
+
+What is installed is personal: nothing about programs or their icons goes into logs or reports.
+"""
+
+from __future__ import annotations
+
+import configparser
+import json
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QImage, QImageReader, QPainter
+
+from . import platform_support
+
+ICON_PX = 96                   # images are kept at this size; the ring scales them down
+MAX_ICON_BYTES = 512 * 1024    # an icon file bigger than this is no icon
+MAX_ICON_SIDE = 1024           # nor is a picture larger than this (it would be read whole)
+MAX_THEME_DEPTH = 4            # Inherits= followed this far
+SHIPPED_STROKE = "2.5"         # Tabler's 2 is thin at the ring's sizes
+ICONS_FILE = "action_icons.json"
+SLOTS = "slots"  # "<serial or model>:slots": the icons of that trackball's macros, tap/hold slots and layers
+_ON_MAIN = object()  # the loader: this one is read on the main thread
+ID_RE = re.compile(r"(kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
+
+# a built-in action's icon by its name (keycodes.builtin_description), the same on every system
+NAME_ICONS = {
+    "Copy": "copy", "Cut": "cut", "Paste": "paste", "Undo": "undo", "Redo": "redo",
+    "Next Desktop": "desktop-next", "Prev Desktop": "desktop-prev",
+    "New Tab": "tab-new", "Close Tab": "tab-close", "Next Tab": "tab-next", "Prev Tab": "tab-prev",
+    "Close Window": "close", "Maximize": "maximize", "Minimize": "minimize", "Restore / Minimize": "minimize",
+    "Tile Left": "tile-left", "Snap Left": "tile-left", "Tile Right": "tile-right", "Snap Right": "tile-right",
+    "Show Desktop": "show-desktop", "Peek Desktop": "show-desktop",
+    "Present Windows": "overview", "KDE Overview": "overview", "Task View": "overview", "Grid View": "overview",
+    "All Desktops Windows": "overview", "Search": "search", "KRunner": "search",
+    "Lock": "lock", "Lock Screen": "lock", "Screenshot Region": "screenshot",
+    "Zoom In": "zoom-in", "Zoom Out": "zoom-out",
+    "Play / Pause": "play-pause", "Next Track": "next-track", "Prev Track": "prev-track",
+    "Volume Up": "volume-up", "Volume Down": "volume-down", "Mute Audio": "mute",
+    "Browser Back": "back", "Browser Forward": "forward", "Browser Refresh": "reload",
+    "Back": "back", "Forward": "forward",
+}
+
+
+# -- the shipped set --
+
+
+def shipped_dir() -> Path:
+    from .resources import DATA_DIR
+
+    return DATA_DIR / "icons"
+
+
+def shipped_names() -> List[str]:
+    try:
+        return sorted(p.stem for p in shipped_dir().glob("*.svg") if re.fullmatch(r"[a-z0-9-]{1,40}", p.stem))
+    except OSError:
+        return []
+
+
+def builtin_icon(keycode: int) -> str:
+    """The shipped icon's id for a built-in action, "" if it has none."""
+    from .keycodes import builtin_description
+
+    text = builtin_description(keycode)
+    name = text[:-1].split(" (", 1)[0] if text.endswith(")") and " (" in text else text
+    icon = NAME_ICONS.get(name)
+    return f"kloopy:{icon}" if icon else ""
+
+
+# -- the user's choices --
+
+
+def _clean(raw) -> Dict[int, str]:
+    out: Dict[int, str] = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            try:
+                code = int(k)
+            except (TypeError, ValueError):
+                continue
+            if 0 < code <= 0xFFFF and isinstance(v, str) and ID_RE.fullmatch(v):
+                out[code] = v
+    return out
+
+
+def icons_path(base_dir: Optional[Path] = None) -> Path:
+    from .profiles import default_config_dir
+
+    return (base_dir or default_config_dir()) / ICONS_FILE
+
+
+def load_choices(base_dir: Optional[Path] = None) -> Dict[str, Dict[int, str]]:
+    """{"all": keycode → id, "<serial or model>:<layer>": keycode → id}; {} if none or unreadable.
+    Values are checked: a bad entry is left out."""
+    try:
+        with open(icons_path(base_dir), "rb") as f:
+            data = json.loads(f.read(256 * 1024).decode("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): c for k, v in data.items() if isinstance(k, str) and (c := _clean(v))}
+
+
+def save_choice(keycode: int, icon_id: str, scope: str = "all", base_dir: Optional[Path] = None) -> None:
+    """Set (or with icon_id "" remove) the user's icon for a keycode, in `scope` ("all", or
+    "<serial or model>:<layer>" for one layer only)."""
+    from .macros import write_file
+
+    if icon_id and not ID_RE.fullmatch(icon_id):
+        raise ValueError("not an icon id")
+    data = load_choices(base_dir)
+    entries = dict(data.get(scope, {}))
+    if icon_id:
+        entries[int(keycode)] = icon_id
+    else:
+        entries.pop(int(keycode), None)
+    data[scope] = entries
+    out = {k: {str(code): v for code, v in sorted(e.items())} for k, e in data.items() if e}
+    path = icons_path(base_dir)
+    platform_support.make_private(path.parent)
+    write_file(path, json.dumps(out, indent=2) + "\n")
+
+
+def _slot_choices(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, str]:
+    """Icons of macros, tap/hold slots and layer keys: they count on every layer, but only on their own trackball."""
+    return (choices.get(f"{serial}:{SLOTS}", {}) if serial else {}) or choices.get(f"{model_id}:{SLOTS}", {})
+
+
+def slot_scope(model_id: str, serial: str = "") -> str:
+    """Where the icon of a macro, a tap/hold slot or a layer key goes."""
+    return f"{serial or model_id}:{SLOTS}"
+
+
+def is_slot(keycode: int) -> bool:
+    """A macro, a tap/hold slot or a layer key: the same number is something else on another trackball."""
+    from .keycodes import QK_DF, QK_MACRO, QK_MACRO_MAX, QK_MO, QK_OSL, QK_TG, QK_TO, QK_TT
+
+    return (QK_MACRO <= keycode <= QK_MACRO_MAX or 0x7E4F <= keycode <= 0x7E56
+            or keycode & ~0x1F in (QK_TO, QK_MO, QK_DF, QK_TG, QK_OSL, QK_TT))
+
+
+def forget_empty_macros(empty: Iterable[int], model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> None:
+    """A macro that was removed takes its icon along, so that the next one in its slot doesn't get it."""
+    from .keycodes import QK_MACRO
+
+    have = load_choices(base_dir).get(slot_scope(model_id, serial), {})
+    for i in empty:
+        if QK_MACRO + i in have:
+            save_choice(QK_MACRO + i, "", slot_scope(model_id, serial), base_dir)
+
+
+def layer_choices(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
+    """What counts on each layer of this trackball: the layer's own choices, then those for its macros and slots."""
+    layers, slots = _own_layers(choices, model_id, serial), _slot_choices(choices, model_id, serial)
+    return {i: {**slots, **layers.get(i, {})} for i in range(32)} if slots else layers
+
+
+def _own_layers(choices: Dict[str, Dict[int, str]], model_id: str, serial: str = "") -> Dict[int, Dict[int, str]]:
+    """layer → keycode → id: the trackball's own entries ("<serial>:<layer>"), else its model's,
+    the same order as the layer-only names (MacroNames.get_per_layer)."""
+    def of(owner: str) -> Dict[int, Dict[int, str]]:
+        out = {}
+        for key, entries in choices.items():
+            name, _, layer = key.rpartition(":")
+            if name == owner and layer.isdecimal():
+                out[int(layer)] = entries
+        return out
+
+    return (of(serial) if serial else {}) or of(model_id)
+
+
+def scope_for(model_id: str, layer: int, serial: str = "", base_dir: Optional[Path] = None) -> str:
+    """Where a layer-only choice goes. A trackball's first own entry takes its model's other
+    layers along, as the names do, so none of them is lost."""
+    if not serial:
+        return f"{model_id}:{layer}"
+    choices = load_choices(base_dir)
+    if not _own_layers(choices, "", serial):
+        for other, entries in _own_layers(choices, model_id).items():
+            for code, icon in entries.items():
+                save_choice(code, icon, f"{serial}:{other}", base_dir)
+    return f"{serial}:{layer}"
+
+
+def for_backup(model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
+    """The user's choices for a backup file: "all" and layer numbers → keycode → id. Only Kloopy's own icons: which
+    programs are installed is nobody's business."""
+    choices = load_choices(base_dir)
+    found = {"all": choices.get("all", {}), SLOTS: _slot_choices(choices, model_id, serial),
+             **{str(i): e for i, e in _own_layers(choices, model_id, serial).items()}}
+    own = {k: {str(code): v for code, v in e.items() if v.startswith("kloopy:")} for k, e in found.items()}
+    return {k: e for k, e in own.items() if e}
+
+
+def from_backup(raw) -> Dict[str, Dict[int, str]]:
+    """What for_backup() wrote, checked."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {k: {c: v for c, v in _clean(e).items() if v.startswith("kloopy:")} for k, e in raw.items()
+           if k in ("all", SLOTS) or (isinstance(k, str) and k.isdecimal() and int(k) < 32)}
+    return {k: e for k, e in out.items() if e}
+
+
+def fill_in(icons: Dict[str, Dict[int, str]], model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> None:
+    """Icons from a backup, where the user has none chosen now."""
+    for where, entries in icons.items():
+        scope = "all" if where == "all" else slot_scope(model_id, serial) if where == SLOTS else scope_for(model_id, int(where), serial, base_dir)
+        have = load_choices(base_dir).get(scope, {})
+        for code, icon in entries.items():
+            if code not in have:
+                save_choice(code, icon, scope, base_dir)
+
+
+# -- reading images --
+
+
+def _read_limited(path: Path) -> Optional[bytes]:
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_ICON_BYTES:
+            return None
+        with open(path, "rb") as f:
+            data = f.read(MAX_ICON_BYTES + 1)
+    except OSError:
+        return None
+    return data if len(data) <= MAX_ICON_BYTES else None
+
+
+def image_from_bytes(data: bytes, svg: bool, size: int = ICON_PX) -> Optional[QImage]:
+    """A square image of `size` from a PNG/SVG file's bytes; None if it is damaged or too big."""
+    if not data:
+        return None
+    try:
+        if svg:
+            from PyQt6.QtSvg import QSvgRenderer
+
+            renderer = QSvgRenderer(QByteArray(data))
+            if not renderer.isValid():
+                return None
+            img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(0)
+            box = renderer.viewBoxF()
+            p = QPainter(img)
+            if box.width() > 0 and box.height() > 0:
+                scale = size / max(box.width(), box.height())
+                w, h = box.width() * scale, box.height() * scale
+                renderer.render(p, QRectF((size - w) / 2, (size - h) / 2, w, h))
+            else:
+                renderer.render(p)
+            p.end()
+            return img
+        buf = QBuffer()
+        buf.setData(QByteArray(data))
+        buf.open(QIODevice.OpenModeFlag.ReadOnly)
+        reader = QImageReader(buf)
+        dims = reader.size()
+        if not dims.isValid() or dims.width() > MAX_ICON_SIDE or dims.height() > MAX_ICON_SIDE:
+            return None
+        img = reader.read()
+        if img.isNull():
+            return None
+        return img.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                          Qt.TransformationMode.SmoothTransformation)
+    except Exception:  # a damaged icon is no icon; never logged (it would name a program)
+        return None
+
+
+def shipped_image(name: str, size: int = ICON_PX) -> Optional[QImage]:
+    if name not in shipped_names():
+        return None
+    data = _read_limited(shipped_dir() / f"{name}.svg")
+    if data is None:
+        return None
+    data = data.replace(b'stroke-width="2"', f'stroke-width="{SHIPPED_STROKE}"'.encode())
+    return image_from_bytes(data, svg=True, size=size)
+
+
+# -- Linux: the icon theme --
+
+
+def _data_dirs() -> List[Path]:
+    home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    rest = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    return [Path(d) for d in dict.fromkeys([home, *rest]) if d]
+
+
+def icon_bases() -> List[Path]:
+    return [Path.home() / ".icons", *(d / "icons" for d in _data_dirs())]
+
+
+def _ini_value(path: Path, section: str, key: str) -> str:
+    data = _read_limited(path)
+    if not data:
+        return ""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read_string(data.decode("utf-8", "replace"))
+        return parser.get(section, key, fallback="").strip()
+    except (configparser.Error, ValueError):
+        return ""
+
+
+def desktop_icon_theme() -> str:
+    """The icon theme the desktop set: KDE's kdeglobals, else GTK's settings; "" if neither says."""
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    for path, section, key in ((config / "kdeglobals", "Icons", "Theme"),
+                               (config / "gtk-4.0" / "settings.ini", "Settings", "gtk-icon-theme-name"),
+                               (config / "gtk-3.0" / "settings.ini", "Settings", "gtk-icon-theme-name")):
+        value = _ini_value(path, section, key)
+        if value and re.fullmatch(r"[\w .+-]{1,64}", value):
+            return value
+    return ""
+
+
+def theme_chain(first: str = "") -> List[str]:
+    """The themes to look in: the desktop's (or `first`), what it inherits, then breeze (KDE's
+    default when kdeglobals names none), hicolor and Adwaita."""
+    out: List[str] = []
+
+    def add(name: str, depth: int) -> None:
+        if not name or name in out or depth > MAX_THEME_DEPTH or not re.fullmatch(r"[\w .+-]{1,64}", name):
+            return
+        out.append(name)
+        for base in icon_bases():
+            inherits = _ini_value(base / name / "index.theme", "Icon Theme", "Inherits")
+            if inherits:
+                for parent in inherits.split(","):
+                    add(parent.strip(), depth + 1)
+                break
+
+    add(first or desktop_icon_theme(), 0)
+    for name in ("breeze", "hicolor", "Adwaita"):
+        add(name, 0)
+    return out
+
+
+def _theme_dirs(theme_dir: Path) -> List[str]:
+    """A theme's folders, scalable and large ones first."""
+    index = theme_dir / "index.theme"
+    names = _ini_value(index, "Icon Theme", "Directories")
+    names = ",".join(filter(None, [names, _ini_value(index, "Icon Theme", "ScaledDirectories")]))
+    dirs = [d.strip() for d in names.split(",") if d.strip() and ".." not in d]
+
+    def rank(d: str) -> Tuple[int, int]:
+        if "scalable" in d:
+            return (0, 0)
+        sizes = [int(n) for n in re.findall(r"\d+", d)]
+        size = max(sizes) if sizes else 0
+        return (1, -size) if size >= 32 else (2, -size)
+
+    return sorted(dict.fromkeys(dirs), key=rank)
+
+
+def find_linux_icon(icon: str, chain: Optional[Sequence[str]] = None) -> Optional[Path]:
+    """The file for a .desktop file's Icon= value: a name looked up in the themes, or a file of
+    its own inside the system's icon folders (no other path is read)."""
+    icon = icon.strip()
+    if not icon or len(icon) > 200 or "\x00" in icon:
+        return None
+    if icon.startswith("/"):
+        path = Path(icon)
+        allowed = [*icon_bases(), *(d / "pixmaps" for d in _data_dirs())]
+        try:
+            real = path.resolve()
+        except OSError:
+            return None
+        inside = any(str(real).startswith(str(a.resolve()) + os.sep) for a in allowed if a.exists())
+        return real if inside and real.suffix.lower() in (".png", ".svg") and real.is_file() else None
+    if "/" in icon or icon.startswith("."):
+        return None
+    name = icon[:-4] if icon.lower().endswith((".png", ".svg", ".xpm")) else icon
+    for theme in (chain if chain is not None else theme_chain()):
+        for base in icon_bases():
+            folder = base / theme
+            if not folder.is_dir():
+                continue
+            for sub in _theme_dirs(folder):
+                for ext in ("svg", "png"):
+                    path = folder / sub / f"{name}.{ext}"
+                    if path.is_file():
+                        return path
+    for d in _data_dirs():
+        for ext in ("svg", "png"):
+            path = d / "pixmaps" / f"{name}.{ext}"
+            if path.is_file():
+                return path
+    return None
+
+
+def linux_program_image(icon: str, chain: Optional[Sequence[str]] = None, size: int = ICON_PX) -> Optional[QImage]:
+    path = find_linux_icon(icon, chain)
+    if path is None:
+        return None
+    data = _read_limited(path)
+    return image_from_bytes(data or b"", svg=path.suffix.lower() == ".svg", size=size)
+
+
+# -- the loader --
+
+
+class IconLoader(QObject):
+    """Loads icon images in a thread and keeps them; `changed` when new ones are there.
+
+    want(ids) asks for them; image(id) gives the image, None while loading or for no icon.
+    Windows and macOS give a program's icon only on the main thread: those are read there, one
+    at a time between other work, so the ring never waits for them."""
+
+    changed = pyqtSignal()
+    _main_wanted = pyqtSignal()
+
+    def __init__(self, programs: Optional[Callable[[], Sequence]] = None, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._programs_source = programs  # for tests: made-up programs
+        self._lock = threading.Lock()
+        self._images: Dict[str, Optional[QImage]] = {}
+        self._queue: List[str] = []
+        self._main_queue: List[Tuple[str, str]] = []
+        self._programs: Optional[Dict[str, object]] = None   # ident → Program
+        self._by_typed: Dict[str, str] = {}                  # what a macro types → ident
+        self._chain: Optional[List[str]] = None
+        self._wake = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._main_wanted.connect(self._load_on_main, Qt.ConnectionType.QueuedConnection)
+
+    # what the guide asks
+
+    def image(self, icon_id: str) -> Optional[QImage]:
+        with self._lock:
+            return self._images.get(icon_id)
+
+    def known(self, icon_id: str) -> bool:
+        """It was looked for (an image or none)."""
+        with self._lock:
+            return icon_id in self._images
+
+    def want(self, ids: Iterable[str]) -> None:
+        with self._lock:
+            new = [i for i in dict.fromkeys(ids) if i and i not in self._images and i not in self._queue]
+            self._queue += new
+        if new:
+            self._start()
+            self._wake.set()
+
+    def program_for_typed(self, typed: str) -> str:
+        """The ident of the installed program a macro opens ("" if none, or not read yet)."""
+        with self._lock:
+            return self._by_typed.get(typed.strip().lower(), "")
+
+    def installed(self) -> Optional[List[object]]:
+        """The installed programs (None while reading), for the chooser."""
+        with self._lock:
+            return None if self._programs is None else list(self._programs.values())
+
+    def forget(self) -> None:
+        """Read everything again (after the setting or the user's choices changed)."""
+        with self._lock:
+            self._images.clear()
+
+    # the thread
+
+    def _start(self) -> None:
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._run, name="kloopy-icons", daemon=True)
+            self._thread.start()
+
+    def _read_programs(self) -> None:
+        try:
+            if self._programs_source is not None:
+                found = list(self._programs_source())
+            else:
+                from .installed_programs import read
+
+                found = read()
+        except Exception:  # not logged: it would name programs
+            found = []
+        programs = {p.ident: p for p in found if getattr(p, "ident", "")}
+        by_typed = {p.typed.strip().lower(): p.ident for p in found if getattr(p, "ident", "")}
+        with self._lock:
+            self._programs, self._by_typed = programs, by_typed
+        self.changed.emit()  # macros' programs can be matched now
+
+    def _run(self) -> None:
+        if self._programs is None:
+            self._read_programs()
+        while True:
+            with self._lock:
+                icon_id = self._queue.pop(0) if self._queue else None
+            if icon_id is None:
+                self._wake.clear()
+                if not self._wake.wait(30):
+                    return  # idle: the thread ends, a new want() starts another
+                continue
+            image = self._load(icon_id)
+            if image is _ON_MAIN:
+                continue
+            with self._lock:
+                self._images[icon_id] = image
+            self.changed.emit()
+
+    def _load(self, icon_id: str):
+        if icon_id.startswith("kloopy:"):
+            return shipped_image(icon_id[len("kloopy:"):])
+        if icon_id.startswith("app:"):
+            program = (self._programs or {}).get(icon_id[len("app:"):])
+            if program is None or not program.icon:
+                return None  # not installed (any more): automatic, then the name
+            if platform_support.IS_LINUX:
+                if self._chain is None:
+                    self._chain = theme_chain()
+                return linux_program_image(program.icon, self._chain)
+            with self._lock:
+                self._main_queue.append((icon_id, program.icon))
+            self._main_wanted.emit()
+            return _ON_MAIN
+        return None
+
+    def _load_on_main(self) -> None:
+        """Windows and macOS: one program icon, then the next at the next turn of the event loop."""
+        with self._lock:
+            item = self._main_queue.pop(0) if self._main_queue else None
+        if item is None:
+            return
+        icon_id, ref = item
+        try:
+            image = platform_support.program_icon(ref, ICON_PX)
+        except Exception:
+            image = None
+        with self._lock:
+            self._images[icon_id] = image
+            more = bool(self._main_queue)
+        self.changed.emit()
+        if more:
+            self._main_wanted.emit()

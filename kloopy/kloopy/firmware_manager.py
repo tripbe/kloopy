@@ -125,7 +125,19 @@ def _slug(text: str) -> str:
 
 
 def recipe_path(recipe: Recipe, base: Optional[Path] = None) -> Path:
-    return recipes_dir(base) / f"{recipe.model_id}-{_slug(recipe.name)}.json"
+    """Where a recipe with this name is, or goes. Names that would end up as the same file (夜 and 昼, or
+    "My/Recipe" and "My Recipe") get one with a mark of its own."""
+    plain = recipes_dir(base) / f"{recipe.model_id}-{_slug(recipe.name)}.json"
+    mark = hashlib.sha256(recipe.name.encode("utf-8")).hexdigest()[:8]
+    marked = plain.with_name(f"{plain.stem}-{mark}.json")
+    if marked.exists():
+        return marked
+    if not plain.exists():
+        return plain
+    try:
+        return plain if load_recipe(plain).name == recipe.name else marked
+    except (OSError, ValueError):
+        return marked  # not ours to overwrite
 
 
 def save_recipe(recipe: Recipe, base: Optional[Path] = None) -> Path:
@@ -232,7 +244,8 @@ class LibraryEntry:
         if own:
             return own
         if self.from_trackball:
-            return "Backup"
+            made, of = str(self.meta.get("added_at") or ""), str(self.meta.get("trackball") or "")
+            return "Backup" + (f" of {of}" if of else "") + (f", {made}" if made else "")
         recipe = None if self.from_file else self.recipe
         return recipe.name if recipe is not None and recipe.name else self.name
 
@@ -263,13 +276,13 @@ def git_commit(repo_dir: Optional[Path] = None) -> str:
     try:
         head = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, creationflags=platform_support.NO_WINDOW,
         ).stdout.strip()
         if not head:
             return ""
         dirty = subprocess.run(
             ["git", "-C", str(repo), "status", "--porcelain", "--", "firmware"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, creationflags=platform_support.NO_WINDOW,
         ).stdout.strip()
         return head + ("-dirty" if dirty else "")
     except (OSError, subprocess.SubprocessError):
@@ -481,7 +494,7 @@ def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
     try:
         url = subprocess.run(
             ["git", "-C", str(repo_dir or fb.REPO_DIR), "remote", "get-url", "origin"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, creationflags=platform_support.NO_WINDOW,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
@@ -523,7 +536,8 @@ def _worktree_git_mounts(repo: Path) -> List[str]:
     """In a git worktree, .git is a file pointing into the main checkout's .git folder
     ("gitdir: /path/.git/worktrees/<name>"). Inside the container that path doesn't exist,
     and every git command there fails ("not a git repository"). Mount the shared .git
-    folder read-only at the same path, so the pointer resolves. [] for a normal checkout."""
+    folder read-only at the same path, so the pointer resolves. [] for a normal checkout.
+    On Windows there is no such path in the container: ValueError, with what to do."""
     dotgit = Path(repo) / ".git"
     if not dotgit.is_file():
         return []
@@ -533,6 +547,9 @@ def _worktree_git_mounts(repo: Path) -> List[str]:
         return []
     if not line.startswith("gitdir:"):
         return []
+    if platform_support.IS_WINDOWS:
+        raise ValueError("this Kloopy folder is a git worktree, and on Windows the container can't build from one. "
+                         "Use a normal copy, made with “git clone”.")
     gitdir = Path(line.split(":", 1)[1].strip())
     if not gitdir.is_absolute():
         gitdir = (Path(repo) / gitdir).resolve()
@@ -595,9 +612,23 @@ def stop_container(cmd: List[str]) -> None:
     """End the container that a build_command() started, if it is one."""
     if "--name" in cmd[:6]:
         try:
-            subprocess.run([cmd[0], "kill", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=10, check=False)
+            subprocess.run([cmd[0], "kill", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=10, check=False,
+                           creationflags=platform_support.NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired):
             pass
+
+
+def stop_cloud_build(cmd: List[str], log: str) -> bool:
+    """Stop the run on GitHub that a cloud build_command() started; its number is in the log. True: GitHub took it."""
+    found = re.findall(r"/actions/runs/(\d+)", log)
+    if not found or "--repo" not in cmd:
+        return False
+    try:
+        return subprocess.run(["gh", "run", "cancel", found[-1], "-R", cmd[cmd.index("--repo") + 1]],
+                              capture_output=True, timeout=10, check=False,
+                              creationflags=platform_support.NO_WINDOW).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def prepare_build(model: DeviceModel, recipe: Recipe) -> Optional[Path]:

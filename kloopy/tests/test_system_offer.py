@@ -4,13 +4,15 @@ import copy
 import json
 import logging
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_button_test as tb  # noqa: E402  (sets up Qt)
 
 from kloopy import convert_start, system_offer  # noqa: E402
 from kloopy import system_switch as sw  # noqa: E402
-from kloopy.convert_system import LINUX as L, WINDOWS as W, program_of  # noqa: E402
+from kloopy.convert_dialog import Choice  # noqa: E402
+from kloopy.convert_system import LINUX as L, MACOS as M, WINDOWS as W, program_of  # noqa: E402
 from kloopy.keycodes import QK_MACRO, parse_keycode as k  # noqa: E402
 from kloopy.macro_presets import launch_steps  # noqa: E402
 from kloopy.macros import MacroSlot  # noqa: E402
@@ -153,6 +155,82 @@ class OfferTests(tb.ButtonTestCase):
             self.offer.btn_switch.click()
             self.assertIsNone(self.win._preview, system)
             self.assertEqual((self.keys(3), self.win.macro_editor.saved_slots()[0].steps), want)
+
+    # Win+Down has no match on a Mac and stays; there it is Cmd+Down, "end of document", so Ctrl+End on the way back
+    WINDOWS_SETUP = [k("LCTL(KC_C)"), k("LGUI(KC_DOWN)"), k("LGUI(KC_S)"), k("LGUI(KC_UP)")]
+
+    def convert(self, old, new):
+        self.assertTrue(self.win.show_converted(self.win._snapshot().profile, "Your setup", Path("converted.json"),
+                                                Choice(old, new)))
+        self.assertTrue(self.win.commit_preview())
+        self.win._look_at_system()
+
+    def test_converted_with_the_file_menu_and_back(self):
+        """Lost on a real trackball: nothing had said that this setup was for Windows, so it wasn't remembered."""
+        for back in ("offer", "menu"):
+            for known in (True, False):
+                with self.subTest(back=back, known=known):
+                    self.put(*self.WINDOWS_SETUP)
+                    self.at(W)
+                    if not known:
+                        sw.SystemSetups(self.tmp / "Windows").set("aplus", sw.Memory(), "E660SERIALa")
+                    self.convert(W, M)
+                    self.assertEqual(self.keys(4), [k("LGUI(KC_C)")] + self.WINDOWS_SETUP[1:])
+                    self.assertEqual(self.memory(W).own["button:0:3:"], k("LGUI(KC_DOWN)"))
+                    self.assertTrue(self.shown())
+                    if back == "offer":
+                        self.offer.btn_switch.click()
+                        self.assertIsNone(self.win._preview)
+                    else:
+                        self.convert(M, W)
+                    self.assertEqual(self.keys(4), self.WINDOWS_SETUP)
+                    self.win._look_at_system()
+                    self.assertFalse(self.shown())
+
+    def test_what_was_changed_on_the_mac_is_converted(self):
+        self.put(*self.WINDOWS_SETUP)
+        self.at(W)
+        self.convert(W, M)
+        self.put(k("LGUI(KC_C)"), k("LGUI(KC_V)"))
+        self.at(W)
+        self.offer.btn_switch.click()
+        self.assertEqual(self.keys(4), [k("LCTL(KC_C)"), k("LCTL(KC_V)")] + self.WINDOWS_SETUP[2:])
+
+    def test_undo_after_converting_with_the_file_menu(self):
+        self.put(*self.WINDOWS_SETUP)
+        self.at(W)
+        self.convert(W, M)
+        self.win._undo()
+        self.win._look_at_system()
+        self.assertEqual(self.keys(4), self.WINDOWS_SETUP)
+        self.assertEqual(self.memory(W).own["button:0:3:"], k("LGUI(KC_DOWN)"))
+        self.assertFalse(self.shown())
+
+    def test_switched_on_the_mac_and_back_without_ever_saving_here(self):
+        """Shortcuts shared by Windows and Linux don't say which of the two it is, but it may well be this one."""
+        self.put(*self.WINDOWS_SETUP)
+        self.assertEqual(sw.likely_systems(self.win._stored_setup()), [L, W])
+        self.at(W)
+        first = self.memory(W)
+        self.assertEqual(first.own["button:0:3:"], k("LGUI(KC_DOWN)"))
+        self.convert(W, M)  # as if on the Mac: this computer only knows what it saw first
+        sw.SystemSetups(self.tmp / "Windows").set("aplus", first, "E660SERIALa")
+        self.at(W)
+        self.offer.btn_switch.click()
+        self.assertEqual(self.keys(4), self.WINDOWS_SETUP)
+
+    def test_another_computers_setup_is_not_remembered(self):
+        """A saved profile or a single layer says nothing about what this computer had on the trackball."""
+        self.put(*self.WINDOWS_SETUP)
+        self.at(W)
+        own = self.memory(W).own
+        other = self.win._snapshot().profile
+        other.keymap[0][3] = k("KC_F5")
+        self.assertTrue(self.win.show_converted(other, "Other", Path("other.json"), Choice(W, M)))
+        self.assertFalse(self.win._preview.conversion.leaving)
+        self.assertTrue(self.win.commit_preview())
+        self.win._look_at_system()
+        self.assertEqual(self.memory(W).own, own)
 
     def test_undo_after_the_preview(self):
         self.put(OVERVIEW, TOP, MAXIMIZE)
