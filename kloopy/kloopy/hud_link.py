@@ -122,6 +122,7 @@ class DeviceLink:
         self.key = key
         self.serial = serial  # USB serial number: finds the user's name for it; never logged
         self.keep_lease = False  # stop() leaves the event lease running (guide paused for training)
+        self._canvas = None  # the trackball drawn for the panel's picture, made once
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -288,7 +289,7 @@ class DeviceLink:
         # the real buttons only: the gesture cells of the gestures-per-layer firmware are on
         # the ring already, so the picture leaves them out (the plain model draws no cells)
         model = MODELS_BY_ID.get(self.device.model.model_id, self.device.model)
-        c = getattr(self, "_canvas", None)
+        c = self._canvas
         if c is None or c._model is not model:
             c = TrackballCanvas(model=model)
             c.set_model(model)

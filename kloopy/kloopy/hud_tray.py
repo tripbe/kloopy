@@ -42,6 +42,7 @@ class HudTray(QObject):
         from .app_icon import make_guide_icon
 
         self._ctl, self._path, self._dialog = ctl, path, None
+        self._mode_icon_key = self._layer_icon_key = None  # what the cached tray icons were made for
         self._icon_on = make_guide_icon()
         self._icon_paused = QIcon(self._icon_on.pixmap(64, 64, QIcon.Mode.Disabled))
         self.icon = QSystemTrayIcon(self._icon_on, self)
@@ -216,7 +217,7 @@ class HudTray(QObject):
         if not mode:
             return icon
         key = (id(icon), mode)
-        if getattr(self, "_mode_icon_key", None) != key:
+        if self._mode_icon_key != key:
             self._mode_icon_key, self._mode_icon = key, _with_mark(icon, BALL_MODE_MARKS.get(mode, "•"))
         return self._mode_icon
 
@@ -229,7 +230,7 @@ class HudTray(QObject):
 
             layer = link.active_layer
             key = (layer, link.layer_color(layer))
-            if getattr(self, "_layer_icon_key", None) != key:
+            if self._layer_icon_key != key:
                 self._layer_icon_key, self._layer_icon = key, make_layer_icon(*key)
             return self._layer_icon
         return self._icon_on

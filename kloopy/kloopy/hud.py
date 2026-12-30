@@ -197,6 +197,15 @@ class HudController(QObject):
         self._message = _timer(self, self.settings.action_message_ms, self.ring.fade_out, single=True)
         self.icons = None          # ring_icons.IconLoader, made when icons are switched on
         self._icon_target = None   # (link, layer) the ring's icons are for
+        self._running = False      # start() .. stop()
+        self._stopping: List[LinkReader] = []  # reader threads still finishing after a stop
+        self._last_status: Optional[str] = None
+        self._active_layer = 0     # the open gesture's layer
+        self._long_said: Optional[tuple] = None  # (link, layer, START/AUTO event) of the outer band
+        self._began_at: Optional[float] = None   # the open gesture's START, and what it took
+        self._stats: Dict[str, float] = {}
+        self._copy_from: tuple = (None, 0.0)     # (link, until) after a Copy gesture
+        self._pending_message: Optional[tuple] = None  # a layer message waiting for the ring to go
 
     def start(self) -> None:
         if not self.settings.enabled:  # paused: no trackball opened, no events asked for
@@ -222,12 +231,12 @@ class HudController(QObject):
                 link.stop()
         self.links.clear()
         if wait:  # quitting: every thread must be done before Python tears down
-            for reader in list(readers.values()) + getattr(self, "_stopping", []):
+            for reader in list(readers.values()) + self._stopping:
                 reader.wait(3000)
             self._stopping = []
         else:
             # keep them alive until they finish (they close their device themselves)
-            self._stopping = [r for r in getattr(self, "_stopping", []) if not r.isFinished()]
+            self._stopping = [r for r in self._stopping if not r.isFinished()]
             self._stopping += list(readers.values())
         self.ring.hide()
 
@@ -247,9 +256,9 @@ class HudController(QObject):
             if shown is not None and not self.settings_for(shown).trackball_on:
                 self._cancel()  # the guide was switched off for the trackball whose ring is up
         # paused: release the trackballs, so they stop sending events; resumed: open them again
-        if settings.enabled and not getattr(self, "_running", False):
+        if settings.enabled and not self._running:
             self.start()
-        elif not settings.enabled and getattr(self, "_running", False):
+        elif not settings.enabled and self._running:
             self.stop()
         self.settings_applied.emit(settings)
 
@@ -260,7 +269,7 @@ class HudController(QObject):
             self.links[link.key] = link
             link.want_icons = self.settings.icons != "names"
             link.keep_lease = self.paused
-            for old in getattr(self, "_stopping", []):
+            for old in self._stopping:
                 if old.link.key == link.key:
                     # a reader of the same trackball still on its way out (hidapi can't be
                     # woken): its release would end the lease just asked for
@@ -284,7 +293,7 @@ class HudController(QObject):
         live = sum(1 for v in self.links.values() if v is not None)
         self.live_count = live
         text = f"{live} trackball(s) with gesture events"
-        if text != getattr(self, "_last_status", None):  # scans repeat every few seconds
+        if text != self._last_status:  # scans repeat every few seconds
             self._last_status = text
             self.status.emit(text)
 
@@ -332,8 +341,8 @@ class HudController(QObject):
         link = self.links.get(key)
         if link is None or (link is not self._active and link is not self._held):
             return
-        self._show_layer(link, getattr(self, "_active_layer", 0))
-        said = getattr(self, "_long_said", None)
+        self._show_layer(link, self._active_layer)
+        said = self._long_said
         if said is not None and said[0] is link:  # the outer band too: it was made from the old ones
             self._set_long(*said)
 
@@ -397,7 +406,7 @@ class HudController(QObject):
 
     def _apply_long_icons(self) -> None:
         """The outer band's icons, for the long flicks the firmware named at the start."""
-        said = getattr(self, "_long_said", None)
+        said = self._long_said
         if self.settings.icons == "names" or self.icons is None or said is None or not self.ring.long_labels:
             self.ring.set_long_icons([])
             return
@@ -493,7 +502,7 @@ class HudController(QObject):
     @property
     def paused(self) -> bool:
         """Kloopy's training runs: show nothing (see pause)."""
-        return time.monotonic() < getattr(self, "_pause_until", 0.0)
+        return time.monotonic() < self._pause_until
 
     def pause(self, seconds: float = PAUSE_S) -> None:
         """Show nothing for `seconds`: no ring, no messages, no learn ring. The event lease
@@ -621,7 +630,7 @@ class HudController(QObject):
     def _log_gesture(self, ev: GestureEvent) -> None:
         """One line per gesture in the guide's log, so a ring that didn't appear can be
         explained afterwards (it ended before the delay, no pointer position yet, …)."""
-        ms = round((time.monotonic() - getattr(self, "_began_at", time.monotonic())) * 1000)
+        ms = round((time.monotonic() - self._began_at) * 1000) if self._began_at is not None else 0
         fired = f"direction {ev.direction}" if ev.direction != GESTURE_NONE and ev.direction < 8 else "no direction"
         if self._shown:
             why = "ring shown"
@@ -631,7 +640,7 @@ class HudController(QObject):
             why = "ring not shown (no pointer position yet)"
         else:
             why = "ring not shown"
-        st = getattr(self, "_stats", {})
+        st = self._stats
         log.info("Gesture of %d ms, %s: %s; %d moves, longest wait %.0f ms, %d redraws, longest %.1f ms",
                  ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
                  self.ring.paints, self.ring.paint_max * 1000)
@@ -645,10 +654,10 @@ class HudController(QObject):
         if self._held is link and ev.layer != self._held_layer:
             self._held_layer = ev.layer
             self._show_layer(link, ev.layer)
-        elif self._active is link and ev.layer != getattr(self, "_active_layer", 0):
+        elif self._active is link and ev.layer != self._active_layer:
             # changed during a gesture (a layer key held meanwhile): the open ring follows
             self._show_layer(link, ev.layer)
-            said = getattr(self, "_long_said", None)
+            said = self._long_said
             if said is not None and said[0] is link:
                 # the firmware told the long directions for the old layer: take every
                 # direction that has a long action on the new one
@@ -716,7 +725,7 @@ class HudController(QObject):
         count): "Copied", as the settings want it. One message: it replaces an action message
         in place; never over a ring in use, never during the training's pause."""
         mode = self.settings.copied_message
-        link, until = getattr(self, "_copy_from", (None, 0.0))
+        link, until = self._copy_from
         self._copy_from = (None, 0.0)
         ours = link is not None and time.monotonic() < until and self.links.get(link.key) is link
         if mode == "off" or (mode == "trackball" and not ours):
@@ -733,7 +742,7 @@ class HudController(QObject):
         eff = self.settings_for(link)
         if not (eff.action_message and ev.sent and 0 <= ev.direction < 8):
             return
-        layer = getattr(self, "_active_layer", 0)
+        layer = self._active_layer
         labels = link.long_labels_for(layer, {ev.direction}) if ev.is_long else link.labels_for(layer)
         name = labels[ev.direction][0] if ev.direction < len(labels) else ""
         if not name:
@@ -758,7 +767,7 @@ class HudController(QObject):
         else (and after close_held during the flash) fade out."""
         if self._held is not None:
             self.ring.rest()
-        elif getattr(self, "_pending_message", None):
+        elif self._pending_message:
             self._show_message(*self._pending_message)  # replaces the ring where it is
         else:
             self.ring.fade_out()
