@@ -15,6 +15,7 @@
 
 #include "pk_gestures.h"
 #include "pk_events.h"
+#include "pk_pointer.h"
 #include "pk_taphold.h"
 #include "pk_layers.h"
 #include "pk_bootguard.h"
@@ -607,12 +608,7 @@ void pk_apply_runtime_config(void) {
     pk_gesture_set_threshold(ext_cfg.gesture_threshold >= 10 ? ext_cfg.gesture_threshold : 40);
     pk_gesture_set_idle(gesture_idle_seconds());
 
-    /* Sync pointer acceleration module */
-    g_pointing_device_accel_config.enabled     = (ext_cfg.hw_flags & HW_FLAG_ACCEL) != 0;
-    g_pointing_device_accel_config.takeoff     = (float)ext_cfg.accel_takeoff_x10 / 10.0f;
-    g_pointing_device_accel_config.growth_rate = (float)ext_cfg.accel_growth_x100 / 100.0f;
-    g_pointing_device_accel_config.offset      = (float)ext_cfg.accel_offset_x10 / 10.0f;
-    g_pointing_device_accel_config.limit       = (float)ext_cfg.accel_limit_x100 / 100.0f;
+    pk_pointer_apply(); /* acceleration and vertical speed */
 
     /* Keep ploopyco.c's internal drag scroll off so we handle tunable drag scroll here */
     is_drag_scroll = false;
@@ -848,7 +844,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 write_u16_be(&data[14], PK_DPI_MIN);
                 write_u16_be(&data[16], PK_DPI_MAX);
                 /* build-time options (Build & Flash dialog) */
-                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES
+                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT
 #ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
                            | 0x01
 #endif
@@ -997,6 +993,8 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 data[20] = ext_cfg.ts_hold_x10ms;
                 write_u16_be(&data[21], (uint16_t)ext_cfg.sensor_angle_full);
                 data[23] = ext_cfg.mode_idle; /* PK_CAP3_MODES */
+                data[24] = pk_pointer_vertical_pct(); /* PK_CAP4_POINTER */
+                data[25] = pk_pointer_smooth_ms();
                 break;
             }
             default:
@@ -1176,6 +1174,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 ext_cfg.ts_key        = read_u16_be(&data[18]) & 0xFF;
                 ext_cfg.ts_hold_x10ms = data[20];
                 ext_cfg.mode_idle     = data[23] == 0xFF ? 0 : data[23];
+                if (data[24] != 0) { /* 0: an app that doesn't know these two; keep them */
+                    pk_th_table.vertical_pct    = data[24] < PK_VERTICAL_MIN   ? PK_VERTICAL_MIN
+                                              : data[24] > PK_VERTICAL_MAX ? PK_VERTICAL_MAX
+                                                                           : data[24];
+                    pk_th_table.accel_smooth_ms = data[25] > PK_ACCEL_SMOOTH_MAX_MS ? PK_ACCEL_SMOOTH_MAX_MS : data[25];
+                }
                 {
                     int16_t a = (int16_t)read_u16_be(&data[21]);
                     if (a > 180) a = 180;
@@ -1634,7 +1638,14 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     }
 
     if (!pk_taphold_process(keycode, record)) {
-        return false;
+        return false; /* tells the guide itself, once it knows which action it is */
+    }
+    if (real_button && record->event.pressed) {
+        uint8_t what = PK_EVT_BUTTON_PRESS;
+        if (IS_QK_MOD_TAP(keycode) || IS_QK_LAYER_TAP(keycode)) {
+            what = record->tap.count ? PK_EVT_BUTTON_TAP : PK_EVT_BUTTON_HOLD;
+        }
+        pk_events_button(record->event.key, layer_switch_get_layer(record->event.key), what);
     }
 
     /* "Next flick is a gesture": another button means the user changed their mind */
@@ -2044,6 +2055,11 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             mouse_report.v = (mouse_hv_report_t)out_v;
             mouse_report.x = 0;
             mouse_report.y = 0;
+        }
+
+        /* 4. The ball moves the pointer */
+        else {
+            mouse_report.y = pk_pointer_vertical(mouse_report.y);
         }
     }
 

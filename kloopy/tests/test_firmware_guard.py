@@ -27,7 +27,7 @@ class FirmwareGuardTests(unittest.TestCase):
     def test_bootguard_and_taphold(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
-            for name in ("pk_bootguard.c", "pk_bootguard.h", "pk_taphold.c", "pk_taphold.h"):
+            for name in ("pk_bootguard.c", "pk_bootguard.h", "pk_taphold.c", "pk_taphold.h", "pk_events.h"):
                 shutil.copy(COMMON / name, t / name)
             shutil.copy(HERE / "firmware" / "qmk_stub.h", t / "qmk_stub.h")
             shutil.copy(HERE / "firmware" / "test_guard.c", t / "test_guard.c")
@@ -36,7 +36,7 @@ class FirmwareGuardTests(unittest.TestCase):
                 (t / name).write_text('#pragma once\n#include "ploopy_kde.h"\n')
             exe = t / "test_guard"
             build = subprocess.run(
-                [CC, "-std=c11", "-Wall", "-Werror", "-Wno-unused-function", "-I", str(t),
+                [CC, "-std=c11", "-Wall", "-Werror", "-Wno-unused-function", "-DPK_OPT_GESTURE_EVENTS=0", "-I", str(t),
                  '-DQMK_KEYBOARD_H="ploopy_kde.h"', "-o", str(exe),
                  str(t / "test_guard.c"), str(t / "pk_bootguard.c"), str(t / "pk_taphold.c")],
                 capture_output=True, text=True)

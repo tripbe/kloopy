@@ -53,6 +53,9 @@ CAP3_MORE = 0x10          # VAL_MORE: build option "More settings memory"
 CAP3_MODES = 0x40         # ball modes (0x7E5E-0x7E62), VAL_EXTRAS byte 23; with CAP3_MORE and gestures per layer also VAL_LONG
 CAP3_VALID = 0x80
 CAP4_BUTTON_ENDS_GESTURES = 0x10  # VAL_INFO byte 18, above the build options: any button can end "Gestures on / off"
+CAP4_POINTER = 0x20  # VAL_EXTRAS bytes 24-25: vertical speed, averaged speed for the acceleration
+CAP4_BUTTON_EVENTS = 0x40  # EVT_BUTTON
+VERTICAL_MIN, VERTICAL_MAX, ACCEL_SMOOTH_MAX_MS = 25, 250, 100
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
 LED_EXT_LAYER_FX = 0x20   # VAL_LEDS_EXT flags: the effects are in the packet
@@ -106,6 +109,8 @@ EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [
 EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent, [6] 1 = the long action
 EVT_GESTURE_AUTO = 0x04   # [4] AUTO_*, [6] gesture flags, [7] active layer, [8..9] threshold; on a change and after each lease
 EVT_LAYER = 0x05          # [4] active layer, [5] 1 = by turning a scroll wheel; on a change only
+EVT_BUTTON = 0x07         # [4] button (matrix column), [5] layer its action is from, [6] BUTTON_*: which of its actions; never the key
+BUTTON_PRESS, BUTTON_TAP, BUTTON_HOLD, BUTTON_DOUBLE_TAP, BUTTON_TAP_HOLD = range(5)
 EVT_BALL_MODE = 0x06      # [4] BALL_*, [5] seconds at rest that end it (0 = never); on a change, while on after each lease
 # what the ball does until it is switched off again (the keys from MODE_KEY on, in this order)
 BALL_POINTER, BALL_DRAG_SCROLL, BALL_DRAG_ACTION, BALL_DRAG_ACTION_2, BALL_ZOOM, BALL_ZOOM_CMD = range(6)
@@ -620,6 +625,9 @@ class ExtrasSettings:
     taskswitch_key: int = 0x002B  # KC_TAB
     taskswitch_hold_ms: int = 1000
     mode_idle_s: int = MODE_IDLE_DEFAULT_S  # a ball mode ends after this many seconds at rest, 0 = never (CAP3_MODES)
+    # Pointer (CAP4_POINTER); they travel in this packet, too
+    vertical_pct: int = 100  # vertical pointer speed in percent of the horizontal one, after the acceleration
+    accel_smooth_ms: int = 0  # the acceleration goes by an average of the speed with this half-life, 0 = off
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -638,6 +646,8 @@ class ExtrasSettings:
             "taskswitch_key": format_keycode(self.taskswitch_key),
             "taskswitch_hold_ms": self.taskswitch_hold_ms,
             "mode_idle_s": self.mode_idle_s,
+            "vertical_pct": self.vertical_pct,
+            "accel_smooth_ms": self.accel_smooth_ms,
         }
 
     @classmethod
@@ -677,6 +687,8 @@ class ExtrasSettings:
             end_on_keypress=bool(d.get("end_on_keypress", False)),
             wiggle_toggle=bool(d.get("wiggle_toggle", False)),
             button_ends_gestures=bool(d.get("button_ends_gestures", False)),
+            vertical_pct=max(VERTICAL_MIN, min(VERTICAL_MAX, int(d.get("vertical_pct", 100)))),
+            accel_smooth_ms=max(0, min(ACCEL_SMOOTH_MAX_MS, int(d.get("accel_smooth_ms", 0)))),
             straighten_pct=max(0, min(100, int(d.get("straighten_pct", 0)))),
             caps_trigger=trig(d.get("caps_trigger", 0)),
             num_trigger=trig(d.get("num_trigger", 0)),
@@ -806,6 +818,8 @@ LATER_SETTINGS: Dict[Field, str] = {
     ("gestures", "auto_off_s"): "has_layer_step",
     ("extras", "mode_idle_s"): "has_modes",
     ("extras", "button_ends_gestures"): "has_button_end",
+    ("extras", "vertical_pct"): "has_pointer_extras",
+    ("extras", "accel_smooth_ms"): "has_pointer_extras",
     ("leds", "fade"): "has_led_fade",
     **{("leds", f): "has_led_pulse" for f in
        ("pulse_style", "pulse_drag_scroll", "pulse_gesture", "pulse_layers", "pulse_sniper")},
@@ -961,6 +975,16 @@ class LiveTelemetry:
         return bool(self.build_flags and self.build_flags & CAP4_BUTTON_ENDS_GESTURES)
 
     @property
+    def has_pointer_extras(self) -> bool:
+        """Separate vertical speed, and averaging the speed for the acceleration."""
+        return bool(self.build_flags and self.build_flags & CAP4_POINTER)
+
+    @property
+    def has_button_events(self) -> bool:
+        """The guide hears which button was pressed (EVT_BUTTON), so it can show a text of the user's own."""
+        return bool(self.build_flags and self.build_flags & CAP4_BUTTON_EVENTS)
+
+    @property
     def has_ball_keys(self) -> bool:
         """Gestures on/off, next flick is a gesture, zoom with the ball."""
         return bool(self.caps3 and self.caps3 & CAP3_BALL_KEYS)
@@ -1031,6 +1055,8 @@ class GestureEvent:
     long_dirs: FrozenSet[int] = frozenset()  # START, AUTO: the directions with a long action now
     ball: int = 0  # BALL_MODE: BALL_*
     idle_s: int = 0  # BALL_MODE: seconds at rest that end it, 0 = never
+    button: int = -1  # BUTTON: the matrix column; `layer` is the one its action is from
+    what: int = BUTTON_PRESS  # BUTTON: which of its actions (BUTTON_*)
 
 
 def is_event_report(report: bytes) -> bool:
@@ -1068,6 +1094,8 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
         return GestureEvent(kind, seq, layer=report[4], by_wheel=bool(report[5]))
     if kind == EVT_BALL_MODE:
         return GestureEvent(kind, seq, ball=report[4], idle_s=report[5])
+    if kind == EVT_BUTTON:
+        return GestureEvent(kind, seq, button=report[4], layer=report[5], what=report[6])
     return None
 
 
@@ -1695,6 +1723,8 @@ class CustomChannelClient:
             end_on_keypress=bool(r[3] & 0x01),
             wiggle_toggle=bool(r[3] & 0x02),
             button_ends_gestures=bool(r[3] & 0x04),
+            vertical_pct=r[24] if VERTICAL_MIN <= r[24] <= VERTICAL_MAX else 100,
+            accel_smooth_ms=r[25] if r[25] <= ACCEL_SMOOTH_MAX_MS else 0,
             straighten_pct=min(100, r[4]),
             caps_trigger=lock & 0x03,
             num_trigger=(lock >> 2) & 0x03,
@@ -1732,4 +1762,6 @@ class CustomChannelClient:
             max(0, min(255, e.taskswitch_hold_ms // 10)),
             *_put_u16_be(max(-180, min(180, sensor_angle_deg))),
             min(MODE_IDLE_MAX_S, e.mode_idle_s) if e.mode_idle_s > 0 else _MODE_IDLE_NEVER,
+            max(VERTICAL_MIN, min(VERTICAL_MAX, e.vertical_pct)),
+            max(0, min(ACCEL_SMOOTH_MAX_MS, e.accel_smooth_ms)),
         )

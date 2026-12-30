@@ -33,6 +33,11 @@
  *   PK_EVT_BALL_MODE:     what the ball does was switched on or off (PK_BALL_*, ploopy_kde.h); while one
  *                         is on also after every VAL_EVENTS request
  *                         [4] mode, 0 = the pointer  [5] seconds without movement that end it, 0 = never
+ *   PK_EVT_BUTTON:        a button's action was started, so that the guide can show the user's own text for
+ *                         it. Never which key it is.
+ *                         [4] button (matrix column)  [5] layer the action is from
+ *                         [6] pk_evt_button_what: which of the button's actions
+ *                         Not for buttons that only end something, gestures or wheels.
  *
  * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
  * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.
@@ -47,6 +52,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "quantum.h"
+
 #ifndef PK_OPT_GESTURE_EVENTS
 #    define PK_OPT_GESTURE_EVENTS 1
 #endif
@@ -58,6 +65,8 @@
 
 #define PK_CAP2_EVENTS 0x04 /* VAL_INFO byte 24: VAL_EVENTS and the reports above */
 
+#define PK_CAP4_BUTTON_EVENTS 0x40 /* VAL_INFO byte 18: PK_EVT_BUTTON */
+
 enum pk_event_type {
     PK_EVT_GESTURE_START = 0x01,
     PK_EVT_GESTURE_MOVE  = 0x02,
@@ -65,10 +74,20 @@ enum pk_event_type {
     PK_EVT_GESTURE_AUTO  = 0x04,
     PK_EVT_LAYER         = 0x05,
     PK_EVT_BALL_MODE     = 0x06,
+    PK_EVT_BUTTON        = 0x07,
+};
+
+enum pk_evt_button_what {
+    PK_EVT_BUTTON_PRESS      = 0, /* a button with one action */
+    PK_EVT_BUTTON_TAP        = 1, /* Tap / Hold slots, and keys with a modifier or layer when held */
+    PK_EVT_BUTTON_HOLD       = 2,
+    PK_EVT_BUTTON_DOUBLE_TAP = 3,
+    PK_EVT_BUTTON_TAP_HOLD   = 4,
 };
 
 #if PK_OPT_GESTURE_EVENTS
 #    define PK_CAP2_EVENTS_IF_BUILT PK_CAP2_EVENTS
+#    define PK_CAP4_BUTTON_EVENTS_IF_BUILT PK_CAP4_BUTTON_EVENTS
 
 /* VAL_EVENTS get handler: data is the 32-byte VIA buffer, replied in place. */
 void pk_events_request(uint8_t *data);
@@ -78,10 +97,12 @@ void pk_events_gesture_start(uint16_t threshold);
 void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction, bool is_long);
 void pk_events_gesture_end(uint8_t direction, bool sent, bool is_long);
 void pk_events_housekeeping(void); /* reports the mode when it changed */
+void pk_events_button(keypos_t key, uint8_t layer, uint8_t what); /* pk_evt_button_what */
 void pk_events_wheel(void);        /* a wheel is about to run its action */
 void pk_events_layer_task(void);   /* reports the active layer when it changed */
 #else
 #    define PK_CAP2_EVENTS_IF_BUILT 0
+#    define PK_CAP4_BUTTON_EVENTS_IF_BUILT 0
 
 static inline bool pk_events_active(void) {
     return false;
@@ -101,6 +122,11 @@ static inline void pk_events_gesture_end(uint8_t direction, bool sent, bool is_l
     (void)sent;
 }
 static inline void pk_events_housekeeping(void) {
+}
+static inline void pk_events_button(keypos_t key, uint8_t layer, uint8_t what) {
+    (void)key;
+    (void)layer;
+    (void)what;
 }
 static inline void pk_events_wheel(void) {
 }

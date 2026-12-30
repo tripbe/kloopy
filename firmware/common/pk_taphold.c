@@ -18,6 +18,7 @@
 
 #include "ploopy_kde.h"
 #include "dynamic_keymap.h"
+#include "pk_events.h"
 
 #ifndef PK_TAPPING_TERM
 #    define PK_TAPPING_TERM 200
@@ -33,9 +34,11 @@ typedef struct {
     uint16_t held_kc;
     uint32_t t;
     int32_t  motion;
+    keypos_t key;   /* the button that was pressed, and the layer it was on */
+    uint8_t  layer;
 } th_state_t;
 
-static pk_th_table_t th_table;
+pk_th_table_t        pk_th_table;
 static th_state_t    th_st[PK_TH_SLOTS];
 static int8_t        th_move_slot = -1;
 static bool          th_dispatching = false; /* a slot's own action is being sent */
@@ -49,7 +52,7 @@ static void th_release(uint8_t i) {
     if (th_st[i].state == TH_HOLDING) {
         th_action(th_st[i].held_kc, false); /* don't leave a key stuck */
     } else if (th_st[i].state == TH_MOVE_HELD) {
-        th_action(th_table.slots[i].hold, false); /* movement mode holds the hold action */
+        th_action(pk_th_table.slots[i].hold, false); /* movement mode holds the hold action */
     }
     memset(&th_st[i], 0, sizeof(th_st[i]));
     if (th_move_slot == i) {
@@ -67,19 +70,19 @@ static void th_release_all(void) {
 
 void pk_taphold_reset(void) {
     th_release_all();
-    memset(&th_table, 0, sizeof(th_table));
-    th_table.magic   = PK_TH_MAGIC;
-    th_table.version = 1;
+    memset(&pk_th_table, 0, sizeof(pk_th_table));
+    pk_th_table.magic   = PK_TH_MAGIC;
+    pk_th_table.version = 1;
 }
 
 void pk_taphold_save(void) {
-    eeconfig_update_user_datablock(&th_table, PK_TH_OFFSET, sizeof(th_table));
+    eeconfig_update_user_datablock(&pk_th_table, PK_TH_OFFSET, sizeof(pk_th_table));
 }
 
 void pk_taphold_load(void) {
     th_release_all();
-    eeconfig_read_user_datablock(&th_table, PK_TH_OFFSET, sizeof(th_table));
-    if (th_table.magic != PK_TH_MAGIC) {
+    eeconfig_read_user_datablock(&pk_th_table, PK_TH_OFFSET, sizeof(pk_th_table));
+    if (pk_th_table.magic != PK_TH_MAGIC) {
         /* never had slots (or the bytes held VIA data of an older layout): start empty */
         pk_taphold_reset();
         pk_taphold_save();
@@ -87,7 +90,7 @@ void pk_taphold_load(void) {
 }
 
 uint16_t pk_taphold_bytes_used(void) {
-    return sizeof(th_table);
+    return sizeof(pk_th_table);
 }
 
 /* ---- actions ---- */
@@ -167,6 +170,21 @@ static uint16_t th_term(const pk_th_slot_t *s) {
     return s->term_div10 ? (uint16_t)s->term_div10 * 10 : PK_TAPPING_TERM;
 }
 
+/* For the guide: which of the button's actions it is. */
+static void th_tell(const th_state_t *st, uint16_t kc, uint8_t what) {
+    if (kc != KC_NO) {
+        pk_events_button(st->key, st->layer, what);
+    }
+}
+
+/* Movement mode: the hold action is being used */
+static void th_moved(uint8_t i) {
+    if (!th_st[i].moved) {
+        th_st[i].moved = true;
+        th_tell(&th_st[i], pk_th_table.slots[i].hold, PK_EVT_BUTTON_HOLD);
+    }
+}
+
 static void th_hold_start(th_state_t *st, uint16_t kc) {
     th_action(kc, true);
     st->held_kc = kc;
@@ -177,7 +195,7 @@ bool pk_taphold_can(uint16_t keycode, bool (*is_it)(uint16_t)) {
     if (keycode < PKC_TH_0 || keycode > PKC_TH_7) {
         return false;
     }
-    const pk_th_slot_t *s = &th_table.slots[keycode - PKC_TH_0];
+    const pk_th_slot_t *s = &pk_th_table.slots[keycode - PKC_TH_0];
     return is_it(s->tap) || is_it(s->hold) || is_it(s->double_tap) || is_it(s->tap_hold);
 }
 
@@ -195,10 +213,14 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
         return true;
     }
     uint8_t             i  = keycode - PKC_TH_0;
-    const pk_th_slot_t *s  = &th_table.slots[i];
+    const pk_th_slot_t *s  = &pk_th_table.slots[i];
     th_state_t         *st = &th_st[i];
 
     if (record->event.pressed) {
+        if (st->state == TH_IDLE || st->state == TH_MOVE_RESOLVE) {
+            st->key   = record->event.key;
+            st->layer = layer_switch_get_layer(st->key);
+        }
         if (s->flags & PK_TH_FLAG_MOVEMENT) {
             pk_taphold_used(); /* pressing this slot counts as use for another held slot */
             st->moved  = false;
@@ -215,9 +237,11 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
                 return false;
             }
             th_tap(s->tap); /* housekeeping hasn't sent the late tap yet */
+            th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
         }
         if (s->hold == KC_NO && s->double_tap == KC_NO && s->tap_hold == KC_NO) {
             th_hold_start(st, s->tap); /* tap action only: a plain key */
+            th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
             return false;
         }
         st->state = TH_DOWN1;
@@ -240,15 +264,18 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
                 st->t     = timer_read32();
             } else {
                 th_tap(s->tap);
+                th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
                 st->state = TH_IDLE;
             }
             break;
         case TH_DOWN2:
             if (s->double_tap != KC_NO) {
                 th_tap(s->double_tap);
+                th_tell(st, s->double_tap, PK_EVT_BUTTON_DOUBLE_TAP);
             } else {
                 th_tap(s->tap);
                 th_tap(s->tap);
+                th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
             }
             st->state = TH_IDLE;
             break;
@@ -264,29 +291,34 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
 
 void pk_taphold_housekeeping(void) {
     for (uint8_t i = 0; i < PK_TH_SLOTS; i++) {
-        const pk_th_slot_t *s  = &th_table.slots[i];
+        const pk_th_slot_t *s  = &pk_th_table.slots[i];
         th_state_t         *st = &th_st[i];
         switch (st->state) {
             case TH_DOWN1:
                 if (timer_elapsed32(st->t) >= th_term(s)) {
                     th_hold_start(st, s->hold != KC_NO ? s->hold : s->tap);
+                    th_tell(st, st->held_kc, s->hold != KC_NO ? PK_EVT_BUTTON_HOLD : PK_EVT_BUTTON_TAP);
                 }
                 break;
             case TH_DOWN2:
                 if (timer_elapsed32(st->t) >= th_term(s)) {
                     if (s->tap_hold != KC_NO) {
                         th_hold_start(st, s->tap_hold);
+                        th_tell(st, s->tap_hold, PK_EVT_BUTTON_TAP_HOLD);
                     } else if (s->double_tap != KC_NO) {
                         th_hold_start(st, s->double_tap);
+                        th_tell(st, s->double_tap, PK_EVT_BUTTON_DOUBLE_TAP);
                     } else {
                         th_tap(s->tap);
                         th_hold_start(st, s->tap);
+                        th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
                     }
                 }
                 break;
             case TH_WAIT2:
                 if (timer_elapsed32(st->t) >= th_term(s)) {
                     th_tap(s->tap);
+                    th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
                     st->state = TH_IDLE;
                 }
                 break;
@@ -294,6 +326,7 @@ void pk_taphold_housekeeping(void) {
                 if (timer_elapsed32(st->t) >= PK_TH_MOVE_RESOLVE_MS) {
                     if (!st->moved) {
                         th_tap(s->tap);
+                        th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
                     }
                     st->state = TH_IDLE;
                 }
@@ -311,14 +344,14 @@ void pk_taphold_motion(int16_t x, int16_t y) {
     th_state_t *st = &th_st[th_move_slot];
     st->motion += (x < 0 ? -x : x) + (y < 0 ? -y : y);
     if (st->motion >= PK_TH_MOVE_COUNTS) {
-        st->moved = true;
+        th_moved(th_move_slot);
     }
 }
 
 void pk_taphold_used(void) {
     for (uint8_t i = 0; i < PK_TH_SLOTS; i++) {
         if (th_st[i].state == TH_MOVE_HELD) {
-            th_st[i].moved = true;
+            th_moved(i);
         }
     }
 }
@@ -326,7 +359,7 @@ void pk_taphold_used(void) {
 void pk_taphold_gesture_fired(void) {
     for (uint8_t i = 0; i < PK_TH_SLOTS; i++) {
         if (th_st[i].state == TH_MOVE_HELD || th_st[i].state == TH_MOVE_RESOLVE) {
-            th_st[i].moved = true;
+            th_moved(i);
         }
     }
 }
@@ -348,7 +381,7 @@ void pk_taphold_get(uint8_t *data) {
         data[0] = id_unhandled;
         return;
     }
-    const pk_th_slot_t *s = &th_table.slots[i];
+    const pk_th_slot_t *s = &pk_th_table.slots[i];
     put16(&data[4], s->tap);
     put16(&data[6], s->hold);
     put16(&data[8], s->double_tap);
@@ -363,7 +396,7 @@ void pk_taphold_set(uint8_t *data) {
         data[0] = id_unhandled;
         return;
     }
-    pk_th_slot_t *s = &th_table.slots[i];
+    pk_th_slot_t *s = &pk_th_table.slots[i];
     th_release(i);
     s->tap          = get16(&data[4]);
     s->hold         = get16(&data[6]);

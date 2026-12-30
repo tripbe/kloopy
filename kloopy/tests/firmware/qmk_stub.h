@@ -51,6 +51,7 @@ void layer_on(uint8_t l);
 void layer_off(uint8_t l);
 void layer_invert(uint8_t l);
 void layer_move(uint8_t l);
+uint8_t layer_switch_get_layer(keypos_t key);
 void dynamic_keymap_macro_send(uint8_t id);
 void eeconfig_read_user_datablock(void *data, uint8_t offset, uint8_t size);
 void eeconfig_update_user_datablock(const void *data, uint8_t offset, uint8_t size);

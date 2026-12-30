@@ -71,6 +71,34 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(c.probe_telemetry().has_button_end)
         self.assertNotIn("button_ends_gestures", c.read_all().to_file()["extras"])
 
+    def test_vertical_speed_and_averaged_speed(self):
+        dev, c, tel = client()
+        self.assertTrue(tel.has_pointer_extras)
+        cfg = c.read_all()
+        self.assertEqual((cfg.extras.vertical_pct, cfg.extras.accel_smooth_ms), (100, 0))
+        cfg.extras.vertical_pct, cfg.extras.accel_smooth_ms = 70, 15
+        c.write_all(cfg)
+        c.reload_eeprom()
+        self.assertEqual(c.read_all(), cfg)
+        self.assertEqual(cc.CustomFwConfig.from_dict(cfg.to_file()), cfg)
+        broken = cc.ExtrasSettings.from_dict({"vertical_pct": 0, "accel_smooth_ms": 999})
+        self.assertEqual((broken.vertical_pct, broken.accel_smooth_ms), (25, 100))
+        dev.pointer_extras = False
+        self.assertFalse(c.probe_telemetry().has_pointer_extras)
+        self.assertNotIn("vertical_pct", c.read_all().to_file()["extras"])
+
+    def test_button_events(self):
+        dev, c, tel = client()
+        self.assertTrue(tel.has_button_events)
+        dev.simulate_button(1)
+        self.assertIsNone(dev.read_event())  # nobody listens
+        dev._events_until = float("inf")
+        dev.simulate_button(1, cc.BUTTON_HOLD)
+        ev = cc.parse_event(dev.read_event())
+        self.assertEqual((ev.kind, ev.button, ev.layer, ev.what), (cc.EVT_BUTTON, 1, 0, cc.BUTTON_HOLD))
+        dev.button_events = False
+        self.assertFalse(c.probe_telemetry().has_button_events)
+
     def test_files(self):
         _dev, c, _tel = client()
         cfg = c.read_all()
@@ -86,6 +114,9 @@ class ProtocolTests(unittest.TestCase):
                      "#define PK_BALL_IDLE_DEFAULT_S %d" % cc.MODE_IDLE_DEFAULT_S):
             self.assertIn(text, core)
         self.assertIn("#define PK_CAP4_BUTTON_ENDS_GESTURES 0x%02X" % cc.CAP4_BUTTON_ENDS_GESTURES, core)
+        for name in ("POINTER", "BUTTON_EVENTS"):
+            text = core if name == "POINTER" else (Path(__file__).resolve().parents[2] / "firmware/common/pk_events.h").read_text(encoding="utf-8")
+            self.assertIn("#define PK_CAP4_%s 0x%02X" % (name, getattr(cc, "CAP4_" + name)), " ".join(text.split()))
         self.assertIn("#define DS2_FLAG_BUTTON_ENDS_GESTURES 0x04", core)
         for name, value in (("DEFAULT", cc.LONG_DEFAULT), ("MIN", cc.LONG_MIN), ("MAX", cc.LONG_MAX)):
             self.assertIn(f"#define PK_LONG_{name} {value}\n", more)

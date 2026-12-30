@@ -194,6 +194,7 @@ typedef struct __attribute__((packed)) {
     /* A ball mode (PK_BALL_*) ends after this many seconds without movement: 0 or 0xFF (settings
      * from older firmware) = PK_BALL_IDLE_DEFAULT_S, PK_BALL_IDLE_NEVER = never. */
     uint8_t           mode_idle;
+    /* One byte is left up to the tap/hold slots at 192. Three more are in the slots' header. */
 } pk_config_t;
 
 #define PK_BALL_IDLE_DEFAULT_S 10
@@ -336,6 +337,7 @@ uint8_t  pk_gesture_layer(void); /* highest active layer, for pk_events.c */
 /* VAL_INFO byte 18, above the build options (bits 0-3): more capabilities, as byte 26 is full.
  * Zero on older firmware. */
 #define PK_CAP4_BUTTON_ENDS_GESTURES 0x10 /* DS2_FLAG_BUTTON_ENDS_GESTURES */
+#define PK_CAP4_POINTER 0x20              /* VAL_EXTRAS bytes 24-25: vertical speed, averaged speed */
 /* VAL_INFO byte 26: third capability byte (zero on older firmware). Bytes 27-29 are the
  * build date then: year (two digits), month, day, each BCD. */
 #define PK_CAP3_LED_EXT 0x01 /* VAL_LEDS_EXT */

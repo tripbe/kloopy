@@ -11,6 +11,8 @@
  */
 #pragma once
 
+#include <stddef.h>
+
 #include QMK_KEYBOARD_H
 
 #define PK_TH_SLOTS 8
@@ -31,13 +33,20 @@ typedef struct __attribute__((packed)) {
 typedef struct __attribute__((packed)) {
     uint32_t     magic;
     uint8_t      version;
-    uint8_t      reserved[3];
+    /* Not about slots: pk_config_t is full, and these bytes are zero with all older firmware.
+     * See pk_pointer.h; 0 or anything out of range = off. */
+    uint8_t      vertical_pct;    /* vertical speed in percent of the horizontal one */
+    uint8_t      accel_smooth_ms; /* half-life of the averaged speed for the acceleration */
+    uint8_t      reserved;
     pk_th_slot_t slots[PK_TH_SLOTS];
 } pk_th_table_t;
 
+_Static_assert(offsetof(pk_th_table_t, slots) == 8, "the slots stay where they are stored");
 _Static_assert(sizeof(pk_th_slot_t) == 10, "pk_th_slot_t layout is part of the protocol");
 _Static_assert(PK_TH_OFFSET + sizeof(pk_th_table_t) <= EECONFIG_USER_DATA_SIZE,
                "tap/hold table does not fit the EEPROM user datablock");
+
+extern pk_th_table_t pk_th_table;
 
 void pk_taphold_load(void);
 void pk_taphold_save(void);

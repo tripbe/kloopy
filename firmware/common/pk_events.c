@@ -135,6 +135,19 @@ void pk_events_housekeeping(void) {
     send_event(PK_EVT_GESTURE_AUTO, p, sizeof(p));
 }
 
+void pk_events_button(keypos_t key, uint8_t layer, uint8_t what) {
+#if PK_OPT_LAYER_GESTURES
+    bool real = key.col < PK_GESTURE_CELL_COL; /* gestures have events of their own */
+#else
+    bool real = key.col < MATRIX_COLS;
+#endif
+    if (!real || !pk_events_active()) {
+        return;
+    }
+    uint8_t p[3] = {key.col, layer, what};
+    send_event(PK_EVT_BUTTON, p, sizeof(p));
+}
+
 void pk_events_wheel(void) {
     wheel_acted = true;
 }

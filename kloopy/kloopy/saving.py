@@ -64,6 +64,8 @@ VALUE_NAMES = {
     "drag_scroll_invert_h": "Invert horizontal drag scroll", "drag_scroll_vertical_only": "Vertical only",
     "straighten_pct": "Straightening", "vert_speed_div": "Vertical scroll divisor",
     "horiz_speed_div": "Horizontal scroll divisor", "deadzone": "Resting deadzone", "brightness": "LED brightness",
+    "vertical_pct": "Vertical speed", "accel_smooth_ms": "Averaging",
+    "button_ends_gestures": "Any button ends “Gestures on / off”",
 }
 
 
