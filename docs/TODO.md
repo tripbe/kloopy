@@ -11,7 +11,7 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
 - **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. Two new features: a plugin
-  system for desktops and systems, and messages for buttons (both below). In the firmware: separate vertical speed and
+  system for desktops and systems, and messages for buttons (both below). Themes for the gesture ring (below). In the firmware: separate vertical speed and
   a steadier speed measurement for the acceleration (below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
@@ -27,6 +27,15 @@ macOS tell nobody. Left:
 - Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
   The button event planned for 0.9 (next section) would solve it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
+
+## Themes for the gesture ring (0.9, agreed 2026-12-30)
+
+- A theme is a small JSON file: a name, colours, transparency, corner radius, line width and font. Values only, no code or
+  pictures, so that files from others are safe. What a file leaves out is worked out from background, text and highlight.
+- Kloopy ships some; own ones can be copied, saved, imported, exported and deleted, with a live preview and a warning when
+  text is hard to read.
+- Today's themes and the custom colours stay exactly as they are.
+- Later, not agreed: the same theme for the gesture wheel in Kloopy, icons, animations.
 
 ## Pointer: separate vertical speed, steadier speed measurement (0.9, firmware, agreed 2026-12-30)
 
