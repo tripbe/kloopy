@@ -279,6 +279,8 @@ capability byte and still jumps at once.
 │  ├── hud_tray.py        The guide's tray icon and menu           │
 │  ├── hud_clipboard.py   "Copied": which gestures copy, watcher   │
 │  ├── hud_preview.py     The ring as it will look (settings)      │
+│  ├── hud_apps.py        A layer for the app in front: KWin       │
+│  │                      script, app_layers.json rules            │
 │  ├── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
 │  ├── ring_themes.py     Guide theme files: values only, checked; │
 │  │                      shipped in data/themes, own in themes/   │

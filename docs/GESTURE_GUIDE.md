@@ -168,6 +168,37 @@ In `hud.json` a theme file is stored as `"theme_file": "<id>"` next to `"theme":
 Kloopy without theme files shows Dark and keeps the choice. A theme file that was deleted or is
 damaged shows Dark too, and works again once it is back.
 
+## A layer for the app in front (experimental, KDE Plasma on Wayland)
+
+The guide can switch the trackball to a layer when another app comes to the front: for
+example the Media layer for VLC and a layer with copy and paste for Konsole. The rules are in
+`app_layers.json` in Kloopy's settings folder; without that file nothing changes:
+
+```json
+{
+  "apps": {"vlc": "Media", "org.kde.konsole": 2},
+  "otherwise": 0
+}
+```
+
+- **apps:** the app's id and its layer: a number (0–31), or the layer's name as given in
+  Kloopy, which each trackball looks up in its own names (Media can be layer 3 on a Nano 2
+  and layer 6 on an A+; a trackball without a layer of that name is left alone). The id is the window's *desktop file name*
+  (`org.kde.konsole`) or its *window class* (`vlc`), in any case. System Settings › Window
+  Management › Window Rules › Add New… › Detect Window Properties shows both for a window you
+  click.
+- **otherwise:** the layer for an app without a rule, `null` to leave the layer as it is. The
+  guide only goes back if it had switched the layer itself: a layer you chose with a button
+  stays until the next app that has a rule.
+- It never switches during a gesture (it waits until the gesture is over), nor to a layer
+  the trackball doesn't have. It needs firmware that can switch layers from the computer.
+  The switch is not stored on the trackball.
+- A small KWin script tells the guide which app is in front. It sends only the window's
+  class and desktop file name, never its title, and the guide never logs them. The script
+  is loaded only while there are rules, and removed when the guide quits.
+
+The guide reads the file again when it changes. Other desktops and a settings page come later.
+
 ## The background process
 
 The guide is a separate, small process. It talks to each trackball over the same USB raw HID
