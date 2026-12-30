@@ -379,6 +379,18 @@ class HudSettingsDialog(QDialog):
                                       "Off: the gestures are only shown, nothing happens.")
         form.addRow(self.chk_learn_carry)
 
+        self.chk_esc = _check("Esc closes the ring held open", s.esc_closes,
+                              "For gestures without a held button: Esc switches them off on the trackball and "
+                              "closes the ring. While that ring is open, other programs don't get Esc.")
+        form.addRow(self.chk_esc)
+        self.lbl_esc_note = QLabel("While that ring is open, other programs don't get Esc.")
+        self.lbl_esc_note.setWordWrap(True)
+        form.addRow(self.lbl_esc_note)
+        esc_here = platform_support.desktop() == "kde" and platform_support.hud_window_mode() in ("layer-shell",
+                                                                                                    "xwayland")
+        for w in (self.chk_esc, self.lbl_esc_note):  # only where the guide can take Esc (KDE)
+            form.setRowVisible(w, esc_here)
+
         self.chk_debug = _check("Write a debug log (hud.log in Kloopy's settings folder)", s.debug,
                                 "Every gesture and what the guide did with it, for finding out "
                                 "why the ring didn't appear. Off: the guide logs nothing.")
@@ -685,7 +697,8 @@ class HudSettingsDialog(QDialog):
         common = {"enabled": self.chk_enabled, "show_icon": self.chk_icon, "debug": self.chk_debug,
                   "style": self.cmb_style, "centre_name": self.cmb_centre, "long_band": self.cmb_long,
                   "icons": self.cmb_icons, "layer_border": self.chk_border, "show_keys": self.chk_keys,
-                  "text_size": self.sld_text, "tray_layer": self.chk_tray_layer, "theme": self.cmb_theme}
+                  "text_size": self.sld_text, "tray_layer": self.chk_tray_layer, "theme": self.cmb_theme,
+                  "esc_closes": self.chk_esc}
         return HudSettings(
             **{k: _read(w) for k, w in common.items()},
             **pt,
