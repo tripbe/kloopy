@@ -165,11 +165,14 @@ def _kde_actions() -> List[KeyAction]:
 
 def _editing_actions() -> List[KeyAction]:
     cat = "Editing"
+    redo = ("Redo (Ctrl+Shift+Z)", "Redo (Ctrl+Y)")  # the usual one first
+    if platform_support.IS_WINDOWS:
+        redo = redo[::-1]
     items = _from_old(
         "Editing & Browser",
         {
             "Clipboard": ("Copy (Ctrl+C)", "Paste (Ctrl+V)", "Cut (Ctrl+X)"),
-            "Undo & Redo": ("Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Redo (Ctrl+Y)"),
+            "Undo & Redo": ("Undo (Ctrl+Z)", *redo),
             "Keys": ("Escape", "Enter", "Delete"),
         },
     )

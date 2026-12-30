@@ -73,8 +73,9 @@ class MacTests(unittest.TestCase):
         from unittest import mock
 
         codes = (0xE2, 0xE7, 0x0C06, 0x2C04)
-        self.assertEqual([kc.describe_keycode(c) for c in codes],
-                         ["Left Alt", "Right Meta", "Alt+Meta+C", "Hold Alt+Meta / Tap A"])
+        with mock.patch.object(kc, "_IS_WINDOWS", False), mock.patch.object(kc, "_IS_MACOS", False):
+            self.assertEqual([kc.describe_keycode(c) for c in codes],
+                             ["Left Alt", "Right Meta", "Alt+Meta+C", "Hold Alt+Meta / Tap A"])
         with mock.patch.object(kc, "_IS_MACOS", True):
             self.assertEqual([kc.describe_keycode(c) for c in codes],
                              ["Left Option", "Right Cmd", "Option+Cmd+C", "Hold Option+Cmd / Tap A"])

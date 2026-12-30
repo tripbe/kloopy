@@ -168,7 +168,8 @@ class PagesTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(win.btn_export.isVisible())
         self.assertFalse(bar.btn_more.isVisible())
-        win.resize(win.minimumSizeHint().width(), 700)
+        # as narrow as the row can get: with wide fonts another part keeps the window wider than that
+        bar.setMaximumWidth(bar.minimumSizeHint().width())
         self.app.processEvents()
         self.assertFalse(win.btn_export.isVisible())
         self.assertTrue(bar.btn_more.isVisible())
