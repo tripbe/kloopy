@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -28,10 +28,8 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support, ring_themes
-from .canvas import LAYER_RING_COLORS
-from .custom_channel import GESTURE_NONE, recommended_gestures
-from .hud import (PER_TRACKBALL_KEYS, GestureRing, HudSettings, gesture_label, instance_name, load_settings,
-                  save_settings)
+from .hud_preview import GuidePreview
+from .hud_settings import PER_TRACKBALL_KEYS, HudSettings, load_settings, save_settings
 from .plain_text import QMessageBox
 
 THEME_NAMES = (("Dark", "dark"), ("Like the desktop (light or dark)", "desktop"), ("Light", "light"),
@@ -39,96 +37,80 @@ THEME_NAMES = (("Dark", "dark"), ("Like the desktop (light or dark)", "desktop")
                ("Your own colours", "custom"))
 
 
+def _select(cmb: QComboBox, value) -> None:
+    """Choose the entry with this value (the first one if there is none)."""
+    cmb.setCurrentIndex(max(0, cmb.findData(value)))
+
+
+def _combo(items, current, tip: str = "") -> QComboBox:
+    """A choice of (label, value) entries with `current` chosen."""
+    cmb = QComboBox()
+    for label, key in items:
+        cmb.addItem(label, key)
+    _select(cmb, current)
+    if tip:
+        cmb.setToolTip(tip)
+    return cmb
+
+
+def _check(text: str, checked: bool, tip: str = "") -> QCheckBox:
+    chk = QCheckBox(text)
+    chk.setChecked(checked)
+    if tip:
+        chk.setToolTip(tip)
+    return chk
+
+
+def _ms_spin(value: int, tip: str) -> QSpinBox:
+    """How long a message stays: 300 to 3000 ms."""
+    spin = QSpinBox()
+    spin.setRange(300, 3000)
+    spin.setSingleStep(100)
+    spin.setSuffix(" ms")
+    spin.setValue(value)
+    spin.setToolTip(tip)
+    return spin
+
+
+def _choice_with_ms(choice: QWidget, spin: QSpinBox, follow: bool = True) -> QHBoxLayout:
+    """A message's choice with its time beside it; the time is only open while the message is
+    on (follow=False: left as it is, for a choice that can't be made here)."""
+    if follow:
+        if isinstance(choice, QCheckBox):
+            spin.setEnabled(choice.isChecked())
+            choice.toggled.connect(spin.setEnabled)
+        else:
+            spin.setEnabled(choice.currentData() != "off")
+            choice.currentIndexChanged.connect(lambda _i: spin.setEnabled(choice.currentData() != "off"))
+    row = QHBoxLayout()
+    row.addWidget(choice)
+    row.addWidget(spin)
+    row.addStretch(1)
+    return row
+
+
+def _read(w: QWidget):
+    """A control's value: on/off, the chosen entry's value or the number."""
+    if isinstance(w, QCheckBox):
+        return w.isChecked()
+    if isinstance(w, QComboBox):
+        return w.currentData()
+    return w.value()
+
+
+def _writer(w: QWidget) -> Callable[[object], None]:
+    if isinstance(w, QCheckBox):
+        return w.setChecked
+    if isinstance(w, QComboBox):
+        return lambda v: _select(w, v)
+    return w.setValue
+
+
 def guide_running() -> bool:
     """True when a guide holds its single-instance name (also one that doesn't answer)."""
     from .hud import guide_name_taken
 
     return guide_name_taken()
-
-
-class GuidePreview(QWidget):
-    """The ring as it will look, over something light and something dark."""
-
-    SIZE = 330
-
-    # with fewer programs than this the example is filled up with Kloopy's own icons
-    LAUNCHER_FILL = (("Copy", "copy"), ("Paste", "paste"), ("Next Desktop", "desktop-next"), ("Undo", "undo"))
-
-    def __init__(self, parent: Optional[QWidget] = None, programs=None) -> None:
-        """programs: () -> made-up programs for the example (docs pictures, tests); None: the
-        programs on this computer, read only once icons are switched on."""
-        super().__init__(parent)
-        self.setFixedSize(self.SIZE + 20, self.SIZE + 20)
-        self.setAccessibleName("Preview of the gesture guide")
-        self.ring = GestureRing("window", self.SIZE)  # never shown, only painted
-        self.ring.setParent(self, Qt.WindowType.Widget)
-        self.ring.hide()
-        self._codes = recommended_gestures(platform_support.desktop())[1]
-        self._programs = programs
-        self._loader = None  # ring_icons.IconLoader, made once icons are on
-        self._settings: Optional[HudSettings] = None
-
-    def _launcher(self):
-        """Labels and icons for "Example: Launcher": programs found here that have an icon (up to
-        eight), filled up with Kloopy's icons. Nothing is written; nothing is logged."""
-        from . import ring_icons
-
-        if self._loader is None:
-            self._loader = ring_icons.IconLoader(self._programs, parent=self)
-            self._loader.changed.connect(self._loaded)
-        programs = sorted(self._loader.installed() or [], key=lambda p: p.name.lower())
-        self._loader.want([f"app:{p.ident}" for p in programs if p.ident])
-        shown = [(p.name, self._loader.image(f"app:{p.ident}"), False) for p in programs
-                 if p.ident and self._loader.image(f"app:{p.ident}") is not None][:8]
-        for name, icon in self.LAUNCHER_FILL:
-            if len(shown) >= 4:
-                break
-            shown.append((name, ring_icons.shipped_image(icon), True))
-        labels = [(name, "") for name, _i, _t in shown] + [("", "")] * (8 - len(shown))
-        icons = [(image, tint) for _n, image, tint in shown] + [None] * (8 - len(shown))
-        return labels, icons
-
-    def _loaded(self) -> None:
-        if self._settings is not None and self._settings.icons != "names":
-            self.show_look(self._settings)
-
-    def show_look(self, settings: HudSettings) -> None:
-        self._settings = settings
-        if settings.icons != "names":
-            labels, icons = self._launcher()
-            color = LAYER_RING_COLORS[3].name()
-            self.ring.set_labels(labels, False)
-            self.ring.set_layer(3, "Example: Launcher", color)
-        else:
-            labels, icons = [gesture_label(k) for k in self._codes], []
-            color = LAYER_RING_COLORS[2].name()
-            self.ring.set_labels(labels, False)
-            self.ring.set_layer(2, "Control", color)
-        self.ring.set_layer_color(color if settings.layer_border else None)
-        self.ring.apply_look(settings)
-        self.ring.set_icons(icons)
-        self.ring.set_ring_size(self.SIZE)
-        # a long flick East, so both "Long flicks" choices show (an example; the trackball may have none)
-        self.ring.set_long([("Example: Close Window", "")] + [("", "")] * 3 + [("Example: Maximize", "")] + [("", "")] * 3)
-        self.ring.begin(40)
-        if settings.centre_name == "towards" and settings.long_band != "near":  # announced only
-            self.ring.move_to(26, 3, GESTURE_NONE)
-        else:  # far enough for the short flick: with "Only when you get close" East's field shows
-            self.ring.move_to(44, 0, 0)
-        self.ring.opacity = 1.0
-        self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        back = QLinearGradient(0, 0, self.width(), self.height())
-        for at, c in ((0.0, "#dfe6ee"), (0.45, "#a9bccd"), (0.55, "#4d6478"), (1.0, "#1d2833")):
-            back.setColorAt(at, QColor(c))
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(back)
-        p.drawRoundedRect(QRectF(self.rect()), 8, 8)
-        p.translate(QPointF(10, 10))
-        self.ring._paint(p)
 
 
 def known_trackballs(settings: HudSettings) -> List[Tuple[str, str]]:
@@ -214,24 +196,19 @@ class HudSettingsDialog(QDialog):
         self.lbl_for_hint.setWordWrap(True)
         form.addRow(self.lbl_for_hint)
 
-        self.chk_enabled = QCheckBox("Show the guide")
-        self.chk_enabled.setChecked(s.enabled)
+        self.chk_enabled = _check("Show the guide", s.enabled)
         form.addRow(self.chk_enabled)
-        self.chk_autostart = QCheckBox("Start the guide when I log in")
-        self.chk_autostart.setChecked(platform_support.autostart_enabled())
+        self.chk_autostart = _check("Start the guide when I log in", platform_support.autostart_enabled())
         form.addRow(self.chk_autostart)
-        self.chk_icon = QCheckBox("Show an icon in the system tray (layers, profiles, Kloopy, pause, quit)")
-        self.chk_icon.setChecked(s.show_icon)
-        self.chk_tray_layer = QCheckBox("Show the active layer on the tray icon (\u201cL1\u201d in its colour)")
-        self.chk_tray_layer.setChecked(s.tray_layer)
-        self.chk_tray_layer.setToolTip("Read with each lease renewal, so up to 4 s after a layer "
-                                       "switch; at once when a gesture starts")
-        self.chk_icon.setToolTip(
+        self.chk_icon = _check(
+            "Show an icon in the system tray (layers, profiles, Kloopy, pause, quit)", s.show_icon,
             "One icon for the guide and Kloopy: while it shows, Kloopy hides its own (unless "
             "\u201cKeep running in the system tray when closed\u201d is on). Off: Kloopy shows its icon "
             "again. Where the desktop has a tray. On Windows 11 new icons start in the hidden area "
-            "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons."
-        )
+            "(^); pin it under Settings › Personalization › Taskbar › Other system tray icons.")
+        self.chk_tray_layer = _check(
+            "Show the active layer on the tray icon (\u201cL1\u201d in its colour)", s.tray_layer,
+            "Read with each lease renewal, so up to 4 s after a layer switch; at once when a gesture starts")
         form.addRow(self.chk_icon)
         form.addRow(self.chk_tray_layer)
 
@@ -243,59 +220,25 @@ class HudSettingsDialog(QDialog):
         self.spin_delay.setToolTip("Quick gestures finish before this and show no guide")
         form.addRow("Show after holding:", self.spin_delay)
 
-        self.chk_message = QCheckBox("Show the action's name after a quick gesture")
-        self.chk_message.setChecked(s.action_message)
-        self.chk_message.setToolTip("When a gesture is done before the guide appears, show "
-                                    "\u201c\u2192 Next Desktop\u201d briefly where the guide would be")
-        self.spin_message = QSpinBox()
-        self.spin_message.setRange(300, 3000)
-        self.spin_message.setSingleStep(100)
-        self.spin_message.setSuffix(" ms")
-        self.spin_message.setValue(s.action_message_ms)
-        self.spin_message.setToolTip("How long the action's name stays")
-        self.spin_message.setEnabled(s.action_message)
-        self.chk_message.toggled.connect(self.spin_message.setEnabled)
-        message_row = QHBoxLayout()
-        message_row.addWidget(self.chk_message)
-        message_row.addWidget(self.spin_message)
-        message_row.addStretch(1)
-        form.addRow(message_row)
+        self.chk_message = _check("Show the action's name after a quick gesture", s.action_message,
+                                  "When a gesture is done before the guide appears, show "
+                                  "\u201c\u2192 Next Desktop\u201d briefly where the guide would be")
+        self.spin_message = _ms_spin(s.action_message_ms, "How long the action's name stays")
+        form.addRow(_choice_with_ms(self.chk_message, self.spin_message))
 
-        self.cmb_layer_message = QComboBox()
-        self.cmb_layer_message.addItem("Off", "off")
-        self.cmb_layer_message.addItem("When a wheel switches layers", "wheel")
-        self.cmb_layer_message.addItem("On every layer change", "all")
-        self.cmb_layer_message.setCurrentIndex(max(0, self.cmb_layer_message.findData(s.layer_message)))
-        self.cmb_layer_message.setToolTip(
+        self.cmb_layer_message = _combo(
+            (("Off", "off"), ("When a wheel switches layers", "wheel"), ("On every layer change", "all")),
+            s.layer_message,
             "Show the new layer's name briefly, in its colour. \u201cEvery change\u201d includes "
             "layers held only briefly with a button. Needs the current firmware.")
-        self.spin_layer_message = QSpinBox()
-        self.spin_layer_message.setRange(300, 3000)
-        self.spin_layer_message.setSingleStep(100)
-        self.spin_layer_message.setSuffix(" ms")
-        self.spin_layer_message.setValue(s.layer_message_ms)
-        self.spin_layer_message.setToolTip("How long the layer's name stays")
-        self.spin_layer_message.setEnabled(s.layer_message != "off")
-        self.cmb_layer_message.currentIndexChanged.connect(
-            lambda _i: self.spin_layer_message.setEnabled(self.cmb_layer_message.currentData() != "off"))
-        layer_row = QHBoxLayout()
-        layer_row.addWidget(self.cmb_layer_message)
-        layer_row.addWidget(self.spin_layer_message)
-        layer_row.addStretch(1)
-        form.addRow("Layer name:", layer_row)
+        self.spin_layer_message = _ms_spin(s.layer_message_ms, "How long the layer's name stays")
+        form.addRow("Layer name:", _choice_with_ms(self.cmb_layer_message, self.spin_layer_message))
 
         from . import hud as _hud
 
-        self.cmb_copied = QComboBox()
-        self.cmb_copied.addItem("Off", "off")
-        self.cmb_copied.addItem("After a copy with a gesture", "trackball")
-        self.cmb_copied.addItem("After every copy", "all")
-        self.spin_copied = QSpinBox()
-        self.spin_copied.setRange(300, 3000)
-        self.spin_copied.setSingleStep(100)
-        self.spin_copied.setSuffix(" ms")
-        self.spin_copied.setValue(s.copied_message_ms)
-        self.spin_copied.setToolTip("How long \u201cCopied\u201d stays")
+        self.cmb_copied = _combo((("Off", "off"), ("After a copy with a gesture", "trackball"),
+                                  ("After every copy", "all")), "off")
+        self.spin_copied = _ms_spin(s.copied_message_ms, "How long \u201cCopied\u201d stays")
         note = _hud.copied_message_note()
         self.lbl_copied_note = QLabel(note)
         self.lbl_copied_note.setWordWrap(True)
@@ -306,19 +249,12 @@ class HudSettingsDialog(QDialog):
             self._copied_kept = s.copied_message  # saved as it was, for another computer
         else:
             self._copied_kept = None
-            self.cmb_copied.setCurrentIndex(max(0, self.cmb_copied.findData(s.copied_message)))
+            _select(self.cmb_copied, s.copied_message)
             self.cmb_copied.setToolTip(
                 "\u201cCopied\u201d when the clipboard really changed (a Ctrl+C that copies nothing "
                 "shows nothing). For copies with a "
                 "button or the keyboard, choose \u201cAfter every copy\u201d. The guide never reads what was copied.")
-            self.spin_copied.setEnabled(self.cmb_copied.currentData() != "off")
-            self.cmb_copied.currentIndexChanged.connect(
-                lambda _i: self.spin_copied.setEnabled(self.cmb_copied.currentData() != "off"))
-        copied_row = QHBoxLayout()
-        copied_row.addWidget(self.cmb_copied)
-        copied_row.addWidget(self.spin_copied)
-        copied_row.addStretch(1)
-        form.addRow("\u201cCopied\u201d:", copied_row)
+        form.addRow("\u201cCopied\u201d:", _choice_with_ms(self.cmb_copied, self.spin_copied, follow=not note))
         form.addRow(self.lbl_copied_note)
         form.setRowVisible(self.lbl_copied_note, bool(note))
 
@@ -338,7 +274,7 @@ class HudSettingsDialog(QDialog):
             self.cmb_position.setToolTip("This desktop doesn't let the guide appear at the pointer")
             if s.position == "pointer":
                 s.position = "center"
-        self.cmb_position.setCurrentIndex(max(0, self.cmb_position.findData(s.position)))
+        _select(self.cmb_position, s.position)
         form.addRow("Placement:", self.cmb_position)
 
         self.sld_opacity = QSlider(Qt.Orientation.Horizontal)
@@ -347,31 +283,21 @@ class HudSettingsDialog(QDialog):
         self.spin_opacity = self._number_for(self.sld_opacity, " %")
         form.addRow("Opacity:", self._row(self.sld_opacity, self.spin_opacity))
 
-        self.cmb_style = QComboBox()
-        self.cmb_style.addItem("Disc behind the labels", "disc")
-        self.cmb_style.addItem("Pie slices, like the Gestures page", "pie")
-        self.cmb_style.addItem("Labels only (more of the desktop shows)", "labels")
-        self.cmb_style.addItem("Minimal: only the action you're flicking towards", "minimal")
-        self.cmb_style.setCurrentIndex(max(0, self.cmb_style.findData(s.style)))
+        self.cmb_style = _combo((("Disc behind the labels", "disc"), ("Pie slices, like the Gestures page", "pie"),
+                                 ("Labels only (more of the desktop shows)", "labels"),
+                                 ("Minimal: only the action you're flicking towards", "minimal")), s.style)
         form.addRow("Style:", self.cmb_style)
 
-        self.cmb_centre = QComboBox()
-        self.cmb_centre.addItem("Off", "off")
-        self.cmb_centre.addItem("When the gesture would fire", "fires")
-        self.cmb_centre.addItem("Already while rolling towards it", "towards")
-        self.cmb_centre.setCurrentIndex(max(0, self.cmb_centre.findData(s.centre_name)))
-        self.cmb_centre.setToolTip("The action's full name in the middle of the ring. "
-                                   "While rolling towards it, it shows fainter; the action only "
-                                   "lights up once letting go would carry it out.")
+        self.cmb_centre = _combo((("Off", "off"), ("When the gesture would fire", "fires"),
+                                  ("Already while rolling towards it", "towards")), s.centre_name,
+                                 "The action's full name in the middle of the ring. "
+                                 "While rolling towards it, it shows fainter; the action only "
+                                 "lights up once letting go would carry it out.")
         form.addRow("Name in the middle:", self.cmb_centre)
 
-        self.cmb_icons = QComboBox()
-        self.cmb_icons.addItem("Names", "names")
-        self.cmb_icons.addItem("Icons and names", "both")
-        self.cmb_icons.addItem("Icons only", "icons")
-        self.cmb_icons.setCurrentIndex(max(0, self.cmb_icons.findData(s.icons)))
-        self.cmb_icons.setToolTip("Kloopy's icons for common actions, a program's own icon for a macro that opens it, "
-                                  "or one you chose in Kloopy's Assign pane. An action without an icon shows its name.")
+        self.cmb_icons = _combo((("Names", "names"), ("Icons and names", "both"), ("Icons only", "icons")), s.icons,
+                                "Kloopy's icons for common actions, a program's own icon for a macro that opens it, "
+                                "or one you chose in Kloopy's Assign pane. An action without an icon shows its name.")
         form.addRow("Show:", self.cmb_icons)
         self.lbl_icons_hint = QLabel("With icons only, the action's name in the middle of the ring helps: "
                                      "choose \"Already while rolling towards it\" under \"Name in the middle\".")
@@ -382,13 +308,10 @@ class HudSettingsDialog(QDialog):
         self.cmb_centre.currentIndexChanged.connect(self._icons_hint)
         self._icons_hint()
 
-        self.cmb_long = QComboBox()
-        self.cmb_long.addItem("Always", "always")
-        self.cmb_long.addItem("Only when you get close", "near")
-        self.cmb_long.setCurrentIndex(max(0, self.cmb_long.findData(s.long_band)))
-        self.cmb_long.setToolTip("The outer ring for long flicks (firmware with long flicks). \"Only when you "
-                                 "get close\": a direction's field appears once the ball has gone far enough "
-                                 "for the short flick. Learning and the training always show the whole ring.")
+        self.cmb_long = _combo((("Always", "always"), ("Only when you get close", "near")), s.long_band,
+                               "The outer ring for long flicks (firmware with long flicks). \"Only when you "
+                               "get close\": a direction's field appears once the ball has gone far enough "
+                               "for the short flick. Learning and the training always show the whole ring.")
         form.addRow("Long flicks:", self.cmb_long)
 
         self.cmb_theme = QComboBox()
@@ -419,12 +342,9 @@ class HudSettingsDialog(QDialog):
             lambda _i: form.setRowVisible(self.color_row, self.cmb_theme.currentData() == "custom"))
         form.setRowVisible(self.color_row, s.theme == "custom")
 
-        self.cmb_offset = QComboBox()
-        for label, key in (("Centred on the pointer", "center"), ("Above the pointer", "above"),
-                           ("Below the pointer", "below"), ("Left of the pointer", "left"),
-                           ("Right of the pointer", "right")):
-            self.cmb_offset.addItem(label, key)
-        self.cmb_offset.setCurrentIndex(max(0, self.cmb_offset.findData(s.offset)))
+        self.cmb_offset = _combo((("Centred on the pointer", "center"), ("Above the pointer", "above"),
+                                  ("Below the pointer", "below"), ("Left of the pointer", "left"),
+                                  ("Right of the pointer", "right")), s.offset)
         form.addRow("Relative to the pointer:", self.cmb_offset)
         # only matters at the pointer, not in the middle of the screen
         self.cmb_position.currentIndexChanged.connect(
@@ -438,31 +358,24 @@ class HudSettingsDialog(QDialog):
         self.spin_text = self._number_for(self.sld_text, " %")
         form.addRow("Text size:", self._row(self.sld_text, self.spin_text))
 
-        self.chk_keys = QCheckBox("Show the shortcut keys under each action")
-        self.chk_keys.setChecked(s.show_keys)
+        self.chk_keys = _check("Show the shortcut keys under each action", s.show_keys)
         form.addRow(self.chk_keys)
-        self.chk_border = QCheckBox("Edge in the layer's colour (A+: its LED colour)")
-        self.chk_border.setChecked(s.layer_border)
+        self.chk_border = _check("Edge in the layer's colour (A+: its LED colour)", s.layer_border)
         form.addRow(self.chk_border)
 
-        self.cmb_buttons = QComboBox()
-        self.cmb_buttons.addItem("Off", "off")
-        self.cmb_buttons.addItem("List beside the ring while a gesture is held", "gestures")
-        self.cmb_buttons.addItem("Picture of the trackball beside the ring", "picture")
-        self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(s.buttons)))
-        self.cmb_buttons.setToolTip("The active layer's button actions, next to the gestures")
+        self.cmb_buttons = _combo((("Off", "off"), ("List beside the ring while a gesture is held", "gestures"),
+                                   ("Picture of the trackball beside the ring", "picture")), s.buttons,
+                                  "The active layer's button actions, next to the gestures")
         form.addRow("Button actions:", self.cmb_buttons)
 
-        self.chk_learn_carry = QCheckBox("Carry out the actions while learning")
-        self.chk_learn_carry.setChecked(s.learn_carry_out)
-        self.chk_learn_carry.setToolTip("For \u201cLearn gestures\u201d in the guide's tray menu. "
-                                        "Off: the gestures are only shown, nothing happens.")
+        self.chk_learn_carry = _check("Carry out the actions while learning", s.learn_carry_out,
+                                      "For \u201cLearn gestures\u201d in the guide's tray menu. "
+                                      "Off: the gestures are only shown, nothing happens.")
         form.addRow(self.chk_learn_carry)
 
-        self.chk_debug = QCheckBox("Write a debug log (hud.log in Kloopy's settings folder)")
-        self.chk_debug.setChecked(s.debug)
-        self.chk_debug.setToolTip("Every gesture and what the guide did with it, for finding out "
-                                  "why the ring didn't appear. Off: the guide logs nothing.")
+        self.chk_debug = _check("Write a debug log (hud.log in Kloopy's settings folder)", s.debug,
+                                "Every gesture and what the guide did with it, for finding out "
+                                "why the ring didn't appear. Off: the guide logs nothing.")
         form.addRow(self.chk_debug)
         self.preview = GuidePreview(programs=example_programs)
         side = QVBoxLayout()
@@ -479,31 +392,7 @@ class HudSettingsDialog(QDialog):
             sld.valueChanged.connect(self._update_preview)
         for chk in (self.chk_keys, self.chk_border):
             chk.toggled.connect(self._update_preview)
-        # per-trackball controls: key -> (read, write, widget whose font marks "its own")
-        self._pt = {
-            "trackball_on": (self.chk_trackball_on.isChecked, self.chk_trackball_on.setChecked, self.chk_trackball_on),
-            "delay_ms": (self.spin_delay.value, self.spin_delay.setValue, self.spin_delay),
-            "size": (self.sld_size.value, self.sld_size.setValue, self.spin_size),
-            "position": (self.cmb_position.currentData,
-                         lambda v: self.cmb_position.setCurrentIndex(max(0, self.cmb_position.findData(v))),
-                         self.cmb_position),
-            "offset": (self.cmb_offset.currentData,
-                       lambda v: self.cmb_offset.setCurrentIndex(max(0, self.cmb_offset.findData(v))),
-                       self.cmb_offset),
-            "buttons": (self.cmb_buttons.currentData,
-                        lambda v: self.cmb_buttons.setCurrentIndex(max(0, self.cmb_buttons.findData(v))),
-                        self.cmb_buttons),
-            "action_message": (self.chk_message.isChecked, self.chk_message.setChecked, self.chk_message),
-            "action_message_ms": (self.spin_message.value, self.spin_message.setValue, self.spin_message),
-            "layer_message": (self.cmb_layer_message.currentData,
-                              lambda v: self.cmb_layer_message.setCurrentIndex(
-                                  max(0, self.cmb_layer_message.findData(v))),
-                              self.cmb_layer_message),
-            "layer_message_ms": (self.spin_layer_message.value, self.spin_layer_message.setValue,
-                                 self.spin_layer_message),
-            "learn_carry_out": (self.chk_learn_carry.isChecked, self.chk_learn_carry.setChecked,
-                                self.chk_learn_carry),
-        }
+        self._pt = self._per_trackball_controls()
         for _r, _w, widget in self._pt.values():
             for name in ("toggled", "valueChanged", "currentIndexChanged"):
                 if hasattr(widget, name):
@@ -530,6 +419,20 @@ class HudSettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+
+    def _per_trackball_controls(self) -> Dict[str, Tuple[Callable[[], object], Callable[[object], None], QWidget]]:
+        """The controls a trackball can have its own value for: key -> (read, write, the widget
+        whose font marks "its own")."""
+        controls = {"trackball_on": self.chk_trackball_on, "delay_ms": self.spin_delay,
+                    "size": (self.sld_size, self.spin_size), "position": self.cmb_position,
+                    "offset": self.cmb_offset, "buttons": self.cmb_buttons, "action_message": self.chk_message,
+                    "action_message_ms": self.spin_message, "layer_message": self.cmb_layer_message,
+                    "layer_message_ms": self.spin_layer_message, "learn_carry_out": self.chk_learn_carry}
+        out = {}
+        for key, w in controls.items():
+            w, marked = w if isinstance(w, tuple) else (w, w)
+            out[key] = ((lambda w=w: _read(w)), _writer(w), marked)
+        return out
 
     @staticmethod
     def _number_for(slider: QSlider, suffix: str) -> QSpinBox:
@@ -668,7 +571,7 @@ class HudSettingsDialog(QDialog):
 
     def _current_theme_file(self) -> "ring_themes.ThemeFile":
         """The chosen theme as a file: itself, or a copy of a built-in one."""
-        from .hud import ring_theme
+        from .hud_theme import ring_theme
         from .theme_editor import theme_file_from
 
         theme_id = self._theme_id()
@@ -771,43 +674,20 @@ class HudSettingsDialog(QDialog):
         self._commit_view()
         pt = getattr(self, "_base_pt", None)
         if pt is None:  # still building the window
-            pt = {"delay_ms": self.spin_delay.value(), "size": self.sld_size.value(),
-                  "position": self.cmb_position.currentData(), "offset": self.cmb_offset.currentData(),
-                  "buttons": self.cmb_buttons.currentData(),
-                  "learn_carry_out": self.chk_learn_carry.isChecked(),
-                  "action_message": self.chk_message.isChecked(),
-                  "action_message_ms": self.spin_message.value(),
-                  "layer_message": self.cmb_layer_message.currentData(),
-                  "layer_message_ms": self.spin_layer_message.value()}
+            pt = {k: read() for k, (read, _w, _x) in self._per_trackball_controls().items()}
         pt = {k: v for k, v in pt.items() if k != "trackball_on"}
+        common = {"enabled": self.chk_enabled, "show_icon": self.chk_icon, "debug": self.chk_debug,
+                  "style": self.cmb_style, "centre_name": self.cmb_centre, "long_band": self.cmb_long,
+                  "icons": self.cmb_icons, "layer_border": self.chk_border, "show_keys": self.chk_keys,
+                  "text_size": self.sld_text, "tray_layer": self.chk_tray_layer, "theme": self.cmb_theme}
         return HudSettings(
-            enabled=self.chk_enabled.isChecked(),
-            delay_ms=pt["delay_ms"],
-            size=pt["size"],
-            position=pt["position"],
+            **{k: _read(w) for k, w in common.items()},
+            **pt,
             opacity=self.sld_opacity.value() / 100,
-            show_icon=self.chk_icon.isChecked(),
-            buttons=pt["buttons"],
-            debug=self.chk_debug.isChecked(),
-            style=self.cmb_style.currentData(),
-            centre_name=self.cmb_centre.currentData(),
-            long_band=self.cmb_long.currentData(),
-            icons=self.cmb_icons.currentData(),
-            layer_border=self.chk_border.isChecked(),
-            show_keys=self.chk_keys.isChecked(),
-            text_size=self.sld_text.value(),
-            offset=pt["offset"],
-            tray_layer=self.chk_tray_layer.isChecked(),
-            learn_carry_out=pt["learn_carry_out"],
-            action_message=pt["action_message"],
-            action_message_ms=pt["action_message_ms"],
-            layer_message=pt["layer_message"],
-            layer_message_ms=pt["layer_message_ms"],
             copied_message=self._copied_kept if getattr(self, "_copied_kept", None) else
             (self.cmb_copied.currentData() if hasattr(self, "cmb_copied") else "trackball"),
             copied_message_ms=self.spin_copied.value() if hasattr(self, "spin_copied") else 800,
             trackballs={k: dict(v) for k, v in getattr(self, "_own", {}).items()},
-            theme=self.cmb_theme.currentData(),
             **self._colors,
         )
 

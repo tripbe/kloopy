@@ -112,7 +112,7 @@ class ThemeEditor(QDialog):
     def __init__(self, theme: rt.ThemeFile, look: HudSettings, title: str = "Edit Theme",
                  parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        from .hud_settings_dialog import GuidePreview  # its preview, for the same picture
+        from .hud_preview import GuidePreview  # the settings window's preview, for the same picture
 
         self.setWindowTitle(title)
         self._look = look

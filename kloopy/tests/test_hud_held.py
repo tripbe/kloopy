@@ -12,10 +12,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kloopy import hud  # noqa: E402
+from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
+from PyQt6.QtGui import QColor  # noqa: E402
 
 from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
 
@@ -24,7 +26,7 @@ def setUpModule():
     _hud_setup()
     from tests import test_hud
     unittest.addModuleCleanup(test_hud.tearDownModule)  # its patches are started again by the next module
-    p = mock.patch.object(hud, "load_macro_names", lambda model_id, serial="": {})
+    p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
     p.start()
     unittest.addModuleCleanup(p.stop)
 
@@ -423,7 +425,7 @@ class LayerWithBallGesturesTests(_HeldBase, unittest.TestCase):
         self.assertIsNone(self.ring.border_color)
         # "L3 · Ball" in the middle still in the layer's colour
         t = self.ring.theme()
-        self.assertEqual(self.ring._layer_text_color(t), t.readable(hud.QColor(self.link.layer_color(3))))
+        self.assertEqual(self.ring._layer_text_color(t), t.readable(QColor(self.link.layer_color(3))))
         self.ring.grab()
 
     def test_fast_scrolling_ends_right(self):

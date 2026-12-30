@@ -369,7 +369,7 @@ class GestureTests(ButtonTestCase):
         self.assertEqual((self.lit("a"), self.card("a").lbl_note.text()), ([2], bt.NO_EVENTS))
 
     def test_names_in_a_preview_are_left_alone(self):
-        with mock.patch("kloopy.hud.set_action_names") as names:
+        with mock.patch("kloopy.hud_link.set_action_names") as names:
             self.open()
             self.main.simulate_gesture([(60, 0, 0)], fired=0)
             self.tick()
