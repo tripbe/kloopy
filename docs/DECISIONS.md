@@ -322,3 +322,11 @@ by hand is stored as an id (`kloopy:<name>`, `app:<the program's name in the sys
 file someone else made can point Kloopy at a file to read, and a theme can't name icons at all. Icons are read in a
 thread with size limits and kept in memory; the ring never waits for one, and a missing or damaged icon shows the name.
 Which programs are installed is personal: `action_icons.json` stays out of profiles, backups and logs.
+
+## 25. System files: the keys of a desktop or system as data (2026-12)
+
+What differs between systems is data in `kloopy/data/systems`, one JSON file per system: the keys for the actions Kloopy
+knows, and how a program is started. The second plugin kind after the guide's themes (23), with the same rule: checked
+data, never code, refused as a whole if anything is wrong. A key must be a plain key with modifiers, so that a file from
+someone else can't start a macro, change a layer or restart the trackball. A wrong shortcut is still possible, so
+converting keeps showing every change before it is written.

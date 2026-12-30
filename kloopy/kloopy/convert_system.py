@@ -18,6 +18,7 @@ from .keycodes import (
     QK_RMODS, builtin_description, key_name, layer_of_key, parse_keycode, remap_layer_key)
 from .macro_presets import LAUNCHERS, SYSTEMS
 from .macros import MacroSlot, MacroStep, macro_title, steps_for_keycode
+from .system_files import BUILT_IN
 
 LINUX, WINDOWS, MACOS = SYSTEMS
 CONVERTED, UNCHANGED, CHECK = "converted", "unchanged", "check"
@@ -48,77 +49,84 @@ class Action:
     alike: bool = False  # not quite the same everywhere: offered, never converted without asking
 
 
-def _codes(text: str) -> Tuple[int, ...]:
-    return tuple(parse_keycode(t) for t in text.split()) if text else ()
-
-
-def _a(name: str, linux: str, windows: str, macos: str, shift: bool = False,
-       alike: bool = False, **offer: str) -> Action:
-    names = {"on_linux": LINUX, "on_windows": WINDOWS, "on_macos": MACOS}
-    return Action(name, {LINUX: _codes(linux), WINDOWS: _codes(windows), MACOS: _codes(macos)},
-                  {names[k]: _codes(v) for k, v in offer.items()}, shift, alike)
-
-
-def _same_letter(name: str, key: str) -> Action:
-    return _a(name, f"LCTL(KC_{key})", f"LCTL(KC_{key})", f"LGUI(KC_{key})")
-
-
-ACTIONS: Tuple[Action, ...] = (
-    *(_same_letter(n, k) for n, k in (
-        ("Copy", "C"), ("Paste", "V"), ("Cut", "X"), ("Undo", "Z"), ("Select all", "A"), ("Save", "S"), ("Find", "F"),
-        ("Print", "P"), ("Open", "O"), ("New window", "N"), ("New tab", "T"), ("Close tab", "W"), ("Address bar", "L"),
-        ("Reload", "R"), ("Bold", "B"), ("Italic", "I"), ("Zoom in", "EQL"),
-        ("Zoom out", "MINS"), ("Zoom reset", "0"))),
-    _a("Redo", "LCS(KC_Z) LCTL(KC_Y)", "LCTL(KC_Y) LCS(KC_Z)", "LSG(KC_Z)"),
-    _a("Reopen tab", "LCS(KC_T)", "LCS(KC_T)", "LSG(KC_T)"),
-    _a("Hard reload", "LCS(KC_R)", "LCS(KC_R)", "LSG(KC_R)"),
-    _a("Paste as plain text", "LCS(KC_V)", "LCS(KC_V)", "LGUI(LALT(LSFT(KC_V)))"),
-    _a("Next tab", "LCTL(KC_TAB)", "LCTL(KC_TAB)", "LCTL(KC_TAB)"),
-    _a("Previous tab", "LCS(KC_TAB)", "LCS(KC_TAB)", "LCS(KC_TAB)"),
-    _a("Browser back", "LALT(KC_LEFT)", "LALT(KC_LEFT)", "LGUI(KC_LBRC)"),
-    _a("Browser forward", "LALT(KC_RGHT)", "LALT(KC_RGHT)", "LGUI(KC_RBRC)"),
-    _a("Word left", "LCTL(KC_LEFT)", "LCTL(KC_LEFT)", "LALT(KC_LEFT)", shift=True),
-    _a("Word right", "LCTL(KC_RGHT)", "LCTL(KC_RGHT)", "LALT(KC_RGHT)", shift=True),
-    _a("Start of line", "KC_HOME", "KC_HOME", "LGUI(KC_LEFT)", shift=True),
-    _a("End of line", "KC_END", "KC_END", "LGUI(KC_RGHT)", shift=True),
-    _a("Start of document", "LCTL(KC_HOME)", "LCTL(KC_HOME)", "LGUI(KC_UP)", shift=True),
-    _a("End of document", "LCTL(KC_END)", "LCTL(KC_END)", "LGUI(KC_DOWN)", shift=True),
-    _a("Delete word", "LCTL(KC_BSPC)", "LCTL(KC_BSPC)", "LALT(KC_BSPC)"),
-    _a("Previous desktop", "LCG(KC_LEFT)", "LCG(KC_LEFT)", "LCTL(KC_LEFT)"),
-    _a("Next desktop", "LCG(KC_RGHT)", "LCG(KC_RGHT)", "LCTL(KC_RGHT)"),
-    _a("Desktop above", "LCG(KC_UP)", "", ""),
-    _a("Desktop below", "LCG(KC_DOWN)", "", ""),
-    _a("Overview", "LGUI(KC_W)", "LGUI(KC_TAB)", "LCTL(KC_UP)"),
-    _a("Desktop grid", "LGUI(KC_G)", "", "", on_windows="LGUI(KC_TAB)", on_macos="LCTL(KC_UP)"),
-    _a("All windows", "LCTL(KC_F10) LCTL(KC_F9)", "", "", on_windows="LGUI(KC_TAB) LALT(KC_TAB)",
-       on_macos="LCTL(KC_UP) LCTL(KC_DOWN)"),
-    _a("Windows of the program", "LALT(KC_GRV)", "", "LGUI(KC_GRV)", on_windows="LALT(KC_TAB) LGUI(KC_TAB)"),
-    _a("Show desktop", "LGUI(KC_D)", "LGUI(KC_D)", "KC_F11 LGUI(KC_F3)"),
-    _a("Peek at desktop", "", "LGUI(KC_COMM)", "", on_linux="LGUI(KC_D)", on_macos="KC_F11"),
-    _a("Switch window", "LALT(KC_TAB)", "LALT(KC_TAB)", "LGUI(KC_TAB)"),
-    _a("Previous window", "LSA(KC_TAB)", "LSA(KC_TAB)", "LSG(KC_TAB)"),
-    _a("Close window", "LALT(KC_F4)", "LALT(KC_F4)", "", on_macos="LGUI(KC_W) LGUI(KC_Q)"),
-    _a("Quit program", "LCTL(KC_Q)", "", "LGUI(KC_Q)", on_windows="LALT(KC_F4)"),
-    _a("Full screen", "KC_F11", "KC_F11", "LCG(KC_F)"),
-    _a("Window to the left half", "LGUI(KC_LEFT)", "LGUI(KC_LEFT)", ""),
-    _a("Window to the right half", "LGUI(KC_RGHT)", "LGUI(KC_RGHT)", ""),
-    _a("Window to the top half", "LGUI(KC_UP)", "LGUI(LALT(KC_UP))", "", alike=True),  # not on Windows 10
-    _a("Window to the bottom half", "LGUI(KC_DOWN)", "LGUI(LALT(KC_DOWN))", "", alike=True),
-    _a("Maximize", "LGUI(KC_PGUP)", "LGUI(KC_UP)", ""),
-    # Windows first restores a maximized window and minimizes it the second time
-    _a("Minimize", "LGUI(KC_PGDN)", "LGUI(KC_DOWN)", "LGUI(KC_M)", alike=True),
-    _a("Window to the next screen", "LSG(KC_RGHT)", "LSG(KC_RGHT)", ""),
-    _a("Window to the previous screen", "LSG(KC_LEFT)", "LSG(KC_LEFT)", ""),
-    _a("Lock screen", "LGUI(KC_L) LCA(KC_L)", "LGUI(KC_L)", "LCG(KC_Q)"),
-    _a("Start a program", "LALT(KC_F2) LALT(KC_SPC)", "LGUI(KC_R)", "LGUI(KC_SPC)"),
-    _a("Search", "", "LGUI(KC_S)", "", on_linux="LALT(KC_SPC)", on_macos="LGUI(KC_SPC)"),
-    _a("File manager", "LGUI(KC_E)", "LGUI(KC_E)", ""),
-    _a("Clipboard history", "LGUI(KC_V)", "LGUI(KC_V)", ""),
-    _a("Emoji", "LGUI(KC_DOT)", "LGUI(KC_DOT)", "LCG(KC_SPC)"),
-    _a("Screenshot of a region", "LSG(KC_PSCR) LSG(KC_S)", "LSG(KC_S)", "LSG(KC_4)"),
-    _a("Screenshot", "KC_PSCR", "KC_PSCR", "LSG(KC_3)"),
-    _a("Running programs", "LGUI(KC_ESC)", "LCS(KC_ESC)", "LGUI(LALT(KC_ESC))"),
+# id in the system files, name, with Shift it selects, not quite the same everywhere (see Action)
+ACTION_NAMES: Tuple[Tuple, ...] = (
+    ("copy", "Copy"),
+    ("paste", "Paste"),
+    ("cut", "Cut"),
+    ("undo", "Undo"),
+    ("select-all", "Select all"),
+    ("save", "Save"),
+    ("find", "Find"),
+    ("print", "Print"),
+    ("open", "Open"),
+    ("new-window", "New window"),
+    ("new-tab", "New tab"),
+    ("close-tab", "Close tab"),
+    ("address-bar", "Address bar"),
+    ("reload", "Reload"),
+    ("bold", "Bold"),
+    ("italic", "Italic"),
+    ("zoom-in", "Zoom in"),
+    ("zoom-out", "Zoom out"),
+    ("zoom-reset", "Zoom reset"),
+    ("redo", "Redo"),
+    ("reopen-tab", "Reopen tab"),
+    ("hard-reload", "Hard reload"),
+    ("paste-as-plain-text", "Paste as plain text"),
+    ("next-tab", "Next tab"),
+    ("previous-tab", "Previous tab"),
+    ("browser-back", "Browser back"),
+    ("browser-forward", "Browser forward"),
+    ("word-left", "Word left", True),
+    ("word-right", "Word right", True),
+    ("start-of-line", "Start of line", True),
+    ("end-of-line", "End of line", True),
+    ("start-of-document", "Start of document", True),
+    ("end-of-document", "End of document", True),
+    ("delete-word", "Delete word"),
+    ("previous-desktop", "Previous desktop"),
+    ("next-desktop", "Next desktop"),
+    ("desktop-above", "Desktop above"),
+    ("desktop-below", "Desktop below"),
+    ("overview", "Overview"),
+    ("desktop-grid", "Desktop grid"),
+    ("all-windows", "All windows"),
+    ("windows-of-the-program", "Windows of the program"),
+    ("show-desktop", "Show desktop"),
+    ("peek-at-desktop", "Peek at desktop"),
+    ("switch-window", "Switch window"),
+    ("previous-window", "Previous window"),
+    ("close-window", "Close window"),
+    ("quit-program", "Quit program"),
+    ("full-screen", "Full screen"),
+    ("window-to-the-left-half", "Window to the left half"),
+    ("window-to-the-right-half", "Window to the right half"),
+    ("window-to-the-top-half", "Window to the top half", False, True),
+    ("window-to-the-bottom-half", "Window to the bottom half", False, True),
+    ("maximize", "Maximize"),
+    ("minimize", "Minimize", False, True),
+    ("window-to-the-next-screen", "Window to the next screen"),
+    ("window-to-the-previous-screen", "Window to the previous screen"),
+    ("lock-screen", "Lock screen"),
+    ("start-a-program", "Start a program"),
+    ("search", "Search"),
+    ("file-manager", "File manager"),
+    ("clipboard-history", "Clipboard history"),
+    ("emoji", "Emoji"),
+    ("screenshot-of-a-region", "Screenshot of a region"),
+    ("screenshot", "Screenshot"),
+    ("running-programs", "Running programs"),
 )
+
+
+def _action(action_id: str, name: str, shift: bool = False, alike: bool = False) -> Action:
+    """The keys come from the system files (kloopy/data/systems, see system_files.py)."""
+    return Action(name, {s: f.shortcuts.get(action_id, ()) for s, f in BUILT_IN.items()},
+                  {s: f.instead[action_id] for s, f in BUILT_IN.items() if action_id in f.instead}, shift, alike)
+
+
+ACTIONS: Tuple[Action, ...] = tuple(_action(*row) for row in ACTION_NAMES)
 
 
 @dataclass(frozen=True)

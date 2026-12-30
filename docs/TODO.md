@@ -74,6 +74,8 @@ separate parts, instead of spread through the app. Decided 2026-12-30: data file
 people's, checked like the keyboard layouts and ring themes (DECISIONS 23). What needs code stays in Kloopy; plugins with
 code would need a security concept first. The code cleanup it waited for is done.
 
+Done: one file per system for the shortcuts and the launcher (`kloopy/data/systems`, DECISIONS 25).
+
 - Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
   Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
   Shift (needs new firmware).
@@ -338,7 +340,7 @@ The gesture guide reads the names of the trackball that sent the event.
 
 ## Convert a setup for another system (built for 0.7)
 
-Left: try the converted shortcuts on Windows and macOS (the table is `ACTIONS` in `convert_system.py`), and with a real
+Left: try the converted shortcuts on Windows and macOS (the keys are in `kloopy/data/systems`), and with a real
 trackball. A file with single layers can't be converted directly yet.
 
 ## Two trackballs of the same model: check on macOS

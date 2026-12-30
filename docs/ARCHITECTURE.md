@@ -359,6 +359,7 @@ capability byte and still jumps at once.
 │  ├── convert_dialog.py  Window: what to convert                  │
 │  ├── convert_lists.py   Lists: check, converted, same            │
 │  ├── via_names.py       Key names as usevia.app writes them      │
+│  ├── system_files.py    Keys per system, from data/systems       │
 │  ├── macro_presets.py   Built-in + user presets                  │
 │  ├── preset_preview.py  Preview HTML + warnings for imports      │
 │  ├── github_files.py    Fetch files from GitHub (allowlist, caps)│

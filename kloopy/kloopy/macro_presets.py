@@ -20,10 +20,11 @@ from .platform_support import make_private
 from .custom_channel import TapHoldSlot
 from .keycodes import parse_keycode
 from .macros import MacroSlot, MacroStep, steps_for_keycode, validate_step
+from .system_files import BUILT_IN
 
 PRESETS_FILE = Path(__file__).resolve().parent / "data" / "presets.json"
 PRESETS_SCHEMA = "kloopy-presets-v1"
-SYSTEMS: Tuple[str, ...] = ("KDE / Linux", "Windows", "macOS")
+SYSTEMS: Tuple[str, ...] = tuple(BUILT_IN)
 
 Item = Tuple[str, Union[int, str]]
 
@@ -172,11 +173,7 @@ def system_for_this_computer() -> str:
 
 
 # How each system starts a program by name: what to call that, the shortcut, and how long it takes to open
-LAUNCHERS = {
-    "KDE / Linux": ("Alt+F2", "LALT(KC_F2)", 400),
-    "Windows": ("Win+R", "LGUI(KC_R)", 500),
-    "macOS": ("Cmd+Space", "LGUI(KC_SPC)", 500),
-}
+LAUNCHERS = {name: f.launcher for name, f in BUILT_IN.items()}
 
 
 def launch_steps(program: str, system: Optional[str] = None, layout: str = keyboard_layouts.US) -> List[MacroStep]:
