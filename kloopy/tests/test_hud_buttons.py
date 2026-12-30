@@ -194,7 +194,7 @@ class HintTests(_Base, unittest.TestCase):
         self.ctl.esc = self.esc
         self.ends(True)
         self.auto()
-        self.assertEqual(self.ring.hint, hud.ESC_BUTTON_HINT)
+        self.assertEqual(self.ring.hint, hud.BUTTON_HINT)  # the shorter line: Esc isn't named too
 
     def test_not_where_the_layer_makes_the_gestures(self):
         self.ends(True, gesture_layers={2})
