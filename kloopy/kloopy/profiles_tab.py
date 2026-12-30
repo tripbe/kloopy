@@ -48,6 +48,7 @@ class ProfilesTab(QWidget):
     previewRequested = pyqtSignal(object)  # Path
     exportRequested = pyqtSignal(object)  # Path
     convertRequested = pyqtSignal(object)  # Path
+    replaceRequested = pyqtSignal(object)  # Path: save what is on the trackball now under that name
     filesChanged = pyqtSignal()  # a saved profile was renamed, copied or removed
     statusMessage = pyqtSignal(str)
 
@@ -187,6 +188,7 @@ class ProfilesTab(QWidget):
         self.tree.setSortingEnabled(True)
         self.tree.blockSignals(False)
         self._hidden = hidden
+        self._unreadable = lib.unreadable(self._store_fn(), self.backups)
         self.select(keep)
         self._selection_changed()
 
@@ -224,6 +226,10 @@ class ProfilesTab(QWidget):
         else:
             text = ("No backups yet. Kloopy makes one before every import, profile switch and flash."
                     if self.backups else "No profiles yet. \"Save Current…\" keeps the trackball as it is now.")
+        if self._unreadable:
+            k = len(self._unreadable)
+            names = ", ".join(self._unreadable[:3]) + ("…" if k > 3 else "")
+            text += f" {k} file{'' if k == 1 else 's'} can't be read: {names}."
         if self._hidden:
             text += f" ({self._hidden} for other trackballs hidden)"
         self.lbl_info.setText(text)
@@ -242,6 +248,8 @@ class ProfilesTab(QWidget):
         if self.backups:
             m.addAction("Keep as a profile…", lambda: self._copy("Keep as a profile"))
         else:
+            if self._can_replace(self.selected()):
+                m.addAction("Replace with current…", self._replace)
             m.addAction("Rename…", self._rename)
             m.addAction("Duplicate…", lambda: self._copy("Duplicate"))
             if self._expert:
@@ -288,6 +296,20 @@ class ProfilesTab(QWidget):
             except OSError as exc:
                 QMessageBox.warning(self, title, str(exc))
                 return None
+
+    def _can_replace(self, e: Optional[lib.Entry]) -> bool:
+        """Not a file with single layers: the whole trackball isn't the same thing."""
+        return e is not None and e.device == self._model_fn().model_id and not e.contents.startswith("Layer")
+
+    def _replace(self) -> None:
+        e = self.selected()
+        if not self._can_replace(e) or QMessageBox.question(
+                self, "Replace with Current",
+                f"Replace what is saved in '{e.name}' ({e.when}) with the trackball as it is now?\n\n"
+                "The name and the notes stay. What the profile held until now is gone.",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.replaceRequested.emit(e.path)
 
     def _rename(self) -> None:
         e = self.selected()

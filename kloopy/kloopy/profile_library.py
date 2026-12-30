@@ -19,7 +19,20 @@ KEEP_BACKUPS = 30  # "Tidy up" keeps the newest ones of each trackball
 
 _BACKUP_REASONS = (("pre_flash", "before flashing"), ("pre_undo", "before Undo"),
                    ("pre_import_", "before importing "), ("pre_profile_", "before the profile "),
-                   ("not_written_", "couldn't be written: "))
+                   ("not_written_", "couldn't be written: "), ("pre_factory_reset", "before resetting the button map"),
+                   ("pre_keyboard_layout", "before changing the keyboard layout"), ("pre_training", "before the training"),
+                   ("pre_copy", "before copying from another trackball"),
+                   ("cli_import_", "before importing "))
+_LAYER_REASONS = ((r"pre_kde_layer(\d+)", r"before setting up layer \1 for KDE"),
+                  (r"copy_layer_(\d+)_to_(\d+)", r"before copying layer \1 to layer \2"),
+                  (r"move_layer_(\d+)_to_(\d+)", r"before moving layer \1 to layer \2"),
+                  (r"swap_wheels_layer_(\d+)", r"before swapping the wheels on layer \1"),
+                  (r"restore_layer_(\d+)", r"before restoring the defaults of layer \1"),
+                  (r"clear_layer_(\d+)", r"before clearing layer \1"),
+                  (r"left_hand_layer", r"before converting the left-hand layer"),
+                  (r"(left|right)_wheel_on_layers", r"before changing the \1 wheel on other layers"),
+                  (r"(left|right)_hand", r"before setting up for the \1 hand"),
+                  (r"pre_(.+)", r"before \1"))  # one this version doesn't know
 
 
 def backup_reason(stem: str) -> str:
@@ -28,6 +41,9 @@ def backup_reason(stem: str) -> str:
     for start, words in _BACKUP_REASONS:
         if reason.startswith(start):
             return words + (reason[len(start):] if start.endswith("_") else "")
+    for pattern, words in _LAYER_REASONS:
+        if re.fullmatch(pattern, reason):
+            return re.sub(pattern, words, reason).replace("_", " ")
     return reason.replace("_", " ")
 
 
@@ -100,6 +116,12 @@ def entries(store: ProfileStore, backups: bool = False) -> List[Entry]:
     folder = store.backups_dir if backups else store.profiles_dir
     found = [e for e in (_read(p, backups) for p in folder.glob("*.json")) if e is not None]
     return sorted(found, key=lambda e: (e.when, e.path.name), reverse=True)
+
+
+def unreadable(store: ProfileStore, backups: bool = False) -> List[str]:
+    """The names of the files that are damaged or no profile at all."""
+    folder = store.backups_dir if backups else store.profiles_dir
+    return sorted(p.name for p in folder.glob("*.json") if _read(p, backups) is None and p.exists())
 
 
 def _write(path: Path, data: dict) -> None:

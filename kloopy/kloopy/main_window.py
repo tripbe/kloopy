@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import html
+import json
 import logging
 import re
 import time
@@ -758,6 +759,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         # Profiles tab
         self.profiles_tab = ProfilesTab(lambda: self.profile_store, lambda: self.model)
         self.profiles_tab.saveRequested.connect(self._save_profile)
+        self.profiles_tab.replaceRequested.connect(self._replace_profile)
         self.profiles_tab.copyRequested.connect(self._open_copy_dialog)
         self.profiles_tab.previewRequested.connect(lambda p: self._load_and_apply_profile(p, preview=True))
         self.profiles_tab.exportRequested.connect(self._export_saved_profile)
@@ -3373,6 +3375,21 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.profiles_tab.rb_profiles.setChecked(True)
         self._refresh_profile_list(select=path)
         self._report(f"Saved profile to {path}", 4000)
+
+    def _replace_profile(self, path: Path) -> None:
+        """A saved profile gets what is on the trackball now; the user has agreed (profiles_tab.py)."""
+        if not self._macros_or_ask("Replace with Current"):
+            return
+        try:
+            old = json.loads(path.read_text(encoding="utf-8-sig"))
+            new = replace(self._profile_to_save(str(old.get("name") or path.stem)), notes=str(old.get("notes") or ""),
+                          complete=True)
+            save_layout_json(path, new)
+        except (OSError, ValueError, AttributeError) as exc:
+            self._warn("Profile Not Replaced", str(exc))
+            return
+        self._refresh_profile_list(select=path)
+        self._report(f"'{new.name}' now holds what is on the trackball.", 5000)
 
     def _load_and_apply_profile(self, path: Path, preview: bool = False) -> None:
         """preview: show it first (Profiles tab); the tray menu's quick switch writes at once."""
