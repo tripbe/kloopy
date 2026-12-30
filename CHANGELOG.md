@@ -8,6 +8,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as
   Ctrl+End, Win+S as Ctrl+S and Win+Left as Home, after "Convert for Another System…" and also with "Switch to …". Kloopy
   now remembers what this computer had before you convert, and puts exactly that back.
+- **Gesture guide: the full name in the middle of the ring.** Roll towards a gesture, and its name shows there in full,
+  also for long flicks. The layer moves to a small line above it. The Minimal style now shows the long flick's action, too.
 - **Switching systems and Mod-Tap keys:** for a key that holds Ctrl and taps a letter, Kloopy now offers the version with
   Cmd on a Mac, and the other way round. Before, it only listed the key.
 - **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose
