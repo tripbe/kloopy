@@ -47,9 +47,8 @@ back to the file's version. Loading a layer uses only empty macro and Tap / Hold
 
 ## New firmware settings: what is left (0.8.9, 2026-12-30)
 
-Firmware, protocol, simulated trackball, the controls in Kloopy and the guide's part are built. Left: **test on real
-trackballs**, on Linux and Windows, with the system's own acceleration off: vertical speed, averaging, messages for buttons
-(also on Tap / Hold slots), and any button ending "Gestures on / off".
+Built, and tested on an A+ on Linux (KDE) on 2026-12-30: vertical speed, averaging, messages for buttons, any button ending
+"Gestures on / off". Left: the same on the Adept, the Nano 2 and Windows, with the system's own acceleration off.
 
 ## Plugins for desktops and systems (0.8.9, idea of 2026-12-29)
 
