@@ -25,7 +25,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **The gesture guide is optional.** Kloopy asks before it starts for the first time; if you use it already, nothing
   changes. Switched off, it no longer stays in the background or starts at login. The ring and the layers for programs
   can be used without each other.
-- **Gesture guide: Esc closes the ring** that stays open for gestures without a held button (KDE Plasma on Wayland, macOS).
+- **Gesture guide: Esc closes the ring** that stays open for gestures without a held button (KDE Plasma on Wayland, macOS, Windows).
   Esc switches those gestures off on the trackball, also learn and practice. Only while that ring is open do other
   programs not get Esc; it is given back when the ring closes, and also if the guide crashes. Switch it off in the guide's
   settings.

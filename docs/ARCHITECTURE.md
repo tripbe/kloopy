@@ -299,6 +299,7 @@ capability byte and still jumps at once.
 │  ├── mac_front_app.py   The app in front on macOS                │
 │  ├── win_front_app.py   The app in front on Windows              │
 │  ├── mac_esc.py         Esc closes the held ring: macOS hot key  │
+│  ├── win_esc.py         Esc closes the held ring: Windows hot key│
 │  ├── hud_ask.py         "Switch to Media?" before an app layer   │
 │  ├── hud_esc.py         Esc closes the held ring: KWin script,   │
 │  │                      session shortcut, watchdog               │

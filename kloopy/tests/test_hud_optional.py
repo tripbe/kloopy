@@ -155,8 +155,31 @@ os._exit(0)
 """
 
 
+WHOLE_GUIDE_WINDOWS = WHOLE_GUIDE
+for old, new in (("mac_front_app, platform_support", "platform_support, win_front_app"), ('lambda: "macos"', 'lambda: "windows"'),
+                 ('front = [("com.apple.Safari", "Safari")]\nmac_front_app._reader = lambda: lambda: front[0]\n', """
+class Api:  # window 1: VLC, 2: a program without a rule
+    def hook(self, told): Api.told = staticmethod(told); return 1
+    def unhook(self, handle): pass
+    def foreground(self): return front[0]
+    def window_class(self, window): return "Window"
+    def pid(self, window): return -window
+    def file(self, pid): return {-1: "C:\\\\x\\\\vlc.exe", -2: "C:\\\\x\\\\other.exe"}[pid]
+front = [1]
+win_front_app.WindowsApi = Api
+"""), ('front[0] = ("com.apple.finder", "Finder")', "front[0] = 2; Api.told()")):
+    assert old in WHOLE_GUIDE_WINDOWS
+    WHOLE_GUIDE_WINDOWS = WHOLE_GUIDE_WINDOWS.replace(old, new)
+
+
 class WholeGuideTests(unittest.TestCase):
     def test_macos_from_the_start_of_the_guide_to_the_trackball(self):
+        self.whole(WHOLE_GUIDE, "com.apple.safari")
+
+    def test_windows_from_the_start_of_the_guide_to_the_trackball(self):
+        self.whole(WHOLE_GUIDE_WINDOWS, "vlc")
+
+    def whole(self, program, app):
         """build_hud() itself, as the app starts it: it once allowed only KDE, though all the parts worked."""
         for guide in (True, False):
             with self.subTest(guide=guide), tempfile.TemporaryDirectory() as tmp:
@@ -168,9 +191,9 @@ class WholeGuideTests(unittest.TestCase):
                     env=env, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
                 self.assertTrue(Path(folder).resolve().is_relative_to(Path(tmp).resolve()))
                 (Path(folder) / "app_layers.json").write_text(json.dumps(
-                    {"apps": {"com.apple.safari": 3}, "otherwise": 0, "on": True, "delay_ms": 0}), encoding="utf-8")
+                    {"apps": {app: 3}, "otherwise": 0, "on": True, "delay_ms": 0}), encoding="utf-8")
                 (Path(folder) / "hud.json").write_text(json.dumps({"enabled": guide}), encoding="utf-8")
-                r = subprocess.run([sys.executable, "-c", WHOLE_GUIDE], env=env, capture_output=True, text=True, timeout=60)
+                r = subprocess.run([sys.executable, "-c", program], env=env, capture_output=True, text=True, timeout=60)
                 self.assertIn("LAYERS 3 0", r.stdout, r.stderr[-1500:])
 
 
