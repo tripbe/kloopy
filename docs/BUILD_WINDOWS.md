@@ -81,8 +81,8 @@ build, file or backup**.
 Flashing replaces the firmware on the trackball. Kloopy backs up its buttons, macros and settings first.
 
 1. Plug in only one trackball of that model.
-2. On the page **Firmware**, click **Flash…**, choose your build and follow the steps. Kloopy tells you when to
-   hold a button on the trackball.
+2. On the page **Firmware**, click **Flash…**, choose your build and follow the steps. When Kloopy asks for
+   it, hold any button of the trackball for 2 seconds within the next 10. Missed it? Click **Ask the Trackball Again**.
 3. Wait until Kloopy says that the trackball is back. If it isn't found, unplug it, plug it in again and click
    **Find trackballs**.
 
