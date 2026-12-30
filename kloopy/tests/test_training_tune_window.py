@@ -361,7 +361,7 @@ class TuneTests(ttw.WindowTests):
         self.assertEqual(tt.values(self.live(), tt.ACCEL), tt.defaults(tt.ACCEL))
 
     def test_the_measured_offset_is_one_click(self):
-        self.store(0.2, 7, 0.25, 2)
+        self.store(0.3, 7, 0.25, 2)  # 0.3: with 0.2 a measured 2.2 is the defaults, which have a button already
         with mock.patch.object(ttw.tw, "counts_per_pixel", lambda *a: 1.0):
             dlg = self.open()
             self.begin(dlg, ACCELERATION)
