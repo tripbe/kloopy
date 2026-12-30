@@ -106,6 +106,7 @@ second A+ that came with stock firmware:
 | 20 | Windows 11 PC, branch `work-0.8.1` from source at `07aaa9a` (2026-12-30), with simulated trackballs | ✅ 1713 tests pass (25 skipped); Help → About with its links; Convert for Another System offers both keys for a Mod-Tap key, Undo takes it back. With the installed 0.8.0 and an Adept: "Copied" after a gesture and recording a macro with `( / @ #` and `ä ö ü ß` work. ❌ then fixed: converted to macOS and back, three of 45 shortcuts were different (Win+Down, Win+S, Win+Up). ⬜ switching again with the fix, Undo, flashing 0.8 firmware |
 | 21 | Windows 11 PC, branch `work-0.8.9` from source at `2af080e` and `5e8f647` (2026-12-30), simulated trackballs | ✅ pages, wheel choices, German key signs; 17 Windows layout numbers match. Of 2036 tests 8, then 3 failed; two of the causes were real and are fixed (names cut in the gesture ring; a layer that didn't switch back), the others were the tests. ⬜ the last fixes there; the new firmware settings with a trackball |
 | 22 | Mac (MacBook Air M1, macOS 26.7), branch `work-0.8.9` from source at `5e8f647` (2026-12-30), simulated trackballs | ✅ all 132 test files pass after tests that expected Linux' key names were fixed; new pages, wheel choices with Cmd. Firmware for the A+, Nano 2 and Adept built with QMK's own installer, by script and by Kloopy's build code ([BUILD_MACOS.md](BUILD_MACOS.md)). ⬜ with a trackball; flashing a file built there |
+| 23 | Windows 11 PC, branch `work-0.8.9` from source (2026-12-30), Docker Desktop 4.103.0: Adept firmware with all features built from `2af080e` with "QMK container", through the app's own build code | ✅ first build 12 minutes, the next ones 3; 142848 bytes, the same as the container build on Linux; `.mk` files with CRLF or LF give the same firmware except for the build time; stopping ends the container. ❌ then explained in the app: building from a git worktree ("too many colons"). ⬜ the same in the window, and flashing the result |
 
 ![Kloopy on Windows 11 with the A+: Custom Firmware tab, wheel turn on layer 2, All layers table and the trackball log](images/windows-11.png)
 
@@ -123,8 +124,9 @@ second A+ that came with stock firmware:
   Windows 11 names for its shortcuts and a Windows 11 gesture set (branch `gesture-hud`). Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
 - Building firmware with custom options on Windows/macOS: the firmware manager can now
-  build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; both are
-  tested on Linux only so far, and the GitHub Actions method needs `build-recipe.yml` on
+  build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; the
+  container is tested on Linux and Windows ([BUILD_WINDOWS.md](BUILD_WINDOWS.md)), not yet on macOS, and the
+  GitHub Actions method needs `build-recipe.yml` on
   the default branch (`main`, since 2026-12-18).
 - Packaging: the macOS app (`packaging/macos/build.sh`, CI workflow "macOS app") is unsigned
   (right-click → Open on first start). The Windows installer exists but is unsigned
