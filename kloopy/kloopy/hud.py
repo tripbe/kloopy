@@ -106,6 +106,12 @@ THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
 
 
 LAYER_MESSAGES = ("off", "wheel", "all")
+# the action's full name in the middle of the ring: never (the layer stays), once the gesture
+# would fire, or already (fainter) while the ball rolls towards a direction
+CENTRE_NAMES = ("off", "fires", "towards")
+TOWARDS_FROM = 0.25      # of the flick distance: below it nothing is announced (no flicker)
+TOWARDS_HYSTERESIS = 6.0  # degrees past a slice's border before the announced one changes
+TOWARDS_FAINT = 0.5      # opacity of what is only announced
 COPIED_MESSAGES = ("off", "trackball", "all")  # "Copied": never, after a copy with the trackball, after every copy
 
 
@@ -127,6 +133,7 @@ class HudSettings:
     buttons: str = "off"       # panel beside the ring: "off", "gestures" (a list) or "picture"
     debug: bool = False        # write hud.log in Kloopy's settings folder (otherwise warnings only)
     style: str = "disc"        # "disc" (behind the labels), "pie" (slices), "labels" (only) or "minimal"
+    centre_name: str = "towards"  # the action's name in the middle: CENTRE_NAMES
     layer_border: bool = True  # the ring's edge in the layer's colour (A+ LED colour, else Kloopy's)
     show_keys: bool = True     # the shortcut keys under each action's name
     text_size: int = 100       # labels' text size in percent (80-150)
@@ -163,6 +170,8 @@ class HudSettings:
                 setattr(s, key, d[key])
         if d.get("style") in STYLES:
             s.style = d["style"]
+        if d.get("centre_name") in CENTRE_NAMES:
+            s.centre_name = d["centre_name"]
         if d.get("theme") in THEMES:
             s.theme = d["theme"]
         for key in ("color_back", "color_text", "color_accent"):
@@ -1034,6 +1043,32 @@ def _wrap_lines(text: str, fm: QFontMetricsF, width: float) -> List[str]:
     return lines
 
 
+def firmware_direction(x: float, y: float) -> int:
+    """The slice the firmware picks for a movement (pk_gesture_direction, without its
+    threshold): 8 x 45 degrees, East first, clockwise on screen; the angle cut to whole
+    degrees towards zero as C's (int16_t) cast does."""
+    degrees = int(math.degrees(math.atan2(y, x)))  # int() cuts towards zero, like C
+    return ((degrees + 360 + 22) % 360) // 45 % 8
+
+
+def towards_direction(x: float, y: float, threshold: int, previous: int = GESTURE_NONE,
+                      four_way: bool = False) -> int:
+    """The direction the ball is rolling towards before the gesture would fire: none below
+    TOWARDS_FROM of the threshold; the previous one is kept until the ball is
+    TOWARDS_HYSTERESIS degrees past the border, so it doesn't flicker there. With the 4-way
+    lock the diagonals send nothing in the firmware, so they announce nothing."""
+    if math.hypot(x, y) < TOWARDS_FROM * max(1, threshold):
+        return GESTURE_NONE
+    d = firmware_direction(x, y)
+    if 0 <= previous < 8 and d != previous:
+        off = abs((math.degrees(math.atan2(y, x)) - 45 * previous + 180) % 360 - 180)
+        if off <= 22.5 + TOWARDS_HYSTERESIS:
+            d = previous
+    if four_way and d % 2:
+        return GESTURE_NONE
+    return d
+
+
 class GestureRing(QWidget):
     """Transparent, click-through ring with the gesture actions. Mode "embedded" (with a
     parent): an ordinary child widget for another window (Kloopy's training), that follows
@@ -1072,6 +1107,7 @@ class GestureRing(QWidget):
         self.threshold = 40
         self.hot = GESTURE_NONE      # direction it would fire now
         self.fired = GESTURE_NONE    # direction that fired (flash)
+        self.toward = GESTURE_NONE   # direction the ball rolls towards, not far enough yet
         self.message = ""            # show_message: only this text in a pill, no ring
         self.hint: Tuple[str, ...] = ()  # set_hint: lines under the centre (learn mode)
         self.opacity = 0.0
@@ -1179,12 +1215,14 @@ class GestureRing(QWidget):
 
     def begin(self, threshold: int) -> None:
         self.vector, self.threshold = (0, 0), max(1, threshold)
-        self.hot = self.fired = GESTURE_NONE
+        self.hot = self.fired = self.toward = GESTURE_NONE
         self.hot_long = self.fired_long = False
         self.update()
 
     def move_to(self, x: int, y: int, direction: int, is_long: bool = False) -> None:
         self.vector, self.hot, self.hot_long = (x, y), direction, is_long
+        self.toward = direction if direction != GESTURE_NONE else towards_direction(
+            x, y, self.threshold, self.toward, self.four_way)
         self.update()
 
     def flash(self, direction: int, is_long: bool = False) -> None:
@@ -1478,7 +1516,7 @@ class GestureRing(QWidget):
             p.setPen(QPen(t.faded(50), 1.5, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
-        full_name = self._highlighted_name()
+        full_name, faint = self._centre_name()
         if self.shown_layer is None and self.title and not full_name:
             title_font = QFont(self.font())
             title_font.setPointSizeF(max(7.0, size / 44))
@@ -1537,7 +1575,7 @@ class GestureRing(QWidget):
                 p.setFont(name_font)
                 p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
         if centre_name is not None:
-            self._paint_centre_name(p, centre_name, full_name, size, t)
+            self._paint_centre_name(p, centre_name, full_name, size, t, faint=faint)
         p.end()
 
     def _paint_ball_path(self, p: QPainter, c: QPointF, scale: float, max_len: float, t: RingTheme) -> None:
@@ -1586,11 +1624,11 @@ class GestureRing(QWidget):
         p.setBrush(t.fill(20))
         p.drawEllipse(c, inner - width - 2, inner - width - 2)
         self._paint_ball_path(p, c, inner / self.threshold, inner + radius * 0.06, t)
-        full_name = self._highlighted_name()
+        full_name, faint = self._centre_name()
         if full_name:  # a box whose corners stay inside the circle in the middle
             hole = inner - width * 1.5 - 2
             box = QRectF(c.x() - hole * 0.83, c.y() - hole * 0.55, hole * 1.66, hole * 1.1)
-            self._paint_centre_name(p, box, full_name, size, t)
+            self._paint_centre_name(p, box, full_name, size, t, faint=faint)
         elif self.shown_layer is not None:
             self._paint_layer_badge(p, c, size, radius * 0.8, t)
 
@@ -1622,17 +1660,35 @@ class GestureRing(QWidget):
         return self.hot, self.hot_long
 
     def _highlighted_name(self) -> str:
-        """The lit action's full name for the middle of the ring, "" when none is lit or it
-        has no action. The long action's while the long one is lit. "Minimal" shows the
-        name itself, big, so there it is ""."""
-        if self.style == "minimal":
-            return ""
+        """The lit action's full name, "" when none is lit or it has no action. The long
+        action's while the long one is lit."""
         d, is_long = self._highlighted()
         if d == GESTURE_NONE or d not in self.directions():
             return ""
         if is_long and d < len(self.long_labels) and self.long_labels[d][0]:
             return self.long_labels[d][0]
         return self.labels[d][0] if d < len(self.labels) else ""
+
+    def _toward_shown(self) -> int:
+        """The direction announced before the threshold ("towards"), GESTURE_NONE if none:
+        only while nothing is lit, and only a direction with an action."""
+        if self.look.centre_name != "towards" or self._highlighted()[0] != GESTURE_NONE:
+            return GESTURE_NONE
+        d = self.toward
+        if d == GESTURE_NONE or d not in self.directions() or d >= len(self.labels) or not self.labels[d][0]:
+            return GESTURE_NONE
+        return d
+
+    def _centre_name(self) -> Tuple[str, bool]:
+        """What goes in the middle instead of the layer: (name, faint); ("", False) for the
+        layer. "Minimal" shows the name itself, big, so there it is always the layer's turn."""
+        if self.style == "minimal" or self.look.centre_name == "off":
+            return "", False
+        name = self._highlighted_name()
+        if name:
+            return name, False
+        d = self._toward_shown()
+        return (self.labels[d][0], True) if d != GESTURE_NONE else ("", False)
 
     def _fit_centre_name(self, name: str, width: float, height: float, size: int
                          ) -> Tuple[QFont, List[str]]:
@@ -1654,9 +1710,11 @@ class GestureRing(QWidget):
                 return font, lines[:room - 1] + [fm.elidedText(rest, Qt.TextElideMode.ElideRight, width)]
             points = max(smallest, points - 0.5)
 
-    def _paint_centre_name(self, p: QPainter, box: QRectF, name: str, size: int, t: RingTheme) -> None:
+    def _paint_centre_name(self, p: QPainter, box: QRectF, name: str, size: int, t: RingTheme,
+                           faint: bool = False) -> None:
         """The highlighted action's full name in the middle of the ring, where the layer
-        otherwise is; the layer moves to a small line above it."""
+        otherwise is; the layer moves to a small line above it. faint: only announced (the
+        ball rolls towards it), the name drawn fainter."""
         outline = max(2.5, size / 130)
         inside = box.adjusted(outline, outline, -outline, -outline)
         tag = self.title
@@ -1668,12 +1726,14 @@ class GestureRing(QWidget):
         tag_h = sfm.height() if tag and inside.height() >= sfm.height() * 2 else 0.0
         font, lines = self._fit_centre_name(name, inside.width(), inside.height() - tag_h, size)
         fm = QFontMetricsF(font)
-        rows = [(line, font, fm, t.text) for line in lines]
+        rows = [(line, font, fm, t.text, faint) for line in lines]
         if tag_h:
             rows.insert(0, (sfm.elidedText(tag, Qt.TextElideMode.ElideRight, inside.width()),
-                            small, sfm, self._layer_text_color(t)))
+                            small, sfm, self._layer_text_color(t), False))
         y = inside.center().y() - (tag_h + fm.height() * len(lines)) / 2
-        for text, f, m, color in rows:
+        full = p.opacity()
+        for text, f, m, color, dim in rows:
+            p.setOpacity(full * TOWARDS_FAINT if dim else full)
             path = QPainterPath()
             path.addText(box.center().x() - m.horizontalAdvance(text) / 2, y + m.ascent(), f, text)
             p.setPen(QPen(t.back, outline, Qt.PenStyle.SolidLine,
@@ -1684,6 +1744,7 @@ class GestureRing(QWidget):
             p.setBrush(color)
             p.drawPath(path)
             y += m.height()
+        p.setOpacity(full)
 
     def _layer_text_color(self, t: RingTheme) -> QColor:
         """"L3" and its name in the layer's colour, also without the coloured edge
@@ -1776,8 +1837,13 @@ class GestureRing(QWidget):
         """"Minimal": only what the gesture would do now, big, where the ring would be; nothing
         before the ball has moved past the flick distance."""
         d, is_long = self._highlighted()
+        faint = False
+        if d == GESTURE_NONE:  # "towards": the box already, fainter, not lit
+            d, is_long, faint = self._toward_shown(), False, True
         if d == GESTURE_NONE or d >= len(self.labels) or d not in self.directions():
             return
+        if faint:
+            p.setOpacity(p.opacity() * TOWARDS_FAINT)
         name, keys = self.labels[d]
         if is_long and d < len(self.long_labels) and self.long_labels[d][0]:
             name, keys = self.long_labels[d]

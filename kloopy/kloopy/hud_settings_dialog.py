@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 
 from . import platform_support
 from .canvas import LAYER_RING_COLORS
-from .custom_channel import recommended_gestures
+from .custom_channel import GESTURE_NONE, recommended_gestures
 from .hud import (PER_TRACKBALL_KEYS, GestureRing, HudSettings, gesture_label, instance_name, load_settings,
                   save_settings)
 from .plain_text import QMessageBox
@@ -67,7 +67,10 @@ class GuidePreview(QWidget):
         self.ring.apply_look(settings)
         self.ring.set_ring_size(self.SIZE)
         self.ring.begin(40)
-        self.ring.move_to(44, 0, 0)
+        if settings.centre_name == "towards":  # rolling East, not far enough yet: announced only
+            self.ring.move_to(26, 3, GESTURE_NONE)
+        else:
+            self.ring.move_to(44, 0, 0)
         self.ring.opacity = 1.0
         self.update()
 
@@ -307,6 +310,16 @@ class HudSettingsDialog(QDialog):
         self.cmb_style.setCurrentIndex(max(0, self.cmb_style.findData(s.style)))
         form.addRow("Style:", self.cmb_style)
 
+        self.cmb_centre = QComboBox()
+        self.cmb_centre.addItem("Off", "off")
+        self.cmb_centre.addItem("When the gesture would fire", "fires")
+        self.cmb_centre.addItem("Already while rolling towards it", "towards")
+        self.cmb_centre.setCurrentIndex(max(0, self.cmb_centre.findData(s.centre_name)))
+        self.cmb_centre.setToolTip("The action's full name in the middle of the ring. "
+                                   "While rolling towards it, it shows fainter; the action only "
+                                   "lights up once letting go would carry it out.")
+        form.addRow("Name in the middle:", self.cmb_centre)
+
         self.cmb_theme = QComboBox()
         for label, key in THEME_NAMES:
             self.cmb_theme.addItem(label, key)
@@ -379,7 +392,7 @@ class HudSettingsDialog(QDialog):
         both.addSpacing(12)
         both.addLayout(side)
         lay.addLayout(both)
-        for cmb in (self.cmb_style, self.cmb_theme):
+        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_theme):
             cmb.currentIndexChanged.connect(self._update_preview)
         for sld in (self.sld_opacity, self.sld_text):
             sld.valueChanged.connect(self._update_preview)
@@ -577,6 +590,7 @@ class HudSettingsDialog(QDialog):
             buttons=pt["buttons"],
             debug=self.chk_debug.isChecked(),
             style=self.cmb_style.currentData(),
+            centre_name=self.cmb_centre.currentData(),
             layer_border=self.chk_border.isChecked(),
             show_keys=self.chk_keys.isChecked(),
             text_size=self.sld_text.value(),

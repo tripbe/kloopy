@@ -57,7 +57,10 @@ checked for personal data before adding.*
   size, placement (at the pointer or in the middle of the screen, and above, below or beside the
   pointer), opacity, the style (a disc behind the labels, pie slices like the wheel on the Gestures
   page, labels only without circles, or minimal: only the action you're flicking towards, big, once the
-  ball has moved far enough), the theme (dark, light, like the desktop, high contrast, the highlight in
+  ball has moved far enough), the **name in the middle** (the action's full name in the middle of the
+  ring: off, so the layer stays there; once the gesture would fire; or, the default, already fainter
+  while the ball rolls towards a direction, solid once letting go would carry it out; only the
+  middle announces it, the action itself lights up only then), the theme (dark, light, like the desktop, high contrast, the highlight in
   the layer's colour, or your own three colours; the window shows a preview),
   text size, the shortcut keys under each action on or off, the ring's edge in the layer's colour
   (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the

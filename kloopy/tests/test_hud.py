@@ -941,7 +941,7 @@ class GuideCentreNameTests(unittest.TestCase):
 
     def _spy(self, ring):
         drawn = []
-        ring._paint_centre_name = lambda p, box, name, size, t: drawn.append(name)
+        ring._paint_centre_name = lambda p, box, name, size, t, faint=False: drawn.append(name)
         return drawn
 
     def test_only_while_a_direction_with_an_action_is_highlighted(self):
@@ -1015,7 +1015,7 @@ class GuideCentreNameTests(unittest.TestCase):
         ring = self._ring()
         ring.set_hint(("Learning: hold still",))
         boxes = []
-        ring._paint_centre_name = lambda p, box, *a: boxes.append(box)
+        ring._paint_centre_name = lambda p, box, *a, **kw: boxes.append(box)
         ring.move_to(60, 0, 0)
         self._image(ring)
         radius = ring.ring_size / 2 - 2
@@ -1030,13 +1030,13 @@ class GuideCentreNameTests(unittest.TestCase):
                     boxes = []
                     real = ring._paint_centre_name
 
-                    def spy(p, box, *args):
+                    def spy(p, box, *args, **kw):
                         boxes.append(box)
-                        real(p, box, *args)
+                        real(p, box, *args, **kw)
 
                     ring._paint_centre_name = spy
                     with_name = self._image(ring)
-                    ring._paint_centre_name = lambda *args: None
+                    ring._paint_centre_name = lambda *args, **kw: None
                     without = self._image(ring)
                     area = boxes[0].adjusted(-1, -1, 1, 1).toAlignedRect()
                     changed = [(x, y) for x in range(size) for y in range(size)
