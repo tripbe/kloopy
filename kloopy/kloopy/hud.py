@@ -12,6 +12,12 @@ Wayland it is a layer-shell surface (on top, never takes the keyboard focus; a n
 would steal it and the gesture's shortcut would go to the guide) and KWin tells it where the
 pointer is; on X11, Windows and macOS a frameless always-on-top window at QCursor.pos().
 Settings (hud.json in Kloopy's settings folder) are read again when the file changes.
+
+This module has the controller (HudController), the single instance and its messages,
+logging and build_hud(); the parts are in hud_settings (HudSettings), hud_theme (RingTheme),
+hud_link (DeviceLink, LinkReader), hud_ring (GestureRing), hud_platform (pointer, layer-shell),
+hud_tray (HudTray) and hud_clipboard ("Copied"). It imports their names back, so code that
+takes them from here keeps working.
 """
 
 from __future__ import annotations

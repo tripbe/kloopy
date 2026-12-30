@@ -252,8 +252,17 @@ capability byte and still jumps at once.
 │  │                      backups, GitHub folder                   │
 │  ├── log_pane.py        Log + live watch (button presses, modes) │
 │  ├── hud.py             On-screen gesture guide (kloopy --hud):  │
-│  │                      own process, event lease, layer-shell    │
-│  │                      ring on KDE Wayland, KWin pointer query  │
+│  │                      own process, the controller, single      │
+│  │                      instance, logging; imports the rest back │
+│  ├── hud_settings.py    Guide settings: HudSettings, hud.json    │
+│  ├── hud_theme.py       RingTheme: colours, lines, font          │
+│  ├── hud_link.py        A trackball: DeviceLink, reader thread,  │
+│  │                      labels, icons to try, event lease        │
+│  ├── hud_ring.py        GestureRing: the ring, long band, panel  │
+│  ├── hud_platform.py    Pointer (Qt, KWin script), layer-shell   │
+│  ├── hud_tray.py        The guide's tray icon and menu           │
+│  ├── hud_clipboard.py   "Copied": which gestures copy, watcher   │
+│  ├── hud_preview.py     The ring as it will look (settings)      │
 │  ├── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
 │  ├── ring_themes.py     Guide theme files: values only, checked; │
 │  │                      shipped in data/themes, own in themes/   │
