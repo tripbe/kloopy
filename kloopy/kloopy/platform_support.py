@@ -424,6 +424,11 @@ def child_pids(pid: int) -> List[int]:
     return _children_linux(pid) if IS_LINUX else _children_pgrep(pid)
 
 
+# For subprocess' creationflags, when Kloopy only wants a program's answer. The installed app has no console, so
+# Windows would open one for each such program: it flashes up and takes the focus from Kloopy's window.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def kill_process_tree(pid: int) -> None:
     """Stop pid's descendants (deepest first), so Cancel also stops make and the compilers."""
     if pid <= 0:
@@ -433,7 +438,7 @@ def kill_process_tree(pid: int) -> None:
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             capture_output=True,
             timeout=15,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=NO_WINDOW,
         )
         return
     todo, seen = [pid], []

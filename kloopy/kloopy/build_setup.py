@@ -20,7 +20,7 @@ from typing import List, Optional, Tuple
 from . import firmware_builder as fb
 from . import firmware_manager as fm
 from . import resources
-from .platform_support import make_private
+from .platform_support import NO_WINDOW, make_private
 from .cloud_build import WORKFLOW, valid_repo
 
 ARCH, DEBIAN, FEDORA, SUSE, MAC, WINDOWS, OTHER = "arch", "debian", "fedora", "suse", "mac", "windows", ""
@@ -88,7 +88,7 @@ def _run(*args: str) -> Tuple[bool, str]:
     """(worked, what it printed)."""
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_S, stdin=subprocess.DEVNULL,
-                           env={**os.environ, "GH_PROMPT_DISABLED": "1"})
+                           env={**os.environ, "GH_PROMPT_DISABLED": "1"}, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return False, ""
     return r.returncode == 0, r.stdout.strip()

@@ -1,5 +1,6 @@
 """What is still to set up for building firmware."""
 
+import ast
 import os
 import shlex
 import tempfile
@@ -10,6 +11,20 @@ from unittest import mock
 from kloopy import build_setup as bs
 from kloopy import firmware_manager as fm
 from kloopy import resources
+
+
+class NoConsoleWindowTests(unittest.TestCase):
+    """The installed app on Windows has no console, so each program that Kloopy asks something opened one. It took the
+    focus from "Set Up Building", which looks again when it gets the focus back: windows without end."""
+
+    def test_every_program_that_is_asked_gets_no_window(self):
+        for module in (bs, fm):
+            calls = [n for n in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8")))
+                     if isinstance(n, ast.Call) and ast.unparse(n.func) == "subprocess.run"]
+            self.assertTrue(calls)
+            for n in calls:
+                self.assertIn("NO_WINDOW", " ".join(ast.unparse(k.value) for k in n.keywords if k.arg == "creationflags"),
+                              f"{module.__name__}, line {n.lineno}")
 
 
 class BuildSetupTests(unittest.TestCase):

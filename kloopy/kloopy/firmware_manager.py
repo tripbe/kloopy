@@ -276,13 +276,13 @@ def git_commit(repo_dir: Optional[Path] = None) -> str:
     try:
         head = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, creationflags=platform_support.NO_WINDOW,
         ).stdout.strip()
         if not head:
             return ""
         dirty = subprocess.run(
             ["git", "-C", str(repo), "status", "--porcelain", "--", "firmware"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, creationflags=platform_support.NO_WINDOW,
         ).stdout.strip()
         return head + ("-dirty" if dirty else "")
     except (OSError, subprocess.SubprocessError):
@@ -494,7 +494,7 @@ def github_repo(repo_dir: Optional[Path] = None) -> Optional[str]:
     try:
         url = subprocess.run(
             ["git", "-C", str(repo_dir or fb.REPO_DIR), "remote", "get-url", "origin"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, creationflags=platform_support.NO_WINDOW,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
@@ -612,7 +612,8 @@ def stop_container(cmd: List[str]) -> None:
     """End the container that a build_command() started, if it is one."""
     if "--name" in cmd[:6]:
         try:
-            subprocess.run([cmd[0], "kill", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=10, check=False)
+            subprocess.run([cmd[0], "kill", cmd[cmd.index("--name") + 1]], capture_output=True, timeout=10, check=False,
+                           creationflags=platform_support.NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired):
             pass
 
@@ -624,7 +625,8 @@ def stop_cloud_build(cmd: List[str], log: str) -> bool:
         return False
     try:
         return subprocess.run(["gh", "run", "cancel", found[-1], "-R", cmd[cmd.index("--repo") + 1]],
-                              capture_output=True, timeout=10, check=False).returncode == 0
+                              capture_output=True, timeout=10, check=False,
+                              creationflags=platform_support.NO_WINDOW).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
