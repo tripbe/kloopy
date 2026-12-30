@@ -35,6 +35,13 @@ class BuildSetupTests(unittest.TestCase):
     def done(self, method):
         return [s.done for s in bs.steps(method)]
 
+    def test_the_installed_app_says_how_to_build_here(self):
+        for here, page in ((bs.MAC, "BUILD_MACOS.md"), (bs.WINDOWS, "BUILD_WINDOWS.md"), (bs.DEBIAN, "README.md")):
+            with mock.patch.object(bs, "system", lambda here=here: here):
+                self.assertIn(page, bs.installed_app_note())
+        with mock.patch.object(resources, "FROZEN", False):
+            self.assertEqual(bs.installed_app_note(), "")
+
     def test_github_from_nothing_to_ready(self):
         cloud = fm.METHOD_CLOUD
         self.assertEqual(self.done(cloud), [False, None, None, None])

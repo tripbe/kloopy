@@ -94,6 +94,17 @@ def _run(*args: str) -> Tuple[bool, str]:
     return r.returncode == 0, r.stdout.strip()
 
 
+def installed_app_note() -> str:
+    """Why the installed app offers only GitHub, and what to do for the other ways (HTML); "" from source."""
+    if not resources.FROZEN:
+        return ""
+    here = system()
+    page = {MAC: "docs/BUILD_MACOS.md", WINDOWS: "docs/BUILD_WINDOWS.md"}.get(here, "README.md")
+    address = f"https://github.com/{resources.DEFAULT_GITHUB_REPO}/blob/main/{page}"
+    return ("The installed Kloopy can only build on GitHub. To build on this computer instead, start Kloopy from its "
+            f'source: <a href="{address}">how to do that</a>.')
+
+
 def steps(method: str) -> List[Step]:
     """In the order to do them. Asks programs and, for GitHub, the internet: not for the window's thread."""
     return {fm.METHOD_LOCAL: _local, fm.METHOD_CONTAINER: _container, fm.METHOD_CLOUD: _cloud}[method]()

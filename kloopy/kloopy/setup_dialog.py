@@ -141,6 +141,13 @@ class BuildSetupDialog(QDialog):
             self.cmb_method.hide()
             form.addRow("Build with:", QLabel(fm.METHOD_LABELS[ways[0]]))
         v.addLayout(form)
+        note = bs.installed_app_note()
+        if note:
+            self.lbl_installed = QLabel(note)
+            self.lbl_installed.setTextFormat(Qt.TextFormat.RichText)
+            self.lbl_installed.setOpenExternalLinks(True)
+            self.lbl_installed.setWordWrap(True)
+            v.addWidget(self.lbl_installed)
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         v.addWidget(line)
