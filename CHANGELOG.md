@@ -69,7 +69,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Layer files take their Tap / Hold slots along,** with the macros those slots run. Importing puts them into free slots.
   The import window also says when a file has long flicks, and when your firmware can't use them.
 - **"Update…" says what is new** in the firmware since the one on your trackball.
-- **The build scripts no longer need extra tools on a Mac:** they work with macOS' own bash and don't use Linux-only commands.
+- **Building the firmware on Windows and Macs:** the scripts work with macOS' own bash and don't use Linux-only commands.
+  The first download says that it takes several minutes, and Kloopy names the real disk space a container build needs.
 - **Building on GitHub copes with a lost connection:** Kloopy asks GitHub how the build went instead of calling it failed.
   Cancel also stops the build on GitHub.
 - **Backups say which trackball they are from,** by the name you gave it, and "Tidy Up" keeps the newest 30 of each trackball,

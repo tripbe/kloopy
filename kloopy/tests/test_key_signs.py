@@ -77,7 +77,7 @@ class MacTests(unittest.TestCase):
         with mock.patch.object(kc, "_IS_WINDOWS", False), mock.patch.object(kc, "_IS_MACOS", False):
             self.assertEqual([kc.describe_keycode(c) for c in codes],
                              ["Left Alt", "Right Meta", "Alt+Meta+C", "Hold Alt+Meta / Tap A"])
-        with mock.patch.object(kc, "_IS_MACOS", True):
+        with mock.patch.multiple(kc, _IS_WINDOWS=False, _IS_MACOS=True):
             self.assertEqual([kc.describe_keycode(c) for c in codes],
                              ["Left Option", "Right Cmd", "Option+Cmd+C", "Hold Option+Cmd / Tap A"])
             self.assertEqual(kc.format_human_shortcut(0x0C06), "Cmd+Option+C")

@@ -622,6 +622,16 @@ class HudController(QObject):
             return
         self._show_message(link.layer_title(layer), link.layer_color(layer), eff.layer_message_ms, link)
 
+    def _layer_in_passing(self, link: DeviceLink, layer: int) -> None:
+        """An event about something else names the active layer. Right after a switch by the guide,
+        until the layer event for it has come, another layer is an old one: the event was waiting
+        to be read. Taken as new, it would look as if the user had chosen a layer by hand."""
+        quiet = self._app_quiet.get(link.key)
+        if layer == link.active_layer or (quiet is not None and quiet[0] != layer and time.monotonic() <= quiet[1]):
+            return
+        link.active_layer = layer
+        self.layer_changed.emit(link)
+
     def _app_own_layer_event(self, link: DeviceLink, layer: int) -> bool:
         """The layer event of a switch the guide made itself (it says so on its own)."""
         quiet = self._app_quiet.get(link.key)
@@ -920,9 +930,7 @@ class HudController(QObject):
         self._stats = {}
         self.ring.paint_max = 0.0
         self.ring.paints = 0
-        if ev.layer != link.active_layer:  # a gesture tells the layer too: no need to wait
-            link.active_layer = ev.layer
-            self.layer_changed.emit(link)
+        self._layer_in_passing(link, ev.layer)  # a gesture tells the layer too: no need to wait
         self._began_at = time.monotonic()
         self._poll.setInterval(POLL_MS)  # follow the ball closely until the gesture ends
         self._show_layer(link, ev.layer)
@@ -1151,9 +1159,7 @@ class HudController(QObject):
             return
         self._auto_seen[link.key] = seen
         self._set_auto_mode(link.key, ev.auto)
-        if ev.layer != link.active_layer:
-            link.active_layer = ev.layer
-            self.layer_changed.emit(link)
+        self._layer_in_passing(link, ev.layer)
         if self.paused:
             # a mode started meanwhile (the training's practice) is seen, but opens no ring,
             # not even after the pause: its repeats are the same, so they are skipped too
@@ -1286,9 +1292,7 @@ class HudController(QObject):
             self._poll.setInterval(POLL_MS)
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
-                if ev.layer != link.active_layer:
-                    link.active_layer = ev.layer
-                    self.layer_changed.emit(link)
+                self._layer_in_passing(link, ev.layer)
                 self._show_layer(link, ev.layer)
             self._set_long(link, ev.layer, ev)
             self.ring.begin(ev.threshold)

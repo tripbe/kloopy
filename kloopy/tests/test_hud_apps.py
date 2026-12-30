@@ -245,6 +245,31 @@ class DelayAndMessageTests(unittest.TestCase):
         self.assertEqual(self.dev.active_layer, 3)  # not at once: the delay first
         self.assertTrue(spin_until(lambda: self.dev.active_layer == 0, 5000))
 
+    def test_an_old_event_does_not_undo_the_switch(self):
+        """Events that were waiting when the guide switched name the layer from before (seen on Windows)."""
+        self.rules(delay_ms=0)
+        self.dev.simulate_auto_gestures(hud.AUTO_ON)  # says layer 0, not read yet
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.dev.active_layer, 3)
+        self.deliver()
+        self.assertEqual(self.link.active_layer, 3)
+        self.dev.simulate_auto_gestures(0)
+        self.deliver()
+        self.ctl.app_in_front(("firefox",))
+        self.assertEqual(self.dev.active_layer, 0)
+
+    def test_a_layer_chosen_by_hand_still_counts(self):
+        self.rules(delay_ms=0)
+        self.ctl.app_in_front(("vlc",))
+        self.dev._emit(hud.EVT_LAYER, bytes([3, 0]))
+        self.dev.simulate_layer(5)
+        self.dev.simulate_auto_gestures(hud.AUTO_ON)
+        self.dev.simulate_auto_gestures(0)
+        self.deliver()
+        self.assertEqual(self.link.active_layer, 5)
+        self.ctl.app_in_front(("firefox",))
+        self.assertEqual(self.dev.active_layer, 5)
+
     def test_message_with_the_layers_name(self):
         self.rules(delay_ms=0)
         self.ctl.app_in_front(("vlc",))

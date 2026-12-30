@@ -22,9 +22,11 @@ fetch_at() {  # fetch_at <dir> <repo> <commit>
   fi
 }
 
+echo "Fetching the QMK source (about 1 GB; the first time takes several minutes) ..."
 fetch_at "$DEST" "$QMK_REPO" "$QMK_REF"
 # Ploopy's tree records modules/drashna as a submodule without a URL in .gitmodules, so
 # update only the submodules that have one, and fetch drashna's modules separately.
+echo "Fetching the libraries QMK uses ..."
 SUBS=()  # no mapfile: macOS comes with bash 3.2
 while IFS= read -r sub; do SUBS+=("$sub"); done < <(git -C "$DEST" config -f .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $2}')
 git -C "$DEST" submodule update -q --init --recursive --depth 1 -- "${SUBS[@]}"

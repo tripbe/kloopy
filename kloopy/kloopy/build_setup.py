@@ -122,7 +122,8 @@ def _container() -> List[Step]:
     here, runtime = system(), fm.container_runtime()
     out = [Step("Install Docker Desktop" if here == WINDOWS else "Install Podman (or Docker)",
                 "It runs the build in a closed environment that brings all tools along. The first build downloads "
-                "about 1 GB.", runtime is not None, _PODMAN.get(here, ""),
+                "several GB (the tools take about 4 GB on the disk, QMK's source about 1.4 GB).",
+                runtime is not None, _PODMAN.get(here, ""),
                 "" if here in _PODMAN else "https://docs.docker.com/get-started/get-docker/")]
     running = _run(runtime, "info")[0] if runtime else None
     if runtime == "podman":
