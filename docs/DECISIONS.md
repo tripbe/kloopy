@@ -299,3 +299,16 @@ and in backups a keycode is what it means, named as on a US keyboard. Only `hid_
 number). So names, the picker, presets, the guide and "Convert for Another System" need to know nothing about it, and
 a profile fits a trackball with any layout. Without a chosen layout both sides are the same, as before. The trackball
 isn't told the layout: VIA and other computers see the keys as stored.
+
+## 23. Guide themes are values only: the first plugin kind (2027-01)
+
+A theme for the gesture guide is a JSON file with a name, colours, a few numbers and a font family, nothing else: no
+code, no pictures, no paths, no links, no names of other files. So themes can be shared and imported without trust:
+the worst a theme can do is look bad, and the editor warns about unreadable text. Every value is checked
+(`ring_themes.py`): known keys with wrong values, NaN, duplicate keys, a byte order mark, files that aren't UTF-8 or
+larger than 8 KB are refused as a whole, never half applied; unknown keys are ignored so that a later format still
+loads, and a higher format number is refused. A theme's name is shown as plain text and never becomes a file name
+(own themes are `own-<8 hex digits>.json`). `RingTheme` stays the only place the ring's colours and shapes come from;
+what a file leaves out is worked out from its three colours as before, so the built-in themes look exactly as they
+did. This is meant as the pattern for later plugin kinds in 0.9: data that Kloopy checks and draws, never code it
+runs.

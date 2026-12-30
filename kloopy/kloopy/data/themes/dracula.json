@@ -1,0 +1,11 @@
+{
+  "kloopy_theme": 1,
+  "name": "Dracula",
+  "colors": {
+    "back": "#282a36",
+    "text": "#f8f8f2",
+    "accent": "#bd93f9",
+    "box": "#44475a",
+    "lit_text": "#282a36"
+  }
+}

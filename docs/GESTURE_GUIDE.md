@@ -61,7 +61,9 @@ checked for personal data before adding.*
   ring: off, so the layer stays there; once the gesture would fire; or, the default, already fainter
   while the ball rolls towards a direction, solid once letting go would carry it out; only the
   middle announces it, the action itself lights up only then), the theme (dark, light, like the desktop, high contrast, the highlight in
-  the layer's colour, or your own three colours; the window shows a preview),
+  the layer's colour, or your own three colours; Nord, Solarized Dark and Light, Dracula, Breeze
+  Dark and Light; and your own theme files, see [Theme files](#theme-files); the window shows a
+  preview),
   text size, the shortcut keys under each action on or off, the ring's edge in the layer's colour
   (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the
   button panel: a list of the layer's buttons (on the A+ with the two wheels' turning too), or a
@@ -82,6 +84,57 @@ How the window is placed depends on the system:
 | X11, other Wayland desktops | an always-on-top tool window |
 | Windows | an always-on-top tool window that doesn't activate |
 | macOS | an accessory app (no Dock icon, never takes focus) with a window that stays visible while other apps are active |
+
+## Theme files
+
+A theme is a small JSON file with values only: a name, colours and a few numbers. It can't
+hold code, pictures, paths or links, so a theme from anyone is safe to import. **Edit a Copy…**
+under the theme makes one from any theme (Kloopy's own ones can't be changed, only copied),
+**Import…** and **Export…** read and write the files, **Delete** removes one of yours after
+asking. Your themes are in Kloopy's settings folder under `themes/`.
+
+```json
+{
+  "kloopy_theme": 1,
+  "name": "Nord",
+  "colors": {
+    "back": "#2e3440",
+    "text": "#eceff4",
+    "accent": "#88c0d0",
+    "box": "#434c5e",
+    "lit_text": "#2e3440"
+  },
+  "corner": 33,
+  "font": "Noto Sans"
+}
+```
+
+| Key | What | Values |
+|---|---|---|
+| `kloopy_theme` | the format, required | `1` (a higher number: "made for a newer Kloopy") |
+| `name` | shown in the list, required | 1–40 characters of plain text |
+| `colors.back`, `.text`, `.accent` | the background, the text, the highlight; required | `#rrggbb` |
+| `colors.box` | boxes and slices | `#rrggbb` |
+| `colors.edge` | edge lines | `#rrggbb` |
+| `colors.line` | the ball's line and dot | `#rrggbb` |
+| `colors.lit_text` | the text on the lit box | `#rrggbb` |
+| `back_alpha`, `box_alpha` | how solid the background and the boxes are | 30–100 (percent) |
+| `corner` | the boxes' corner radius | 0–50 (percent of their height) |
+| `line_width` | the ball's line | 1–8 (pixels) |
+| `edge_width` | every edge line; 0 for none | 0–6 (pixels) |
+| `font` | a font family; one that isn't installed gives the system's font | up to 64 characters |
+
+Everything but the three required colours may be left out; it is then worked out from them
+as for the built-in themes, so three colours make a complete theme. Numbers outside their range
+are moved to its edge. A file is refused as a whole, with a message saying why, if a known key
+has a wrong value, the file is larger than 8 KB, isn't UTF-8 (or starts with a byte order mark),
+has a key twice, or holds NaN or infinity. Keys this Kloopy doesn't know are left out, so a
+theme made for a later Kloopy still loads. The editor warns when text is hard to read on its
+background (below 4.5:1, lit text below 3:1) and offers to fix it.
+
+In `hud.json` a theme file is stored as `"theme_file": "<id>"` next to `"theme": "dark"`, so a
+Kloopy without theme files shows Dark and keeps the choice. A theme file that was deleted or is
+damaged shows Dark too, and works again once it is back.
 
 ## The background process
 

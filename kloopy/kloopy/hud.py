@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, replace
 import json
 import logging
+import functools
 import math
 import os
 import re
@@ -49,7 +50,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from . import platform_support
+from . import platform_support, ring_themes
 from .platform_support import make_private
 from .custom_channel import (
     CAP_LEDS,
@@ -103,6 +104,7 @@ SETTINGS_FILE = "hud.json"
 RING_OFFSETS = ("center", "above", "below", "left", "right")
 STYLES = ("disc", "pie", "labels", "minimal")
 THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
+THEME_FILE_FALLBACK = "dark"  # shown for a theme file that is gone or damaged
 
 
 LAYER_MESSAGES = ("off", "wheel", "all")
@@ -111,7 +113,7 @@ LAYER_MESSAGES = ("off", "wheel", "all")
 CENTRE_NAMES = ("off", "fires", "towards")
 TOWARDS_FROM = 0.25      # of the flick distance: below it nothing is announced (no flicker)
 TOWARDS_HYSTERESIS = 6.0  # degrees past a slice's border before the announced one changes
-TOWARDS_FAINT = 0.5      # opacity of what is only announced
+TOWARDS_FAINT = 0.7      # opacity of what is only announced (0.5 was too weak on light themes)
 COPIED_MESSAGES = ("off", "trackball", "all")  # "Copied": never, after a copy with the trackball, after every copy
 
 
@@ -174,6 +176,11 @@ class HudSettings:
             s.centre_name = d["centre_name"]
         if d.get("theme") in THEMES:
             s.theme = d["theme"]
+        # a theme file: "theme_file" next to "theme": "dark", which a Kloopy without theme
+        # files reads (and keeps); if that one chose another theme since, its choice counts
+        own = d.get("theme_file")
+        if isinstance(own, str) and ring_themes.theme_path(own) is not None and d.get("theme") == THEME_FILE_FALLBACK:
+            s.theme = ring_themes.THEME_KEY_PREFIX + own
         for key in ("color_back", "color_text", "color_accent"):
             if isinstance(d.get(key), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", d[key]):
                 setattr(s, key, d[key])
@@ -250,6 +257,11 @@ def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
     path = path or settings_path()
     make_private(path.parent)
     data = asdict(settings)
+    theme = str(data.get("theme", ""))
+    if theme.startswith(ring_themes.THEME_KEY_PREFIX):  # see from_dict
+        data["theme"], data["theme_file"] = THEME_FILE_FALLBACK, theme[len(ring_themes.THEME_KEY_PREFIX):]
+    else:
+        data["theme_file"] = ""
     try:  # keys this version doesn't know (a later one's) stay as they were
         old = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(old, dict):
@@ -293,6 +305,44 @@ class RingTheme:
     accent: QColor
     alpha: int = 205                # how solid the disc and the panels are
     edge: Optional[QColor] = None   # a line around everything (high contrast)
+    # what a theme file may set besides; None: worked out from the three as always
+    box: Optional[QColor] = None       # the boxes and slices
+    box_alpha: Optional[int] = None    # ... how solid (0-255)
+    line: Optional[QColor] = None      # the ball's line and dot
+    lit_text: Optional[QColor] = None  # the text on the lit box or slice
+    corner: Optional[float] = None     # the boxes' corner radius, share of their height
+    line_width: Optional[float] = None  # the ball's line
+    edge_width: Optional[float] = None  # every edge line; 0: none
+    font: str = ""                     # a font family; "" or not installed: the system's
+
+    def box_fill(self, default: QColor) -> QColor:
+        """The fill of a box or slice that isn't lit: the theme's box colour, else `default`."""
+        if self.box is None:
+            return default
+        c = QColor(self.box)
+        c.setAlpha(255 if self.box_alpha is None else self.box_alpha)
+        return c
+
+    def pen(self, color: Optional[QColor], width: float) -> QPen:
+        """An edge line in `color`, the theme's edge width instead of `width` if it has one;
+        no line without a colour or with width 0."""
+        if self.edge_width is not None:
+            width = self.edge_width
+        if color is None or width <= 0:
+            return QPen(Qt.PenStyle.NoPen)
+        return QPen(color, width)
+
+    def edge_pen(self, fallback: Optional[QColor], width: float) -> QPen:
+        """The edge line: the theme's edge colour, else `fallback` (None: no line)."""
+        return self.pen(self.edge or fallback, width)
+
+    def rounded(self, height: float, share: float) -> float:
+        """A box's corner radius: the theme's share of its height, else `share`."""
+        return height * (share if self.corner is None else self.corner)
+
+    @property
+    def line_color(self) -> QColor:
+        return self.line if self.line is not None else self.accent
 
     def fill(self, more: int = 0) -> QColor:
         c = QColor(self.back)
@@ -314,6 +364,8 @@ class RingTheme:
 
     @property
     def on_accent(self) -> QColor:
+        if self.lit_text is not None:
+            return self.lit_text
         return QColor("black") if _luminance(self.accent) > 0.42 else QColor("white")
 
     def readable(self, color: QColor) -> QColor:
@@ -324,6 +376,15 @@ class RingTheme:
                 break
             c = _mix(c, self.text, 0.2)
         return c
+
+
+@functools.lru_cache(maxsize=64)
+def font_installed(family: str) -> bool:
+    """Whether a font family is installed (else the system's font is used)."""
+    from PyQt6.QtGui import QFontDatabase
+
+    wanted = family.strip().casefold()
+    return any(f.casefold() == wanted for f in QFontDatabase.families())
 
 
 def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] = None) -> RingTheme:
@@ -343,7 +404,31 @@ def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] =
     if settings.theme == "custom":
         return RingTheme(QColor(settings.color_back), QColor(settings.color_text),
                          QColor(settings.color_accent), alpha=228)
+    if settings.theme.startswith(ring_themes.THEME_KEY_PREFIX):
+        theme = ring_themes.load(settings.theme[len(ring_themes.THEME_KEY_PREFIX):])
+        if theme is not None:
+            return theme_from_file(theme)
     return dark
+
+
+def theme_from_file(theme: "ring_themes.ThemeFile") -> RingTheme:
+    """A theme file's RingTheme: what the file leaves out is worked out from back, text and
+    accent as for the built-in themes."""
+    c, n = theme.colors, theme.numbers
+
+    def color(key: str) -> Optional[QColor]:
+        return QColor(c[key]) if key in c else None
+
+    def share(key: str) -> Optional[int]:
+        return round(n[key] * 2.55) if key in n else None
+
+    return RingTheme(
+        QColor(c["back"]), QColor(c["text"]), QColor(c["accent"]),
+        alpha=share("back_alpha") if "back_alpha" in n else 228,
+        edge=color("edge"), box=color("box"), box_alpha=share("box_alpha"),
+        line=color("line"), lit_text=color("lit_text"),
+        corner=n["corner"] / 100 if "corner" in n else None,
+        line_width=n.get("line_width"), edge_width=n.get("edge_width"), font=theme.font)
 
 
 # ---------------------------------------------------------------------------
@@ -1184,6 +1269,7 @@ class GestureRing(QWidget):
         self.update()
 
     def apply_look(self, settings: "HudSettings") -> None:
+        ring_themes.forget()  # a theme file may have changed with the settings
         self.look = settings
         self.max_opacity = settings.opacity
         self.style = settings.style
@@ -1196,6 +1282,14 @@ class GestureRing(QWidget):
 
     def theme(self) -> RingTheme:
         return ring_theme(self.look, self.palette(), self.layer_color)
+
+    def _font(self) -> QFont:
+        """The widget's font, in the theme's family when it has one that is installed."""
+        f = QFont(self.font())
+        family = self.theme().font
+        if family and font_installed(family):
+            f.setFamily(family)
+        return f
 
     def set_layer(self, layer: Optional[int], name: str = "", color: Optional[str] = None) -> None:
         """The active layer for the middle of the ring: "L1", and the name under it. color: the
@@ -1436,7 +1530,7 @@ class GestureRing(QWidget):
         p.setPen(QPen(t.faded(120), max(1.5, size / 220), Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(c, inner - 2, inner - 2)  # where long begins
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
         font.setBold(True)
         fm = QFontMetricsF(font)
@@ -1453,8 +1547,8 @@ class GestureRing(QWidget):
             path.closeSubpath()
             fired = d == self.fired and self.fired_long
             lit = fired or (d == self.hot and self.hot_long)
-            p.setPen(QPen(t.edge or t.faded(70), max(1.2, size / 300)))
-            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.fill(10))
+            p.setPen(t.edge_pen(t.faded(70), max(1.2, size / 300)))
+            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.box_fill(t.fill(10)))
             p.drawPath(path)
             angle = math.radians(45 * d)
             mid = (radius + inner) / 2
@@ -1501,7 +1595,7 @@ class GestureRing(QWidget):
             p.end()
             return
         if self.style == "disc":
-            p.setPen(QPen(t.edge, 2) if t.edge and self.border_color is None else Qt.PenStyle.NoPen)
+            p.setPen(t.edge_pen(None, 2) if self.border_color is None else QPen(Qt.PenStyle.NoPen))
             p.setBrush(t.fill())
             p.drawEllipse(c, radius, radius)
         if self.border_color is not None and self.style == "disc":  # the layer's colour as the edge
@@ -1518,7 +1612,7 @@ class GestureRing(QWidget):
             p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
         full_name, faint = self._centre_name()
         if self.shown_layer is None and self.title and not full_name:
-            title_font = QFont(self.font())
+            title_font = self._font()
             title_font.setPointSizeF(max(7.0, size / 44))
             p.setFont(title_font)
             p.setPen(t.soft)
@@ -1534,10 +1628,10 @@ class GestureRing(QWidget):
         elif self.shown_layer is not None:
             self._paint_layer_badge(p, c, size, radius, t)
 
-        name_font = QFont(self.font())
+        name_font = self._font()
         name_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
         name_font.setBold(True)
-        keys_font = QFont(self.font())
+        keys_font = self._font()
         keys_font.setPointSizeF(max(7.0, size / 48) * self.text_scale)
         # the boxes keep their place and size (bigger ones would overlap): larger text is
         # shortened with "…" where it doesn't fit; for more room, make the ring bigger
@@ -1553,16 +1647,17 @@ class GestureRing(QWidget):
             elif d == self.hot:
                 fill, text = accent, t.on_accent
             elif self.style == "labels":  # no disc behind: each label carries its own dark box
-                fill = t.fill(10)
+                fill = t.box_fill(t.fill(10))
                 text = t.text if name else t.faint
             else:
-                fill = t.faded(28)
+                fill = t.box_fill(t.faded(28))
                 text = t.text if name else t.faint
             line = (self.border_color or t.edge) if self.style == "labels" else None
-            edge = QPen(line, max(1.5, size / 180)) if line is not None else Qt.PenStyle.NoPen
+            edge = t.pen(line, max(1.5, size / 180))
             p.setPen(edge)  # "labels only": the layer colour goes on the boxes' edges
             p.setBrush(fill)
-            p.drawRoundedRect(box, box_h / 3, box_h / 3)
+            corner = t.rounded(box_h, 1 / 3)
+            p.drawRoundedRect(box, corner, corner)
             name = name_fm.elidedText(name, Qt.TextElideMode.ElideRight, box_w - 8) if name else name
             keys = keys_fm.elidedText(keys, Qt.TextElideMode.ElideRight, box_w - 8) if keys else keys
             p.setPen(text)
@@ -1585,11 +1680,13 @@ class GestureRing(QWidget):
         if length * scale > max_len:
             vx, vy = vx / length * max_len / scale, vy / length * max_len / scale
         tip = c + QPointF(vx * scale, vy * scale)
-        p.setPen(QPen(t.accent, 3))
+        width = 3.0 if t.line_width is None else t.line_width
+        p.setPen(QPen(t.line_color, width))
         p.drawLine(c, tip)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(t.accent)
-        p.drawEllipse(tip, 5, 5)
+        p.setBrush(t.line_color)
+        dot = 5 + (width - 3) / 2
+        p.drawEllipse(tip, dot, dot)
 
     def _paint_pie(self, p: QPainter, c: QPointF, size: int, radius: float, t: RingTheme) -> None:
         """"Pie slices": the wheel of Kloopy's Gestures page. The ball's path fills the middle; it
@@ -1599,7 +1696,7 @@ class GestureRing(QWidget):
         sweep = 360 / len(dirs) - 4  # the desktop shows through the gaps
         outer_rect = QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2)
         inner_rect = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
-        line = QPen(t.edge or t.faded(70), max(1.2, size / 300))
+        line = t.edge_pen(t.faded(70), max(1.2, size / 300))
         for d in dirs:
             start = -45 * d - sweep / 2  # Qt counts counter-clockwise
             path = QPainterPath()
@@ -1610,7 +1707,7 @@ class GestureRing(QWidget):
             name, keys = self.labels[d] if d < len(self.labels) else ("", "")
             lit = d in (self.fired, self.hot)
             p.setPen(line)
-            p.setBrush((t.accent.lighter(115) if d == self.fired else t.accent) if lit else t.fill(20))
+            p.setBrush((t.accent.lighter(115) if d == self.fired else t.accent) if lit else t.box_fill(t.fill(20)))
             p.drawPath(path)
             angle = math.radians(45 * d)
             pt = c + QPointF(math.cos(angle), math.sin(angle)) * (radius * 0.69)
@@ -1634,10 +1731,10 @@ class GestureRing(QWidget):
 
     def _paint_slice_text(self, p: QPainter, box: QRectF, name: str, keys: str, size: int, color: QColor) -> None:
         """An action's name on up to two lines, the shortcut under it."""
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(8.0, size / 38) * self.text_scale)
         font.setBold(True)
-        small = QFont(self.font())
+        small = self._font()
         small.setPointSizeF(max(7.0, size / 52) * self.text_scale)
         fm, sfm = QFontMetricsF(font), QFontMetricsF(small)
         lines, words = [name], name.split()
@@ -1694,7 +1791,7 @@ class GestureRing(QWidget):
                          ) -> Tuple[QFont, List[str]]:
         """The font and lines for `name` in width x height: smaller letters for a long name,
         and "…" only when it doesn't fit even then."""
-        font = QFont(self.font())
+        font = self._font()
         font.setBold(True)
         points = max(9.0, size / 30) * self.text_scale
         smallest = min(points, 7.0)
@@ -1720,7 +1817,7 @@ class GestureRing(QWidget):
         tag = self.title
         if self.shown_layer is not None:
             tag = f"L{self.shown_layer}" + (f" · {self.layer_name}" if self.layer_name else "")
-        small = QFont(self.font())
+        small = self._font()
         small.setPointSizeF(max(7.0, size / 52) * min(self.text_scale, 1.1))
         sfm = QFontMetricsF(small)
         tag_h = sfm.height() if tag and inside.height() >= sfm.height() * 2 else 0.0
@@ -1758,7 +1855,7 @@ class GestureRing(QWidget):
         p.setOpacity(self.opacity * self.max_opacity)
         size = self.ring_size
         c = QPointF(self.ring_x() + size / 2, size / 2)
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(10.0, size / 26) * self.text_scale)
         font.setBold(True)
         fm = QFontMetricsF(font)
@@ -1782,7 +1879,7 @@ class GestureRing(QWidget):
         size = self.ring_size
         radius = size / 2 - 2
         c = QPointF(self.ring_x() + size / 2, size / 2)
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
         fm = QFontMetricsF(font)
         y = c.y() + radius * 0.34
@@ -1802,7 +1899,7 @@ class GestureRing(QWidget):
 
     def _paint_layer_badge(self, p: QPainter, c: QPointF, size: int, radius: float, t: RingTheme) -> None:
         scale = min(self.text_scale, 1.1) if self.style == "pie" else self.text_scale  # stays in the middle
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(9.0, size / 15) * scale)
         font.setBold(True)
         fm = QFontMetricsF(font)
@@ -1819,7 +1916,7 @@ class GestureRing(QWidget):
         p.setBrush(self._layer_text_color(t))
         p.drawPath(path)
         if self.layer_name:
-            small = QFont(self.font())
+            small = self._font()
             small.setPointSizeF(max(7.0, size / 44) * scale)
             sfm = QFontMetricsF(small)
             name = sfm.elidedText(self.layer_name, Qt.TextElideMode.ElideRight, radius * 0.64)
@@ -1848,24 +1945,25 @@ class GestureRing(QWidget):
         if is_long and d < len(self.long_labels) and self.long_labels[d][0]:
             name, keys = self.long_labels[d]
         text = f"{GESTURE_ARROWS[d]}  {name or '—'}"
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(10.0, size / 22) * self.text_scale)
         font.setBold(True)
-        keys_font = QFont(self.font())
+        keys_font = self._font()
         keys_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
         fm, kfm = QFontMetricsF(font), QFontMetricsF(keys_font)
         show_keys = bool(keys) and self.show_keys
         w = min(size - 8.0, max(fm.horizontalAdvance(text), kfm.horizontalAdvance(keys) if show_keys else 0) + 36)
         h = fm.height() + (kfm.height() if show_keys else 0) + 20
         box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
-        fill = t.accent.lighter(115) if d == self.fired else t.fill(20)
+        fill = t.accent.lighter(115) if d == self.fired else t.box_fill(t.fill(20))
         line = self.border_color or t.edge
-        edge = QPen(line, max(2.0, size / 120)) if line is not None else Qt.PenStyle.NoPen
+        edge = t.pen(line, max(2.0, size / 120))
         p.setPen(edge)
         p.setBrush(fill)
-        p.drawRoundedRect(box, h / 3, h / 3)
+        corner = t.rounded(h, 1 / 3)
+        p.drawRoundedRect(box, corner, corner)
         if self.shown_layer is not None:  # a small tag with the layer above the label
-            tag_font = QFont(self.font())
+            tag_font = self._font()
             tag_font.setPointSizeF(max(7.0, size / 40) * self.text_scale)
             tag_font.setBold(True)
             p.setFont(tag_font)
@@ -1890,11 +1988,11 @@ class GestureRing(QWidget):
         pw = self.panel_width()
         x0 = 0 if self.panel_left else size
         panel = QRectF(x0 + 6, 4, pw - 12, size - 8)
-        p.setPen(QPen(t.edge, 2) if t.edge else Qt.PenStyle.NoPen)
+        p.setPen(t.edge_pen(None, 2))
         p.setBrush(t.fill(10))
         p.drawRoundedRect(panel, 14, 14)
         if self.buttons_title:
-            head = QFont(self.font())
+            head = self._font()
             head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
             head.setBold(True)
             p.setFont(head)
@@ -1915,15 +2013,15 @@ class GestureRing(QWidget):
         height = row_h * (n + 1) + 12
         top = (size - height) / 2
         panel = QRectF(x0 + 6, top, pw - 12, height)
-        p.setPen(QPen(t.edge, 2) if t.edge else Qt.PenStyle.NoPen)
+        p.setPen(t.edge_pen(None, 2))
         p.setBrush(t.fill())
         p.drawRoundedRect(panel, 14, 14)
-        head = QFont(self.font())
+        head = self._font()
         head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
         head.setBold(True)
-        small = QFont(self.font())
+        small = self._font()
         small.setPointSizeF(max(6.5, size / 52) * self.text_scale)
-        bold = QFont(self.font())
+        bold = self._font()
         bold.setPointSizeF(max(7.0, size / 44) * self.text_scale)
         bold.setBold(True)
         inner = panel.adjusted(12, 6, -12, -6)

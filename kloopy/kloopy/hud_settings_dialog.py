@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -26,7 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import platform_support
+from . import platform_support, ring_themes
 from .canvas import LAYER_RING_COLORS
 from .custom_channel import GESTURE_NONE, recommended_gestures
 from .hud import (PER_TRACKBALL_KEYS, GestureRing, HudSettings, gesture_label, instance_name, load_settings,
@@ -321,10 +322,20 @@ class HudSettingsDialog(QDialog):
         form.addRow("Name in the middle:", self.cmb_centre)
 
         self.cmb_theme = QComboBox()
-        for label, key in THEME_NAMES:
-            self.cmb_theme.addItem(label, key)
-        self.cmb_theme.setCurrentIndex(max(0, self.cmb_theme.findData(s.theme)))
+        self._fill_themes(s.theme)
         form.addRow("Theme:", self.cmb_theme)
+        self.btn_theme_edit = QPushButton("Edit a Copy…")
+        self.btn_theme_import = QPushButton("Import…")
+        self.btn_theme_export = QPushButton("Export…")
+        self.btn_theme_delete = QPushButton("Delete")
+        for btn, slot in ((self.btn_theme_edit, self._edit_theme), (self.btn_theme_import, self._import_theme),
+                          (self.btn_theme_export, self._export_theme), (self.btn_theme_delete, self._delete_theme)):
+            btn.setAutoDefault(False)
+            btn.clicked.connect(slot)
+        form.addRow("", self._row(self.btn_theme_edit, self.btn_theme_import, self.btn_theme_export,
+                                  self.btn_theme_delete))
+        self.cmb_theme.currentIndexChanged.connect(self._theme_buttons)
+        self._theme_buttons()
         self._colors = {"color_back": s.color_back, "color_text": s.color_text, "color_accent": s.color_accent}
         self.color_buttons = {}
         for key, label in (("color_back", "Background"), ("color_text", "Text"), ("color_accent", "Highlight")):
@@ -547,6 +558,121 @@ class HudSettingsDialog(QDialog):
             self._own.pop(self._view, None)
             self._show_view()
             self._update_preview()
+
+    # -- themes --
+
+    def _fill_themes(self, select: str) -> None:
+        """Today's themes, then the shipped theme files, then the user's own; `select` chosen
+        (a theme file that is gone stays in the list, shown as missing, so it isn't lost)."""
+        self.cmb_theme.blockSignals(True)
+        self.cmb_theme.clear()
+        for label, key in THEME_NAMES:
+            self.cmb_theme.addItem(label, key)
+        found = ring_themes.available()
+        for own in (False, True):
+            items = [(i, t) for i, t, mine in found if mine == own]
+            if items:
+                self.cmb_theme.insertSeparator(self.cmb_theme.count())
+            for theme_id, theme in items:
+                self.cmb_theme.addItem(theme.name + (" (yours)" if own else ""),
+                                       ring_themes.THEME_KEY_PREFIX + theme_id)
+        if select.startswith(ring_themes.THEME_KEY_PREFIX) and self.cmb_theme.findData(select) < 0:
+            self.cmb_theme.addItem("A theme that is missing (shown as Dark)", select)
+        self.cmb_theme.setCurrentIndex(max(0, self.cmb_theme.findData(select)))
+        self.cmb_theme.blockSignals(False)
+
+    def _theme_id(self) -> str:
+        key = self.cmb_theme.currentData() or ""
+        return key[len(ring_themes.THEME_KEY_PREFIX):] if key.startswith(ring_themes.THEME_KEY_PREFIX) else ""
+
+    def _theme_buttons(self, *_args) -> None:
+        theme_id = self._theme_id()
+        own = ring_themes.is_own(theme_id) and ring_themes.load(theme_id) is not None
+        self.btn_theme_edit.setText("Edit…" if own else "Edit a Copy…")
+        self.btn_theme_delete.setEnabled(ring_themes.is_own(theme_id))
+        self.btn_theme_export.setEnabled(not theme_id or ring_themes.load(theme_id) is not None)
+
+    def _current_theme_file(self) -> "ring_themes.ThemeFile":
+        """The chosen theme as a file: itself, or a copy of a built-in one."""
+        from .hud import ring_theme
+        from .theme_editor import theme_file_from
+
+        theme_id = self._theme_id()
+        theme = ring_themes.load(theme_id) if theme_id else None
+        if theme is not None:
+            return theme
+        rendered = ring_theme(self.chosen(), self.palette())
+        return theme_file_from(rendered, self.cmb_theme.currentText())
+
+    def _edit_theme(self) -> None:
+        from dataclasses import replace
+
+        from .theme_editor import ThemeEditor
+
+        theme_id = self._theme_id()
+        own = ring_themes.is_own(theme_id) and ring_themes.load(theme_id) is not None
+        theme = self._current_theme_file()
+        if not own:
+            name = f"{theme.name} (copy)"
+            theme = replace(theme, name=name if len(name) <= ring_themes.MAX_NAME else theme.name)
+        editor = ThemeEditor(theme, self.chosen(), "Edit Theme" if own else "Edit a Copy", self)
+        if editor.exec() != QDialog.DialogCode.Accepted or editor.result_theme is None:
+            return
+        try:
+            saved = ring_themes.save_own(editor.result_theme, theme_id if own else "")
+        except (ring_themes.ThemeError, OSError) as e:
+            QMessageBox.warning(self, "Theme Not Saved", f"The theme couldn't be saved: {e}")
+            return
+        self._fill_themes(ring_themes.THEME_KEY_PREFIX + saved)
+        self._theme_buttons()
+        self._update_preview()
+
+    def _import_theme(self) -> None:
+        path, _f = QFileDialog.getOpenFileName(self, "Import Theme", "", "Kloopy themes (*.json)")
+        if not path:
+            return
+        try:
+            saved, _theme = ring_themes.import_file(path)
+        except ring_themes.ThemeError as e:
+            QMessageBox.warning(self, "Theme Not Imported", f"This file can't be used as a theme: {e}")
+            return
+        except OSError as e:
+            QMessageBox.warning(self, "Theme Not Imported", f"The theme couldn't be saved: {e}")
+            return
+        self._fill_themes(ring_themes.THEME_KEY_PREFIX + saved)
+        self._theme_buttons()
+        self._update_preview()
+
+    def _export_theme(self) -> None:
+        theme = self._current_theme_file()
+        safe = "".join(ch if ch.isalnum() or ch in "-_ " else "-" for ch in theme.name).strip() or "theme"
+        path, _f = QFileDialog.getSaveFileName(self, "Export Theme", f"{safe}.json", "Kloopy themes (*.json)")
+        if not path:
+            return
+        try:
+            from pathlib import Path
+
+            Path(path).write_text(theme.to_json(), encoding="utf-8")
+        except OSError as e:
+            QMessageBox.warning(self, "Theme Not Exported", f"The file couldn't be written: {e}")
+
+    def _delete_theme(self) -> None:
+        theme_id = self._theme_id()
+        if not ring_themes.is_own(theme_id):
+            return
+        theme = ring_themes.load(theme_id)
+        name = theme.name if theme is not None else "this theme"
+        if QMessageBox.question(self, "Delete Theme", f"Delete your theme “{name}”? This can't be undone.") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            ring_themes.delete_own(theme_id)
+        except (ring_themes.ThemeError, OSError) as e:
+            QMessageBox.warning(self, "Theme Not Deleted", str(e))
+            return
+        self._fill_themes("dark")
+        self._theme_buttons()
+        self._update_preview()
 
     def _show_color(self, key: str) -> None:
         pm = QPixmap(16, 16)
