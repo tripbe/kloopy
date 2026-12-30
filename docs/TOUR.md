@@ -234,7 +234,7 @@ use. Importing a profile or layer file, or opening one on the Profiles page, sho
 ### Profiles and backups
 
 The **Profiles** page lists what you saved, newest first, with what is in each file. Double-click one
-to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, and
+to see it as a preview. **More** (or a right-click) renames, duplicates, exports or removes it, replaces it with the current setup, and
 keeps notes; removed files go to the trash.
 
 **Backups** shows the ones Kloopy makes before every import, profile switch and flash, and why. A
@@ -256,7 +256,9 @@ preview, and remembers your answers on that computer. A backup is saved first, a
 
 A trackball presses keys by their position, like a keyboard. On a computer with a German or French layout, for example, choose it
 in **Settings… → Keyboard layout for shortcuts**, so that Ctrl+Z on a button really is Ctrl+Z. Kloopy lists the
-shortcuts this affects and asks first. Text in macros has a layout of its own, on the Macros page.
+shortcuts this affects and asks first. The on-screen keyboard, the buttons and the search then show your keyboard's signs,
+such as Ö or <; the line below the on-screen keyboard says which layout is used. Text in macros has a layout of its own, on
+the Macros page.
 
 ### Right-click a button
 

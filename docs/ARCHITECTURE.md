@@ -315,7 +315,8 @@ capability byte and still jumps at once.
 │  Data & profiles                                                 │
 │  ├── profiles.py        Profile save/load (JSON), backups        │
 │  ├── macros.py          Macro step model, summarize, risky_steps │
-│  ├── keyboard_layouts.py Text for other keyboards (data/)        │
+│  ├── keyboard_layouts.py Text for other keyboards (data/), and   │
+│  │                      the signs shown on keys: show_signs()   │
 │  ├── key_layouts.py    Keyboard of a trackball's shortcuts       │
 │  ├── key_layout_choice.py Choosing it, and the question          │
 │  ├── system_switch.py  One click to this system's shortcuts      │

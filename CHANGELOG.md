@@ -19,6 +19,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
 - **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
   have rolled far enough for the short one.
+- **Kloopy shows the keys of your keyboard.** With a German layout the on-screen keyboard, buttons and lists show Ö, Ü and <,
+  in their real places, and the search finds them. For signs such as @ it offers a macro. A line below the keyboard says
+  which layout is used and lets you change it. With a US keyboard nothing else changes, and what is stored stays the same.
+- **On a Mac** it says Option and Cmd everywhere.
+- **Replace a saved profile with the current state** (Profiles page, More). Backups say in plain words why they were made,
+  and files that can't be read are named.
 - **Carry a profile over to another model,** for example from the A+ to the Adept. Open the file or saved profile; Kloopy asks
   which button becomes which and suggests the ones that do the same job. Gestures, macros, Tap / Hold slots, names and
   settings come along. Wheels, LEDs and the sensor's angle stay as they are. You see it all in a preview first.

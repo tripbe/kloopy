@@ -24,15 +24,10 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Review of firmware manager, profiles and keyboards (0.8.9, agreed 2026-12-30)
 
-Done: the ten fixes, carrying a profile over to another model, Tap / Hold slots in layer files, news in "Update…", cloud
-builds over a bad connection, backups that say which trackball they are from. What differs from now is in the preview of a
-backup. Still open (in work on `ui-0.8.9`):
-
-- The on-screen keyboard, buttons and search show what the chosen layout types (ö, ß, @, €), with the extra key next to
-  the left Shift. What is stored stays the same (DECISIONS 22).
-- The layout in effect below the keyboard, with a way to change it; unknown layouts are named as such.
-- Replace a profile with the current setup instead of adding a new one.
-- Mac names (Option, Cmd) everywhere on a Mac.
+All done: the ten fixes, carrying a profile over to another model, Tap / Hold slots in layer files, news in "Update…",
+cloud builds over a bad connection, backups that say which trackball they are from, the signs of the chosen keyboard
+layout, Mac names, replacing a profile. To test on real Windows and Mac computers: the key signs, an unknown layout, the
+Mac names. Known gap: the Brazilian extra key beside the right Shift is not drawn.
 
 ## "Copied" message in the gesture guide (built for 0.8)
 
