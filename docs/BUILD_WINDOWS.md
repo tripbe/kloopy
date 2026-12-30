@@ -103,6 +103,8 @@ add the text from **Show Details** in the build window, without your user name a
 - **"Virtualization is off" or "WSL requires the Virtual Machine Platform":** Docker Desktop says so until Windows has been
   restarted, even if everything is right. Restart first. If it still says so, open Task Manager → Performance → CPU:
   "Virtualization" must be "Enabled". If it isn't, switch it on in the PC's BIOS or UEFI.
+- **Kloopy only offers GitHub Actions at "Build with", or terminal windows keep opening:** that is the installed app, still
+  running in the system tray. Quit it with its tray icon, then start the one from the `kloopy` folder again.
 - **The container can't be chosen at "Build with":** start Docker Desktop, then Kloopy again. **Set Up Building…** shows
   what is missing.
 - **"This Kloopy folder is a git worktree"** (older versions: "too many colons"): use a normal copy, made with `git clone`.
