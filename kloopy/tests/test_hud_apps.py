@@ -455,10 +455,14 @@ class SavingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "new" / ha.APP_LAYERS_FILE
             for rules in (ha.AppRules({"vlc": "Media", "org.kde.konsole": 2}, None), ha.AppRules({}, "Büro"), ha.AppRules(),
-                          ha.AppRules({"vlc": 3}, 0, ask=True, message=False, delay_ms=0)):
+                          ha.AppRules({"vlc": 3}, 0, ask=True, message=False, delay_ms=0, on=False)):
                 ha.save_rules(rules, path)
                 self.assertEqual(ha.load_rules(path), rules)
                 self.assertEqual([p.name for p in path.parent.iterdir()], [ha.APP_LAYERS_FILE])
+            for rules, wanted in ((ha.AppRules({"vlc": 3}), True), (ha.AppRules({"vlc": 3}, on=False), False), (ha.AppRules(), False)):
+                ha.save_rules(rules, path)
+                self.assertEqual(ha.switching_wanted(path), wanted)
+            self.assertFalse(ha.switching_wanted(path.with_name("missing.json")))
             ha.save_rules(ha.AppRules({"../x": 1, "vlc": 99}, 0), path)
             self.assertEqual(ha.load_rules(path).apps, {})
 

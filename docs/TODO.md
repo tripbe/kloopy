@@ -80,6 +80,14 @@ Done: one file per system for the shortcuts and the launcher (`kloopy/data/syste
   Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
   Shift (needs new firmware).
 
+## The gesture guide is optional (0.8.9, agreed 2026-12-30)
+
+- Ask once before the guide starts for the first time. Who has it already isn't asked.
+- Off means off: switching the guide off also quits it and takes it out of the login programs.
+- The ring and switching layers by program are separate: with the ring off, the background process only stays for the
+  switching (`hud_apps.switching_wanted`).
+- "Esc closes the ring" for gestures without a held button: other programs don't get Esc only while that ring is open.
+
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 
 - **"Open a program…" and recording a macro**: reported on 2026-12-28 as not working (Windows; the first also on macOS).

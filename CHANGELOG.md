@@ -17,6 +17,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   read. Themes are small files you can export and share.
 - **Gesture guide: icons.** Show icons, names or both. Actions such as Copy or Undo have built-in icons, a macro that
   opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
+- **A layer for the program in front** (experimental, KDE Plasma on Wayland): for example your Media layer whenever VLC is
+  in front, and back again afterwards. The guide can say so on the screen or ask first, and waits a moment so that Alt+Tab
+  past a program switches nothing. Nothing is stored on the trackball.
 - **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
   have rolled far enough for the short one.
 - **Kloopy shows the keys of your keyboard.** With a German layout the on-screen keyboard, buttons and lists show Ö, Ü and <,
