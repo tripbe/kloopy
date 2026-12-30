@@ -147,9 +147,10 @@ BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
 APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this long
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement (HudSettings.held_faint)
 HELD_FAINT = 0.55    # ... to this share of its opacity: see-through, but still plainly on
-ESC_HINT = ("Esc to end",)
-BUTTON_HINT = ("Any button to end",)  # ... when any trackball button ends it (extras.button_ends_gestures);
-# then Esc isn't named as well: the longer line touched the boxes below it in small rings  # the line in a ring held open by Gestures on / off, when Esc is taken
+ESC_HINT = ("Esc to end",)  # the line in a ring held open by Gestures on / off, when Esc is taken
+# ... when any trackball button ends it (extras.button_ends_gestures). Esc isn't named as well: the longer line
+# touched the boxes below it in small rings.
+BUTTON_HINT = ("Any button to end",)
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
     AUTO_LEARN: ("Learning: press any trackball button to stop",),
     AUTO_PRACTICE: ("Learning: press any trackball button to stop", "Practice: nothing is carried out"),
@@ -1313,7 +1314,7 @@ class HudController(QObject):
 
     def _held_hint(self, mode: int) -> tuple:
         """The line in a ring held open: how learning ends, or for Gestures on / off that Esc
-        ends it, when Esc is really taken. (Any button ends only learning, not this mode.)"""
+        ends it, when Esc is really taken."""
         if mode in LEARN_HINTS:
             return LEARN_HINTS[mode]
         if mode != AUTO_ON:

@@ -41,14 +41,15 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Steadier acceleration** (firmware): the acceleration can go by an average of the last few milliseconds instead of each
   single report, so the pointer's speed jumps less. The movement itself isn't delayed. Off by default.
 - **Messages for buttons** (firmware): the gesture guide can show a short text of your own when you press a button, such as
-  "Copy" or "Screenshot", with Tap / Hold for each action. The trackball only tells which button it was, never the key; the
-  texts stay on your computer.
+  "Copy" or "Screenshot", with Tap / Hold for each action. You type it below the actions on the Buttons page. The trackball
+  only tells which button it was, never the key; the texts stay on your computer. "Copied" now also counts a copy with a
+  button.
 - **Any trackball button can end "Gestures on / off"** (firmware): a setting, off by default. The button that ends it does
   nothing else, as with "Learn gestures". Layers where the ball makes gestures are left out, as you need their buttons.
 - **Settings is a page now,** last in the list on the left, instead of a window behind a button. "Layers for programs" is
   a page too. Both also work without a trackball.
-- **Gesture guide: a button's own text.** The guide shows the text you gave a button in the Assign pane when you press
-  it, and "Copied" now also counts a copy with a button ("After a copy with the trackball"). (firmware)
+- **Preview of a file: keep single buttons of yours.** Right-click a button, gesture or wheel and choose "Keep mine", or tick
+  it under "What changes". "Use the file's" brings the file's action back.
 - **Basic mode shows every layer,** the empty ones in grey. They replace the "+ Layer" button.
 - **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
   have rolled far enough for the short one.

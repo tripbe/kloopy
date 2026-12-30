@@ -47,13 +47,9 @@ back to the file's version. Loading a layer uses only empty macro and Tap / Hold
 
 ## New firmware settings: what is left (0.8.9, 2026-12-30)
 
-The firmware, the protocol, the simulated trackball and the stores are done, and `ploopy_kde.c` is split. Left:
-
-- **App:** vertical speed and averaging on the pointer page, and averaging in the Acceleration exercise; "Show a message"
-  with a text for a button (each action of a Tap / Hold slot); "Any trackball button ends it" on the Gestures page.
-- **Guide:** show the text for as long as "Copied" is set to; a copy made with a button counts for "Copied" too.
-  A text means "pressed", not "it worked": "Muted" would also show when the sound comes back.
-- **Test on real trackballs**, on Linux and Windows, with the system's own acceleration off.
+Firmware, protocol, simulated trackball, the controls in Kloopy and the guide's part are built. Left: **test on real
+trackballs**, on Linux and Windows, with the system's own acceleration off: vertical speed, averaging, messages for buttons
+(also on Tap / Hold slots), and any button ending "Gestures on / off".
 
 ## Plugins for desktops and systems (0.8.9, idea of 2026-12-29)
 
@@ -67,6 +63,9 @@ macOS. GNOME's keys are from its own source (settings schemas, 2026-12), not tri
 
 Copy and paste in terminals: solved with "Layers for programs" and two ready-made actions (Ctrl+Shift+C, Ctrl+Shift+V).
 On systems without "Layers for programs" they need a button of their own.
+
+Left: adding system files made by other people. The check for them exists (`system_files.parse`), but Kloopy only loads its
+own files; it needs a place in the window, and rules for a system without presets.
 
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 

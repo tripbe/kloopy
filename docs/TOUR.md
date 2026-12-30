@@ -171,6 +171,9 @@ With the Kloopy firmware, these settings change over USB, without flashing.
   trying. Use only one acceleration: Kloopy can set KDE's to Flat for the trackball. Made by drashna,
   burkfers and Wimads. The **?** beside it explains the values and draws the curve they make, live. Other settings whose
   name doesn't say enough have a **?** too.
+- **Averaging** (firmware 0.8.9): the acceleration goes by the average speed of the last moments, so it changes less
+  abruptly. The movement itself isn't delayed. Off by default; try 5 to 20 ms.
+- **Vertical speed** (firmware 0.8.9): how fast the pointer moves up and down compared with sideways, 25 to 250 %.
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
@@ -311,6 +314,9 @@ layers a dot on their tab; "Now" shows what is on the trackball, "Preview" what 
 - **put it into**: the layer a single layer goes to. Kloopy suggests the layer with the same name,
   else an empty one. "Choose & map layers…" takes only some
   layers of a file with several, each into the layer you say.
+- **Keep single things of yours**: right-click a button, gesture or wheel and choose "Keep mine", or tick it under "What
+  changes". "Use the file's" takes it back. If the button needs a macro or slot that holds something else in the file, Kloopy
+  says so and leaves it.
 - **Get there with**: puts "Toggle layer" for it on a button or gesture of layer 0.
 - Everything else works as usual, so you can change buttons, names, macros and settings first.
 - **Put on trackball…** lists what changes, asks once, backs everything up and writes; Undo brings
@@ -467,6 +473,10 @@ without the ring, and nothing is stored on the trackball.
 **Copy and paste in a terminal:** Ctrl+C ends the running program there. The actions "Copy in a terminal" and "Paste in a
 terminal" (Ctrl+Shift+C and Ctrl+Shift+V) are under Editing. Put them on a layer of their own and choose that layer for your
 terminal in "Layers for programs"; then the same button copies everywhere.
+
+**Messages for buttons** (firmware 0.8.9): tick "Show a message" below the actions on the Buttons page and type a text, for
+example "Screenshot". The guide shows it when you press the button. A Tap / Hold slot has one for each action. It says that
+the button was pressed, not that it worked.
 
 **Learn gestures** in the tray menu keeps the guide open while you try your gestures; any trackball button ends it. A
 setting decides whether their actions are carried out meanwhile. The guide can also show the name of the action after a
