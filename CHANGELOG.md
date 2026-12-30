@@ -28,7 +28,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Building on GitHub copes with a lost connection:** Kloopy asks GitHub how the build went instead of calling it failed.
   Cancel also stops the build on GitHub.
 - **Backups say which trackball they are from,** by the name you gave it, and "Tidy Up" keeps the newest 30 of each trackball,
-  not of each model. The file doesn't hold the serial number.
+  not of each model. The file doesn't hold the serial number. The icons you chose from Kloopy's own set are in it too.
 - Profile names in any language keep their letters in the file name, and files saved by Windows editors open.
 - **Restoring a backup is exact now.** Macros and names you added later go, and the preview lists them. Before, they stayed
   and the preview said nothing differs. The same goes for your saved profiles. Files you export never delete anything of the

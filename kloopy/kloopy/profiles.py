@@ -110,6 +110,8 @@ class Profile:
     # A backup or saved profile of this trackball: what it doesn't hold (macros, names) wasn't there,
     # so restoring it removes what came later. Never for exported files: those must not delete anything.
     complete: bool = False
+    # Read from a backup: the user's choices of Kloopy's own icons (ring_icons.for_backup). Never written from here.
+    icons: Dict[str, Dict[int, str]] = field(default_factory=dict)
     # What the imported file held that isn't in this profile, or needs attention: plain
     # sentences for the user, never saved
     import_notes: List[str] = field(default_factory=list)
@@ -347,6 +349,7 @@ class Profile:
             created_at=str(data.get("created_at", "")),
             kde_mouse=kde_mouse,
             complete=data.get("complete") is True,
+            icons=_icons(data.get("icons")),
             device=model.model_id,
             custom_config=custom_cfg,
             macros=macros,
@@ -354,6 +357,14 @@ class Profile:
             layer_action_names=_layer_action_names(enumerate(data["layers"])),
             import_notes=notes,
         )
+
+
+def _icons(raw) -> Dict[str, Dict[int, str]]:
+    if not raw:
+        return {}
+    from . import ring_icons  # needs Qt, this module doesn't
+
+    return ring_icons.from_backup(raw)
 
 
 def _flat(value) -> List:
@@ -578,8 +589,11 @@ class ProfileStore:
         full = replace(profile, name=f"Backup ({profile.model.short_name} {label}) {ts}",
                        notes=f"Automatic backup before {label}", complete=True)
         path = _free_path(self.backups_dir / f"backup_{profile.device}_{ts}_{_slugify(label)}.json")
-        came = backup_origin.origin(serial, self.base_dir)
-        return save_layout_json(path, full, extra={backup_origin.FIELD: came} if came else None)
+        from . import ring_icons
+
+        extra = {backup_origin.FIELD: backup_origin.origin(serial, self.base_dir),
+                 "icons": ring_icons.for_backup(profile.device, serial or "", self.base_dir)}
+        return save_layout_json(path, full, extra={k: v for k, v in extra.items() if v})
 
     def save_backup(
         self,

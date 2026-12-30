@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from . import ring_icons
 from .plain_text import QMessageBox, plain
 from .custom_channel import CustomChannelClient, CustomFwConfig, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
@@ -783,6 +784,8 @@ class PreviewMixin:
             custom_config=new.profile.custom_config if ch.config else None))
         if ch.names:
             self._store_names(new)
+        if st.profile.icons:
+            ring_icons.fill_in(st.profile.icons, self.model.model_id, self._names_of, self.store.base_dir)
         self._refresh_canvas_and_summary()
         self._report(f"'{st.profile.name}' is on the trackball"
                      + (f"; not written: {', '.join(left_out)}" if left_out else "")

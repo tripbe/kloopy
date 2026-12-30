@@ -59,7 +59,7 @@ from PyQt6.QtWidgets import (
 
 from .plain_text import QMessageBox
 from .glyphs import CW, rotation_icon
-from . import own_names, platform_support, trackball_names
+from . import own_names, platform_support, ring_icons, trackball_names
 from .name_dialog import ask_name
 from .qt_util import submenu
 from .convert_start import ConvertMixin
@@ -3510,6 +3510,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         if profile.layer_action_names:  # a file without any leaves yours alone
             self._save_layer_action_names(
                 {i: profile.layer_action_names.get(i, {}) for i in range(len(self.keymap))})
+        if profile.icons:
+            ring_icons.fill_in(profile.icons, self.model.model_id, self._names_of, self.store.base_dir)
         self._refresh_canvas_and_summary()
         self._report(done + (f"; not written: {', '.join(left_out)}" if left_out else "")
                      + f" (backup: {backup.name})" + (f". {note}" if note else ""), 8000)

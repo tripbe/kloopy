@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tests_support import qt_app  # noqa: E402
 
 from kloopy import backup_origin, cloud_build as cb, firmware_manager as fm, firmware_news as news  # noqa: E402
-from kloopy import layer_transfer as lt, profile_library as lib, trackball_names  # noqa: E402
+from kloopy import layer_transfer as lt, profile_library as lib, ring_icons, trackball_names  # noqa: E402
 from kloopy.custom_channel import TapHoldSlot  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -119,6 +119,28 @@ class BackupOriginTests(Base):
             for _ in range(n):
                 self.backup(store, serial)
         self.assertEqual(len(lib.old_backups(store, keep=2)), 1)
+
+
+class IconTests(Base):
+    def test_a_backup_brings_kloopys_icons_back(self):
+        store = ProfileStore(base_dir=self.base / "old")
+        ring_icons.save_choice(4, "kloopy:copy", base_dir=store.base_dir)
+        ring_icons.save_choice(5, "app:secret-program", base_dir=store.base_dir)
+        ring_icons.save_choice(6, "kloopy:cut", f"{SERIAL}:2", store.base_dir)
+        win = self.window("from")
+        path = store.save_full_backup(win._full_profile("x"), "x", SERIAL)
+        text = path.read_text(encoding="utf-8")
+        self.assertNotIn("secret-program", text)
+        self.assertNotIn(SERIAL, text)
+        got = load_layout_json(path)
+        self.assertEqual(got.icons, {"all": {4: "kloopy:copy"}, "2": {6: "kloopy:cut"}})
+        new = self.window("to")
+        ring_icons.save_choice(4, "kloopy:paste", base_dir=new.store.base_dir)  # chosen here: stays
+        self.assertTrue(new._apply_whole_profile(got, "x", "x"))
+        choices = ring_icons.load_choices(new.store.base_dir)
+        self.assertEqual(choices["all"], {4: "kloopy:paste"})
+        self.assertEqual(ring_icons.layer_choices(choices, "aplus", new._names_of), {2: {6: "kloopy:cut"}})
+        self.assertEqual(ring_icons.from_backup({"all": {"4": "app:x", "5": "../x"}, "x": {}, "99": {"4": "kloopy:a"}}), {})
 
 
 class FileTests(Base):
