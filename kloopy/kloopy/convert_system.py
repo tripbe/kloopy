@@ -20,7 +20,7 @@ from .macro_presets import LAUNCHERS, SYSTEMS
 from .macros import MacroSlot, MacroStep, macro_title, steps_for_keycode
 from .system_files import BUILT_IN
 
-LINUX, WINDOWS, MACOS = SYSTEMS
+LINUX, GNOME, WINDOWS, MACOS = SYSTEMS
 CONVERTED, UNCHANGED, CHECK = "converted", "unchanged", "check"
 
 # Why an entry has to be checked
@@ -174,7 +174,7 @@ class Result:
 # ---- one key ---------------------------------------------------------------------------------
 
 _MOD_WORDS = {
-    LINUX: ("Ctrl", "Meta", "Alt", "Shift"), WINDOWS: ("Ctrl", "Win", "Alt", "Shift"),
+    LINUX: ("Ctrl", "Meta", "Alt", "Shift"), GNOME: ("Ctrl", "Super", "Alt", "Shift"), WINDOWS: ("Ctrl", "Win", "Alt", "Shift"),
     MACOS: ("Control", "Cmd", "Option", "Shift")}
 
 
@@ -299,8 +299,9 @@ def _launch(steps: Sequence[MacroStep], source: str) -> Optional[Tuple[int, str]
 
 
 def program_of(slot: MacroSlot) -> Optional[Tuple[str, str]]:
-    """(system, program as typed) of a macro that opens a program. Each system's launcher has shortcuts of its
-    own, so the steps say what the macro was made for, and nothing has to be kept beside them."""
+    """(system, program as typed) of a macro that opens a program. The launcher's shortcut says what the macro was
+    made for, and nothing has to be kept beside it. KDE and GNOME have the same one: then it is the first of them,
+    see same_launcher()."""
     from .keyboard_layouts import typed_slot
 
     for system in SYSTEMS:
@@ -308,6 +309,11 @@ def program_of(slot: MacroSlot) -> Optional[Tuple[str, str]]:
         if started:
             return system, started[1]
     return None
+
+
+def same_launcher(one: str, two: str) -> bool:
+    """A macro that opens a program on one of these systems does so on the other, too."""
+    return LAUNCHERS[one][1:] == LAUNCHERS[two][1:]
 
 
 def with_program(slot: MacroSlot, program: str) -> MacroSlot:
@@ -330,7 +336,7 @@ def convert_macro(slot: MacroSlot, source: str, target: str) -> Tuple[MacroSlot,
     made_for = program_of(slot)
     if made_for and source != target:
         system, program = made_for
-        if system == target:
+        if same_launcher(system, target):
             return slot, UNCHANGED, "", program
         started = _launch(slot.steps, system)
         if started is None:

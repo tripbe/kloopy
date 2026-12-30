@@ -16,14 +16,14 @@ COPY_WINDOW_S = 1.5  # a clipboard change this soon after a Copy gesture is the 
 
 
 def is_copy_code(code: int) -> bool:
-    """Ctrl+C, Cmd+C, Ctrl+Insert or the Copy key."""
+    """Ctrl+C, Ctrl+Shift+C (terminals), Cmd+C, Ctrl+Insert or the Copy key."""
     from .keycodes import parse_keycode
 
     if not code:
         return False
     if code == 0x007C:  # the Copy key (HID usage 0x7C, QMK KC_COPY)
         return True
-    for name in ("LCTL(KC_C)", "RCTL(KC_C)", "LGUI(KC_C)", "RGUI(KC_C)", "LCTL(KC_INS)"):
+    for name in ("LCTL(KC_C)", "RCTL(KC_C)", "LGUI(KC_C)", "RGUI(KC_C)", "LCTL(KC_INS)", "LCS(KC_C)"):
         try:
             if code == parse_keycode(name):
                 return True

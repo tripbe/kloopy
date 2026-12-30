@@ -62,11 +62,11 @@ separate parts, instead of spread through the app. Decided 2026-12-30: data file
 people's, checked like the keyboard layouts and ring themes (DECISIONS 23). What needs code stays in Kloopy; plugins with
 code would need a security concept first. The code cleanup it waited for is done.
 
-Done: one file per system for the shortcuts and the launcher (`kloopy/data/systems`, DECISIONS 25).
+Done: one file per system for the shortcuts and the launcher (`kloopy/data/systems`, DECISIONS 25): KDE, GNOME, Windows and
+macOS. GNOME's keys are from its own source (settings schemas, 2026-12), not tried on a GNOME desktop yet.
 
-- Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
-  Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
-  Shift (needs new firmware).
+Copy and paste in terminals: solved with "Layers for programs" and two ready-made actions (Ctrl+Shift+C, Ctrl+Shift+V).
+On systems without "Layers for programs" they need a button of their own.
 
 ## Carried over to 0.8 (0.7.1 is skipped, decided 2026-12-29)
 

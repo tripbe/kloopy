@@ -173,7 +173,12 @@ def _editing_actions() -> List[KeyAction]:
         },
     )
     items = [KeyAction(i.label, i.code, (cat, i.path[1])) for i in items]
-    items[3:3] = [KeyAction("Select All (Ctrl+A)", QK_LCTL | 0x0004, (cat, "Clipboard"))]
+    items[3:3] = [
+        KeyAction("Select All (Ctrl+A)", QK_LCTL | 0x0004, (cat, "Clipboard")),
+        # Ctrl+C there ends the running program
+        KeyAction("Copy in a terminal (Ctrl+Shift+C)", QK_LCTL | QK_LSFT | 0x0006, (cat, "Clipboard"), "console konsole"),
+        KeyAction("Paste in a terminal (Ctrl+Shift+V)", QK_LCTL | QK_LSFT | 0x0019, (cat, "Clipboard"), "console konsole"),
+    ]
     items += [
         KeyAction("Save (Ctrl+S)", QK_LCTL | 0x0016, (cat, "Common")),
         KeyAction("Find (Ctrl+F)", QK_LCTL | 0x0009, (cat, "Common"), "search"),

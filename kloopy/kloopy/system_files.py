@@ -26,7 +26,7 @@ MAX_KEYS = 4  # for one action
 WAIT_MS = (50, 5000)
 KEYS = ("kloopy_system", "name", "launcher", "shortcuts", "instead")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
-SHIPPED = ("kde", "windows", "macos")  # also the order in lists
+SHIPPED = ("kde", "gnome", "windows", "macos")  # also the order in lists
 
 
 class SystemFileError(ValueError):

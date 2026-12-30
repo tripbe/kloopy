@@ -3109,6 +3109,11 @@ class WheelUiTests(unittest.TestCase):
         self.assertEqual(client.read_wheels().layers[3].right_mode, WHEEL_MODE_VOLUME)
         self.assertIn("Vol+", win.canvas._wheel_turn_labels[7])
         self.assertTrue(win._wheel_preset_buttons["Volume"].isChecked())
+        from unittest import mock
+        with mock.patch("kloopy.platform_support.os_name", return_value="macos"):
+            win._rebuild_wheel_presets()
+            self.assertIn("Cmd", win._wheel_preset_buttons["Zoom"].toolTip())
+        win._rebuild_wheel_presets()
         win._wheel_preset_buttons["Zoom"].click()
         wl = client.read_wheels().layers[3]
         self.assertEqual(wl.right_mode, WHEEL_MODE_CUSTOM_KEYS)

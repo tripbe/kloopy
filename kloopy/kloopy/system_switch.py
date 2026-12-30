@@ -19,7 +19,7 @@ import os
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import convert_system as cs
 from .macros import MacroError, MacroStep, make_private
@@ -50,21 +50,43 @@ class Memory:
 
 # ---- which system a setup is for ----
 
-def likely_systems(profile) -> List[str]:
-    """The system most of its shortcuts belong to, several if they are split evenly, none if they say nothing. Only
-    shortcuts count that mean the same thing on every system that has them, or that exist on one system only."""
+_ALONE = range(0xE0, 0xE8)  # a modifier by itself: the overview on GNOME, but every system has a use for the key
+
+
+def _votes(profile, systems: Tuple[str, ...]) -> Counter:
+    """How many of its shortcuts say each system. Only those count that mean the same thing on every one of `systems`
+    that has them, or that exist on one of them only."""
     votes: Counter = Counter()
     for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries:
         if e.kind == "macro":
             started = cs.program_of(profile.macros[e.index])
             if started:
-                votes[started[0]] += 1
+                votes.update(s for s in systems if cs.same_launcher(started[0], s))
             continue
-        has = {system: a.name for a in cs.ACTIONS for system in cs.SYSTEMS if e.old in a.keys[system]}
-        if has and len(has) < len(cs.SYSTEMS) and len(set(has.values())) == 1:
-            for system in has:
-                votes[system] += 1
-    return [s for s in cs.SYSTEMS if votes[s] and votes[s] == max(votes.values())]
+        if e.old in _ALONE:
+            continue
+        has = {system: a.name for a in cs.ACTIONS for system in systems if e.old in a.keys[system]}
+        if has and len(has) < len(systems) and len(set(has.values())) == 1:
+            votes.update(has.keys())
+    return votes
+
+
+def likely_systems(profile) -> List[str]:
+    """The system most of its shortcuts belong to, several if they are split evenly, none if they say nothing.
+
+    KDE and GNOME have much in common and use a few keys for different things (Meta+Page Up), so each is compared with
+    the other systems on its own: GNOME can't make a setup for KDE, Windows or macOS look unclear. If both come out on
+    top, the one that knows more of the shortcuts is it."""
+    votes = _votes(profile, tuple(s for s in cs.SYSTEMS if s != cs.GNOME))
+    votes[cs.GNOME] = _votes(profile, tuple(s for s in cs.SYSTEMS if s != cs.LINUX))[cs.GNOME]
+    best = [s for s in cs.SYSTEMS if votes[s] and votes[s] == max(votes.values())]
+    if cs.LINUX in best and cs.GNOME in best:
+        old = [e.old for e in cs.convert_setup(profile, cs.LINUX, cs.LINUX).entries if e.kind != "macro"
+               and e.old not in _ALONE]
+        knows = {s: sum(any(code in a.keys[s] for a in cs.ACTIONS) for code in old) for s in (cs.LINUX, cs.GNOME)}
+        if knows[cs.LINUX] != knows[cs.GNOME]:
+            best.remove(min(knows, key=lambda s: knows[s]))
+    return best
 
 
 def system_of(profile, here: Optional[str] = None) -> Optional[str]:

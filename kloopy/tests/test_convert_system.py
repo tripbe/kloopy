@@ -86,9 +86,24 @@ class MacroTests(unittest.TestCase):
                     continue
                 slot = MacroSlot("x", launch_steps("vlc", source))
                 new, status, reason, program = c.convert_macro(slot, source, target)
+                if c.same_launcher(source, target):  # KDE and GNOME
+                    self.assertEqual((slot, c.UNCHANGED, "vlc"), (new, status, program))
+                    continue
                 self.assertEqual((c.CHECK, c.PROGRAM, "vlc"), (status, reason, program))
                 self.assertEqual([(s.kind, s.value) for s in launch_steps("vlc", target) if s.kind != "delay"],
                                  [(s.kind, s.value) for s in new.steps if s.kind != "delay"])
+
+    def test_gnome(self):
+        def becomes(key, source, target):
+            f = c.convert_key(k(key), source, target)
+            return f.status, f.code
+        self.assertEqual((c.CONVERTED, k("LGUI(KC_PGUP)")), becomes("LCG(KC_LEFT)", L, c.GNOME))
+        self.assertEqual((c.CONVERTED, k("LGUI(KC_UP)")), becomes("LGUI(KC_PGUP)", L, c.GNOME))  # maximize
+        self.assertEqual((c.CONVERTED, k("KC_LGUI")), becomes("LGUI(KC_W)", L, c.GNOME))  # overview
+        self.assertEqual((c.UNCHANGED, k("KC_LGUI")), becomes("KC_LGUI", c.GNOME, W))  # there it is the Start menu
+        self.assertEqual(c.CHECK, becomes("LGUI(KC_D)", L, c.GNOME)[0])  # GNOME has no key for the desktop
+        self.assertEqual("Overview (Super)", c._text(k("KC_LGUI"), c.GNOME, "Overview"))
+        self.assertEqual("Super+H", c.key_text(k("LGUI(KC_H)"), c.GNOME))
 
     def test_longer_waits_stay(self):
         steps = [MacroStep("delay", 2000) if s.kind == "delay" else s for s in launch_steps("vlc", L)]
@@ -103,7 +118,8 @@ class MacroTests(unittest.TestCase):
 
     def test_steps_say_the_system(self):
         for s in c.SYSTEMS:
-            self.assertEqual((s, "vlc"), c.program_of(MacroSlot("", launch_steps("vlc", s))))
+            first = c.LINUX if s == c.GNOME else s
+            self.assertEqual((first, "vlc"), c.program_of(MacroSlot("", launch_steps("vlc", s))))
         slot = MacroSlot("", launch_steps("vlc", W))
         self.assertEqual((slot, c.UNCHANGED), c.convert_macro(slot, L, W)[:2])  # it is for Windows already
         self.assertIsNone(c.program_of(MacroSlot("", launch_steps("vlc", L) + [MacroStep("tap", 4)])))

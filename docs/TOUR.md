@@ -464,6 +464,10 @@ leave it. A layer you chose with a button stays until the next program from the 
 switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
 without the ring, and nothing is stored on the trackball.
 
+**Copy and paste in a terminal:** Ctrl+C ends the running program there. The actions "Copy in a terminal" and "Paste in a
+terminal" (Ctrl+Shift+C and Ctrl+Shift+V) are under Editing. Put them on a layer of their own and choose that layer for your
+terminal in "Layers for programs"; then the same button copies everywhere.
+
 **Learn gestures** in the tray menu keeps the guide open while you try your gestures; any trackball button ends it. A
 setting decides whether their actions are carried out meanwhile. The guide can also show the name of the action after a
 quick gesture, and the layer's name when a wheel switches layers, each for a moment; both are in its settings.

@@ -210,7 +210,6 @@ class WheelBoxMixin:
             self._set_wheel_turn(preset.mode)
 
     def _rebuild_wheel_presets(self) -> None:
-        from .macro_presets import system_for_this_computer
         from .wheel_presets import wheel_presets
         grid = self.wheel_preset_grid
         while grid.count():
@@ -218,7 +217,7 @@ class WheelBoxMixin:
             if w is not None:
                 w.deleteLater()
         base = 1 if (self._has_custom_fw and self.custom_fw_panel.cfg.hardware.left_handed) else 0
-        presets = wheel_presets(system_for_this_computer(), kde=platform_support.desktop() == "kde",
+        presets = wheel_presets(platform_support.os_name(), kde=platform_support.desktop() == "kde",
                                 base_layer=self.current_layer == base,
                                 layer_step=self._fw_has("has_layer_step"))
         self._wheel_preset_buttons = {}

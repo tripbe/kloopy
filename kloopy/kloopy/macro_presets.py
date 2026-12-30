@@ -169,7 +169,7 @@ def system_for_this_computer() -> str:
         return "Windows"
     if platform_support.IS_MACOS:
         return "macOS"
-    return "KDE / Linux"
+    return "GNOME" if platform_support.desktop() == "gnome" else "KDE / Linux"
 
 
 # How each system starts a program by name: what to call that, the shortcut, and how long it takes to open

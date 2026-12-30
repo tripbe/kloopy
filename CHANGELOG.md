@@ -30,6 +30,12 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gesture guide: the ring held open no longer greys out** while the ball rests, which made it look switched off. Fading
   it is now a setting ("Fade the ring held open while the ball rests"), and then it stays more visible than before. With
   Esc taken, the ring says "Esc to end".
+- **Copy and paste in a terminal** (Ctrl+Shift+C, Ctrl+Shift+V) are ready-made actions. With "Layers for programs" the same
+  button can copy in a terminal, too, without ending the running program.
+- **GNOME's own shortcuts:** Kloopy can convert a setup to and from GNOME, and on GNOME it offers macros, Tap / Hold actions
+  and system switching that fit. GNOME used to be treated like KDE.
+- Fixed: on a Mac the wheel's quick choices "Zoom" and "Undo / Redo" used Ctrl instead of Cmd, and on Windows "Redo" was
+  the wrong shortcut.
 - **Separate vertical speed** (firmware): the pointer can move slower or faster up and down than sideways, from 25 % to
   250 %. Slow movements aren't lost. 100 % is as before.
 - **Steadier acceleration** (firmware): the acceleration can go by an average of the last few milliseconds instead of each

@@ -49,7 +49,7 @@ class SystemFileTests(unittest.TestCase):
     def test_kloopys_own(self):
         ids = {row[0] for row in cs.ACTION_NAMES}
         self.assertEqual(len(ids), len(cs.ACTION_NAMES))
-        self.assertEqual(tuple(sf.BUILT_IN), ("KDE / Linux", "Windows", "macOS"))
+        self.assertEqual(tuple(sf.BUILT_IN), ("KDE / Linux", "GNOME", "Windows", "macOS"))
         used = set()
         for f in sf.BUILT_IN.values():
             self.assertFalse(f.ignored)
