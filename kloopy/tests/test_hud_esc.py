@@ -96,8 +96,8 @@ class EscTests(unittest.TestCase):
         with mock.patch.object(self.link.client, "set_learning", side_effect=OSError("gone")):
             self.ctl.esc_pressed()
         self.assertIs(self.ctl._held, self.link)
-        self.assertTrue(self.esc.held)
-        self.assertIn("couldn't be switched off", " ".join(self.ring.hint))
+        self.assertFalse(self.esc.held)  # other programs mustn't go without it for nothing
+        self.assertIn("press a trackball button", " ".join(self.ring.hint))
 
     def test_learn_mode_ends_with_esc_too(self):
         self.auto(cc.AUTO_LEARN)

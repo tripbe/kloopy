@@ -176,7 +176,7 @@ damaged shows Dark too, and works again once it is back.
 With gestures without a held button (Gestures on / off, or Learn gestures from the tray), the
 ring stays open. **Esc** then switches those gestures off on the trackball and closes the ring;
 hiding the ring alone wouldn't stop the ball from making gestures. If the trackball doesn't
-take it, the ring says so and stays. Setting: **Esc closes the ring held open**, on by default.
+take it, the ring says so and stays, and other programs get Esc back. Setting: **Esc closes the ring held open**, on by default.
 
 - Esc is taken only while that ring is on the screen, never while the gesture button is held,
   and only plain Esc. While it is taken, other programs don't get Esc.

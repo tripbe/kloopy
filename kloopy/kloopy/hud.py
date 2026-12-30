@@ -165,8 +165,8 @@ class HudController(QObject):
     learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
     learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
     quit_wanted = pyqtSignal()  # neither the guide nor switching layers by program is on: the process quits
-    _app_switched = pyqtSignal(str, int, bool, str)
-    _esc_done = pyqtSignal(str, bool, str)  # from a thread: (trackball key, ok, problem)  # from a thread: (trackball key, layer, ok, problem)
+    _app_switched = pyqtSignal(str, int, bool, str)  # from a thread: (trackball key, layer, ok, problem)
+    _esc_done = pyqtSignal(str, bool, str)  # from a thread: (trackball key, ok, problem)
 
     def __init__(
         self,
@@ -307,9 +307,11 @@ class HudController(QObject):
             log.info("%s: gestures switched off with Esc", link.log_name())
             self.close_held()
             self._open_waiting_held()
-        else:  # say so, and leave the ring: the ball still makes gestures
+        else:  # say so, and leave the ring: the ball still makes gestures. Other programs get Esc back
+            if self.esc is not None:
+                self.esc.release()
             log.warning("Esc: gestures not switched off: %s", problem)
-            self.ring.set_hint(("Esc: the gestures couldn't be switched off",))
+            self.ring.set_hint(("Esc didn't work:", "press a trackball button"))
 
     # -- what runs --
 
