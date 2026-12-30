@@ -163,6 +163,7 @@ class HudController(QObject):
     layer_changed = pyqtSignal(object)     # DeviceLink whose active layer changed (tray)
     learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
     learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
+    _app_switched = pyqtSignal(str, int, bool, str)  # from a thread: (trackball key, layer, ok, problem)
 
     def __init__(
         self,
@@ -212,6 +213,15 @@ class HudController(QObject):
         self._stats: Dict[str, float] = {}
         self._copy_from: tuple = (None, 0.0)     # (link, until) after a Copy gesture
         self._pending_message: Optional[tuple] = None  # a layer message waiting for the ring to go
+        # a layer for the app in front (hud_apps): the rules, the app now, and what was switched
+        from .hud_apps import AppLayerChoice, load_rules
+
+        self.app_rules = load_rules()
+        self._app_ids: tuple = ()
+        self._app_choice = AppLayerChoice()
+        self._app_waiting = False  # the app changed during a gesture: switch once it is over
+        self._app_problems: set = set()  # each problem is logged once
+        self._app_switched.connect(self._app_done)
 
     def start(self) -> None:
         if not self.settings.enabled:  # paused: no trackball opened, no events asked for
@@ -271,7 +281,10 @@ class HudController(QObject):
     # -- devices --
 
     def scan(self) -> None:
+        added = False
         for link in self._open_devices(self.links):
+            added = True
+            self._app_choice.forget(link.key)
             self.links[link.key] = link
             link.want_icons = self.settings.icons != "names"
             link.keep_lease = self.paused
@@ -289,6 +302,8 @@ class HudController(QObject):
                 reader.layer.connect(self._on_reader_layer)
                 self.readers[link.key] = reader
                 reader.start()
+        if added:
+            self._apply_app_layers()  # a trackball just connected gets the app's layer too
         polled = any(v is not None and k not in self.readers for k, v in self.links.items())
         for t in (self._poll, self._renew):  # only links without a reader thread are polled
             if polled and not t.isActive():
@@ -312,6 +327,66 @@ class HudController(QObject):
             # how long the event waited between the reader and here (a backlog shows here)
             self._stats["delay"] = max(self._stats.get("delay", 0.0), time.monotonic() - read_at)
         self.handle(link, ev)
+
+    # -- a layer for the app in front (hud_apps) --
+
+    def app_in_front(self, ids: tuple) -> None:
+        """Another app is in front (its ids, never logged): switch to its layer."""
+        self._app_ids = tuple(ids)
+        self._apply_app_layers()
+
+    def _apply_app_layers(self) -> None:
+        if not self.app_rules.apps or not self._app_ids or self.paused:
+            return
+        if self._active is not None or self._held is not None:
+            self._app_waiting = True  # never during a gesture
+            return
+        for key, link in list(self.links.items()):
+            tel = getattr(link, "telemetry", None) if link is not None else None
+            if tel is None or not tel.can_set_layer:
+                continue
+            layer = self._app_choice.target(key, self.app_rules, self._app_ids, link.active_layer)
+            info = getattr(link.device, "info", None)
+            if layer is None or (info is not None and layer >= info.layer_count):
+                continue
+            if key not in self.readers:  # this thread owns the device
+                from .custom_channel import RT_TARGET_LAYER
+
+                try:
+                    link.client.set_runtime(RT_TARGET_LAYER, layer)
+                    self._app_done(key, layer, True, "")
+                except Exception as exc:
+                    self._app_done(key, layer, False, str(exc))
+                continue
+            path = getattr(link.device, "device_path", None)
+
+            def work(key=key, layer=layer, path=path) -> None:
+                from .hud_apps import switch_layer
+
+                ok, problem = switch_layer(layer, path)
+                self._app_switched.emit(key, layer, ok, problem)
+
+            threading.Thread(target=work, daemon=True).start()
+
+    def _app_after_gesture(self) -> None:
+        if self._app_waiting:
+            self._app_waiting = False
+            self._apply_app_layers()
+
+    def _app_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
+        link = self.links.get(key)
+        if link is None:
+            return
+        if not ok:
+            if problem not in self._app_problems:
+                self._app_problems.add(problem)
+                log.warning("Layer for the app in front: %s", problem)
+            return
+        self._app_choice.switched(key, layer)
+        if link.active_layer != layer:
+            link.active_layer = layer
+            self.layer_changed.emit(link)
+        log.info("%s: layer %d for the app in front", link.log_name(), layer)
 
     def settings_for(self, link: Optional[DeviceLink]) -> HudSettings:
         """The settings for this trackball (its own values on top of those for all)."""
@@ -469,6 +544,12 @@ class HudController(QObject):
         with the new layout; reading at the gesture (and again at the one after, as the age
         check allows) catches up. A trackball without a reader thread is read here at once,
         as this thread owns it."""
+        from .hud_apps import load_rules
+
+        rules = load_rules()
+        if rules != self.app_rules:
+            self.app_rules = rules
+            self._apply_app_layers()
         for key, link in list(self.links.items()):
             if link is None:
                 continue
@@ -618,6 +699,7 @@ class HudController(QObject):
         link, was_active = self._active, self._active is not None
         self._active = None
         self._poll.setInterval(IDLE_POLL_MS)
+        self._app_after_gesture()
         if was_active:
             self._log_gesture(ev)
         if not self._shown:  # quick gesture: the ring never appeared
@@ -908,6 +990,7 @@ class HudController(QObject):
         self._held = self._active = None
         self._idle.stop()
         self._poll.setInterval(IDLE_POLL_MS)
+        self._app_after_gesture()
         if not self._flash.isActive():
             self.ring.fade_out()
 
@@ -1306,6 +1389,21 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
+    apps = None
+    if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
+        from .hud_apps import KWinActiveApp
+
+        def watch_apps(_=None) -> None:  # the KWin script only while there are rules
+            nonlocal apps
+            if apps is None and ctl.app_rules.apps:
+                apps = KWinActiveApp()
+                if apps.ok:
+                    apps.changed.connect(ctl.app_in_front)
+                    app.aboutToQuit.connect(apps.stop)
+                    log.info("A layer for the app in front: on")
+        watch_apps()
+        watcher.directoryChanged.connect(watch_apps)
+        watcher.fileChanged.connect(watch_apps)
     clipboard = ClipboardWatcher(app)
     if clipboard.ok:
         ctl.attach_clipboard(clipboard)  # "Copied" (it never reads what was copied)
