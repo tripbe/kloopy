@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PyQt6.QtCore import QObject, pyqtSignal  # noqa: E402
 
 from kloopy import hud, platform_support  # noqa: E402
-from kloopy import hud_link  # noqa: E402
+from kloopy import hud_clipboard, hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
@@ -161,7 +161,7 @@ class CopiedSettingsTests(unittest.TestCase):
 
 class ClipboardWatcherTests(unittest.TestCase):
     def test_signals_close_together_count_once(self):
-        with mock.patch.object(hud, "clipboard_source", return_value=""):
+        with mock.patch.object(hud_clipboard, "clipboard_source", return_value=""):
             w = hud.ClipboardWatcher()
         self.assertFalse(w.ok)
         got = []
@@ -178,7 +178,7 @@ class ClipboardWatcherTests(unittest.TestCase):
             if not wayland:
                 env["WAYLAND_DISPLAY"] = ""
             with mock.patch.object(platform_support, "desktop", return_value=desktop), \
-                 mock.patch.object(hud, "_klipper_running", return_value=klipper), \
+                 mock.patch.object(hud_clipboard, "_klipper_running", return_value=klipper), \
                  mock.patch.object(platform_support, "IS_WINDOWS", win), \
                  mock.patch.object(platform_support, "IS_LINUX", linux), \
                  mock.patch.dict(os.environ, env):
