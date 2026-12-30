@@ -117,6 +117,24 @@ def load_rules(path: Optional[Path] = None) -> AppRules:
         return AppRules(apps={})
 
 
+def save_rules(rules: AppRules, path: Optional[Path] = None) -> None:
+    """Write the rules; only what load_rules would take. The guide reads them when the file changes."""
+    path = path or rules_path()
+    clean = rules_from_dict({"apps": rules.apps, "otherwise": rules.otherwise})
+    platform_support.make_private(path.parent)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"apps": clean.apps, "otherwise": clean.otherwise}, indent=2, ensure_ascii=False) + "\n",
+                   encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def app_id(program_id: str) -> Optional[str]:
+    """The rule's app id for an installed program (installed_programs.Program.ident, "org.kde.konsole.desktop"),
+    or for a typed one; None if it can't be one."""
+    text = program_id.strip().removesuffix(".desktop").lower()
+    return text if _ID_RE.fullmatch(text) else None
+
+
 class AppLayerChoice:
     """What to switch each trackball to when the app in front changes. It remembers the layer
     it switched each trackball to, so it can tell a layer chosen by hand from its own."""

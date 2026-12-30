@@ -215,5 +215,28 @@ class KWinScriptTests(unittest.TestCase):
         self.assertEqual(got, [("org.kde.konsole", "konsole"), ("vlc",)])
 
 
+
+class SavingTests(unittest.TestCase):
+    def test_what_is_saved_reads_back(self):
+        import tempfile
+        from pathlib import Path
+
+        from kloopy import hud_apps as ha
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "new" / ha.APP_LAYERS_FILE
+            for rules in (ha.AppRules({"vlc": "Media", "org.kde.konsole": 2}, None), ha.AppRules({}, "Büro"), ha.AppRules()):
+                ha.save_rules(rules, path)
+                self.assertEqual(ha.load_rules(path), rules)
+                self.assertEqual([p.name for p in path.parent.iterdir()], [ha.APP_LAYERS_FILE])
+            ha.save_rules(ha.AppRules({"../x": 1, "vlc": 99}, 0), path)
+            self.assertEqual(ha.load_rules(path).apps, {})
+
+    def test_the_id_of_a_program(self):
+        from kloopy.hud_apps import app_id
+
+        self.assertEqual([app_id(t) for t in ("org.kde.konsole.desktop", " VLC ", "", "../x", "a b")],
+                         ["org.kde.konsole", "vlc", None, None, None])
+
 if __name__ == "__main__":
     unittest.main()
