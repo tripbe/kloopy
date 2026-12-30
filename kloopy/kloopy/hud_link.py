@@ -123,6 +123,9 @@ class DeviceLink:
         self.serial = serial  # USB serial number: finds the user's name for it; never logged
         self.keep_lease = False  # stop() leaves the event lease running (guide paused for training)
         self._canvas = None  # the trackball drawn for the panel's picture, made once
+        # only for switching layers by program (the guide shows nothing): no event lease, no
+        # reader thread, no labels; the active layer is read when needed
+        self.quiet = False
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -154,6 +157,14 @@ class DeviceLink:
         """Check the firmware, read the labels and ask for events. False = no events."""
         # strict: no answer (twice) raises, so one lost reply isn't taken for "no events"
         tel = self.client.probe_telemetry(strict=True)
+        if self.quiet:  # Kloopy's firmware is enough; the layer switch is checked when used
+            if tel is None:
+                return False
+            self.telemetry, self.active_layer = tel, tel.active_layer
+            model_id = self.device.model.model_id
+            self.layer_names = layer_names_with_defaults(self.device.model,
+                                                         load_layer_names(model_id, serial=self.serial))
+            return True
         if tel is None or not tel.has_events:
             return False
         self.telemetry = tel
@@ -165,9 +176,19 @@ class DeviceLink:
     def renew(self) -> bool:
         """Polled links: the lease and the labels (a reader thread renews the lease alone and
         refreshes the labels when a gesture starts). True when the active layer changed."""
+        if self.quiet:
+            return self.read_layer()
         changed = self.renew_lease()
         self.refresh_labels()
         return changed
+
+    def read_layer(self) -> bool:
+        """The active layer, read now (quiet links: no events tell it). True when it changed."""
+        tel = self.client.probe_telemetry()
+        if tel is None or tel.active_layer == self.active_layer:
+            return False
+        self.active_layer = tel.active_layer
+        return True
 
     def renew_lease(self) -> bool:
         """Renew the event lease and read the active layer (one more exchange). True when the
@@ -502,7 +523,7 @@ class DeviceLink:
 
     def stop(self) -> None:
         try:
-            if not self.keep_lease:  # another program (Kloopy's training) may be using it
+            if not self.keep_lease and not self.quiet:  # another program (Kloopy's training) may be using it
                 self.client.request_events(0)
         except Exception:
             pass
@@ -597,9 +618,9 @@ class LinkReader(QThread):
         link.stop()  # asked to stop: release the lease and close, from the owning thread
 
 
-def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLink]:
+def _open_real_devices(known: Dict[str, Optional[DeviceLink]], quiet: bool = False) -> List[DeviceLink]:
     """Open connected trackballs that aren't linked yet (known: path -> link, or None for
-    one whose firmware has no events)."""
+    one whose firmware has no events). quiet: only for switching layers by program (no events)."""
     from .hid_device import HidDeviceError, PloopyDevice, list_connected_ploopy_devices
 
     links = []
@@ -615,11 +636,13 @@ def _open_real_devices(known: Dict[str, Optional[DeviceLink]]) -> List[DeviceLin
         try:
             dev.connect()
             link = DeviceLink(dev, d.path, getattr(d, "serial", "") or "")
+            link.quiet = quiet
             if link.start():
                 log.info("Gesture guide: %s", link.log_name())
                 links.append(link)
             else:
-                log.info("%s: firmware without gesture events", link.log_name())
+                log.info("%s: %s", link.log_name(), "no answer from Kloopy's firmware" if quiet
+                         else "firmware without gesture events")
                 known[d.path] = None  # don't ask again for a while, or until it is replugged
                 _NO_EVENTS[d.path] = (getattr(d, "serial", "") or "", time.monotonic())
                 dev.close()

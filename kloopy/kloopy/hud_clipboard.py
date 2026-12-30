@@ -61,6 +61,21 @@ class ClipboardWatcher(QObject):
             self.ok = True
         self.how = how if self.ok else ""
 
+    def stop(self) -> None:
+        """Stop watching (the guide was switched off)."""
+        if self.how == "klipper":
+            from PyQt6.QtDBus import QDBusConnection
+
+            QDBusConnection.sessionBus().disconnect("org.kde.klipper", "/klipper", "org.kde.klipper.klipper",
+                                                    "clipboardHistoryUpdated", self._signal)
+        elif self.how == "qt":
+            try:
+                QGuiApplication.clipboard().dataChanged.disconnect(self._signal)
+            except TypeError:
+                pass
+        self._collapse.stop()
+        self.ok, self.how = False, ""
+
     @pyqtSlot()
     def _signal(self) -> None:
         if not self._collapse.isActive():

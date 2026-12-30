@@ -13,7 +13,7 @@ from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import platform_support
-from .hud_settings import HudSettings, load_settings, save_settings
+from .hud_settings import HudSettings
 from .hud_link import DeviceLink, link_label
 
 log = logging.getLogger("kloopy.hud")
@@ -47,9 +47,11 @@ class HudTray(QObject):
         self._icon_paused = QIcon(self._icon_on.pixmap(64, 64, QIcon.Mode.Disabled))
         self.icon = QSystemTrayIcon(self._icon_on, self)
         menu = QMenu()
-        self.act_show = menu.addAction("Show the gesture guide")
+        # Pause: in memory only (the icon stays, so it can be resumed here); switching the
+        # guide off for good is a setting (Settings…, or Kloopy), and then the process may quit
+        self.act_show = menu.addAction("Pause the gesture guide")
         self.act_show.setCheckable(True)
-        self.act_show.toggled.connect(self._toggle_shown)
+        self.act_show.toggled.connect(self._toggle_paused)
         menu.addAction("Settings…").triggered.connect(self.open_settings)
         menu.addSeparator()
         # one icon for both: Kloopy's entries too; everything that writes stays in Kloopy
@@ -67,7 +69,8 @@ class HudTray(QObject):
         ctl.learning_changed.connect(self._learning_changed)
         ctl.learning_result.connect(self._learning_result)
         self.layer_result.connect(self._layer_switched)
-        menu.addAction("Quit the gesture guide").triggered.connect(app.quit)
+        self.act_quit = menu.addAction("Quit the gesture guide")
+        self.act_quit.triggered.connect(app.quit)
         self._menu = menu  # keep it alive
         # names given in Kloopy meanwhile: read again whenever the menu opens
         menu.aboutToShow.connect(lambda: self.sync(self._ctl.settings))
@@ -83,12 +86,17 @@ class HudTray(QObject):
         _timer(self, NOTHING_FOUND_MS, self._nothing_found, single=True).start()
 
     def sync(self, settings: HudSettings) -> None:
+        shows = settings.enabled  # else the process runs only for switching layers by program
+        self.act_show.setText("Pause the gesture guide" if shows else "Pause switching layers by program")
+        self.act_quit.setText("Quit the gesture guide" if shows else "Quit switching layers by program")
         self.act_show.blockSignals(True)
-        self.act_show.setChecked(settings.enabled)
+        self.act_show.setChecked(self._paused())
         self.act_show.blockSignals(False)
         self.icon.setToolTip(self.tooltip(settings))
         self.icon.setIcon(self._current_icon(settings))
         self._fill_trackballs()
+        for entries in self._entries():  # learning shows the ring; the flat entries may be hidden (several)
+            entries.act_learn.setVisible(shows and entries.act_layer0.isVisible())
         self.icon.setVisible(settings.show_icon)
 
     def _layer_changed(self, link: "DeviceLink") -> None:
@@ -208,9 +216,12 @@ class HudTray(QObject):
         link = self._layer_link
         return link if link is not None and self._ctl.links.get(link.key) is link else None
 
+    def _paused(self) -> bool:
+        return bool(getattr(self._ctl, "suspended", False))
+
     def _current_icon(self, settings: HudSettings) -> QIcon:
         icon = self._base_icon(settings)
-        if not settings.enabled:
+        if not settings.enabled or self._paused():
             return icon
         mode = next((v.ball_mode for v in getattr(self._ctl, "links", {}).values()
                      if v is not None and getattr(v, "ball_mode", 0)), 0)
@@ -222,7 +233,7 @@ class HudTray(QObject):
         return self._mode_icon
 
     def _base_icon(self, settings: HudSettings) -> QIcon:
-        if not settings.enabled:
+        if self._paused():
             return self._icon_paused
         link = self._followed_link()
         if settings.tray_layer and link is not None:
@@ -236,11 +247,18 @@ class HudTray(QObject):
         return self._icon_on
 
     def tooltip(self, settings: HudSettings) -> str:
-        if not settings.enabled:
-            return "Kloopy gesture guide (paused)"
+        name = "Kloopy gesture guide" if settings.enabled else "Kloopy: switching layers by program"
+        if self._paused():
+            return f"{name} (paused)"
         n = getattr(self._ctl, "live_count", None)
         if n is None:
-            return "Kloopy gesture guide"
+            return name
+        if not settings.enabled:  # only switching: no gesture events, the layers count
+            text = name + (f": {n} trackball{'s' if n != 1 else ''}" if n else ": no trackball with Kloopy's firmware")
+            for link in self._live_links():
+                layer = link.active_layer
+                text += f"\n{link_label(self._ctl.links, link)}: L{layer} · {link.layer_title(layer)}"
+            return text
         if n == 0:
             return ("Kloopy gesture guide: no trackball with gesture events "
                     "(firmware without the guide option?)")
@@ -256,7 +274,7 @@ class HudTray(QObject):
         return text
 
     def _nothing_found(self) -> None:
-        if (self._ctl.settings.enabled and self.icon.isVisible()
+        if (self._ctl.settings.enabled and not self._paused() and self.icon.isVisible()
                 and getattr(self._ctl, "live_count", 1) == 0):
             self.icon.showMessage(
                 "Kloopy gesture guide",
@@ -264,11 +282,10 @@ class HudTray(QObject):
                 "“On-screen gesture guide support” (on by default since 0.3.0).",
                 QSystemTrayIcon.MessageIcon.Information, 8000)
 
-    def _toggle_shown(self, on: bool) -> None:
-        s = load_settings(self._path)
-        s.enabled = on
-        save_settings(s, self._path)  # the file watcher applies it (and Kloopy's dialog sees it)
-        self._ctl.apply_settings(s)
+    def _toggle_paused(self, on: bool) -> None:
+        """Pause for now: nothing shows and nothing switches until resumed or the guide starts
+        again. Nothing is saved, so the guide doesn't quit and Kloopy's settings stay."""
+        self._ctl.set_suspended(on)
 
     def _activated(self, reason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

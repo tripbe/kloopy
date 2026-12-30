@@ -308,14 +308,17 @@ class HudTrayAndPanelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "hud.json"
             tray = hud.HudTray(self.ctl, path, QApplication.instance())
-            self.assertTrue(tray.act_show.isChecked())
-            tray.act_show.setChecked(False)                # Pause from the menu
-            self.assertFalse(hud.load_settings(path).enabled)
+            self.assertFalse(tray.act_show.isChecked())
+            self.assertEqual(tray.act_show.text(), "Pause the gesture guide")
+            tray.act_show.setChecked(True)                 # Pause from the menu: in memory only
+            self.assertFalse(path.exists())                # nothing saved: the guide doesn't quit
+            self.assertTrue(self.ctl.suspended)
             self.assertEqual(self.ctl.links, {})
             self.assertIn("paused", tray.icon.toolTip())
             self.assertEqual(tray.icon.icon().cacheKey(), tray._icon_paused.cacheKey())  # greyed
-            tray.act_show.setChecked(True)
-            self.assertTrue(hud.load_settings(path).enabled)
+            tray.act_show.setChecked(False)
+            self.assertFalse(self.ctl.suspended)
+            self.assertTrue(self.ctl.links)
             self.assertIn("1 trackball with gesture events", tray.icon.toolTip())
             self.ctl.live_count = 0
             self.assertIn("no trackball", tray.tooltip(self.ctl.settings))

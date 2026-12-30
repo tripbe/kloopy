@@ -164,6 +164,7 @@ class HudController(QObject):
     layer_changed = pyqtSignal(object)     # DeviceLink whose active layer changed (tray)
     learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
     learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
+    quit_wanted = pyqtSignal()  # neither the guide nor switching layers by program is on: the process quits
     _app_switched = pyqtSignal(str, int, bool, str)  # from a thread: (trackball key, layer, ok, problem)
 
     def __init__(
@@ -215,9 +216,12 @@ class HudController(QObject):
         self._copy_from: tuple = (None, 0.0)     # (link, until) after a Copy gesture
         self._pending_message: Optional[tuple] = None  # a layer message waiting for the ring to go
         # a layer for the app in front (hud_apps): the rules, the app now, and what was switched
-        from .hud_apps import AppLayerChoice, load_rules
+        from .hud_apps import AppLayerChoice, AppRules
 
-        self.app_rules = load_rules()
+        # read from rules_path by build_hud (the real guide) and when the folder changes; a
+        # controller made elsewhere (tests, Kloopy's training) has none
+        self.rules_path: Optional[Path] = None
+        self.app_rules = AppRules(apps={})
         self._app_ids: tuple = ()
         self._app_choice = AppLayerChoice()
         self._app_waiting = False  # the app changed during a gesture: switch once it is over
@@ -231,10 +235,50 @@ class HudController(QObject):
         # a program must stay in front for AppRules.delay_ms: Alt+Tab past it switches nothing
         self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
         self._app_switched.connect(self._app_done)
+        self.suspended = False  # the tray's "Pause": in memory only, the icon stays
+        self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
+        self._quiet = False     # running only for switching layers by program
+
+    # -- what runs --
+
+    @property
+    def shows(self) -> bool:
+        """The guide shows things: ring, messages, "Copied" (HudSettings.enabled), not paused."""
+        return self.settings.enabled and not self.suspended
+
+    @property
+    def switching(self) -> bool:
+        """Switching layers by program is on, has rules, and isn't paused."""
+        return self.can_watch_apps and self.app_rules.on and bool(self.app_rules.apps) and not self.suspended
+
+    @property
+    def wanted(self) -> bool:
+        """The process is needed at all (pausing doesn't change that)."""
+        return self.settings.enabled or (self.can_watch_apps and self.app_rules.on and bool(self.app_rules.apps))
+
+    def set_suspended(self, on: bool) -> None:
+        """The tray's Pause: nothing shows and nothing switches; the trackballs are released
+        and the icon stays, so it can be switched on again. Not saved."""
+        if on != self.suspended:
+            self.suspended = on
+            log.info("Paused from the tray" if on else "Resumed from the tray")
+            self._update_running()
+            self.settings_applied.emit(self.settings)  # the tray
+
+    def _update_running(self) -> None:
+        """Start, stop or reopen the trackballs for what is on now; quit when nothing is."""
+        want = self.shows or self.switching
+        if self._running and (not want or self._quiet != (not self.shows)):
+            self.stop()
+        if want and not self._running:
+            self.start()
+        if not self.wanted:
+            self.quit_wanted.emit()
 
     def start(self) -> None:
-        if not self.settings.enabled:  # paused: no trackball opened, no events asked for
+        if not (self.shows or self.switching):  # paused or off: no trackball opened, no events asked for
             return
+        self._quiet = not self.shows
         self._running = True
         self.scan()
         self._scan.start()
@@ -282,18 +326,16 @@ class HudController(QObject):
             shown = self._held or self._active
             if shown is not None and not self.settings_for(shown).trackball_on:
                 self._cancel()  # the guide was switched off for the trackball whose ring is up
-        # paused: release the trackballs, so they stop sending events; resumed: open them again
-        if settings.enabled and not self._running:
-            self.start()
-        elif not settings.enabled and self._running:
-            self.stop()
+        # off: release the trackballs, so they stop sending events (or reopen them only for
+        # switching layers by program); on: open them again
+        self._update_running()
         self.settings_applied.emit(settings)
 
     # -- devices --
 
     def scan(self) -> None:
         added = False
-        for link in self._open_devices(self.links):
+        for link in self._open_devices(self.links, **({"quiet": True} if self._quiet else {})):
             added = True
             self._app_choice.forget(link.key)
             self.links[link.key] = link
@@ -305,7 +347,7 @@ class HudController(QObject):
                     # woken): its release would end the lease just asked for
                     old.link.keep_lease = True
             self.layer_changed.emit(link)  # the tray shows its layer from the start
-            if hasattr(link.device, "wait_event"):  # a real device: its own reader thread
+            if hasattr(link.device, "wait_event") and not link.quiet:  # a real device: its own reader thread
                 reader = LinkReader(link)
                 reader.event.connect(self._on_reader_event)
                 reader.lost.connect(self._on_reader_lost)
@@ -315,11 +357,13 @@ class HudController(QObject):
                 reader.start()
         if added:
             self._apply_app_layers()  # a trackball just connected gets the app's layer too
-        polled = any(v is not None and k not in self.readers for k, v in self.links.items())
-        for t in (self._poll, self._renew):  # only links without a reader thread are polled
-            if polled and not t.isActive():
+        own = [v for k, v in self.links.items() if v is not None and k not in self.readers]
+        # only links without a reader thread are polled; quiet ones send no events, but their
+        # layer is read with each renewal (for the tray)
+        for t, needed in ((self._poll, any(not v.quiet for v in own)), (self._renew, bool(own))):
+            if needed and not t.isActive():
                 t.start()
-            elif not polled:
+            elif not needed:
                 t.stop()
         self._forget_unplugged()
         live = sum(1 for v in self.links.values() if v is not None)
@@ -355,7 +399,7 @@ class HudController(QObject):
             self._app_delay.start(self.app_rules.delay_ms)
 
     def _apply_app_layers(self) -> None:
-        if not self.app_rules.apps or not self._app_ids or self.paused:
+        if not self.switching or not self._app_ids or self.paused:
             return
         if self._active is not None or self._held is not None:
             self._app_waiting = True  # never during a gesture
@@ -370,6 +414,13 @@ class HudController(QObject):
             if key in self._app_busy:  # one switch at a time: the newest app is decided after it
                 self._app_again.add(key)
                 continue
+            if link.quiet:  # no events tell its layer: read it now (a layer chosen by hand counts)
+                try:
+                    if link.read_layer():
+                        self.layer_changed.emit(link)
+                except Exception as exc:
+                    self._drop(key, exc)
+                    continue
             layer = self._app_choice.target(key, self.app_rules, self._app_ids, link.active_layer,
                                             link.layer_names)
             info = getattr(link.device, "info", None)
@@ -396,7 +447,6 @@ class HudController(QObject):
 
             self._prompt = AskPrompt(self.ring, self.ring.mode if self.ring.mode != "embedded" else "window")
             self._prompt.answered.connect(self._app_answer)
-            self._prompt.destroyed.connect(lambda *_: setattr(self, "_prompt", None))
 
         def show(pos: Optional[QPoint]) -> None:
             if self._app_asking and self._prompt is not None:
@@ -477,10 +527,10 @@ class HudController(QObject):
     def _app_message(self, link: DeviceLink, layer: int) -> None:
         """The layer's name briefly, like a layer message, after the guide switched by itself
         (AppRules.message). Several trackballs switched at once: the last one's replaces it."""
-        if not self.app_rules.message or self.paused or not self.settings.enabled:
-            return
+        if not self.app_rules.message or self.paused or self.suspended:
+            return  # it belongs to the switching: also when the guide itself shows nothing
         eff = self.settings_for(link)
-        if not eff.trackball_on or self._ring_busy():
+        if self._ring_busy():
             return
         self._show_message(link.layer_title(layer), link.layer_color(layer), eff.layer_message_ms, link)
 
@@ -658,9 +708,10 @@ class HudController(QObject):
         as this thread owns it."""
         from .hud_apps import load_rules
 
-        rules = load_rules()
+        rules = load_rules(self.rules_path) if self.rules_path is not None else self.app_rules
         if rules != self.app_rules:
             self.app_rules = rules
+            self._update_running()  # switching alone may keep the process, or be all it was for
             self._apply_app_layers()
         for key, link in list(self.links.items()):
             if link is None:
@@ -686,7 +737,7 @@ class HudController(QObject):
 
     def poll(self) -> None:
         for key, link in list(self.links.items()):
-            if link is None or key in self.readers:
+            if link is None or key in self.readers or link.quiet:
                 continue
             try:
                 events = link.poll()
@@ -1437,7 +1488,20 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
 
 
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
-    """Set up the guide; returns the application to run, or None when one already runs."""
+    """Set up the guide; returns the application to run, or None when one already runs or
+    nothing is on (neither the guide nor switching layers by program)."""
+    from .hud_apps import load_rules, rules_path
+
+    try:
+        from .guide_start import hud_wanted  # Kloopy's, the same answer for starting and login
+    except ImportError:
+        def hud_wanted() -> bool:
+            rules = load_rules(rules_path())
+            return load_settings(settings_path()).enabled or (rules.on and bool(rules.apps))
+    if not hud_wanted():
+        print("The gesture guide and switching layers by program are both off: nothing to run.",
+              file=sys.stderr)
+        return None
     mode = platform_support.hud_window_mode()
     if mode == "layer-shell":
         platform_support.set_own_env("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")  # before the QApplication
@@ -1466,6 +1530,10 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     ring = GestureRing(mode, settings.size)
     ring.apply_look(settings)
     ctl = HudController(ring, cursor, settings)
+    ctl.rules_path = rules_path()
+    # the program in front is known only where the KWin script runs (KDE, Wayland)
+    ctl.can_watch_apps = mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde"
+    ctl.app_rules = load_rules(ctl.rules_path)
     ctl.status.connect(lambda s: log.info("%s", s))
     log.info("Gesture guide started (%s, settings %s)", mode, path)
 
@@ -1508,20 +1576,44 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
         from .hud_apps import KWinActiveApp
 
-        def watch_apps(_=None) -> None:  # the KWin script only while there are rules
+        def watch_apps(_=None) -> None:  # the KWin script only while switching is on and has rules
             nonlocal apps
-            if apps is None and ctl.app_rules.apps:
+            wanted = ctl.app_rules.on and bool(ctl.app_rules.apps)
+            if apps is None and wanted:
                 apps = KWinActiveApp()
                 if apps.ok:
                     apps.changed.connect(ctl.app_in_front)
-                    app.aboutToQuit.connect(apps.stop)
                     log.info("A layer for the app in front: on")
+            elif apps is not None and not wanted:
+                apps.stop()
+                apps = None
+                log.info("A layer for the app in front: off")
+
+        def stop_apps() -> None:
+            if apps is not None:
+                apps.stop()
+
         watch_apps()
         watcher.directoryChanged.connect(watch_apps)
         watcher.fileChanged.connect(watch_apps)
-    clipboard = ClipboardWatcher(app)
-    if clipboard.ok:
-        ctl.attach_clipboard(clipboard)  # "Copied" (it never reads what was copied)
+        app.aboutToQuit.connect(stop_apps)
+    clipboard = None
+
+    def watch_clipboard(_=None) -> None:  # "Copied" only while the guide shows things
+        nonlocal clipboard
+        if clipboard is None and ctl.settings.enabled:
+            clipboard = ClipboardWatcher(app)
+            if clipboard.ok:
+                ctl.attach_clipboard(clipboard)  # (it never reads what was copied)
+        elif clipboard is not None and not ctl.settings.enabled:
+            clipboard.stop()
+            clipboard = None
+
+    watch_clipboard()
+    watcher.fileChanged.connect(watch_clipboard)
+    watcher.directoryChanged.connect(watch_clipboard)
+    # neither the guide nor switching is on any more: release the trackballs and quit
+    ctl.quit_wanted.connect(app.quit)
     app.aboutToQuit.connect(server.close)
     app._kloopy_hud = (ctl, ring, cursor, watcher, server, tray)  # keep them alive
     ctl.start()

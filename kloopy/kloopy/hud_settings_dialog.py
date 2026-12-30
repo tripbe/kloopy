@@ -6,6 +6,7 @@ the trackball.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt
@@ -139,6 +140,10 @@ def known_trackballs(settings: HudSettings) -> List[Tuple[str, str]]:
     return out
 
 
+def _start_guide() -> None:
+    platform_support.start_detached(platform_support.hud_command())
+
+
 class HudSettingsDialog(QDialog):
     """On/off, start at login, delay, size, placement and opacity of the guide."""
 
@@ -148,9 +153,7 @@ class HudSettingsDialog(QDialog):
         *,
         settings_path=None,
         running: Callable[[], bool] = guide_running,
-        start: Callable[[], None] = lambda: platform_support.start_detached(
-            platform_support.hud_command()
-        ),
+        start: Optional[Callable[[], None]] = None,
         trackballs: Optional[Callable[[HudSettings], List[Tuple[str, str]]]] = None,
         example_programs=None,  # () -> made-up programs for "Example: Launcher" (tests, pictures)
     ) -> None:
@@ -159,6 +162,9 @@ class HudSettingsDialog(QDialog):
         self._path = settings_path
         self._running = running
         self._start = start
+        self._default_start = _start_guide
+        if start is None:
+            self._start = _start_guide
         s = load_settings(settings_path)
 
         lay = QVBoxLayout(self)
@@ -699,6 +705,24 @@ class HudSettingsDialog(QDialog):
                 platform_support.set_autostart(self.chk_autostart.isChecked())
             except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, "Start at Login", str(exc))
-        if settings.enabled and not self._running():
-            self._start()
+        self._settle(settings)
         super().accept()
+
+    def _settle(self, settings: HudSettings) -> None:
+        """Start the background process if it is wanted now and doesn't run (a running one
+        applies the file itself, and quits by itself when nothing is on any more)."""
+        try:
+            from .guide_start import settle  # Kloopy's: also the login entry
+        except ImportError:
+            settle = None
+        if settle is not None and self._start is self._default_start:
+            try:
+                settle()
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Gesture Guide", str(exc))
+            return
+        from .hud_apps import APP_LAYERS_FILE, switching_wanted
+
+        rules = Path(self._path).parent / APP_LAYERS_FILE if self._path else None  # beside hud.json
+        if (settings.enabled or switching_wanted(rules)) and not self._running():
+            self._start()
