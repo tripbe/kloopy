@@ -69,8 +69,9 @@ is shown.
 ## Plugins for desktops and systems (0.8.9, idea of 2026-12-29)
 
 What differs between KDE, GNOME, Windows and macOS (shortcuts, tiling, launchers, clipboard, pointer settings) as
-separate parts, instead of spread through the app. To decide first: only parts that come with Kloopy, or also other
-people's. Foreign code would need a security concept; data files (as the keyboard layouts are now) would not.
+separate parts, instead of spread through the app. Decided 2026-12-30: data files only for now, Kloopy's own and other
+people's, checked like the keyboard layouts and ring themes (DECISIONS 23). What needs code stays in Kloopy; plugins with
+code would need a security concept first. Starts after the code cleanup.
 
 - Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
   Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds
