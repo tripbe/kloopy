@@ -1,12 +1,12 @@
 """The gesture guide's ring as it will look (GuidePreview), for its settings window and the
-theme editor: over something light and something dark, with an example layer."""
+theme editor, with an example layer."""
 
 from __future__ import annotations
 
 from typing import Optional
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import QWidget
 
 from . import platform_support
@@ -18,7 +18,7 @@ from .hud_settings import HudSettings
 
 
 class GuidePreview(QWidget):
-    """The ring as it will look, over something light and something dark."""
+    """The ring as it will look, straight on the window."""
 
     SIZE = 330
 
@@ -91,12 +91,6 @@ class GuidePreview(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
-        back = QLinearGradient(0, 0, self.width(), self.height())
-        for at, c in ((0.0, "#dfe6ee"), (0.45, "#a9bccd"), (0.55, "#4d6478"), (1.0, "#1d2833")):
-            back.setColorAt(at, QColor(c))
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(back)
-        p.drawRoundedRect(QRectF(self.rect()), 8, 8)
         p.translate(QPointF(10, 10))
         self.ring._paint(p)

@@ -35,6 +35,7 @@ from .file_drop import FileDrop
 from .fitting import fits_screen, PictureSplitter, TopBar
 from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
+from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
 from .hid_device import (
@@ -102,7 +103,7 @@ class MainWindow(
         ShortcutBuilderMixin, WheelBoxMixin, KdeMousePageMixin, LayerActionsMixin, ButtonMenuMixin,
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, SavingMixin, PagesMixin,
-        GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin, QMainWindow,
+        GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -187,6 +188,7 @@ class MainWindow(
 
         main_layout.addWidget(bar)
         main_layout.addWidget(self._build_training_hint())
+        main_layout.addWidget(self._build_guide_offer())
         main_layout.addWidget(self._build_system_offer())
         main_layout.addWidget(self._build_locked_bar())
         main_layout.addWidget(self._build_pending_bar())
@@ -335,7 +337,7 @@ class MainWindow(
         return bar
 
     def _build_layer_row(self) -> None:
-        """The layer tabs, "+ Layer" and "All layers"."""
+        """The layer tabs and "All layers"."""
         # Layer selector bar
         self.layer_row = QWidget()
         layer_row = QHBoxLayout(self.layer_row)
@@ -365,10 +367,6 @@ class MainWindow(
         self.layer_bar.restoreRequested.connect(self._restore_layer)
         self.layer_bar.activateRequested.connect(self._activate_layer)
         layer_row.addWidget(self.layer_bar)
-        self.btn_add_layer = QPushButton("+ Layer")
-        self.btn_add_layer.setToolTip("Start using an empty layer")
-        self.btn_add_layer.clicked.connect(self._add_layer)
-        layer_row.addWidget(self.btn_add_layer)
         layer_row.addWidget(HelpButton(LAYERS, "Layers", LayersPicture))
         layer_row.addStretch(1)
         layer_row.addWidget(self._build_follow_layer())
@@ -589,30 +587,6 @@ class MainWindow(
         help_menu.addAction(act_about)
         self._help_menu = help_menu
 
-    def _maybe_start_guide(self) -> None:
-        """A trackball with gesture events is connected: start the gesture guide
-        (its own process) unless it runs already or is switched off in its settings. Once
-        per Kloopy session; the guide keeps running after Kloopy closes (tray icon: Quit)."""
-        if getattr(self, "_guide_start_tried", False):
-            return
-        self._guide_start_tried = True
-        from . import hud
-        from .hud_settings_dialog import guide_running
-
-        try:
-            settings = hud.load_settings()
-            if not settings.enabled or not platform_support.has_screen() or guide_running():
-                return
-            platform_support.start_detached(platform_support.hud_command())
-            if not hud.settings_path().exists():
-                hud.save_settings(settings)  # the choice is on record (and in the dialog) from now on
-        except Exception as exc:  # never let the guide stop Kloopy from starting
-            self._log(f"Could not start the gesture guide: {exc}", logging.WARNING)
-            return
-        msg = ("Started the gesture guide (View → Gesture guide… to change "
-               "or switch it off).")
-        self._report(msg, 10000)  # status bar and log
-
     def _open_settings(self, part: object = "") -> None:
         """part: what to show first, "key_layout"."""
         from .settings_dialog import SettingsDialog
@@ -626,6 +600,12 @@ class MainWindow(
         from .hud_settings_dialog import HudSettingsDialog
 
         HudSettingsDialog(self).exec()
+        self._show_guide_choice()
+
+    def _open_app_layers(self) -> None:
+        from .app_layers_dialog import AppLayersDialog
+
+        AppLayersDialog(self).exec()
 
     def _show_about(self) -> None:
         from .about_dialog import AboutDialog

@@ -25,7 +25,7 @@ from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
-from kloopy import platform_support  # noqa: E402
+from kloopy import hud_settings, platform_support  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, LedSettings, color_name  # noqa: E402
 from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
@@ -360,20 +360,18 @@ class PagesTests(unittest.TestCase):
         tiles.btn_else.click()
         self.assertFalse(tiles.common.isHidden())
 
-    def test_only_used_layers_and_a_new_one(self):
+    def test_every_layer_is_shown_and_empty_ones_are_grey(self):
         win = self.window(BASIC)
         bar = win.layer_bar
-        shown = [bar.tabText(i) for i in range(bar.count()) if bar.isTabVisible(i)]
-        self.assertNotIn("Custom 1", shown)
-        self.assertIn("Control", shown)
-        free = win._free_layer()
-        self.assertEqual(free, 1)
-        with mock.patch("kloopy.pages.QInputDialog.getText", return_value=("Video", True)):
-            win.btn_add_layer.click()
-        self.assertEqual((win.current_layer, bar.tabText(free)), (free, "Video"))
-        win.layer_combo.setCurrentIndex(0)
-        self.assertTrue(bar.isTabVisible(free))  # named: it stays
+        self.assertEqual(bar.count(), 8)
+        self.assertTrue(all(bar.isTabVisible(i) for i in range(bar.count())))
+        self.assertEqual((bar.tabText(1), bar.tabText(2)), ("Custom 1", "Control"))
+        self.assertNotEqual(bar.tabTextColor(1), bar.tabTextColor(2))
+        win._set_layer_name(1, "Video")
+        self.assertEqual((bar.tabText(1), bar.tabTextColor(1)), ("Video", bar.tabTextColor(2)))
+        self.assertIn(3, win._unused_layers())
         win.set_ui_mode(EXPERT)
+        self.assertEqual(bar.tabTextColor(3), bar.tabTextColor(2))
         self.assertTrue(all(bar.isTabVisible(i) for i in range(bar.count())))
         self.assertTrue(bar.tabText(2).startswith("2 · "))
 
@@ -870,14 +868,17 @@ class PagesTests(unittest.TestCase):
 
     def test_guide_switch(self):
         win = self.window(BASIC)
-        with mock.patch("kloopy.hud.save_settings") as save, \
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("kloopy.hud_settings.settings_path", lambda: Path(tmp) / "hud.json"), \
+                mock.patch("kloopy.hud_apps.rules_path", lambda: Path(tmp) / "app_layers.json"), \
                 mock.patch("kloopy.hud_settings_dialog.guide_running", return_value=False), \
                 mock.patch("kloopy.platform_support.has_screen", return_value=True), \
                 mock.patch("kloopy.platform_support.start_detached") as start:
             win._set_guide(False)
-            self.assertFalse(save.call_args[0][0].enabled)
+            self.assertFalse(hud_settings.load_settings().enabled)
             start.assert_not_called()
             win._set_guide(True)
+            self.assertTrue(hud_settings.load_settings().enabled)
             start.assert_called_once()
 
 

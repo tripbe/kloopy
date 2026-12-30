@@ -1,0 +1,179 @@
+"""The window "Layers for programs": what it writes to app_layers.json, and when it says it can't work."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests_support import qt_app  # noqa: E402
+
+from kloopy import guide_start, hud_apps, hud_settings, installed_programs
+from kloopy.app_layers_dialog import AddProgramDialog, AppLayersDialog, LayerChoice
+from kloopy.devices import MODELS_BY_ID
+from kloopy.hid_device import MockPloopyDevice
+from kloopy.hud_apps import AppRules, load_rules, save_rules
+from kloopy.installed_programs import Program
+from kloopy.main_window import MainWindow
+from kloopy.profiles import ProfileStore
+from kloopy.settings_dialog import SettingsDialog
+
+PROGRAMS = (Program("Example Player", "player", "org.example.Player.desktop"),
+            Program("Example <b>Editor</b>", "edit", "edit.desktop"))
+
+
+class AppLayersDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "app_layers.json"
+        for p in (mock.patch.object(hud_apps, "rules_path", lambda: self.path),
+                  mock.patch.object(installed_programs, "read", lambda *a: list(PROGRAMS)),
+                  mock.patch.object(hud_settings, "settings_path", lambda: self.path.with_name("hud.json")),
+                  mock.patch.object(guide_start, "can_switch_here", lambda: self.here),
+                  mock.patch("kloopy.platform_support.has_screen", return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.dev = MockPloopyDevice(model=MODELS_BY_ID["aplus"])
+        self.win = MainWindow(device=self.dev, store=ProfileStore(base_dir=Path(tmp.name) / "cfg"))
+        self.addCleanup(self.win.close)
+        self.here = self.running = True
+        self.started = []
+
+    def open(self):
+        d = AppLayersDialog(self.win, running=lambda: self.running,
+                            start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
+        self.addCleanup(d.close)
+        return d
+
+    def pick(self, combo, index):
+        combo.setCurrentIndex(index)
+        combo.activated.emit(index)
+
+    def test_change_add_and_remove(self):
+        save_rules(AppRules({"org.example.player": 2, "tool": 1}, 0))
+        d = self.open()
+        self.pick(d._rows["tool"][3], 4)
+        self.assertEqual(load_rules().apps, {"org.example.player": 2, "tool": 4})
+        d.add_rule("edit", 3)
+        self.assertEqual(list(d._rows), ["org.example.player", "tool", "edit"])
+        d._rows["tool"][4].click()
+        self.assertEqual(load_rules().apps, {"org.example.player": 2, "edit": 3})
+        self.pick(d.cmb_other, 0)
+        self.assertIsNone(load_rules().otherwise)
+        self.assertEqual(load_rules().apps, {"org.example.player": 2, "edit": 3})
+
+    def test_looking_changes_nothing(self):
+        save_rules(AppRules({"tool": "Drawing", "a": 31}, "Elsewhere", ask=True, message=False, delay_ms=250))
+        before = self.path.read_bytes()
+        d = self.open()
+        d.show()
+        self.assertTrue(d._rows["tool"][3].missing and d._rows["a"][3].missing and d.cmb_other.missing)
+        self.assertEqual(d._rows["tool"][3].currentText(), "Drawing")
+        d.done(0)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_the_three_settings_are_kept_apart(self):
+        save_rules(AppRules({"tool": 1}, 0))
+        d = self.open()
+        self.assertEqual((d.spin_delay.value(), d.chk_ask.isChecked(), d.chk_message.isChecked()), (0.3, False, True))
+        d.chk_ask.click()
+        d.chk_message.click()
+        d.spin_delay.setValue(1.5)
+        self.assertEqual(load_rules(), AppRules({"tool": 1}, 0, ask=True, message=False, delay_ms=1500))
+        d.spin_delay.lineEdit().setText(d.spin_delay.locale().toString(0.7, "f", 1) + " s")
+        d.done(0)
+        self.assertEqual(load_rules().delay_ms, 700)
+
+    def test_layers_by_name_only_if_the_user_gave_it(self):
+        c = LayerChoice([("", "Base"), ("Media", "Media"), ("media", "media")], "MEDIA")
+        self.assertEqual((c.currentIndex(), c.values), (1, [0, "MEDIA", 2]))  # the guide finds the first one only
+        self.assertEqual(LayerChoice([("", "Base")], None, leave=True).values, [None, 0])
+
+    def test_picking_and_typing_a_program(self):
+        d = AddProgramDialog([("", "Base")])
+        self.addCleanup(d.close)
+        d.picker._reader.wait()
+        d.picker._look()
+        self.assertFalse(d.btn_ok.isEnabled())
+        for text, app_id in (("Example Player", "org.example.player"), ("player", "org.example.player"),
+                             ("org.kde.konsole", "org.kde.konsole"), ("not a program", None)):
+            d.picker.edit.setText(text)
+            self.assertEqual((d.app_id, d.btn_ok.isEnabled()), (app_id, app_id is not None))
+        d.picker.edit.clear()
+        d.picker._pick(d.picker.list.item(1))
+        self.assertEqual(d.app_id, "edit")
+
+    def test_says_why_it_cannot_work(self):
+        d = self.open()
+        self.assertTrue(d.problem.isHidden())
+        self.running = False
+        d.show_problem()
+        self.assertTrue(d.problem.isHidden())  # nothing to switch yet
+        save_rules(AppRules({"tool": 1}, 0))
+        d.show_problem()
+        self.assertIn("isn't running", d.lbl_problem.text())
+        d.btn_problem.click()
+        self.assertEqual(self.started, [1])
+        self.assertTrue(d.problem.isHidden())  # it takes a moment
+        d._starting -= 60
+        d.show_problem()
+        self.assertFalse(d.problem.isHidden())
+        self.here = False
+        d.show_problem()
+        self.assertIn("KDE Plasma on Wayland", d.lbl_problem.text())
+        self.here = self.running = True
+        self.dev.can_set_layer = False
+        self.win.reconnect_device()
+        d.show_problem()
+        self.assertIn("firmware", d.lbl_problem.text())
+
+    def test_the_first_rule_starts_the_process_without_a_ring(self):
+        self.running = False
+        d = self.open()
+        self.assertEqual(self.started, [])
+        d.add_rule("tool", 1)
+        self.assertEqual(self.started, [1])
+        self.assertFalse(hud_settings.load_settings().enabled)
+        self.assertTrue(guide_start.question_open(self.win.profile_store.load_ui_state()))
+        self.running = True
+        with mock.patch.object(guide_start, "remove_login_entry") as gone:
+            d.chk_message.click()
+            gone.assert_not_called()
+            d.chk_on.click()
+            gone.assert_called_once()
+        self.assertEqual((load_rules().on, load_rules().apps), (False, {"tool": 1}))
+        self.assertEqual(self.started, [1])
+
+    def test_elsewhere_nothing_is_started(self):
+        self.running = self.here = False
+        self.open().add_rule("tool", 1)
+        self.assertEqual(self.started, [])
+        self.assertFalse(hud_settings.settings_path().exists())
+
+    def test_damaged_file(self):
+        self.path.write_text("{")
+        d = self.open()
+        self.assertTrue(d._damaged())
+        self.assertEqual(self.path.read_text(), "{")
+        d.add_rule("tool", 1)
+        self.assertEqual(json.loads(self.path.read_text())["apps"], {"tool": 1})
+
+    def test_the_way_in(self):
+        s = SettingsDialog(self.win)
+        self.addCleanup(s.close)
+        with mock.patch.object(AppLayersDialog, "exec") as shown:
+            s.btn_app_layers.click()
+        shown.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QCheckBox, QWidget
 
-from . import platform_support
+from . import guide_start, platform_support
 from .plain_text import QMessageBox
 
 UI_KEY = "guide_on_quit"
@@ -55,8 +55,8 @@ class GuideOnQuitMixin:
                 self.hide()  # the guide can take a moment
                 if not quit_running_guide():
                     QMessageBox.information(
-                        None, "Gesture guide",
-                        "The gesture guide is still running. You can quit it from its own icon in the "
+                        None, "Quit Kloopy",
+                        "Kloopy's background program is still running. You can quit it from its own icon in the "
                         + ("menu bar." if platform_support.IS_MACOS else "system tray."))
         self._guide_settled = True
         return True
@@ -69,8 +69,16 @@ class GuideOnQuitMixin:
         box = QMessageBox(self._visible_parent())
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle("Quit Kloopy")
-        box.setText("The gesture guide is still running")
-        box.setInformativeText("It shows your gestures on the screen, also without Kloopy.")
+        switching = guide_start.switching_wanted()
+        if guide_start.hud_settings.load_settings().enabled:
+            box.setText("The gesture guide is still running")
+            box.setInformativeText("It shows your gestures on the screen" + (
+                " and switches the layers for your programs" if switching else "") + ", also without Kloopy.")
+        else:
+            box.setText("The layers for programs are still running" if switching else "Kloopy is still running in the "
+                        "background")
+            box.setInformativeText("The trackball goes on switching to the layer of the program in front, also without "
+                                   "Kloopy." if switching else "Nothing needs that at the moment.")
         keep = box.addButton("Keep it running", QMessageBox.ButtonRole.AcceptRole)
         stop = box.addButton("Quit it too", QMessageBox.ButtonRole.DestructiveRole)
         cancel = box.addButton(QMessageBox.StandardButton.Cancel)

@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import guide_start, platform_support
 from .pages import EXPERT
 from .basic_ui import ModeToggle, WrappedLabel
 from .guide_on_quit import CHOICES
@@ -91,19 +92,37 @@ class SettingsDialog(QDialog):
         g = QVBoxLayout(guide)
         g.addWidget(self._note("Shows the gesture directions on the screen while you hold the gesture button."))
         self.btn_guide = QPushButton("Gesture guide settings…")
-        self.btn_guide.clicked.connect(win._open_hud_settings)
+        self.btn_guide.clicked.connect(lambda: (win._open_hud_settings(), self._show_login()))
         g.addWidget(self.btn_guide)
+        v.addWidget(guide)
+
+        programs = QGroupBox("Layers for programs")
+        g = QVBoxLayout(programs)
+        g.addWidget(self._note("Switches the trackball to a layer when a program comes to the front, such as Media for "
+                               "a player. This works with or without the gesture guide."))
+        self.btn_app_layers = QPushButton("Layers for programs…")
+        self.btn_app_layers.clicked.connect(lambda: (win._open_app_layers(), self._show_login()))
+        g.addWidget(self.btn_app_layers)
+        v.addWidget(programs)
+
+        background = QGroupBox("In the background")
+        g = QVBoxLayout(background)
+        g.addWidget(self._note("The gesture guide and the layers for programs also work without this window."))
+        self.chk_login = QCheckBox("Start when I log in")
+        self.chk_login.clicked.connect(lambda on: (win.set_login_start(on), self._show_login()))
+        g.addWidget(self.chk_login)
+        self._show_login()
         row = QHBoxLayout()
-        row.addWidget(QLabel("When I quit Kloopy, the gesture guide:"))
+        row.addWidget(QLabel("When I quit Kloopy:"))
         self.cmb_guide = QComboBox()
-        self.cmb_guide.setAccessibleName("When I quit Kloopy, the gesture guide")
+        self.cmb_guide.setAccessibleName("When I quit Kloopy, what runs in the background")
         for value, text in CHOICES:
             self.cmb_guide.addItem(text, value)
         self.cmb_guide.setCurrentIndex(self.cmb_guide.findData(win.guide_on_quit))
         self.cmb_guide.activated.connect(lambda _i: win.set_guide_on_quit(self.cmb_guide.currentData()))
         row.addWidget(self.cmb_guide, stretch=1)
         g.addLayout(row)
-        v.addWidget(guide)
+        v.addWidget(background)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
@@ -129,6 +148,13 @@ class SettingsDialog(QDialog):
             self.layout().activate()
             self.scroll.ensureWidgetVisible(self._show_first)
             self._show_first = None
+
+    def _show_login(self) -> None:
+        """The same entry as in the guide's settings."""
+        on, useful = platform_support.autostart_enabled(), guide_start.login_useful()
+        self.chk_login.setChecked(on)
+        self.chk_login.setEnabled(useful or on)
+        self.chk_login.setToolTip("" if useful else "Switch on the gesture guide or the layers for programs first")
 
     @staticmethod
     def _note(text: str) -> QLabel:

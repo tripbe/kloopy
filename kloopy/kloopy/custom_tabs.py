@@ -510,7 +510,7 @@ class CustomFirmwarePanel(
         self._refresh_swatch_titles()
 
     def set_layer_titles(self, titles: List[str], hidden: Set[int]) -> None:
-        """The colours by the layers' names; in basic mode only for the layers in use."""
+        """The colours by the layers' names; in basic mode without the hidden layers."""
         if (titles, hidden) != (self._layer_titles, self._hidden_layers):
             self._layer_titles, self._hidden_layers = list(titles), set(hidden)
             self._refresh_swatch_titles()

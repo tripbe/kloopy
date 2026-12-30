@@ -104,13 +104,14 @@ class LayerBar(QTabBar):
         width = sum(self.tabSizeHint(i).width() for i in range(self.count()) if self.isTabVisible(i))
         return QSize(width, super().sizeHint().height())
 
-    def set_basic(self, on: bool, hidden: Set[int]) -> None:
-        """Basic mode: no numbers, and only the layers in use."""
+    def set_basic(self, on: bool, hidden: Set[int], unused: Set[int]) -> None:
+        """Basic mode: no numbers, and the unused layers greyed."""
         self._basic = on
         for i in range(min(self.count(), len(self._names))):
             if self.tabText(i) != self._text(i):
                 self.setTabText(i, self._text(i))
             self.setTabVisible(i, not on or i not in hidden)
+            self.setTabTextColor(i, QColor("gray") if on and i in unused else QColor())  # QColor(): the usual one
         self.updateGeometry()
 
     def _text(self, i: int) -> str:
