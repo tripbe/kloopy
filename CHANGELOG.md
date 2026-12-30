@@ -12,6 +12,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   also for long flicks. The layer moves to a small line above it. The Minimal style now shows the long flick's action, too.
   The name already shows, fainter, while you roll towards a gesture, and turns solid when it would fire. In the guide's
   settings, "Name in the middle" changes that or switches it off.
+- **Gesture guide: long names are cut less often.** A name that is too wide for its box gets a little smaller first. On
+  Windows, "Prev Desktop" was shown as "Prev D…".
 - **Gesture guide: themes.** Choose Nord, Solarized, Dracula or Breeze, or make your own: colours, how solid the background
   and the buttons are (the background down to nothing), line widths, corners and font. Kloopy warns when text is hard to
   read. Themes are small files you can export and share.
@@ -35,7 +37,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **GNOME's own shortcuts:** Kloopy can convert a setup to and from GNOME, and on GNOME it offers macros, Tap / Hold actions
   and system switching that fit. GNOME used to be treated like KDE.
 - Fixed: on a Mac the wheel's quick choices "Zoom" and "Undo / Redo" used Ctrl instead of Cmd, and on Windows "Redo" was
-  the wrong shortcut.
+  the wrong shortcut. In the list of actions, Windows now has "Redo (Ctrl+Y)" first.
 - **Separate vertical speed** (firmware): the pointer can move slower or faster up and down than sideways, from 25 % to
   250 %. Slow movements aren't lost. 100 % is as before.
 - **Steadier acceleration** (firmware): the acceleration can go by an average of the last few milliseconds instead of each

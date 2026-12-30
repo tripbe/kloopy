@@ -236,7 +236,7 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(panel.collect_config_from_ui().wheels.vert_speed_div, 7)
 
     def test_guide_settings_have_numbers_too(self):
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.base)}):
+        with mock.patch("kloopy.platform_support.config_base_dir", return_value=Path(self.base)):
             dlg = HudSettingsDialog(running=lambda: False, trackballs=lambda s: [])  # never the real guide or trackballs
         self.addCleanup(dlg.deleteLater)
         for spin, slider in ((dlg.spin_size, dlg.sld_size), (dlg.spin_opacity, dlg.sld_opacity),
