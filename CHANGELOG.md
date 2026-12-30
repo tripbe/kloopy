@@ -73,6 +73,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   installer by itself, and the build scripts no longer need Linux-only commands.
 - **Build the firmware on Windows with Docker:** a step-by-step guide (docs/BUILD_WINDOWS.md). Kloopy now says what to do if
   its folder is a git worktree, which the container can't build from there.
+- Fixed: on Windows, "Set Up Building…" in the installed app opened terminal windows again and again.
 - The first download for a build says that it takes several minutes, and Kloopy names the real disk space a container build
   needs.
 - Fixed: with "Layers for programs", the trackball could stay on a program's layer after you left the program.
