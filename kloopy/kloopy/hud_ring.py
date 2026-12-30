@@ -150,6 +150,10 @@ class GestureRing(QWidget):
         self.hot_long = False    # the ball is past where long begins (MOVE is_long)
         self.fired_long = False  # the flash is the long action (END is_long)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
+        self.icons: list = []    # set_icons: per direction None or (QImage, tint)
+        self._icon_cache: dict = {}  # _draw_icon's pixmaps
+        self.paints = 0          # how often it painted, and the longest paint (for the log)
+        self.paint_max = 0.0
         self.four_way = False
         self.title = ""  # the active layer, when gestures are per layer
         self.shown_layer: Optional[int] = None  # shown in the middle ("L1" in its colour)
@@ -300,7 +304,7 @@ class GestureRing(QWidget):
 
     def _icon_at(self, d: int):
         """The icon to draw for direction d, None for its name (as always with "Names")."""
-        if self.look.icons == "names" or d >= len(getattr(self, "icons", ())):
+        if self.look.icons == "names" or d >= len(self.icons):
             return None
         return self.icons[d]
 
@@ -310,9 +314,7 @@ class GestureRing(QWidget):
         side = max(1, int(round(min(rect.width(), rect.height()))))
         ratio = max(1.0, self.devicePixelRatioF())
         key = (image.cacheKey(), side, color.rgba() if tint else 0, ratio)
-        cache = getattr(self, "_icon_cache", None)
-        if cache is None:
-            cache = self._icon_cache = {}
+        cache = self._icon_cache
         pm = cache.get(key)
         if pm is None:
             px = max(1, int(round(side * ratio)))
@@ -367,7 +369,7 @@ class GestureRing(QWidget):
     def _long_always(self) -> bool:
         """The whole long ring shows: the setting says so, or the ring teaches (the training's
         rings are embedded; learn mode has its line in the middle)."""
-        return self.look.long_band != "near" or self.embedded or bool(getattr(self, "hint", ()))
+        return self.look.long_band != "near" or self.embedded or bool(self.hint)
 
     def _update_near(self) -> None:
         """"Only when you get close": the field of the lit direction, once the ball has gone far
@@ -408,7 +410,7 @@ class GestureRing(QWidget):
 
     def showing_ring(self) -> bool:
         """The ring itself is on screen (open, flashing or fading), not just a message."""
-        return self.isVisible() and not getattr(self, "message", "")
+        return self.isVisible() and not self.message
 
     def clear_message(self) -> None:
         """Gone at once (a new gesture replaces it)."""
@@ -416,7 +418,7 @@ class GestureRing(QWidget):
             self.message = ""
             self.update()
             return
-        if getattr(self, "message", ""):
+        if self.message:
             self.message = ""
             self._fade.stop()
             self.opacity = 0.0
@@ -425,7 +427,7 @@ class GestureRing(QWidget):
     def set_hint(self, lines: Tuple[str, ...] = ()) -> None:
         """Short lines inside the ring, under its centre ("Learning: …"); () for none."""
         lines = tuple(lines)
-        if lines != getattr(self, "hint", ()):
+        if lines != self.hint:
             self.hint = lines
             self.update()
 
@@ -510,7 +512,7 @@ class GestureRing(QWidget):
             return
         started = time.perf_counter()
         try:
-            if getattr(self, "message", ""):
+            if self.message:
                 self._paint_message(self._painter())
                 return
             if self.long_labels:  # the short ones move in, the long ones get the outer band
@@ -519,14 +521,14 @@ class GestureRing(QWidget):
                 self._paint_long(self._painter())
             else:
                 self._paint(self._painter())
-            if getattr(self, "hint", ()):
+            if self.hint:
                 self._paint_hint(self._painter())
             if 0 <= self.target < 8:
                 self._paint_target(self._inner_painter() if self.long_labels else self._painter())
         finally:
             took = time.perf_counter() - started
-            self.paints = getattr(self, "paints", 0) + 1
-            self.paint_max = max(getattr(self, "paint_max", 0.0), took)
+            self.paints += 1
+            self.paint_max = max(self.paint_max, took)
 
     def _painter(self) -> QPainter:
         """A painter for one layer of the picture; embedded, the ring sits in the middle."""
@@ -714,7 +716,7 @@ class GestureRing(QWidget):
         # in the middle, over the line: the highlighted action's full name, else the layer
         centre_name = None
         if full_name:  # the area the eight boxes leave free, above a learn line if there is one
-            bottom = c.y() + (radius * 0.30 if getattr(self, "hint", ()) else size * 0.17)
+            bottom = c.y() + (radius * 0.30 if self.hint else size * 0.17)
             top = c.y() - size * 0.17
             centre_name = QRectF(c.x() - size * 0.18, top, size * 0.36, bottom - top)
         elif self.shown_layer is not None:

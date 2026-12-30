@@ -391,7 +391,7 @@ class HudController(QObject):
             self.icons.changed.connect(self._apply_icons)
         link, layer = target
         entries = icon_entries(link, layer, self.icons)
-        if entries != getattr(self.ring, "icons", None):
+        if entries != self.ring.icons:
             self.ring.set_icons(entries)
         self._apply_long_icons()
 
@@ -634,7 +634,7 @@ class HudController(QObject):
         st = getattr(self, "_stats", {})
         log.info("Gesture of %d ms, %s: %s; %d moves, longest wait %.0f ms, %d redraws, longest %.1f ms",
                  ms, fired, why, st.get("moves", 0), st.get("delay", 0.0) * 1000,
-                 getattr(self.ring, "paints", 0), getattr(self.ring, "paint_max", 0.0) * 1000)
+                 self.ring.paints, self.ring.paint_max * 1000)
 
     def _on_layer_event(self, link: DeviceLink, ev: GestureEvent) -> None:
         """The trackball's layer changed (firmware with EVT_LAYER): the tray at once, the
