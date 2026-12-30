@@ -12,7 +12,8 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
 - **0.8.1** is skipped (decided 2026-12-30); its fixes are in 0.8.9.
 - **0.8.9** (everything that was planned for 0.9): the fixes and improvements from the review of 2026-12-30 (next section);
-  cleanup (duplicate code, very large files); a plugin system for desktops and systems, and messages for buttons; themes
+  cleanup (app done 2026-12-30; the firmware's `ploopy_kde.c` is split together with its new features, as each firmware
+  change has to be flashed and tested); a plugin system for desktops and systems, and messages for buttons; themes
   and icons for the gesture ring. In the firmware: separate vertical speed and a steadier speed measurement for the
   acceleration (all below).
 - **0.9:** free, for one more large pre-release if it is needed.
@@ -71,7 +72,7 @@ is shown.
 What differs between KDE, GNOME, Windows and macOS (shortcuts, tiling, launchers, clipboard, pointer settings) as
 separate parts, instead of spread through the app. Decided 2026-12-30: data files only for now, Kloopy's own and other
 people's, checked like the keyboard layouts and ring themes (DECISIONS 23). What needs code stays in Kloopy; plugins with
-code would need a security concept first. Starts after the code cleanup.
+code would need a security concept first. The code cleanup it waited for is done.
 
 - Copy and paste in terminals belongs here, not in 0.8: Ctrl+C ends the program there. Either Ctrl+Insert and
   Shift+Insert as actions (not confirmed in Konsole yet), or the guide notices a terminal in front and the trackball adds

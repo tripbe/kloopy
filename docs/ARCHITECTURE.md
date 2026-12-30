@@ -204,9 +204,16 @@ capability byte and still jumps at once.
 ┌──────────────────────────────────────────────────────────────────┐
 │                        main_window.py                             │
 │  • Top-level window: device selector, pages, Import/Export, log  │
-│  • Profiles & backups, keyboard shortcuts, tray icon             │
+│  • Its other parts are mixins in files of their own (below)      │
 ├──────────────────────────────────────────────────────────────────┤
 │  Pages (pages.py: page list, modes; basic_ui.py: basic mode)   │
+│  ├── shortcut_builder.py The "Shortcut…" page, KDE layer wizard   │
+│  ├── wheel_box.py       What a selected wheel does (A+)          │
+│  ├── button_menu.py     Right-click menu: copy, paste, swap      │
+│  ├── layer_actions.py   Layer tabs: name, copy, move, clear      │
+│  ├── profile_window.py  Profiles, layer files, import, export    │
+│  ├── trackball_tools.py Opens flash, backup and copy windows     │
+│  ├── kde_mouse_page.py  KDE's own settings for the trackball     │
 │  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
@@ -245,9 +252,18 @@ capability byte and still jumps at once.
 │  ├── macro_editor.py    Macro slot editor (steps, reorder)       │
 │  ├── macro_recorder.py  Typed keys → macro steps                 │
 │  ├── key_dialog.py      The picker, for the keys of a macro      │
-│  ├── custom_tabs.py     Custom firmware settings (wheels, DPI,   │
-│  │                      gestures, LEDs, tap/hold, sysinfo)       │
-│  ├── build_dialog.py    Build & Flash (recipes, methods, library)│
+│  ├── custom_tabs.py     Custom firmware settings: load, change,  │
+│  │                      save; the pages are the panel_*.py:      │
+│  ├── panel_wheels.py    Scroll wheels                            │
+│  ├── panel_gestures.py  Gestures, long flicks                    │
+│  ├── gesture_compass.py Its wheel of eight directions            │
+│  ├── panel_leds.py      LED ring                                 │
+│  ├── panel_hardware.py  Pointer, sniper, drag scroll             │
+│  ├── panel_taphold.py   Tap / hold                               │
+│  ├── panel_firmware.py  What runs on the trackball, files        │
+│  ├── build_dialog.py    Build & Flash: check, backup, flash      │
+│  ├── build_pages.py     Its three pages                          │
+│  ├── build_recipes.py   Its build options and recipes            │
 │  ├── github_dialog.py   Import window: collection, my profiles,  │
 │  │                      backups, GitHub folder                   │
 │  ├── log_pane.py        Log + live watch (button presses, modes) │
