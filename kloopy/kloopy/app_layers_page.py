@@ -103,10 +103,19 @@ class AddProgramDialog(QDialog):
     @property
     def app_id(self) -> Optional[str]:
         program = self.picker.program
+        if hud_apps.BY_FILE and program is not None and not program.app_id:
+            return None  # its shortcut doesn't say which file it starts (Store apps)
         return hud_apps.app_id(program.front_id if program is not None and program.front_id else self.picker.text)
 
     def _check(self) -> None:
         self.btn_ok.setEnabled(self.app_id is not None)
+        if hud_apps.BY_FILE:
+            self.lbl.setText(
+                "Kloopy can't tell which file this program has. Type its name, for example vlc.exe."
+                if self.picker.text and self.app_id is None else
+                "Not in the list? Type the name of its file, for example vlc.exe. The Task Manager shows it: right-click "
+                "the program › Go to details.")
+            return
         self.lbl.setText(
             "This isn't a program in the list, and its id can't have spaces or special characters."
             if self.picker.text and self.app_id is None else
@@ -294,8 +303,8 @@ class AppLayersPage(QWidget):
 
     def _show_programs(self) -> None:
         """Names and icons, once the installed programs are read; until then (and for others) the id."""
-        installed = self.icons.installed() or ()
-        known = {hud_apps.app_id(p.ident): p for p in installed}  # macOS: rules from before the bundle ids
+        installed = [p for p in self.icons.installed() or () if p.app_id or not hud_apps.BY_FILE]
+        known = {hud_apps.app_id(p.ident): p for p in installed if not hud_apps.BY_FILE}  # macOS: rules from before the bundle ids
         known.update({hud_apps.app_id(p.front_id): p for p in installed})
         wanted = {a: f"app:{known[a].ident}" for a in self._rows if a in known}
         self.icons.want(wanted.values())
@@ -371,7 +380,7 @@ class AppLayersPage(QWidget):
     def show_problem(self) -> None:
         text, button = "", ""
         if not guide_start.can_switch_here():
-            text = "This works only in KDE Plasma on Wayland and on macOS for now. You can fill in the list, but nothing " \
+            text = "This works only with KDE Plasma on Wayland, macOS and Windows for now. You can fill in the list, but nothing " \
                    "switches on this computer."
         elif guide_start.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
             text, button = "Kloopy's background program does the switching, and it isn't running.", "Start it"

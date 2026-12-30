@@ -464,7 +464,7 @@ and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
 Settings, under "Gesture guide"; there, "In the background" also decides whether it starts when you log in and what
 happens when you quit Kloopy.
 
-**Layers for programs** (experimental, KDE Plasma on Wayland and macOS): the page **Layers for programs** gives a program its
+**Layers for programs** (experimental, KDE Plasma on Wayland, macOS and Windows): the page **Layers for programs** gives a program its
 own layer, for example Media for VLC. The trackball switches when the program comes to the front, and back when you
 leave it. A layer you chose with a button stays until the next program from the list. A short delay keeps Alt+Tab from
 switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
