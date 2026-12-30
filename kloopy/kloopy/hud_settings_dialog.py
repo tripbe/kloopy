@@ -242,7 +242,7 @@ class HudSettingsDialog(QDialog):
 
         from . import hud as _hud
 
-        self.cmb_copied = _combo((("Off", "off"), ("After a copy with a gesture", "trackball"),
+        self.cmb_copied = _combo((("Off", "off"), ("After a copy with the trackball", "trackball"),
                                   ("After every copy", "all")), "off")
         self.spin_copied = _ms_spin(s.copied_message_ms, "How long \u201cCopied\u201d stays")
         note = _hud.copied_message_note()
@@ -258,8 +258,8 @@ class HudSettingsDialog(QDialog):
             _select(self.cmb_copied, s.copied_message)
             self.cmb_copied.setToolTip(
                 "\u201cCopied\u201d when the clipboard really changed (a Ctrl+C that copies nothing "
-                "shows nothing). For copies with a "
-                "button or the keyboard, choose \u201cAfter every copy\u201d. The guide never reads what was copied.")
+                "shows nothing). \u201cWith the trackball\u201d: a gesture or a button that sends Copy. For copies "
+                "with the keyboard, choose \u201cAfter every copy\u201d. The guide never reads what was copied.")
         form.addRow("\u201cCopied\u201d:", _choice_with_ms(self.cmb_copied, self.spin_copied, follow=not note))
         form.addRow(self.lbl_copied_note)
         form.setRowVisible(self.lbl_copied_note, bool(note))

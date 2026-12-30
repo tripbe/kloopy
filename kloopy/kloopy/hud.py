@@ -46,6 +46,7 @@ from .custom_channel import (
     EVT_GESTURE_MOVE,
     EVT_GESTURE_START,
     EVT_BALL_MODE,
+    EVT_BUTTON,
     EVT_LAYER,
     GESTURE_NONE,
     GestureEvent,
@@ -146,7 +147,9 @@ BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
 APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this long
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement (HudSettings.held_faint)
 HELD_FAINT = 0.55    # ... to this share of its opacity: see-through, but still plainly on
-ESC_HINT = ("Esc to end",)  # the line in a ring held open by Gestures on / off, when Esc is taken
+ESC_HINT = ("Esc to end",)
+BUTTON_HINT = ("Any button to end",)        # ... when any trackball button ends it (extras.button_ends_gestures)
+ESC_BUTTON_HINT = ("Esc or any button to end",)  # the line in a ring held open by Gestures on / off, when Esc is taken
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
     AUTO_LEARN: ("Learning: press any trackball button to stop",),
     AUTO_PRACTICE: ("Learning: press any trackball button to stop", "Practice: nothing is carried out"),
@@ -219,7 +222,8 @@ class HudController(QObject):
         self._long_said: Optional[tuple] = None  # (link, layer, START/AUTO event) of the outer band
         self._began_at: Optional[float] = None   # the open gesture's START, and what it took
         self._stats: Dict[str, float] = {}
-        self._copy_from: tuple = (None, 0.0)     # (link, until) after a Copy gesture
+        self._copy_from: tuple = (None, 0.0)     # (link, until) after a Copy gesture or button
+        self._copy_quiet = False                 # ... whose own text was shown: no "Copied" too
         self._pending_message: Optional[tuple] = None  # a layer message waiting for the ring to go
         # a layer for the app in front (hud_apps): the rules, the app now, and what was switched
         from .hud_apps import AppLayerChoice, AppRules
@@ -791,6 +795,9 @@ class HudController(QObject):
         as this thread owns it."""
         from .hud_apps import load_rules
 
+        for link in self.links.values():  # texts are files only: read here, whoever owns the device
+            if link is not None:
+                link.reload_button_messages()
         rules = load_rules(self.rules_path) if self.rules_path is not None else self.app_rules
         if rules != self.app_rules:
             self.app_rules = rules
@@ -876,6 +883,9 @@ class HudController(QObject):
             return
         if ev.kind == EVT_GESTURE_AUTO:
             self._on_auto(link, ev)
+            return
+        if ev.kind == EVT_BUTTON:
+            self._on_button(link, ev)
             return
         if ev.kind == EVT_GESTURE_END:
             self._note_copy(link, ev)
@@ -1056,6 +1066,23 @@ class HudController(QObject):
         code = link.action_code(link.active_layer, ev.direction, ev.is_long)
         if is_copy_code(code):
             self._copy_from = (link, time.monotonic() + COPY_WINDOW_S)
+            self._copy_quiet = False
+
+    def _on_button(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """A button's action started (EVT_BUTTON): its text of the user's own, for as long as
+        "Copied" stays, with the same rules; and a Copy it sends counts as the trackball's.
+        A button with a text that also copies shows one message: the text. Never logged."""
+        from .button_messages import text_for
+
+        text = text_for(link.button_messages, ev.layer, ev.button, ev.what)
+        if is_copy_code(link.button_code(ev.layer, ev.button, ev.what)):
+            self._copy_from = (link, time.monotonic() + COPY_WINDOW_S)
+            self._copy_quiet = bool(text)
+        if not text or not self.shows or self.paused or self._ring_busy():
+            return
+        if not self.settings_for(link).trackball_on:
+            return
+        self._show_message(text, None, self.settings.copied_message_ms, link)
 
     def _clipboard_changed(self) -> None:
         """The clipboard really changed (a Ctrl+C in a terminal that copies nothing doesn't
@@ -1063,8 +1090,10 @@ class HudController(QObject):
         in place; never over a ring in use, never during the training's pause."""
         mode = self.settings.copied_message
         link, until = self._copy_from
-        self._copy_from = (None, 0.0)
+        quiet, self._copy_from, self._copy_quiet = self._copy_quiet, (None, 0.0), False
         ours = link is not None and time.monotonic() < until and self.links.get(link.key) is link
+        if ours and quiet:
+            return  # the button's own text said it
         if mode == "off" or (mode == "trackball" and not ours):
             return
         if not self.settings.enabled or self.paused or self._ring_busy():
@@ -1287,10 +1316,14 @@ class HudController(QObject):
         ends it, when Esc is really taken. (Any button ends only learning, not this mode.)"""
         if mode in LEARN_HINTS:
             return LEARN_HINTS[mode]
-        esc = self.esc
-        if mode == AUTO_ON and esc is not None and esc.held:
-            return ESC_HINT
-        return ()
+        if mode != AUTO_ON:
+            return ()
+        esc = self.esc is not None and self.esc.held
+        link = self._held
+        # the firmware's button_ends_gestures(): not where the layer makes the gestures, nor in a ball mode
+        button = (link is not None and link.button_ends and self._held_layer not in link.gesture_layers
+                  and not getattr(link, "ball_mode", 0))
+        return ESC_BUTTON_HINT if esc and button else ESC_HINT if esc else BUTTON_HINT if button else ()
 
 
 def learning_text(ok: bool, name: str, on: bool) -> str:
