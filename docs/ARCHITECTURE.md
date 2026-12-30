@@ -229,6 +229,9 @@ capability byte and still jumps at once.
 │  │                      --layer N), over its own connection     │
 │  ├── preview_mode.py    A file shown in the window before writing│
 │  ├── follow_layer.py    The window follows the active layer      │
+│  ├── guide_start.py     Is the background process needed? Start it│
+│  ├── guide_offer.py     The question before the guide's first start│
+│  ├── app_layers_dialog.py Rules: which program gets which layer    │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
 │  ├── handedness.py      Left hand: mirrored layout; defaults     │
 │  ├── explain.py         The "?" beside a setting, its window     │

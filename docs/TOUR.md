@@ -453,6 +453,16 @@ new tray icons start in the hidden area (^), and on GNOME without the AppIndicat
 there is no tray: the settings in Kloopy still work there. More screenshots, why it exists
 and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
 
+**The guide is optional.** Kloopy asks before it starts for the first time. You can change your answer at any time in
+Settings, under "Gesture guide"; there, "In the background" also decides whether it starts when you log in and what
+happens when you quit Kloopy.
+
+**Layers for programs** (experimental, KDE Plasma on Wayland only): Settings → **Layers for programs…** gives a program its
+own layer, for example Media for VLC. The trackball switches when the program comes to the front, and back when you
+leave it. A layer you chose with a button stays until the next program from the list. A short delay keeps Alt+Tab from
+switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
+without the ring, and nothing is stored on the trackball.
+
 **Learn gestures** in the tray menu keeps the guide open while you try your gestures; any trackball button ends it. A
 setting decides whether their actions are carried out meanwhile. The guide can also show the name of the action after a
 quick gesture, and the layer's name when a wheel switches layers, each for a moment; both are in its settings.
