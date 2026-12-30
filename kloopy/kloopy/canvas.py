@@ -74,6 +74,16 @@ LAYER_RING_COLORS: Dict[int, QColor] = {
 }
 
 
+def _toward(a: Tuple[float, float], b: Tuple[float, float], dist: float) -> Tuple[float, float]:
+    """The point `dist` from a towards b, at most 45 % of the way."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-6:
+        return a
+    t = min(0.45, dist / length)
+    return (a[0] + dx * t, a[1] + dy * t)
+
+
 class TrackballCanvas(QWidget):
     """Clickable diagram of the Ploopy A+ (8 buttons) or Ploopy Adept (6 buttons)."""
 
@@ -113,13 +123,6 @@ class TrackballCanvas(QWidget):
         self._ball_clickable = False
         self._ball_hint = ""
         self._tooltip_provider: Optional[Callable[[int], str]] = None
-        self._gesture_trigger = ""  # centre of the gesture panel: which button starts gestures
-
-    def set_gesture_trigger(self, text: str) -> None:
-        """Shown in the middle of the A+ / Adept gesture panel, e.g. "Hold #7 Mouse Gestures"."""
-        if text != self._gesture_trigger:
-            self._gesture_trigger = text
-            self.update()
 
     # The gesture panel (A+ / Adept with the gestures-per-layer firmware): a 3x3 grid next
     # to the device when the widget is wide, below it otherwise. Logical units, like the
@@ -286,14 +289,6 @@ class TrackballCanvas(QWidget):
             cand2 = (mx - h * (dy / d), my + h * (dx / d))
             return cand1 if cand1[0] < cand2[0] else cand2
 
-        def lerp_dist(a: Tuple[float, float], b: Tuple[float, float], dist: float) -> Tuple[float, float]:
-            dx, dy = b[0] - a[0], b[1] - a[1]
-            length = math.hypot(dx, dy)
-            if length < 1e-6:
-                return a
-            t = min(0.45, dist / length)
-            return (a[0] + dx * t, a[1] + dy * t)
-
         def build_top_button(
             pts: List[Tuple[float, float]],
             arc_start_deg: float,
@@ -305,8 +300,8 @@ class TrackballCanvas(QWidget):
             for i in range(1, len(pts) - 1):
                 rad = corner_radii[i]
                 if rad > 0:
-                    p.lineTo(pt(*lerp_dist(pts[i], pts[i - 1], rad)))
-                    p.quadTo(pt(*pts[i]), pt(*lerp_dist(pts[i], pts[i + 1], rad)))
+                    p.lineTo(pt(*_toward(pts[i], pts[i - 1], rad)))
+                    p.quadTo(pt(*pts[i]), pt(*_toward(pts[i], pts[i + 1], rad)))
                 else:
                     p.lineTo(pt(*pts[i]))
             p.lineTo(pt(*pts[-1]))
@@ -552,14 +547,6 @@ class TrackballCanvas(QWidget):
             p = QPainterPath()
             n = len(pts)
 
-            def lerp_dist(a: Tuple[float, float], b: Tuple[float, float], dist: float) -> Tuple[float, float]:
-                dx, dy = b[0] - a[0], b[1] - a[1]
-                length = math.hypot(dx, dy)
-                if length < 1e-6:
-                    return a
-                t = min(0.45, dist / length)
-                return (a[0] + dx * t, a[1] + dy * t)
-
             # Start at the arc end (pts[0] is on the well circle at arc_end_deg)
             p.moveTo(pt(*pts[0]))
             for i in range(1, n - 1):
@@ -568,8 +555,8 @@ class TrackballCanvas(QWidget):
                 next_pt = pts[i + 1]
                 rad = corner_radii[i]
                 if rad > 0:
-                    enter = lerp_dist(curr_pt, prev_pt, rad)
-                    leave = lerp_dist(curr_pt, next_pt, rad)
+                    enter = _toward(curr_pt, prev_pt, rad)
+                    leave = _toward(curr_pt, next_pt, rad)
                     p.lineTo(pt(*enter))
                     p.quadTo(pt(*curr_pt), pt(*leave))
                 else:
@@ -1084,7 +1071,7 @@ class TrackballCanvas(QWidget):
         painter.setPen(sub)
         painter.drawText(centre.adjusted(4 * scale, 4 * scale, -4 * scale, -4 * scale),
                          Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                         self._gesture_trigger or "Hold the gesture button and flick the ball")
+                         "Hold the gesture button and flick the ball")
 
     def _hit_test(self, pos: QPointF) -> Optional[int]:
         for col, path in self._hit_shapes.items():

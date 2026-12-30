@@ -477,9 +477,6 @@ class MacroEditor(QWidget):
         more = f" and {len(uses) - 6} more" if len(uses) > 6 else ""
         self.lbl_uses.setText(f"Used by: {'; '.join(uses[:6])}{more}" if uses else "Used by: nothing yet")
 
-    def current_slot(self) -> int:
-        return self._current
-
     def select_slot(self, idx: int) -> None:
         self.slot_list.setCurrentRow(idx)
 

@@ -8,7 +8,8 @@ from typing import Optional
 from PyQt6.QtCore import pyqtSignal, Qt
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from . import platform_support
@@ -18,6 +19,7 @@ from .keycodes import (
     describe_keycode, format_human_shortcut, format_keycode, parse_keycode, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, QK_MO,
     QK_TG, QK_TT,
 )
+from .picker import fill_keys
 from .qt_keys import shortcut_key
 from .way_out import base_layer
 
@@ -175,6 +177,118 @@ class KdeLayer3Dialog(QDialog):
 
 class ShortcutBuilderMixin:
     """The shortcut page of the Assign pane, for MainWindow."""
+
+    def _build_shortcut_page(self) -> None:
+        """The Assign pane's "Shortcut…" page: put together, typed, as a keycode, or recorded."""
+        # Custom Shortcut / Raw QMK tab
+        custom_tab = QWidget()
+        cv = QVBoxLayout(custom_tab)
+
+        # Visual Shortcut Builder (works even for KDE global shortcuts like Meta+Alt+C!)
+        mac = platform_support.IS_MACOS
+        builder_group = QGroupBox("Shortcut Builder (works for the system's own shortcuts)" if mac
+                                  else "Shortcut Builder (works for KDE global shortcuts)")
+        bv = QVBoxLayout(builder_group)
+        bv_hint = QLabel(
+            "Build combos macOS takes for itself (e.g. Cmd+Tab, Ctrl+Left) without triggering them:" if mac else
+            "Build combos intercepted by KDE (e.g. Meta+Alt+C, Meta+W, Ctrl+Meta+Left) "
+            "without triggering them:"
+        )
+        bv_hint.setWordWrap(True)
+        bv.addWidget(bv_hint)
+
+        mod_row = QHBoxLayout()
+        self.chk_mod_ctrl = QCheckBox("Ctrl")
+        self.chk_mod_shift = QCheckBox("Shift")
+        self.chk_mod_alt = QCheckBox("Option" if mac else "Alt")
+        self.chk_mod_meta = QCheckBox("Cmd" if mac else "Meta (Super)")
+        for chk in (
+            self.chk_mod_ctrl,
+            self.chk_mod_shift,
+            self.chk_mod_alt,
+            self.chk_mod_meta,
+        ):
+            chk.toggled.connect(self._update_builder_preview)
+            mod_row.addWidget(chk)
+        bv.addLayout(mod_row)
+
+        key_row = QHBoxLayout()
+        key_row.addWidget(QLabel("Key:"))
+        self.builder_key_combo = QComboBox()
+        fill_keys(self.builder_key_combo)
+        self.builder_key_combo.currentIndexChanged.connect(self._update_builder_preview)
+        key_row.addWidget(self.builder_key_combo, stretch=1)
+        btn_apply_builder = QPushButton("Set")
+        btn_apply_builder.clicked.connect(self._apply_builder_shortcut)
+        key_row.addWidget(btn_apply_builder)
+        bv.addLayout(key_row)
+
+        self.builder_preview = QLabel("")
+        bv.addWidget(self.builder_preview)
+        cv.addWidget(builder_group)
+
+        human_group = QGroupBox("Type Human Shortcut")
+        human_layout = QVBoxLayout(human_group)
+        human_hint = QLabel("Examples: Cmd+Option+C, cmd-option-c, ctrl+cmd+left, option+space" if mac else
+                            "Examples: Meta+Alt+C, meta-alt-c, ctrl+meta+left, alt+space")
+        human_hint.setWordWrap(True)
+        human_layout.addWidget(human_hint)
+        human_row = QHBoxLayout()
+        self.human_input = QLineEdit()
+        self.human_input.setPlaceholderText("e.g. Cmd+Option+C or ctrl+cmd+left…" if mac else
+                                           "e.g. Meta+Alt+C or ctrl+meta+left…")
+        self.human_input.returnPressed.connect(self._apply_human_input)
+        self.human_input.textEdited.connect(self._on_human_text_edited)
+        btn_apply_human = QPushButton("Set")
+        btn_apply_human.clicked.connect(self._apply_human_input)
+        human_row.addWidget(self.human_input, stretch=1)
+        human_row.addWidget(btn_apply_human)
+        human_layout.addLayout(human_row)
+        cv.addWidget(human_group)
+
+        self.shortcut_extras = [human_group]
+        raw_group = self.raw_group = QGroupBox("Raw QMK Keycode / Hex (copy && paste)")
+        raw_layout = QVBoxLayout(raw_group)
+        raw_hint = QLabel(
+            "Canonical QMK expression or hex: LAG(KC_C), LCG(KC_LEFT), TG(3), MO(3), MS_BTN1, 0x0C06"
+        )
+        raw_hint.setWordWrap(True)
+        raw_layout.addWidget(raw_hint)
+        raw_row = QHBoxLayout()
+        self.raw_input = QLineEdit()
+        self.raw_input.setPlaceholderText("e.g. LAG(KC_C) or TG(3) or 0x0C06…")
+        self.raw_input.returnPressed.connect(self._apply_raw_input)
+        self.raw_input.textEdited.connect(self._on_raw_text_edited)
+        btn_copy_raw = QPushButton("Copy")
+        btn_copy_raw.setToolTip("Copy Raw QMK keycode to clipboard")
+        btn_copy_raw.clicked.connect(lambda: QApplication.clipboard().setText(self.raw_input.text()))
+        btn_apply_raw = QPushButton("Set")
+        btn_apply_raw.clicked.connect(self._apply_raw_input)
+        raw_row.addWidget(self.raw_input, stretch=1)
+        raw_row.addWidget(btn_copy_raw)
+        raw_row.addWidget(btn_apply_raw)
+        raw_layout.addLayout(raw_row)
+        self.raw_preview = QLabel("")
+        self.raw_preview.setTextFormat(Qt.TextFormat.PlainText)
+        self.raw_input.textChanged.connect(self._update_raw_preview)
+        raw_layout.addWidget(self.raw_preview)
+        cv.addWidget(raw_group)
+
+        rec_group = QGroupBox("Keyboard Recorder (non-global shortcuts)")
+        rv = QVBoxLayout(rec_group)
+        self.recorder_btn = ShortcutRecorderButton()
+        self.recorder_btn.layout_key = lambda: getattr(self.device, "key_layout", "us")
+        self.recorder_btn.shortcutCaptured.connect(self._apply_keycode_to_selected)
+        rv.addWidget(self.recorder_btn)
+        cv.addWidget(rec_group)
+
+        cv.addStretch(1)
+        shortcut_scroll = QScrollArea()
+        shortcut_scroll.setWidgetResizable(True)
+        shortcut_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        shortcut_scroll.setWidget(custom_tab)
+        self.picker.add_page("Shortcut…", shortcut_scroll)
+        self._update_builder_preview()
 
     def _builder_keycode(self) -> int:
         mods = 0

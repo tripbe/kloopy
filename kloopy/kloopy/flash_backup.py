@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
-import json
 import struct
 import tempfile
 from dataclasses import dataclass

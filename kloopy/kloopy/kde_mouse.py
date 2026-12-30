@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 import math
 from typing import Any, Dict, List, Optional
 
-from .devices import DeviceModel, MODEL_APLUS, PLOOPY_VID
+from .devices import DeviceModel, MODEL_APLUS
 
 KWIN_SERVICE = "org.kde.KWin"
 KWIN_MANAGER_PATH = "/org/kde/KWin/InputDevice"

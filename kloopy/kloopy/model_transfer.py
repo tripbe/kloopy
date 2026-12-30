@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .custom_channel import CustomFwConfig
-from .devices import GESTURE_ARROWS, DeviceModel, buttons_only
+from .devices import DeviceModel, buttons_only
 from .handedness import can_mirror, left_layer_to_base, mirror_profile
 from .keycodes import describe_keycode
 from .layer_views import layer_short_name

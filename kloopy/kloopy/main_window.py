@@ -12,9 +12,8 @@ from typing import Callable, Dict, List, Optional, Tuple, Union
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QAction, QCloseEvent, QKeySequence
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDockWidget, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMenu, QPushButton, QScrollArea, QStatusBar, QSystemTrayIcon, QTabWidget, QToolButton, QVBoxLayout,
-    QWidget,
+    QApplication, QComboBox, QDialog, QDockWidget, QHBoxLayout, QLabel, QMainWindow, QMenu, QPushButton, QStatusBar,
+    QSystemTrayIcon, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from . import file_dialogs, platform_support, profile_library, ring_icons, trackball_names
@@ -26,7 +25,6 @@ from .canvas import TrackballCanvas
 from .convert_start import ConvertMixin
 from .custom_channel import CustomChannelClient, describe_wheel_turn, turn_inherited, WHEEL_MODE_CUSTOM_KEYS
 from .custom_tabs import CustomFirmwarePanel
-from .panel_taphold import taphold_button_label, taphold_summary
 from .devices import (
     ALL_MODELS, buttons_only, custom_uf2_name, DeviceModel, KC_TRNS, key_in_effect, layer_gesture_codes, MODEL_APLUS,
     MODELS_BY_ID, names_in_effect,
@@ -62,6 +60,7 @@ from .macros import (
 )
 from .name_dialog import ask_name
 from .pages import EXPERT, PagesMixin, StatusBadge
+from .panel_taphold import taphold_button_label, taphold_summary
 from .picker import fill_keys, KeyPickerWidget
 from .plain_text import QMessageBox
 from .preview_mode import PreviewMixin, TrackballSnapshot
@@ -71,7 +70,7 @@ from .profiles_tab import ProfilesTab
 from .qt_util import submenu
 from .reconnect import ReconnectMixin, REOPENED
 from .saving import SavingMixin, TICK_MS
-from .shortcut_builder import ShortcutBuilderMixin, ShortcutRecorderButton
+from .shortcut_builder import ShortcutBuilderMixin
 from .system_offer import SystemOfferMixin
 from .trackball_info_page import TrackballInfoMixin
 from .trackball_tools import TrackballToolsMixin
@@ -184,6 +183,87 @@ class MainWindow(
         main_layout.setContentsMargins(10, 10, 10, 6)
         main_layout.setSpacing(8)
 
+        bar = self._build_top_bar()
+
+        main_layout.addWidget(bar)
+        main_layout.addWidget(self._build_training_hint())
+        main_layout.addWidget(self._build_system_offer())
+        main_layout.addWidget(self._build_locked_bar())
+        main_layout.addWidget(self._build_pending_bar())
+        main_layout.addWidget(self._build_preview_bar())
+
+        self._build_layer_row()
+        # the page list on the left, everything about the page to its right
+        self.pages_body = QWidget()
+        body = QHBoxLayout(self.pages_body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.addWidget(self._build_nav())
+        page_col = QVBoxLayout()
+        page_col.addWidget(self.layer_row)
+
+        self._build_stuck_row()
+        page_col.addWidget(self.stuck_row)
+
+        # Main 2-pane splitter
+        splitter = self.splitter = PictureSplitter()
+        page_col.addWidget(self._build_experimental_note())
+        page_col.addWidget(self._build_expert_note())
+        page_col.addWidget(splitter, stretch=1)
+        body.addLayout(page_col, stretch=1)
+        main_layout.addWidget(self.pages_body, stretch=1)
+        main_layout.addWidget(self._build_no_trackball(), stretch=1)
+
+        # Left pane: Visual Trackball Canvas + selected button summary
+        left_panel = self.left_panel = QWidget()
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.canvas = TrackballCanvas(model=buttons_only(self.model))
+        self.canvas.buttonSelected.connect(self._on_button_selected)
+        self.canvas.menuRequested.connect(self._popup_button_menu)
+        left_layout.addWidget(self.canvas, stretch=1)
+
+        self.selection_summary = WrappedLabel()
+        self.selection_summary.setStyleSheet("padding: 6px;")
+        left_layout.addWidget(self.selection_summary)
+
+        # What turning a wheel does, shown while #7 or #8 of an A+ is selected. It stands above the
+        # actions (pages.py), so that the picture keeps its size.
+        self.wheel_context_box = self._build_wheel_context_box()
+
+        splitter.addWidget(left_panel)
+
+        # Right pane: Keycode Picker + Shortcut Recorder + Profiles
+        self.right_tabs = QTabWidget()
+        splitter.addWidget(self.right_tabs)
+
+        self._build_picker()
+
+        self._build_shortcut_page()
+
+        self._build_macro_editor()
+
+        self._build_profiles_tab()
+
+        # KDE Mouse (KWin Wayland per-device libinput settings) tab
+        kde_mouse_tab = self._build_kde_mouse_tab()
+
+        self._build_firmware_panel()
+        self._build_pages(kde_mouse_tab)
+        self._build_side_wheel(self.left_panel.layout())
+
+        self.setStatusBar(QStatusBar(self))
+
+        self._build_docks()
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setInterval(200)
+        self._watch_timer.timeout.connect(self._watch_tick)
+        self._watch_last = None
+
+        self._refresh_profile_list()
+
+    def _build_top_bar(self) -> TopBar:
+        """The row above the pages: the trackball, undo, import, settings, basic or expert."""
         # Top toolbar row
         bar = self.top_bar = TopBar()
         top_bar = bar.row
@@ -252,14 +332,10 @@ class MainWindow(
         self.mode_switch = ModeToggle(self.set_expert)
         self.mode_switch.setChecked(self.ui_mode == EXPERT)
         top_bar.addWidget(self.mode_switch)
+        return bar
 
-        main_layout.addWidget(bar)
-        main_layout.addWidget(self._build_training_hint())
-        main_layout.addWidget(self._build_system_offer())
-        main_layout.addWidget(self._build_locked_bar())
-        main_layout.addWidget(self._build_pending_bar())
-        main_layout.addWidget(self._build_preview_bar())
-
+    def _build_layer_row(self) -> None:
+        """The layer tabs, "+ Layer" and "All layers"."""
         # Layer selector bar
         self.layer_row = QWidget()
         layer_row = QHBoxLayout(self.layer_row)
@@ -301,14 +377,9 @@ class MainWindow(
         self.btn_overview.setCheckable(True)
         self.btn_overview.setToolTip("Show every button on every layer in one table")
         layer_row.addWidget(self.btn_overview)
-        # the page list on the left, everything about the page to its right
-        self.pages_body = QWidget()
-        body = QHBoxLayout(self.pages_body)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.addWidget(self._build_nav())
-        page_col = QVBoxLayout()
-        page_col.addWidget(self.layer_row)
 
+    def _build_stuck_row(self) -> None:
+        """"You can get stuck on this layer", with the cure."""
         # "you can get stuck on this layer", with the cure
         self.stuck_row = QWidget()
         stuck_layout = QHBoxLayout(self.stuck_row)
@@ -322,41 +393,9 @@ class MainWindow(
         self.btn_way_back.clicked.connect(self._on_way_back)
         stuck_layout.addWidget(self.btn_way_back)
         self.stuck_row.setVisible(False)
-        page_col.addWidget(self.stuck_row)
 
-        # Main 2-pane splitter
-        splitter = self.splitter = PictureSplitter()
-        page_col.addWidget(self._build_experimental_note())
-        page_col.addWidget(self._build_expert_note())
-        page_col.addWidget(splitter, stretch=1)
-        body.addLayout(page_col, stretch=1)
-        main_layout.addWidget(self.pages_body, stretch=1)
-        main_layout.addWidget(self._build_no_trackball(), stretch=1)
-
-        # Left pane: Visual Trackball Canvas + selected button summary
-        left_panel = self.left_panel = QWidget()
-        left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-
-        self.canvas = TrackballCanvas(model=buttons_only(self.model))
-        self.canvas.buttonSelected.connect(self._on_button_selected)
-        self.canvas.menuRequested.connect(self._popup_button_menu)
-        left_layout.addWidget(self.canvas, stretch=1)
-
-        self.selection_summary = WrappedLabel()
-        self.selection_summary.setStyleSheet("padding: 6px;")
-        left_layout.addWidget(self.selection_summary)
-
-        # What turning a wheel does, shown while #7 or #8 of an A+ is selected. It stands above the
-        # actions (pages.py), so that the picture keeps its size.
-        self.wheel_context_box = self._build_wheel_context_box()
-
-        splitter.addWidget(left_panel)
-
-        # Right pane: Keycode Picker + Shortcut Recorder + Profiles
-        self.right_tabs = QTabWidget()
-        splitter.addWidget(self.right_tabs)
-
+    def _build_picker(self) -> None:
+        """The Assign pane: every action in one searchable category tree."""
         # Assign pane: every action in one searchable category tree
         self.action_names_store = MacroNames(self.store.base_dir, ACTION_NAMES_FILE)
         set_action_names(load_action_names(self.store.base_dir))
@@ -375,116 +414,8 @@ class MainWindow(
         self.picker.macroEditRequested.connect(lambda: self.edit_macro())
         self.picker.macroTryRequested.connect(lambda: self.try_macro())
 
-        # Custom Shortcut / Raw QMK tab
-        custom_tab = QWidget()
-        cv = QVBoxLayout(custom_tab)
-
-        # Visual Shortcut Builder (works even for KDE global shortcuts like Meta+Alt+C!)
-        mac = platform_support.IS_MACOS
-        builder_group = QGroupBox("Shortcut Builder (works for the system's own shortcuts)" if mac
-                                  else "Shortcut Builder (works for KDE global shortcuts)")
-        bv = QVBoxLayout(builder_group)
-        bv_hint = QLabel(
-            "Build combos macOS takes for itself (e.g. Cmd+Tab, Ctrl+Left) without triggering them:" if mac else
-            "Build combos intercepted by KDE (e.g. Meta+Alt+C, Meta+W, Ctrl+Meta+Left) "
-            "without triggering them:"
-        )
-        bv_hint.setWordWrap(True)
-        bv.addWidget(bv_hint)
-
-        mod_row = QHBoxLayout()
-        self.chk_mod_ctrl = QCheckBox("Ctrl")
-        self.chk_mod_shift = QCheckBox("Shift")
-        self.chk_mod_alt = QCheckBox("Option" if mac else "Alt")
-        self.chk_mod_meta = QCheckBox("Cmd" if mac else "Meta (Super)")
-        for chk in (
-            self.chk_mod_ctrl,
-            self.chk_mod_shift,
-            self.chk_mod_alt,
-            self.chk_mod_meta,
-        ):
-            chk.toggled.connect(self._update_builder_preview)
-            mod_row.addWidget(chk)
-        bv.addLayout(mod_row)
-
-        key_row = QHBoxLayout()
-        key_row.addWidget(QLabel("Key:"))
-        self.builder_key_combo = QComboBox()
-        fill_keys(self.builder_key_combo)
-        self.builder_key_combo.currentIndexChanged.connect(self._update_builder_preview)
-        key_row.addWidget(self.builder_key_combo, stretch=1)
-        btn_apply_builder = QPushButton("Set")
-        btn_apply_builder.clicked.connect(self._apply_builder_shortcut)
-        key_row.addWidget(btn_apply_builder)
-        bv.addLayout(key_row)
-
-        self.builder_preview = QLabel("")
-        bv.addWidget(self.builder_preview)
-        cv.addWidget(builder_group)
-
-        human_group = QGroupBox("Type Human Shortcut")
-        human_layout = QVBoxLayout(human_group)
-        human_hint = QLabel("Examples: Cmd+Option+C, cmd-option-c, ctrl+cmd+left, option+space" if mac else
-                            "Examples: Meta+Alt+C, meta-alt-c, ctrl+meta+left, alt+space")
-        human_hint.setWordWrap(True)
-        human_layout.addWidget(human_hint)
-        human_row = QHBoxLayout()
-        self.human_input = QLineEdit()
-        self.human_input.setPlaceholderText("e.g. Cmd+Option+C or ctrl+cmd+left…" if mac else
-                                           "e.g. Meta+Alt+C or ctrl+meta+left…")
-        self.human_input.returnPressed.connect(self._apply_human_input)
-        self.human_input.textEdited.connect(self._on_human_text_edited)
-        btn_apply_human = QPushButton("Set")
-        btn_apply_human.clicked.connect(self._apply_human_input)
-        human_row.addWidget(self.human_input, stretch=1)
-        human_row.addWidget(btn_apply_human)
-        human_layout.addLayout(human_row)
-        cv.addWidget(human_group)
-
-        self.shortcut_extras = [human_group]
-        raw_group = self.raw_group = QGroupBox("Raw QMK Keycode / Hex (copy && paste)")
-        raw_layout = QVBoxLayout(raw_group)
-        raw_hint = QLabel(
-            "Canonical QMK expression or hex: LAG(KC_C), LCG(KC_LEFT), TG(3), MO(3), MS_BTN1, 0x0C06"
-        )
-        raw_hint.setWordWrap(True)
-        raw_layout.addWidget(raw_hint)
-        raw_row = QHBoxLayout()
-        self.raw_input = QLineEdit()
-        self.raw_input.setPlaceholderText("e.g. LAG(KC_C) or TG(3) or 0x0C06…")
-        self.raw_input.returnPressed.connect(self._apply_raw_input)
-        self.raw_input.textEdited.connect(self._on_raw_text_edited)
-        btn_copy_raw = QPushButton("Copy")
-        btn_copy_raw.setToolTip("Copy Raw QMK keycode to clipboard")
-        btn_copy_raw.clicked.connect(lambda: QApplication.clipboard().setText(self.raw_input.text()))
-        btn_apply_raw = QPushButton("Set")
-        btn_apply_raw.clicked.connect(self._apply_raw_input)
-        raw_row.addWidget(self.raw_input, stretch=1)
-        raw_row.addWidget(btn_copy_raw)
-        raw_row.addWidget(btn_apply_raw)
-        raw_layout.addLayout(raw_row)
-        self.raw_preview = QLabel("")
-        self.raw_preview.setTextFormat(Qt.TextFormat.PlainText)
-        self.raw_input.textChanged.connect(self._update_raw_preview)
-        raw_layout.addWidget(self.raw_preview)
-        cv.addWidget(raw_group)
-
-        rec_group = QGroupBox("Keyboard Recorder (non-global shortcuts)")
-        rv = QVBoxLayout(rec_group)
-        self.recorder_btn = ShortcutRecorderButton()
-        self.recorder_btn.layout_key = lambda: getattr(self.device, "key_layout", "us")
-        self.recorder_btn.shortcutCaptured.connect(self._apply_keycode_to_selected)
-        rv.addWidget(self.recorder_btn)
-        cv.addWidget(rec_group)
-
-        cv.addStretch(1)
-        shortcut_scroll = QScrollArea()
-        shortcut_scroll.setWidgetResizable(True)
-        shortcut_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        shortcut_scroll.setWidget(custom_tab)
-        self.picker.add_page("Shortcut…", shortcut_scroll)
-        self._update_builder_preview()
-
+    def _build_macro_editor(self) -> None:
+        """The Macros page."""
         # Macros tab
         self.macro_names_store = MacroNames(self.store.base_dir)
         self.layer_names_store = MacroNames(self.store.base_dir, "layer_names.json")
@@ -499,6 +430,8 @@ class MainWindow(
         self.macro_editor.statusMessage.connect(lambda m: self._report(m, 5000))
         self.macro_editor.githubRequested.connect(self._open_import_dialog)
 
+    def _build_profiles_tab(self) -> None:
+        """The Profiles page."""
         # Profiles tab
         self.profiles_tab = ProfilesTab(lambda: self.profile_store, lambda: self.model)
         self.profiles_tab.saveRequested.connect(self._save_profile)
@@ -514,9 +447,8 @@ class MainWindow(
         self.profiles_tab.buttons.addStretch(1)
         self.profiles_tab.buttons.addWidget(btn_factory)
 
-        # KDE Mouse (KWin Wayland per-device libinput settings) tab
-        kde_mouse_tab = self._build_kde_mouse_tab()
-
+    def _build_firmware_panel(self) -> None:
+        """The pages of the custom firmware (channel 0x50), and what they share with the picture."""
         # KDE custom firmware (Channel 0x50) tab — A+, Nano 2 and Adept
         self.custom_fw_panel = CustomFirmwarePanel()
         self.custom_fw_panel.ledColorsChanged.connect(self.canvas.set_custom_ring_colors)
@@ -551,11 +483,9 @@ class MainWindow(
         self.custom_fw_panel.importPresetsRequested.connect(self._open_import_dialog)
         self.custom_fw_panel.trainingRequested.connect(self._open_training)
         self.custom_fw_panel.buildFlashRequested.connect(lambda: self._open_build_flash_dialog(source="build"))
-        self._build_pages(kde_mouse_tab)
-        self._build_side_wheel(self.left_panel.layout())
 
-        self.setStatusBar(QStatusBar(self))
-
+    def _build_docks(self) -> None:
+        """Log and "All layers", at the bottom; hidden until opened."""
         # Log pane: bottom dock, hidden until opened from View → Log or the status bar
         self.log_pane = LogPane()
         self.log_pane.attach()
@@ -590,12 +520,6 @@ class MainWindow(
         act = self.overview_dock.toggleViewAction()
         act.setText("All Layers Overview")
         self.view_menu.addAction(act)
-        self._watch_timer = QTimer(self)
-        self._watch_timer.setInterval(200)
-        self._watch_timer.timeout.connect(self._watch_tick)
-        self._watch_last = None
-
-        self._refresh_profile_list()
 
     def _build_menubar(self) -> None:
         file_menu = submenu(self.menuBar(), "&File")
@@ -1790,8 +1714,6 @@ class MainWindow(
             return False  # not a slot, or basic mode
         self.custom_fw_panel.show_taphold_slot(slot)
         return True
-
-
 
 
     def showEvent(self, event) -> None:  # noqa: N802

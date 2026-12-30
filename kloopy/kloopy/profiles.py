@@ -578,10 +578,6 @@ class ProfileStore:
     def list_profiles(self) -> List[Path]:
         return sorted(self.profiles_dir.glob("*.json"))
 
-    def delete_profile(self, path: Path) -> None:
-        if path.exists():
-            path.unlink()
-
     def save_full_backup(self, profile: Profile, label: str, serial: Optional[str] = None) -> Path:
         """A backup of everything `profile` holds: settings, macros and names too. serial: of the trackball it is
         from; the file only says which one in a way that means nothing elsewhere (backup_origin.py)."""

@@ -25,7 +25,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QImageReader, QPainter
 
 from . import platform_support
@@ -228,16 +228,6 @@ def fill_in(icons: Dict[str, Dict[int, str]], model_id: str, serial: str = "", b
         for code, icon in entries.items():
             if code not in have:
                 save_choice(code, icon, scope, base_dir)
-
-
-def chosen_icon(keycode: int, choices: Dict[str, Dict[int, str]], layer_scopes: Sequence[str] = ()) -> str:
-    """The user's icon for a keycode: the layer's own first (in the order names are looked up),
-    then the one for all; "" for none."""
-    for scope in (*layer_scopes, "all"):
-        icon = choices.get(scope, {}).get(keycode)
-        if icon:
-            return icon
-    return ""
 
 
 # -- reading images --

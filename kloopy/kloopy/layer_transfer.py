@@ -13,7 +13,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass, field, replace
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence
 
 from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, TapHoldSlot, WheelLayerConfig
 from .handedness import can_mirror
@@ -325,6 +325,3 @@ def layer_summary(layer: FileLayer, label) -> str:
     used = [label(k) for k in layer.keys if k != 0x0001]
     return ", ".join(used) if used else "(all transparent)"
 
-
-def default_target_names(names: Sequence[str]) -> List[Tuple[int, str]]:
-    return list(enumerate(names))

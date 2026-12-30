@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 import sys as _sys
 
 _IS_MACOS = _sys.platform == "darwin"
@@ -1423,21 +1423,4 @@ def ploopy_mouse_items_for_model(
         if has_more:
             model_specific.append(("Drag Action 2 On/Off (without holding)", 0x7E60))
     return common_mouse + model_specific + tail
-
-
-def layer_items_for_model(layer_names: Sequence[str]) -> List[Tuple[str, int]]:
-    """Return Layer keycodes labeled with the active model's layer names."""
-    n = len(layer_names)
-    items: List[Tuple[str, int]] = []
-    for verb, fn, base in (
-        ("Toggle", "TG", QK_TG),
-        ("Hold", "MO", QK_MO),
-        ("Tap-Toggle", "TT", QK_TT),
-        ("One-Shot", "OSL", QK_OSL),
-        ("Switch To", "TO", QK_TO),
-    ):
-        for i in range(n):
-            lname = layer_names[i]
-            items.append((f"{verb} {lname} — {fn}({i})", base | i))
-    return items
 

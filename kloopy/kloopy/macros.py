@@ -311,10 +311,6 @@ def from_via_expression(text: str) -> List[MacroStep]:
     return steps
 
 
-def macro_size(steps: Sequence[MacroStep]) -> int:
-    return len(encode_macro(steps)) + 1
-
-
 def simplify_presses(steps: Iterable[MacroStep]) -> List[MacroStep]:
     """Turn a press immediately followed by its release into a single tap."""
     out: List[MacroStep] = []

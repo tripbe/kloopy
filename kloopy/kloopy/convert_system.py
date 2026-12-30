@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field, replace
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from .custom_channel import MOD_LALT, MOD_LGUI, WHEEL_MODE_CUSTOM_KEYS, TapHoldSlot
 from .keycodes import (

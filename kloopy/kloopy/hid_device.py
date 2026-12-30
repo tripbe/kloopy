@@ -64,11 +64,9 @@ from .custom_channel import (
     SAVE_OP_BOOTLOADER,
     SAVE_OP_RELOAD,
     SAVE_OP_RESET_DEFAULTS,
-    VAL_GESTURES,
     VAL_HARDWARE,
     VAL_EVENTS,
     VAL_INFO,
-    VAL_LEDS_LAYERS,
     VAL_RUNTIME,
     VAL_SYSINFO,
     LONG_DEFAULT,
@@ -77,7 +75,6 @@ from .custom_channel import (
     VAL_LONG,
     VAL_MORE,
     VAL_TAPHOLD,
-    VAL_WHEEL_GLOBAL,
     VAL_WHEEL_LAYER,
     is_event_report,
 )
@@ -449,14 +446,6 @@ def _open_transport(path: str):
     if hid_backend() == "hidapi":
         return _HidapiTransport(path)
     return _HidrawTransport(path)
-
-
-def find_aplus_via_hidraw() -> Optional[str]:
-    """Locate the /dev/hidraw* node for a connected Ploopy A+ Trackball."""
-    for dev in list_connected_ploopy_devices():
-        if dev.model.model_id == "aplus":
-            return dev.path
-    return None
 
 
 def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[DiscoveredDevice]:

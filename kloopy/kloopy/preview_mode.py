@@ -32,7 +32,7 @@ from .plain_text import QMessageBox, plain
 from .custom_channel import CustomChannelClient, CustomFwConfig, describe_wheel_turn, turn_inherited
 from .convert_start import Conversion
 from .devices import GESTURE_ARROWS, MODELS_BY_ID
-from .hid_device import HidDeviceError, MockPloopyDevice
+from .hid_device import MockPloopyDevice
 from .keycodes import (
     QK_DF,
     QK_LAYER_TAP_MIN,
