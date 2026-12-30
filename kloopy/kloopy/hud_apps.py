@@ -37,6 +37,7 @@ APP_LAYERS_FILE = "app_layers.json"
 MAX_RULES = 200
 MAX_LAYER = 31
 MAX_NAME = 64
+DELAY_MS = (0, 3000)
 
 Layer = Union[int, str]  # a layer's number, or its name as given in Kloopy ("Media")
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
@@ -57,6 +58,7 @@ class AppRules:
     otherwise: Optional[Layer] = 0
     ask: bool = False  # ask before switching to a program's layer
     message: bool = True  # say on the screen that the layer was switched
+    delay_ms: int = 300  # a program must be in front this long, so that Alt+Tab past it switches nothing
 
     def layer_for(self, ids: Iterable[str]) -> Optional[Layer]:
         for app_id in ids:
@@ -98,7 +100,10 @@ def rules_from_dict(d) -> AppRules:
     if "otherwise" in d:
         o = d["otherwise"]
         otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
-    return AppRules(apps=apps, otherwise=otherwise, ask=d.get("ask") is True, message=d.get("message") is not False)
+    delay = d.get("delay_ms")
+    delay = max(DELAY_MS[0], min(DELAY_MS[1], delay)) if type(delay) is int else AppRules.delay_ms
+    return AppRules(apps=apps, otherwise=otherwise, ask=d.get("ask") is True, message=d.get("message") is not False,
+                    delay_ms=delay)
 
 
 def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]:
