@@ -794,16 +794,21 @@ class DeviceLink:
         """The long flick's action with `layer` on top, as the firmware looks it up: from the
         top layer down (with the left-hand base layer), a layer with its own short gesture
         hides long ones below it, a transparent one lets the next one through. 0 = none."""
+        return self.long_source(layer, direction)[0]
+
+    def long_source(self, layer: int, direction: int) -> Tuple[int, int]:
+        """(the long flick's action, the layer it comes from), as long_code finds it; (0, layer)
+        for none."""
         if self.long is None or not self.cells:
-            return 0
+            return 0, layer
         top = min(max(layer, 0), len(self.cells) - 1)
         for n in sorted({i for i in (top, self.base_layer, 0) if i <= top}, reverse=True):
             code = self.long.keys[n][direction] if n < len(self.long.keys) else 0
             if code:
-                return code
+                return code, n
             if direction < len(self.cells[n]) and self.cells[n][direction] != KC_TRNS:
-                return 0
-        return 0
+                return 0, layer
+        return 0, layer
 
     def action_code(self, layer: int, direction: int, is_long: bool = False) -> int:
         """The keycode a gesture sends with `layer` on top: its long or short action."""
@@ -873,31 +878,42 @@ class DeviceLink:
         except Exception:
             self.macro_programs = {}
 
-    def icon_candidates(self, layer: int) -> List[List[str]]:
+    def icon_candidates(self, layer: int, pairs: Optional[List[Tuple[int, int]]] = None) -> List[List[str]]:
         """Per direction the icons to try, best first: the user's choice (this layer's, then
         for all layers), the program a macro opens ("typed:…", resolved by the loader), the
-        built-in action's icon."""
+        built-in action's icon. A layer switch has only the user's choice (else its name).
+        pairs: (keycode, the layer it comes from) per direction; default the short flicks."""
         from . import ring_icons
 
         model_id = self.device.model.model_id
         per_layer = ring_icons.layer_choices(self.icon_choices, model_id, self.serial)
         everywhere = self.icon_choices.get("all", {})
-        if self.per_layer and self.cells:
+        if pairs is not None:
+            pass
+        elif self.per_layer and self.cells:
             pairs = [key_in_effect(self.cells, layer, d, self.base_layer) for d in range(8)]
         else:
             pairs = [(kc, layer) for kc in (list(self.codes) + [0] * 8)[:8]]
         out = []
         for kc, src in pairs:
             kc = 0 if kc == KC_TRNS else kc
-            if not kc or QK_TO <= kc <= QK_TO | 0x1F:
+            if not kc:
                 out.append([])
                 continue
             ids = [per_layer.get(src, {}).get(kc, ""), everywhere.get(kc, "")]
+            if QK_TO <= kc <= QK_TO | 0x1F:
+                out.append([i for i in ids if i])
+                continue
             if QK_MACRO <= kc < QK_MACRO + 32 and self.macro_programs.get(kc - QK_MACRO):
                 ids.append("typed:" + self.macro_programs[kc - QK_MACRO])
             ids.append(ring_icons.builtin_icon(kc))
             out.append([i for i in ids if i])
         return out
+
+    def long_icon_candidates(self, layer: int, dirs) -> List[List[str]]:
+        """The same for the outer band: the long flicks the firmware says there are now."""
+        return self.icon_candidates(layer, [self.long_source(layer, d) if d in dirs else (0, layer)
+                                            for d in range(8)])
 
     def title_for(self, layer: int) -> str:
         """Shown in the middle of the ring: the active layer, when gestures are per layer."""
@@ -1297,6 +1313,7 @@ class GestureRing(QWidget):
         self.target = GESTURE_NONE  # set_target: the direction asked for (training)
         # long flicks: an outer band for the directions that have a long action now
         self.long_labels: List[Tuple[str, str]] = []  # per direction, ("", "") = none; [] = no band
+        self.long_icons: list = []  # per direction None or (QImage, tint), as `icons`
         self.hot_long = False    # the ball is past where long begins (MOVE is_long)
         self.fired_long = False  # the flash is the long action (END is_long)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
@@ -1437,6 +1454,16 @@ class GestureRing(QWidget):
         self.icons = list(icons)
         self._icon_cache = {}
         self.update()
+
+    def set_long_icons(self, icons) -> None:
+        """The outer band's icons per direction, as set_icons."""
+        self.long_icons = list(icons)
+        self.update()
+
+    def _long_icon_at(self, d: int):
+        if self.look.icons == "names" or d >= len(self.long_icons):
+            return None
+        return self.long_icons[d]
 
     def _icon_at(self, d: int):
         """The icon to draw for direction d, None for its name (as always with "Names")."""
@@ -1771,11 +1798,31 @@ class GestureRing(QWidget):
             turn = (45 * d + 90) % 360
             if 90 < turn < 270:
                 turn = (turn + 180) % 360
+            color = t.on_accent if lit else t.text
+            icon = self._long_icon_at(d)
+            if icon is not None:  # upright, in the band; with "Icons and names" before the name
+                side = min((radius - inner) * 0.72, width * 0.8)
+                text = "" if self.look.icons == "icons" else fm.elidedText(
+                    name, Qt.TextElideMode.ElideRight, max(0.0, width - side - 4))
+                text_w = fm.horizontalAdvance(text) if text else 0.0
+                total = side + (4 + text_w if text else 0.0)
+                along = math.radians(turn)
+                at = pt + QPointF(math.cos(along), math.sin(along)) * (-total / 2 + side / 2)
+                self._draw_icon(p, QRectF(at.x() - side / 2, at.y() - side / 2, side, side), icon, color)
+                if text:
+                    p.save()
+                    p.translate(pt)
+                    p.rotate(turn)
+                    p.setPen(color)
+                    p.drawText(QRectF(-total / 2 + side + 4, -fm.height() / 2, text_w + 1, fm.height()),
+                               int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+                    p.restore()
+                continue
             text = fm.elidedText(name, Qt.TextElideMode.ElideRight, width)
             p.save()
             p.translate(pt)
             p.rotate(turn)
-            p.setPen(t.on_accent if lit else t.text)
+            p.setPen(color)
             p.drawText(QRectF(-width / 2, -fm.height() / 2, width, fm.height()),
                        int(Qt.AlignmentFlag.AlignCenter), text)
             p.restore()
@@ -2656,11 +2703,12 @@ def _timer(parent: QObject, ms: int, slot, single: bool = False) -> QTimer:
     return t
 
 
-def icon_entries(link: "DeviceLink", layer: int, loader) -> list:
+def icon_entries(link: "DeviceLink", layer: int, loader, candidates: Optional[List[List[str]]] = None) -> list:
     """The ring's icons for `layer` of `link`: per direction the first candidate with an image
-    ((image, tint) or None for its name); the others are asked for, so they come later."""
+    ((image, tint) or None for its name); the others are asked for, so they come later.
+    candidates: other than the short flicks' (the outer band's)."""
     entries, wanted = [], []
-    for ids in link.icon_candidates(layer):
+    for ids in link.icon_candidates(layer) if candidates is None else candidates:
         resolved = []
         for icon_id in ids:
             if icon_id.startswith("typed:"):
@@ -2871,6 +2919,10 @@ class HudController(QObject):
             self.ring.set_long(link.long_labels_for(layer, ev.long_dirs))
         else:
             self.ring.set_long([])
+        if self.settings.icons != "names" and self.icons is None and self.ring.long_labels:
+            self._apply_icons()  # makes the loader, then the band's icons
+        else:
+            self._apply_long_icons()
 
     def _on_ball_mode(self, link: DeviceLink, ev: GestureEvent) -> None:
         """The ball scrolls, drags or zooms instead of moving the pointer (BALL_*), or is the
@@ -2904,6 +2956,7 @@ class HudController(QObject):
         target = self._icon_target
         if self.settings.icons == "names" or target is None:
             self.ring.set_icons([])
+            self.ring.set_long_icons([])
             return
         if self.icons is None:
             from .ring_icons import IconLoader
@@ -2914,6 +2967,18 @@ class HudController(QObject):
         entries = icon_entries(link, layer, self.icons)
         if entries != getattr(self.ring, "icons", None):
             self.ring.set_icons(entries)
+        self._apply_long_icons()
+
+    def _apply_long_icons(self) -> None:
+        """The outer band's icons, for the long flicks the firmware named at the start."""
+        said = getattr(self, "_long_said", None)
+        if self.settings.icons == "names" or self.icons is None or said is None or not self.ring.long_labels:
+            self.ring.set_long_icons([])
+            return
+        link, layer, ev = said
+        entries = icon_entries(link, layer, self.icons, link.long_icon_candidates(layer, ev.long_dirs))
+        if entries != self.ring.long_icons:
+            self.ring.set_long_icons(entries)
 
     def _on_reader_lost(self, key: str, reason: str) -> None:
         reader = self.readers.pop(key, None)

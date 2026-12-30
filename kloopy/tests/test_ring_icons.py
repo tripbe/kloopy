@@ -23,7 +23,7 @@ from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.installed_programs import Program  # noqa: E402
-from kloopy.keycodes import QK_MACRO, parse_keycode  # noqa: E402
+from kloopy.keycodes import QK_MACRO, QK_TO, parse_keycode  # noqa: E402
 
 from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin_until  # noqa: E402,F401
 
@@ -351,6 +351,126 @@ class GuideTests(_Home, unittest.TestCase):
         with mock.patch.object(self.dev, "read_macros_raw", side_effect=AssertionError("read")):
             self.link.refresh_labels()
         self.assertEqual(self.link.macro_programs, {})
+
+
+class LongAndLayerIconTests(_Home, unittest.TestCase):
+    """The outer band's long flicks get icons as the short ones do; a layer switch only the one
+    the user chose."""
+
+    def setUp(self):
+        super().setUp()
+        from kloopy import custom_channel as cc
+        from kloopy.macro_presets import launch_steps
+        from kloopy.macros import encode_buffer
+        self.dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True, more_settings=True)
+        self.dev.write_macro_buffer(encode_buffer([launch_steps("fakebrowser", "KDE / Linux")],
+                                                  self.dev.info.macro_buffer_size))
+        self.col = self.dev.model.gesture_cells_col
+        self.dev.set_keycode(0, self.col + 4, QK_TO | 1)  # West: to layer 1
+        m = cc.LongFlicks(on=True, limit=100)
+        m.keys[0][0] = QK_MACRO                          # long East: the macro opening the browser
+        m.keys[0][6] = parse_keycode("LCTL(KC_C)")       # long North: Copy
+        m.keys[0][2] = QK_TO | 2                         # long South: to layer 2
+        cc.CustomChannelClient(self.dev.xfer).write_long(m)
+        self.ring = hud.GestureRing("window", 360)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            if "mock" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "mock")
+            return [link] if link.start() else []
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0, icons="icons"),
+                                     open_devices=open_devices, present_keys=lambda: {"mock"})
+        self.addCleanup(self.ctl.stop)
+        with mock.patch.object(platform_support, "os_name", return_value="linux"):
+            self.ctl.scan()
+            self.link = self.ctl.links["mock"]
+            self.link.refresh_labels()
+
+    def test_long_candidates(self):
+        c = self.link.long_icon_candidates(0, {0, 2, 6})
+        self.assertEqual(c[0], ["typed:fakebrowser"])
+        self.assertEqual(c[6], ["kloopy:copy"])
+        self.assertEqual(c[2], [])  # a layer switch without a choice: its name
+        self.assertEqual(self.link.long_icon_candidates(0, {6})[0], [])  # not long now
+
+    def test_layer_switch_takes_the_users_choice(self):
+        self.assertEqual(self.link.icon_candidates(0)[4], [])
+        ri.save_choice(QK_TO | 1, "kloopy:desktop-next")
+        ri.save_choice(QK_TO | 2, "kloopy:undo")
+        self.link.refresh_labels()
+        self.assertEqual(self.link.icon_candidates(0)[4], ["kloopy:desktop-next"])
+        self.assertEqual(self.link.long_icon_candidates(0, {2})[2], ["kloopy:undo"])
+
+    def test_the_band_gets_its_icons(self):
+        loader = ri.IconLoader(programs=lambda: FAKE, parent=self.ctl)
+        loader.changed.connect(self.ctl._apply_icons)
+        self.ctl.icons = loader
+        with mock.patch.object(platform_support, "IS_LINUX", True):
+            self.dev.simulate_gesture([(30, 0, 0)])
+            self.dev._events.pop()  # held: no END
+            for ev in self.link.poll():
+                self.ctl.handle(self.link, ev)
+            self.assertTrue(self.ring.long_labels)
+            self.assertTrue(spin_until(lambda: len(self.ring.long_icons) == 8 and self.ring.long_icons[6] is not None
+                                       and self.ring.long_icons[0] is not None, 5000))
+        self.assertIsNone(self.ring.long_icons[2])  # the layer switch keeps its name
+        self.assertTrue(self.ring.long_icons[6][1])  # Kloopy's own: tinted
+        self.assertFalse(self.ring.long_icons[0][1])  # the program's own colours
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=0))  # Names
+        self.assertEqual(self.ring.long_icons, [])
+
+
+class LongBandPictureTests(unittest.TestCase):
+    """The outer band with icons: Names looks as before, the other two differ, a direction
+    without an icon shows its name, and the full name in the middle works with icons only."""
+
+    def ring(self, mode, long_icons, centre="off"):
+        r = hud.GestureRing("window", 360)
+        self.addCleanup(r.deleteLater)
+        r.apply_look(hud.HudSettings(size=360, icons=mode, centre_name=centre))
+        r.set_labels([("A", "")] * 8, False)
+        r.set_long([("Fake Browser", ""), ("", ""), ("Layer 2", "")] + [("", "")] * 3 + [("Copy", "")] + [("", "")])
+        r.set_long_icons(long_icons)
+        r.begin(40)
+        r.move_to(160, 0, 0, is_long=True)
+        r.opacity = 1.0
+        return r
+
+    def image(self, r):
+        r.resize(r.ring_size + r.panel_width(), r.ring_size)
+        img = QImage(r.width(), r.height(), QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        r.render(img)  # the band is painted with the widget, after the inner ring
+        return img
+
+    def icons(self):
+        return [(ri.shipped_image("copy"), True)] + [None] * 5 + [(ri.shipped_image("paste"), True), None]
+
+    def test_three_settings(self):
+        plain = self.image(self.ring("names", []))
+        self.assertEqual(self.image(self.ring("names", self.icons())), plain)
+        both, only = self.image(self.ring("both", self.icons())), self.image(self.ring("icons", self.icons()))
+        self.assertNotEqual(both, plain)
+        self.assertNotEqual(only, plain)
+        self.assertNotEqual(both, only)
+        self.assertEqual(self.image(self.ring("icons", [None] * 8)), plain)  # no icon: the name
+
+    def test_names_with_icons_only(self):
+        r = self.ring("icons", self.icons(), centre="fires")
+        drawn = []
+        real = QPainter.drawText
+
+        def spy(painter, *args):
+            if len(args) >= 3 and isinstance(args[2], str):
+                drawn.append(args[2])
+            return real(painter, *args)
+        with mock.patch.object(QPainter, "drawText", spy):
+            self.image(r)
+        self.assertNotIn("Copy", drawn)    # its icon instead
+        self.assertIn("Layer 2", drawn)    # no icon: the name
+        self.assertEqual(r._centre_name()[0], "Fake Browser")  # the lit long flick, in full in the middle
 
 
 class DialogTests(unittest.TestCase):
