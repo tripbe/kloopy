@@ -433,7 +433,8 @@ from 0.6 or later).
 | ![Nano 2 gesture wheel](screenshots/gesture-layers-nano2.png) | ![Gesture guide ring](screenshots/hud-ring.png) |
 
 The **gesture guide** shows the gestures at the pointer while the gesture button is held a
-moment: the direction the ball is rolling lights up, and the one that fired flashes. It
+moment: the direction the ball is rolling lights up, its full name shows in the middle of the
+ring, and the one that fired flashes. It
 names the active layer and your macros. It runs on its own (`kloopy --hud`), next to Kloopy
 or without it, never takes the keyboard focus and lets clicks through. It needs firmware
 with gesture events (on by default; a build option leaves them out); on KDE Wayland it uses layer-shell and a

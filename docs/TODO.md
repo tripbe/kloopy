@@ -251,7 +251,6 @@ The guide is built (`kloopy --hud`, see `docs/TOUR.md` and DECISIONS 10). Still 
 - A short message on a layer change.
 - KDE Wayland with mixed scaling: return the monitor's work area with the pointer (KWin) and
   place the ring by it; about 2 h.
-- The hovered action's full name in the centre of the ring.
 - A recommended gesture set for macOS.
 - macOS: test with Stage Manager on (Kando moves its window a second time right after showing
   it, or macOS pushes it aside); the Intel test Mac (macOS 11) has no Stage Manager.

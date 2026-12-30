@@ -917,6 +917,149 @@ class GuideLayerBadgeTests(unittest.TestCase):
                 ring.deleteLater()
 
 
+class GuideCentreNameTests(unittest.TestCase):
+    """The highlighted action's full name in the middle of the ring."""
+
+    LONG = "Move the window to the next desktop and follow it there " * 4
+
+    def _ring(self, style="disc", size=360, text_size=100, name="Next Desktop"):
+        ring = hud.GestureRing("window", size)
+        self.addCleanup(ring.deleteLater)
+        ring.apply_look(hud.HudSettings(style=style, size=size, text_size=text_size))
+        ring.set_labels([(name, "Ctrl+Right"), ("", "")] + [("Other", "")] * 6, False)
+        ring.set_layer(1, "Browsing")
+        ring.begin(40)
+        ring.opacity = 1.0
+        return ring
+
+    def _image(self, ring):
+        from PyQt6.QtGui import QImage, QPainter
+        img = QImage(ring.ring_size, ring.ring_size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        ring._paint(QPainter(img))
+        return img
+
+    def _spy(self, ring):
+        drawn = []
+        ring._paint_centre_name = lambda p, box, name, size, t: drawn.append(name)
+        return drawn
+
+    def test_only_while_a_direction_with_an_action_is_highlighted(self):
+        for style in ("disc", "labels", "pie"):
+            ring = self._ring(style)
+            drawn = self._spy(ring)
+            badges = []
+            real_badge = ring._paint_layer_badge
+            ring._paint_layer_badge = lambda *a: (badges.append(1), real_badge(*a))
+            self._image(ring)
+            ring.move_to(60, 60, 1)  # a direction without an action
+            self._image(ring)
+            self.assertEqual(drawn, [], style)
+            self.assertEqual(len(badges), 2, style)  # the layer in the middle until then
+            ring.move_to(60, 0, 0)
+            self._image(ring)
+            ring.flash(0)
+            self._image(ring)
+            self.assertEqual(drawn, ["Next Desktop"] * 2, style)
+            self.assertEqual(len(badges), 2, style)  # never both in the middle
+
+    def test_long_flick_shows_the_long_action(self):
+        for style in ("disc", "labels", "pie"):
+            ring = self._ring(style)
+            ring.set_long([("Close Window", "Alt+F4")] + [("", "")] * 7)
+            drawn = self._spy(ring)
+            ring.move_to(60, 0, 0)
+            self._image(ring)
+            ring.move_to(160, 0, 0, is_long=True)
+            self._image(ring)
+            ring.flash(0, is_long=True)
+            self._image(ring)
+            ring.begin(40)
+            ring.flash(0)
+            self._image(ring)
+            self.assertEqual(drawn, ["Next Desktop", "Close Window", "Close Window", "Next Desktop"], style)
+
+    def test_long_flick_without_a_long_action_keeps_the_short_name(self):
+        ring = self._ring()
+        ring.set_long([("", "")] * 7 + [("Close Window", "")])
+        drawn = self._spy(ring)
+        ring.move_to(160, 0, 0, is_long=True)
+        self._image(ring)
+        self.assertEqual(drawn, ["Next Desktop"])
+
+    def test_minimal_shows_the_name_once_and_the_long_one_when_long(self):
+        ring = self._ring("minimal")
+        drawn = self._spy(ring)
+        ring.set_long([("Close Window", "Alt+F4")] + [("", "")] * 7)
+        ring.move_to(160, 0, 0, is_long=True)
+        long_lit = self._image(ring)
+        ring.move_to(60, 0, 0)
+        short_lit = self._image(ring)
+        self.assertEqual(drawn, [])  # "minimal" is the name already: nothing extra in the middle
+        same = self._ring("minimal", name="Close Window")
+        same.set_labels([("Close Window", "Alt+F4"), ("", "")] + [("Other", "")] * 6, False)
+        same.move_to(60, 0, 0)
+        self.assertEqual(long_lit, self._image(same))
+        self.assertNotEqual(long_lit, short_lit)
+
+    def test_training_never_gives_the_answer_away(self):
+        ring = self._ring()
+        ring.set_labels([("", "")] * 8, False)  # the way asked for, not shown yet
+        ring.set_target(2)
+        drawn = self._spy(ring)
+        ring.move_to(0, 60, 2)
+        self._image(ring)
+        self.assertEqual(drawn, [])
+
+    def test_above_a_learn_line(self):
+        ring = self._ring()
+        ring.set_hint(("Learning: hold still",))
+        boxes = []
+        ring._paint_centre_name = lambda p, box, *a: boxes.append(box)
+        ring.move_to(60, 0, 0)
+        self._image(ring)
+        radius = ring.ring_size / 2 - 2
+        self.assertLessEqual(boxes[0].bottom(), ring.ring_size / 2 + radius * 0.34)  # where the line starts
+
+    def test_long_names_stay_in_the_middle(self):
+        for style in ("disc", "labels", "pie"):
+            for size, text_size in ((240, 150), (360, 100), (600, 150)):
+                for name in (self.LONG, "Supercalifragilisticexpialidocious" * 3):
+                    ring = self._ring(style, size, text_size, name)
+                    ring.move_to(60, 0, 0)
+                    boxes = []
+                    real = ring._paint_centre_name
+
+                    def spy(p, box, *args):
+                        boxes.append(box)
+                        real(p, box, *args)
+
+                    ring._paint_centre_name = spy
+                    with_name = self._image(ring)
+                    ring._paint_centre_name = lambda *args: None
+                    without = self._image(ring)
+                    area = boxes[0].adjusted(-1, -1, 1, 1).toAlignedRect()
+                    changed = [(x, y) for x in range(size) for y in range(size)
+                               if with_name.pixel(x, y) != without.pixel(x, y)]
+                    self.assertTrue(changed, (style, size))
+                    self.assertTrue(all(area.contains(x, y) for x, y in changed), (style, size, name[:5]))
+
+    def test_fitting(self):
+        from PyQt6.QtGui import QFontMetricsF
+        ring = self._ring()
+        font, lines = ring._fit_centre_name("Next Desktop", 200, 100, 360)
+        self.assertEqual(" ".join(lines), "Next Desktop")
+        small, more = ring._fit_centre_name("Move the window to the next desktop", 120, 100, 360)
+        self.assertEqual(" ".join(more), "Move the window to the next desktop")  # nothing cut off
+        self.assertLessEqual(small.pointSizeF(), font.pointSizeF())
+        tiny, cut = ring._fit_centre_name(self.LONG, 100, 60, 360)
+        self.assertTrue(cut[-1].endswith("…"))
+        fm = QFontMetricsF(tiny)
+        self.assertLessEqual(fm.height() * len(cut), 60)
+        for line in cut:
+            self.assertLessEqual(fm.horizontalAdvance(line), 100)
+
+
 class GuideThemeTests(unittest.TestCase):
     def test_settings(self):
         s = hud.HudSettings.from_dict({"theme": "custom", "style": "pie", "color_back": "#102030",

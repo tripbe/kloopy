@@ -1010,6 +1010,30 @@ def make_layer_surface(widget: QWidget) -> Optional[QObject]:
 # ---------------------------------------------------------------------------
 
 
+def _wrap_lines(text: str, fm: QFontMetricsF, width: float) -> List[str]:
+    """text on lines no wider than `width`: broken between words, inside a word only when
+    the word alone is wider."""
+    lines: List[str] = []
+    line = ""
+    for word in text.split():
+        joined = f"{line} {word}" if line else word
+        if fm.horizontalAdvance(joined) <= width:
+            line = joined
+            continue
+        if line:
+            lines.append(line)
+        while len(word) > 1 and fm.horizontalAdvance(word) > width:
+            cut = len(word) - 1
+            while cut > 1 and fm.horizontalAdvance(word[:cut]) > width:
+                cut -= 1
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    if line:
+        lines.append(line)
+    return lines
+
+
 class GestureRing(QWidget):
     """Transparent, click-through ring with the gesture actions. Mode "embedded" (with a
     parent): an ordinary child widget for another window (Kloopy's training), that follows
@@ -1454,7 +1478,8 @@ class GestureRing(QWidget):
             p.setPen(QPen(t.faded(50), 1.5, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
-        if self.shown_layer is None and self.title:
+        full_name = self._highlighted_name()
+        if self.shown_layer is None and self.title and not full_name:
             title_font = QFont(self.font())
             title_font.setPointSizeF(max(7.0, size / 44))
             p.setFont(title_font)
@@ -1462,7 +1487,13 @@ class GestureRing(QWidget):
             p.drawText(QRectF(c.x() - radius * 0.4, c.y() + radius * 0.34, radius * 0.8, radius * 0.16),
                        Qt.AlignmentFlag.AlignCenter, self.title)
         self._paint_ball_path(p, c, scale, radius * 0.42, t)
-        if self.shown_layer is not None:  # the active layer in the middle, over the line
+        # in the middle, over the line: the highlighted action's full name, else the layer
+        centre_name = None
+        if full_name:  # the area the eight boxes leave free, above a learn line if there is one
+            bottom = c.y() + (radius * 0.30 if getattr(self, "hint", ()) else size * 0.17)
+            top = c.y() - size * 0.17
+            centre_name = QRectF(c.x() - size * 0.18, top, size * 0.36, bottom - top)
+        elif self.shown_layer is not None:
             self._paint_layer_badge(p, c, size, radius, t)
 
         name_font = QFont(self.font())
@@ -1505,6 +1536,8 @@ class GestureRing(QWidget):
             else:
                 p.setFont(name_font)
                 p.drawText(box.adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignCenter, name or "—")
+        if centre_name is not None:
+            self._paint_centre_name(p, centre_name, full_name, size, t)
         p.end()
 
     def _paint_ball_path(self, p: QPainter, c: QPointF, scale: float, max_len: float, t: RingTheme) -> None:
@@ -1553,7 +1586,12 @@ class GestureRing(QWidget):
         p.setBrush(t.fill(20))
         p.drawEllipse(c, inner - width - 2, inner - width - 2)
         self._paint_ball_path(p, c, inner / self.threshold, inner + radius * 0.06, t)
-        if self.shown_layer is not None:
+        full_name = self._highlighted_name()
+        if full_name:  # a box whose corners stay inside the circle in the middle
+            hole = inner - width * 1.5 - 2
+            box = QRectF(c.x() - hole * 0.83, c.y() - hole * 0.55, hole * 1.66, hole * 1.1)
+            self._paint_centre_name(p, box, full_name, size, t)
+        elif self.shown_layer is not None:
             self._paint_layer_badge(p, c, size, radius * 0.8, t)
 
     def _paint_slice_text(self, p: QPainter, box: QRectF, name: str, keys: str, size: int, color: QColor) -> None:
@@ -1575,6 +1613,76 @@ class GestureRing(QWidget):
             p.setFont(f)
             p.drawText(QRectF(box.left(), y, box.width(), m.height()), Qt.AlignmentFlag.AlignCenter,
                        m.elidedText(text, Qt.TextElideMode.ElideRight, box.width()))
+            y += m.height()
+
+    def _highlighted(self) -> Tuple[int, bool]:
+        """The direction that is lit (the flash first) and whether it is the long one."""
+        if self.fired != GESTURE_NONE:
+            return self.fired, self.fired_long
+        return self.hot, self.hot_long
+
+    def _highlighted_name(self) -> str:
+        """The lit action's full name for the middle of the ring, "" when none is lit or it
+        has no action. The long action's while the long one is lit. "Minimal" shows the
+        name itself, big, so there it is ""."""
+        if self.style == "minimal":
+            return ""
+        d, is_long = self._highlighted()
+        if d == GESTURE_NONE or d not in self.directions():
+            return ""
+        if is_long and d < len(self.long_labels) and self.long_labels[d][0]:
+            return self.long_labels[d][0]
+        return self.labels[d][0] if d < len(self.labels) else ""
+
+    def _fit_centre_name(self, name: str, width: float, height: float, size: int
+                         ) -> Tuple[QFont, List[str]]:
+        """The font and lines for `name` in width x height: smaller letters for a long name,
+        and "…" only when it doesn't fit even then."""
+        font = QFont(self.font())
+        font.setBold(True)
+        points = max(9.0, size / 30) * self.text_scale
+        smallest = min(points, 7.0)
+        while True:
+            font.setPointSizeF(points)
+            fm = QFontMetricsF(font)
+            lines = _wrap_lines(name, fm, width)
+            room = max(1, int(height // fm.height()))
+            if len(lines) <= room:
+                return font, lines
+            if points <= smallest:
+                rest = " ".join(lines[room - 1:])
+                return font, lines[:room - 1] + [fm.elidedText(rest, Qt.TextElideMode.ElideRight, width)]
+            points = max(smallest, points - 0.5)
+
+    def _paint_centre_name(self, p: QPainter, box: QRectF, name: str, size: int, t: RingTheme) -> None:
+        """The highlighted action's full name in the middle of the ring, where the layer
+        otherwise is; the layer moves to a small line above it."""
+        outline = max(2.5, size / 130)
+        inside = box.adjusted(outline, outline, -outline, -outline)
+        tag = self.title
+        if self.shown_layer is not None:
+            tag = f"L{self.shown_layer}" + (f" · {self.layer_name}" if self.layer_name else "")
+        small = QFont(self.font())
+        small.setPointSizeF(max(7.0, size / 52) * min(self.text_scale, 1.1))
+        sfm = QFontMetricsF(small)
+        tag_h = sfm.height() if tag and inside.height() >= sfm.height() * 2 else 0.0
+        font, lines = self._fit_centre_name(name, inside.width(), inside.height() - tag_h, size)
+        fm = QFontMetricsF(font)
+        rows = [(line, font, fm, t.text) for line in lines]
+        if tag_h:
+            rows.insert(0, (sfm.elidedText(tag, Qt.TextElideMode.ElideRight, inside.width()),
+                            small, sfm, self._layer_text_color(t)))
+        y = inside.center().y() - (tag_h + fm.height() * len(lines)) / 2
+        for text, f, m, color in rows:
+            path = QPainterPath()
+            path.addText(box.center().x() - m.horizontalAdvance(text) / 2, y + m.ascent(), f, text)
+            p.setPen(QPen(t.back, outline, Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)  # outlined: readable where the direction line crosses it
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color)
+            p.drawPath(path)
             y += m.height()
 
     def _layer_text_color(self, t: RingTheme) -> QColor:
@@ -1667,10 +1775,12 @@ class GestureRing(QWidget):
     def _paint_minimal(self, p: QPainter, c: QPointF, size: int, t: RingTheme) -> None:
         """"Minimal": only what the gesture would do now, big, where the ring would be; nothing
         before the ball has moved past the flick distance."""
-        d = self.fired if self.fired != GESTURE_NONE else self.hot
+        d, is_long = self._highlighted()
         if d == GESTURE_NONE or d >= len(self.labels) or d not in self.directions():
             return
         name, keys = self.labels[d]
+        if is_long and d < len(self.long_labels) and self.long_labels[d][0]:
+            name, keys = self.long_labels[d]
         text = f"{GESTURE_ARROWS[d]}  {name or '—'}"
         font = QFont(self.font())
         font.setPointSizeF(max(10.0, size / 22) * self.text_scale)
