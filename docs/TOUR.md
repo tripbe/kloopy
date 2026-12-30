@@ -471,7 +471,8 @@ the setup was made for and what it is for now, and whether to convert the whole 
 preview then shows three lists:
 
 - **Please check** has the shortcuts without a single clear match. Take one of the suggestions with a click, change the
-  action yourself, or tick it off. These buttons have a "?" in the picture.
+  action yourself, or tick it off. A key that is held for Ctrl or Cmd is here too, because only you know which one you
+  mean. These buttons have a "?" in the picture.
 - **Converted** shows the old and the new shortcut.
 - **Unchanged** is what works the same everywhere.
 

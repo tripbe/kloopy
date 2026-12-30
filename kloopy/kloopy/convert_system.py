@@ -172,12 +172,14 @@ _MOD_WORDS = {
 
 def key_text(code: int, system: str) -> str:
     """The keys in that system's words: "Win+Tab"."""
-    if not 0x0100 <= code <= 0x1FFF:
+    mod_tap = QK_MOD_TAP_MIN <= code <= QK_MOD_TAP_MAX
+    if not 0x0100 <= code <= 0x1FFF and not mod_tap:
         return builtin_description(code) if code not in range(0xE0, 0xE8) else (
             _MOD_WORDS[system][{0: 0, 1: 3, 2: 2, 3: 1}[(code - 0xE0) % 4]])
     ctrl, gui, alt, shift = _MOD_WORDS[system]
     held = [w for bit, w in ((QK_LCTL, ctrl), (QK_LGUI, gui), (QK_LALT, alt), (QK_LSFT, shift)) if code & bit]
-    return "+".join(held + [BASIC_KEYCODES.get(code & 0xFF, ("", f"0x{code & 0xFF:02X}"))[1]])
+    key = BASIC_KEYCODES.get(code & 0xFF, ("", f"0x{code & 0xFF:02X}"))[1]
+    return f"Hold {'+'.join(held)} / Tap {key}" if mod_tap else "+".join(held + [key])
 
 
 def _text(code: int, system: str, name: str) -> str:
@@ -208,7 +210,10 @@ def convert_key(code: int, source: str, target: str) -> Found:
         return Found(CHECK, code, "Switch window", NO_MATCH, 
                      (parse_keycode("LGUI(KC_TAB)"),) if target == MACOS else ())
     if QK_MOD_TAP_MIN <= code <= QK_MOD_TAP_MAX:
-        return Found(CHECK, code, "", OWN_SHORTCUT) if mac and code & 0x0F00 & ~QK_LSFT else Found(UNCHANGED, code)
+        if not mac or not code & 0x0F00 & ~QK_LSFT:
+            return Found(UNCHANGED, code)
+        other = _swap(code, target)  # held for Ctrl+click it is Cmd there, but it may be meant as Ctrl
+        return Found(CHECK, code, "", SEVERAL, (other, code)) if other != code else Found(CHECK, code, "", OWN_SHORTCUT)
     if code in range(0xE0, 0xE8):  # a modifier alone, for example held for Ctrl+click
         other = {0xE0: 0xE3, 0xE4: 0xE7} if target == MACOS else {0xE3: 0xE0, 0xE7: 0xE4}
         return Found(CHECK, code, "", SEVERAL, (other[code], code)) if mac and code in other else Found(UNCHANGED, code)

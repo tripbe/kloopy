@@ -5,6 +5,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.8.1 (not released yet)
 
+- **Switching systems and Mod-Tap keys:** for a key that holds Ctrl and taps a letter, Kloopy now offers the version with
+  Cmd on a Mac, and the other way round. Before, it only listed the key.
 - **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose
   keymap the drag-scroll straightening goes back to.
 

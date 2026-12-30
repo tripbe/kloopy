@@ -6,7 +6,7 @@ import unittest
 from kloopy import convert_system as c
 from kloopy.custom_channel import MOD_LGUI, WHEEL_MODE_CUSTOM_KEYS, CustomFwConfig, TapHoldSlot
 from kloopy.devices import MODEL_APLUS, with_gesture_cells
-from kloopy.keycodes import parse_keycode as k
+from kloopy.keycodes import mod_tap_keycode, parse_keycode as k
 from kloopy.macro_presets import SYSTEM_PRESETS, launch_steps
 from kloopy.macros import MacroSlot, MacroStep, steps_for_keycode
 from kloopy.profiles import Profile
@@ -57,6 +57,19 @@ class KeyTests(unittest.TestCase):
         self.assertEqual((c.CHECK, c.NO_MATCH, ()), (f.status, f.reason, f.choices))
         f = c.convert_key(k("LCTL(KC_F9)"), L, W)
         self.assertEqual((c.CHECK, c.SEVERAL, 2), (f.status, f.reason, len(f.choices)))
+
+    def test_hold_and_tap_key_offers_the_other_modifier(self):
+        a, ctrl, cmd = 0x04, c.QK_LCTL >> 8, c.QK_LGUI >> 8
+        for source, to, held, other in ((L, M, ctrl, cmd), (W, M, ctrl, cmd), (M, L, cmd, ctrl), (M, W, cmd, ctrl),
+                                        (L, M, ctrl | 0x10, cmd | 0x10), (L, M, ctrl | 2, cmd | 2)):
+            code, there = mod_tap_keycode(held, a), mod_tap_keycode(other, a)
+            f = c.convert_key(code, source, to)
+            self.assertEqual((c.CHECK, code, c.SEVERAL, (there, code)), (f.status, f.code, f.reason, f.choices))
+        self.assertEqual("Hold Cmd / Tap A", c.key_text(mod_tap_keycode(cmd, a), M))
+        self.assertEqual("Hold Ctrl+Shift / Tap Numpad +", c.key_text(mod_tap_keycode(ctrl | 2, 0x57), W))
+        self.assertEqual(c.UNCHANGED, c.convert_key(mod_tap_keycode(ctrl, a), L, W).status)
+        self.assertEqual(c.UNCHANGED, c.convert_key(mod_tap_keycode(2, a), L, M).status)
+        self.assertEqual((), c.convert_key(mod_tap_keycode(4, a), L, M).choices)  # Alt is Option
 
     def test_almost_the_same_is_only_offered(self):
         for keys, source, to, want in (("LGUI(KC_PGDN)", L, W, "LGUI(KC_DOWN)"), ("LGUI(KC_DOWN)", W, L, "LGUI(KC_PGDN)"),
