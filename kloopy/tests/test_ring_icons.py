@@ -16,7 +16,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtGui import QColor, QFontMetricsF, QImage, QPainter  # noqa: E402
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from kloopy import hud, platform_support, ring_icons as ri  # noqa: E402
@@ -299,7 +299,12 @@ class RingTests(unittest.TestCase):
 
             def wide(real_font=real_font, stretch=stretch):
                 font = real_font()
-                font.setStretch(stretch)
+                # percent of Noto Sans' width: DejaVu Sans, for example, is 15 % wider by itself
+                probe = QFont(font)
+                probe.setPixelSize(100)
+                probe.setBold(True)
+                own = QFontMetricsF(probe).horizontalAdvance("Prev Desktop") / 659 * 100
+                font.setStretch(max(100, round(stretch * 100 / own)))
                 return font
             r._font = wide
             drawn = []
