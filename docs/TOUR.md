@@ -382,8 +382,8 @@ five steps at most:
 2. **Your gestures:** "Copy": which way? It asks for the gestures you have set on layer 0.
 3. **Scrolling:** scroll with the ball to a mark and stop on it. Drag Scroll is switched on for this.
 4. **Sniper:** click small targets, first at your normal speed, then with Sniper. Change either speed while you play.
-5. **Acceleration:** click the same targets with pointer acceleration on and off, and try other values for all four of its
-   settings, or the defaults. A dot on the curve shows how fast the ball rolls (KDE with the flat profile, Windows
+5. **Acceleration:** click the same targets with pointer acceleration on and off, and try other values for all of its
+   settings (with firmware 0.8.9 also the averaging), or the defaults. A dot on the curve shows how fast the ball rolls (KDE with the flat profile, Windows
    without “Enhance pointer precision”).
 6. **Short and long:** flick into the inner or the outer ring, as long flicks with their own action need it. It shows whether
    your hand can tell the two apart. Choose 5 to 40 flicks for a round; the rounds add up. From 40 flicks on it says whether this
