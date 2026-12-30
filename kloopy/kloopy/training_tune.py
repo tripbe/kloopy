@@ -32,7 +32,7 @@ class Knob:
     others: Tuple[str, ...] = ()  # settings that change what a value feels like
 
     def text(self, value: float) -> str:
-        return f"{value:g}{self.unit}"
+        return "off" if self.key == "accel_smooth_ms" and not value else f"{value:g}{self.unit}"
 
 
 SNIPER_DPI = Knob("sniper_dpi", "Sniper speed", " DPI", (100, 150, 200, 250, 300, 400, 500, 600, 800, 1000),
@@ -50,6 +50,10 @@ ACCEL_TAKEOFF = Knob("accel_takeoff", "Takeoff", "", (0.5, 1, 1.5, 2, 3, 4, 6, 8
                      ("Starts too gradually", "Just right", "Starts too abruptly"),
                      ("dpi", "accel_limit", "accel_offset", "accel_growth"))
 ACCEL = (ACCEL_LIMIT, ACCEL_OFFSET, ACCEL_GROWTH, ACCEL_TAKEOFF)  # all of drashna's module
+ACCEL_SMOOTH = Knob("accel_smooth_ms", "Averaging", " ms", (0, 5, 10, 15, 20, 30, 50, 100),
+                    ("Speed changes too abruptly", "Just right", "Reacts too late"),
+                    ("dpi", "accel_limit", "accel_offset", "accel_growth", "accel_takeoff"))
+ACCEL_ALL = (*ACCEL, ACCEL_SMOOTH)  # with firmware that can average the speed
 SCROLL_DIV = Knob("drag_scroll_div_v", "Vertical divisor", "", (0.1, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 8),
                   ("Scrolls too fast", "Just right", "Scrolls too slowly"), ("dpi",))
 FLICK = Knob("threshold", "Flick distance", " counts", (15, 20, 30, 40, 50, 65, 80, 100, 130, 170, 220),
@@ -63,6 +67,13 @@ KNOBS: Dict[str, Tuple[Knob, ...]] = {
 }
 
 
+def knobs_of(exercise: str, tel: Optional[LiveTelemetry]) -> Tuple[Knob, ...]:
+    """The settings of an exercise that this trackball has."""
+    if exercise == ACCELERATION and tel is not None and tel.has_pointer_extras:
+        return ACCEL_ALL
+    return KNOBS.get(exercise, ())
+
+
 def _slot(cfg: CustomFwConfig) -> int:
     return cfg.hardware.active_dpi_index % len(cfg.hardware.dpi_presets)
 
@@ -70,7 +81,7 @@ def _slot(cfg: CustomFwConfig) -> int:
 def _value(cfg: CustomFwConfig, key: str) -> Any:
     if key == "dpi":
         return cfg.hardware.dpi_presets[_slot(cfg)]
-    return getattr(cfg.gestures if key == "threshold" else cfg.hardware, key)
+    return getattr(cfg.gestures if key == "threshold" else cfg.extras if key == "accel_smooth_ms" else cfg.hardware, key)
 
 
 def value(cfg: CustomFwConfig, knob: Knob) -> float:
@@ -84,6 +95,8 @@ def with_value(cfg: CustomFwConfig, knob: Knob, to: float) -> CustomFwConfig:
         cfg.hardware.dpi_presets[_slot(cfg)] = int(to)
     elif knob.key == "threshold":
         cfg.gestures.threshold = int(to)
+    elif knob.key == "accel_smooth_ms":
+        cfg.extras.accel_smooth_ms = int(to)
     else:
         setattr(cfg.hardware, knob.key, int(to) if knob.key == "sniper_dpi" else float(to))
     return cfg
@@ -243,6 +256,8 @@ def _sets(runs: Sequence[dict], cfg: CustomFwConfig, knobs: Sequence[Knob]) -> D
         parts = {t["knob"]: t for t in (run["tried"] if isinstance(run.get("tried"), list) else ())
                  if isinstance(t, dict) and isinstance(t.get("knob"), str) and _number(t.get("value"))
                  and _number(t.get("score")) and t["score"] >= 0 and isinstance(t.get("with"), dict)}
+        if ACCEL_SMOOTH in knobs:  # rounds from before there was averaging
+            parts.setdefault(ACCEL_SMOOTH.key, {"value": 0})
         if not keys <= parts.keys():
             continue
         first = parts[knobs[0].key]

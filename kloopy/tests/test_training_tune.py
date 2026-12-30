@@ -34,7 +34,7 @@ class TuneTests(unittest.TestCase):
         client = _client()
         client.probe_telemetry()
         before = client.read_all()
-        for knob in {k for ks in tt.KNOBS.values() for k in ks} | set(tt.ACCEL):
+        for knob in {k for ks in tt.KNOBS.values() for k in ks} | set(tt.ACCEL_ALL):
             for step in knob.steps:
                 with self.subTest(knob.key, step=step):
                     cfg = tt.with_value(before, knob, step)
@@ -113,6 +113,16 @@ class TuneTests(unittest.TestCase):
         self.assertEqual(self.set_advice(), ("try", default))
         self.play_set(default, 3.0)
         self.assertEqual(self.set_advice(), ("keep", default))
+
+    def test_rounds_from_before_averaging_count_as_without(self):
+        own = tt.defaults(tt.ACCEL)
+        self.play_set(own, 2.0, 3)
+        averaged = tt.with_value(self.cfg, tt.ACCEL_SMOOTH, 10)
+        for _ in range(3):
+            self.runs.append({"tried": [tt.tried(averaged, k, 3.0, None) for k in tt.ACCEL_ALL]})
+        a = tt.set_advice(self.runs, self.cfg, tt.ACCEL_ALL)
+        self.assertEqual((a.kind, a.values), ("keep", (*own, 10)))
+        self.assertIn("Averaging 10 ms", a.words)
 
     def test_any_values_tried_freely_can_win(self):
         free = (0.1, 1, 0.6, 8)

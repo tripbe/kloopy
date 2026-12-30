@@ -26,7 +26,7 @@ from .training_games import maze_path, score
 from .training_targets import MIDDLE, Round, spots
 from .training_tune_row import Answers, KnobRow, button, same
 
-MOST = max(len(k) for k in tt.KNOBS.values())  # settings of one exercise
+MOST = max(len(tt.ACCEL_ALL), *(len(k) for k in tt.KNOBS.values()))  # settings of one exercise
 FEEL_KEYS = ("QWE", "UIO")  # for each question; acceleration has a page of its own
 KEEP_KEYS = "KN"
 
@@ -152,8 +152,8 @@ class TuneMixin:
         self._set_line = QHBoxLayout(self.set_buttons)
         self._set_line.setContentsMargins(0, 0, 0, 0)
         self.btn_own, self.btn_defaults = button(f"My Values ({OWN})"), button(f"Defaults ({DEFAULTS})")
-        self.btn_own.clicked.connect(lambda: self._play_set(tt.values(self._trial.before, tt.ACCEL)))
-        self.btn_defaults.clicked.connect(lambda: self._play_set(tt.defaults(tt.ACCEL)))
+        self.btn_own.clicked.connect(lambda: self._play_set(tt.values(self._trial.before, self._knobs)))
+        self.btn_defaults.clicked.connect(lambda: self._play_set(tt.defaults(self._knobs)))
         for b in (self.btn_own, self.btn_defaults):
             self._set_line.addWidget(b)
         self._set_line.addStretch()
@@ -250,7 +250,7 @@ class TuneMixin:
 
     @property
     def _knobs(self):
-        return tt.KNOBS.get(self.now, ())
+        return tt.knobs_of(self.now, self._tel)
 
     def _own(self, knob: tt.Knob) -> float:
         return tt.value(self._trial.before, knob)
@@ -274,18 +274,18 @@ class TuneMixin:
             self.tune_bar.show()
 
     def _lay_tune_bar(self) -> None:
-        """Settings below each other; the four of acceleration in two columns, which leaves room for the targets."""
+        """Settings below each other; those of acceleration in two columns, which leaves room for the targets."""
         accel, narrow = self.now == ACCELERATION, self.width() < TriedCurve.NARROW
         self.set_panel.set_narrow(narrow)
         for i, row in enumerate(self.knob_rows):
             row.set_compact(accel)
             row.lbl_own.setVisible(not (accel and narrow))
             self._bar_grid.addWidget(row, *((i // 2, i % 2) if accel else (i, 0)))
-        self._bar_grid.addWidget(self.set_buttons, *((2, 0, 1, 2) if narrow else (0, 2, 2, 1)))
+        self._bar_grid.addWidget(self.set_buttons, *((3, 0, 1, 2) if narrow else (0, 2, 3, 1)))
         self._set_line.setDirection(QHBoxLayout.Direction.LeftToRight if narrow else QHBoxLayout.Direction.TopToBottom)
         self.set_buttons.setVisible(accel)
         if accel and self._playing is not None and self._trial is not None:
-            now, own, default = tt.values(self._playing, tt.ACCEL), tt.values(self._trial.before, tt.ACCEL), tt.defaults(tt.ACCEL)
+            now, own, default = tt.values(self._playing, self._knobs), tt.values(self._trial.before, self._knobs), tt.defaults(self._knobs)
             self.btn_own.setEnabled(now != own)
             self.btn_defaults.setEnabled(now != default)
             self.btn_defaults.setVisible(own != default)
@@ -345,7 +345,7 @@ class TuneMixin:
     def _play_set(self, values: tt.Values) -> None:
         if self._paused or self._gone:
             return
-        self._playing = tt.with_values(self._playing, tt.ACCEL, values)
+        self._playing = tt.with_values(self._playing, self._knobs, values)
         self._play()
 
     def _play(self) -> None:
@@ -387,7 +387,7 @@ class TuneMixin:
         changed = [f"{k.name} {k.text(tt.value(self._playing, k))}" for k in self._knobs
                    if on and not same(tt.value(self._playing, k), self._own(k))]
         name = f"Acceleration {'on' if on else 'off'}"
-        if changed and tt.values(self._playing, tt.ACCEL) == tt.defaults(tt.ACCEL):
+        if changed and tt.values(self._playing, self._knobs) == tt.defaults(self._knobs):
             changed = ["the defaults"]
         return name + (f", {', '.join(changed)}" if changed else
                        " (yours)" if on == own.hardware.accel_enabled else "")
@@ -399,7 +399,7 @@ class TuneMixin:
         accel = self.now == ACCELERATION
         self.set_panel.setVisible(accel)
         if accel:
-            self.set_panel.begin(tt.values(self._playing, tt.ACCEL), tt.values(self._trial.before, tt.ACCEL))
+            self.set_panel.begin(tt.values(self._playing, self._knobs), tt.values(self._trial.before, self._knobs))
         for i, q in enumerate(self.questions):  # before the round counts as played: these answers are the last one's
             q.setVisible(not accel and i < len(self._knobs))
             if not accel and i < len(self._knobs):
@@ -466,7 +466,7 @@ class TuneMixin:
         """Acceleration: whole sets of values. The user's answers lead on from this round, unless a set has proved
         to be better."""
         p, before = self.set_panel, self._trial.before
-        self._set_advice = a = tt.set_advice(runs, before, tt.ACCEL)
+        self._set_advice = a = tt.set_advice(runs, before, self._knobs)
         p.lbl_advice.setText(a.words)
         first = self._first_offset(runs)
         self._measured = first.value if first is not None else None
@@ -474,7 +474,7 @@ class TuneMixin:
         p.lbl_measured.setVisible(first is not None)
         said = any(f is not None for f in p.feels)
         values = (after_answers(p.played, p.feels, self._tel) if said and a.kind != "keep" else
-                  a.values or tt.values(before, tt.ACCEL))
+                  a.values or tt.values(before, self._knobs))
         self._pick_set(values)
 
     def _first_offset(self, runs: List[dict]) -> Optional[tt.Advice]:
@@ -513,7 +513,7 @@ class TuneMixin:
         self.btn_go.setText(("Leave It as It Was" if changed else "Done") + " (Space)")
 
     def _show_picked_set(self) -> None:
-        picked, own = tuple(round(v, 2) for v in self._picked), tt.values(self._trial.before, tt.ACCEL)
+        picked, own = tuple(round(v, 2) for v in self._picked), tt.values(self._trial.before, self._knobs)
         suggested = self._set_advice.values if self._set_advice is not None else None
         self.set_panel.show_picked(picked, own, suggested, self._measured, self._tel)
         self.btn_repeat.setText("Try Both Again (T)" if picked == own else f"Try {set_text(picked, own)} (T)")
@@ -563,16 +563,16 @@ class TuneMixin:
         changed, picked = self._changed(), tuple(round(v, 2) for v in self._picked)
 
         def keep() -> bool:
-            self._trial.keep(tt.with_values(self._trial.before, tt.ACCEL, picked))
+            self._trial.keep(tt.with_values(self._trial.before, self._knobs, picked))
             self.before = copy.deepcopy(self._trial.before)
-            return tt.values(self.before, tt.ACCEL) == picked
+            return tt.values(self.before, self._knobs) == picked
         stored = self._try(keep)
         if self._gone:
             return
         # the other choice on this page stays a choice about acceleration on or off alone
         self._other = copy.deepcopy(self._trial.before)
         self._other.hardware.accel_enabled = not self._other.hardware.accel_enabled
-        texts = {k.key: f"{k.name} is now {k.text(self._own(k))}." for k in (tt.ACCEL[i] for i in changed)}
+        texts = {k.key: f"{k.name} is now {k.text(self._own(k))}." for k in (self._knobs[i] for i in changed)}
         words = " ".join(texts.values())
         if stored:
             for key, text in texts.items():
