@@ -234,10 +234,11 @@ class MacEscTests(unittest.TestCase):
         from kloopy import hud_esc
 
         for desktop, mode, name in (("macos", "window", "mac"), ("kde", "layer-shell", "kwin"), ("kde", "window", None),
-                                    ("windows", "window", None), ("gnome", "plain", None)):
+                                    ("windows", "window", "win"), ("gnome", "plain", None)):
             with mock.patch.object(hud_esc.platform_support, "desktop", lambda d=desktop: d), \
                     mock.patch.object(hud_esc.platform_support, "hud_window_mode", lambda m=mode: m), \
                     mock.patch.object(hud_esc, "KWinEscKey", lambda: "kwin"), \
+                    mock.patch("kloopy.win_esc.WinEscKey", lambda: "win"), \
                     mock.patch("kloopy.mac_esc.MacEscKey", lambda: "mac"):
                 self.assertEqual((hud_esc.esc_key(), hud_esc.can_take_esc()), (name, name is not None))
 

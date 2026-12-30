@@ -19,6 +19,9 @@ all features. The times are from that PC and its internet connection.
 The installed Kloopy app can't build in a container. It takes Kloopy's source, as described below. Both can be
 on the same computer, but quit one before you start the other.
 
+Don't want to install Docker? GitHub can build for you, but only in **your own fork** of Kloopy: see
+[Without Docker](#without-docker-build-on-github).
+
 ## 1. Install WSL and Docker Desktop
 
 1. Open PowerShell and run these two lines. Windows asks for permission each time.
@@ -98,6 +101,25 @@ also resets its settings.
 Something wrong? Flash an earlier build from the library, or the ready-made firmware. If you report a problem,
 add the text from **Show Details** in the build window, without your user name and serial numbers.
 
+## Without Docker: build on GitHub
+
+This also works in the installed app. **You need your own copy of Kloopy on GitHub, a fork.** In tripbe/kloopy only the
+maintainers can start builds, so without a fork GitHub refuses ("You can't start builds in …").
+
+In the firmware window, choose **Build your own, or Ploopy's original firmware**, then **Set Up Building…** and
+**GitHub Actions**. Kloopy shows which of these steps is next:
+
+1. Install the GitHub CLI: `winget install --id GitHub.cli -e`. Then open a new PowerShell window.
+2. Log in with your free GitHub account: `gh auth login`.
+3. Make your fork: `gh repo fork tripbe/kloopy --clone=false`. Enter its name in Kloopy, usually `<your name>/kloopy`, and
+   click **Use This Copy**.
+4. Allow builds there: open the **Actions** page of your fork and enable them. GitHub switches them off in new forks.
+5. Bring your fork up to date before you build later on: `gh repo sync <your name>/kloopy`. It doesn't follow Kloopy by
+   itself.
+
+Then choose **GitHub Actions (cloud)** at **Build with**. The installed app builds what is on your fork's main branch, so not
+what is still on another branch here.
+
 ## If something is missing
 
 - **"Virtualization is off" or "WSL requires the Virtual Machine Platform":** Docker Desktop says so until Windows has been
@@ -105,6 +127,8 @@ add the text from **Show Details** in the build window, without your user name a
   "Virtualization" must be "Enabled". If it isn't, switch it on in the PC's BIOS or UEFI.
 - **Kloopy only offers GitHub Actions at "Build with", or terminal windows keep opening:** that is the installed app, still
   running in the system tray. Quit it with its tray icon, then start the one from the `kloopy` folder again.
+- **"You can't start builds in …":** Kloopy isn't using your own fork. See [Without Docker](#without-docker-build-on-github),
+  step 3.
 - **The container can't be chosen at "Build with":** start Docker Desktop, then Kloopy again. **Set Up Building…** shows
   what is missing.
 - **"This Kloopy folder is a git worktree"** (older versions: "too many colons"): use a normal copy, made with `git clone`.

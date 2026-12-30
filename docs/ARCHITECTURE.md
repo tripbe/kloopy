@@ -297,7 +297,9 @@ capability byte and still jumps at once.
 │  ├── hud_apps.py        A layer for the app in front: KWin       │
 │  │                      script, app_layers.json rules            │
 │  ├── mac_front_app.py   The app in front on macOS                │
+│  ├── win_front_app.py   The app in front on Windows              │
 │  ├── mac_esc.py         Esc closes the held ring: macOS hot key  │
+│  ├── win_esc.py         Esc closes the held ring: Windows hot key│
 │  ├── hud_ask.py         "Switch to Media?" before an app layer   │
 │  ├── hud_esc.py         Esc closes the held ring: KWin script,   │
 │  │                      session shortcut, watchdog               │

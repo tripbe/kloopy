@@ -38,6 +38,7 @@ class AppLayersPageTests(unittest.TestCase):
                   mock.patch.object(installed_programs, "read", lambda *a: list(PROGRAMS)),
                   mock.patch.object(hud_settings, "settings_path", lambda: self.path.with_name("hud.json")),
                   mock.patch.object(guide_start, "can_switch_here", lambda: self.here),
+                  mock.patch.object(hud_apps, "BY_FILE", False),
                   mock.patch("kloopy.platform_support.has_screen", return_value=True)):
             p.start()
             self.addCleanup(p.stop)

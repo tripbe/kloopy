@@ -504,11 +504,12 @@ class MacTests(unittest.TestCase):
         w.look()
 
     def test_each_system_gets_its_own(self):
-        for desktop, wayland, name in (("macos", False, "MacActiveApp"), ("kde", True, "KWinActiveApp"), ("kde", False, None),
+        for desktop, wayland, name in (("macos", False, "MacActiveApp"), ("windows", False, "WinActiveApp"), ("kde", True, "KWinActiveApp"), ("kde", False, None),
                                        ("gnome", True, None)):
             with mock.patch.object(hud_apps.platform_support, "desktop", lambda d=desktop: d), \
                     mock.patch.object(hud_apps.platform_support, "wayland_session", lambda w=wayland: w), \
                     mock.patch.object(hud_apps, "KWinActiveApp", lambda: "KWinActiveApp"), \
+                    mock.patch("kloopy.win_front_app.WinActiveApp", lambda: "WinActiveApp"), \
                     mock.patch("kloopy.mac_front_app.MacActiveApp", lambda: "MacActiveApp"):
                 self.assertEqual((hud_apps.watch_app_in_front(), hud_apps.can_watch_apps()), (name, name is not None))
 
@@ -543,6 +544,7 @@ class SavingTests(unittest.TestCase):
         for value, delay in ((-5, 0), (10 ** 9, 3000), (True, 300), ("9", 300), (1.5, 300), (700, 700)):
             self.assertEqual(rules_from_dict({"delay_ms": value}).delay_ms, delay, value)
 
+    @mock.patch.object(hud_apps, "BY_FILE", False)  # there: test_win_front_app.py
     def test_the_id_of_a_program(self):
         from kloopy.hud_apps import app_id
 

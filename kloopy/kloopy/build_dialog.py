@@ -1204,6 +1204,9 @@ class BuildFlashDialog(BuildPagesMixin, RecipesMixin, BootHoldMixin, QDialog):
 
     def cancel(self) -> None:
         if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            # its end is no result any more: neither "Build failed" nor a finished build that would be flashed
+            if self._stage == "build":  # not when cancelled before, and it still hasn't ended
+                self._proc.finished.disconnect(self._on_build_finished)
             fm.stop_container(self._build_cmd)
             kill_process_tree(int(self._proc.processId()))  # make -j runs as children of bash
             self._proc.kill()

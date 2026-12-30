@@ -24,6 +24,8 @@ import logging
 import os
 import re
 import tempfile
+import unicodedata
+import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Optional, Tuple, Union
@@ -39,6 +41,8 @@ MAX_RULES = 200
 MAX_LAYER = 31
 MAX_NAME = 64
 DELAY_MS = (0, 3000)
+
+BY_FILE = platform_support.IS_WINDOWS  # an app's id comes from the name of its program file
 
 Layer = Union[int, str]  # a layer's number, or its name as given in Kloopy ("Media")
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
@@ -144,8 +148,25 @@ def switching_wanted(path: Optional[Path] = None) -> bool:
 
 def app_id(program_id: str) -> Optional[str]:
     """The rule's app id for an installed program (installed_programs.Program.front_id, "org.kde.konsole.desktop"),
-    or for a typed one; None if it can't be one."""
+    or for a typed one (on Windows the program's file, "vlc" or "vlc.exe"); None if it can't be one."""
+    if BY_FILE:
+        return exe_id(program_id)
     text = program_id.strip().removesuffix(".desktop").lower()
+    return text if _ID_RE.fullmatch(text) else None
+
+
+def exe_id(file: str) -> Optional[str]:
+    """The app id for a program's file on Windows, "C:\\…\\Paint Shop.exe" → "paint_shop": the one place that decides
+    it, for the watcher and the list of programs. A name with letters other than A–Z also gets a number made from
+    it, so that two such programs differ. None if there is no name."""
+    name = file.strip().strip('"').replace("/", "\\").rpartition("\\")[2].lower().removesuffix(".exe").strip()
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    text = re.sub(r"[^a-z0-9._+-]+", "_", plain).strip("_")
+    if not name.isascii():
+        text = f"{text or 'app'}-{zlib.crc32(name.encode('utf-8')):08x}"
+    if text and not text[0].isalnum():
+        text = "app" + text
+    text = text[:128]
     return text if _ID_RE.fullmatch(text) else None
 
 
@@ -215,7 +236,7 @@ def switch_layer(layer: int, path: Optional[str]) -> Tuple[bool, str]:
 def can_watch_apps() -> bool:
     """Kloopy can find out here which program is in front."""
     here = platform_support.desktop()
-    return here == "macos" or (here == "kde" and platform_support.wayland_session())
+    return here in ("macos", "windows") or (here == "kde" and platform_support.wayland_session())
 
 
 def watch_app_in_front() -> Optional[QObject]:
@@ -227,6 +248,10 @@ def watch_app_in_front() -> Optional[QObject]:
         from .mac_front_app import MacActiveApp
 
         return MacActiveApp()
+    if platform_support.desktop() == "windows":
+        from .win_front_app import WinActiveApp
+
+        return WinActiveApp()
     return KWinActiveApp()
 
 

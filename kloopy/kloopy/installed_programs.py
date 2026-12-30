@@ -154,6 +154,8 @@ def _with_arguments(data: bytes) -> bool:
 def _windows(src: ProgramSources) -> List[Program]:
     """Win+R knows the programs on the PATH and those registered under App Paths; for the others it gets the
     Start menu's shortcut itself."""
+    from .hud_apps import exe_id  # late: it is only needed here
+
     out, seen = [], set()
     known = {target.lower(): name for name, target in src.app_paths.items() if target}  # some have no path
     path = {str(p).rstrip("\\").lower() for p in src.path_dirs}
@@ -179,7 +181,8 @@ def _windows(src: ProgramSources) -> List[Program]:
             if not typed or " " in typed:  # Win+R takes what follows a space for an argument
                 typed = '"' + "\\".join((prefix, *parts)) + '"'
             out.append(Program(file.stem, typed[:-4] if typed.lower().endswith(".exe") else typed, file.stem,
-                               target if target.endswith(".exe") else str(file)))
+                               target if target.endswith(".exe") else str(file),
+                               (exe_id(target) or "") if target.endswith(".exe") else ""))
     return out
 
 

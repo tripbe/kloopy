@@ -19,13 +19,13 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   read. Themes are small files you can export and share.
 - **Gesture guide: icons.** Show icons, names or both. Actions such as Copy or Undo have built-in icons, a macro that
   opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
-- **A layer for the program in front** (experimental, KDE Plasma on Wayland and macOS): for example your Media layer whenever VLC is
+- **A layer for the program in front** (experimental, KDE Plasma on Wayland, macOS and Windows): for example your Media layer whenever VLC is
   in front, and back again afterwards. The guide can say so on the screen or ask first, and waits a moment so that Alt+Tab
   past a program switches nothing. Nothing is stored on the trackball. Set it up on the page "Layers for programs".
 - **The gesture guide is optional.** Kloopy asks before it starts for the first time; if you use it already, nothing
   changes. Switched off, it no longer stays in the background or starts at login. The ring and the layers for programs
   can be used without each other.
-- **Gesture guide: Esc closes the ring** that stays open for gestures without a held button (KDE Plasma on Wayland, macOS).
+- **Gesture guide: Esc closes the ring** that stays open for gestures without a held button (KDE Plasma on Wayland, macOS, Windows).
   Esc switches those gestures off on the trackball, also learn and practice. Only while that ring is open do other
   programs not get Esc; it is given back when the ring closes, and also if the guide crashes. Switch it off in the guide's
   settings.
@@ -74,6 +74,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Build the firmware on Windows with Docker:** a step-by-step guide (docs/BUILD_WINDOWS.md). Kloopy now says what to do if
   its folder is a git worktree, which the container can't build from there.
 - Fixed: on Windows, "Set Up Building…" in the installed app opened terminal windows again and again.
+- Fixed: Cancel during a build on GitHub didn't stop it there, and Cancel showed "Build failed" first.
 - "Set Up Building…" in the installed app says that it can only build on GitHub, and how to build on your own computer.
 - The first download for a build says that it takes several minutes, and Kloopy names the real disk space a container build
   needs.

@@ -35,7 +35,7 @@ RELOAD_MS = 60_000  # the guide loads it again this often while the ring stays o
 def can_take_esc() -> bool:
     """The guide can take Esc here while its ring is held open."""
     here = platform_support.desktop()
-    return here == "macos" or (here == "kde" and platform_support.hud_window_mode() in ("layer-shell", "xwayland"))
+    return here in ("macos", "windows") or (here == "kde" and platform_support.hud_window_mode() in ("layer-shell", "xwayland"))
 
 
 def esc_key() -> Optional[QObject]:
@@ -46,6 +46,10 @@ def esc_key() -> Optional[QObject]:
         from .mac_esc import MacEscKey
 
         return MacEscKey()
+    if platform_support.desktop() == "windows":
+        from .win_esc import WinEscKey
+
+        return WinEscKey()
     return KWinEscKey()
 
 
