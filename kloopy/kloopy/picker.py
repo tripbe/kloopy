@@ -50,6 +50,7 @@ from .keycodes import (
     builtin_description,
     key_name,
     with_key_sign,
+    mod_words,
     can_name,
     clean_action_name,
     LAYER_STEP_KEYS,
@@ -543,7 +544,7 @@ class _ModTapForm(QWidget):
         form = QFormLayout()
         mods_row = QHBoxLayout()
         self.chk_mods = []
-        for bit, label in ((0x01, "Ctrl"), (0x02, "Shift"), (0x04, "Alt"), (0x08, "Meta")):
+        for bit, label in ((0x01, "Ctrl"), (0x02, "Shift"), (0x04, mod_words()["Alt"]), (0x08, mod_words()["Meta"])):
             c = QCheckBox(label)
             c.setProperty("bit", bit)
             c.toggled.connect(self._update)

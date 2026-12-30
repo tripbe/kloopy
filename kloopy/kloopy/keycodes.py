@@ -276,6 +276,13 @@ _MASK_TO_WRAPPER: Dict[int, str] = {
 # Layer keycode bases (QMK v13, verified TG(2) == 0x5262)
 QK_MOD_TAP_MIN = 0x2000  # MT(mods, kc): tap = kc, hold = mods (5-bit mods: C S A G, bit 4 = right)
 QK_MOD_TAP_MAX = 0x3FFF
+
+
+def mod_words() -> Dict[str, str]:
+    """What the keys Alt and Meta are called here: Option and Cmd on a Mac."""
+    return {"Alt": "Option", "Meta": "Cmd"} if _IS_MACOS else {"Alt": "Alt", "Meta": "Meta"}
+
+
 _MT_MOD_NAMES = ((0x01, "CTL", "Ctrl"), (0x02, "SFT", "Shift"), (0x04, "ALT", "Alt"), (0x08, "GUI", "Meta"))
 
 
@@ -288,7 +295,7 @@ def _mt_mod_text(mods: int, qmk: bool) -> str:
     side = "R" if mods & 0x10 else "L"
     if qmk:
         return "|".join(f"MOD_{side}{n}" for bit, n, _h in _MT_MOD_NAMES if mods & bit) or "0"
-    names = [h for bit, _n, h in _MT_MOD_NAMES if mods & bit]
+    names = [mod_words().get(h, h) for bit, _n, h in _MT_MOD_NAMES if mods & bit]
     return ("Right " if mods & 0x10 else "") + "+".join(names)
 
 
@@ -621,6 +628,9 @@ def key_name(code: int, alone: bool = False) -> str:
     """The label of a basic keycode. alone: pressed without other keys. On a French keyboard the key 1 types "&"
     then, but a shortcut with it is still Ctrl+1."""
     label = BASIC_KEYCODES.get(code, ("", f"0x{code:02X}"))[1]
+    if 0xE0 <= code <= 0xE7:
+        side, name = label.split(" ")
+        return f"{side} {mod_words().get(name, name)}"
     sign = _key_signs.get(code)
     if sign is None:
         return label
@@ -710,9 +720,9 @@ def builtin_description(code: int) -> str:
         if mods & QK_LSFT:
             parts.append(f"{r}Shift")
         if mods & QK_LALT:
-            parts.append(f"{r}Alt")
+            parts.append(f"{r}{mod_words()['Alt']}")
         if mods & QK_LGUI:
-            parts.append(f"{r}{'Win' if _IS_WINDOWS else 'Meta'}")
+            parts.append(f"{r}{'Win' if _IS_WINDOWS else mod_words()['Meta']}")
         parts.append(key_name(code & 0xFF))
         return "+".join(parts)
 
@@ -805,11 +815,16 @@ _HUMAN_MOD_TOKENS: Dict[str, int] = {
     "LALT": QK_LALT,
     "RALT": QK_RMODS | QK_LALT,
     "ALTGR": QK_RMODS | QK_LALT,
+    "OPTION": QK_LALT,
+    "OPT": QK_LALT,
+    "ROPTION": QK_RMODS | QK_LALT,
     "META": QK_LGUI,
     "SUPER": QK_LGUI,
     "WIN": QK_LGUI,
     "GUI": QK_LGUI,
     "CMD": QK_LGUI,
+    "COMMAND": QK_LGUI,
+    "RCMD": QK_RMODS | QK_LGUI,
     "LMETA": QK_LGUI,
     "LSUPER": QK_LGUI,
     "LWIN": QK_LGUI,
@@ -1024,9 +1039,9 @@ def format_human_shortcut(code: int) -> Optional[str]:
     if mods & QK_LCTL:
         parts.append(f"{r}Ctrl")
     if mods & QK_LGUI:
-        parts.append(f"{r}Meta")
+        parts.append(f"{r}{mod_words()['Meta']}")
     if mods & QK_LALT:
-        parts.append(f"{r}Alt")
+        parts.append(f"{r}{mod_words()['Alt']}")
     if mods & QK_LSFT:
         parts.append(f"{r}Shift")
     if not parts:

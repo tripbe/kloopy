@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from .platform_support import make_private
-from .keycodes import BASIC_KEYCODES, QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names
+from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names, key_name
 
 SS_PREFIX = 0x01
 SS_TAP = 0x01
@@ -333,7 +333,7 @@ def simplify_presses(steps: Iterable[MacroStep]) -> List[MacroStep]:
 
 
 def _mod_names(held: Sequence[int]) -> str:
-    return "+".join(BASIC_KEYCODES[m][1].replace("Left ", "").replace("Right ", "R") for m in held)
+    return "+".join(key_name(m).replace("Left ", "").replace("Right ", "R") for m in held)
 
 
 def summarize(steps: Sequence[MacroStep], limit: Optional[int] = 60) -> str:

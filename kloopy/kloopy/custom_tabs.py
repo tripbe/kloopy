@@ -96,6 +96,7 @@ from .keycodes import (
     gesture_tap_problem,
     wheel_turn_problem,
     format_keycode,
+    mod_words,
     parse_keycode,
     short_button_label,
     with_key_sign,
@@ -1414,10 +1415,10 @@ class CustomFirmwarePanel(QWidget):
 
     _LOCK_TRIGGER_LABELS = ("Off", "Drag scroll while lit", "Drag scroll while unlit")
     _TASKSWITCH_MODS = (
-        ("Alt (Alt+Tab)", MOD_LALT),
-        ("Meta (Meta+Tab)", MOD_LGUI),
+        ("{Alt} ({Alt}+Tab)", MOD_LALT),
+        ("{Meta} ({Meta}+Tab)", MOD_LGUI),
         ("Ctrl (Ctrl+Tab)", MOD_LCTL),
-        ("Alt+Shift", MOD_LALT | MOD_LSFT),
+        ("{Alt}+Shift", MOD_LALT | MOD_LSFT),
     )
 
     def _build_extras_tab(self) -> QWidget:
@@ -1492,7 +1493,7 @@ class CustomFirmwarePanel(QWidget):
         add_to_title(ts_box, HelpButton(TASK_SWITCHER, "Task switcher"))
         tsf = QFormLayout(ts_box)
         self.cmb_ts_mods = QComboBox()
-        for label, mods in self._TASKSWITCH_MODS:
+        for label, mods in ((t.format(**mod_words()), m) for t, m in self._TASKSWITCH_MODS):
             self.cmb_ts_mods.addItem(label, mods)
         self.edt_ts_key = QLineEdit()
         self.edt_ts_key.setToolTip("Basic key tapped while the modifier is held (default KC_TAB)")

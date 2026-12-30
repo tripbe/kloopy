@@ -634,11 +634,14 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         cv = QVBoxLayout(custom_tab)
 
         # Visual Shortcut Builder (works even for KDE global shortcuts like Meta+Alt+C!)
-        builder_group = QGroupBox("Shortcut Builder (works for KDE global shortcuts)")
+        mac = platform_support.IS_MACOS
+        builder_group = QGroupBox("Shortcut Builder (works for the system's own shortcuts)" if mac
+                                  else "Shortcut Builder (works for KDE global shortcuts)")
         bv = QVBoxLayout(builder_group)
         bv_hint = QLabel(
             "Build combos intercepted by KDE (e.g. Meta+Alt+C, Meta+W, Ctrl+Meta+Left) "
             "without triggering them:"
+            "Build combos macOS takes for itself (e.g. Cmd+Tab, Ctrl+Left) without triggering them:" if mac else
         )
         bv_hint.setWordWrap(True)
         bv.addWidget(bv_hint)
@@ -646,8 +649,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         mod_row = QHBoxLayout()
         self.chk_mod_ctrl = QCheckBox("Ctrl")
         self.chk_mod_shift = QCheckBox("Shift")
-        self.chk_mod_alt = QCheckBox("Alt")
-        self.chk_mod_meta = QCheckBox("Meta (Super)")
+        self.chk_mod_alt = QCheckBox("Option" if mac else "Alt")
+        self.chk_mod_meta = QCheckBox("Cmd" if mac else "Meta (Super)")
         for chk in (
             self.chk_mod_ctrl,
             self.chk_mod_shift,
@@ -675,12 +678,14 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
 
         human_group = QGroupBox("Type Human Shortcut")
         human_layout = QVBoxLayout(human_group)
-        human_hint = QLabel("Examples: Meta+Alt+C, meta-alt-c, ctrl+meta+left, alt+space")
+        human_hint = QLabel("Examples: Cmd+Option+C, cmd-option-c, ctrl+cmd+left, option+space" if mac else
+                            "Examples: Meta+Alt+C, meta-alt-c, ctrl+meta+left, alt+space")
         human_hint.setWordWrap(True)
         human_layout.addWidget(human_hint)
         human_row = QHBoxLayout()
         self.human_input = QLineEdit()
-        self.human_input.setPlaceholderText("e.g. Meta+Alt+C or ctrl+meta+left…")
+        self.human_input.setPlaceholderText("e.g. Cmd+Option+C or ctrl+cmd+left…" if mac else
+                                           "e.g. Meta+Alt+C or ctrl+meta+left…")
         self.human_input.returnPressed.connect(self._apply_human_input)
         self.human_input.textEdited.connect(self._on_human_text_edited)
         btn_apply_human = QPushButton("Set")
