@@ -142,6 +142,7 @@ SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
 BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
+APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this long
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
 HELD_FAINT = 0.25    # ... to this share of its opacity
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
@@ -223,6 +224,9 @@ class HudController(QObject):
         self._app_problems: set = set()  # each problem is logged once
         self._app_busy: set = set()   # trackballs with a switch under way (at most one each)
         self._app_again: set = set()  # ... whose app changed meanwhile: decide again when it is done
+        self._app_quiet: Dict[str, tuple] = {}  # key -> (layer, until): the layer event of the guide's own switch
+        # a program must stay in front for AppRules.delay_ms: Alt+Tab past it switches nothing
+        self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
         self._app_switched.connect(self._app_done)
 
     def start(self) -> None:
@@ -335,7 +339,11 @@ class HudController(QObject):
     def app_in_front(self, ids: tuple) -> None:
         """Another app is in front (its ids, never logged): switch to its layer."""
         self._app_ids = tuple(ids)
-        self._apply_app_layers()
+        self._app_delay.stop()
+        if self.app_rules.delay_ms <= 0:
+            self._apply_app_layers()
+        else:  # each change starts the time again; then the newest ids decide
+            self._app_delay.start(self.app_rules.delay_ms)
 
     def _apply_app_layers(self) -> None:
         if not self.app_rules.apps or not self._app_ids or self.paused:
@@ -355,25 +363,33 @@ class HudController(QObject):
             info = getattr(link.device, "info", None)
             if layer is None or (info is not None and layer >= info.layer_count):
                 continue
-            if key not in self.readers:  # this thread owns the device
-                from .custom_channel import RT_TARGET_LAYER
+            self._app_switch(key, link, layer)
 
-                try:
-                    link.client.set_runtime(RT_TARGET_LAYER, layer)
-                    self._app_done(key, layer, True, "")
-                except Exception as exc:
-                    self._app_done(key, layer, False, str(exc))
-                continue
-            path = getattr(link.device, "device_path", None)
-            self._app_busy.add(key)
+    def _app_switch(self, key: str, link: DeviceLink, layer: int) -> None:
+        """Switch one trackball: at once when this thread owns its device, else in a thread
+        over an own connection (the reader thread owns the link's)."""
+        # its layer event is the guide's own: no layer message for it (_app_done says it, if wanted)
+        self._app_quiet[key] = (layer, time.monotonic() + APP_QUIET_S)
+        if key not in self.readers:  # this thread owns the device
+            from .custom_channel import RT_TARGET_LAYER
 
-            def work(key=key, layer=layer, path=path) -> None:
-                from .hud_apps import switch_layer
+            try:
+                link.client.set_runtime(RT_TARGET_LAYER, layer)
+            except Exception as exc:
+                self._app_done(key, layer, False, str(exc))
+            else:
+                self._app_done(key, layer, True, "")
+            return
+        path = getattr(link.device, "device_path", None)
+        self._app_busy.add(key)
 
-                ok, problem = switch_layer(layer, path)
-                self._app_switched.emit(key, layer, ok, problem)
+        def work(key=key, layer=layer, path=path) -> None:
+            from .hud_apps import switch_layer
 
-            threading.Thread(target=work, daemon=True).start()
+            ok, problem = switch_layer(layer, path)
+            self._app_switched.emit(key, layer, ok, problem)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _app_after_gesture(self) -> None:
         if self._app_waiting:
@@ -388,6 +404,7 @@ class HudController(QObject):
         if link is None:
             return
         if not ok:
+            self._app_quiet.pop(key, None)
             if problem not in self._app_problems:
                 self._app_problems.add(problem)
                 log.warning("Layer for the app in front: %s", problem)
@@ -397,8 +414,32 @@ class HudController(QObject):
                 link.active_layer = layer
                 self.layer_changed.emit(link)
             log.info("%s: layer %d for the app in front", link.log_name(), layer)
+            self._app_message(link, layer)
         if again:  # another app came to the front meanwhile: from its ids, now
             self._apply_app_layers()
+
+    def _app_message(self, link: DeviceLink, layer: int) -> None:
+        """The layer's name briefly, like a layer message, after the guide switched by itself
+        (AppRules.message). Several trackballs switched at once: the last one's replaces it."""
+        if not self.app_rules.message or self.paused or not self.settings.enabled:
+            return
+        eff = self.settings_for(link)
+        if not eff.trackball_on or self._ring_busy():
+            return
+        self._show_message(link.layer_title(layer), link.layer_color(layer), eff.layer_message_ms, link)
+
+    def _app_own_layer_event(self, link: DeviceLink, layer: int) -> bool:
+        """The layer event of a switch the guide made itself (it says so on its own)."""
+        quiet = self._app_quiet.get(link.key)
+        if quiet is None:
+            return False
+        if time.monotonic() > quiet[1]:
+            self._app_quiet.pop(link.key, None)
+            return False
+        if quiet[0] != layer:
+            return False
+        self._app_quiet.pop(link.key, None)
+        return True
 
     def settings_for(self, link: Optional[DeviceLink]) -> HudSettings:
         """The settings for this trackball (its own values on top of those for all)."""
@@ -534,6 +575,7 @@ class HudController(QObject):
 
     def _drop(self, key: str, exc: Exception) -> None:
         link = self.links.pop(key, None)
+        self._app_quiet.pop(key, None)
         self._app_busy.discard(key)
         self._app_again.discard(key)
         log.info("Trackball %s gone: %s", link.log_name() if link is not None else "", exc)
@@ -766,6 +808,8 @@ class HudController(QObject):
                 self._set_long(link, ev.layer, replace(said[2], long_dirs=frozenset(range(8))))
         if self.paused:
             return  # the tray follows the layer; nothing shows
+        if self._app_own_layer_event(link, ev.layer):
+            return  # switched for the program in front: that has its own message (or none)
         eff = self.settings_for(link)
         mode = eff.layer_message
         if mode == "off" or (mode == "wheel" and not ev.by_wheel) or not self.settings.enabled \
