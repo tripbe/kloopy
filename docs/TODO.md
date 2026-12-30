@@ -37,7 +37,7 @@ clipboard changed; it never reads what was copied. KDE Plasma (Klipper's signal)
 macOS tell nobody. Left:
 
 - Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
-  The button event planned for 0.8.9 (next section) would solve it.
+  The firmware of 0.8.9 does (`EVT_BUTTON`); the guide has to use it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
 
 ## Preview: keep single buttons (0.8.9, agreed 2026-12-30)
@@ -45,32 +45,15 @@ macOS tell nobody. Left:
 While a layer or profile is only shown, a button, gesture or wheel turning can go back to what is on the trackball now, and
 back to the file's version. Loading a layer uses only empty macro and Tap / Hold slots, so what a kept button runs stays.
 
-## Pointer: separate vertical speed, steadier speed measurement (0.8.9, firmware, agreed 2026-12-30)
+## New firmware settings: what is left (0.8.9, 2026-12-30)
 
-Ideas from Raw Accel's guide, no code from there.
+The firmware, the protocol, the simulated trackball and the stores are done, and `ploopy_kde.c` is split. Left:
 
-- **Separate vertical speed:** a ratio applied to the vertical movement, after the acceleration. Its fraction is carried
-  over to the next report, or slow movements would be lost.
-- **Averaging the measured speed:** a moving average with a half-life, only for the speed that goes into the
-  acceleration curve. The movement itself isn't smoothed, so the pointer isn't delayed.
-- drashna's module measures the speed itself: find out first whether the average can be added without changing its code.
-- Settings: new fields only at the end of `pk_config_t` (at most 192 bytes); the zeros of older firmware mean ratio 1 and
-  no averaging. A capability bit, so that the app hides both with older firmware.
-- Also: `MockPloopyDevice`, profiles, backups, import and export, Undo, "Put back", and the Acceleration exercise.
-- Test on Linux and Windows with the system's own acceleration off.
-
-## Messages for buttons in the gesture guide (0.8.9, agreed 2026-12-29)
-
-A button can show a short text of your own in the guide when pressed, such as "Copy" or "Screenshot", the way "Copied"
-is shown.
-
-- **Firmware:** a new event "button n pressed on layer m" with its own capability bit, only while the guide runs. It
-  names the button and the layer, never the key. Nothing is stored on the trackball. Mock and all three builds with it.
-- **App:** "Show a message" with a text for each button, off by default. Texts are kept on the computer, per
-  trackball, button and layer.
-- **Guide:** shows the text for as long as "Copied" is set to. A copy made with a button can then count for "Copied" too.
-- **To solve:** Tap / Hold, so that the text fits what was really sent. The text means "pressed", not "it worked": "Muted"
-  would also show when the sound comes back.
+- **App:** vertical speed and averaging on the pointer page, and averaging in the Acceleration exercise; "Show a message"
+  with a text for a button (each action of a Tap / Hold slot); "Any trackball button ends it" on the Gestures page.
+- **Guide:** show the text for as long as "Copied" is set to; a copy made with a button counts for "Copied" too.
+  A text means "pressed", not "it worked": "Muted" would also show when the sound comes back.
+- **Test on real trackballs**, on Linux and Windows, with the system's own acceleration off.
 
 ## Plugins for desktops and systems (0.8.9, idea of 2026-12-29)
 

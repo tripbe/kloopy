@@ -54,7 +54,9 @@ that must not break are in [CLAUDE.md](../CLAUDE.md#do-not-break).
 │  • Classic/Thumb/Mouse: experimental     │
 ├─────────────────────────────────────────┤
 │  Shared core (firmware/common/)          │  ← device-independent logic
-│  • ploopy_kde.c/.h: settings, VIA ch.   │
+│  • ploopy_kde.c/.h: settings, buttons   │
+│  • pk_via.c: VIA channel; pk_leds.c     │
+│  • pk_pointer.c: vertical speed, accel. │
 │    DPI/sniper, drag scroll, gestures,    │
 │    LEDs, rotation, acceleration          │
 │  • pk_gestures.c: mouse gestures         │
@@ -93,7 +95,9 @@ EEPROM user datablock (EECONFIG_USER_DATA_SIZE = 288 bytes, or 512 with "More se
 ├── bytes 0–191:   pk_config_t (ploopy_kde.h)     ← magic, wheels, gestures, LEDs,
 │                                             DPI, drag scroll, extras (v2)
 ├── bytes 192–287: tap/hold slots (pk_taphold.h)  ← own magic "PTH1", 8-byte header +
-│                                             8 slots × 10 bytes (88 bytes used)
+│                                             8 slots × 10 bytes (88 bytes used).
+│                                             In the header, as pk_config_t is full: byte
+│                                             197 vertical speed, 198 averaged speed
 ├── bytes 288–511: pk_more_t (pk_more.h)          ← only with PK_OPT_MORE_SETTINGS; own magic
 │                                             "PKM1", 16 bytes used, the rest zero
 └── (VIA's area follows; changing the size moves it, and the firmware resets it:
@@ -134,7 +138,9 @@ its own request (`reply_verdict`: command byte plus the leading argument bytes t
 leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture guide and
 `--check` can then share one trackball. Build option `PK_OPT_GESTURE_EVENTS` (on by default) leaves events out.
 Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
-whether turning a scroll wheel did it, so the guide can show it. Type 0x06 tells a ball mode and after how many
+whether turning a scroll wheel did it, so the guide can show it. Type 0x07 tells which button started an
+action (column, layer, and whether it was the tap, hold, double tap or tap-then-hold action), never which key; the texts
+for it are kept by `button_messages.py`. Type 0x06 tells a ball mode and after how many
 seconds at rest it ends; it is also sent after each request while a mode is on. For long flicks, start carries from how
 many counts a flick is long (bytes 8-9, 0 = off) and which directions have a long action (byte 10), move and end whether
 it is long now (bytes 9 and 6). The gesture guide gives each trackball a
@@ -163,7 +169,8 @@ so `firmware_log.py` can tell whether the trackball still runs the file Kloopy f
 Byte 26 is full. Newer capabilities are in byte 18, above the build options (bits 0-3), and zero on older firmware:
 0x10 any trackball button can end "Gestures on / off" (`VAL_EXTRAS` byte 3 bit 0x04, `ds2_flags`; off by default). The
 button that ends it does nothing else. Layers where the ball makes gestures are left out, as their buttons have to work.
-Three bits (0x20, 0x40, 0x80) are free.
+0x20 separate vertical speed and averaged speed (`VAL_EXTRAS` bytes 24-25: percent 25-250, half-life 0-100 ms; a 0 in
+byte 24 leaves both alone, for apps that don't know them). 0x40 `EVT_BUTTON`. One bit (0x80) is free.
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer

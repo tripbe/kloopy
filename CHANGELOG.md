@@ -30,6 +30,13 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gesture guide: the ring held open no longer greys out** while the ball rests, which made it look switched off. Fading
   it is now a setting ("Fade the ring held open while the ball rests"), and then it stays more visible than before. With
   Esc taken, the ring says "Esc to end".
+- **Separate vertical speed** (firmware): the pointer can move slower or faster up and down than sideways, from 25 % to
+  250 %. Slow movements aren't lost. 100 % is as before.
+- **Steadier acceleration** (firmware): the acceleration can go by an average of the last few milliseconds instead of each
+  single report, so the pointer's speed jumps less. The movement itself isn't delayed. Off by default.
+- **Messages for buttons** (firmware): the gesture guide can show a short text of your own when you press a button, such as
+  "Copy" or "Screenshot", with Tap / Hold for each action. The trackball only tells which button it was, never the key; the
+  texts stay on your computer.
 - **Any trackball button can end "Gestures on / off"** (firmware): a setting, off by default. The button that ends it does
   nothing else, as with "Learn gestures". Layers where the ball makes gestures are left out, as you need their buttons.
 - **Settings is a page now,** last in the list on the left, instead of a window behind a button. "Layers for programs" is
