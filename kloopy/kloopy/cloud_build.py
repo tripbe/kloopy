@@ -30,11 +30,14 @@ import tempfile
 import time
 import uuid
 
+from .platform_support import NO_WINDOW
+
 WORKFLOW = "build-recipe.yml"
 
 
 def _gh(*args: str, capture: bool = True) -> str:
-    res = subprocess.run(["gh", *args], capture_output=capture, text=True)
+    # without capture, NO_WINDOW would lose gh's output on Windows: it isn't passed on then
+    res = subprocess.run(["gh", *args], capture_output=capture, text=True, creationflags=NO_WINDOW if capture else 0)
     if res.returncode != 0:
         msg = (res.stderr or res.stdout or "").strip() if capture else ""
         raise SystemExit(f"gh {' '.join(args[:2])} failed: {msg}")
@@ -67,7 +70,7 @@ def _remote_branch_sha(repo: str, ref: str) -> str:
     try:
         res = subprocess.run(
             ["gh", "api", f"repos/{repo}/branches/{ref}", "--jq", ".commit.sha"],
-            capture_output=True, text=True,
+            capture_output=True, text=True, creationflags=NO_WINDOW,
         )
     except OSError as exc:  # gh isn't installed: can't check
         raise SystemExit(f"gh api failed: {exc}") from None
@@ -92,7 +95,8 @@ def missing_branch_message(repo: str, ref: str) -> str:
 def _local_head() -> str:
     try:
         return subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10,
+            creationflags=NO_WINDOW,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -101,7 +105,8 @@ def _local_head() -> str:
 def _current_branch() -> str:
     try:
         return subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10,
+            creationflags=NO_WINDOW,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -192,6 +197,7 @@ def wait_for(run_id: str, repo: str) -> bool:
     """Until the run is over. True: it succeeded. "gh run watch" also ends when the connection drops, so the run
     itself is asked how it went."""
     while True:
+        # no NO_WINDOW: its output belongs in the build log, see _gh
         res = subprocess.run(["gh", "run", "watch", run_id, "-R", repo, "--exit-status", "-i", "10"])
         if res.returncode == 0:
             return True

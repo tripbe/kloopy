@@ -80,6 +80,34 @@ class SetupCase(unittest.TestCase):
         return [i for i, b in enumerate(dlg.boxes, 1) if not b.body.isHidden()]
 
 
+class FocusTests(SetupCase):
+    def away_and_back(self, dlg):
+        for active in (False, True):
+            with mock.patch.object(dlg, "isActiveWindow", return_value=active):
+                dlg.changeEvent(QEvent(QEvent.Type.ActivationChange))
+
+    def test_focus_changes_never_make_it_look_on_and_on(self):
+        """On Windows the look itself took the focus: when it came back, the next look started, without end."""
+        dlg = self.window()
+        real, looks = sd._Look, []
+        with mock.patch.object(sd, "_Look", lambda method: (looks.append(method), real(method))[1]):
+            for _ in range(5):  # right after a look
+                self.away_and_back(dlg)
+            self.assertEqual(looks, [])
+            dlg.btn_check.click()  # the button always looks
+            self.assertEqual(len(looks), 1)
+            for _ in range(5):  # during a look, and right after it
+                self.away_and_back(dlg)
+            self.looked(dlg)
+            self.away_and_back(dlg)
+            self.looked(dlg)
+            self.assertEqual(len(looks), 1)
+            dlg._looked_at -= sd.PAUSE_S
+            self.away_and_back(dlg)  # later: back from the terminal
+            self.looked(dlg)
+            self.assertEqual(len(looks), 2)
+
+
 class WindowTests(SetupCase):
     def test_nothing_there(self):
         dlg = self.window()
@@ -113,6 +141,7 @@ class WindowTests(SetupCase):
         self.looked(dlg)
         self.assertIs(dlg.boxes[0], box)  # nothing new, nothing rebuilt
         self.there.add("gh")
+        dlg._looked_at -= sd.PAUSE_S  # the user was away for a while
         with mock.patch.object(dlg, "isActiveWindow", return_value=False):
             dlg.changeEvent(QEvent(QEvent.Type.ActivationChange))
         self.assertIsNone(dlg._look)

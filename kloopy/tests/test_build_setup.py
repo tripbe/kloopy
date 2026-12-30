@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from kloopy import build_setup as bs
+from kloopy import cloud_build
 from kloopy import firmware_manager as fm
 from kloopy import resources
 
@@ -18,9 +19,10 @@ class NoConsoleWindowTests(unittest.TestCase):
     focus from "Set Up Building", which looks again when it gets the focus back: windows without end."""
 
     def test_every_program_that_is_asked_gets_no_window(self):
-        for module in (bs, fm):
+        for module in (bs, fm, cloud_build):
             calls = [n for n in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8")))
-                     if isinstance(n, ast.Call) and ast.unparse(n.func) == "subprocess.run"]
+                     if isinstance(n, ast.Call) and ast.unparse(n.func) == "subprocess.run"
+                     and any(k.arg == "capture_output" for k in n.keywords)]  # the others write to the build log
             self.assertTrue(calls)
             for n in calls:
                 self.assertIn("NO_WINDOW", " ".join(ast.unparse(k.value) for k in n.keywords if k.arg == "creationflags"),
