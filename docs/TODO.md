@@ -11,7 +11,7 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
 - **0.9:** cleanup (duplicate code, very large files). Two new features: a plugin
-  system for desktops and systems, and messages for buttons (both below). Themes for the gesture ring (below). In the firmware: separate vertical speed and
+  system for desktops and systems, and messages for buttons (both below). Themes and icons for the gesture ring (below). In the firmware: separate vertical speed and
   a steadier speed measurement for the acceleration (below).
 - **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
 - **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
@@ -36,7 +36,20 @@ macOS tell nobody. Left:
 - Kloopy ships some; own ones can be copied, saved, imported, exported and deleted, with a live preview and a warning when
   text is hard to read.
 - Today's themes and the custom colours stay exactly as they are.
-- Later, not agreed: the same theme for the gesture wheel in Kloopy, icons, animations.
+- Later, not agreed: the same theme for the gesture wheel in Kloopy, animations.
+
+## Icons in the gesture ring (0.9, agreed 2026-12-30)
+
+- **Programs** (macros made with "Open a program"): the icon installed on this computer. Kloopy ships no program logos:
+  they are trademarks. Linux: `Icon=` of the .desktop file and the icon theme; Windows and macOS: the program's own icon.
+- **Actions:** a small set of one-colour icons that take the theme's colour (copy, paste, undo, media, volume, zoom,
+  desktops, tiling, tabs). From an open set, licence checked first and named in THIRD_PARTY_NOTICES.md.
+- "Names" (as today, the default), "Icons and names" or "Icons only"; an action without an icon shows its name. The middle
+  shows the full name with each of them.
+- An icon can be chosen by hand: a shortcut from the desktop's own settings doesn't say which program it starts.
+- Demo: a "Launcher" layer in the offline preview, filled with programs found on this computer. Never in screenshots or
+  logs: installed programs are personal.
+- No new firmware.
 
 ## Pointer: separate vertical speed, steadier speed measurement (0.9, firmware, agreed 2026-12-30)
 
