@@ -25,7 +25,8 @@ fetch_at() {  # fetch_at <dir> <repo> <commit>
 fetch_at "$DEST" "$QMK_REPO" "$QMK_REF"
 # Ploopy's tree records modules/drashna as a submodule without a URL in .gitmodules, so
 # update only the submodules that have one, and fetch drashna's modules separately.
-mapfile -t SUBS < <(git -C "$DEST" config -f .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $2}')
+SUBS=()  # no mapfile: macOS comes with bash 3.2
+while IFS= read -r sub; do SUBS+=("$sub"); done < <(git -C "$DEST" config -f .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $2}')
 git -C "$DEST" submodule update -q --init --recursive --depth 1 -- "${SUBS[@]}"
 DRASHNA_REF="${DRASHNA_REF:-$(git -C "$DEST" ls-tree HEAD modules/drashna | awk '{print $3}')}"
 DRASHNA_REF="${DRASHNA_REF:-ac529c8fe24cb66403fdf0b4a308910c705cc64c}"

@@ -108,3 +108,14 @@ class patch_window:
 
     def __exit__(self, *_exc):
         self.stop()
+
+
+def linux_key_names(case) -> None:
+    """For the rest of this test, shortcuts have their names as on Linux, also on a Mac or on Windows."""
+    from unittest import mock
+
+    from kloopy import keycodes
+
+    p = mock.patch.multiple(keycodes, _IS_WINDOWS=False, _IS_MACOS=False)
+    p.start()
+    case.addCleanup(p.stop)

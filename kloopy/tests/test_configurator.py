@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import patch_window, qt_app  # noqa: E402
+from tests_support import linux_key_names, patch_window, qt_app  # noqa: E402
 from kloopy.custom_channel import (
     CustomFwConfig,
     CustomChannelClient,
@@ -444,6 +444,7 @@ class ProfileStoreTests(unittest.TestCase):
 
 class OfflineGuiTests(unittest.TestCase):
     def test_mainwindow_instantiation_and_edit(self) -> None:
+        linux_key_names(self)
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from kloopy.main_window import MainWindow
 
@@ -1304,6 +1305,7 @@ class FirmwareBuilderTests(unittest.TestCase):
 
 class AssignPaneTests(unittest.TestCase):
     def test_catalog_and_search(self) -> None:
+        linux_key_names(self)
         from kloopy.devices import MODEL_APLUS, MODEL_NANO2
         from kloopy.picker import build_catalog, layer_keycode, search_catalog
 

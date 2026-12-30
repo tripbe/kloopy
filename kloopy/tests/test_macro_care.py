@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import linux_key_names, qt_app  # noqa: E402
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QMessageBox
 
@@ -147,6 +147,7 @@ class EditorTests(unittest.TestCase):
         self.assertIn("~", self.editor.lbl_rec_notice.text())
 
     def test_a_lone_meta_press_is_shown(self):
+        linux_key_names(self)
         meta = [MacroStep("down", 0xE3), MacroStep("up", 0xE3)]
         self.assertIn("Meta", summarize([*meta, MacroStep("text", "cmd")], None))
         self.assertEqual(summarize([meta[0], MacroStep("tap", 0x15), meta[1]], None).count("Meta"), 1)

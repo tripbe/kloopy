@@ -42,6 +42,10 @@ if [[ "$STOCK" == 1 ]]; then
 fi
 if [[ "$PRINT" == 1 ]]; then echo "$UF2_NAME"; exit 0; fi
 
+# macOS has no nproc, and before version 15 no sha256sum
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
+
 # --- prerequisites: say exactly what is missing (see README "Requirements") ---
 MISSING=0
 need_cmd() {
@@ -80,7 +84,7 @@ if [[ "$STOCK" == 1 ]]; then
   # (a command-line variable overrides the keymap's rules.mk).
   mkdir -p "$OUT_DIR"
   echo "Compiling stock $KEYBOARD:$STOCK_KEYMAP (with VIA) in $QMK_DIR ..."
-  make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes VIA_ENABLE=yes "$KEYBOARD:$STOCK_KEYMAP"
+  make -C "$QMK_DIR" -j"$JOBS" SKIP_GIT=yes VIA_ENABLE=yes "$KEYBOARD:$STOCK_KEYMAP"
   cp -f "$QMK_DIR/$QMK_UF2" "$OUT_DIR/$UF2_NAME"
   ls -lh "$OUT_DIR/$UF2_NAME"
   echo "Done! Stock firmware: $OUT_DIR/$UF2_NAME"
@@ -107,14 +111,14 @@ OBJ_DIR="$QMK_DIR/.build/obj_${KEYBOARD//\//_}_kde_custom"
 STAMP="$OBJ_DIR/.pk_build_opts.sha256"
 # The keymap folder's location is part of the stamp: dependency files record full
 # paths, so a moved or renamed folder also needs a clean build.
-OPTS_HASH="$( { echo "$KEYMAP_SRC"; cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)"
+OPTS_HASH="$( { echo "$KEYMAP_SRC"; cat "$KEYMAP_SRC/build_opts.h" "$KEYMAP_SRC/build_opts.mk" 2>/dev/null || true; } | sha256 | cut -d' ' -f1)"
 if [[ -d "$OBJ_DIR" && "$(cat "$STAMP" 2>/dev/null)" != "$OPTS_HASH" ]]; then
   echo "Build options or keymap folder changed since the last build: rebuilding everything."
   rm -rf "$OBJ_DIR"
 fi
 
 echo "Compiling $KEYBOARD:kde_custom in $QMK_DIR ..."
-make -C "$QMK_DIR" -j"$(nproc)" SKIP_GIT=yes "$KEYBOARD:kde_custom"
+make -C "$QMK_DIR" -j"$JOBS" SKIP_GIT=yes "$KEYBOARD:kde_custom"
 echo "$OPTS_HASH" > "$STAMP"
 
 cp -f "$QMK_DIR/$QMK_UF2" "$OUT_DIR/$UF2_NAME"

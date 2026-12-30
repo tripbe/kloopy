@@ -5,6 +5,7 @@ from unittest import mock
 
 import test_preview_mode as base
 from PyQt6.QtWidgets import QMessageBox
+from tests_support import linux_key_names
 
 from kloopy import button_messages as bm, guide_start, hud_settings
 from kloopy.custom_channel import BUTTON_DOUBLE_TAP, BUTTON_HOLD, BUTTON_PRESS, BUTTON_TAP
@@ -20,6 +21,7 @@ class NewSettingsTests(unittest.TestCase):
 
     def setUp(self):
         base.PreviewTests.setUp(self)
+        linux_key_names(self)
         for p in (mock.patch.object(guide_start, "settle"), mock.patch.object(hud_settings, "settings_path",
                                                                              lambda *a: self.tmp / "hud.json")):
             p.start()

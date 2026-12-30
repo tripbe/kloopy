@@ -16,7 +16,7 @@ from PyQt6.QtGui import QKeyEvent  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox  # noqa: E402
 
 from kloopy import firmware_manager as fm  # noqa: E402
-from kloopy import keyboard_layouts as kl  # noqa: E402
+from kloopy import keyboard_layouts as kl, platform_support  # noqa: E402
 from kloopy.build_dialog import BuildFlashDialog  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -91,7 +91,7 @@ class RecordedKeyTests(unittest.TestCase):
         self.assertIn("“ö” can't be recorded", button.text())
         button.layout_key = lambda: "de"
         press(0xD6)
-        self.assertEqual(got, [0x0133])
+        self.assertEqual(got, [0x0833 if platform_support.IS_MACOS else 0x0133])  # Qt calls Cmd "Control"
 
 
 class WindowTests(unittest.TestCase):

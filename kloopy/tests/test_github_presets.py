@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tests_support import qt_app  # noqa: E402
+from tests_support import linux_key_names, qt_app  # noqa: E402
 from kloopy import github_files as gh  # noqa: E402
 from kloopy import macro_presets as mp  # noqa: E402
 from kloopy import preset_preview as pp  # noqa: E402
@@ -252,6 +252,7 @@ class PreviewShowsEverythingTests(unittest.TestCase):
         self.assertIn("PAYLOAD-2", pp.preview(presets, "t.json", self.ctx()).html)
 
     def test_held_modifier_shown_on_text_and_warned(self):
+        linux_key_names(self)
         steps = [{"kind": "down", "value": 0xE3}, {"kind": "text", "value": "r"},
                  {"kind": "up", "value": 0xE3}]
         pv = pp.preview(self.profile(steps), "p.json", self.ctx())

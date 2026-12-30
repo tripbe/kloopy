@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
-from tests_support import qt_app
+from tests_support import linux_key_names, qt_app
 
 from kloopy import keyboard_layouts as kl
-from kloopy import keycodes as kc
+from kloopy import keycodes as kc, platform_support
 from kloopy.devices import MODEL_APLUS
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.key_dialog import KeyDialog
@@ -21,6 +21,7 @@ from kloopy.profiles import ProfileStore
 class SignTests(unittest.TestCase):
     def setUp(self):
         self.addCleanup(kl.show_signs, kl.US)
+        linux_key_names(self)
 
     def names(self, layout, *codes):
         with kl.signs_of(layout):
@@ -136,7 +137,8 @@ class WindowTests(unittest.TestCase):
         self.assertIn("Ö", self.win._button_tooltip(0))
         self.assertEqual(self.win.picker.keyboard.view.layout_key, "de")
         labels = {a.code: a.label for a in self.win.picker.catalog()}
-        self.assertEqual((labels[0x33], labels[0x64], labels[0x12E]), ("Ö", "<", "Zoom In (Ctrl++)"))
+        zoom, name = (0x82E, "Zoom In (Cmd++)") if platform_support.IS_MACOS else (0x12E, "Zoom In (Ctrl++)")
+        self.assertEqual((labels[0x33], labels[0x64], labels[zoom]), ("Ö", "<", name))
         for combo in (self.win.builder_key_combo, self.win.picker.layer_form.cmb_tap, self.win.picker.modtap_form.cmb_tap):
             self.assertEqual(combo.itemText(combo.findData(0x33)), "Ö")
 
