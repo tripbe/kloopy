@@ -119,6 +119,7 @@ class DetectTests(unittest.TestCase):
                                             ("pl", "", "pl"), ("cz", "", None)):
                 Path(tmp, "kxkbrc").write_text(f"[Layout]\nLayoutList={layouts}\nUse=true\nVariantList={variants}\n")
                 self.assertEqual(real_detect_layout(), want, (layouts, variants))
+            self.assertEqual(kl.computer_layout(), (None, "cz"))
 
     def test_windows_and_mac(self):
         import ctypes

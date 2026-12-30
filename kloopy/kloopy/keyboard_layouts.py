@@ -137,6 +137,16 @@ def key_of_sign(char: str, key: str) -> Optional[int]:
     return ISO_KEY if char and char in lay.iso else None
 
 
+def code_of_sign(char: str, key: str) -> Optional[int]:
+    """What to assign so that this sign comes out: its key, with Shift where it needs it. None: only a macro can type
+    it (AltGr), or nothing can (cannot_type)."""
+    code, lay = key_of_sign(char, key), LAYOUTS[known(key)]
+    if code is None:
+        return None
+    alone = char in lay.plain or char in lay.iso[:1] or char.isalpha() and char.lower() in lay.plain
+    return code if alone else 0x0200 | code
+
+
 def without_key(key: str) -> List[int]:
     """The keys, by their US names, whose sign is on no key of its own with this layout: a shortcut with one of them
     goes to some other key, so it may do nothing or something else."""
@@ -312,8 +322,9 @@ _MAC = {name: lay.key for lay in LAYOUTS.values() for name in lay.mac}
 _XKB = {name: lay.key for lay in LAYOUTS.values() for name in lay.xkb}
 
 
-def _from_xkb(layout: str, variant: str) -> Optional[str]:
-    return _XKB.get(f"{layout}({variant})" if variant else layout)
+def _from_xkb(layout: str, variant: str) -> Tuple[Optional[str], str]:
+    name = f"{layout}({variant})" if variant else layout
+    return _XKB.get(name), name
 
 
 def _mac_active() -> str:
@@ -358,18 +369,25 @@ def _kde_active() -> int:
 
 
 def detect() -> Optional[str]:
-    """The layout this computer seems to use, to suggest it; None if unknown or not in our list.
+    """The layout this computer seems to use, to suggest it; None if unknown or not in our list."""
+    return computer_layout()[0]
+
+
+def computer_layout() -> Tuple[Optional[str], str]:
+    """(our layout or None, the system's own name for it or ""). A name without a layout: one that Kloopy doesn't know.
     On KDE the active one, elsewhere on Linux the first one that is set up."""
     if sys.platform == "win32":
         try:
             import ctypes
 
             # the high word is the layout, the low word only the input language
-            return _WINDOWS.get((ctypes.windll.user32.GetKeyboardLayout(0) >> 16) & 0xFFFF)
+            number = (ctypes.windll.user32.GetKeyboardLayout(0) >> 16) & 0xFFFF
+            return _WINDOWS.get(number), f"{number:04X}" if number else ""
         except (AttributeError, OSError):
-            return None
+            return None, ""
     if sys.platform == "darwin":
-        return _MAC.get(_mac_active())
+        name = _mac_active()
+        return _MAC.get(name), name
     try:
         kde = configparser.ConfigParser(strict=False, interpolation=None)
         kde.read(Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kxkbrc", encoding="utf-8")
@@ -381,10 +399,10 @@ def detect() -> Optional[str]:
             return _from_xkb(*(names[n].strip() if n < len(names) else "" for names in lists))
         system = Path("/etc/X11/xorg.conf.d/00-keyboard.conf").read_text(encoding="utf-8")
     except (OSError, ValueError, configparser.Error):
-        return None
+        return None, ""
     found = {k: v.split(",")[0].strip() for k, v in re.findall(r'"Xkb(Layout|Variant)"\s+"([^"]*)"', system)}
     return _from_xkb(found.get("Layout", ""), found.get("Variant", ""))
 
 
-__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "depends_on_layout", "detect", "key_signs", "known", "meant_code", "meant_keymap",
+__all__ = ["LAYOUTS", "US", "Layout", "cannot_type", "code_of_sign", "computer_layout", "depends_on_layout", "detect", "key_signs", "known", "meant_code", "meant_keymap",
            "show_signs", "signs_of", "stored_code", "stored_slot", "to_stored", "to_typed", "typed_slot"]

@@ -626,6 +626,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.picker.nameChanged.connect(self._set_action_name)
         self.picker.icon_owner = lambda: (self.store.base_dir, self.model.model_id, self._names_of)
         self.picker.macroRequested.connect(self.new_macro)
+        self.picker.macroTextRequested.connect(self.new_sign_macro)
+        self.picker.layoutRequested.connect(lambda: self._open_settings("key_layout"))
         self.picker.macroEditRequested.connect(lambda: self.edit_macro())
         self.picker.macroTryRequested.connect(lambda: self.try_macro())
 
@@ -639,9 +641,9 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                                   else "Shortcut Builder (works for KDE global shortcuts)")
         bv = QVBoxLayout(builder_group)
         bv_hint = QLabel(
+            "Build combos macOS takes for itself (e.g. Cmd+Tab, Ctrl+Left) without triggering them:" if mac else
             "Build combos intercepted by KDE (e.g. Meta+Alt+C, Meta+W, Ctrl+Meta+Left) "
             "without triggering them:"
-            "Build combos macOS takes for itself (e.g. Cmd+Tab, Ctrl+Left) without triggering them:" if mac else
         )
         bv_hint.setWordWrap(True)
         bv.addWidget(bv_hint)
@@ -1293,10 +1295,14 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                "or switch it off).")
         self._report(msg, 10000)  # status bar and log
 
-    def _open_settings(self) -> None:
+    def _open_settings(self, part: object = "") -> None:
+        """part: what to show first, "key_layout"."""
         from .settings_dialog import SettingsDialog
 
-        SettingsDialog(self).exec()
+        dlg = SettingsDialog(self)
+        if part == "key_layout":
+            dlg.show_key_layout()
+        dlg.exec()
 
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog

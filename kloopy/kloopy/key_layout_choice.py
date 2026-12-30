@@ -19,7 +19,7 @@ from .basic_ui import WrappedLabel
 from .convert_dialog import Choice
 from .convert_start import place_text
 from .convert_system import LINUX, value_at
-from .keyboard_layouts import LAYOUTS, US, detect, signs_of
+from .keyboard_layouts import LAYOUTS, US, computer_layout, detect, signs_of
 from .keycodes import describe_keycode
 from .macros import load_action_names
 
@@ -43,6 +43,7 @@ class KeyLayoutBox(QGroupBox):
         self.combo = QComboBox()
         self.combo.setAccessibleName("Keyboard layout for shortcuts")
         self._here = detect()
+        self._unknown = "" if self._here else computer_layout()[1]  # its name, if Kloopy has no such layout
         for key in layout_choices():
             self.combo.addItem(LAYOUTS[key].name + (" (this computer)" if key == self._here else ""), key)
         self.combo.activated.connect(self._chosen)
@@ -65,6 +66,9 @@ class KeyLayoutBox(QGroupBox):
         other = self._here is not None and self._here != self.combo.currentData()
         self.lbl.setText(problem or f"For this trackball: {self._win.trackball_title()}. "
                          + (f"This computer seems to use “{LAYOUTS[self._here].name}”. " if other else "")
+                         + (f"This computer uses “{self._unknown}”, which Kloopy doesn't know. Choose the most similar one: "
+                            "keys that differ from it are shown with the wrong sign, and shortcuts with them may not "
+                            "work. " if self._unknown else "")
                          + "Text in macros has a layout of its own, on the Macros page.")
 
     def _chosen(self, _index: int) -> None:

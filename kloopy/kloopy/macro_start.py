@@ -162,14 +162,19 @@ class MacroStartMixin:
         return (bool(self.device.connected) and not isinstance(self.device, MockPloopyDevice) and self._preview is None
                 and not self._holding())
 
-    def new_macro(self, kind: str, target: Optional[Target] = None) -> bool:
+    def new_sign_macro(self, sign: str) -> bool:
+        """A sign that needs AltGr on the keyboard the trackball's shortcuts are for."""
+        return self.new_macro(TEXT, text=sign)
+
+    def new_macro(self, kind: str, target: Optional[Target] = None, text: str = "") -> bool:
+        """text: what a macro that types starts with, for the trackball's keyboard layout."""
         if not self._macros_ready():
             return False
         target = target or self._macro_target()
         index = self._slot_for_new_macro()
         if index is None:
             return False
-        return self._macro_dialog(kind, target, index, MacroSlot())
+        return self._macro_dialog(kind, target, index, MacroSlot(), text=text)
 
     def edit_macro(self, target: Optional[Target] = None) -> bool:
         if not self._macros_ready():
@@ -206,7 +211,8 @@ class MacroStartMixin:
         if 0 <= index < self._macro_count and self._can_try_macros() and self._macros_ready():
             self._try_macro(index, target)
 
-    def _macro_dialog(self, kind: str, target: Target, index: int, slot: MacroSlot, note: str = "") -> bool:
+    def _macro_dialog(self, kind: str, target: Target, index: int, slot: MacroSlot, note: str = "",
+                      text: str = "") -> bool:
         layout, problem, can_try = self.macro_editor.default_layout, self._macro_problem(index), self._can_try_macros()
         if kind == STEPS:
             others = len(encode_buffer([s.steps for s in self._with_macro(index, MacroSlot())], 1 << 30)) - 1
@@ -214,7 +220,9 @@ class MacroStartMixin:
                                       can_try, note, self)
         else:
             dlg = (md.TextMacroDialog if kind == TEXT else md.ProgramMacroDialog)(
-                target.where, layout, problem, can_try, self)
+                target.where, self.picker.keyboard.view.layout_key if text else layout, problem, can_try, self)
+            if text:
+                dlg.edt_text.setPlainText(text)
         try:
             if not dlg.exec() or dlg.slot is None:
                 return False

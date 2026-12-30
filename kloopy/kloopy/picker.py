@@ -40,6 +40,7 @@ from .dragged import KEYCODE_MIME
 from .plain_text import plain
 from . import platform_support
 from .platform_support import make_private
+from .keyboard_layouts import LAYOUTS, US, cannot_type, code_of_sign
 from .keyboard_view import KeyboardPage, gui_key_name
 from .devices import DeviceModel
 from .keycodes import (
@@ -49,8 +50,8 @@ from .keycodes import (
     builder_keys,
     builtin_description,
     key_name,
-    with_key_sign,
     mod_words,
+    with_key_sign,
     can_name,
     clean_action_name,
     LAYER_STEP_KEYS,
@@ -86,6 +87,7 @@ QK_LGUI = 0x0800
 LAYERS_CATEGORY = "Layers"
 MY_NAMES_CATEGORY = "My names"
 NAME_LAYER_ROLE = Qt.ItemDataRole.UserRole + 1  # list item: the one layer its name counts on
+MACRO_TEXT_ROLE = Qt.ItemDataRole.UserRole + 2  # list item: not a keycode, but a new macro that types this
 RECENT_LIMIT = 12
 
 
@@ -617,8 +619,10 @@ class KeyPickerWidget(QWidget):
 
     keycodeChosen = pyqtSignal(int)
     macroRequested = pyqtSignal(str)  # a new macro for the selection: macro_start.TEXT, PROGRAM or STEPS
+    macroTextRequested = pyqtSignal(str)  # a new macro that types this
     macroEditRequested = pyqtSignal()
     macroTryRequested = pyqtSignal()
+    layoutRequested = pyqtSignal()  # the user wants another keyboard layout
     nameChanged = pyqtSignal(int, str, int)  # keycode, the user's name ("" = remove), layer (-1 = all)
 
     def __init__(self, recent_path: Optional[Path] = None, parent: Optional[QWidget] = None,
@@ -711,6 +715,9 @@ class KeyPickerWidget(QWidget):
             mac=platform_support.IS_MACOS, gui=gui_key_name(system, platform_support.desktop())
         )
         self.keyboard.keycodeChosen.connect(self._choose)
+        self.keyboard.layoutRequested.connect(self.layoutRequested.emit)
+        self.keyboard.can_change_layout = naming  # the main window's; elsewhere it is only said
+        self.keyboard.show_layout()
         self.stack.addWidget(self.keyboard)  # index 2
         split.addWidget(self.stack)
         split.setStretchFactor(0, 0)
@@ -784,6 +791,7 @@ class KeyPickerWidget(QWidget):
     def set_layout_key(self, layout: str) -> None:
         """The keyboard layout to show, with its signs already in use (keyboard_layouts.show_signs)."""
         self.keyboard.view.set_layout_key(layout)
+        self.keyboard.show_layout()
         for form in (self.layer_form, self.modtap_form):
             fill_keys(form.cmb_tap)
             form._update()
@@ -1144,9 +1152,14 @@ class KeyPickerWidget(QWidget):
             # an action with your own name is listed once, under that name
             mine = {a.code for a in matches if a.path[0] == MY_NAMES_CATEGORY and a.layer is None}
             matches = [a for a in matches if a.code not in mine or a.path[0] == MY_NAMES_CATEGORY]
+            typed = self._typed_code(text)
+            if self._is_sign(text):  # the key with "<" on it, before names that contain one
+                matches.sort(key=lambda a: a.code != typed)
             for act in matches:
                 self._add_item(act.label, act.code, " › ".join(p for p in act.path if p), act.layer)
-            code = self._typed_code(text)
+            code = typed
+            if code is None and self._is_sign(text):
+                self._offer_sign_macro(text)
             if code is not None and all(a.code != code for a in matches):
                 problem = self._only(code) if self._only is not None else None
                 if problem:
@@ -1196,6 +1209,23 @@ class KeyPickerWidget(QWidget):
         it.setToolTip(plain(tip))
         self.list.addItem(it)
 
+    def _is_sign(self, text: str) -> bool:
+        """One sign to look up on the computer's keyboard. With US, everything stays as typed."""
+        return self.keyboard.view.layout_key != US and len(text) == 1 and not (text.isascii() and text.isalnum())
+
+    def _offer_sign_macro(self, sign: str) -> None:
+        name = LAYOUTS[self.keyboard.view.layout_key].name
+        if cannot_type(sign, self.keyboard.view.layout_key):
+            return
+        if self._only is not None or not self._macros:
+            self._add_note(f"“{sign}” is on no key of its own with the layout {name}.")
+            return
+        it = QListWidgetItem(f"Type “{sign}” with a macro…")
+        it.setData(MACRO_TEXT_ROLE, sign)
+        it.setToolTip(plain(f"With the layout {name}, “{sign}” needs {'Option' if platform_support.IS_MACOS else 'AltGr'}. "
+                            "A macro can press that too."))
+        self.list.addItem(it)
+
     def _add_note(self, text: str) -> None:
         it = QListWidgetItem(text)
         it.setFlags(Qt.ItemFlag.NoItemFlags)
@@ -1205,11 +1235,15 @@ class KeyPickerWidget(QWidget):
         code = item.data(Qt.ItemDataRole.UserRole)
         if code is not None:
             self._choose(int(code))
+        elif item.data(MACRO_TEXT_ROLE):
+            self.macroTextRequested.emit(item.data(MACRO_TEXT_ROLE))
 
     def _typed_code(self, text: str) -> Optional[int]:
         """The keycode the search text names, as in ctrl+c, KC_VOLU or 0x0106."""
         if self._only is not None and len(text) == 1 and text.isdigit():
             text = f"KC_{text}"  # the key 5, not the keycode 5 (which is B)
+        if self._is_sign(text):
+            return code_of_sign(text, self.keyboard.view.layout_key)
         try:
             return parse_keycode(text)
         except ValueError:
@@ -1230,6 +1264,8 @@ class KeyPickerWidget(QWidget):
             if code is not None and item.flags() & Qt.ItemFlag.ItemIsEnabled:
                 self._choose(int(code))
                 return
+        if self.list.count() and self.list.item(0).data(MACRO_TEXT_ROLE):
+            self._on_item_activated(self.list.item(0))
 
     def set_tap_only(self, on: bool, wheel_turn: bool = False) -> None:
         """A gesture cell or a wheel's turning direction is selected: actions that need a hold, or

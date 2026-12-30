@@ -6,6 +6,7 @@ keyboard (Ctrl + C gives LCTL(KC_C)). The key on the selected button is highligh
 """
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -318,6 +319,7 @@ class KeyboardPage(QWidget):
     Alt, F2 gives Alt+F2. "Only Alt" chooses the modifier by itself."""
 
     keycodeChosen = pyqtSignal(int)
+    layoutRequested = pyqtSignal()  # "Change…"
 
     def __init__(self, mac: bool = False, gui: str = "", parent: Optional[QWidget] = None) -> None:
         """gui: the label for the GUI key (see gui_key_name); macOS always uses Cmd."""
@@ -360,7 +362,15 @@ class KeyboardPage(QWidget):
         self.lbl_held.setWordWrap(True)
         self.lbl_held.hide()
         v.addWidget(self.lbl_held)
+        self.can_change_layout = False
+        self.lbl_layout = QLabel()
+        self.lbl_layout.linkActivated.connect(lambda _link: self.layoutRequested.emit())
+        v.addWidget(self.lbl_layout)
         v.addStretch(1)
+
+    def show_layout(self) -> None:
+        self.lbl_layout.setText(f"Layout for shortcuts: {html.escape(LAYOUTS[self.view.layout_key].name)}"
+                                + (" · <a href='layout'>Change…</a>" if self.can_change_layout else ""))
 
     def mods(self) -> int:
         """The held modifiers as keycode bits; QMK can only mark all of them as right-hand keys."""

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PyQt6.QtCore import Qt
 from tests_support import qt_app
 
 from kloopy import keyboard_layouts as kl
@@ -67,6 +68,22 @@ class SignTests(unittest.TestCase):
         self.assertEqual(kc.key_signs_shown(), {})
 
 
+class MacTests(unittest.TestCase):
+    def test_option_and_cmd(self):
+        from unittest import mock
+
+        codes = (0xE2, 0xE7, 0x0C06, 0x2C04)
+        self.assertEqual([kc.describe_keycode(c) for c in codes],
+                         ["Left Alt", "Right Meta", "Alt+Meta+C", "Hold Alt+Meta / Tap A"])
+        with mock.patch.object(kc, "_IS_MACOS", True):
+            self.assertEqual([kc.describe_keycode(c) for c in codes],
+                             ["Left Option", "Right Cmd", "Option+Cmd+C", "Hold Option+Cmd / Tap A"])
+            self.assertEqual(kc.format_human_shortcut(0x0C06), "Cmd+Option+C")
+            for code in (0x0C06, 0x1C06, 0x1406, 0x1806):
+                self.assertEqual(kc.parse_keycode(kc.format_human_shortcut(code)), code)
+            self.assertEqual(kc.format_keycode(0x0C06), "LAG(KC_C)")
+
+
 class KeyboardTests(unittest.TestCase):
     def setUp(self):
         self.app = qt_app()
@@ -128,6 +145,66 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(kc.describe_keycode(0x33), ";")
         self.assertEqual(self.win.picker.keyboard.view.layout_key, "us")
         self.assertEqual(self.win.builder_key_combo.findData(0x64), -1)
+
+    def found(self, text):
+        self.win.picker.search.setText(text)
+        lst = self.win.picker.list
+        return [(lst.item(i).text(), lst.item(i).data(Qt.ItemDataRole.UserRole)) for i in range(lst.count())]
+
+    def test_search_by_the_sign(self):
+        self.win.set_ui_mode("expert")
+        for sign, code in (("ö", 0x33), ("Ö", 0x33), ("ß", 0x30), ("<", 0x64), ("#", 0x31)):
+            self.assertEqual(self.found(sign)[0][1], code, sign)
+        self.assertEqual([c for _t, c in self.found("?")][:1], [0x0230])  # Shift+ß
+        for sign in "@€":
+            self.assertEqual(self.found(sign), [(f"Type “{sign}” with a macro…", None)])
+        asked = []
+        self.win.picker.macroTextRequested.disconnect()
+        self.win.picker.macroTextRequested.connect(asked.append)
+        self.win.picker.search.returnPressed.emit()
+        self.assertEqual(asked, ["€"])
+        self.assertEqual(self.found("ł")[0][1], None)
+        self.assertNotIn("macro", self.found("ł")[0][0])
+
+    def test_a_macro_for_a_sign(self):
+        from unittest import mock
+
+        from kloopy import macro_dialogs
+
+        def run(dlg):
+            self.assertEqual((dlg.edt_text.toPlainText(), dlg.layout_key), ("@", "de"))
+            dlg._save(False)
+            return True
+
+        self.win._on_button_selected(2)
+        with mock.patch.object(macro_dialogs.TextMacroDialog, "exec", run):
+            self.assertTrue(self.win.new_sign_macro("@"))
+        self.assertEqual(self.win.keymap[0][2], kc.QK_MACRO)
+        self.assertEqual(self.win.macro_editor.saved_slots()[0].layout, "de")
+
+    def test_the_line_below_the_keyboard(self):
+        from unittest import mock
+
+        from kloopy.settings_dialog import SettingsDialog
+
+        line = self.win.picker.keyboard.lbl_layout
+        self.assertTrue(line.text().startswith("Layout for shortcuts: German ·"))
+        shown = []
+        with mock.patch.object(SettingsDialog, "exec", lambda dlg: shown.append(dlg)):
+            line.linkActivated.emit("layout")
+        self.assertEqual(len(shown), 1)
+
+    def test_a_layout_kloopy_does_not_know(self):
+        from unittest import mock
+
+        from kloopy import key_layout_choice as choice
+
+        with mock.patch.object(choice, "detect", lambda: None), \
+                mock.patch.object(choice, "computer_layout", lambda: (None, "cz(qwerty)")), \
+                mock.patch.object(self.win, "key_layout_problem", lambda: ""):
+            box = choice.KeyLayoutBox(self.win)
+            text = box.lbl.text()
+        self.assertIn("“cz(qwerty)”, which Kloopy doesn't know", text)
 
     def test_keys_for_a_macro(self):
         dlg = KeyDialog(self.win, layout="fr")

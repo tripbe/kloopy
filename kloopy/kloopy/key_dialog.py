@@ -8,7 +8,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .devices import MODEL_APLUS
-from .keyboard_layouts import US
+from .keyboard_layouts import LAYOUTS, US
 from .keycodes import builtin_description, format_human_shortcut
 from .macros import macro_key_problem
 from .picker import KeyPickerWidget
@@ -41,6 +41,7 @@ class KeyDialog(QDialog):
             f"Click {what} to add it to the macro." if self._adding else f"Click {what} to put it in this step."))
         # the model only decides about the trackball's own actions, which no macro can hold
         self.picker.set_layout_key(layout)
+        self.picker.keyboard.lbl_layout.setText(f"Keyboard layout of this macro: {LAYOUTS[layout].name}")
         self.picker.set_context(MODEL_APLUS, has_custom_fw=False, layer_names=())
         self.picker.set_recent(RECENT)
         self.picker.set_current_code(current)

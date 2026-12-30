@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -30,6 +32,7 @@ class SettingsDialog(QDialog):
     def __init__(self, win) -> None:
         super().__init__(win)
         self._win = win
+        self._show_first: Optional[QWidget] = None
         self.setWindowTitle("Settings")
         outer = QVBoxLayout(self)
         self.scroll = QScrollArea()  # for small screens
@@ -115,6 +118,17 @@ class SettingsDialog(QDialog):
             + margins.top() + margins.bottom()
         screen = win.screen() or self.screen()
         self.resize(width, min(height, screen.availableGeometry().height() - 60))
+
+    def show_key_layout(self) -> None:
+        self.key_layout.combo.setFocus()
+        self._show_first = self.key_layout
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._show_first is not None:  # on a small screen it may be further down
+            self.layout().activate()
+            self.scroll.ensureWidgetVisible(self._show_first)
+            self._show_first = None
 
     @staticmethod
     def _note(text: str) -> QLabel:
