@@ -100,6 +100,25 @@ def towards_direction(x: float, y: float, threshold: int, previous: int = GESTUR
     return d
 
 
+def _lit_fill(t: RingTheme, fired: bool) -> QColor:
+    """A lit direction's fill: the highlight, a little lighter for the one that fired."""
+    return t.accent.lighter(115) if fired else t.accent
+
+
+def _outlined_text(p: QPainter, x: float, baseline: float, font: QFont, text: str, fill: QColor,
+                   outline: QColor, width: float) -> None:
+    """Text with a round outline in `outline` around it, readable on anything (a line crossing
+    it, no disc behind it)."""
+    path = QPainterPath()
+    path.addText(x, baseline, font, text)
+    p.setPen(QPen(outline, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(fill)
+    p.drawPath(path)
+
+
 class GestureRing(QWidget):
     """Transparent, click-through ring with the gesture actions. Mode "embedded" (with a
     parent): an ordinary child widget for another window (Kloopy's training), that follows
@@ -602,7 +621,7 @@ class GestureRing(QWidget):
             fired = d == self.fired and self.fired_long
             lit = fired or (d == self.hot and self.hot_long)
             p.setPen(t.edge_pen(t.faded(70), max(1.2, size / 300)))
-            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.box_fill(t.fill(10)))
+            p.setBrush(_lit_fill(t, fired) if lit else t.box_fill(t.fill(10)))
             p.drawPath(path)
             angle = math.radians(45 * d)
             mid = (radius + inner) / 2
@@ -646,7 +665,6 @@ class GestureRing(QWidget):
         t = self.theme()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity * self.max_opacity)
-        accent = t.accent
         size = self.ring_size
         c = QPointF(self.ring_x() + size / 2, size / 2)
         radius = size / 2 - 2
@@ -720,10 +738,8 @@ class GestureRing(QWidget):
             if icon is not None and self.look.icons == "icons":  # a square for the icon alone
                 side = box_h * 1.3
                 box = QRectF(pt.x() - side / 2, pt.y() - side / 2, side, side)
-            if d == self.fired:
-                fill, text = accent.lighter(115), t.on_accent
-            elif d == self.hot:
-                fill, text = accent, t.on_accent
+            if d in (self.fired, self.hot):
+                fill, text = _lit_fill(t, d == self.fired), t.on_accent
             elif self.style == "labels":  # no disc behind: each label carries its own dark box
                 fill = t.box_fill(t.fill(10))
                 text = t.text if name else t.faint
@@ -798,7 +814,7 @@ class GestureRing(QWidget):
             name, keys = self.labels[d] if d < len(self.labels) else ("", "")
             lit = d in (self.fired, self.hot)
             p.setPen(line)
-            p.setBrush((t.accent.lighter(115) if d == self.fired else t.accent) if lit else t.box_fill(t.fill(20)))
+            p.setBrush(_lit_fill(t, d == self.fired) if lit else t.box_fill(t.fill(20)))
             p.drawPath(path)
             angle = math.radians(45 * d)
             pt = c + QPointF(math.cos(angle), math.sin(angle)) * (radius * 0.69)
@@ -933,15 +949,9 @@ class GestureRing(QWidget):
         full = p.opacity()
         for text, f, m, color, dim in rows:
             p.setOpacity(full * TOWARDS_FAINT if dim else full)
-            path = QPainterPath()
-            path.addText(box.center().x() - m.horizontalAdvance(text) / 2, y + m.ascent(), f, text)
-            p.setPen(QPen(t.back, outline, Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(path)  # outlined: readable where the direction line crosses it
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(color)
-            p.drawPath(path)
+            # outlined: readable where the direction line crosses it
+            _outlined_text(p, box.center().x() - m.horizontalAdvance(text) / 2, y + m.ascent(), f, text,
+                           color, t.back, outline)
             y += m.height()
         p.setOpacity(full)
 
@@ -987,15 +997,9 @@ class GestureRing(QWidget):
         y = c.y() + radius * 0.34
         for line in self.hint:
             text = fm.elidedText(line, Qt.TextElideMode.ElideRight, radius * 1.25)
-            path = QPainterPath()
-            path.addText(c.x() - fm.horizontalAdvance(text) / 2, y + fm.ascent(), font, text)
-            p.setPen(QPen(t.back, max(2.5, size / 130), Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(path)  # outlined, like the layer name: readable on anything
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(t.accent)
-            p.drawPath(path)
+            # outlined, like the layer name: readable on anything
+            _outlined_text(p, c.x() - fm.horizontalAdvance(text) / 2, y + fm.ascent(), font, text,
+                           t.accent, t.back, max(2.5, size / 130))
             y += fm.height()
         p.end()
 
@@ -1008,29 +1012,16 @@ class GestureRing(QWidget):
         h = fm.height()
         text = f"L{self.shown_layer}"
         # an outline keeps it readable where the direction line crosses it
-        path = QPainterPath()
-        path.addText(c.x() - fm.horizontalAdvance(text) / 2, c.y() + fm.ascent() / 2 - fm.descent() / 2, font, text)
-        p.setPen(QPen(t.back, max(3.0, size / 90), Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(path)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self._layer_text_color(t))
-        p.drawPath(path)
+        _outlined_text(p, c.x() - fm.horizontalAdvance(text) / 2, c.y() + fm.ascent() / 2 - fm.descent() / 2,
+                       font, text, self._layer_text_color(t), t.back, max(3.0, size / 90))
         if self.layer_name:
             small = self._font()
             small.setPointSizeF(max(7.0, size / 44) * scale)
             sfm = QFontMetricsF(small)
             name = sfm.elidedText(self.layer_name, Qt.TextElideMode.ElideRight, radius * 0.64)
-            npath = QPainterPath()
-            npath.addText(c.x() - sfm.horizontalAdvance(name) / 2, c.y() + h / 2 + sfm.ascent(), small, name)
-            p.setPen(QPen(t.back, max(2.5, size / 130), Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(npath)  # outlined: readable without a disc behind it
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(t.soft)
-            p.drawPath(npath)
+            # outlined: readable without a disc behind it
+            _outlined_text(p, c.x() - sfm.horizontalAdvance(name) / 2, c.y() + h / 2 + sfm.ascent(), small, name,
+                           t.soft, t.back, max(2.5, size / 130))
 
     def _paint_minimal(self, p: QPainter, c: QPointF, size: int, t: RingTheme) -> None:
         """"Minimal": only what the gesture would do now, big, where the ring would be; nothing
@@ -1063,7 +1054,7 @@ class GestureRing(QWidget):
                                 kfm.horizontalAdvance(keys) if show_keys else 0) + 36)
         h = max(fm.height(), icon_side) + (kfm.height() if show_keys else 0) + 20
         box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
-        fill = t.accent.lighter(115) if d == self.fired else t.box_fill(t.fill(20))
+        fill = _lit_fill(t, True) if d == self.fired else t.box_fill(t.fill(20))
         line = self.border_color or t.edge
         edge = t.pen(line, max(2.0, size / 120))
         p.setPen(edge)
