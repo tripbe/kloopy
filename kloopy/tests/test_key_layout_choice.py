@@ -10,7 +10,7 @@ from kloopy import key_layouts, profiles  # noqa: E402
 from kloopy.hid_device import HidDeviceError  # noqa: E402
 from kloopy.keyboard_layouts import US  # noqa: E402
 from kloopy.plain_text import QMessageBox  # noqa: E402
-from kloopy.settings_dialog import SettingsDialog  # noqa: E402
+from kloopy.settings_page import SettingsPage  # noqa: E402
 
 UNDO, REDO, COPY = 0x011D, 0x011C, 0x0106  # Ctrl+Z, Ctrl+Y, Ctrl+C on a US keyboard
 SERIAL = "E660SERIALa"
@@ -164,7 +164,7 @@ class ChoiceTests(tb.ButtonTestCase):
     def test_settings_window(self):
         for mode in ("basic", "expert"):
             self.win.set_ui_mode(mode)
-            dlg = SettingsDialog(self.win)
+            dlg = SettingsPage(self.win)
             self.addCleanup(dlg.deleteLater)
             box = dlg.key_layout
             self.assertTrue(box.combo.isEnabled())
@@ -185,7 +185,7 @@ class ChoiceTests(tb.ButtonTestCase):
         self.assertEqual(self.win.key_layout_problem(), "")
         self.win._serial = ""
         self.assertIn("no serial number", self.win.key_layout_problem())
-        dlg = SettingsDialog(self.win)
+        dlg = SettingsPage(self.win)
         self.addCleanup(dlg.deleteLater)
         self.assertFalse(dlg.key_layout.combo.isEnabled())
         self.assertIn("no serial number", dlg.key_layout.lbl.text())

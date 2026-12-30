@@ -1,4 +1,4 @@
-"""Choosing the keyboard layout a trackball's shortcuts are for: the box in the Settings window, the question
+"""Choosing the keyboard layout a trackball's shortcuts are for: the box on the Settings page, the question
 before anything changes, and MainWindow's part. What is translated, and where, is in key_layouts.py.
 
 The window holds what keys mean, so its own checks see no difference after "same shortcuts": the keys are written
@@ -32,7 +32,7 @@ def layout_choices() -> List[str]:
 
 
 class KeyLayoutBox(QGroupBox):
-    """In the Settings window."""
+    """On the Settings page."""
 
     def __init__(self, win) -> None:
         super().__init__("Keyboard layout for shortcuts")
@@ -42,15 +42,20 @@ class KeyLayoutBox(QGroupBox):
                                "computer is set to, so that Ctrl+Z on a button really is Ctrl+Z."))
         self.combo = QComboBox()
         self.combo.setAccessibleName("Keyboard layout for shortcuts")
-        self._here = detect()
-        self._unknown = "" if self._here else computer_layout()[1]  # its name, if Kloopy has no such layout
-        for key in layout_choices():
-            self.combo.addItem(LAYOUTS[key].name + (" (this computer)" if key == self._here else ""), key)
         self.combo.activated.connect(self._chosen)
         v.addWidget(self.combo)
         self.lbl = self._note("")
         self.lbl.setTextFormat(Qt.TextFormat.PlainText)  # the user's name for the trackball
         v.addWidget(self.lbl)
+        self.look_again()
+
+    def look_again(self) -> None:
+        """The computer's layout may have changed since the page was shown."""
+        self._here = detect()
+        self._unknown = "" if self._here else computer_layout()[1]  # its name, if Kloopy has no such layout
+        self.combo.clear()
+        for key in layout_choices():
+            self.combo.addItem(LAYOUTS[key].name + (" (this computer)" if key == self._here else ""), key)
         self.show_now()
 
     @staticmethod

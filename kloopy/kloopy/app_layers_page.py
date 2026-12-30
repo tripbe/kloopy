@@ -1,4 +1,4 @@
-"""The window "Layers for programs": which layer the trackball switches to when a program comes to the front.
+"""The page "Layers for programs": which layer the trackball switches to when a program comes to the front.
 
 It only edits app_layers.json (hud_apps.py); the guide reads the file again and does the switching. Nothing is
 written to the trackball. Program names and ids stay in this window: no logs, no reports.
@@ -13,7 +13,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+    QLabel, QPushButton, QScrollArea,
     QVBoxLayout, QWidget)
 
 from . import guide_start, hud_apps, platform_support
@@ -27,6 +28,7 @@ from .program_picker import ProgramPicker
 from .ring_icons import IconLoader
 
 ICON = 22
+WIDEST = 720
 START_S = 5  # the background process needs a moment
 
 
@@ -112,17 +114,31 @@ class AddProgramDialog(QDialog):
             "Management › Window Rules › Add New… › Detect Window Properties, as the desktop file name.")
 
 
-class AppLayersDialog(QDialog):
+class AppLayersPage(QWidget):
     def __init__(self, win, *, running: Callable[[], bool] = guide_running,
                  start: Callable[[], None] = lambda: platform_support.start_detached(platform_support.hud_command()),
                  programs: Optional[Callable[[], Sequence[Program]]] = None) -> None:
-        super().__init__(win)
+        super().__init__()
         self._win, self._running, self._start = win, running, start
         self._starting = -float("inf")
-        self.setWindowTitle("Layers for Programs")
-        own = win.layer_names_store.get(win.model.model_id, win._names_of)
-        self.layers = [(own.get(i, ""), name.removeprefix(f"L{i}: ")) for i, name in enumerate(win.layer_names)]
-        v = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer.addWidget(self.scroll)
+        page = QWidget()
+        sides = QHBoxLayout(page)
+        inside = QWidget()
+        inside.setMaximumWidth(WIDEST)
+        sides.addWidget(inside, stretch=1000)
+        sides.addStretch(1)
+        self.scroll.setWidget(page)
+        v = QVBoxLayout(inside)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(muted("A program can have its own layer, such as Media for a player. This works with or without the "
+                          "gesture guide. The list is kept on this computer, and every change counts at once."))
         self.chk_on = QCheckBox("Switch the layer when one of these programs comes to the front")
         self.chk_on.setToolTip("Works with or without the gesture guide on the screen. Off keeps the list.")
         v.addWidget(self.chk_on)
@@ -137,11 +153,11 @@ class AppLayersDialog(QDialog):
         p.addWidget(self.btn_problem)
         v.addWidget(self.problem)
 
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setMinimumHeight(110)
-        v.addWidget(self.scroll, stretch=1)
+        self.frame = QFrame()
+        self.frame.setFrameShape(QFrame.Shape.StyledPanel)
+        self._list = QVBoxLayout(self.frame)
+        self._list.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.frame)
         self.btn_add = QPushButton("Add a program…")
         self.btn_add.clicked.connect(self._add)
         row = QHBoxLayout()
@@ -177,29 +193,39 @@ class AppLayersDialog(QDialog):
         self.chk_message = QCheckBox("Show a short message when the layer was switched")
         for w in (self.chk_ask, self.chk_message):
             v.addWidget(w)
-        v.addWidget(muted("To have this as soon as you log in: Settings › In the background."))
+        lbl = muted('To have this as soon as you log in: <a href="background">Settings › In the background</a>')
+        lbl.linkActivated.connect(win._open_settings)
+        v.addWidget(lbl)
+        v.addStretch(1)
         self.spin_delay.valueChanged.connect(lambda s: self._save(delay_ms=round(s * 1000)))
         self.chk_on.toggled.connect(lambda on: self._save(on=on))
         self.chk_ask.toggled.connect(lambda on: self._save(ask=on))
         self.chk_message.toggled.connect(lambda on: self._save(message=on))
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
-        v.addWidget(buttons)
-
-        for b in (self.btn_problem, self.btn_add):  # Enter in the number field must not press them
-            b.setAutoDefault(False)
         self.icons = IconLoader(programs, self)
         self.icons.changed.connect(self._show_programs)
         self._rows: Dict[str, Tuple[QLabel, QLabel, QLabel, LayerChoice, QPushButton]] = {}
         self.rules = AppRules(apps={})
-        self.reload()
+        self.refresh()
         self.icons.want(["app:"])  # starts reading the installed programs
         self._timer = QTimer(self)  # the guide may be started, paused or stopped meanwhile
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self.show_problem)
-        self._timer.start()
+
+    def refresh(self) -> None:
+        """The page is shown again, or the trackball changed: its layers, and the file as it is now."""
+        own = self._win.layer_names_store.get(self._win.model.model_id, self._win._names_of)
+        self.layers = [(own.get(i, ""), name.removeprefix(f"L{i}: ")) for i, name in enumerate(self._win.layer_names)]
+        self.reload()
         self.show_problem()
-        self.resize(520, 590)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._timer.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self.spin_delay.interpretText()  # a number typed and not confirmed yet
+        self._timer.stop()
+        super().hideEvent(event)
 
     # -- the rules --
 
@@ -233,7 +259,6 @@ class AppLayersDialog(QDialog):
             cmb.activated.connect(lambda _i, a=app_id, c=cmb, n=note: (self._set(a, c.value), n.setVisible(
                 c.missing and c.currentIndex() == c.count() - 1)))
             btn = QPushButton("Remove")
-            btn.setAutoDefault(False)
             btn.clicked.connect(lambda _c=False, a=app_id: self._remove(a))
             r = grid.rowCount()
             grid.addWidget(icon, r, 0)
@@ -244,8 +269,9 @@ class AppLayersDialog(QDialog):
         if not self._rows:
             grid.addWidget(muted("The file with your list can't be read. Your next change starts a new one."
                                  if self._damaged() else "No program has a layer yet."), 1, 0, 1, 4)
-        grid.setRowStretch(grid.rowCount(), 1)
-        self.scroll.setWidget(inside)
+        while self._list.count():
+            self._list.takeAt(0).widget().deleteLater()
+        self._list.addWidget(inside)
         if self.cmb_other is not None:
             self.other_row.removeWidget(self.cmb_other)
             self.cmb_other.deleteLater()
@@ -263,11 +289,6 @@ class AppLayersDialog(QDialog):
             set_to(value)
             w.blockSignals(False)
         self._show_programs()
-
-    def done(self, result: int) -> None:
-        self.spin_delay.interpretText()  # a number typed and not confirmed yet
-        self._timer.stop()
-        super().done(result)
 
     def _show_programs(self) -> None:
         """Names and icons, once the installed programs are read; until then (and for others) the id."""
@@ -337,7 +358,7 @@ class AppLayersDialog(QDialog):
                 QTimer.singleShot(0, self._show_focused)
 
     def _show_focused(self) -> None:
-        w = self.focusWidget()
+        w = self.window().focusWidget()
         if w is not None and self.scroll.isAncestorOf(w):
             self.scroll.ensureWidgetVisible(w)
 

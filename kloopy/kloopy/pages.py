@@ -7,7 +7,7 @@ there is one value per setting. When a hidden setting is in use, a line above th
 
 from __future__ import annotations
 
-from typing import Dict, List, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
@@ -37,17 +37,21 @@ EXPERT = "expert"
 
 # key, title, only in expert mode
 PAGES: Tuple[Tuple[str, str, bool], ...] = (
+    ("connect", "Trackball", False),  # only without one: NoTrackballPage
     ("changes", "What changes", False),  # only while a preview is open
     ("buttons", "Buttons", False),
     ("gestures", "Gestures", False),
     ("pointer", "Pointer && Scrolling", False),
     ("leds", "LED ring", False),
+    ("apps", "Layers for programs", False),
     ("profiles", "Profiles", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
-    ("memory", "Trackball Info", False),  # this and the last one are set apart: no settings
+    ("memory", "Trackball Info", False),  # from here on set apart: nothing about buttons and gestures
     ("firmware", "Firmware", False),
+    ("settings", "Settings", False),
 )
+COMPUTER_PAGES = {"connect", "apps", "settings"}  # about this computer: they need no trackball
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
 SIDE_WHEEL_PAGES = {"buttons", "macros", "taphold"}  # where the gesture wheel can stand under it
 PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
@@ -82,6 +86,36 @@ class StatusBadge(QLabel):
         short = ("Connected" if self._full.startswith("VIA")
                  else "Preview without a trackball" if self._full.startswith("Offline") else self._full)
         super().setText(self._full if on else short)
+
+
+class LazyPage(QWidget):
+    """A page that is made when it is first shown, and looks again whenever it is shown after that."""
+
+    def __init__(self, make: Callable[[], QWidget]) -> None:
+        super().__init__()
+        self._make = make
+        self.made: Optional[QWidget] = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+
+    @property
+    def page(self) -> QWidget:
+        if self.made is None:
+            self.made = self._make()
+            self.layout().addWidget(self.made)
+        return self.made
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        if self.made is None:
+            self.page.show()  # added while its parent is being shown, it would wait for the next event
+        elif not event.spontaneous():
+            self.made.refresh()
+        super().showEvent(event)
+
+    def changed(self) -> None:
+        """Another trackball or mode, while the page may be on the screen."""
+        if self.made is not None and self.isVisible():
+            self.made.refresh()
 
 
 class PagesMixin:
@@ -147,6 +181,9 @@ class PagesMixin:
             "taphold": self._scroll(s["taphold"]),
             "firmware": self._scroll(panel),
             "memory": self._build_info_page(),
+            "connect": self._build_no_trackball(),
+            "apps": self._build_apps_page(),
+            "settings": self._build_settings_page(),
         }
         self.page_index: Dict[str, int] = {}
         self._nav_items: Dict[str, QListWidgetItem] = {}
@@ -174,7 +211,7 @@ class PagesMixin:
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.nav.addItem(item)
             self._nav_items[key] = item
-        self.nav.setFixedWidth(self.nav.fontMetrics().horizontalAdvance("Pointer & Scrolling") + 44)
+        self.nav.setFixedWidth(self.nav.fontMetrics().horizontalAdvance("Layers for programs") + 44)
         self.right_tabs.tabBar().hide()
         self.right_tabs.setDocumentMode(True)
         self.right_tabs.currentChanged.connect(self._on_page_changed)
@@ -188,6 +225,28 @@ class PagesMixin:
         self.custom_fw_panel.backupRequested.connect(self._open_backup_dialog)
         self.custom_fw_panel.gest_tiles.macroRequested.connect(self.new_macro)
         self.custom_fw_panel.gest_tiles.macroEditRequested.connect(lambda: self.edit_macro())
+
+    def _build_apps_page(self) -> LazyPage:
+        def make() -> QWidget:
+            from .app_layers_page import AppLayersPage
+
+            return AppLayersPage(self)
+        self.apps_page = LazyPage(make)
+        return self.apps_page
+
+    def _build_settings_page(self) -> LazyPage:
+        def make() -> QWidget:
+            from .settings_page import SettingsPage
+
+            return SettingsPage(self)
+        self.settings_page = LazyPage(make)
+        return self.settings_page
+
+    def _open_settings(self, part: object = "") -> None:
+        """part: what to show first, "key_layout" or "background"."""
+        self.show_page("settings")
+        if isinstance(part, str) and part:
+            self.settings_page.page.show_part(part)
 
     _LOCK_CARDS = {
         "gestures": ("Choose your own gestures",
@@ -304,6 +363,8 @@ class PagesMixin:
         if moved or other:
             self._refresh_canvas_and_summary()
         self._update_expert_note()
+        self._refresh_stuck_row()
+        self.experimental_note.setVisible(self.model.experimental and self.page not in COMPUTER_PAGES)
         if self.page == "gestures":
             self._show_guide_choice()
         self._refresh_basic()
@@ -417,7 +478,11 @@ class PagesMixin:
         return self.selected_col != before
 
     # ---- what is shown -----------------------------------------------------
+    _page_before = "buttons"  # to go back to when the trackball is there again
+
     def _page_available(self, key: str) -> bool:
+        if key == "connect" or self._no_trackball:
+            return key in COMPUTER_PAGES and (key != "connect" or self._no_trackball)
         if key in EXPERT_PAGES and self.ui_mode != EXPERT:
             return False
         panel, custom = self.custom_fw_panel, self.model.supports_custom_fw
@@ -444,9 +509,14 @@ class PagesMixin:
             on = self._page_available(key)
             self.right_tabs.setTabVisible(index, on)
             self._nav_items[key].setHidden(not on)
-        self._nav_line.setHidden(not expert)
+        self._nav_line.setHidden(not expert or self._no_trackball)
         if not self._page_available(before):
-            self.right_tabs.setCurrentIndex(self.page_index["buttons"])
+            if self._no_trackball:
+                self._page_before = before
+            back = self._page_before if self._page_available(self._page_before) else "buttons"
+            self.right_tabs.setCurrentIndex(self.page_index["connect" if self._no_trackball else back])
+            if not self._no_trackball:
+                self._page_before = "buttons"
         locked = self.model.supports_custom_fw and not self._has_custom_fw
         for bar in self._lock_bars:
             bar.setVisible(locked and expert)
@@ -466,7 +536,6 @@ class PagesMixin:
         self.lbl_experimental.setText(
             f"Kloopy hasn't been tested on a real {self.model.short_name} yet. "
             "<a href='more' style='color:#1f5f90'>What does that mean?</a>")
-        self.experimental_note.setVisible(self.model.experimental)
         self.computer_section.setVisible(self._kde_mouse_supported and expert)
         self.custom_fw_panel.set_expert(expert)
         self.info_page.changed(expert)
@@ -489,20 +558,19 @@ class PagesMixin:
             self.log_dock.hide()
         self._on_page_changed(self.right_tabs.currentIndex())
         self._show_no_trackball()
+        self.apps_page.changed()
+        self.settings_page.changed()
 
     # ---- no trackball ------------------------------------------------------
     def _build_no_trackball(self) -> QWidget:
         page = self.no_trackball = NoTrackballPage(self._find_trackballs)
         page.lookAgain.connect(self._look_again)
         page.previewRequested.connect(self._try_without_trackball)
-        page.hide()
         return page
 
     def _show_no_trackball(self) -> None:
-        """The page instead of the others, and only what makes sense there in the top row."""
+        """Without a trackball, only what makes sense then in the top row."""
         off = self._no_trackball
-        self.no_trackball.setVisible(off)
-        self.pages_body.setVisible(not off)
         for w in (self.btn_undo, self.btn_import, self.status_badge):
             w.setVisible(not off)
         if off:

@@ -1,15 +1,11 @@
-"""The Settings window: how Kloopy itself behaves. Every choice counts as soon as it's made."""
+"""The Settings page: how Kloopy itself behaves. Every choice counts as soon as it's made."""
 
 from __future__ import annotations
 
-from typing import Optional
-
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QTimer, Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -22,27 +18,24 @@ from PyQt6.QtWidgets import (
 )
 
 from . import guide_start, platform_support
-from .pages import EXPERT
 from .basic_ui import ModeToggle, WrappedLabel
 from .guide_on_quit import CHOICES
 from .key_layout_choice import KeyLayoutBox
+from .more_pages import Columns
+from .pages import EXPERT
 from .saving import AT_ONCE, ON_SAVE
 
 
-class SettingsDialog(QDialog):
+class SettingsPage(QWidget):
     def __init__(self, win) -> None:
-        super().__init__(win)
+        super().__init__()
         self._win = win
-        self._show_first: Optional[QWidget] = None
-        self.setWindowTitle("Settings")
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
         self.scroll = QScrollArea()  # for small screens
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        inside = QWidget()
-        v = QVBoxLayout(inside)
-        v.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.scroll, stretch=1)
 
         box = QGroupBox("Saving changes on the trackball")
@@ -58,13 +51,11 @@ class SettingsDialog(QDialog):
         b.addWidget(self._note(
             "In both cases macros and tap/hold slots have a Save button of their own, and imports, "
             "layer moves and resets are written after you confirm them."))
-        v.addWidget(box)
         self._show_mode()
         self.rb_on_save.clicked.connect(lambda: self._choose(ON_SAVE))
         self.rb_at_once.clicked.connect(lambda: self._choose(AT_ONCE))
 
         self.key_layout = KeyLayoutBox(win)
-        v.addWidget(self.key_layout)
 
         mode = QGroupBox("Mode")
         m = QVBoxLayout(mode)
@@ -73,7 +64,6 @@ class SettingsDialog(QDialog):
         m.addWidget(self.mode_toggle)
         m.addWidget(self._note("Basic: what most people need, in plain words. "
                                "Expert: every setting, with key codes, macros and firmware."))
-        v.addWidget(mode)
 
         window = QGroupBox("Window")
         w = QVBoxLayout(window)
@@ -86,7 +76,6 @@ class SettingsDialog(QDialog):
         w.addWidget(self.chk_tray)
         w.addWidget(self._note("Then Kloopy always has an icon of its own there. Otherwise it only has one while the "
                                "gesture guide shows none."))
-        v.addWidget(window)
 
         guide = QGroupBox("Gesture guide")
         g = QVBoxLayout(guide)
@@ -94,18 +83,7 @@ class SettingsDialog(QDialog):
         self.btn_guide = QPushButton("Gesture guide settings…")
         self.btn_guide.clicked.connect(lambda: (win._open_hud_settings(), self._show_login()))
         g.addWidget(self.btn_guide)
-        v.addWidget(guide)
-
-        programs = QGroupBox("Layers for programs")
-        g = QVBoxLayout(programs)
-        g.addWidget(self._note("Switches the trackball to a layer when a program comes to the front, such as Media for "
-                               "a player. This works with or without the gesture guide."))
-        self.btn_app_layers = QPushButton("Layers for programs…")
-        self.btn_app_layers.clicked.connect(lambda: (win._open_app_layers(), self._show_login()))
-        g.addWidget(self.btn_app_layers)
-        v.addWidget(programs)
-
-        background = QGroupBox("In the background")
+        background = self.background = QGroupBox("In the background")
         g = QVBoxLayout(background)
         g.addWidget(self._note("The gesture guide and the layers for programs also work without this window."))
         self.chk_login = QCheckBox("Start when I log in")
@@ -122,32 +100,32 @@ class SettingsDialog(QDialog):
         self.cmb_guide.activated.connect(lambda _i: win.set_guide_on_quit(self.cmb_guide.currentData()))
         row.addWidget(self.cmb_guide, stretch=1)
         g.addLayout(row)
-        v.addWidget(background)
+        boxes = [box, self.key_layout, mode, window, guide, background]
+        for b in boxes:  # without a parent they count as hidden, and Columns would leave them so
+            b.setParent(self)
+            b.show()
+        self.columns = Columns(boxes,
+                               {1: [[0, 1, 2, 3, 4, 5]], 2: [[0, 1], [2, 3, 4, 5]]})
+        self.scroll.setWidget(self.columns)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
-        v.addStretch(1)
-        self.scroll.setWidget(inside)
-        outer.addWidget(buttons)
-        self.setMinimumWidth(460)
-        width = 480
-        margins = outer.contentsMargins()
-        room = width - margins.left() - margins.right()
-        height = max(v.heightForWidth(room), inside.sizeHint().height()) + buttons.sizeHint().height() + outer.spacing() \
-            + margins.top() + margins.bottom()
-        screen = win.screen() or self.screen()
-        self.resize(width, min(height, screen.availableGeometry().height() - 60))
+    def refresh(self) -> None:
+        """The page is shown again, or the trackball or the mode changed: everything as it is now."""
+        self._show_mode()
+        self.key_layout.look_again()
+        self.mode_toggle.setChecked(self._win.ui_mode == EXPERT)
+        self.chk_tray.blockSignals(True)
+        self.chk_tray.setChecked(self._win._close_to_tray)
+        self.chk_tray.blockSignals(False)
+        self.cmb_guide.setCurrentIndex(self.cmb_guide.findData(self._win.guide_on_quit))
+        self._show_login()
 
-    def show_key_layout(self) -> None:
-        self.key_layout.combo.setFocus()
-        self._show_first = self.key_layout
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        if self._show_first is not None:  # on a small screen it may be further down
-            self.layout().activate()
-            self.scroll.ensureWidgetVisible(self._show_first)
-            self._show_first = None
+    def show_part(self, part: str) -> None:
+        """part: "key_layout" or "background"."""
+        box, first = {"key_layout": (self.key_layout, self.key_layout.combo),
+                      "background": (self.background, self.chk_login)}[part]
+        first.setFocus()
+        self.columns.layout().activate()
+        QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(box))  # once the page has its size
 
     def _show_login(self) -> None:
         """The same entry as in the guide's settings."""

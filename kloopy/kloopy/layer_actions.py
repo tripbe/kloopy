@@ -23,6 +23,7 @@ from .keycodes import action_names, QK_TO, remap_layer_key, short_button_label
 from .layer_transfer import make_layer_profile, remap_wheel, swap_layers
 from .layer_views import layer_short_name
 from .live_layer import result_text
+from .pages import COMPUTER_PAGES
 from .plain_text import QMessageBox
 from .preview_mode import TrackballSnapshot
 from .qt_util import submenu
@@ -63,7 +64,7 @@ class LayerActionsMixin:
 
     def _refresh_stuck_row(self) -> None:
         stuck = self.layer_bar.stuck
-        self.stuck_row.setVisible(bool(stuck))
+        self.stuck_row.setVisible(bool(stuck) and self.page not in COMPUTER_PAGES)
         if not stuck:
             return
         here = self.current_layer in stuck

@@ -29,9 +29,9 @@ from kloopy import hud_settings, platform_support  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, LedSettings, color_name  # noqa: E402
 from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
-from kloopy.settings_dialog import SettingsDialog  # noqa: E402
+from kloopy.settings_page import SettingsPage  # noqa: E402
 
-COMMON = {"buttons", "pointer", "gestures", "profiles", "memory", "firmware"}
+COMMON = {"buttons", "pointer", "gestures", "apps", "profiles", "memory", "firmware", "settings"}
 
 
 class PagesTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class PagesTests(unittest.TestCase):
         return {k for k, item in win._nav_items.items() if not item.isHidden()}
 
     def test_pages_of_each_mode_and_trackball(self):
-        everything = {k for k, _t, _e in PAGES} - {"changes"}  # that one is for previews
+        everything = {k for k, _t, _e in PAGES} - {"changes", "connect"}  # for previews, and without a trackball
         win = self.window()
         self.assertEqual(win.ui_mode, EXPERT)  # nothing stored: whoever upgrades keeps everything
         self.assertEqual(self.shown(win), everything)
@@ -75,7 +75,7 @@ class PagesTests(unittest.TestCase):
             panel = win.custom_fw_panel
             panel.btn_wheel_adv.setChecked(True)
             for key in win.page_index:
-                self.assertEqual(win.show_page(key), key != "changes")
+                self.assertEqual(win.show_page(key), key not in ("changes", "connect"))
                 self.app.processEvents()
                 seen |= {name for name, w in vars(panel).items()
                          if isinstance(w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}
@@ -260,7 +260,7 @@ class PagesTests(unittest.TestCase):
 
     def test_mode_is_remembered_and_in_the_settings_window(self):
         win = self.window()
-        dlg = SettingsDialog(win)
+        dlg = SettingsPage(win)
         self.addCleanup(dlg.deleteLater)
         self.assertTrue(dlg.mode_toggle.isChecked())
         dlg.mode_toggle.click()
@@ -553,16 +553,35 @@ class PagesTests(unittest.TestCase):
         sent = xfer.call_args_list[-1].args
         self.assertEqual((sent[3] & 0x40, len(sent)), (0, 16))
 
-    def test_firmware_is_the_last_menu_item_after_a_line(self):
+    def test_the_settings_are_a_page(self):
+        win = self.window(BASIC)
+        win.show()
+        for width in (win.minimumSizeHint().width(), 1500):
+            win.resize(width, 700)
+            win._open_settings("background")
+            self.app.processEvents()
+            page = win.settings_page.made
+            self.assertEqual(win.page, "settings")
+            for w in (page.rb_at_once, page.key_layout.combo, page.mode_toggle, page.chk_tray, page.btn_guide,
+                      page.chk_login, page.cmb_guide):
+                self.assertTrue(w.isVisible())
+                self.assertLessEqual(w.mapTo(page.scroll.viewport(), w.rect().topRight()).x(),
+                                     page.scroll.viewport().width())
+            self.assertFalse(page.chk_login.visibleRegion().isEmpty())
+        win.mode_switch.click()
+        self.assertTrue(page.mode_toggle.isChecked())
+        self.assertEqual(win.page, "settings")
+
+    def test_the_last_menu_items_after_a_line(self):
         for mode in (BASIC, EXPERT):
             win = self.window(mode)
             nav = win.nav
             win.show()
             self.app.processEvents()
             shown = [nav.item(i) for i in range(nav.count()) if not nav.item(i).isHidden()]
-            self.assertEqual([i.text() for i in shown[-3:]], ["", "Trackball Info", "Firmware"])
-            self.assertTrue(shown[-4].text())  # one line, not two
-            rule = nav.itemWidget(shown[-3])
+            self.assertEqual([i.text() for i in shown[-4:]], ["", "Trackball Info", "Firmware", "Settings"])
+            self.assertTrue(shown[-5].text())  # one line, not two
+            rule = nav.itemWidget(shown[-4])
             self.assertTrue(rule.isVisible() and rule.geometry().height() > 0)
 
     def test_ring_colours_have_names_not_codes(self):

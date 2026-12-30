@@ -1,6 +1,6 @@
 """How changes reach the trackball: at once (with Undo), or when the user clicks Save.
 
-The user chooses in the Settings window. Either way there is one path per kind of change:
+The user chooses on the Settings page. Either way there is one path per kind of change:
 
 * buttons and gestures go through MainWindow._write_single_keycode / _write_full_keymap;
 * the firmware's settings are edited on their pages and picked up by

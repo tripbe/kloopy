@@ -19,7 +19,7 @@ from kloopy.hid_device import MockPloopyDevice
 from kloopy.main_window import MainWindow
 from kloopy.plain_text import QMessageBox
 from kloopy.profiles import ProfileStore
-from kloopy.settings_dialog import SettingsDialog
+from kloopy.settings_page import SettingsPage
 
 
 class WhereItWorksTests(unittest.TestCase):
@@ -160,7 +160,7 @@ class GuideStartTests(unittest.TestCase):
         win = self.window()
 
         def box():
-            dlg = SettingsDialog(win)
+            dlg = SettingsPage(win)
             self.addCleanup(dlg.deleteLater)
             return dlg.chk_login
 

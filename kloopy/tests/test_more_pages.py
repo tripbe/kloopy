@@ -67,8 +67,9 @@ class Base(unittest.TestCase):
 
 class NoTrackballTests(Base):
     def on_page(self, win):
-        self.assertNotEqual(win.no_trackball.isHidden(), win.pages_body.isHidden())
-        return not win.no_trackball.isHidden()
+        shown = {k for k, item in win._nav_items.items() if not item.isHidden()}
+        self.assertEqual(win.page == "connect", shown == {"connect", "apps", "settings"})
+        return win.page == "connect"
 
     def test_found_by_itself(self):
         for mode in (BASIC, EXPERT):
@@ -79,7 +80,7 @@ class NoTrackballTests(Base):
             self.assertNotIn("Connected", win.statusBar().currentMessage())
             for w in (win.btn_import, win.btn_undo, win.device_combo, win.btn_reconnect):
                 self.assertTrue(w.isHidden())
-            self.assertFalse(win.btn_settings.isHidden() or win.mode_switch.isHidden())
+            self.assertFalse(win.mode_switch.isHidden())
             self.assertNotIn("last_device", self.store.load_ui_state())  # looking is not choosing
             win.no_trackball.poll()  # a hidden window doesn't look
             self.assertTrue(self.on_page(win))
@@ -98,6 +99,28 @@ class NoTrackballTests(Base):
             self.assertTrue(self.on_page(win) and win.no_trackball._timer.isActive())
             win.hide()
             self.store = ProfileStore(Path(tempfile.mkdtemp(dir=self.store.base_dir)))
+
+    def test_settings_without_a_trackball(self):
+        win = self.window()
+        win.show()
+        self.addCleanup(win.hide)
+        for key in ("settings", "apps"):
+            self.assertTrue(win.show_page(key))
+        self.assertFalse(win.settings_page.page.key_layout.combo.isEnabled())
+        self.assertFalse(win.show_page("buttons"))
+        self.plug()
+        with mock.patch.object(main_window, "device_labels", lambda found: [d.path for d in found]):
+            win.no_trackball.poll()  # it looks on every page
+        self.assertEqual((win.page, win.model.model_id), ("apps", "nano2"))
+        self.assertTrue(win._nav_items["connect"].isHidden())
+        win.show_page("profiles")
+        self.plugged = []
+        win.refresh_device_list()
+        self.assertEqual(win.page, "connect")
+        self.plug()
+        with mock.patch.object(main_window, "device_labels", lambda found: [d.path for d in found]):
+            win.no_trackball.poll()
+        self.assertEqual(win.page, "profiles")  # where it was
 
     def test_try_it_without(self):
         win = self.window()

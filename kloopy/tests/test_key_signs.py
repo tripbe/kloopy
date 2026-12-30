@@ -183,16 +183,10 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.win.macro_editor.saved_slots()[0].layout, "de")
 
     def test_the_line_below_the_keyboard(self):
-        from unittest import mock
-
-        from kloopy.settings_dialog import SettingsDialog
-
         line = self.win.picker.keyboard.lbl_layout
         self.assertTrue(line.text().startswith("Layout for shortcuts: German ·"))
-        shown = []
-        with mock.patch.object(SettingsDialog, "exec", lambda dlg: shown.append(dlg)):
-            line.linkActivated.emit("layout")
-        self.assertEqual(len(shown), 1)
+        line.linkActivated.emit("layout")
+        self.assertEqual(self.win.page, "settings")
 
     def test_a_layout_kloopy_does_not_know(self):
         from unittest import mock

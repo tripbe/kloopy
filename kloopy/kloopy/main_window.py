@@ -213,7 +213,6 @@ class MainWindow(
         page_col.addWidget(splitter, stretch=1)
         body.addLayout(page_col, stretch=1)
         main_layout.addWidget(self.pages_body, stretch=1)
-        main_layout.addWidget(self._build_no_trackball(), stretch=1)
 
         # Left pane: Visual Trackball Canvas + selected button summary
         left_panel = self.left_panel = QWidget()
@@ -327,10 +326,6 @@ class MainWindow(
         bar.add_extra(self.btn_reconnect)
         bar.add_extras_here()
 
-        self.btn_settings = QPushButton("Settings…")
-        self.btn_settings.setToolTip("How changes are saved, the system tray and the gesture guide")
-        self.btn_settings.clicked.connect(self._open_settings)
-        top_bar.addWidget(self.btn_settings)
         self.mode_switch = ModeToggle(self.set_expert)
         self.mode_switch.setChecked(self.ui_mode == EXPERT)
         top_bar.addWidget(self.mode_switch)
@@ -587,25 +582,11 @@ class MainWindow(
         help_menu.addAction(act_about)
         self._help_menu = help_menu
 
-    def _open_settings(self, part: object = "") -> None:
-        """part: what to show first, "key_layout"."""
-        from .settings_dialog import SettingsDialog
-
-        dlg = SettingsDialog(self)
-        if part == "key_layout":
-            dlg.show_key_layout()
-        dlg.exec()
-
     def _open_hud_settings(self) -> None:
         from .hud_settings_dialog import HudSettingsDialog
 
         HudSettingsDialog(self).exec()
         self._show_guide_choice()
-
-    def _open_app_layers(self) -> None:
-        from .app_layers_dialog import AppLayersDialog
-
-        AppLayersDialog(self).exec()
 
     def _show_about(self) -> None:
         from .about_dialog import AboutDialog

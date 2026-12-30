@@ -104,7 +104,7 @@ class NoTrackballPage(QWidget):
         self._seen, self._tries = (), 0
 
     def poll(self) -> None:
-        if not self.isVisible():
+        if not self.window().isVisible():  # also while the Settings page is open
             return
         now = tuple(sorted(d.path for d in self._find()))
         # right after plugging in, Linux may need a moment to give access: try a few times

@@ -1,4 +1,4 @@
-"""The window "Layers for programs": what it writes to app_layers.json, and when it says it can't work."""
+"""The page "Layers for programs": what it writes to app_layers.json, and when it says it can't work."""
 
 import json
 import os
@@ -13,20 +13,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tests_support import qt_app  # noqa: E402
 
 from kloopy import guide_start, hud_apps, hud_settings, installed_programs
-from kloopy.app_layers_dialog import AddProgramDialog, AppLayersDialog, LayerChoice
+from kloopy.app_layers_page import AddProgramDialog, AppLayersPage, LayerChoice
 from kloopy.devices import MODELS_BY_ID
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.hud_apps import AppRules, load_rules, save_rules
 from kloopy.installed_programs import Program
 from kloopy.main_window import MainWindow
 from kloopy.profiles import ProfileStore
-from kloopy.settings_dialog import SettingsDialog
 
 PROGRAMS = (Program("Example Player", "player", "org.example.Player.desktop"),
             Program("Example <b>Editor</b>", "edit", "edit.desktop"))
 
 
-class AppLayersDialogTests(unittest.TestCase):
+class AppLayersPageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = qt_app()
@@ -49,9 +48,9 @@ class AppLayersDialogTests(unittest.TestCase):
         self.started = []
 
     def open(self):
-        d = AppLayersDialog(self.win, running=lambda: self.running,
+        d = AppLayersPage(self.win, running=lambda: self.running,
                             start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
-        self.addCleanup(d.close)
+        self.addCleanup(d.deleteLater)
         return d
 
     def pick(self, combo, index):
@@ -78,7 +77,7 @@ class AppLayersDialogTests(unittest.TestCase):
         d.show()
         self.assertTrue(d._rows["tool"][3].missing and d._rows["a"][3].missing and d.cmb_other.missing)
         self.assertEqual(d._rows["tool"][3].currentText(), "Drawing")
-        d.done(0)
+        d.hide()
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_the_three_settings_are_kept_apart(self):
@@ -89,8 +88,9 @@ class AppLayersDialogTests(unittest.TestCase):
         d.chk_message.click()
         d.spin_delay.setValue(1.5)
         self.assertEqual(load_rules(), AppRules({"tool": 1}, 0, ask=True, message=False, delay_ms=1500))
+        d.show()
         d.spin_delay.lineEdit().setText(d.spin_delay.locale().toString(0.7, "f", 1) + " s")
-        d.done(0)
+        d.hide()
         self.assertEqual(load_rules().delay_ms, 700)
 
     def test_layers_by_name_only_if_the_user_gave_it(self):
@@ -167,12 +167,28 @@ class AppLayersDialogTests(unittest.TestCase):
         d.add_rule("tool", 1)
         self.assertEqual(json.loads(self.path.read_text())["apps"], {"tool": 1})
 
-    def test_the_way_in(self):
-        s = SettingsDialog(self.win)
-        self.addCleanup(s.close)
-        with mock.patch.object(AppLayersDialog, "exec") as shown:
-            s.btn_app_layers.click()
-        shown.assert_called_once()
+    def test_on_the_page(self):
+        """Made when first shown, read again when shown after that, and the timer only runs meanwhile."""
+        for mode in ("basic", "expert"):
+            self.win.set_ui_mode(mode)
+            self.assertFalse(self.win._nav_items["apps"].isHidden())
+        self.assertIsNone(self.win.apps_page.made)
+        self.win.show()
+        self.addCleanup(self.win.hide)
+        self.win.show_page("apps")
+        page = self.win.apps_page.made
+        self.assertTrue(page._timer.isActive())
+        self.win.show_page("buttons")
+        self.assertFalse(page._timer.isActive())
+        save_rules(AppRules({"tool": 1}, 0))
+        self.win._set_layer_name(1, "Video")
+        self.win.show_page("apps")
+        self.assertEqual(page._rows["tool"][3].currentText(), "1 · Video")
+
+    def test_no_change_waiting_for_the_trackball(self):
+        self.win.set_saving_mode("on_save")
+        self.open().add_rule("tool", 1)
+        self.assertEqual((load_rules().apps, self.win.pending_items()), ({"tool": 1}, []))
 
 
 if __name__ == "__main__":

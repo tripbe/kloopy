@@ -537,7 +537,7 @@ class KeyLayoutChangeTests(unittest.TestCase):
         from kloopy import key_layouts
         before = self.east()
         self.assertIn("Ctrl+Z", before[1])
-        key_layouts.put(self.SERIAL, "de")  # Kloopy's Settings window
+        key_layouts.put(self.SERIAL, "de")  # Kloopy's Settings page
         self.ctl.settings_folder_changed()  # the guide's folder watcher
         self.assertEqual(self.dev.key_layout, "de")
         self.assertIn("Ctrl+Y", self.east()[1])  # the stored key, read on a German keyboard
