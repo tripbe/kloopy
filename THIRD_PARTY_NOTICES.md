@@ -27,7 +27,9 @@ are in `LICENSE` (GPL-2.0) and the `LICENSES/` folder.
 
 **plodah/qmk_modules:** the repository ships the GPL-2.0 text without an "or later" notice.
 Our adapted copies carry plodah's terms unchanged; Kloopy's own changes to them are
-GPL-2.0-or-later. Upstream confirmation of GPL-2.0-or-later, which the combination with
+GPL-2.0-or-later. The drag-scroll straightening is itself adapted from Obosob's Adept keymap
+(https://github.com/obosob/qmk_firmware, `keyboards/ploopyco/madromys/keymaps/obosob`).
+Upstream confirmation of GPL-2.0-or-later, which the combination with
 ChibiOS/RT (GPL-3.0) in the firmware files relies on, is pending.
 
 ## Apps

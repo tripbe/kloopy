@@ -3644,7 +3644,7 @@ class AboutDialogTests(unittest.TestCase):
         html = about_html()
         self.assertIn(__version__, html)
         self.assertIn("https://github.com/tripbe/kloopy", html)
-        for name in ("Ploopy", "QMK", "drashna", "plodah", "ChibiOS", "PyQt6", "GPL-3.0"):
+        for name in ("Ploopy", "QMK", "drashna", "plodah", "ploopy_viamenus", "Obosob", "ChibiOS", "PyQt6", "GPL-3.0"):
             self.assertIn(name, html)
         self.assertIn("THIRD_PARTY_NOTICES.md", html)
         self.assertIn("not affiliated", html)

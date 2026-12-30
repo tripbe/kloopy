@@ -3,6 +3,11 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.8.1 (not released yet)
+
+- **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose
+  keymap the drag-scroll straightening goes back to.
+
 ## 0.8.0 (2026-12-29)
 
 - **More keyboard layouts for text in macros:** Belgian, Brazilian, Danish, Italian, Norwegian, Polish, Portuguese,

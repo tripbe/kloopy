@@ -514,6 +514,9 @@ Kloopy stands on the work of others:
   features, including lock-key and layer triggers for drag scroll, drag actions and the
   task switcher. The drag-scroll straightening and task-switch code is adapted from
   [plodah/qmk_modules](https://github.com/plodah/qmk_modules) (GPL-2.0).
+- **[Obosob](https://github.com/obosob)**: the
+  [Adept keymap](https://github.com/obosob/qmk_firmware/blob/2b1d6e6c31ac3ddf1e023143d46acafaac1103e5/keyboards/ploopyco/madromys/keymaps/obosob/keymap.c)
+  that plodah's drag-scroll straightening is adapted from.
 - **[Qt](https://www.qt.io/)** and **[PyQt6](https://www.riverbankcomputing.com/software/pyqt/)**
   (Riverbank Computing): the desktop UI.
 - **[KDE Plasma](https://kde.org/plasma-desktop/)**: the desktop Kloopy is made for. Its
