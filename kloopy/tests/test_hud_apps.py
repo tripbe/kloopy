@@ -195,6 +195,61 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(any("vlc" in line or "secret" in line for line in logs.output))
 
 
+class ThreadedSwitchTests(unittest.TestCase):
+    """A trackball with a reader thread is switched over an own connection, in a thread. Fast
+    Alt+Tab: at most one switch per trackball at a time, then a new decision from the newest
+    app. The threads are run here by hand, in the order a test chooses."""
+
+    def setUp(self):
+        ControllerTests.setUp(self)
+        self.ctl.readers["mock"] = mock.Mock()  # as if a reader thread owned the device
+        self.addCleanup(self.ctl.readers.pop, "mock", None)
+        self.threads = []
+        p1 = mock.patch.object(hud.threading, "Thread",
+                               lambda target, daemon=True: mock.Mock(start=lambda: self.threads.append(target)))
+        p2 = mock.patch.object(hud_apps, "switch_layer", self.fake_switch)
+        for p in (p1, p2):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def fake_switch(self, layer, path):
+        self.dev.active_layer = layer
+        return True, ""
+
+    def run_next(self):
+        self.threads.pop(0)()
+
+    def test_newest_app_wins(self):
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_in_front(("org.kde.konsole",))  # while VLC's switch is under way
+        self.assertEqual(len(self.threads), 1)          # one at a time
+        self.run_next()                                  # VLC's arrives
+        self.assertEqual(len(self.threads), 1)          # then Konsole's, decided now
+        self.run_next()
+        self.assertEqual(self.dev.active_layer, 2)
+        self.assertEqual(self.link.active_layer, 2)
+        self.assertEqual(self.threads, [])
+
+    def test_back_after_a_switch_still_under_way(self):
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_in_front(("firefox",))  # no rule, while VLC's switch is under way
+        self.run_next()
+        self.assertEqual(self.dev.active_layer, 3)
+        self.assertEqual(len(self.threads), 1)  # the guide had switched it: back
+        self.run_next()
+        self.assertEqual(self.dev.active_layer, 0)
+        self.assertEqual(self.threads, [])
+
+    def test_a_failed_switch_frees_the_trackball(self):
+        with mock.patch.object(hud_apps, "switch_layer", lambda layer, path: (False, "gone")):
+            self.ctl.app_in_front(("vlc",))
+            self.run_next()
+        self.ctl.app_in_front(("org.kde.konsole",))
+        self.assertEqual(len(self.threads), 1)
+        self.run_next()
+        self.assertEqual(self.dev.active_layer, 2)
+
+
 class KWinScriptTests(unittest.TestCase):
     def test_only_ids_no_title(self):
         text = hud_apps.KWinActiveApp.script_text("org.kloopy.HudApps.p1")
