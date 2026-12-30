@@ -52,8 +52,9 @@ folder you just downloaded:
 .venv/bin/python kloopy/bin/kloopy
 ```
 
-Quit the installed Kloopy first. Then, in expert mode: Firmware page, **Build & Flash Firmware…**, and build with *QMK on this
-computer*. Kloopy saves your button map, macros and settings before it flashes. On macOS 11, see
+Quit the installed Kloopy first. Then, in expert mode: Firmware page, **Build New…**, "Build your own, or Ploopy's
+original firmware", and next to "Build with" *QMK on this computer*. Kloopy
+saves your button map, macros and settings before it flashes. On macOS 11, see
 [PLATFORMS.md](PLATFORMS.md) for the Qt version it needs.
 
 **Or in the Terminal**, with the options chosen last in Kloopy, or the usual ones:
@@ -62,8 +63,8 @@ computer*. Kloopy saves your button map, macros and settings before it flashes. 
 kloopy/build-firmware.sh adept    # or aplus, nano2
 ```
 
-The file is in `kloopy/firmware/`, for example `kloopy-adept-own.uf2`. Flash it in Kloopy (Firmware page, **Load a Firmware
-File…**). A build takes 10 to 25 seconds on an M1.
+The file is in `kloopy/firmware/`, for example `kloopy-adept-own.uf2`. To flash it, use **Add File…** on
+Kloopy's Firmware page, select it in the list and choose **Flash…**. A build takes 10 to 25 seconds on an M1.
 
 ## If something is missing
 

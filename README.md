@@ -150,7 +150,7 @@ The keymaps' source of truth is `firmware/`; the `kde_custom` keymap folders und
 
 ### Build & Flash from the app
 
-The configurator's **Build & Flash Firmware…** button (Firmware page, in expert mode) does the whole
+The configurator's **Build New…** button (Firmware page, in expert mode) does the whole
 round trip: build-time options → QMK build → reboot into the bootloader (or tells you how,
 on stock firmware) → mount RPI-RP2 via udisks if KDE didn't → copy → wait for the trackball
 → verify. Build-time options (hi-res scrolling, Live Matrix Test support, on-screen gesture
@@ -160,8 +160,8 @@ sensitivity, NKRO, debug console; on the Nano 2 also the button mode) are writte
 
 The window goes in three steps: choose the firmware, check it, flash it. Besides your own build it
 takes ready-made firmware (`firmware/prebuilt/`), an earlier build, or any other `.uf2` file; those
-need no QMK tools. **Load a Firmware File…** on the Firmware page (in both modes) goes straight to
-the file.
+need no QMK tools. **Add File…** on the Firmware page (in both modes) puts a file into
+the list there, and **Flash…** installs the selected one.
 
 ### Firmware manager
 
@@ -180,8 +180,8 @@ The same window is also the firmware manager:
   default branch). Builds only start in a repo you may write to: fork this one, enable
   workflows in your fork's Actions tab (GitHub turns them off in new forks), and give Kloopy
   its name. Without one it uses the repo your checkout's `origin` points to.
-- **Set up building…** shows what is missing for each of these, step by step, with the commands.
-- **Firmware Library…:** every build is kept with its recipe, date, build method and git commit, and
+- **Set Up Building…** shows what is missing for each of these, step by step, with the commands.
+- **Firmware page:** every build is kept with its recipe, date, build method and git commit, and
   every file from disk that Kloopy flashed (the newest 10 of each per product, plus the one flashed last).
   Flash any of them again to go back.
 - **What is installed:** the Firmware page says when Kloopy flashed the trackball and from which file, and

@@ -71,6 +71,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **"Update…" says what is new** in the firmware since the one on your trackball.
 - **Building the firmware on a Mac** works and is documented (docs/BUILD_MACOS.md). Kloopy finds the compiler from QMK's
   installer by itself, and the build scripts no longer need Linux-only commands.
+- **Build the firmware on Windows with Docker:** a step-by-step guide (docs/BUILD_WINDOWS.md). Kloopy now says what to do if
+  its folder is a git worktree, which the container can't build from there.
 - The first download for a build says that it takes several minutes, and Kloopy names the real disk space a container build
   needs.
 - Fixed: with "Layers for programs", the trackball could stay on a program's layer after you left the program.

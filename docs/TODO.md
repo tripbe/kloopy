@@ -30,6 +30,11 @@ cloud builds over a bad connection, backups that say which trackball they are fr
 layout, Mac names, replacing a profile. To test on real Windows and Mac computers: the key signs, an unknown layout, the
 Mac names. Known gap: the Brazilian extra key beside the right Shift is not drawn.
 
+## Building the firmware on Macs and Windows (0.8.9)
+
+Works on an M1 with QMK's installer (BUILD_MACOS.md) and on Windows in a container. Not tested yet: the container build on
+macOS, flashing a file that was built on a Mac, Intel Macs.
+
 ## "Copied" message in the gesture guide (built for 0.8)
 
 Off, after a copy with a gesture (default), or after every copy, for 0.3 to 3 seconds. The guide only learns that the
