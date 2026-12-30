@@ -39,6 +39,7 @@ from .platform_support import make_private
 from .custom_channel import (
     AUTO_LEARN,
     AUTO_OFF,
+    AUTO_ON,
     AUTO_PRACTICE,
     EVT_GESTURE_AUTO,
     EVT_GESTURE_END,
@@ -143,8 +144,9 @@ FLASH_MS = 450      # the fired direction stays lit this long
 PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
 BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
 APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this long
-HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement
-HELD_FAINT = 0.25    # ... to this share of its opacity
+HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement (HudSettings.held_faint)
+HELD_FAINT = 0.55    # ... to this share of its opacity: see-through, but still plainly on
+ESC_HINT = ("Esc to end",)  # the line in a ring held open by Gestures on / off, when Esc is taken
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
     AUTO_LEARN: ("Learning: press any trackball button to stop",),
     AUTO_PRACTICE: ("Learning: press any trackball button to stop", "Practice: nothing is carried out"),
@@ -311,7 +313,9 @@ class HudController(QObject):
             if self.esc is not None:
                 self.esc.release()
             log.warning("Esc: gestures not switched off: %s", problem)
-            self.ring.set_hint(("Esc didn't work:", "press a trackball button"))
+            learning = self._auto_mode.get(key, AUTO_OFF) in LEARN_HINTS  # only that ends with any button
+            self.ring.set_hint(("Esc didn't work:", "press any trackball button" if learning
+                                else "press the button for it again"))
 
     # -- what runs --
 
@@ -404,6 +408,10 @@ class HudController(QObject):
         # switching layers by program); on: open them again
         self._update_running()
         self._esc_update()  # "Esc closes the ring" switched on or off with a ring open
+        if self._held is not None:
+            self.ring.set_hint(self._held_hint(self._auto_mode.get(self._held.key, AUTO_OFF)))
+            if not settings.held_faint:
+                self.ring.undim()
         self.settings_applied.emit(settings)
 
     # -- devices --
@@ -1129,11 +1137,11 @@ class HudController(QObject):
                 self._held_layer = ev.layer
                 self._show_layer(link, ev.layer)
             self._set_long(link, ev.layer, ev)
-            self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
+            self.ring.set_hint(self._held_hint(ev.auto))
         elif self._held is None:
             self.open_held(link, ev.layer, ev.threshold)
             self._set_long(link, ev.layer, ev)
-            self.ring.set_hint(LEARN_HINTS.get(ev.auto, ()))
+            self.ring.set_hint(self._held_hint(ev.auto))
 
     # -- learn mode (the tray's "Learn gestures") --
 
@@ -1194,7 +1202,7 @@ class HudController(QObject):
             other = self.links.get(key)
             if mode != AUTO_OFF and other is not None and other is not self._held:
                 self.open_held(other, other.active_layer)
-                self.ring.set_hint(LEARN_HINTS.get(mode, ()))
+                self.ring.set_hint(self._held_hint(mode))
                 return
 
     def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
@@ -1269,9 +1277,20 @@ class HudController(QObject):
                 self.ring.rest()
 
     def _held_idle(self) -> None:
-        """No movement for a while: faint, so it doesn't hide what's under it."""
-        if self._held is not None and not self._flash.isActive():
+        """No movement for a while: faint, if the settings want it, so it doesn't hide what's
+        under it (off by default: a faint ring looked switched off while it was still on)."""
+        if self._held is not None and not self._flash.isActive() and self.settings.held_faint:
             self.ring.dim(HELD_FAINT)
+
+    def _held_hint(self, mode: int) -> tuple:
+        """The line in a ring held open: how learning ends, or for Gestures on / off that Esc
+        ends it, when Esc is really taken. (Any button ends only learning, not this mode.)"""
+        if mode in LEARN_HINTS:
+            return LEARN_HINTS[mode]
+        esc = self.esc
+        if mode == AUTO_ON and esc is not None and esc.held:
+            return ESC_HINT
+        return ()
 
 
 def learning_text(ok: bool, name: str, on: bool) -> str:

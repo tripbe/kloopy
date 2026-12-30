@@ -68,6 +68,7 @@ class HudSettings:
     color_accent: str = "#3daee9"
     learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
     esc_closes: bool = True        # Esc closes a ring held open (gestures without a held button): KDE
+    held_faint: bool = False       # a ring held open turns faint while the ball rests
     action_message: bool = False   # after a quick gesture (ring not shown): "→ Next Desktop" briefly
     action_message_ms: int = 800   # ... for this long (300-3000)
     layer_message: str = "wheel"   # the new layer's name briefly: "off", "wheel" (a wheel switched) or "all"
@@ -116,7 +117,8 @@ class HudSettings:
 
 # what from_dict accepts: on/off values, choices, and numbers with their range
 _BOOLS = ("enabled", "show_icon", "debug", "layer_border", "show_keys", "tray_layer", "learn_carry_out",
-          "action_message", "trackball_on", "esc_closes")
+          "action_message", "trackball_on", "esc_closes",
+          "held_faint")
 _CHOICES = {"buttons": ("off", "gestures", "picture"), "style": STYLES, "centre_name": CENTRE_NAMES,
             "long_band": LONG_BANDS, "icons": ICON_MODES, "theme": THEMES, "offset": RING_OFFSETS,
             "copied_message": COPIED_MESSAGES, "layer_message": LAYER_MESSAGES, "position": ("pointer", "center")}
