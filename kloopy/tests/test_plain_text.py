@@ -48,7 +48,7 @@ class PlainTextTests(unittest.TestCase):
         for p in folder.glob("*.py"):
             text = p.read_text(encoding="utf-8")
             if "QMessageBox." in text and p.name != "plain_text.py":
-                self.assertRegex(text, r"from \.plain_text import QMessageBox", p.name)
+                self.assertRegex(text, r"from \.plain_text import .*\bQMessageBox\b", p.name)
 
     def test_names_in_the_window(self):
         from kloopy.devices import MODEL_APLUS

@@ -25,7 +25,8 @@ from .button_test import ButtonTestMixin
 from .canvas import TrackballCanvas
 from .convert_start import ConvertMixin
 from .custom_channel import CustomChannelClient, describe_wheel_turn, turn_inherited, WHEEL_MODE_CUSTOM_KEYS
-from .custom_tabs import CustomFirmwarePanel, taphold_button_label, taphold_summary
+from .custom_tabs import CustomFirmwarePanel
+from .panel_taphold import taphold_button_label, taphold_summary
 from .devices import (
     ALL_MODELS, buttons_only, custom_uf2_name, DeviceModel, KC_TRNS, key_in_effect, layer_gesture_codes, MODEL_APLUS,
     MODELS_BY_ID, names_in_effect,

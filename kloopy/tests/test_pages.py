@@ -448,7 +448,7 @@ class PagesTests(unittest.TestCase):
         self.assertIn("No trackball", panel.fw_banner.text())
 
     def test_running_text_knows_a_newer_ready_made_build(self):
-        from kloopy.custom_tabs import running_firmware_text
+        from kloopy.panel_firmware import running_firmware_text
         from kloopy.firmware_variants import default_variant
 
         rid = default_variant("aplus").recipe("aplus").recipe_id

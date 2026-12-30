@@ -2215,7 +2215,7 @@ class FirmwareManagerTests(unittest.TestCase):
             dlg.cmb_kind.setCurrentIndex(dlg.cmb_kind.findData(fm.KIND_KLOOPY))
             self.assertTrue(dlg._widgets["layer_count"].isEnabled())
             dlg._widgets["layer_count"].setValue(3)
-            with mock.patch.object(build_dialog.QInputDialog, "getText", lambda *a, **k: ("Lean", True)):
+            with mock.patch("PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("Lean", True)):
                 dlg._save_recipe()
             self.assertEqual(dlg.cmb_recipe.currentText(), "Lean")
             dlg._widgets["layer_count"].setValue(8)
@@ -2306,7 +2306,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
 
     def test_summaries_and_labels(self):
         from kloopy.custom_channel import TapHoldSlot
-        from kloopy.custom_tabs import taphold_button_label, taphold_summary
+        from kloopy.panel_taphold import taphold_button_label, taphold_summary
 
         s = TapHoldSlot(tap=0x00D3, hold=0x7E44, double_tap=0x0106, movement=True)
         text = taphold_summary(s)
@@ -2320,7 +2320,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
 
     def test_editor_canvas_and_monitor(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from kloopy.custom_tabs import TAPHOLD_PRESETS
+        from kloopy.panel_taphold import TAPHOLD_PRESETS
         from kloopy.devices import MODEL_APLUS
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
@@ -2871,7 +2871,7 @@ class CanvasClickAndNamesTests(unittest.TestCase):
 
     def test_ball_click_saves_layer_colour(self):
         from unittest import mock
-        from kloopy import custom_tabs
+        from kloopy import panel_leds
         from kloopy.custom_channel import hex_to_qmk_hs
         from kloopy.devices import MODEL_APLUS
         win = self._window(MODEL_APLUS)
@@ -2881,7 +2881,7 @@ class CanvasClickAndNamesTests(unittest.TestCase):
         self.assertIn("layer 2", win.canvas._ball_hint)
         fake = self._fake_dialog("#00ff00", accept=True)
         client = win.custom_fw_panel.client
-        with mock.patch.object(custom_tabs, "QColorDialog", fake), \
+        with mock.patch.object(panel_leds, "QColorDialog", fake), \
              mock.patch.object(client, "commit_eeprom") as commit:
             win.canvas.ballClicked.emit()
         self.assertEqual(len(fake.opened), 1)
@@ -2892,13 +2892,13 @@ class CanvasClickAndNamesTests(unittest.TestCase):
 
     def test_ball_click_cancel_restores_colour(self):
         from unittest import mock
-        from kloopy import custom_tabs
+        from kloopy import panel_leds
         from kloopy.devices import MODEL_APLUS
         win = self._window(MODEL_APLUS)
         old = tuple(win.custom_fw_panel.cfg.leds.layer_hs[0])
         fake = self._fake_dialog("#ff0000", accept=False)
         client = win.custom_fw_panel.client
-        with mock.patch.object(custom_tabs, "QColorDialog", fake), \
+        with mock.patch.object(panel_leds, "QColorDialog", fake), \
              mock.patch.object(client, "commit_eeprom") as commit:
             win.canvas.ballClicked.emit()
         self.assertEqual(tuple(win.custom_fw_panel.cfg.leds.layer_hs[0]), old)
@@ -2907,13 +2907,13 @@ class CanvasClickAndNamesTests(unittest.TestCase):
 
     def test_ball_on_nano_opens_nothing(self):
         from unittest import mock
-        from kloopy import custom_tabs
+        from kloopy import panel_leds
         from kloopy.devices import MODELS_BY_ID
         win = self._window(MODELS_BY_ID["nano2"])
         self.assertFalse(win.canvas._ball_clickable)
         self.assertIn("no LEDs", win.canvas._ball_hint)
         fake = self._fake_dialog("#00ff00", accept=True)
-        with mock.patch.object(custom_tabs, "QColorDialog", fake):
+        with mock.patch.object(panel_leds, "QColorDialog", fake):
             win.canvas.ballClicked.emit()
         self.assertEqual(fake.opened, [])
 
@@ -3731,7 +3731,7 @@ class FirmwareVariantChoiceTests(unittest.TestCase):
 
     def test_running_line_texts(self):
         from kloopy import firmware_variants as fv
-        from kloopy.custom_tabs import running_firmware_text
+        from kloopy.panel_firmware import running_firmware_text
         std = next(v for v in fv.load_variants() if v.id == "standard")
         self.assertIn("Standard", running_firmware_text("aplus", std.recipe("aplus").recipe_id))
         self.assertIn("custom build", running_firmware_text("aplus", 0x12345678))

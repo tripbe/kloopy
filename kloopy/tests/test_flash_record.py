@@ -16,9 +16,10 @@ from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 import test_flash_steps as steps  # noqa: E402
 from tests_support import patch_window  # noqa: E402
 from kloopy import build_dialog as bd  # noqa: E402
-from kloopy import custom_tabs, firmware_builder as fb, firmware_log as log, firmware_manager as fm  # noqa: E402
+from kloopy import firmware_builder as fb, firmware_log as log, firmware_manager as fm  # noqa: E402
+from kloopy import panel_firmware  # noqa: E402
 from kloopy import firmware_variants as fv  # noqa: E402
-from kloopy.custom_tabs import flashed_text, running_firmware_text  # noqa: E402
+from kloopy.panel_firmware import flashed_text, running_firmware_text  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
@@ -159,7 +160,7 @@ class TextTests(steps.Base):
     def test_when(self):
         for when, text in (("2026-12-26 23:50", "today at 23:50"), ("2026-12-25 08:00", "yesterday at 08:00"),
                            ("2026-12-01 08:00", "on 2026-12-01 at 08:00")):
-            self.assertEqual(custom_tabs.flashed_when(when, TODAY), text)
+            self.assertEqual(panel_firmware.flashed_when(when, TODAY), text)
 
     def test_what(self):
         def text(status, source=log.FILE, name="", expert=False, file="a.uf2"):

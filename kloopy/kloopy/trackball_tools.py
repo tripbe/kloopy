@@ -24,7 +24,8 @@ class TrackballToolsMixin:
     """Flashing, firmware backup, copying to another trackball, for MainWindow."""
 
     def _enter_bootloader_dialog(self) -> None:
-        from .build_dialog import BOOT_RESETS, MANUAL_BOOT_STEPS
+        from .build_dialog import BOOT_RESETS
+        from .build_pages import MANUAL_BOOT_STEPS
 
         if self._blocked_in_preview("The bootloader") or self._blocked_by_flash("Flashing mode"):
             return
@@ -113,7 +114,8 @@ class TrackballToolsMixin:
         """variant_id: go straight to the check of this ready-made firmware. source: what to
         choose first (build_dialog.READY, FILE, LIBRARY or BUILD). file: go straight to the check
         of this file. entry: the same for something in the firmware library."""
-        from .build_dialog import FILE, LIBRARY, BuildFlashDialog
+        from .build_pages import FILE, LIBRARY
+        from .build_dialog import BuildFlashDialog
 
         if self._blocked_in_preview("Build & Flash"):
             return

@@ -114,7 +114,7 @@ RISKY_WARNING = (
 def _custom_config_html(cfg) -> str:
     """Every action stored in a profile's custom firmware settings, so none is hidden."""
     from .custom_channel import GESTURE_DIRECTIONS
-    from .custom_tabs import taphold_summary
+    from .panel_taphold import taphold_summary
 
     rows: List[str] = []
     g = cfg.gestures

@@ -21,7 +21,8 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLab
 from . import flash_backup, picoboot, platform_support, trackball_names
 from .basic_ui import MAIN_STYLE, heading, muted
 from .boot_hold import LET_GO_S, BootHoldMixin
-from .build_dialog import MANUAL_BOOT_STEPS, POLL_MS, REAPPEAR_WAIT_S, REPLUG_NOTE, RP2_WAIT_S, SAME_DRIVE_S
+from .build_pages import MANUAL_BOOT_STEPS
+from .build_dialog import POLL_MS, REAPPEAR_WAIT_S, REPLUG_NOTE, RP2_WAIT_S, SAME_DRIVE_S
 from .custom_channel import LiveTelemetry
 from .devices import DeviceModel
 from .firmware_log import reported
