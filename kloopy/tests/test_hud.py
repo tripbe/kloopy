@@ -16,7 +16,7 @@ from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from kloopy import hud, platform_support  # noqa: E402
+from kloopy import hud, hud_settings, platform_support  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
@@ -371,7 +371,8 @@ class GuideModeAndStartTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(platform_support, "start_detached", started.append), \
              mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
-             mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"):
+             mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"), \
+             mock.patch.object(hud_settings, "settings_path", lambda: Path(tmp) / "hud.json"):
             win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
             win.set_guide_on_quit("keep")  # closing it must not ask here
             try:
