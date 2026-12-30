@@ -5,6 +5,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 
 ## 0.8.1 (not released yet)
 
+- **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as
+  Ctrl+End, Win+S as Ctrl+S and Win+Left as Home, after "Convert for Another System…" and also with "Switch to …". Kloopy
+  now remembers what this computer had before you convert, and puts exactly that back.
 - **Switching systems and Mod-Tap keys:** for a key that holds Ctrl and taps a letter, Kloopy now offers the version with
   Cmd on a Mac, and the other way round. Before, it only listed the key.
 - **Credits:** Help → About also names plodah's ploopy_viamenus, which gave ideas for several features, and Obosob, whose

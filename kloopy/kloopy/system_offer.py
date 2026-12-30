@@ -132,7 +132,7 @@ class SystemOfferMixin:
         if saved:
             right = system == here or self._setup_accepted and system == self._setup_system
         else:  # without this, the first way back couldn't restore a setup that was never edited here
-            right = system == here and not memory.own
+            right = not memory.own and here in sw.likely_systems(profile)
         if right and not own:
             sw.note_own(memory, profile)
             self._remember_setup(model_id, serial, memory)
@@ -222,6 +222,22 @@ class SystemOfferMixin:
             self._report(f"Switched to {choice.new}: {ch.summary()}. Undo brings the old shortcuts back." if ch else
                          f"These shortcuts work on {choice.new} as they are.", 15000)
         return True
+
+    def _on_trackball(self, profile) -> bool:
+        """The shortcuts of this profile are the ones on the trackball."""
+        return self._real_device() is not None and sw.places_of(profile) == sw.places_of(self._stored_setup())
+
+    def _own_memory(self) -> sw.Memory:
+        return self._setups().get(self.model.model_id, self._serial or "")
+
+    def _remember_before_leaving(self, before) -> None:
+        """The setup was converted for another system, and the user said that it was for this computer's: the way
+        back needs it as it was. Converted back, Win+Down would be Ctrl+End, because Cmd+Down is that on a Mac."""
+        memory = self._own_memory()
+        sw.note_own(memory, before)
+        self._remember_setup(self.model.model_id, self._serial or "", memory)
+        self._setup_accepted = False  # what is on it now isn't this computer's
+        self._system_setup_read()
 
     def _learn_switch(self, before, wanted, entries, undo: bool = True) -> bool:
         """The switched setup is on the trackball: remember it. False if a part of it couldn't be written."""

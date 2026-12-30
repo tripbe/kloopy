@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import List, Optional, Set
 
 from . import convert_system as cs
+from . import system_switch as sw
 from .convert_dialog import Choice, ConvertDialog, LayerInfo
 from .convert_lists import Item
 from .convert_system import put_at, value_at
@@ -37,6 +38,7 @@ class Conversion:
     made: List[object] = field(default_factory=list)  # each entry's place in the preview, before the user's own edits
     ticked: Set[int] = field(default_factory=set)
     switched: bool = False  # by the offer in the main window, which remembers the answers (system_offer.py)
+    leaving: bool = False  # from this computer's system to another one: remember what it was
 
 
 # ---- in words ----
@@ -145,7 +147,12 @@ class ConvertMixin:
 
     def show_converted(self, profile, name: str, path: Path, choice: Choice) -> bool:
         """Convert and open the preview. Nothing is written to the trackball."""
-        if choice.layer is None:
+        here = system_for_this_computer()
+        whole = choice.layer is None and choice.old != choice.new and self._on_trackball(profile)
+        back, leaving = whole and choice.new == here, whole and choice.old == here
+        if back:  # what this computer had before comes first, as with "Switch to …"
+            res = sw.switch_setup(profile, choice.old, choice.new, self._own_memory())
+        elif choice.layer is None:
             res = cs.convert_setup(profile, choice.old, choice.new)
         else:
             res = cs.convert_layer(profile, choice.layer, choice.into, choice.old, choice.new)
@@ -154,12 +161,13 @@ class ConvertMixin:
                 short = layer_short_name(choice.layer, names[choice.layer])
                 names[choice.into] = f"L{choice.into}: {short} ({choice.new})"
             name = f"{name}, layer {choice.layer}"
-        return self.open_converted(res, profile, name, path, choice)
+        return self.open_converted(res, profile, name, path, choice, switched=back, leaving=leaving)
 
-    def open_converted(self, res, profile, name: str, path: Path, choice: Choice, switched: bool = False) -> bool:
+    def open_converted(self, res, profile, name: str, path: Path, choice: Choice, switched: bool = False,
+                       leaving: bool = False) -> bool:
         res.profile.name = f"{name}, converted from {choice.old} to {choice.new}"
         return self.open_preview(res.profile, path, conversion=Conversion(
-            choice, res.entries, profile, res.profile, switched=switched))
+            choice, res.entries, profile, res.profile, switched=switched, leaving=leaving))
 
     # ---- the lists ----
     def _conversion(self) -> Optional[Conversion]:

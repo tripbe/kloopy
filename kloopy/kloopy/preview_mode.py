@@ -732,6 +732,8 @@ class PreviewMixin:
             self._setup_seen = None  # half of it is there: not a setup to remember
         elif ok and st.conversion is not None and st.conversion.switched:
             self._learn_switch(st.conversion.original, new.profile, st.conversion.entries)
+        elif ok and st.conversion is not None and st.conversion.leaving:
+            self._remember_before_leaving(st.conversion.original)
         elif ok:
             self._setup_seen = ()  # saved here, not just read
         self.layer_combo.setCurrentIndex(layer)
