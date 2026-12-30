@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.8.9 (not released yet)
+## 0.8.9 (2026-12-30)
 
 - **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as
   Ctrl+End, Win+S as Ctrl+S and Win+Left as Home, after "Convert for Another System…" and also with "Switch to …". Kloopy
@@ -19,8 +19,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   read. Themes are small files you can export and share.
 - **Gesture guide: icons.** Show icons, names or both. Actions such as Copy or Undo have built-in icons, a macro that
   opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
-- **A layer for the program in front** (experimental, KDE Plasma on Wayland, macOS and Windows): for example your Media layer whenever VLC is
-  in front, and back again afterwards. The guide can say so on the screen or ask first, and waits a moment so that Alt+Tab
+- **A layer for the program in front** (experimental, KDE Plasma on Wayland, macOS and Windows): for example your Media
+  layer whenever VLC is in front, and back again afterwards. The guide can say so on the screen or ask first, and waits a moment so that Alt+Tab
   past a program switches nothing. Nothing is stored on the trackball. Set it up on the page "Layers for programs".
 - **The gesture guide is optional.** Kloopy asks before it starts for the first time; if you use it already, nothing
   changes. Switched off, it no longer stays in the background or starts at login. The ring and the layers for programs

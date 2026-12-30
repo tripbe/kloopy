@@ -11,7 +11,7 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
 - **0.8.1** is skipped (decided 2026-12-30); its fixes are in 0.8.9.
-- **0.8.9** (everything that was planned for 0.9): the fixes and improvements from the review of 2026-12-30 (next section);
+- **0.8.9** (released 2026-12-30; everything that was planned for 0.9): the fixes and improvements from the review of 2026-12-30 (next section);
   cleanup (app done 2026-12-30; the firmware's `ploopy_kde.c` is split together with its new features, as each firmware
   change has to be flashed and tested); a plugin system for desktops and systems, and messages for buttons; themes
   and icons for the gesture ring. In the firmware: separate vertical speed and a steadier speed measurement for the
