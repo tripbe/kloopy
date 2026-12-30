@@ -72,7 +72,10 @@ checked for personal data before adding.*
   (the A+'s LED colour for that layer; Kloopy's layer colour on the Nano 2 and Adept), and the
   button panel: a list of the layer's buttons (on the A+ with the two wheels' turning too), or a
   picture of the trackball as Kloopy draws it, with that layer's actions and colour.
-- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it. It
+- While it runs, a tray icon (menu bar on macOS) pauses it, opens its settings or quits it.
+  **Pause** lasts until you resume it or the guide starts again: it isn't saved, and the icon
+  stays so you can resume it. To switch the guide off for good, untick **Show the guide** in
+  its settings. The tray icon
   shows the active layer ("L1" in the layer's colour, the name in its tooltip), read with each
   lease renewal, so up to 4 seconds after a layer switch, and at once when a gesture starts.
 - If the ring didn't show, switch on **Write a debug log** in its settings (or start it with
@@ -206,7 +209,14 @@ example the Media layer for VLC and a layer with copy and paste for Konsole. The
   class and desktop file name, never its title, and the guide never logs them. The script
   is loaded only while there are rules, and removed when the guide quits.
 
-The guide reads the file again when it changes. Other desktops and a settings page come later.
+The guide reads the file again when it changes. Other desktops come later.
+
+**Without the guide:** the background process also runs when the guide itself is switched off
+but switching layers by program is on. It then shows no ring and no "Copied", asks the
+trackballs for no gesture events, and reads the active layer when it needs it. The message after
+a switch and the question before one still show if they are on, because they belong to the
+switching. The tray texts then say "switching layers by program". With both off, the process
+releases the trackballs and quits, tray icon included; at login it doesn't start.
 
 ## The background process
 
