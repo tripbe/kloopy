@@ -321,10 +321,14 @@ class RingTheme:
     font: str = ""                     # a font family; "" or not installed: the system's
 
     def box_fill(self, default: QColor) -> QColor:
-        """The fill of a box or slice that isn't lit: the theme's box colour, else `default`."""
+        """The fill of a box or slice that isn't lit: the theme's box colour, else `default`;
+        "Boxes solid" also without a box colour (then in the background colour)."""
         if self.box is None:
-            return default
-        c = QColor(self.box)
+            if self.box_alpha is None:
+                return default
+            c = QColor(self.back)
+        else:
+            c = QColor(self.box)
         c.setAlpha(255 if self.box_alpha is None else self.box_alpha)
         return c
 
@@ -349,13 +353,14 @@ class RingTheme:
     def line_color(self) -> QColor:
         return self.line if self.line is not None else self.accent
 
-    BOX_FLOOR = 77     # 30 %: boxes, slices and the long ring stay readable on a see-through disc
-    PANEL_FLOOR = 205  # the button panel and messages sit on the desktop: as solid as "dark" at least
+    PANEL_FLOOR = 205  # what sits on the desktop itself: as solid as "dark" at least
 
     def fill(self, more: int = 0) -> QColor:
-        """The background colour for boxes, slices and the long ring: at least BOX_FLOOR."""
+        """The background colour for boxes, slices and the long ring. On a see-through disc they
+        have the desktop behind them, so they are as solid as the panel ("Boxes solid" can make
+        them lighter, down to 30 %)."""
         c = QColor(self.back)
-        c.setAlpha(min(255, max(self.alpha, self.BOX_FLOOR) + more))
+        c.setAlpha(min(255, (self.PANEL_FLOOR if self.see_through else self.alpha) + more))
         return c
 
     def disc_fill(self, more: int = 0) -> QColor:

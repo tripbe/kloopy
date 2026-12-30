@@ -122,7 +122,7 @@ asking. Your themes are in Kloopy's settings folder under `themes/`.
 | `colors.line` | the ball's line and dot | `#rrggbb` |
 | `colors.lit_text` | the text on the lit box | `#rrggbb` |
 | `back_alpha` | how solid the disc is; 0 leaves only the edge and the lines, boxes keep a background of their own | 0–100 (percent) |
-| `box_alpha` | how solid the boxes and slices are | 30–100 (percent) |
+| `box_alpha` | how solid the boxes and slices are (also without `box`); on a disc under half solid they are otherwise as solid as the button panel | 30–100 (percent) |
 | `corner` | the boxes' corner radius | 0–50 (percent of their height) |
 | `line_width` | the ball's line | 1–8 (pixels) |
 | `edge_width` | every edge line; 0 for none | 0–6 (pixels) |

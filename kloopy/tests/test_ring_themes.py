@@ -279,7 +279,7 @@ class SeeThroughTests(_TempConfig, unittest.TestCase):
         t = hud.theme_from_file(rt.parse(raw(dict(GOOD, back_alpha=0))))
         for more in (0, 10, 20, 255):
             self.assertEqual(t.disc_fill(more).alpha(), 0)
-        self.assertEqual(t.fill(10).alpha(), hud.RingTheme.BOX_FLOOR + 10)
+        self.assertEqual(t.fill(10).alpha(), hud.RingTheme.PANEL_FLOOR + 10)  # boxes: as solid as the panel
         self.assertGreaterEqual(t.panel_fill().alpha(), 205)
         self.assertTrue(t.see_through)
         disc = self.image(self.ring("disc"))
@@ -291,12 +291,18 @@ class SeeThroughTests(_TempConfig, unittest.TestCase):
     def test_boxes_slices_and_long_ring_keep_a_fill(self):
         for box in (False, True):
             disc = self.image(self.ring("disc", box))
-            self.assertGreaterEqual(disc.pixelColor(52, 150).alpha(), hud.RingTheme.BOX_FLOOR - 1, box)  # West's box
+            self.assertGreaterEqual(disc.pixelColor(52, 150).alpha(), hud.RingTheme.PANEL_FLOOR - 1, box)  # West's box
             pie = self.image(self.ring("pie", box))
-            self.assertGreaterEqual(pie.pixelColor(150, 255).alpha(), hud.RingTheme.BOX_FLOOR - 1, box)  # a slice
+            self.assertGreaterEqual(pie.pixelColor(150, 255).alpha(), hud.RingTheme.PANEL_FLOOR - 1, box)  # a slice
             long = self.image(self.ring("disc", box, "long"))
-            self.assertGreaterEqual(long.pixelColor(288, 150).alpha(), hud.RingTheme.BOX_FLOOR - 1, box)  # East's long field
+            self.assertGreaterEqual(long.pixelColor(288, 150).alpha(), hud.RingTheme.PANEL_FLOOR - 1, box)  # East's long field
             self.assertEqual(long.pixelColor(150, 288).alpha(), 0, box)  # no long action South: empty, as before
+
+    def test_boxes_solid_also_without_a_box_colour(self):
+        t = hud.theme_from_file(rt.parse(raw(dict(GOOD, back_alpha=0, box_alpha=40))))
+        self.assertEqual((t.box_fill(t.fill(10)).alpha(), t.box_fill(t.fill(10)).name()), (102, "#102030"))
+        plain = hud.theme_from_file(rt.parse(raw(GOOD)))
+        self.assertEqual(plain.box_fill(QColor("#ff0000")).name(), "#ff0000")  # nothing set: as always
 
     def test_panels_and_messages_stay_solid(self):
         r = self.ring("disc")
