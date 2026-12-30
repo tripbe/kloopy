@@ -30,7 +30,7 @@ Sniper, Caps Lock and the ball's directions, and dimming when unused.
 map and macros. They start empty after flashing, in both directions; Kloopy backs them up and restores them,
 other flashing tools don't. Going back to another variant loses the extra settings (a saved profile keeps them).
 
-Flash with Kloopy: Firmware page → **Load a Firmware File…**, pick the file for your trackball. Kloopy backs up the button map and
+Flash with Kloopy: Firmware page → **Add File…**, pick the file for your trackball, then **Flash…**. Kloopy backs up the button map and
 macros, guides you into the bootloader (on stock firmware: hold the bootloader button
 while plugging the trackball in) and restores them afterwards.
 
