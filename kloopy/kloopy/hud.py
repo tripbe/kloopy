@@ -111,7 +111,7 @@ LAYER_MESSAGES = ("off", "wheel", "all")
 CENTRE_NAMES = ("off", "fires", "towards")
 TOWARDS_FROM = 0.25      # of the flick distance: below it nothing is announced (no flicker)
 TOWARDS_HYSTERESIS = 6.0  # degrees past a slice's border before the announced one changes
-TOWARDS_FAINT = 0.5      # opacity of what is only announced
+TOWARDS_FAINT = 0.7      # opacity of what is only announced
 COPIED_MESSAGES = ("off", "trackball", "all")  # "Copied": never, after a copy with the trackball, after every copy
 
 
