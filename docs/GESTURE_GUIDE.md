@@ -171,6 +171,25 @@ In `hud.json` a theme file is stored as `"theme_file": "<id>"` next to `"theme":
 Kloopy without theme files shows Dark and keeps the choice. A theme file that was deleted or is
 damaged shows Dark too, and works again once it is back.
 
+## Esc closes the ring held open (KDE Plasma on Wayland)
+
+With gestures without a held button (Gestures on / off, or Learn gestures from the tray), the
+ring stays open. **Esc** then switches those gestures off on the trackball and closes the ring;
+hiding the ring alone wouldn't stop the ball from making gestures. If the trackball doesn't
+take it, the ring says so and stays. Setting: **Esc closes the ring held open**, on by default.
+
+- Esc is taken only while that ring is on the screen, never while the gesture button is held,
+  and only plain Esc. While it is taken, other programs don't get Esc.
+- The ring never takes the keyboard. A small KWin script holds Esc as a session shortcut, which
+  is never written to the shortcut settings (kglobalshortcutsrc). The guide unloads the script
+  when the ring closes, the trackball is unplugged, the guide is paused (also by Kloopy's
+  training, which uses Esc itself) or quits.
+- If the guide crashes, the script notices within half a second (it asks D-Bus whether the
+  guide is still there) and gives Esc back; in any case after 90 seconds unless the guide
+  renews it. A KWin restart drops it too.
+- It needs firmware that can switch the gestures off from the computer. Elsewhere (X11,
+  Windows, macOS) the setting isn't offered yet.
+
 ## A layer for the app in front (experimental, KDE Plasma on Wayland)
 
 The guide can switch the trackball to a layer when another app comes to the front: for

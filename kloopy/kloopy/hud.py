@@ -165,7 +165,8 @@ class HudController(QObject):
     learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
     learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
     quit_wanted = pyqtSignal()  # neither the guide nor switching layers by program is on: the process quits
-    _app_switched = pyqtSignal(str, int, bool, str)  # from a thread: (trackball key, layer, ok, problem)
+    _app_switched = pyqtSignal(str, int, bool, str)
+    _esc_done = pyqtSignal(str, bool, str)  # from a thread: (trackball key, ok, problem)  # from a thread: (trackball key, layer, ok, problem)
 
     def __init__(
         self,
@@ -194,6 +195,9 @@ class HudController(QObject):
         self._scan = _timer(self, SCAN_MS, self.scan)
         self._delay = _timer(self, self.settings.delay_ms, self._delay_elapsed, single=True)
         self._flash = _timer(self, FLASH_MS, self._flash_done, single=True)
+        # Esc closes a ring held open (hud_esc.KWinEscKey, set by build_hud; None: not here)
+        self.esc = None
+        self._esc_busy = False  # switching the gestures off after Esc: under way
         # a ring held open (gestures without a held button): from open_held to close_held
         self._held: Optional[DeviceLink] = None
         self._held_layer = 0
@@ -235,9 +239,77 @@ class HudController(QObject):
         # a program must stay in front for AppRules.delay_ms: Alt+Tab past it switches nothing
         self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
         self._app_switched.connect(self._app_done)
+        self._esc_done.connect(self._on_esc_done)
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
         self._quiet = False     # running only for switching layers by program
+
+    # -- the ring held open, and Esc --
+
+    @property
+    def _held(self) -> Optional[DeviceLink]:
+        return self._held_link
+
+    @_held.setter
+    def _held(self, link: Optional[DeviceLink]) -> None:
+        self._held_link = link
+        self._esc_update()
+
+    def _esc_update(self) -> None:
+        """Esc is taken only while a ring held open is on the screen (gestures without a held
+        button), on firmware that can switch them off, and given back at once otherwise."""
+        esc = getattr(self, "esc", None)
+        if esc is None:
+            return
+        link = self._held_link
+        tel = getattr(link, "telemetry", None) if link is not None else None
+        want = (link is not None and self.settings.esc_closes and self.shows and not self.paused
+                and tel is not None and tel.has_ball_keys)
+        if want and not esc.held:
+            esc.grab()
+        elif not want and esc.held:
+            esc.release()
+
+    def esc_pressed(self) -> None:
+        """Esc with the ring held open: switch the gestures off on the trackball (AUTO_OFF),
+        then close the ring. Hiding it alone wouldn't do: the ball would go on making gestures."""
+        link = self._held_link
+        if link is None or self._esc_busy:
+            return
+        self._esc_busy = True
+        if link.key not in self.readers:  # this thread owns the device
+            try:
+                ok = link.client.set_learning(AUTO_OFF)
+                problem = "" if ok else "the trackball didn't take it"
+            except Exception as exc:
+                ok, problem = False, str(exc)
+            self._on_esc_done(link.key, ok, problem)
+            return
+        from . import live_layer
+
+        path = getattr(link.device, "device_path", None)
+
+        def work(key=link.key) -> None:
+            try:
+                ok, text = live_layer.set_learning(AUTO_OFF, path=path)
+            except Exception as exc:
+                ok, text = False, str(exc)
+            self._esc_done.emit(key, ok, "" if ok else text)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_esc_done(self, key: str, ok: bool, problem: str) -> None:
+        self._esc_busy = False
+        link = self._held_link
+        if link is None or link.key != key:
+            return  # closed meanwhile
+        if ok:
+            log.info("%s: gestures switched off with Esc", link.log_name())
+            self.close_held()
+            self._open_waiting_held()
+        else:  # say so, and leave the ring: the ball still makes gestures
+            log.warning("Esc: gestures not switched off: %s", problem)
+            self.ring.set_hint(("Esc: the gestures couldn't be switched off",))
 
     # -- what runs --
 
@@ -329,6 +401,7 @@ class HudController(QObject):
         # off: release the trackballs, so they stop sending events (or reopen them only for
         # switching layers by program); on: open them again
         self._update_running()
+        self._esc_update()  # "Esc closes the ring" switched on or off with a ring open
         self.settings_applied.emit(settings)
 
     # -- devices --
@@ -1597,6 +1670,14 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
         watcher.directoryChanged.connect(watch_apps)
         watcher.fileChanged.connect(watch_apps)
         app.aboutToQuit.connect(stop_apps)
+    if mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde":
+        from .hud_esc import KWinEscKey
+
+        esc = KWinEscKey()
+        if esc.ok:
+            ctl.esc = esc
+            esc.pressed.connect(ctl.esc_pressed)
+            app.aboutToQuit.connect(esc.stop)
     clipboard = None
 
     def watch_clipboard(_=None) -> None:  # "Copied" only while the guide shows things
