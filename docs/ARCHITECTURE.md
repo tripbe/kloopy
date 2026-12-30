@@ -231,7 +231,7 @@ capability byte and still jumps at once.
 │  ├── follow_layer.py    The window follows the active layer      │
 │  ├── guide_start.py     Is the background process needed? Start it│
 │  ├── guide_offer.py     The question before the guide's first start│
-│  ├── app_layers_dialog.py Rules: which program gets which layer    │
+│  ├── app_layers_page.py Rules: which program gets which layer      │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
 │  ├── handedness.py      Left hand: mirrored layout; defaults     │
 │  ├── explain.py         The "?" beside a setting, its window     │
@@ -240,7 +240,7 @@ capability byte and still jumps at once.
 │  ├── help_window.py     Help window (data/help), report text     │
 │  ├── reconnect.py       Same trackball back: keep the edits      │
 │  ├── saving.py          At once or on Save; undo                 │
-│  ├── settings_dialog.py Kloopy's own settings                    │
+│  ├── settings_page.py  Kloopy's own settings                     │
 │  ├── profile_library.py Saved profiles and backups: list, rename, │
 │  │                      copy, notes, which backups are old       │
 │  ├── backup_origin.py   Which trackball a backup is from         │
@@ -441,7 +441,7 @@ User opens app ──► hid_device.py enumerates /dev/hidraw* (or hidapi)
                   custom_tabs.py shows/hides its sections, pages.py the pages
 ```
 
-### Saving (`saving.py`, `settings_dialog.py`)
+### Saving (`saving.py`, `settings_page.py`)
 
 `saving_mode` (in `ui_state.json`) is `at_once` or `on_save`. Both use the same paths:
 

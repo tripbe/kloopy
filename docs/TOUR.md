@@ -10,7 +10,8 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 ![Basic mode](screenshots/basic-buttons.png)
 
 The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
-(A+), Profiles, Trackball Info and Firmware, with common actions as tiles, a search and sliders. **Expert** adds Macros
+(A+), Layers for programs, Profiles, Trackball Info, Firmware and Settings, with common actions as tiles, a search and
+sliders. **Expert** adds Macros
 and Tap / Hold, and every other setting and key code. The switch is at the top right and in
 Settings. It only changes what you see: nothing on the trackball changes, and basic mode names expert
 settings that are in use. The pictures below show expert mode.
@@ -92,7 +93,7 @@ The line under a tab marks the layer the trackball itself is on. With **Follow t
 window goes to that layer whenever it changes on the trackball. It waits while a window or menu is open or you
 are typing, and it only changes what you see. It needs the Kloopy firmware.
 
-**Saving is your choice**, in **Settings…**. *At once* (the default): every change is on the trackball
+**Saving is your choice**, on the **Settings** page. *At once* (the default): every change is on the trackball
 right away, sliders and numbers a moment after you let go, and Undo takes back any of them. *When I
 click Save*: changes wait in Kloopy, and a bar lists them, with Discard and Save on trackball.
 In both cases macros and tap/hold slots have a Save button of their own (**Save Macros**, **Save Slots**), so half a macro never lands on
@@ -255,7 +256,7 @@ are for another system, Kloopy offers **Switch to …** above the picture. It as
 preview, and remembers your answers on that computer. A backup is saved first, and Undo brings the old ones back.
 
 A trackball presses keys by their position, like a keyboard. On a computer with a German or French layout, for example, choose it
-in **Settings… → Keyboard layout for shortcuts**, so that Ctrl+Z on a button really is Ctrl+Z. Kloopy lists the
+under **Settings → Keyboard layout for shortcuts**, so that Ctrl+Z on a button really is Ctrl+Z. Kloopy lists the
 shortcuts this affects and asks first. The on-screen keyboard, the buttons and the search then show your keyboard's signs,
 such as Ö or <; the line below the on-screen keyboard says which layout is used. Text in macros has a layout of its own, on
 the Macros page.
@@ -457,7 +458,7 @@ and how its background process works: [GESTURE_GUIDE.md](GESTURE_GUIDE.md).
 Settings, under "Gesture guide"; there, "In the background" also decides whether it starts when you log in and what
 happens when you quit Kloopy.
 
-**Layers for programs** (experimental, KDE Plasma on Wayland only): Settings → **Layers for programs…** gives a program its
+**Layers for programs** (experimental, KDE Plasma on Wayland only): the page **Layers for programs** gives a program its
 own layer, for example Media for VLC. The trackball switches when the program comes to the front, and back when you
 leave it. A layer you chose with a button stays until the next program from the list. A short delay keeps Alt+Tab from
 switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
