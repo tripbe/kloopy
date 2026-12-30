@@ -38,6 +38,7 @@ class AppLayersDialogTests(unittest.TestCase):
         for p in (mock.patch.object(hud_apps, "rules_path", lambda: self.path),
                   mock.patch.object(installed_programs, "read", lambda *a: list(PROGRAMS)),
                   mock.patch.object(hud_settings, "settings_path", lambda: self.path.with_name("hud.json")),
+                  mock.patch.object(guide_start, "can_switch_here", lambda: self.here),
                   mock.patch("kloopy.platform_support.has_screen", return_value=True)):
             p.start()
             self.addCleanup(p.stop)
@@ -48,7 +49,7 @@ class AppLayersDialogTests(unittest.TestCase):
         self.started = []
 
     def open(self):
-        d = AppLayersDialog(self.win, works_here=lambda: self.here, running=lambda: self.running,
+        d = AppLayersDialog(self.win, running=lambda: self.running,
                             start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
         self.addCleanup(d.close)
         return d

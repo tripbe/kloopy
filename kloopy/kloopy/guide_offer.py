@@ -9,6 +9,7 @@ import logging
 from typing import Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import guide_start, platform_support
@@ -61,7 +62,11 @@ class GuideOffer(QFrame):
             preview = GuidePreview()
             preview.show_look(HudSettings())
             ratio = self.devicePixelRatioF()
-            pm = preview.grab().scaledToHeight(round(PICTURE * ratio), Qt.TransformationMode.SmoothTransformation)
+            pm = QPixmap(preview.size() * ratio)
+            pm.setDevicePixelRatio(ratio)
+            pm.fill(Qt.GlobalColor.transparent)
+            preview.render(pm, flags=QWidget.RenderFlag.DrawChildren)
+            pm = pm.scaledToHeight(round(PICTURE * ratio), Qt.TransformationMode.SmoothTransformation)
             pm.setDevicePixelRatio(ratio)
             self.picture.setPixmap(pm)
             preview.deleteLater()
@@ -108,10 +113,25 @@ class GuideOfferMixin:
 
     def _start_for_programs(self) -> None:
         """The process for the layers for programs, while the question about the guide is still open."""
-        if guide_start.hud_apps.switching_wanted():
-            if guide_start.prepare():
-                self.profile_store.update_ui_state(**{guide_start.QUESTION_KEY: True})
+        if guide_start.switching_wanted():
+            self._no_ring_unasked()
             guide_start.settle()
+
+    def _no_ring_unasked(self) -> None:
+        """Before the process starts for the programs, now or at login."""
+        if guide_start.prepare():
+            self.profile_store.update_ui_state(**{guide_start.QUESTION_KEY: True})
+
+    def set_login_start(self, on: bool) -> bool:
+        """The one login entry, for the guide and the layers for programs."""
+        try:
+            if on:
+                self._no_ring_unasked()
+            platform_support.set_autostart(on)
+        except (OSError, ValueError) as exc:
+            self._warn("Start at Login", str(exc))
+            return False
+        return True
 
     def _answer_guide(self, on: bool) -> None:
         self.guide_offer.hide()

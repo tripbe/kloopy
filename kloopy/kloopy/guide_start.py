@@ -16,9 +16,24 @@ from . import hud_apps, hud_settings, platform_support
 QUESTION_KEY = "guide_question_open"
 
 
+def can_switch_here() -> bool:
+    """The program in front is only known from KWin (hud_apps.KWinActiveApp)."""
+    return platform_support.wayland_session() and platform_support.desktop() == "kde"
+
+
+def switching_wanted() -> bool:
+    """There are rules for programs, and they work on this computer (the settings folder may come from another)."""
+    return can_switch_here() and hud_apps.switching_wanted()
+
+
 def hud_wanted() -> bool:
     """Something needs the background process."""
-    return hud_settings.load_settings().enabled or hud_apps.switching_wanted()
+    return hud_settings.load_settings().enabled or switching_wanted()
+
+
+def login_useful() -> bool:
+    """Starting at login makes sense. Unlike hud_wanted(), not while nobody has said yes to the guide."""
+    return guide_chosen() or switching_wanted()
 
 
 def guide_chosen() -> bool:

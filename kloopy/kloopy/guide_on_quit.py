@@ -69,7 +69,7 @@ class GuideOnQuitMixin:
         box = QMessageBox(self._visible_parent())
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle("Quit Kloopy")
-        switching = guide_start.hud_apps.switching_wanted()
+        switching = guide_start.switching_wanted()
         if guide_start.hud_settings.load_settings().enabled:
             box.setText("The gesture guide is still running")
             box.setInformativeText("It shows your gestures on the screen" + (

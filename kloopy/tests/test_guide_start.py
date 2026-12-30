@@ -19,6 +19,16 @@ from kloopy.hid_device import MockPloopyDevice
 from kloopy.main_window import MainWindow
 from kloopy.plain_text import QMessageBox
 from kloopy.profiles import ProfileStore
+from kloopy.settings_dialog import SettingsDialog
+
+
+class WhereItWorksTests(unittest.TestCase):
+    def test_only_kde_on_wayland(self):
+        for wayland, desktop, works in ((True, "kde", True), (False, "kde", False), (True, "gnome", False),
+                                        (False, "windows", False), (False, "macos", False)):
+            with mock.patch("kloopy.platform_support.wayland_session", return_value=wayland), \
+                    mock.patch("kloopy.platform_support.desktop", return_value=desktop):
+                self.assertEqual(guide_start.can_switch_here(), works)
 
 
 class GuideStartTests(unittest.TestCase):
@@ -33,6 +43,7 @@ class GuideStartTests(unittest.TestCase):
         self.patch("kloopy.hud_settings.settings_path", lambda: self.dir / "hud.json")
         self.patch("kloopy.hud_apps.rules_path", lambda: self.dir / "app_layers.json")
         self.patch("kloopy.platform_support.has_screen", return_value=True)
+        self.here = self.patch("kloopy.guide_start.can_switch_here", return_value=True)
         self.running = self.patch("kloopy.hud_settings_dialog.guide_running", return_value=False)
         self.start = self.patch("kloopy.platform_support.start_detached")
         self.login = self.patch("kloopy.platform_support.autostart_enabled", return_value=True)
@@ -127,6 +138,45 @@ class GuideStartTests(unittest.TestCase):
         self.rules(on=False)
         win._set_guide(False)
         self.set_login.assert_called_once_with(False)
+
+    def test_rules_from_another_computer(self):
+        """A copied settings folder on GNOME, X11, Windows or macOS: nothing runs for rules that can't work."""
+        self.here.return_value = False
+        self.rules()
+        guide_start.choose_guide(False)
+        self.assertFalse(guide_start.hud_wanted())
+        self.window()
+        self.start.assert_not_called()
+        guide_start.settle()
+        self.set_login.assert_called_with(False)
+        guide_start.choose_guide(True)
+        texts = []
+        with mock.patch.object(QMessageBox, "exec", lambda box: texts.append(box.informativeText())):
+            self.window()._ask_about_guide()
+        self.assertNotIn("programs", texts[0])
+
+    def test_login_box_in_the_settings(self):
+        self.login.return_value = False
+        win = self.window()
+
+        def box():
+            dlg = SettingsDialog(win)
+            self.addCleanup(dlg.deleteLater)
+            return dlg.chk_login
+
+        self.assertFalse(box().isEnabled())  # nobody has said yes to the guide
+        self.rules()
+        chk = box()
+        self.assertTrue(chk.isEnabled())
+        self.set_login.side_effect = lambda on: setattr(self.login, "return_value", on)
+        chk.click()
+        self.assertTrue(chk.isChecked() and box().isChecked())
+        self.assertFalse(self.enabled())  # no ring at the next login
+        self.set_login.side_effect = OSError("no")
+        with mock.patch.object(win, "_warn") as warn:
+            chk.click()
+        warn.assert_called_once()
+        self.assertTrue(chk.isChecked())
 
     def test_question_on_quitting_fits(self):
         win = self.window()

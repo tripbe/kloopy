@@ -30,11 +30,6 @@ ICON = 22
 START_S = 5  # the background process needs a moment
 
 
-def can_switch_here() -> bool:
-    """The guide learns the program in front only from KWin (hud.py)."""
-    return platform_support.wayland_session() and platform_support.desktop() == "kde"
-
-
 class LayerChoice(QComboBox):
     """The layers of this trackball. A rule keeps its own way of saying it (a name, a number, or a layer this
     trackball doesn't have) until another one is chosen."""
@@ -118,12 +113,11 @@ class AddProgramDialog(QDialog):
 
 
 class AppLayersDialog(QDialog):
-    def __init__(self, win, *, works_here: Callable[[], bool] = can_switch_here,
-                 running: Callable[[], bool] = guide_running,
+    def __init__(self, win, *, running: Callable[[], bool] = guide_running,
                  start: Callable[[], None] = lambda: platform_support.start_detached(platform_support.hud_command()),
                  programs: Optional[Callable[[], Sequence[Program]]] = None) -> None:
         super().__init__(win)
-        self._win, self._works_here, self._running, self._start = win, works_here, running, start
+        self._win, self._running, self._start = win, running, start
         self._starting = -float("inf")
         self.setWindowTitle("Layers for Programs")
         own = win.layer_names_store.get(win.model.model_id, win._names_of)
@@ -183,6 +177,7 @@ class AppLayersDialog(QDialog):
         self.chk_message = QCheckBox("Show a short message when the layer was switched")
         for w in (self.chk_ask, self.chk_message):
             v.addWidget(w)
+        v.addWidget(muted("To have this as soon as you log in: Settings › In the background."))
         self.spin_delay.valueChanged.connect(lambda s: self._save(delay_ms=round(s * 1000)))
         self.chk_on.toggled.connect(lambda on: self._save(on=on))
         self.chk_ask.toggled.connect(lambda on: self._save(ask=on))
@@ -204,7 +199,7 @@ class AppLayersDialog(QDialog):
         self._timer.timeout.connect(self.show_problem)
         self._timer.start()
         self.show_problem()
-        self.resize(520, 560)
+        self.resize(520, 590)
 
     # -- the rules --
 
@@ -304,12 +299,11 @@ class AppLayersDialog(QDialog):
 
     def _settle(self) -> None:
         """The first rule starts the background process; with none left it needn't start at login any more."""
-        if not self._works_here():
+        if not guide_start.can_switch_here():
             return
         try:
-            wanted = hud_apps.switching_wanted()
-            if wanted and guide_start.prepare():  # no ring just because of a rule
-                self._win.profile_store.update_ui_state(**{guide_start.QUESTION_KEY: True})
+            if guide_start.switching_wanted():
+                self._win._no_ring_unasked()
             if guide_start.settle(self._running, self._start):
                 self._starting = time.monotonic()
         except (OSError, ValueError) as exc:
@@ -351,10 +345,10 @@ class AppLayersDialog(QDialog):
 
     def show_problem(self) -> None:
         text, button = "", ""
-        if not self._works_here():
+        if not guide_start.can_switch_here():
             text = "This works only in KDE Plasma on Wayland for now. You can fill in the list, but nothing " \
                    "switches on this computer."
-        elif hud_apps.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
+        elif guide_start.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
             text, button = "Kloopy's background program does the switching, and it isn't running.", "Start it"
         elif not self._win._no_trackball and not self._win._fw_has("can_set_layer"):
             text = "The firmware on this trackball can't switch layers from the computer. A newer one is on the " \
