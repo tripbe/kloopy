@@ -306,9 +306,7 @@ class PagesMixin:
             self._refresh_canvas_and_summary()
         self._update_expert_note()
         if self.page == "gestures":
-            from .hud import load_settings
-
-            self.custom_fw_panel.chk_guide.setChecked(load_settings().enabled)
+            self._show_guide_choice()
         self._refresh_basic()
         if self.page == "profiles":
             self._offer_copy()
@@ -614,17 +612,6 @@ class PagesMixin:
                                         self._fw_has("has_ball_keys"))
         self.picker.tiles.set_current(code, gesture, wheel_turn=target in ("cw", "ccw"))
         self.picker.set_selection((layer, col, target), title, note)
-
-    def _set_guide(self, on: bool) -> None:
-        """The gesture guide's own on/off setting; a running guide follows it."""
-        from . import hud, platform_support
-        from .hud_settings_dialog import guide_running
-
-        settings = hud.load_settings()
-        settings.enabled = on
-        hud.save_settings(settings)
-        if on and platform_support.has_screen() and not guide_running():
-            platform_support.start_detached(platform_support.hud_command())
 
     def _unused_layers(self) -> Set[int]:
         """Layers basic mode leaves out: empty and unnamed ones, and the base layer for the other

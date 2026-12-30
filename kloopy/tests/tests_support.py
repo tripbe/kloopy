@@ -64,6 +64,12 @@ from kloopy import keyboard_layouts  # noqa: E402
 real_detect_layout = keyboard_layouts.detect
 keyboard_layouts.detect = lambda: None
 
+# Nor may they take the real guide out of the login programs.
+from kloopy import guide_start  # noqa: E402
+
+real_remove_login_entry = guide_start.remove_login_entry
+guide_start.remove_login_entry = lambda: None
+
 # Nor must they read which programs are installed here.
 from kloopy import platform_support  # noqa: E402
 

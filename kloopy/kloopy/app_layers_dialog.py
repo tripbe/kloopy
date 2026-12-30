@@ -1,4 +1,4 @@
-"""The window "Layers for programs": which layer the gesture guide switches to when a program comes to the front.
+"""The window "Layers for programs": which layer the trackball switches to when a program comes to the front.
 
 It only edits app_layers.json (hud_apps.py); the guide reads the file again and does the switching. Nothing is
 written to the trackball. Program names and ids stay in this window: no logs, no reports.
@@ -7,6 +7,7 @@ written to the trackball. Program names and ids stay in this window: no logs, no
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -15,10 +16,9 @@ from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QVBoxLayout, QWidget)
 
-from . import hud_apps, platform_support
+from . import guide_start, hud_apps, platform_support
 from .basic_ui import WrappedLabel, muted, short_file_name
 from .hud_apps import AppRules, Layer
-from .hud_settings import load_settings
 from .hud_settings_dialog import guide_running
 from .icon_chooser import icon_from_image
 from .installed_programs import Program
@@ -27,6 +27,7 @@ from .program_picker import ProgramPicker
 from .ring_icons import IconLoader
 
 ICON = 22
+START_S = 5  # the background process needs a moment
 
 
 def can_switch_here() -> bool:
@@ -123,11 +124,14 @@ class AppLayersDialog(QDialog):
                  programs: Optional[Callable[[], Sequence[Program]]] = None) -> None:
         super().__init__(win)
         self._win, self._works_here, self._running, self._start = win, works_here, running, start
+        self._starting = -float("inf")
         self.setWindowTitle("Layers for Programs")
         own = win.layer_names_store.get(win.model.model_id, win._names_of)
         self.layers = [(own.get(i, ""), name.removeprefix(f"L{i}: ")) for i, name in enumerate(win.layer_names)]
         v = QVBoxLayout(self)
-        v.addWidget(WrappedLabel("When one of these programs comes to the front, the trackball switches to its layer."))
+        self.chk_on = QCheckBox("Switch the layer when one of these programs comes to the front")
+        self.chk_on.setToolTip("Works with or without the gesture guide on the screen. Off keeps the list.")
+        v.addWidget(self.chk_on)
 
         self.problem = QFrame()
         self.problem.setFrameShape(QFrame.Shape.StyledPanel)
@@ -180,6 +184,7 @@ class AppLayersDialog(QDialog):
         for w in (self.chk_ask, self.chk_message):
             v.addWidget(w)
         self.spin_delay.valueChanged.connect(lambda s: self._save(delay_ms=round(s * 1000)))
+        self.chk_on.toggled.connect(lambda on: self._save(on=on))
         self.chk_ask.toggled.connect(lambda on: self._save(ask=on))
         self.chk_message.toggled.connect(lambda on: self._save(message=on))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -256,6 +261,7 @@ class AppLayersDialog(QDialog):
         self.other_row.addWidget(self.cmb_other, stretch=1)
         self.btn_add.setEnabled(len(self.rules.apps) < hud_apps.MAX_RULES)
         for w, set_to, value in ((self.spin_delay, self.spin_delay.setValue, self.rules.delay_ms / 1000),
+                                 (self.chk_on, self.chk_on.setChecked, self.rules.on),
                                  (self.chk_ask, self.chk_ask.setChecked, self.rules.ask),
                                  (self.chk_message, self.chk_message.setChecked, self.rules.message)):
             w.blockSignals(True)
@@ -293,7 +299,22 @@ class AppLayersDialog(QDialog):
             self.reload()
             return False
         self.rules = new
+        self._settle()
         return True
+
+    def _settle(self) -> None:
+        """The first rule starts the background process; with none left it needn't start at login any more."""
+        if not self._works_here():
+            return
+        try:
+            wanted = hud_apps.switching_wanted()
+            if wanted and guide_start.prepare():  # no ring just because of a rule
+                self._win.profile_store.update_ui_state(**{guide_start.QUESTION_KEY: True})
+            if guide_start.settle(self._running, self._start):
+                self._starting = time.monotonic()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Layers for Programs", f"Starting the switching didn't work: {exc}")
+        self.show_problem()
 
     def _set(self, app_id: str, layer: Optional[Layer]) -> None:
         if layer is not None:
@@ -333,10 +354,8 @@ class AppLayersDialog(QDialog):
         if not self._works_here():
             text = "This works only in KDE Plasma on Wayland for now. You can fill in the list, but nothing " \
                    "switches on this computer."
-        elif not load_settings().enabled:
-            text, button = "The gesture guide does the switching, and it is paused.", "Gesture guide settings…"
-        elif not self._running():
-            text, button = "The gesture guide does the switching, and it isn't running.", "Start the guide"
+        elif hud_apps.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
+            text, button = "Kloopy's background program does the switching, and it isn't running.", "Start it"
         elif not self._win._no_trackball and not self._win._fw_has("can_set_layer"):
             text = "The firmware on this trackball can't switch layers from the computer. A newer one is on the " \
                    "Firmware page."
@@ -346,14 +365,4 @@ class AppLayersDialog(QDialog):
         self.problem.setVisible(bool(text))
 
     def _solve(self) -> None:
-        if load_settings().enabled:
-            self._start()
-            self.btn_problem.setEnabled(False)  # it takes a moment
-            QTimer.singleShot(3000, self._look_again)
-        else:
-            self._win._open_hud_settings()
-            self.show_problem()
-
-    def _look_again(self) -> None:
-        self.btn_problem.setEnabled(True)
-        self.show_problem()
+        self._settle()

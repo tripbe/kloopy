@@ -25,7 +25,7 @@ from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_settings_dialog import HudSettingsDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
-from kloopy import platform_support  # noqa: E402
+from kloopy import hud_settings, platform_support  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, LedSettings, color_name  # noqa: E402
 from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
@@ -870,14 +870,17 @@ class PagesTests(unittest.TestCase):
 
     def test_guide_switch(self):
         win = self.window(BASIC)
-        with mock.patch("kloopy.hud.save_settings") as save, \
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("kloopy.hud_settings.settings_path", lambda: Path(tmp) / "hud.json"), \
+                mock.patch("kloopy.hud_apps.rules_path", lambda: Path(tmp) / "app_layers.json"), \
                 mock.patch("kloopy.hud_settings_dialog.guide_running", return_value=False), \
                 mock.patch("kloopy.platform_support.has_screen", return_value=True), \
                 mock.patch("kloopy.platform_support.start_detached") as start:
             win._set_guide(False)
-            self.assertFalse(save.call_args[0][0].enabled)
+            self.assertFalse(hud_settings.load_settings().enabled)
             start.assert_not_called()
             win._set_guide(True)
+            self.assertTrue(hud_settings.load_settings().enabled)
             start.assert_called_once()
 
 

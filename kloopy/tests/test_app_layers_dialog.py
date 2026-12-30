@@ -12,12 +12,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tests_support import qt_app  # noqa: E402
 
-from kloopy import hud_apps, installed_programs
+from kloopy import guide_start, hud_apps, hud_settings, installed_programs
 from kloopy.app_layers_dialog import AddProgramDialog, AppLayersDialog, LayerChoice
 from kloopy.devices import MODELS_BY_ID
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.hud_apps import AppRules, load_rules, save_rules
-from kloopy.hud_settings import HudSettings
 from kloopy.installed_programs import Program
 from kloopy.main_window import MainWindow
 from kloopy.profiles import ProfileStore
@@ -36,20 +35,21 @@ class AppLayersDialogTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "app_layers.json"
-        self.settings = HudSettings()
         for p in (mock.patch.object(hud_apps, "rules_path", lambda: self.path),
                   mock.patch.object(installed_programs, "read", lambda *a: list(PROGRAMS)),
-                  mock.patch("kloopy.app_layers_dialog.load_settings", lambda *a: self.settings)):
+                  mock.patch.object(hud_settings, "settings_path", lambda: self.path.with_name("hud.json")),
+                  mock.patch("kloopy.platform_support.has_screen", return_value=True)):
             p.start()
             self.addCleanup(p.stop)
         self.dev = MockPloopyDevice(model=MODELS_BY_ID["aplus"])
         self.win = MainWindow(device=self.dev, store=ProfileStore(base_dir=Path(tmp.name) / "cfg"))
         self.addCleanup(self.win.close)
         self.here = self.running = True
+        self.started = []
 
     def open(self):
         d = AppLayersDialog(self.win, works_here=lambda: self.here, running=lambda: self.running,
-                            start=lambda: setattr(self, "running", True), programs=lambda: PROGRAMS)
+                            start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
         self.addCleanup(d.close)
         return d
 
@@ -116,20 +116,47 @@ class AppLayersDialogTests(unittest.TestCase):
         self.assertTrue(d.problem.isHidden())
         self.running = False
         d.show_problem()
+        self.assertTrue(d.problem.isHidden())  # nothing to switch yet
+        save_rules(AppRules({"tool": 1}, 0))
+        d.show_problem()
         self.assertIn("isn't running", d.lbl_problem.text())
         d.btn_problem.click()
-        self.assertTrue(self.running)
-        self.settings.enabled = False
+        self.assertEqual(self.started, [1])
+        self.assertTrue(d.problem.isHidden())  # it takes a moment
+        d._starting -= 60
         d.show_problem()
-        self.assertIn("paused", d.lbl_problem.text())
+        self.assertFalse(d.problem.isHidden())
         self.here = False
         d.show_problem()
         self.assertIn("KDE Plasma on Wayland", d.lbl_problem.text())
-        self.here = self.settings.enabled = True
+        self.here = self.running = True
         self.dev.can_set_layer = False
         self.win.reconnect_device()
         d.show_problem()
         self.assertIn("firmware", d.lbl_problem.text())
+
+    def test_the_first_rule_starts_the_process_without_a_ring(self):
+        self.running = False
+        d = self.open()
+        self.assertEqual(self.started, [])
+        d.add_rule("tool", 1)
+        self.assertEqual(self.started, [1])
+        self.assertFalse(hud_settings.load_settings().enabled)
+        self.assertTrue(guide_start.question_open(self.win.profile_store.load_ui_state()))
+        self.running = True
+        with mock.patch.object(guide_start, "remove_login_entry") as gone:
+            d.chk_message.click()
+            gone.assert_not_called()
+            d.chk_on.click()
+            gone.assert_called_once()
+        self.assertEqual((load_rules().on, load_rules().apps), (False, {"tool": 1}))
+        self.assertEqual(self.started, [1])
+
+    def test_elsewhere_nothing_is_started(self):
+        self.running = self.here = False
+        self.open().add_rule("tool", 1)
+        self.assertEqual(self.started, [])
+        self.assertFalse(hud_settings.settings_path().exists())
 
     def test_damaged_file(self):
         self.path.write_text("{")

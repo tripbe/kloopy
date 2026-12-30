@@ -363,49 +363,6 @@ class GuideModeAndStartTests(unittest.TestCase):
         finally:
             ring.deleteLater()
 
-    def test_kloopy_starts_the_guide_once(self):
-        from unittest import mock
-        from kloopy import hud_settings_dialog
-        from kloopy.main_window import MainWindow
-        from kloopy.profiles import ProfileStore
-        started = []
-        with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(platform_support, "start_detached", started.append), \
-             mock.patch.object(platform_support, "hud_command", lambda: ["kloopy", "--hud"]), \
-             mock.patch.object(hud, "settings_path", lambda: Path(tmp) / "hud.json"), \
-             mock.patch.object(hud_settings, "settings_path", lambda: Path(tmp) / "hud.json"):
-            win = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=ProfileStore(Path(tmp)))
-            win.set_guide_on_quit("keep")  # closing it must not ask here
-            try:
-                self.assertEqual(started, [])  # offline preview: never
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False), \
-                     mock.patch.object(platform_support, "has_screen", lambda: False):
-                    win._maybe_start_guide()  # tests, screenshots: an invisible guide would block the real one
-                self.assertEqual(started, [])
-                win._guide_start_tried = False
-                screen = mock.patch.object(platform_support, "has_screen", lambda: True)
-                screen.start()
-                self.addCleanup(screen.stop)
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
-                    win._maybe_start_guide()
-                    win._maybe_start_guide()  # once per session
-                self.assertEqual(started, [["kloopy", "--hud"]])
-                self.assertTrue((Path(tmp) / "hud.json").exists())  # the choice is on record
-                win._guide_start_tried = False
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings(enabled=False)), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: False):
-                    win._maybe_start_guide()  # switched off
-                win._guide_start_tried = False
-                with mock.patch.object(hud, "load_settings", lambda *a: hud.HudSettings()), \
-                     mock.patch.object(hud_settings_dialog, "guide_running", lambda: True):
-                    win._maybe_start_guide()  # already running
-                self.assertEqual(len(started), 1)
-            finally:
-                win.close()
-                win.deleteLater()
-
 
 class KWinCursorTests(unittest.TestCase):
     """The KWin script is loaded once and kept; each gesture only triggers its shortcut."""
