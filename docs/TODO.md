@@ -10,14 +10,44 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   layouts; a thorough code review with its findings fixed before the release. All parts were
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
-- **0.9:** cleanup (duplicate code, very large files). Two new features: a plugin
-  system for desktops and systems, and messages for buttons (both below). Themes and icons for the gesture ring (below). In the firmware: separate vertical speed and
-  a steadier speed measurement for the acceleration (below).
+- **0.8.1** is skipped (decided 2026-12-30); its fixes are in 0.8.9.
+- **0.8.9** (everything that was planned for 0.9): the fixes and improvements from the review of 2026-12-30 (next section);
+  cleanup (duplicate code, very large files); a plugin system for desktops and systems, and messages for buttons; themes
+  and icons for the gesture ring. In the firmware: separate vertical speed and a steadier speed measurement for the
+  acceleration (all below).
+- **0.9:** free, for one more large pre-release if it is needed.
 - **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
 - **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
   collection of their own.
+
+## Review of firmware manager, profiles and keyboards (0.8.9, agreed 2026-12-30)
+
+Fixes first:
+
+- Restoring a backup is exact: macros and names added later go, and the preview shows it.
+- "Save Current…" and Export never leave out macros silently.
+- Export for usevia.app: say that macros and their text are in the file, and offer to leave them out.
+- KDE mouse settings in a file: shown under "What changes", with a choice; off for files from others.
+- Flashing from firmware that isn't Kloopy's: the right steps before Flash.
+- Build recipes: never replace another one silently; a changed recipe doesn't keep the old name.
+- Firmware backups: date and trackball name in the list.
+- Recording a shortcut: keys such as ö or < are recorded, or Kloopy says why not.
+- File preview: macro text in the macro's own keyboard layout.
+- Wrong texts on the firmware pages.
+
+Then:
+
+- The on-screen keyboard, buttons and search show what the chosen layout types (ö, ß, @, €), with the extra key next to
+  the left Shift. What is stored stays the same (DECISIONS 22).
+- The layout in effect below the keyboard, with a way to change it; unknown layouts are named as such.
+- Backups: which trackball, and what differs from now. Replace a profile instead of adding a new one.
+- "Update…" says what is new in the firmware.
+- Layer files take the Tap / Hold slots they use along.
+- Mac names (Option, Cmd) everywhere on a Mac.
+- Cloud builds: cope with a lost connection, and Cancel stops the build on GitHub or says that it goes on.
+- Carry a profile over to another model (A+, Nano 2, Adept): choose which button becomes which, see it in the preview.
 
 ## "Copied" message in the gesture guide (built for 0.8)
 
@@ -26,10 +56,10 @@ clipboard changed; it never reads what was copied. KDE Plasma (Klipper's signal)
 macOS tell nobody. Left:
 
 - Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
-  The button event planned for 0.9 (next section) would solve it.
+  The button event planned for 0.8.9 (next section) would solve it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
 
-## Themes for the gesture ring (0.9, agreed 2026-12-30)
+## Themes for the gesture ring (0.8.9, agreed 2026-12-30)
 
 - A theme is a small JSON file: a name, colours, transparency, corner radius, line width and font. Values only, no code or
   pictures, so that files from others are safe. What a file leaves out is worked out from background, text and highlight.
@@ -38,7 +68,7 @@ macOS tell nobody. Left:
 - Today's themes and the custom colours stay exactly as they are.
 - Later, not agreed: the same theme for the gesture wheel in Kloopy, animations.
 
-## Icons in the gesture ring (0.9, agreed 2026-12-30)
+## Icons in the gesture ring (0.8.9, agreed 2026-12-30)
 
 - **Programs** (macros made with "Open a program"): the icon installed on this computer. Kloopy ships no program logos:
   they are trademarks. Linux: `Icon=` of the .desktop file and the icon theme; Windows and macOS: the program's own icon.
@@ -51,7 +81,7 @@ macOS tell nobody. Left:
   logs: installed programs are personal.
 - No new firmware.
 
-## Pointer: separate vertical speed, steadier speed measurement (0.9, firmware, agreed 2026-12-30)
+## Pointer: separate vertical speed, steadier speed measurement (0.8.9, firmware, agreed 2026-12-30)
 
 Ideas from Raw Accel's guide, no code from there.
 
@@ -65,7 +95,7 @@ Ideas from Raw Accel's guide, no code from there.
 - Also: `MockPloopyDevice`, profiles, backups, import and export, Undo, "Put back", and the Acceleration exercise.
 - Test on Linux and Windows with the system's own acceleration off.
 
-## Messages for buttons in the gesture guide (0.9, agreed 2026-12-29)
+## Messages for buttons in the gesture guide (0.8.9, agreed 2026-12-29)
 
 A button can show a short text of your own in the guide when pressed, such as "Copy" or "Screenshot", the way "Copied"
 is shown.
@@ -78,7 +108,7 @@ is shown.
 - **To solve:** Tap / Hold, so that the text fits what was really sent. The text means "pressed", not "it worked": "Muted"
   would also show when the sound comes back.
 
-## Plugins for desktops and systems (0.9, idea of 2026-12-29)
+## Plugins for desktops and systems (0.8.9, idea of 2026-12-29)
 
 What differs between KDE, GNOME, Windows and macOS (shortcuts, tiling, launchers, clipboard, pointer settings) as
 separate parts, instead of spread through the app. To decide first: only parts that come with Kloopy, or also other
@@ -180,7 +210,7 @@ a value and three with the own one; rounds with other DPI etc. aren't mixed. Sto
 From Raw Accel's guide (ideas only, no code; agreed 2026-12-29): a live dot on the acceleration curve, and a first Offset
 from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`. Measured only with
 KDE's flat profile, or on Windows with "Enhance pointer precision" off and the speed in the middle. To check on real
-trackballs. Planned for 0.9, needs firmware: separate vertical speed and averaging the measured speed (section below). Not planned:
+trackballs. Planned for 0.8.9, needs firmware: separate vertical speed and averaging the measured speed (section below). Not planned:
 other curves.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):

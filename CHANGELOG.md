@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.8.1 (not released yet)
+## 0.8.9 (not released yet)
 
 - **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as
   Ctrl+End, Win+S as Ctrl+S and Win+Left as Home, after "Convert for Another System…" and also with "Switch to …". Kloopy
