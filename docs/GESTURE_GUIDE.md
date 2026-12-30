@@ -185,8 +185,7 @@ take it, the ring says so and stays, and other programs get Esc back. Setting: *
 The ring held open stays fully visible for as long as it is on, and with Esc taken it says
 "Esc to end" under the layer. Any trackball button ends learning and practice; it ends Gestures
 on / off only with that setting in Kloopy, and not on a layer that makes the gestures itself (its
-buttons keep working). With the setting the line says "Any button to end", or "Esc or any button
-to end". **Fade the ring held open while the ball
+buttons keep working). With the setting the line says "Any button to end" (Esc works too). **Fade the ring held open while the ball
 rests** (off by default) turns it see-through after 2 seconds without movement, to 55 %, so it
 is still plainly on; the next movement brings it back at once.
 

@@ -148,8 +148,8 @@ APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement (HudSettings.held_faint)
 HELD_FAINT = 0.55    # ... to this share of its opacity: see-through, but still plainly on
 ESC_HINT = ("Esc to end",)
-BUTTON_HINT = ("Any button to end",)        # ... when any trackball button ends it (extras.button_ends_gestures)
-ESC_BUTTON_HINT = ("Esc or any button to end",)  # the line in a ring held open by Gestures on / off, when Esc is taken
+BUTTON_HINT = ("Any button to end",)  # ... when any trackball button ends it (extras.button_ends_gestures);
+# then Esc isn't named as well: the longer line touched the boxes below it in small rings  # the line in a ring held open by Gestures on / off, when Esc is taken
 LEARN_HINTS = {      # the line in a ring held open for learning (the pointer stands still)
     AUTO_LEARN: ("Learning: press any trackball button to stop",),
     AUTO_PRACTICE: ("Learning: press any trackball button to stop", "Practice: nothing is carried out"),
@@ -1323,7 +1323,7 @@ class HudController(QObject):
         # the firmware's button_ends_gestures(): not where the layer makes the gestures, nor in a ball mode
         button = (link is not None and link.button_ends and self._held_layer not in link.gesture_layers
                   and not getattr(link, "ball_mode", 0))
-        return ESC_BUTTON_HINT if esc and button else ESC_HINT if esc else BUTTON_HINT if button else ()
+        return BUTTON_HINT if button else ESC_HINT if esc else ()
 
 
 def learning_text(ok: bool, name: str, on: bool) -> str:
