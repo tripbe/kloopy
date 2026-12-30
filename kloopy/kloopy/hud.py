@@ -73,6 +73,7 @@ from .devices import GESTURE_ARROWS, key_in_effect, layer_gesture_codes, names_i
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 
 log = logging.getLogger("kloopy.hud")
+_SIGNS_LOCK = threading.RLock()  # keycodes' key signs are one setting per process (DeviceLink.key_signs)
 
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
@@ -636,6 +637,21 @@ class DeviceLink:
         log.info("%s: keyboard layout for shortcuts changed", self.log_name())
         return True
 
+    def key_signs(self):
+        """While making this trackball's labels: name the keys as on its keyboard layout (Ö
+        for ; on a German one). One setting for the process, so taken under a lock: two
+        trackballs on different layouts each get their own."""
+        from contextlib import contextmanager
+
+        from .keyboard_layouts import signs_of
+
+        @contextmanager
+        def signs():
+            with _SIGNS_LOCK, signs_of(getattr(self.device, "key_layout", None) or "us"):
+                yield
+
+        return signs()
+
     def refresh_labels(self) -> None:
         self.labels_at = time.monotonic()
         self.apply_key_layout()  # changed in Kloopy meanwhile: the names follow
@@ -654,7 +670,8 @@ class DeviceLink:
             col = self.device.model.gesture_cells_col
             self.cells = [row[col:col + 8] for row in self.keymap]
         else:
-            self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
+            with self.key_signs():
+                self.labels = [gesture_label(k, self.macro_names) for k in g.keycodes[:8]]
         self.codes = list(g.keycodes[:8])  # the gestures' keycodes (firmware without per-layer cells)
         tel = self.telemetry
         if tel is not None and tel.has(CAP_LEDS):
@@ -684,6 +701,11 @@ class DeviceLink:
         return base_layer(self.device.model, self.wheel_cfg)
 
     def picture(self, layer: int, width: int, height: int, theme: Optional[RingTheme] = None):
+        """The picture for the panel, its keys named as on this trackball's keyboard layout."""
+        with self.key_signs():
+            return self._picture(layer, width, height, theme)
+
+    def _picture(self, layer: int, width: int, height: int, theme: Optional[RingTheme] = None):
         """The trackball as Kloopy draws it (canvas.TrackballCanvas), with `layer`'s actions
         (transparent buttons from the layer below that is on), its wheel turning and colour, in the guide's theme,
         for the panel beside the ring. A QPixmap of width x height."""
@@ -755,14 +777,15 @@ class DeviceLink:
         base = self.base_layer
         names = names_in_effect(rows, layer, self.action_names, base) if rows else {}
         out = []
-        for c in range(model.real_cols):
-            kc = key_in_effect(rows, layer, c, base)[0] if rows else 0
-            if QK_TO <= kc <= QK_TO | 0x1F:
-                action, keys = self.layer_title(kc & 0x1F), "Switch layer"
-            else:
-                action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(c, ""))
-            out.append((f"#{c + 1} {model.buttons[c].name}", action, keys))
-        return out + self.wheel_rows(layer)
+        with self.key_signs():
+            for c in range(model.real_cols):
+                kc = key_in_effect(rows, layer, c, base)[0] if rows else 0
+                if QK_TO <= kc <= QK_TO | 0x1F:
+                    action, keys = self.layer_title(kc & 0x1F), "Switch layer"
+                else:
+                    action, keys = gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(c, ""))
+                out.append((f"#{c + 1} {model.buttons[c].name}", action, keys))
+            return out + self.wheel_rows(layer)
 
     def layer_title(self, layer: int) -> str:
         return self.layer_names.get(layer) or f"Layer {layer}"
@@ -796,12 +819,13 @@ class DeviceLink:
         """The outer band's labels: for the directions the firmware says have a long action
         now (START/AUTO long_dirs); ("", "") for the others."""
         out = []
-        for d in range(8):
-            kc = self.long_code(layer, d) if d in dirs else 0
-            if QK_TO <= kc <= QK_TO | 0x1F:
-                out.append((self.layer_title(kc & 0x1F), "Switch layer"))
-            else:
-                out.append(gesture_label(kc, self.macro_names) if kc else ("", ""))
+        with self.key_signs():
+            for d in range(8):
+                kc = self.long_code(layer, d) if d in dirs else 0
+                if QK_TO <= kc <= QK_TO | 0x1F:
+                    out.append((self.layer_title(kc & 0x1F), "Switch layer"))
+                else:
+                    out.append(gesture_label(kc, self.macro_names) if kc else ("", ""))
         return out
 
     def labels_for(self, layer: int) -> List[Tuple[str, str]]:
@@ -812,11 +836,12 @@ class DeviceLink:
         out = []
         base = self.base_layer
         names = names_in_effect(self.cells, layer, self.action_names, base)
-        for d, kc in enumerate(layer_gesture_codes(self.cells, layer, base)):
-            if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
-                out.append((self.layer_title(kc & 0x1F), "Switch layer"))
-            else:
-                out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(d, "")))
+        with self.key_signs():
+            for d, kc in enumerate(layer_gesture_codes(self.cells, layer, base)):
+                if QK_TO <= kc <= QK_TO | 0x1F:  # Switch to Layer n: show the layer's name
+                    out.append((self.layer_title(kc & 0x1F), "Switch layer"))
+                else:
+                    out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(d, "")))
         return out
 
     want_icons = False  # the guide shows icons: read which programs the macros open
