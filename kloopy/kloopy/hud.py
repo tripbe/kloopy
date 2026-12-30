@@ -221,6 +221,8 @@ class HudController(QObject):
         self._app_choice = AppLayerChoice()
         self._app_waiting = False  # the app changed during a gesture: switch once it is over
         self._app_problems: set = set()  # each problem is logged once
+        self._app_busy: set = set()   # trackballs with a switch under way (at most one each)
+        self._app_again: set = set()  # ... whose app changed meanwhile: decide again when it is done
         self._app_switched.connect(self._app_done)
 
     def start(self) -> None:
@@ -345,6 +347,9 @@ class HudController(QObject):
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
                 continue
+            if key in self._app_busy:  # one switch at a time: the newest app is decided after it
+                self._app_again.add(key)
+                continue
             layer = self._app_choice.target(key, self.app_rules, self._app_ids, link.active_layer,
                                             link.layer_names)
             info = getattr(link.device, "info", None)
@@ -360,6 +365,7 @@ class HudController(QObject):
                     self._app_done(key, layer, False, str(exc))
                 continue
             path = getattr(link.device, "device_path", None)
+            self._app_busy.add(key)
 
             def work(key=key, layer=layer, path=path) -> None:
                 from .hud_apps import switch_layer
@@ -375,6 +381,9 @@ class HudController(QObject):
             self._apply_app_layers()
 
     def _app_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
+        self._app_busy.discard(key)
+        again = key in self._app_again
+        self._app_again.discard(key)
         link = self.links.get(key)
         if link is None:
             return
@@ -382,12 +391,14 @@ class HudController(QObject):
             if problem not in self._app_problems:
                 self._app_problems.add(problem)
                 log.warning("Layer for the app in front: %s", problem)
-            return
-        self._app_choice.switched(key, layer)
-        if link.active_layer != layer:
-            link.active_layer = layer
-            self.layer_changed.emit(link)
-        log.info("%s: layer %d for the app in front", link.log_name(), layer)
+        else:
+            self._app_choice.switched(key, layer)
+            if link.active_layer != layer:
+                link.active_layer = layer
+                self.layer_changed.emit(link)
+            log.info("%s: layer %d for the app in front", link.log_name(), layer)
+        if again:  # another app came to the front meanwhile: from its ids, now
+            self._apply_app_layers()
 
     def settings_for(self, link: Optional[DeviceLink]) -> HudSettings:
         """The settings for this trackball (its own values on top of those for all)."""
@@ -523,6 +534,8 @@ class HudController(QObject):
 
     def _drop(self, key: str, exc: Exception) -> None:
         link = self.links.pop(key, None)
+        self._app_busy.discard(key)
+        self._app_again.discard(key)
         log.info("Trackball %s gone: %s", link.log_name() if link is not None else "", exc)
         self._auto_seen.pop(key, None)
         if self._auto_mode.pop(key, AUTO_OFF) in LEARN_HINTS:
