@@ -1608,9 +1608,19 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                                  "Unplug the trackball, plug it in again and try once more.")
 
     def _current_macros(self) -> Optional[List[MacroSlot]]:
-        """Saved macros for profiles/backups; None when there are none to keep."""
-        slots = self.macro_editor.saved_slots()
-        return slots if any(s.steps or s.name for s in slots) else None
+        """Saved macros for profiles/backups, all of them, also the empty ones; None: not known, or
+        the trackball has no room for any."""
+        return self.macro_editor.saved_slots() if self._macro_count and not self._macros_unread else None
+
+    def _macros_or_ask(self, title: str) -> bool:
+        """Before saving a file: False when the macros can't be read and the user doesn't want it without."""
+        try:
+            self._need_macros()
+            return True
+        except HidDeviceError:
+            return QMessageBox.question(
+                self, title, "The macros on the trackball couldn't be read, so they would be missing in the file.\n"
+                             "Save it without them?") == QMessageBox.StandardButton.Yes
 
     def _write_macros(self, slots: List[MacroSlot]) -> None:
         """Write macros (padded/trimmed to the device's slot count) and show them."""
@@ -3312,6 +3322,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self._rebuild_tray_menu()
 
     def _save_profile(self) -> None:
+        if not self._macros_or_ask("Save Profile"):
+            return
         prefix = profile_name_prefix(self.model.short_name)
         name, ok = QInputDialog.getText(
             self,
@@ -3461,6 +3473,11 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         left_out = self._write_profile_parts(profile)
         if left_out:
             self._import_notes.append(f"Left out: {', '.join(left_out)}.")
+        if profile.complete:
+            self._names_as_in(profile)
+        elif profile.macros is None and profile.notes.startswith("Automatic backup") and self._preview is not None:
+            self._import_notes.append("An older backup: it doesn't say whether there were macros or names of your own "
+                                      "then, so the ones you have now stay.")
         self._take_layer_names(profile)
         self._import_action_names(profile.action_names)
         if profile.layer_action_names:  # a file without any leaves yours alone
@@ -3472,6 +3489,20 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         if told and self._preview is None:  # a preview shows them in its bar
             QMessageBox.information(self, "Not everything fits", "\n".join(told))
         return True
+
+    def _names_as_in(self, profile) -> None:
+        """A backup or saved profile knows all names: ones given later go, renamed ones get the old name.
+        Names of actions it doesn't use stay: it says nothing about those."""
+        n = len(self.keymap)
+        self.layer_names_store.set(self.model.model_id, {}, self._names_of)
+        self._sync_layer_combo(n)
+        used = profile.used_keycodes()
+        mine = load_action_names(self.store.base_dir)
+        names = {kc: name for kc, name in mine.items() if kc not in used}
+        names.update({kc: name for kc, name in profile.action_names.items() if kc in used})
+        if names != mine:
+            self._save_action_names(names)
+        self._save_layer_action_names({i: profile.layer_action_names.get(i, {}) for i in range(n)})
 
     def _take_layer_names(self, profile) -> None:
         """Keep the profile's layer names, as if they were typed in. A file with only default
@@ -3790,6 +3821,8 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
 
     def _save_layout_json(self) -> None:
         """Export…: what the window shows."""
+        if not self._macros_or_ask("Export"):
+            return
         self._export(self._profile_to_save(f"ploopy-{self.model.model_id}"), f"ploopy-{self.model.model_id}-layout")
 
     def _export_saved_profile(self, path: Path) -> None:
@@ -3804,6 +3837,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
 
     def _export(self, profile: Profile, file_name: str, keep_name: bool = False) -> Optional[Path]:
         """Which layers and which format, then where to. A layer file has no VIA version."""
+        profile = replace(profile, complete=False)  # for others too: importing it deletes nothing of theirs
         layers = file_layers(profile)
         everything = [fl.index for fl in layers]
         chosen, via = everything, False
@@ -4038,7 +4072,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
             if not self._confirm_unsaved(what):
                 return None
             keymap = [list(r) for r in self.device.get_keymap()]
-            macros = None
+            macros = slots = None
             if self._macro_count:
                 names = self.macro_names_store.get(self.model.model_id, self._names_of)
                 slots = read_slots(self.device, self._macro_count, names,
@@ -4046,7 +4080,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
                 macros = slots if any(m.steps or m.name for m in slots) else None
             settings = read_settings()  # can't be read: no backup, so no flash
             path = self.store.save_full_backup(
-                replace(self._full_profile(label), keymap=keymap, macros=macros,
+                replace(self._full_profile(label), keymap=keymap, macros=slots,
                         custom_config=copy.deepcopy(settings.config) if settings else None), label)
             kept.update(keymap=keymap, macros=macros, settings=settings)
             return str(path)

@@ -51,6 +51,7 @@ from .macros import (
     ACTION_NAMES_FILE,
     ACTION_NAMES_KEY,
     MacroNames,
+    MacroSlot,
     encode_buffer,
     load_action_names,
     macro_title,
@@ -137,8 +138,9 @@ def compare(old: TrackballSnapshot, new: TrackballSnapshot) -> Changes:
         db.wheels.layers = copy.deepcopy(ca.wheels.layers)
         ch.settings = da != db.to_dict()
     ma, mb = old.profile.macros or [], new.profile.macros or []
+    none = MacroSlot().to_dict()  # no list at all is the same as empty macros
     ch.macros = [i for i in range(max(len(ma), len(mb)))
-                 if (ma[i].to_dict() if i < len(ma) else None) != (mb[i].to_dict() if i < len(mb) else None)]
+                 if (ma[i].to_dict() if i < len(ma) else none) != (mb[i].to_dict() if i < len(mb) else none)]
     ch.names = (old.layer_names, old.action_names, old.layer_action_names) != (
         new.layer_names, new.action_names, new.layer_action_names)
     return ch
@@ -671,7 +673,8 @@ class PreviewMixin:
         if ch.macros:
             filled = [i for i in ch.macros if i < len(macros) and macros[i].steps]
             lines.append(f"{len(ch.macros)} macro(s)" + (": " + ", ".join(
-                macros[i].name or f"Macro {i}" for i in filled) if filled else ""))
+                macros[i].name or f"Macro {i}" for i in filled) if filled else "")
+                + (f"; {len(ch.macros) - len(filled)} removed" if len(filled) < len(ch.macros) else ""))
             risky = [macros[i].name or f"Macro {i}" for i in filled if risky_steps(macros[i].steps)]
             if risky:
                 lines.append(f"⚠ Typing text or system shortcuts: {', '.join(risky)}")

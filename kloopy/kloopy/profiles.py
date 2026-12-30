@@ -105,6 +105,9 @@ class Profile:
     action_names: Dict[int, str] = field(default_factory=dict)
     # Names that count on one layer only: layer → keycode → name
     layer_action_names: Dict[int, Dict[int, str]] = field(default_factory=dict)
+    # A backup or saved profile of this trackball: what it doesn't hold (macros, names) wasn't there,
+    # so restoring it removes what came later. Never for exported files: those must not delete anything.
+    complete: bool = False
     # What the imported file held that isn't in this profile, or needs attention: plain
     # sentences for the user, never saved
     import_notes: List[str] = field(default_factory=list)
@@ -152,7 +155,9 @@ class Profile:
             payload["kde_mouse"] = self.kde_mouse.to_dict()
         if self.custom_config is not None:
             payload["custom_fw"] = self.custom_config.to_file()
-        if self.macros is not None:
+        if self.complete:
+            payload["complete"] = True
+        if self.macros is not None and (self.complete or any(m.steps or m.name for m in self.macros)):
             payload["macros"] = [m.to_dict() for m in self.macros]
         used = self.used_keycodes() if self.action_names else set()
         names = {kc: n for kc, n in self.action_names.items() if kc in used}
@@ -212,7 +217,7 @@ class Profile:
         out: Dict = {"name": self.name or model.name, "vendorProductId": model.via_vendor_product_id}
         # usevia.app refuses a file whose macro count isn't the trackball's, so none at all
         # when the profile has none (an empty list counts as a wrong count)
-        if self.macros:
+        if any(m.steps for m in self.macros or ()):
             out["macros"] = [to_via_expression(m.steps) for m in self.macros]
         out["layers"] = [[format_via(kc) for kc in row[: model.cols]] for row in self.keymap]
         out["encoders"] = []  # also marks CUSTOM(n) as counted usevia.app's way, see _read_via_row
@@ -336,6 +341,7 @@ class Profile:
             notes=str(data.get("notes", "")),
             created_at=str(data.get("created_at", "")),
             kde_mouse=kde_mouse,
+            complete=data.get("complete") is True,
             device=model.model_id,
             custom_config=custom_cfg,
             macros=macros,
@@ -542,7 +548,7 @@ class ProfileStore:
 
     def save_profile(self, profile: Profile) -> Path:
         path = self.profile_path(profile.name)
-        return save_layout_json(path, profile, via_format=False)
+        return save_layout_json(path, replace(profile, complete=True), via_format=False)
 
     def load_profile(self, path: Path, expected_model: Optional[DeviceModel] = None) -> Profile:
         return load_layout_json(path, expected_model=expected_model)
@@ -558,7 +564,7 @@ class ProfileStore:
         """A backup of everything `profile` holds: settings, macros and names too."""
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         full = replace(profile, name=f"Backup ({profile.model.short_name} {label}) {ts}",
-                       notes=f"Automatic backup before {label}")
+                       notes=f"Automatic backup before {label}", complete=True)
         path = _free_path(self.backups_dir / f"backup_{profile.device}_{ts}_{_slugify(label)}.json")
         return save_layout_json(path, full)
 
