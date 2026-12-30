@@ -78,29 +78,14 @@ class HudSettings:
 
     @classmethod
     def from_dict(cls, d: dict) -> "HudSettings":
+        """The settings in hud.json: each value that is valid, the default for the others."""
         s = cls()
-        if isinstance(d.get("enabled"), bool):
-            s.enabled = d["enabled"]
-        if isinstance(d.get("show_icon"), bool):
-            s.show_icon = d["show_icon"]
-        if d.get("buttons") in ("off", "gestures", "picture"):
-            s.buttons = d["buttons"]
-        if isinstance(d.get("debug"), bool):
-            s.debug = d["debug"]
-        for key in ("layer_border", "show_keys", "tray_layer", "learn_carry_out", "action_message",
-                    "trackball_on"):
+        for key in _BOOLS:
             if isinstance(d.get(key), bool):
                 setattr(s, key, d[key])
-        if d.get("style") in STYLES:
-            s.style = d["style"]
-        if d.get("centre_name") in CENTRE_NAMES:
-            s.centre_name = d["centre_name"]
-        if d.get("long_band") in LONG_BANDS:
-            s.long_band = d["long_band"]
-        if d.get("icons") in ICON_MODES:
-            s.icons = d["icons"]
-        if d.get("theme") in THEMES:
-            s.theme = d["theme"]
+        for key, allowed in _CHOICES.items():
+            if d.get(key) in allowed:
+                setattr(s, key, d[key])
         # a theme file: "theme_file" next to "theme": "dark", which a Kloopy without theme
         # files reads (and keeps); if that one chose another theme since, its choice counts
         own = d.get("theme_file")
@@ -109,36 +94,12 @@ class HudSettings:
         for key in ("color_back", "color_text", "color_accent"):
             if isinstance(d.get(key), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", d[key]):
                 setattr(s, key, d[key])
-        if d.get("offset") in RING_OFFSETS:
-            s.offset = d["offset"]
-        try:
-            s.text_size = max(80, min(150, int(d.get("text_size", s.text_size))))
-        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
-            pass
-        try:
-            s.delay_ms = max(0, min(2000, int(d.get("delay_ms", s.delay_ms))))
-            s.size = max(200, min(800, int(d.get("size", s.size))))
-            s.opacity = max(0.3, min(1.0, float(d.get("opacity", s.opacity))))
-        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
-            pass
-        try:
-            s.action_message_ms = max(300, min(3000, int(d.get("action_message_ms", s.action_message_ms))))
-        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
-            pass
-        try:
-            s.layer_message_ms = max(300, min(3000, int(d.get("layer_message_ms", s.layer_message_ms))))
-        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
-            pass
-        try:
-            s.copied_message_ms = max(300, min(3000, int(d.get("copied_message_ms", s.copied_message_ms))))
-        except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
-            pass
-        if d.get("copied_message") in COPIED_MESSAGES:
-            s.copied_message = d["copied_message"]
-        if d.get("layer_message") in LAYER_MESSAGES:
-            s.layer_message = d["layer_message"]
-        if d.get("position") in ("pointer", "center"):
-            s.position = d["position"]
+        for group in _NUMBERS:  # a group is read together: a bad value stops the rest of it
+            try:
+                for key, (kind, low, high) in group.items():
+                    setattr(s, key, max(low, min(high, kind(d.get(key, getattr(s, key))))))
+            except (TypeError, ValueError, OverflowError):  # 1e999 in the file is infinity
+                pass
         if isinstance(d.get("trackballs"), dict):
             s.trackballs = {serial: own for serial, raw in d["trackballs"].items()
                             if isinstance(serial, str) and serial and isinstance(raw, dict)
@@ -150,6 +111,18 @@ class HudSettings:
         a serial number, or with nothing of its own, these."""
         own = self.trackballs.get(serial) if serial else None
         return replace(self, **own) if own else self
+
+
+# what from_dict accepts: on/off values, choices, and numbers with their range
+_BOOLS = ("enabled", "show_icon", "debug", "layer_border", "show_keys", "tray_layer", "learn_carry_out",
+          "action_message", "trackball_on")
+_CHOICES = {"buttons": ("off", "gestures", "picture"), "style": STYLES, "centre_name": CENTRE_NAMES,
+            "long_band": LONG_BANDS, "icons": ICON_MODES, "theme": THEMES, "offset": RING_OFFSETS,
+            "copied_message": COPIED_MESSAGES, "layer_message": LAYER_MESSAGES, "position": ("pointer", "center")}
+_NUMBERS = ({"text_size": (int, 80, 150)},
+            {"delay_ms": (int, 0, 2000), "size": (int, 200, 800), "opacity": (float, 0.3, 1.0)},
+            {"action_message_ms": (int, 300, 3000)}, {"layer_message_ms": (int, 300, 3000)},
+            {"copied_message_ms": (int, 300, 3000)})
 
 
 def _valid_own(raw: dict) -> Dict[str, object]:
