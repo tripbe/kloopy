@@ -59,28 +59,6 @@ macOS tell nobody. Left:
   The button event planned for 0.8.9 (next section) would solve it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
 
-## Themes for the gesture ring (0.8.9, agreed 2026-12-30)
-
-- A theme is a small JSON file: a name, colours, transparency, corner radius, line width and font. Values only, no code or
-  pictures, so that files from others are safe. What a file leaves out is worked out from background, text and highlight.
-- Kloopy ships some; own ones can be copied, saved, imported, exported and deleted, with a live preview and a warning when
-  text is hard to read.
-- Today's themes and the custom colours stay exactly as they are.
-- Later, not agreed: the same theme for the gesture wheel in Kloopy, animations.
-
-## Icons in the gesture ring (0.8.9, agreed 2026-12-30)
-
-- **Programs** (macros made with "Open a program"): the icon installed on this computer. Kloopy ships no program logos:
-  they are trademarks. Linux: `Icon=` of the .desktop file and the icon theme; Windows and macOS: the program's own icon.
-- **Actions:** a small set of one-colour icons that take the theme's colour (copy, paste, undo, media, volume, zoom,
-  desktops, tiling, tabs). From an open set, licence checked first and named in THIRD_PARTY_NOTICES.md.
-- "Names" (as today, the default), "Icons and names" or "Icons only"; an action without an icon shows its name. The middle
-  shows the full name with each of them.
-- An icon can be chosen by hand: a shortcut from the desktop's own settings doesn't say which program it starts.
-- Demo: a "Launcher" layer in the offline preview, filled with programs found on this computer. Never in screenshots or
-  logs: installed programs are personal.
-- No new firmware.
-
 ## Pointer: separate vertical speed, steadier speed measurement (0.8.9, firmware, agreed 2026-12-30)
 
 Ideas from Raw Accel's guide, no code from there.

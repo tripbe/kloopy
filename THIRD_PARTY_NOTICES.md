@@ -52,3 +52,29 @@ ChibiOS/RT (GPL-3.0) in the firmware files relies on, is pending.
 Qt is used as replaceable shared libraries, as the LGPL-3.0 allows: the Linux AppImage and
 the macOS app contain them as separate files, and the Windows app installs them next to
 `Kloopy.exe`.
+
+## Gesture guide themes
+
+The shipped themes in `kloopy/kloopy/data/themes/` take colour values from these colour
+schemes; no other part of them is used.
+
+| Theme file | Colours from | License | Copyright |
+|---|---|---|---|
+| `nord.json` | Nord | MIT | Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de) |
+| `solarized-dark.json`, `solarized-light.json` | Solarized | MIT | Copyright (c) 2011 Ethan Schoonover |
+| `dracula.json` | Dracula | MIT | Copyright (c) 2023 Dracula Theme |
+| `breeze-dark.json`, `breeze-light.json` | KDE Breeze colour schemes (`BreezeDark.colors`, `BreezeLight.colors`) | LGPL-2.0-or-later, used under LGPL-3.0 | Andrew Lake, Marco Martin, Nate Graham, Noah Davis, Neal Gompa, David Redondo, Thomas Duckworth (as listed in those files) |
+
+The MIT text is in `LICENSES/MIT.txt`, the LGPL-3.0 text in `LICENSES/LGPL-3.0.txt`.
+Sources: https://github.com/nordtheme/nord, https://github.com/altercation/solarized,
+https://github.com/dracula/dracula-theme, https://invent.kde.org/plasma/breeze.
+Breeze is the theme of the KDE community; Kloopy isn't affiliated with KDE or endorsed by it.
+
+## Gesture guide icons
+
+The one-colour icons in `kloopy/kloopy/data/icons/` are Tabler Icons
+(https://github.com/tabler/tabler-icons), MIT, Copyright (c) 2020-2026 Paweł Kuna; the MIT
+text is in `LICENSES/MIT.txt`. Only the icons used are included, as plain path data, with a
+thicker line when drawn. `desktop-next`, `desktop-prev`, `tab-next` and `tab-prev` are Tabler's
+`device-desktop` and `browser` with an arrow added. Programs' icons are not part of Kloopy: the
+guide shows those installed on the computer it runs on.

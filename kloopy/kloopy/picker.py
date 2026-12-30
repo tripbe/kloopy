@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QDialog,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -733,6 +734,14 @@ class KeyPickerWidget(QWidget):
         self.name_only_here.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.name_only_here.toggled.connect(self._on_only_here)
         nh.addWidget(self.name_only_here)
+        # the icon in the gesture guide (icon_chooser); only where the window says whose it is
+        self.icon_owner = None  # () -> (settings folder, model id, serial or ""): asked each time
+        self.btn_icon = QPushButton("Icon…")
+        self.btn_icon.setToolTip("The icon for this action in the on-screen gesture guide (stored in Kloopy)")
+        self.btn_icon.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # like the checkbox: no name saved by leaving the field
+        self.btn_icon.clicked.connect(self._choose_icon)
+        self.btn_icon.hide()
+        nh.addWidget(self.btn_icon)
         self.name_row.hide()
         self.name_box = QWidget()  # hidden in basic mode, whatever the row shows
         nb = QVBoxLayout(self.name_box)
@@ -867,6 +876,7 @@ class KeyPickerWidget(QWidget):
                 self.name_only_here.blockSignals(False)
             self.name_only_here.setText(f"only on layer {layer}")
             self._fill_name()
+            self._show_icon()
         if typed is not None and old is not None:  # another button was clicked before Enter
             self._emit_name(old, typed, old_scope)
 
@@ -889,6 +899,59 @@ class KeyPickerWidget(QWidget):
     def _on_only_here(self, _on: bool) -> None:
         if self._name_code is not None and not self.name_edit.isModified():
             self._fill_name()  # else keep what was typed; Enter saves it for the new choice
+        self._show_icon()
+
+    # ---- the icon in the gesture guide --------------------------------------
+    def _current_icon(self) -> str:
+        """The icon id the action has now: the user's (as the guide finds it), else automatic ("")."""
+        from . import ring_icons
+
+        if self.icon_owner is None or self._name_code is None:
+            return ""
+        base_dir, model_id, serial = self.icon_owner()
+        choices = ring_icons.load_choices(base_dir)
+        if self.name_only_here.isChecked():
+            per_layer = ring_icons.layer_choices(choices, model_id, serial)
+            return per_layer.get(self._name_layer, {}).get(self._name_code, "")
+        return choices.get("all", {}).get(self._name_code, "")
+
+    def _show_icon(self) -> None:
+        from . import ring_icons
+        from .icon_chooser import icon_from_image
+
+        show = self.icon_owner is not None and self._name_code is not None and can_name(self._name_code)
+        self.btn_icon.setVisible(show)
+        if not show:
+            return
+        icon_id = self._current_icon() or ring_icons.builtin_icon(self._name_code)
+        image = ring_icons.shipped_image(icon_id[len("kloopy:"):], 48) if icon_id.startswith("kloopy:") else None
+        # a program's icon isn't read here (that takes the program list): its name says enough
+        self.btn_icon.setIcon(icon_from_image(image, self.palette().buttonText().color(), 20))
+        self.btn_icon.setText("Icon…" if not icon_id.startswith("app:") else "Icon: program…")
+
+    def _choose_icon(self) -> None:
+        from . import ring_icons
+        from .icon_chooser import IconChooser
+
+        if self.icon_owner is None or self._name_code is None:
+            return
+        code = self._name_code
+        dlg = IconChooser(builtin_description(code), self._current_icon(), self.icon_owner()[0], parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.save_icon(code, dlg.chosen_id)
+
+    def save_icon(self, code: int, icon_id: str) -> None:
+        """Store the icon for `code` where the checkbox says (this layer or everywhere)."""
+        from . import ring_icons
+
+        base_dir, model_id, serial = self.icon_owner()
+        if self.name_only_here.isChecked():
+            scope = ring_icons.scope_for(model_id, self._name_layer, serial, base_dir)
+        else:
+            scope = "all"
+        ring_icons.save_choice(code, icon_id, scope, base_dir)
+        self._show_icon()
 
     def _emit_name(self, code: int, text: str, layer: int = -1) -> None:
         name = clean_action_name(text)

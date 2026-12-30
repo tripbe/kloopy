@@ -12,6 +12,13 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   also for long flicks. The layer moves to a small line above it. The Minimal style now shows the long flick's action, too.
   The name already shows, fainter, while you roll towards a gesture, and turns solid when it would fire. In the guide's
   settings, "Name in the middle" changes that or switches it off.
+- **Gesture guide: themes.** Choose Nord, Solarized, Dracula or Breeze, or make your own: colours, how solid the background
+  and the buttons are (the background down to nothing), line widths, corners and font. Kloopy warns when text is hard to
+  read. Themes are small files you can export and share.
+- **Gesture guide: icons.** Show icons, names or both. Actions such as Copy or Undo have built-in icons, a macro that
+  opens a program shows that program's icon, and with "Icon…" next to an action's name you choose your own.
+- **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
+  have rolled far enough for the short one.
 - **Restoring a backup is exact now.** Macros and names you added later go, and the preview lists them. Before, they stayed
   and the preview said nothing differs. The same goes for your saved profiles. Files you export never delete anything of the
   person who imports them. Backups made by older versions don't say whether there were macros; Kloopy tells you then.

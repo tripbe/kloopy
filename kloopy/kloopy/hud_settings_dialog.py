@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -26,7 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import platform_support
+from . import platform_support, ring_themes
 from .canvas import LAYER_RING_COLORS
 from .custom_channel import GESTURE_NONE, recommended_gestures
 from .hud import (PER_TRACKBALL_KEYS, GestureRing, HudSettings, gesture_label, instance_name, load_settings,
@@ -50,26 +51,69 @@ class GuidePreview(QWidget):
 
     SIZE = 330
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    # with fewer programs than this the example is filled up with Kloopy's own icons
+    LAUNCHER_FILL = (("Copy", "copy"), ("Paste", "paste"), ("Next Desktop", "desktop-next"), ("Undo", "undo"))
+
+    def __init__(self, parent: Optional[QWidget] = None, programs=None) -> None:
+        """programs: () -> made-up programs for the example (docs pictures, tests); None: the
+        programs on this computer, read only once icons are switched on."""
         super().__init__(parent)
         self.setFixedSize(self.SIZE + 20, self.SIZE + 20)
         self.setAccessibleName("Preview of the gesture guide")
         self.ring = GestureRing("window", self.SIZE)  # never shown, only painted
         self.ring.setParent(self, Qt.WindowType.Widget)
         self.ring.hide()
-        codes = recommended_gestures(platform_support.desktop())[1]
-        self.ring.set_labels([gesture_label(k) for k in codes], False)
+        self._codes = recommended_gestures(platform_support.desktop())[1]
+        self._programs = programs
+        self._loader = None  # ring_icons.IconLoader, made once icons are on
+        self._settings: Optional[HudSettings] = None
+
+    def _launcher(self):
+        """Labels and icons for "Example: Launcher": programs found here that have an icon (up to
+        eight), filled up with Kloopy's icons. Nothing is written; nothing is logged."""
+        from . import ring_icons
+
+        if self._loader is None:
+            self._loader = ring_icons.IconLoader(self._programs, parent=self)
+            self._loader.changed.connect(self._loaded)
+        programs = sorted(self._loader.installed() or [], key=lambda p: p.name.lower())
+        self._loader.want([f"app:{p.ident}" for p in programs if p.ident])
+        shown = [(p.name, self._loader.image(f"app:{p.ident}"), False) for p in programs
+                 if p.ident and self._loader.image(f"app:{p.ident}") is not None][:8]
+        for name, icon in self.LAUNCHER_FILL:
+            if len(shown) >= 4:
+                break
+            shown.append((name, ring_icons.shipped_image(icon), True))
+        labels = [(name, "") for name, _i, _t in shown] + [("", "")] * (8 - len(shown))
+        icons = [(image, tint) for _n, image, tint in shown] + [None] * (8 - len(shown))
+        return labels, icons
+
+    def _loaded(self) -> None:
+        if self._settings is not None and self._settings.icons != "names":
+            self.show_look(self._settings)
 
     def show_look(self, settings: HudSettings) -> None:
-        color = LAYER_RING_COLORS[2].name()
-        self.ring.set_layer(2, "Control", color)
+        self._settings = settings
+        if settings.icons != "names":
+            labels, icons = self._launcher()
+            color = LAYER_RING_COLORS[3].name()
+            self.ring.set_labels(labels, False)
+            self.ring.set_layer(3, "Example: Launcher", color)
+        else:
+            labels, icons = [gesture_label(k) for k in self._codes], []
+            color = LAYER_RING_COLORS[2].name()
+            self.ring.set_labels(labels, False)
+            self.ring.set_layer(2, "Control", color)
         self.ring.set_layer_color(color if settings.layer_border else None)
         self.ring.apply_look(settings)
+        self.ring.set_icons(icons)
         self.ring.set_ring_size(self.SIZE)
+        # a long flick East, so both "Long flicks" choices show (an example; the trackball may have none)
+        self.ring.set_long([("Example: Close Window", "")] + [("", "")] * 3 + [("Example: Maximize", "")] + [("", "")] * 3)
         self.ring.begin(40)
-        if settings.centre_name == "towards":  # rolling East, not far enough yet: announced only
+        if settings.centre_name == "towards" and settings.long_band != "near":  # announced only
             self.ring.move_to(26, 3, GESTURE_NONE)
-        else:
+        else:  # far enough for the short flick: with "Only when you get close" East's field shows
             self.ring.move_to(44, 0, 0)
         self.ring.opacity = 1.0
         self.update()
@@ -126,6 +170,7 @@ class HudSettingsDialog(QDialog):
             platform_support.hud_command()
         ),
         trackballs: Optional[Callable[[HudSettings], List[Tuple[str, str]]]] = None,
+        example_programs=None,  # () -> made-up programs for "Example: Launcher" (tests, pictures)
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("On-screen gesture guide")
@@ -320,11 +365,47 @@ class HudSettingsDialog(QDialog):
                                    "lights up once letting go would carry it out.")
         form.addRow("Name in the middle:", self.cmb_centre)
 
+        self.cmb_icons = QComboBox()
+        self.cmb_icons.addItem("Names", "names")
+        self.cmb_icons.addItem("Icons and names", "both")
+        self.cmb_icons.addItem("Icons only", "icons")
+        self.cmb_icons.setCurrentIndex(max(0, self.cmb_icons.findData(s.icons)))
+        self.cmb_icons.setToolTip("Kloopy's icons for common actions, a program's own icon for a macro that opens it, "
+                                  "or one you chose in Kloopy's Assign pane. An action without an icon shows its name.")
+        form.addRow("Show:", self.cmb_icons)
+        self.lbl_icons_hint = QLabel("With icons only, the action's name in the middle of the ring helps: "
+                                     "choose \"Already while rolling towards it\" under \"Name in the middle\".")
+        self.lbl_icons_hint.setWordWrap(True)
+        self.lbl_icons_hint.setTextFormat(Qt.TextFormat.PlainText)
+        form.addRow("", self.lbl_icons_hint)
+        self.cmb_icons.currentIndexChanged.connect(self._icons_hint)
+        self.cmb_centre.currentIndexChanged.connect(self._icons_hint)
+        self._icons_hint()
+
+        self.cmb_long = QComboBox()
+        self.cmb_long.addItem("Always", "always")
+        self.cmb_long.addItem("Only when you get close", "near")
+        self.cmb_long.setCurrentIndex(max(0, self.cmb_long.findData(s.long_band)))
+        self.cmb_long.setToolTip("The outer ring for long flicks (firmware with long flicks). \"Only when you "
+                                 "get close\": a direction's field appears once the ball has gone far enough "
+                                 "for the short flick. Learning and the training always show the whole ring.")
+        form.addRow("Long flicks:", self.cmb_long)
+
         self.cmb_theme = QComboBox()
-        for label, key in THEME_NAMES:
-            self.cmb_theme.addItem(label, key)
-        self.cmb_theme.setCurrentIndex(max(0, self.cmb_theme.findData(s.theme)))
+        self._fill_themes(s.theme)
         form.addRow("Theme:", self.cmb_theme)
+        self.btn_theme_edit = QPushButton("Edit a Copy…")
+        self.btn_theme_import = QPushButton("Import…")
+        self.btn_theme_export = QPushButton("Export…")
+        self.btn_theme_delete = QPushButton("Delete")
+        for btn, slot in ((self.btn_theme_edit, self._edit_theme), (self.btn_theme_import, self._import_theme),
+                          (self.btn_theme_export, self._export_theme), (self.btn_theme_delete, self._delete_theme)):
+            btn.setAutoDefault(False)
+            btn.clicked.connect(slot)
+        form.addRow("", self._row(self.btn_theme_edit, self.btn_theme_import, self.btn_theme_export,
+                                  self.btn_theme_delete))
+        self.cmb_theme.currentIndexChanged.connect(self._theme_buttons)
+        self._theme_buttons()
         self._colors = {"color_back": s.color_back, "color_text": s.color_text, "color_accent": s.color_accent}
         self.color_buttons = {}
         for key, label in (("color_back", "Background"), ("color_text", "Text"), ("color_accent", "Highlight")):
@@ -383,7 +464,7 @@ class HudSettingsDialog(QDialog):
         self.chk_debug.setToolTip("Every gesture and what the guide did with it, for finding out "
                                   "why the ring didn't appear. Off: the guide logs nothing.")
         form.addRow(self.chk_debug)
-        self.preview = GuidePreview()
+        self.preview = GuidePreview(programs=example_programs)
         side = QVBoxLayout()
         side.addWidget(self.preview)
         side.addStretch(1)
@@ -392,7 +473,7 @@ class HudSettingsDialog(QDialog):
         both.addSpacing(12)
         both.addLayout(side)
         lay.addLayout(both)
-        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_theme):
+        for cmb in (self.cmb_style, self.cmb_centre, self.cmb_icons, self.cmb_long, self.cmb_theme):
             cmb.currentIndexChanged.connect(self._update_preview)
         for sld in (self.sld_opacity, self.sld_text):
             sld.valueChanged.connect(self._update_preview)
@@ -548,6 +629,125 @@ class HudSettingsDialog(QDialog):
             self._show_view()
             self._update_preview()
 
+    def _icons_hint(self, *_args) -> None:
+        self.lbl_icons_hint.setVisible(self.cmb_icons.currentData() == "icons"
+                                       and self.cmb_centre.currentData() == "off")
+
+    # -- themes --
+
+    def _fill_themes(self, select: str) -> None:
+        """Today's themes, then the shipped theme files, then the user's own; `select` chosen
+        (a theme file that is gone stays in the list, shown as missing, so it isn't lost)."""
+        self.cmb_theme.blockSignals(True)
+        self.cmb_theme.clear()
+        for label, key in THEME_NAMES:
+            self.cmb_theme.addItem(label, key)
+        found = ring_themes.available()
+        for own in (False, True):
+            items = [(i, t) for i, t, mine in found if mine == own]
+            if items:
+                self.cmb_theme.insertSeparator(self.cmb_theme.count())
+            for theme_id, theme in items:
+                self.cmb_theme.addItem(theme.name + (" (yours)" if own else ""),
+                                       ring_themes.THEME_KEY_PREFIX + theme_id)
+        if select.startswith(ring_themes.THEME_KEY_PREFIX) and self.cmb_theme.findData(select) < 0:
+            self.cmb_theme.addItem("A theme that is missing (shown as Dark)", select)
+        self.cmb_theme.setCurrentIndex(max(0, self.cmb_theme.findData(select)))
+        self.cmb_theme.blockSignals(False)
+
+    def _theme_id(self) -> str:
+        key = self.cmb_theme.currentData() or ""
+        return key[len(ring_themes.THEME_KEY_PREFIX):] if key.startswith(ring_themes.THEME_KEY_PREFIX) else ""
+
+    def _theme_buttons(self, *_args) -> None:
+        theme_id = self._theme_id()
+        own = ring_themes.is_own(theme_id) and ring_themes.load(theme_id) is not None
+        self.btn_theme_edit.setText("Edit…" if own else "Edit a Copy…")
+        self.btn_theme_delete.setEnabled(ring_themes.is_own(theme_id))
+        self.btn_theme_export.setEnabled(not theme_id or ring_themes.load(theme_id) is not None)
+
+    def _current_theme_file(self) -> "ring_themes.ThemeFile":
+        """The chosen theme as a file: itself, or a copy of a built-in one."""
+        from .hud import ring_theme
+        from .theme_editor import theme_file_from
+
+        theme_id = self._theme_id()
+        theme = ring_themes.load(theme_id) if theme_id else None
+        if theme is not None:
+            return theme
+        rendered = ring_theme(self.chosen(), self.palette())
+        return theme_file_from(rendered, self.cmb_theme.currentText())
+
+    def _edit_theme(self) -> None:
+        from dataclasses import replace
+
+        from .theme_editor import ThemeEditor
+
+        theme_id = self._theme_id()
+        own = ring_themes.is_own(theme_id) and ring_themes.load(theme_id) is not None
+        theme = self._current_theme_file()
+        if not own:
+            name = f"{theme.name} (copy)"
+            theme = replace(theme, name=name if len(name) <= ring_themes.MAX_NAME else theme.name)
+        editor = ThemeEditor(theme, self.chosen(), "Edit Theme" if own else "Edit a Copy", self)
+        if editor.exec() != QDialog.DialogCode.Accepted or editor.result_theme is None:
+            return
+        try:
+            saved = ring_themes.save_own(editor.result_theme, theme_id if own else "")
+        except (ring_themes.ThemeError, OSError) as e:
+            QMessageBox.warning(self, "Theme Not Saved", f"The theme couldn't be saved: {e}")
+            return
+        self._fill_themes(ring_themes.THEME_KEY_PREFIX + saved)
+        self._theme_buttons()
+        self._update_preview()
+
+    def _import_theme(self) -> None:
+        path, _f = QFileDialog.getOpenFileName(self, "Import Theme", "", "Kloopy themes (*.json)")
+        if not path:
+            return
+        try:
+            saved, _theme = ring_themes.import_file(path)
+        except ring_themes.ThemeError as e:
+            QMessageBox.warning(self, "Theme Not Imported", f"This file can't be used as a theme: {e}")
+            return
+        except OSError as e:
+            QMessageBox.warning(self, "Theme Not Imported", f"The theme couldn't be saved: {e}")
+            return
+        self._fill_themes(ring_themes.THEME_KEY_PREFIX + saved)
+        self._theme_buttons()
+        self._update_preview()
+
+    def _export_theme(self) -> None:
+        theme = self._current_theme_file()
+        safe = "".join(ch if ch.isalnum() or ch in "-_ " else "-" for ch in theme.name).strip() or "theme"
+        path, _f = QFileDialog.getSaveFileName(self, "Export Theme", f"{safe}.json", "Kloopy themes (*.json)")
+        if not path:
+            return
+        try:
+            from pathlib import Path
+
+            Path(path).write_text(theme.to_json(), encoding="utf-8")
+        except OSError as e:
+            QMessageBox.warning(self, "Theme Not Exported", f"The file couldn't be written: {e}")
+
+    def _delete_theme(self) -> None:
+        theme_id = self._theme_id()
+        if not ring_themes.is_own(theme_id):
+            return
+        theme = ring_themes.load(theme_id)
+        name = theme.name if theme is not None else "this theme"
+        if QMessageBox.question(self, "Delete Theme", f"Delete your theme “{name}”? This can't be undone.") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            ring_themes.delete_own(theme_id)
+        except (ring_themes.ThemeError, OSError) as e:
+            QMessageBox.warning(self, "Theme Not Deleted", str(e))
+            return
+        self._fill_themes("dark")
+        self._theme_buttons()
+        self._update_preview()
+
     def _show_color(self, key: str) -> None:
         pm = QPixmap(16, 16)
         pm.fill(QColor(self._colors[key]))
@@ -591,6 +791,8 @@ class HudSettingsDialog(QDialog):
             debug=self.chk_debug.isChecked(),
             style=self.cmb_style.currentData(),
             centre_name=self.cmb_centre.currentData(),
+            long_band=self.cmb_long.currentData(),
+            icons=self.cmb_icons.currentData(),
             layer_border=self.chk_border.isChecked(),
             show_keys=self.chk_keys.isChecked(),
             text_size=self.sld_text.value(),

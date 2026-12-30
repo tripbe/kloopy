@@ -1,0 +1,11 @@
+{
+  "kloopy_theme": 1,
+  "name": "Solarized Dark",
+  "colors": {
+    "back": "#002b36",
+    "text": "#fdf6e3",
+    "accent": "#268bd2",
+    "box": "#073642",
+    "lit_text": "#002b36"
+  }
+}

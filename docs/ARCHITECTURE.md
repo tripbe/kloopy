@@ -251,6 +251,12 @@ capability byte and still jumps at once.
 │  │                      own process, event lease, layer-shell    │
 │  │                      ring on KDE Wayland, KWin pointer query  │
 │  ├── hud_settings_dialog.py  Guide settings (hud.json, autostart)│
+│  ├── ring_themes.py     Guide theme files: values only, checked; │
+│  │                      shipped in data/themes, own in themes/   │
+│  ├── theme_editor.py    "Edit a Copy" of a theme, readability    │
+│  ├── ring_icons.py      Guide icons: Kloopy's set, the user's     │
+│  │                      choices (ids), icon theme, loader thread │
+│  ├── icon_chooser.py    "Icon…" in the Assign pane               │
 │  └── about_dialog.py    Help → About: version, credits, licences │
 ├──────────────────────────────────────────────────────────────────┤
 │  Device communication                                            │

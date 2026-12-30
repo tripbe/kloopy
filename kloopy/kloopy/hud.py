@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, replace
 import json
 import logging
+import functools
 import math
 import os
 import re
@@ -46,10 +47,10 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from . import platform_support
+from . import platform_support, ring_themes
 from .platform_support import make_private
 from .custom_channel import (
     CAP_LEDS,
@@ -103,15 +104,19 @@ SETTINGS_FILE = "hud.json"
 RING_OFFSETS = ("center", "above", "below", "left", "right")
 STYLES = ("disc", "pie", "labels", "minimal")
 THEMES = ("dark", "desktop", "light", "contrast", "layer", "custom")
+THEME_FILE_FALLBACK = "dark"  # shown for a theme file that is gone or damaged
 
 
 LAYER_MESSAGES = ("off", "wheel", "all")
 # the action's full name in the middle of the ring: never (the layer stays), once the gesture
 # would fire, or already (fainter) while the ball rolls towards a direction
 CENTRE_NAMES = ("off", "fires", "towards")
+LONG_BANDS = ("always", "near")  # the long flicks' ring: always, or a field once the short flick is reached
+NEAR_FADE_MS = 120
+ICON_MODES = ("names", "both", "icons")  # what a box shows: the name, an icon and the name, the icon
 TOWARDS_FROM = 0.25      # of the flick distance: below it nothing is announced (no flicker)
 TOWARDS_HYSTERESIS = 6.0  # degrees past a slice's border before the announced one changes
-TOWARDS_FAINT = 0.7      # opacity of what is only announced
+TOWARDS_FAINT = 0.7      # opacity of what is only announced (0.5 was too weak on light themes)
 COPIED_MESSAGES = ("off", "trackball", "all")  # "Copied": never, after a copy with the trackball, after every copy
 
 
@@ -134,6 +139,8 @@ class HudSettings:
     debug: bool = False        # write hud.log in Kloopy's settings folder (otherwise warnings only)
     style: str = "disc"        # "disc" (behind the labels), "pie" (slices), "labels" (only) or "minimal"
     centre_name: str = "towards"  # the action's name in the middle: CENTRE_NAMES
+    long_band: str = "always"  # LONG_BANDS: when the long flicks' ring shows
+    icons: str = "names"       # ICON_MODES; an action without an icon shows its name
     layer_border: bool = True  # the ring's edge in the layer's colour (A+ LED colour, else Kloopy's)
     show_keys: bool = True     # the shortcut keys under each action's name
     text_size: int = 100       # labels' text size in percent (80-150)
@@ -172,8 +179,17 @@ class HudSettings:
             s.style = d["style"]
         if d.get("centre_name") in CENTRE_NAMES:
             s.centre_name = d["centre_name"]
+        if d.get("long_band") in LONG_BANDS:
+            s.long_band = d["long_band"]
+        if d.get("icons") in ICON_MODES:
+            s.icons = d["icons"]
         if d.get("theme") in THEMES:
             s.theme = d["theme"]
+        # a theme file: "theme_file" next to "theme": "dark", which a Kloopy without theme
+        # files reads (and keeps); if that one chose another theme since, its choice counts
+        own = d.get("theme_file")
+        if isinstance(own, str) and ring_themes.theme_path(own) is not None and d.get("theme") == THEME_FILE_FALLBACK:
+            s.theme = ring_themes.THEME_KEY_PREFIX + own
         for key in ("color_back", "color_text", "color_accent"):
             if isinstance(d.get(key), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", d[key]):
                 setattr(s, key, d[key])
@@ -250,6 +266,11 @@ def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
     path = path or settings_path()
     make_private(path.parent)
     data = asdict(settings)
+    theme = str(data.get("theme", ""))
+    if theme.startswith(ring_themes.THEME_KEY_PREFIX):  # see from_dict
+        data["theme"], data["theme_file"] = THEME_FILE_FALLBACK, theme[len(ring_themes.THEME_KEY_PREFIX):]
+    else:
+        data["theme_file"] = ""
     try:  # keys this version doesn't know (a later one's) stay as they were
         old = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(old, dict):
@@ -293,11 +314,75 @@ class RingTheme:
     accent: QColor
     alpha: int = 205                # how solid the disc and the panels are
     edge: Optional[QColor] = None   # a line around everything (high contrast)
+    # what a theme file may set besides; None: worked out from the three as always
+    box: Optional[QColor] = None       # the boxes and slices
+    box_alpha: Optional[int] = None    # ... how solid (0-255)
+    line: Optional[QColor] = None      # the ball's line and dot
+    lit_text: Optional[QColor] = None  # the text on the lit box or slice
+    corner: Optional[float] = None     # the boxes' corner radius, share of their height
+    line_width: Optional[float] = None  # the ball's line
+    edge_width: Optional[float] = None  # every edge line; 0: none
+    font: str = ""                     # a font family; "" or not installed: the system's
+
+    def box_fill(self, default: QColor) -> QColor:
+        """The fill of a box or slice that isn't lit: the theme's box colour, else `default`;
+        "Boxes solid" also without a box colour (then in the background colour)."""
+        if self.box is None:
+            if self.box_alpha is None:
+                return default
+            c = QColor(self.back)
+        else:
+            c = QColor(self.box)
+        c.setAlpha(255 if self.box_alpha is None else self.box_alpha)
+        return c
+
+    def pen(self, color: Optional[QColor], width: float) -> QPen:
+        """An edge line in `color`, the theme's edge width instead of `width` if it has one;
+        no line without a colour or with width 0."""
+        if self.edge_width is not None:
+            width = self.edge_width
+        if color is None or width <= 0:
+            return QPen(Qt.PenStyle.NoPen)
+        return QPen(color, width)
+
+    def edge_pen(self, fallback: Optional[QColor], width: float) -> QPen:
+        """The edge line: the theme's edge colour, else `fallback` (None: no line)."""
+        return self.pen(self.edge or fallback, width)
+
+    def rounded(self, height: float, share: float) -> float:
+        """A box's corner radius: the theme's share of its height, else `share`."""
+        return height * (share if self.corner is None else self.corner)
+
+    @property
+    def line_color(self) -> QColor:
+        return self.line if self.line is not None else self.accent
+
+    PANEL_FLOOR = 205  # what sits on the desktop itself: as solid as "dark" at least
 
     def fill(self, more: int = 0) -> QColor:
+        """The background colour for boxes, slices and the long ring. On a see-through disc they
+        have the desktop behind them, so they are as solid as the panel ("Boxes solid" can make
+        them lighter, down to 30 %)."""
         c = QColor(self.back)
-        c.setAlpha(min(255, self.alpha + more))
+        c.setAlpha(min(255, (self.PANEL_FLOOR if self.see_through else self.alpha) + more))
         return c
+
+    def disc_fill(self, more: int = 0) -> QColor:
+        """The disc itself and the pie's middle: exactly as solid as the theme says (0: none)."""
+        c = QColor(self.back)
+        c.setAlpha(0 if self.alpha <= 0 else min(255, self.alpha + more))
+        return c
+
+    def panel_fill(self, more: int = 0) -> QColor:
+        """The button panel and messages, which have no disc behind them."""
+        c = QColor(self.back)
+        c.setAlpha(min(255, max(self.alpha, self.PANEL_FLOOR) + more))
+        return c
+
+    @property
+    def see_through(self) -> bool:
+        """The disc is under half solid: boxes on it need a fill of their own."""
+        return self.alpha < 128
 
     def faded(self, alpha: int) -> QColor:
         c = QColor(self.text)
@@ -314,6 +399,8 @@ class RingTheme:
 
     @property
     def on_accent(self) -> QColor:
+        if self.lit_text is not None:
+            return self.lit_text
         return QColor("black") if _luminance(self.accent) > 0.42 else QColor("white")
 
     def readable(self, color: QColor) -> QColor:
@@ -324,6 +411,15 @@ class RingTheme:
                 break
             c = _mix(c, self.text, 0.2)
         return c
+
+
+@functools.lru_cache(maxsize=64)
+def font_installed(family: str) -> bool:
+    """Whether a font family is installed (else the system's font is used)."""
+    from PyQt6.QtGui import QFontDatabase
+
+    wanted = family.strip().casefold()
+    return any(f.casefold() == wanted for f in QFontDatabase.families())
 
 
 def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] = None) -> RingTheme:
@@ -343,7 +439,31 @@ def ring_theme(settings: "HudSettings", palette, layer_color: Optional[QColor] =
     if settings.theme == "custom":
         return RingTheme(QColor(settings.color_back), QColor(settings.color_text),
                          QColor(settings.color_accent), alpha=228)
+    if settings.theme.startswith(ring_themes.THEME_KEY_PREFIX):
+        theme = ring_themes.load(settings.theme[len(ring_themes.THEME_KEY_PREFIX):])
+        if theme is not None:
+            return theme_from_file(theme)
     return dark
+
+
+def theme_from_file(theme: "ring_themes.ThemeFile") -> RingTheme:
+    """A theme file's RingTheme: what the file leaves out is worked out from back, text and
+    accent as for the built-in themes."""
+    c, n = theme.colors, theme.numbers
+
+    def color(key: str) -> Optional[QColor]:
+        return QColor(c[key]) if key in c else None
+
+    def share(key: str) -> Optional[int]:
+        return round(n[key] * 2.55) if key in n else None
+
+    return RingTheme(
+        QColor(c["back"]), QColor(c["text"]), QColor(c["accent"]),
+        alpha=share("back_alpha") if "back_alpha" in n else 228,
+        edge=color("edge"), box=color("box"), box_alpha=share("box_alpha"),
+        line=color("line"), lit_text=color("lit_text"),
+        corner=n["corner"] / 100 if "corner" in n else None,
+        line_width=n.get("line_width"), edge_width=n.get("edge_width"), font=theme.font)
 
 
 # ---------------------------------------------------------------------------
@@ -528,6 +648,7 @@ class DeviceLink:
         if self.sets_action_names:
             apply_action_names()
         self.action_names = load_action_names_per_layer(model_id, serial=self.serial)
+        self._read_icon_sources()
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         if self.per_layer:
             col = self.device.model.gesture_cells_col
@@ -696,6 +817,61 @@ class DeviceLink:
                 out.append((self.layer_title(kc & 0x1F), "Switch layer"))
             else:
                 out.append(gesture_label(0 if kc == KC_TRNS else kc, self.macro_names, names.get(d, "")))
+        return out
+
+    want_icons = False  # the guide shows icons: read which programs the macros open
+    macro_programs: Dict[int, str] = {}   # macro → what it types into the launcher
+    icon_choices: Dict[str, Dict[int, str]] = {}
+
+    def _read_icon_sources(self) -> None:
+        """The user's icon choices, and (only when icons are shown) which program each macro opens,
+        from the macros on the trackball. Never logged: it would name programs."""
+        from . import ring_icons
+
+        self.icon_choices = ring_icons.load_choices()
+        self.macro_programs = {}
+        info = getattr(self.device, "info", None)
+        count = getattr(info, "macro_count", 0) if info is not None else 0
+        if not self.want_icons or not count:
+            return
+        try:
+            from .convert_system import program_of
+            from .keyboard_layouts import known
+            from .macros import MACRO_LAYOUTS_FILE, MacroNames, MacroSlot, decode_buffer
+
+            here = {"linux": "KDE / Linux", "windows": "Windows", "macos": "macOS"}[platform_support.os_name()]
+            layouts = MacroNames(filename=MACRO_LAYOUTS_FILE).get(self.device.model.model_id, self.serial)
+            for i, steps in enumerate(decode_buffer(self.device.read_macros_raw(count), count)):
+                found = program_of(MacroSlot("", steps, known(layouts.get(i)))) if steps else None
+                if found and found[0] == here:
+                    self.macro_programs[i] = found[1]
+        except Exception:
+            self.macro_programs = {}
+
+    def icon_candidates(self, layer: int) -> List[List[str]]:
+        """Per direction the icons to try, best first: the user's choice (this layer's, then
+        for all layers), the program a macro opens ("typed:…", resolved by the loader), the
+        built-in action's icon."""
+        from . import ring_icons
+
+        model_id = self.device.model.model_id
+        per_layer = ring_icons.layer_choices(self.icon_choices, model_id, self.serial)
+        everywhere = self.icon_choices.get("all", {})
+        if self.per_layer and self.cells:
+            pairs = [key_in_effect(self.cells, layer, d, self.base_layer) for d in range(8)]
+        else:
+            pairs = [(kc, layer) for kc in (list(self.codes) + [0] * 8)[:8]]
+        out = []
+        for kc, src in pairs:
+            kc = 0 if kc == KC_TRNS else kc
+            if not kc or QK_TO <= kc <= QK_TO | 0x1F:
+                out.append([])
+                continue
+            ids = [per_layer.get(src, {}).get(kc, ""), everywhere.get(kc, "")]
+            if QK_MACRO <= kc < QK_MACRO + 32 and self.macro_programs.get(kc - QK_MACRO):
+                ids.append("typed:" + self.macro_programs[kc - QK_MACRO])
+            ids.append(ring_icons.builtin_icon(kc))
+            out.append([i for i in ids if i])
         return out
 
     def title_for(self, layer: int) -> str:
@@ -1117,6 +1293,14 @@ class GestureRing(QWidget):
         self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._fade.valueChanged.connect(self._set_opacity)
         self._fade.finished.connect(self._fade_done)
+        # "Only when you get close": the one long field shown, and how far it has faded in
+        self._near_dir = GESTURE_NONE
+        self._near_alpha = 0.0
+        self._near_fade = QVariantAnimation(self)
+        self._near_fade.setDuration(NEAR_FADE_MS)
+        self._near_fade.setStartValue(0.0)
+        self._near_fade.setEndValue(1.0)
+        self._near_fade.valueChanged.connect(self._set_near_alpha)
         self.layer = make_layer_surface(self) if mode == "layer-shell" else None
         self.buttons: List[Tuple[str, str, str]] = []  # the button panel beside the ring
         self.picture = None  # or a QPixmap of the trackball (panel as a picture)
@@ -1184,6 +1368,7 @@ class GestureRing(QWidget):
         self.update()
 
     def apply_look(self, settings: "HudSettings") -> None:
+        ring_themes.forget()  # a theme file may have changed with the settings
         self.look = settings
         self.max_opacity = settings.opacity
         self.style = settings.style
@@ -1196,6 +1381,14 @@ class GestureRing(QWidget):
 
     def theme(self) -> RingTheme:
         return ring_theme(self.look, self.palette(), self.layer_color)
+
+    def _font(self) -> QFont:
+        """The widget's font, in the theme's family when it has one that is installed."""
+        f = QFont(self.font())
+        family = self.theme().font
+        if family and font_installed(family):
+            f.setFamily(family)
+        return f
 
     def set_layer(self, layer: Optional[int], name: str = "", color: Optional[str] = None) -> None:
         """The active layer for the middle of the ring: "L1", and the name under it. color: the
@@ -1213,21 +1406,68 @@ class GestureRing(QWidget):
         self.labels, self.four_way, self.title = list(labels), four_way, title
         self.update()
 
+    def set_icons(self, icons) -> None:
+        """Per direction None or (QImage, tint): tint for a one-colour icon that takes the
+        theme's text colour (lit: the lit text's); a program's own icon keeps its colours."""
+        self.icons = list(icons)
+        self._icon_cache = {}
+        self.update()
+
+    def _icon_at(self, d: int):
+        """The icon to draw for direction d, None for its name (as always with "Names")."""
+        if self.look.icons == "names" or d >= len(getattr(self, "icons", ())):
+            return None
+        return self.icons[d]
+
+    def _draw_icon(self, p: QPainter, rect: QRectF, entry, color: QColor) -> None:
+        """An icon in `rect` (square), drawn from a pixmap made once per size and colour."""
+        image, tint = entry
+        side = max(1, int(round(min(rect.width(), rect.height()))))
+        ratio = max(1.0, self.devicePixelRatioF())
+        key = (image.cacheKey(), side, color.rgba() if tint else 0, ratio)
+        cache = getattr(self, "_icon_cache", None)
+        if cache is None:
+            cache = self._icon_cache = {}
+        pm = cache.get(key)
+        if pm is None:
+            px = max(1, int(round(side * ratio)))
+            pm = QPixmap.fromImage(image.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatio,
+                                                Qt.TransformationMode.SmoothTransformation))
+            pm.setDevicePixelRatio(ratio)
+            if tint and not pm.isNull():
+                tinted = QPixmap(pm.size())
+                tinted.setDevicePixelRatio(pm.devicePixelRatio())
+                tinted.fill(Qt.GlobalColor.transparent)
+                q = QPainter(tinted)
+                q.drawPixmap(0, 0, pm)
+                q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                q.fillRect(tinted.rect(), color)
+                q.end()
+                pm = tinted
+            if len(cache) > 256:
+                cache.clear()
+            cache[key] = pm
+        p.drawPixmap(QRectF(rect.center().x() - side / 2, rect.center().y() - side / 2, side, side), pm,
+                     QRectF(pm.rect()))
+
     def begin(self, threshold: int) -> None:
         self.vector, self.threshold = (0, 0), max(1, threshold)
         self.hot = self.fired = self.toward = GESTURE_NONE
         self.hot_long = self.fired_long = False
+        self._update_near()
         self.update()
 
     def move_to(self, x: int, y: int, direction: int, is_long: bool = False) -> None:
         self.vector, self.hot, self.hot_long = (x, y), direction, is_long
         self.toward = direction if direction != GESTURE_NONE else towards_direction(
             x, y, self.threshold, self.toward, self.four_way)
+        self._update_near()
         self.update()
 
     def flash(self, direction: int, is_long: bool = False) -> None:
         self.fired, self.hot = direction, direction
         self.fired_long = self.hot_long = is_long
+        self._update_near()
         self.update()
 
     def set_long(self, labels: List[Tuple[str, str]]) -> None:
@@ -1236,7 +1476,36 @@ class GestureRing(QWidget):
         labels = list(labels) if any(n for n, _k in labels) else []
         if labels != self.long_labels:
             self.long_labels = labels
+            self._update_near()
             self.update()
+
+    def _long_always(self) -> bool:
+        """The whole long ring shows: the setting says so, or the ring teaches (the training's
+        rings are embedded; learn mode has its line in the middle)."""
+        return self.look.long_band != "near" or self.embedded or bool(getattr(self, "hint", ()))
+
+    def _update_near(self) -> None:
+        """"Only when you get close": the field of the lit direction, once the ball has gone far
+        enough for the short flick and that direction has a long action; faded in quickly, gone
+        at once when the ball comes back or turns."""
+        d = self.fired if self.fired != GESTURE_NONE else self.hot
+        if d == GESTURE_NONE or d >= len(self.long_labels) or not self.long_labels[d][0] \
+                or d not in self.directions():
+            d = GESTURE_NONE
+        if d == self._near_dir:
+            return
+        self._near_dir = d
+        self._near_fade.stop()
+        self._near_alpha = 0.0
+        if d != GESTURE_NONE:
+            if self.isVisible() and not self.embedded:
+                self._near_fade.start()
+            else:  # nothing on screen to fade: a picture or a test shows it at once
+                self._near_alpha = 1.0
+
+    def _set_near_alpha(self, value) -> None:
+        self._near_alpha = float(value)
+        self.update()
 
     LONG_SCALE = 0.76  # with long flicks, the ring of short ones takes this share of the size
 
@@ -1433,17 +1702,30 @@ class GestureRing(QWidget):
         sweep = 360 / len(dirs) - 4
         outer_rect = QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2)
         inner_rect = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
+        near = not self._long_always()
+        if near and (self._near_dir == GESTURE_NONE or self._near_alpha <= 0):
+            p.end()  # nothing yet; the short flicks' ring keeps its size and place
+            return
         p.setPen(QPen(t.faded(120), max(1.5, size / 220), Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(c, inner - 2, inner - 2)  # where long begins
-        font = QFont(self.font())
+        line_r = inner - 2
+        if near:  # only the piece at the field: how much further to go
+            p.setOpacity(self.opacity * self.max_opacity * self._near_alpha)
+            line_rect = QRectF(c.x() - line_r, c.y() - line_r, line_r * 2, line_r * 2)
+            arc = QPainterPath()
+            arc.arcMoveTo(line_rect, -45 * self._near_dir - sweep / 2)
+            arc.arcTo(line_rect, -45 * self._near_dir - sweep / 2, sweep)
+            p.drawPath(arc)
+        else:
+            p.drawEllipse(c, line_r, line_r)  # where long begins
+        font = self._font()
         font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
         font.setBold(True)
         fm = QFontMetricsF(font)
         p.setFont(font)
         for d in dirs:
             name = self.long_labels[d][0] if d < len(self.long_labels) else ""
-            if not name:
+            if not name or near and d != self._near_dir:
                 continue
             start = -45 * d - sweep / 2
             path = QPainterPath()
@@ -1453,8 +1735,8 @@ class GestureRing(QWidget):
             path.closeSubpath()
             fired = d == self.fired and self.fired_long
             lit = fired or (d == self.hot and self.hot_long)
-            p.setPen(QPen(t.edge or t.faded(70), max(1.2, size / 300)))
-            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.fill(10))
+            p.setPen(t.edge_pen(t.faded(70), max(1.2, size / 300)))
+            p.setBrush((t.accent.lighter(115) if fired else t.accent) if lit else t.box_fill(t.fill(10)))
             p.drawPath(path)
             angle = math.radians(45 * d)
             mid = (radius + inner) / 2
@@ -1501,8 +1783,8 @@ class GestureRing(QWidget):
             p.end()
             return
         if self.style == "disc":
-            p.setPen(QPen(t.edge, 2) if t.edge and self.border_color is None else Qt.PenStyle.NoPen)
-            p.setBrush(t.fill())
+            p.setPen(t.edge_pen(None, 2) if self.border_color is None else QPen(Qt.PenStyle.NoPen))
+            p.setBrush(t.disc_fill())
             p.drawEllipse(c, radius, radius)
         if self.border_color is not None and self.style == "disc":  # the layer's colour as the edge
             width = max(3.0, size / 80)
@@ -1518,7 +1800,7 @@ class GestureRing(QWidget):
             p.drawEllipse(c, self.threshold * scale, self.threshold * scale)
         full_name, faint = self._centre_name()
         if self.shown_layer is None and self.title and not full_name:
-            title_font = QFont(self.font())
+            title_font = self._font()
             title_font.setPointSizeF(max(7.0, size / 44))
             p.setFont(title_font)
             p.setPen(t.soft)
@@ -1534,10 +1816,10 @@ class GestureRing(QWidget):
         elif self.shown_layer is not None:
             self._paint_layer_badge(p, c, size, radius, t)
 
-        name_font = QFont(self.font())
+        name_font = self._font()
         name_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
         name_font.setBold(True)
-        keys_font = QFont(self.font())
+        keys_font = self._font()
         keys_font.setPointSizeF(max(7.0, size / 48) * self.text_scale)
         # the boxes keep their place and size (bigger ones would overlap): larger text is
         # shortened with "…" where it doesn't fit; for more room, make the ring bigger
@@ -1548,23 +1830,41 @@ class GestureRing(QWidget):
             angle = math.radians(45 * d)  # 0 = east, clockwise on screen
             pt = c + QPointF(math.cos(angle), math.sin(angle)) * (radius * 0.70)
             box = QRectF(pt.x() - box_w / 2, pt.y() - box_h / 2, box_w, box_h)
+            icon = self._icon_at(d)
+            if icon is not None and self.look.icons == "icons":  # a square for the icon alone
+                side = box_h * 1.3
+                box = QRectF(pt.x() - side / 2, pt.y() - side / 2, side, side)
             if d == self.fired:
                 fill, text = accent.lighter(115), t.on_accent
             elif d == self.hot:
                 fill, text = accent, t.on_accent
             elif self.style == "labels":  # no disc behind: each label carries its own dark box
-                fill = t.fill(10)
+                fill = t.box_fill(t.fill(10))
                 text = t.text if name else t.faint
             else:
-                fill = t.faded(28)
+                # a tint over the disc; on a see-through disc a fill of their own, as "Labels only"
+                fill = t.box_fill(t.fill(10) if t.see_through else t.faded(28))
                 text = t.text if name else t.faint
             line = (self.border_color or t.edge) if self.style == "labels" else None
-            edge = QPen(line, max(1.5, size / 180)) if line is not None else Qt.PenStyle.NoPen
+            edge = t.pen(line, max(1.5, size / 180))
             p.setPen(edge)  # "labels only": the layer colour goes on the boxes' edges
             p.setBrush(fill)
-            p.drawRoundedRect(box, box_h / 3, box_h / 3)
-            name = name_fm.elidedText(name, Qt.TextElideMode.ElideRight, box_w - 8) if name else name
-            keys = keys_fm.elidedText(keys, Qt.TextElideMode.ElideRight, box_w - 8) if keys else keys
+            corner = t.rounded(box_h, 1 / 3)
+            p.drawRoundedRect(box, corner, corner)
+            if icon is not None and self.look.icons == "icons":
+                self._draw_icon(p, box.adjusted(box_h * 0.2, box_h * 0.2, -box_h * 0.2, -box_h * 0.2), icon, text)
+                continue
+            if icon is not None:  # "Icons and names": the icon above, the name under it at full width
+                side = box_h * 0.44
+                self._draw_icon(p, QRectF(box.center().x() - side / 2, box.top() + box_h * 0.08, side, side),
+                                icon, text)
+                p.setPen(text)
+                p.setFont(name_font)
+                p.drawText(box.adjusted(4, side + box_h * 0.06, -4, -1), Qt.AlignmentFlag.AlignCenter,
+                           name_fm.elidedText(name or "—", Qt.TextElideMode.ElideRight, box.width() - 8))
+                continue
+            name = name_fm.elidedText(name, Qt.TextElideMode.ElideRight, box.width() - 8) if name else name
+            keys = keys_fm.elidedText(keys, Qt.TextElideMode.ElideRight, box.width() - 8) if keys else keys
             p.setPen(text)
             if keys and self.show_keys:
                 p.setFont(name_font)
@@ -1585,11 +1885,13 @@ class GestureRing(QWidget):
         if length * scale > max_len:
             vx, vy = vx / length * max_len / scale, vy / length * max_len / scale
         tip = c + QPointF(vx * scale, vy * scale)
-        p.setPen(QPen(t.accent, 3))
+        width = 3.0 if t.line_width is None else t.line_width
+        p.setPen(QPen(t.line_color, width))
         p.drawLine(c, tip)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(t.accent)
-        p.drawEllipse(tip, 5, 5)
+        p.setBrush(t.line_color)
+        dot = 5 + (width - 3) / 2
+        p.drawEllipse(tip, dot, dot)
 
     def _paint_pie(self, p: QPainter, c: QPointF, size: int, radius: float, t: RingTheme) -> None:
         """"Pie slices": the wheel of Kloopy's Gestures page. The ball's path fills the middle; it
@@ -1599,7 +1901,7 @@ class GestureRing(QWidget):
         sweep = 360 / len(dirs) - 4  # the desktop shows through the gaps
         outer_rect = QRectF(c.x() - radius, c.y() - radius, radius * 2, radius * 2)
         inner_rect = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
-        line = QPen(t.edge or t.faded(70), max(1.2, size / 300))
+        line = t.edge_pen(t.faded(70), max(1.2, size / 300))
         for d in dirs:
             start = -45 * d - sweep / 2  # Qt counts counter-clockwise
             path = QPainterPath()
@@ -1610,7 +1912,7 @@ class GestureRing(QWidget):
             name, keys = self.labels[d] if d < len(self.labels) else ("", "")
             lit = d in (self.fired, self.hot)
             p.setPen(line)
-            p.setBrush((t.accent.lighter(115) if d == self.fired else t.accent) if lit else t.fill(20))
+            p.setBrush((t.accent.lighter(115) if d == self.fired else t.accent) if lit else t.box_fill(t.fill(20)))
             p.drawPath(path)
             angle = math.radians(45 * d)
             pt = c + QPointF(math.cos(angle), math.sin(angle)) * (radius * 0.69)
@@ -1618,10 +1920,21 @@ class GestureRing(QWidget):
             w = size * (0.29 if d in (0, 4) else 0.36 if self.four_way else 0.23)
             box = QRectF(pt.x() - w / 2, pt.y() - size * 0.09, w, size * 0.18)
             color = t.on_accent if lit else t.text if name else t.faint
+            icon = self._icon_at(d)
+            if icon is not None and self.look.icons == "icons":
+                side = size * 0.11
+                self._draw_icon(p, QRectF(pt.x() - side / 2, pt.y() - side / 2, side, side), icon, color)
+                continue
+            if icon is not None:  # "Icons and names": the icon above, the name under it
+                side = size * 0.07
+                self._draw_icon(p, QRectF(pt.x() - side / 2, pt.y() - size * 0.085, side, side), icon, color)
+                box = QRectF(pt.x() - w / 2, pt.y() - size * 0.01, w, size * 0.10)
+                self._paint_slice_text(p, box, name or "—", "", size, color)
+                continue
             self._paint_slice_text(p, box, name or "—", keys if self.show_keys else "", size, color)
         width = max(3.0, size / 90)
         p.setPen(QPen(self.border_color or t.edge or t.faded(110), width))
-        p.setBrush(t.fill(20))
+        p.setBrush(t.disc_fill(20))
         p.drawEllipse(c, inner - width - 2, inner - width - 2)
         self._paint_ball_path(p, c, inner / self.threshold, inner + radius * 0.06, t)
         full_name, faint = self._centre_name()
@@ -1634,10 +1947,10 @@ class GestureRing(QWidget):
 
     def _paint_slice_text(self, p: QPainter, box: QRectF, name: str, keys: str, size: int, color: QColor) -> None:
         """An action's name on up to two lines, the shortcut under it."""
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(8.0, size / 38) * self.text_scale)
         font.setBold(True)
-        small = QFont(self.font())
+        small = self._font()
         small.setPointSizeF(max(7.0, size / 52) * self.text_scale)
         fm, sfm = QFontMetricsF(font), QFontMetricsF(small)
         lines, words = [name], name.split()
@@ -1694,7 +2007,7 @@ class GestureRing(QWidget):
                          ) -> Tuple[QFont, List[str]]:
         """The font and lines for `name` in width x height: smaller letters for a long name,
         and "…" only when it doesn't fit even then."""
-        font = QFont(self.font())
+        font = self._font()
         font.setBold(True)
         points = max(9.0, size / 30) * self.text_scale
         smallest = min(points, 7.0)
@@ -1720,7 +2033,7 @@ class GestureRing(QWidget):
         tag = self.title
         if self.shown_layer is not None:
             tag = f"L{self.shown_layer}" + (f" · {self.layer_name}" if self.layer_name else "")
-        small = QFont(self.font())
+        small = self._font()
         small.setPointSizeF(max(7.0, size / 52) * min(self.text_scale, 1.1))
         sfm = QFontMetricsF(small)
         tag_h = sfm.height() if tag and inside.height() >= sfm.height() * 2 else 0.0
@@ -1758,7 +2071,7 @@ class GestureRing(QWidget):
         p.setOpacity(self.opacity * self.max_opacity)
         size = self.ring_size
         c = QPointF(self.ring_x() + size / 2, size / 2)
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(10.0, size / 26) * self.text_scale)
         font.setBold(True)
         fm = QFontMetricsF(font)
@@ -1768,7 +2081,7 @@ class GestureRing(QWidget):
         # without a layer colour a thin outline, so a light pill shows on a light window too
         p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
                  else QPen(t.edge or t.faded(90), 1.5))
-        p.setBrush(t.fill())
+        p.setBrush(t.panel_fill())
         p.drawRoundedRect(box, h / 2, h / 2)
         p.setPen(t.text)
         p.setFont(font)
@@ -1782,7 +2095,7 @@ class GestureRing(QWidget):
         size = self.ring_size
         radius = size / 2 - 2
         c = QPointF(self.ring_x() + size / 2, size / 2)
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(7.0, size / 46) * min(self.text_scale, 1.2))
         fm = QFontMetricsF(font)
         y = c.y() + radius * 0.34
@@ -1802,7 +2115,7 @@ class GestureRing(QWidget):
 
     def _paint_layer_badge(self, p: QPainter, c: QPointF, size: int, radius: float, t: RingTheme) -> None:
         scale = min(self.text_scale, 1.1) if self.style == "pie" else self.text_scale  # stays in the middle
-        font = QFont(self.font())
+        font = self._font()
         font.setPointSizeF(max(9.0, size / 15) * scale)
         font.setBold(True)
         fm = QFontMetricsF(font)
@@ -1819,7 +2132,7 @@ class GestureRing(QWidget):
         p.setBrush(self._layer_text_color(t))
         p.drawPath(path)
         if self.layer_name:
-            small = QFont(self.font())
+            small = self._font()
             small.setPointSizeF(max(7.0, size / 44) * scale)
             sfm = QFontMetricsF(small)
             name = sfm.elidedText(self.layer_name, Qt.TextElideMode.ElideRight, radius * 0.64)
@@ -1845,27 +2158,34 @@ class GestureRing(QWidget):
         if faint:
             p.setOpacity(p.opacity() * TOWARDS_FAINT)
         name, keys = self.labels[d]
+        icon = self._icon_at(d)
         if is_long and d < len(self.long_labels) and self.long_labels[d][0]:
             name, keys = self.long_labels[d]
-        text = f"{GESTURE_ARROWS[d]}  {name or '—'}"
-        font = QFont(self.font())
+            icon = None  # the icon is the short flick's action
+        only_icon = icon is not None and self.look.icons == "icons"
+        text = GESTURE_ARROWS[d] if only_icon else f"{GESTURE_ARROWS[d]}  {name or '—'}"
+        font = self._font()
         font.setPointSizeF(max(10.0, size / 22) * self.text_scale)
         font.setBold(True)
-        keys_font = QFont(self.font())
+        keys_font = self._font()
         keys_font.setPointSizeF(max(8.0, size / 36) * self.text_scale)
         fm, kfm = QFontMetricsF(font), QFontMetricsF(keys_font)
-        show_keys = bool(keys) and self.show_keys
-        w = min(size - 8.0, max(fm.horizontalAdvance(text), kfm.horizontalAdvance(keys) if show_keys else 0) + 36)
-        h = fm.height() + (kfm.height() if show_keys else 0) + 20
+        show_keys = bool(keys) and self.show_keys and not only_icon
+        icon_side = fm.height() * (1.6 if only_icon else 1.1) if icon is not None else 0.0
+        gap = fm.height() * 0.35 if icon is not None else 0.0
+        w = min(size - 8.0, max(fm.horizontalAdvance(text) + icon_side + gap,
+                                kfm.horizontalAdvance(keys) if show_keys else 0) + 36)
+        h = max(fm.height(), icon_side) + (kfm.height() if show_keys else 0) + 20
         box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
-        fill = t.accent.lighter(115) if d == self.fired else t.fill(20)
+        fill = t.accent.lighter(115) if d == self.fired else t.box_fill(t.fill(20))
         line = self.border_color or t.edge
-        edge = QPen(line, max(2.0, size / 120)) if line is not None else Qt.PenStyle.NoPen
+        edge = t.pen(line, max(2.0, size / 120))
         p.setPen(edge)
         p.setBrush(fill)
-        p.drawRoundedRect(box, h / 3, h / 3)
+        corner = t.rounded(h, 1 / 3)
+        p.drawRoundedRect(box, corner, corner)
         if self.shown_layer is not None:  # a small tag with the layer above the label
-            tag_font = QFont(self.font())
+            tag_font = self._font()
             tag_font.setPointSizeF(max(7.0, size / 40) * self.text_scale)
             tag_font.setBold(True)
             p.setFont(tag_font)
@@ -1878,7 +2198,22 @@ class GestureRing(QWidget):
         p.setPen(text_color)
         p.setFont(font)
         top = box.adjusted(10, 8, -10, -(kfm.height() + 8) if show_keys else -8)
-        p.drawText(top, Qt.AlignmentFlag.AlignCenter, fm.elidedText(text, Qt.TextElideMode.ElideRight, w - 20))
+        if icon is not None:  # the arrow, the icon, the name: centred together
+            shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, w - 20 - icon_side - gap)
+            arrow = GESTURE_ARROWS[d]
+            arrow_w = fm.horizontalAdvance(arrow + ("  " if not only_icon else " "))
+            rest = shown[len(arrow):].lstrip() if shown.startswith(arrow) else shown
+            total = arrow_w + icon_side + (gap + fm.horizontalAdvance(rest) if rest else 0)
+            x = top.center().x() - total / 2
+            p.drawText(QRectF(x, top.top(), arrow_w, top.height()),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), arrow)
+            x += arrow_w
+            self._draw_icon(p, QRectF(x, top.center().y() - icon_side / 2, icon_side, icon_side), icon, text_color)
+            if rest:
+                p.drawText(QRectF(x + icon_side + gap, top.top(), top.right() - x - icon_side - gap, top.height()),
+                           int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), rest)
+        else:
+            p.drawText(top, Qt.AlignmentFlag.AlignCenter, fm.elidedText(text, Qt.TextElideMode.ElideRight, w - 20))
         if show_keys:
             p.setFont(keys_font)
             p.setPen(text_color if d == self.fired else t.soft)
@@ -1890,11 +2225,11 @@ class GestureRing(QWidget):
         pw = self.panel_width()
         x0 = 0 if self.panel_left else size
         panel = QRectF(x0 + 6, 4, pw - 12, size - 8)
-        p.setPen(QPen(t.edge, 2) if t.edge else Qt.PenStyle.NoPen)
-        p.setBrush(t.fill(10))
+        p.setPen(t.edge_pen(None, 2))
+        p.setBrush(t.panel_fill(10))
         p.drawRoundedRect(panel, 14, 14)
         if self.buttons_title:
-            head = QFont(self.font())
+            head = self._font()
             head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
             head.setBold(True)
             p.setFont(head)
@@ -1915,15 +2250,15 @@ class GestureRing(QWidget):
         height = row_h * (n + 1) + 12
         top = (size - height) / 2
         panel = QRectF(x0 + 6, top, pw - 12, height)
-        p.setPen(QPen(t.edge, 2) if t.edge else Qt.PenStyle.NoPen)
-        p.setBrush(t.fill())
+        p.setPen(t.edge_pen(None, 2))
+        p.setBrush(t.panel_fill())
         p.drawRoundedRect(panel, 14, 14)
-        head = QFont(self.font())
+        head = self._font()
         head.setPointSizeF(max(7.0, size / 46) * self.text_scale)
         head.setBold(True)
-        small = QFont(self.font())
+        small = self._font()
         small.setPointSizeF(max(6.5, size / 52) * self.text_scale)
-        bold = QFont(self.font())
+        bold = self._font()
         bold.setPointSizeF(max(7.0, size / 44) * self.text_scale)
         bold.setBold(True)
         inner = panel.adjusted(12, 6, -12, -6)
@@ -2296,6 +2631,25 @@ def _timer(parent: QObject, ms: int, slot, single: bool = False) -> QTimer:
     return t
 
 
+def icon_entries(link: "DeviceLink", layer: int, loader) -> list:
+    """The ring's icons for `layer` of `link`: per direction the first candidate with an image
+    ((image, tint) or None for its name); the others are asked for, so they come later."""
+    entries, wanted = [], []
+    for ids in link.icon_candidates(layer):
+        resolved = []
+        for icon_id in ids:
+            if icon_id.startswith("typed:"):
+                ident = loader.program_for_typed(icon_id[len("typed:"):])
+                icon_id = f"app:{ident}" if ident else ""
+            if icon_id:
+                resolved.append(icon_id)
+        wanted += resolved
+        image_id = next((i for i in resolved if loader.image(i) is not None), None)
+        entries.append((loader.image(image_id), image_id.startswith("kloopy:")) if image_id else None)
+    loader.want(wanted)
+    return entries
+
+
 class HudController(QObject):
     """Links trackballs, turns their gesture events into the ring's behaviour."""
 
@@ -2342,6 +2696,8 @@ class HudController(QObject):
         self._pause_until = 0.0
         self._unpause = _timer(self, PAUSE_S * 1000, self._pause_over, single=True)
         self._message = _timer(self, self.settings.action_message_ms, self.ring.fade_out, single=True)
+        self.icons = None          # ring_icons.IconLoader, made when icons are switched on
+        self._icon_target = None   # (link, layer) the ring's icons are for
 
     def start(self) -> None:
         if not self.settings.enabled:  # paused: no trackball opened, no events asked for
@@ -2379,6 +2735,12 @@ class HudController(QObject):
     def apply_settings(self, settings: HudSettings) -> None:
         self.settings = settings
         self.ring.apply_look(settings)
+        for link in self.links.values():
+            if link is not None:
+                link.want_icons = settings.icons != "names"
+        if self.icons is not None:
+            self.icons.forget()  # the user may have chosen other icons meanwhile
+        self._apply_icons()
         if not settings.enabled:
             self._cancel()
         else:
@@ -2397,6 +2759,7 @@ class HudController(QObject):
     def scan(self) -> None:
         for link in self._open_devices(self.links):
             self.links[link.key] = link
+            link.want_icons = self.settings.icons != "names"
             link.keep_lease = self.paused
             for old in getattr(self, "_stopping", []):
                 if old.link.key == link.key:
@@ -2507,6 +2870,25 @@ class HudController(QObject):
         self.ring.set_layer_color(link.layer_color(layer) if self.settings.layer_border else None)
         self.ring.set_layer(layer, link.layer_names.get(layer, ""), link.layer_color(layer))
         self._set_panel(link, layer)
+        self._icon_target = (link, layer)
+        self._apply_icons()
+
+    def _apply_icons(self, *_args) -> None:
+        """The ring's icons for the link and layer it shows: the first of each direction's
+        candidates that has an image; the others load meanwhile, and the name shows until then."""
+        target = self._icon_target
+        if self.settings.icons == "names" or target is None:
+            self.ring.set_icons([])
+            return
+        if self.icons is None:
+            from .ring_icons import IconLoader
+
+            self.icons = IconLoader(parent=self)
+            self.icons.changed.connect(self._apply_icons)
+        link, layer = target
+        entries = icon_entries(link, layer, self.icons)
+        if entries != getattr(self.ring, "icons", None):
+            self.ring.set_icons(entries)
 
     def _on_reader_lost(self, key: str, reason: str) -> None:
         reader = self.readers.pop(key, None)

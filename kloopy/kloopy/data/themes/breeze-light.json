@@ -1,0 +1,11 @@
+{
+  "kloopy_theme": 1,
+  "name": "Breeze Light",
+  "colors": {
+    "back": "#eff0f1",
+    "text": "#232629",
+    "accent": "#3daee9",
+    "box": "#ffffff",
+    "lit_text": "#232629"
+  }
+}

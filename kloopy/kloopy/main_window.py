@@ -626,6 +626,7 @@ class MainWindow(TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoM
         self.picker = KeyPickerWidget(recent_path=self.store.base_dir / "recent_keycodes.json", naming=True)
         self.picker.keycodeChosen.connect(self._apply_keycode_to_selected)
         self.picker.nameChanged.connect(self._set_action_name)
+        self.picker.icon_owner = lambda: (self.store.base_dir, self.model.model_id, self._names_of)
         self.picker.macroRequested.connect(self.new_macro)
         self.picker.macroEditRequested.connect(lambda: self.edit_macro())
         self.picker.macroTryRequested.connect(lambda: self.try_macro())

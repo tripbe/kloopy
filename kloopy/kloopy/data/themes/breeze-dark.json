@@ -1,0 +1,11 @@
+{
+  "kloopy_theme": 1,
+  "name": "Breeze Dark",
+  "colors": {
+    "back": "#202326",
+    "text": "#fcfcfc",
+    "accent": "#3daee9",
+    "box": "#141618",
+    "lit_text": "#232629"
+  }
+}
