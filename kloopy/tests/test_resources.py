@@ -108,6 +108,22 @@ class AppEntryTests(unittest.TestCase):
             self.assertNotIn("/opt/homebrew/bin", parts)
         self.assertIs(Path.is_dir, real_is_dir)
 
+    def test_qmks_own_folders_are_found(self):
+        """QMK's installer keeps its compiler where only the qmk command looks (docs/BUILD_MACOS.md)."""
+        from kloopy import platform_support
+
+        for mac, folder in ((True, "Library/Application Support/qmk/bin"), (False, ".local/share/qmk/bin")):
+            with self.subTest(mac=mac), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / folder).mkdir(parents=True)
+                with mock.patch.multiple(platform_support, IS_WINDOWS=False, IS_MACOS=mac), \
+                        mock.patch.object(Path, "home", lambda tmp=tmp: Path(tmp)), \
+                        mock.patch.dict(os.environ, {"PATH": "/usr/bin", "XDG_DATA_HOME": ""}):
+                    resources.add_tool_paths()
+                    resources.add_tool_paths()
+                    parts = os.environ["PATH"].split(os.pathsep)
+                    self.assertEqual((parts[0], parts.count(str(Path(tmp) / folder))), ("/usr/bin", 1))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -46,6 +46,13 @@ if [[ "$PRINT" == 1 ]]; then echo "$UF2_NAME"; exit 0; fi
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
 
+# QMK's installer (install.qmk.fm) keeps its compiler in a folder of its own, which only the qmk command
+# knows, and qmk itself in ~/.local/bin. After what is installed otherwise, so nothing changes there.
+for dir in "$HOME/.local/bin" "$HOME/Library/Application Support/qmk/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/qmk/bin"; do
+  if [[ -d "$dir" ]]; then PATH="$PATH:$dir"; fi
+done
+export PATH
+
 # --- prerequisites: say exactly what is missing (see README "Requirements") ---
 MISSING=0
 need_cmd() {
@@ -55,8 +62,8 @@ need_cmd() {
   fi
 }
 need_cmd make "install make (Arch: base-devel; Debian/Ubuntu: build-essential)"
-need_cmd qmk "install the QMK CLI (Arch: sudo pacman -S qmk; others: python3 -m pip install --user qmk)"
-need_cmd arm-none-eabi-gcc "install the ARM toolchain (Arch: comes with the qmk package; Debian/Ubuntu: gcc-arm-none-eabi libnewlib-arm-none-eabi)"
+need_cmd qmk "install the QMK CLI (Arch: sudo pacman -S qmk; macOS: docs/BUILD_MACOS.md; others: python3 -m pip install --user qmk)"
+need_cmd arm-none-eabi-gcc "install the ARM toolchain (Arch: comes with the qmk package; Debian/Ubuntu: gcc-arm-none-eabi libnewlib-arm-none-eabi; macOS: docs/BUILD_MACOS.md)"
 if [[ ! -d "$QMK_DIR" ]]; then
   echo "Missing: QMK tree at $QMK_DIR — git clone -b ploopyco/a+ --recurse-submodules https://github.com/ploopyco/qmk_firmware \"$QMK_DIR\"  (or set QMK_DIR)" >&2
   MISSING=1

@@ -63,7 +63,7 @@ _QMK = {
     ARCH: "sudo pacman -S --needed qmk git base-devel",
     DEBIAN: "sudo apt install build-essential git gcc-arm-none-eabi libnewlib-arm-none-eabi pipx && pipx install qmk",
     FEDORA: "sudo dnf install make git arm-none-eabi-gcc-cs arm-none-eabi-newlib pipx && pipx install qmk",
-    MAC: "brew install bash qmk/qmk/qmk",  # macOS' own bash is too old for fetch-qmk.sh
+    MAC: "curl -fsSL https://install.qmk.fm | sh",  # needs Homebrew (docs/BUILD_MACOS.md)
 }
 
 
@@ -109,7 +109,9 @@ def _local() -> List[Step]:
     tree = Path(os.environ.get("QMK_DIR", fb.APP_DIR.parent / "qmk_firmware"))
     return [
         Step("Install QMK and the compiler",
-             f"Not found: {', '.join(missing)}." if missing else "Everything is there.", not missing,
+             (f"Not found: {', '.join(missing)}."
+              + (" The command is QMK's own installer. It needs Homebrew (brew.sh); docs/BUILD_MACOS.md has all steps."
+                 if here == MAC else "")) if missing else "Everything is there.", not missing,
              _QMK.get(here, ""), "" if here in _QMK else "https://docs.qmk.fm/newbs_getting_started"),
         Step("Download QMK's source",
              "Ploopy's version of it and the modules Kloopy uses, about 1 GB.",

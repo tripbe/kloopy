@@ -58,6 +58,7 @@ needed). Or run from source, see [Setup](#setup).
 | `CHANGELOG.md` | What changed in each release |
 | `docs/TOUR.md` | Screenshots of every part of the app, and credits |
 | `docs/GESTURE_GUIDE.md` | The on-screen gesture guide: why, what it shows, how its background process works (with a short video) |
+| `docs/BUILD_MACOS.md` | Building the firmware on a Mac, step by step |
 | `docs/PLATFORMS.md` | Linux / Windows / macOS support status, setup and test log |
 | `docs/ARCHITECTURE.md` | How firmware, app and packaging fit together: layers, protocol, data flows, CI, security boundary |
 | `docs/MULTI_AGENT_WORKFLOW.md` | How several coding agents work on this repo at once: one worktree each, handoffs via issues/PRs, roles, git hygiene |
@@ -170,7 +171,8 @@ The same window is also the firmware manager:
   back) and the build options. Save, delete, import and export them; they live in the
   settings folder under `recipes/`. A Kloopy build carries the recipe's fingerprint, and
   the trackball reports it, so the dialog shows which recipe it runs.
-- **Build with:** *QMK on this computer* (the tools above), *QMK container* (Docker or
+- **Build with:** *QMK on this computer* (the tools above; on a Mac see
+  [docs/BUILD_MACOS.md](docs/BUILD_MACOS.md)), *QMK container* (Docker or
   Podman with QMK's official `qmk_cli` image; no QMK install, works on Windows and macOS;
   the QMK checkout is kept in the user's cache folder, about 1.4 GB), or *GitHub Actions*
   (the `build-recipe.yml` workflow in your GitHub copy of this repo builds it and Kloopy

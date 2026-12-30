@@ -69,8 +69,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Layer files take their Tap / Hold slots along,** with the macros those slots run. Importing puts them into free slots.
   The import window also says when a file has long flicks, and when your firmware can't use them.
 - **"Update…" says what is new** in the firmware since the one on your trackball.
-- **Building the firmware on Windows and Macs:** the scripts work with macOS' own bash and don't use Linux-only commands.
-  The first download says that it takes several minutes, and Kloopy names the real disk space a container build needs.
+- **Building the firmware on a Mac** works and is documented (docs/BUILD_MACOS.md). Kloopy finds the compiler from QMK's
+  installer by itself, and the build scripts no longer need Linux-only commands.
+- The first download for a build says that it takes several minutes, and Kloopy names the real disk space a container build
+  needs.
+- Fixed: with "Layers for programs", the trackball could stay on a program's layer after you left the program.
 - **Building on GitHub copes with a lost connection:** Kloopy asks GitHub how the build went instead of calling it failed.
   Cancel also stops the build on GitHub.
 - **Backups say which trackball they are from,** by the name you gave it, and "Tidy Up" keeps the newest 30 of each trackball,
