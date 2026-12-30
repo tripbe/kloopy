@@ -482,7 +482,7 @@ class MacTests(unittest.TestCase):
             w.look()
         self.assertEqual(got, [("com.apple.Safari",), ("",), ("org.videolan.vlc",)])
         rules = hud_apps.AppRules({"com.apple.safari": 3})
-        self.assertEqual([rules.layer_for(ids) for ids in got], [3, 0, 0])
+        self.assertEqual([rules.layer_for(ids) for ids in got], [3, None, None])
         w.stop()
         self.assertFalse(w._timer.isActive())
 
