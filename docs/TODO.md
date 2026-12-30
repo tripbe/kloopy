@@ -11,7 +11,8 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   reviewed and the findings are fixed. There is new firmware too: test it
   all on real trackballs. Also a "Copied" message in the gesture guide (built).
 - **0.9:** cleanup (duplicate code, very large files) and a new name, if there is one. Two new features: a plugin
-  system for desktops and systems, and messages for buttons (both below).
+  system for desktops and systems, and messages for buttons (both below). In the firmware: separate vertical speed and
+  a steadier speed measurement for the acceleration (below).
 - **Beta:** bug fixes only. **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
@@ -26,6 +27,20 @@ macOS tell nobody. Left:
 - Copies made with a button or a wheel count only with "every copy": the firmware doesn't tell the guide about buttons.
   The button event planned for 0.9 (next section) would solve it.
 - With Klipper's history switched off there is probably no signal. Not tried; also not tried on X11 and Windows.
+
+## Pointer: separate vertical speed, steadier speed measurement (0.9, firmware, agreed 2026-12-30)
+
+Ideas from Raw Accel's guide, no code from there.
+
+- **Separate vertical speed:** a ratio applied to the vertical movement, after the acceleration. Its fraction is carried
+  over to the next report, or slow movements would be lost.
+- **Averaging the measured speed:** a moving average with a half-life, only for the speed that goes into the
+  acceleration curve. The movement itself isn't smoothed, so the pointer isn't delayed.
+- drashna's module measures the speed itself: find out first whether the average can be added without changing its code.
+- Settings: new fields only at the end of `pk_config_t` (at most 192 bytes); the zeros of older firmware mean ratio 1 and
+  no averaging. A capability bit, so that the app hides both with older firmware.
+- Also: `MockPloopyDevice`, profiles, backups, import and export, Undo, "Put back", and the Acceleration exercise.
+- Test on Linux and Windows with the system's own acceleration off.
 
 ## Messages for buttons in the gesture guide (0.9, agreed 2026-12-29)
 
@@ -142,7 +157,8 @@ a value and three with the own one; rounds with other DPI etc. aren't mixed. Sto
 From Raw Accel's guide (ideas only, no code; agreed 2026-12-29): a live dot on the acceleration curve, and a first Offset
 from the user's own speed on the way to a target and close to it. Done: `ball_speed.py`. Measured only with
 KDE's flat profile, or on Windows with "Enhance pointer precision" off and the speed in the middle. To check on real
-trackballs. Not planned for 0.8, needs firmware: separate vertical speed, other curves, averaging the measured speed.
+trackballs. Planned for 0.9, needs firmware: separate vertical speed and averaging the measured speed (section below). Not planned:
+other curves.
 
 **Exercises** (each: one sentence why, a try, a result, "Skip"):
 
