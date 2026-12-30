@@ -2,7 +2,9 @@
 program, for both, or quits. The tray's Pause is in memory only. Simulated trackballs, offscreen."""
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -110,6 +112,66 @@ class SwitchingOnlyTests(_Base, unittest.TestCase):
         self.assertFalse(self.ctl.wanted)
         self.ctl._update_running()
         self.assertEqual(self.quits, [1])
+
+
+WHOLE_GUIDE = """
+import functools, sys, time
+from unittest import mock
+from kloopy import hud, hud_apps, mac_front_app, platform_support
+from kloopy.devices import MODEL_NANO2
+from kloopy.hid_device import MockPloopyDevice
+
+platform_support.desktop = lambda: "macos"
+platform_support.wayland_session = lambda: False
+platform_support.macos_background_app = lambda: False
+hud._single_instance = lambda app: mock.Mock()
+hud.QSystemTrayIcon.isSystemTrayAvailable = staticmethod(lambda: False)
+front = [("com.apple.Safari", "Safari")]
+mac_front_app._reader = lambda: lambda: front[0]
+dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+
+def open_devices(known, quiet=False):
+    link = hud.DeviceLink(dev, "mock")
+    link.quiet = quiet
+    return [link] if "mock" not in known and link.start() else []
+
+hud.HudController = functools.partial(hud.HudController, open_devices=open_devices, present_keys=lambda: {"mock"})
+app = hud.build_hud([])
+
+def layer_becomes(n):
+    end = time.monotonic() + 10
+    while dev.active_layer != n and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    return dev.active_layer
+
+seen = [layer_becomes(3)]
+front[0] = ("com.apple.finder", "Finder")
+seen.append(layer_becomes(0))
+app._kloopy_hud[0].stop(wait=True)
+print("LAYERS", *seen, flush=True)
+import os
+os._exit(0)
+"""
+
+
+class WholeGuideTests(unittest.TestCase):
+    def test_macos_from_the_start_of_the_guide_to_the_trackball(self):
+        """build_hud() itself, as the app starts it: it once allowed only KDE, though all the parts worked."""
+        for guide in (True, False):
+            with self.subTest(guide=guide), tempfile.TemporaryDirectory() as tmp:
+                env = {**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": tmp, "APPDATA": tmp, "QT_QPA_PLATFORM": "offscreen",
+                       "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+                folder = subprocess.run(
+                    [sys.executable, "-c", "from kloopy import hud_apps; p = hud_apps.rules_path(); "
+                     "p.parent.mkdir(parents=True, exist_ok=True); print(p.parent)"],
+                    env=env, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+                self.assertTrue(Path(folder).resolve().is_relative_to(Path(tmp).resolve()))
+                (Path(folder) / "app_layers.json").write_text(json.dumps(
+                    {"apps": {"com.apple.safari": 3}, "otherwise": 0, "on": True, "delay_ms": 0}), encoding="utf-8")
+                (Path(folder) / "hud.json").write_text(json.dumps({"enabled": guide}), encoding="utf-8")
+                r = subprocess.run([sys.executable, "-c", WHOLE_GUIDE], env=env, capture_output=True, text=True, timeout=60)
+                self.assertIn("LAYERS 3 0", r.stdout, r.stderr[-1500:])
 
 
 class GuideOffTests(_Base, unittest.TestCase):

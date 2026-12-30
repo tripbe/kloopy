@@ -1622,7 +1622,7 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs or
     nothing is on (neither the guide nor switching layers by program)."""
-    from .hud_apps import load_rules, rules_path
+    from .hud_apps import can_watch_apps, load_rules, rules_path, watch_app_in_front
 
     try:
         from .guide_start import hud_wanted  # Kloopy's, the same answer for starting and login
@@ -1663,8 +1663,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     ring.apply_look(settings)
     ctl = HudController(ring, cursor, settings)
     ctl.rules_path = rules_path()
-    # the program in front is known only where the KWin script runs (KDE, Wayland)
-    ctl.can_watch_apps = mode in ("layer-shell", "xwayland") and platform_support.desktop() == "kde"
+    ctl.can_watch_apps = can_watch_apps()
     ctl.app_rules = load_rules(ctl.rules_path)
     ctl.status.connect(lambda s: log.info("%s", s))
     log.info("Gesture guide started (%s, settings %s)", mode, path)
@@ -1705,9 +1704,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
     apps = None
-    from .hud_apps import can_watch_apps, watch_app_in_front
-
-    if can_watch_apps():
+    if ctl.can_watch_apps:
 
         def watch_apps(_=None) -> None:  # only while switching is on and has rules
             nonlocal apps
