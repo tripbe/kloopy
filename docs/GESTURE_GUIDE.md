@@ -190,6 +190,15 @@ example the Media layer for VLC and a layer with copy and paste for Konsole. The
 - **otherwise:** the layer for an app without a rule, `null` to leave the layer as it is. The
   guide only goes back if it had switched the layer itself: a layer you chose with a button
   stays until the next app that has a rule.
+- **delay_ms** (300, 0–3000): a program must stay in front this long before the guide
+  switches, going back included, so passing it with Alt+Tab switches nothing.
+- **message** (on): the layer's name briefly, like a layer message, after the guide switched
+  by itself (only one message, also with layer messages on).
+- **ask** (off): ask first, "Switch to Media?" with a **Switch** button just above the pointer.
+  It never takes the keyboard from the program in front. Ignoring it for 4 seconds, or a
+  click beside the button, means no, and that program isn't asked about again until it comes
+  to the front anew. Another program takes the question away. Going back to *otherwise* is
+  never asked, since the guide made the switch. Several trackballs get one question.
 - It never switches during a gesture (it waits until the gesture is over), nor to a layer
   the trackball doesn't have. It needs firmware that can switch layers from the computer.
   The switch is not stored on the trackball.
