@@ -379,6 +379,11 @@ class HudSettingsDialog(QDialog):
                                       "Off: the gestures are only shown, nothing happens.")
         form.addRow(self.chk_learn_carry)
 
+        self.chk_faint = _check("Fade the ring held open while the ball rests", s.held_faint,
+                                "For gestures without a held button: after 2 s without movement the ring "
+                                "turns see-through, so you see what is under it. It stays on.")
+        form.addRow(self.chk_faint)
+
         self.chk_esc = _check("Esc closes the ring held open", s.esc_closes,
                               "For gestures without a held button: Esc switches them off on the trackball and "
                               "closes the ring. While that ring is open, other programs don't get Esc.")
@@ -698,7 +703,7 @@ class HudSettingsDialog(QDialog):
                   "style": self.cmb_style, "centre_name": self.cmb_centre, "long_band": self.cmb_long,
                   "icons": self.cmb_icons, "layer_border": self.chk_border, "show_keys": self.chk_keys,
                   "text_size": self.sld_text, "tray_layer": self.chk_tray_layer, "theme": self.cmb_theme,
-                  "esc_closes": self.chk_esc}
+                  "esc_closes": self.chk_esc, "held_faint": self.chk_faint}
         return HudSettings(
             **{k: _read(w) for k, w in common.items()},
             **pt,

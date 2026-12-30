@@ -150,7 +150,24 @@ class HeldRingTests(_HeldBase, unittest.TestCase):
         self.assertEqual(self.ring.opacity, 1.0)  # not fading yet
         self.assertTrue(spin_until(lambda: not self.ring.isVisible(), hud.FLASH_MS + hud.FADE_MS + 3000))
 
+    def test_stays_clearly_visible_by_default(self):
+        """It looked switched off when it turned faint while still on: by default it doesn't."""
+        self.ctl._idle.setInterval(100)
+        self.auto(cc.AUTO_ON)
+        spin(100 + hud.FADE_MS + 300)
+        self.assertTrue(self.ring.isVisible())
+        self.assertEqual(self.ring.opacity, 1.0)
+
+    def test_faint_setting_off_with_the_ring_faint_comes_back(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=5000, held_faint=True))
+        self.ctl._idle.setInterval(100)
+        self.auto(cc.AUTO_ON)
+        self.assertTrue(spin_until(lambda: self.ring.opacity <= hud.HELD_FAINT + 0.01, 100 + hud.FADE_MS + 2000))
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=5000))
+        self.assertEqual(self.ring.opacity, 1.0)
+
     def test_faint_when_idle_back_on_movement(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=5000, held_faint=True))
         with mock.patch.object(hud, "HELD_IDLE_MS", 100):
             ctl_idle = self.ctl._idle
             ctl_idle.setInterval(100)

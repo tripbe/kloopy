@@ -27,6 +27,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   Esc switches those gestures off on the trackball, also learn and practice. Only while that ring is open do other
   programs not get Esc; it is given back when the ring closes, and also if the guide crashes. Switch it off in the guide's
   settings.
+- **Gesture guide: the ring held open no longer greys out** while the ball rests, which made it look switched off. Fading
+  it is now a setting ("Fade the ring held open while the ball rests"), and then it stays more visible than before. With
+  Esc taken, the ring says "Esc ends the gestures".
 - **Basic mode shows every layer,** the empty ones in grey. They replace the "+ Layer" button.
 - **Gesture guide: the outer ring only when needed.** "Long flicks: Only when you get close" shows a long flick once you
   have rolled far enough for the short one.

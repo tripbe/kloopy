@@ -178,6 +178,12 @@ ring stays open. **Esc** then switches those gestures off on the trackball and c
 hiding the ring alone wouldn't stop the ball from making gestures. If the trackball doesn't
 take it, the ring says so and stays, and other programs get Esc back. Setting: **Esc closes the ring held open**, on by default.
 
+The ring held open stays fully visible for as long as it is on, and with Esc taken it says
+"Esc ends the gestures" under the layer. (Any trackball button ends only learning and practice,
+not Gestures on / off, so the line doesn't say that.) **Fade the ring held open while the ball
+rests** (off by default) turns it see-through after 2 seconds without movement, to 55 %, so it
+is still plainly on; the next movement brings it back at once.
+
 - Esc is taken only while that ring is on the screen, never while the gesture button is held,
   and only plain Esc. While it is taken, other programs don't get Esc.
 - The ring never takes the keyboard. A small KWin script holds Esc as a session shortcut, which

@@ -42,7 +42,7 @@ class FakeEsc:
         self.log.append("release")
 
 
-class EscTests(unittest.TestCase):
+class _EscBase:
     def setUp(self, **settings):
         self.dev = MockPloopyDevice(model=MODEL_NANO2)
         self.ring = hud.GestureRing("window", 300)
@@ -70,6 +70,9 @@ class EscTests(unittest.TestCase):
         self.dev.simulate_auto_gestures(mode)
         self.deliver()
 
+
+
+class EscTests(_EscBase, unittest.TestCase):
     def test_taken_only_while_the_ring_is_held_open(self):
         self.assertFalse(self.esc.held)
         self.auto(cc.AUTO_ON)
@@ -138,6 +141,26 @@ class EscTests(unittest.TestCase):
         self.auto(cc.AUTO_ON)
         self.assertIsNotNone(self.ctl._held)
         self.assertFalse(self.esc.held)  # Esc isn't taken at all
+
+
+class HintTests(_EscBase, unittest.TestCase):
+    """Gestures on / off: the ring's line says Esc ends it, only while Esc is really taken
+    (any trackball button ends only learning, not this mode, so that isn't said)."""
+
+    def test_esc_line_only_when_taken(self):
+        self.auto(cc.AUTO_ON)
+        self.assertEqual(self.ring.hint, hud.ESC_HINT)
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=0, esc_closes=False))
+        self.assertEqual(self.ring.hint, ())
+
+    def test_no_line_without_the_kwin_part(self):
+        self.ctl.esc = None
+        self.auto(cc.AUTO_ON)
+        self.assertEqual(self.ring.hint, ())
+
+    def test_learning_keeps_its_own_line(self):
+        self.auto(cc.AUTO_LEARN)
+        self.assertEqual(self.ring.hint, hud.LEARN_HINTS[cc.AUTO_LEARN])
 
 
 class ScriptTests(unittest.TestCase):
