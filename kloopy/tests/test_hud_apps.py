@@ -473,16 +473,18 @@ class MacTests(unittest.TestCase):
     def test_once_per_change(self):
         from kloopy.mac_front_app import MacActiveApp
 
-        now, got = ["com.apple.Safari"], []
+        safari, vlc = ("com.apple.Safari", "Safari"), ("org.videolan.vlc", "VLC")
+        now, got = [safari], []
         w = MacActiveApp(read=lambda: now[0])
         self.addCleanup(w.stop)
         self.assertTrue(w.ok)
         w.changed.connect(got.append)
-        for now[0] in ("com.apple.Safari", "com.apple.Safari", None, "com.apple.Safari", "", "org.videolan.vlc"):
+        for now[0] in (safari, safari, None, safari, ("",), vlc):
             w.look()
-        self.assertEqual(got, [("com.apple.Safari",), ("",), ("org.videolan.vlc",)])
-        rules = hud_apps.AppRules({"com.apple.safari": 3})
-        self.assertEqual([rules.layer_for(ids) for ids in got], [3, None, None])
+        self.assertEqual(got, [safari, ("",), vlc])
+        for ident in ("com.apple.safari", "safari"):  # the second is from before the bundle ids
+            rules = hud_apps.AppRules({ident: 3})
+            self.assertEqual([rules.layer_for(ids) for ids in got], [3, None, None])
         w.stop()
         self.assertFalse(w._timer.isActive())
 

@@ -294,7 +294,9 @@ class AppLayersPage(QWidget):
 
     def _show_programs(self) -> None:
         """Names and icons, once the installed programs are read; until then (and for others) the id."""
-        known = {hud_apps.app_id(p.front_id): p for p in self.icons.installed() or ()}
+        installed = self.icons.installed() or ()
+        known = {hud_apps.app_id(p.ident): p for p in installed}  # macOS: rules from before the bundle ids
+        known.update({hud_apps.app_id(p.front_id): p for p in installed})
         wanted = {a: f"app:{known[a].ident}" for a in self._rows if a in known}
         self.icons.want(wanted.values())
         for app_id, (icon, name, ident, cmb, btn) in self._rows.items():
