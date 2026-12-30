@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWid
 from . import training_tune as tt
 from .custom_channel import LiveTelemetry
 
-CHANGE_KEYS = (("−", "+"), ("L", "H"), ("X", "C"), ("V", "B"))  # lower, higher
+CHANGE_KEYS = (("−", "+"), ("L", "H"), ("X", "C"), ("V", "B"), ("F", "G"))  # lower, higher
 
 
 def button(text: str = "") -> QPushButton:

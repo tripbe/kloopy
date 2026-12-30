@@ -19,7 +19,7 @@ OWN, DEFAULTS, ROUND, SUGGESTED, MEASURED = "M", "D", "R", "S", "O"  # the keys 
 
 def set_text(values: tt.Values, own: tt.Values) -> str:
     """What to call a set of values on a button."""
-    return "the Defaults" if values != own and values == tt.defaults(tt.ACCEL) else "These Values"
+    return "the Defaults" if values != own and values == tt.defaults(tt.ACCEL_ALL[:len(values)]) else "These Values"
 
 
 class SetPanel(QWidget):
@@ -43,7 +43,7 @@ class SetPanel(QWidget):
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setColumnStretch(2, 1)
-        self.rows = [KnobRow(i) for i in range(len(tt.ACCEL))]
+        self.rows = [KnobRow(i) for i in range(len(tt.ACCEL_ALL))]
         for i, row in enumerate(self.rows):
             row.set_compact(True)
             row.turned.connect(lambda way, which=i: self.turned.emit(which, way))
@@ -71,7 +71,7 @@ class SetPanel(QWidget):
         line = QHBoxLayout()
         line.addWidget(QLabel(f"How did it feel ({NEXT_KEY})?"))
         self.which = QButtonGroup(self)
-        for i, knob in enumerate(tt.ACCEL):
+        for i, knob in enumerate(tt.ACCEL_ALL):
             b = button(knob.name)
             b.setCheckable(True)
             self.which.addButton(b, i)
@@ -85,21 +85,26 @@ class SetPanel(QWidget):
         self.answers = Answers(FEEL_KEYS)
         self.answers.answered.connect(self._answer)
         v.addWidget(self.answers)
-        self.feels: List[Optional[int]] = [None] * len(tt.ACCEL)
+        self.knobs: Sequence[tt.Knob] = tt.ACCEL  # those of this trackball; begin() sets them
+        self.feels: List[Optional[int]] = [None] * len(self.knobs)
         self.played: tt.Values = ()
 
     # ---- the question ----
     def begin(self, played: tt.Values, own: tt.Values) -> None:
         """A new round: no answers yet. Asks first about a value that isn't the user's own."""
-        self.played, self.feels = played, [None] * len(tt.ACCEL)
+        self.knobs = tt.ACCEL_ALL[:len(played)]
+        self.played, self.feels = played, [None] * len(played)
+        for i, row in enumerate(self.rows):
+            row.setVisible(i < len(played))
+            self.which.button(i).setVisible(i < len(played))
         first = next((i for i, (a, b) in enumerate(zip(played, own)) if a != b), 0)
         self.which.button(first).setChecked(True)
         self._show_question()
 
     def _show_question(self) -> None:
         i = self.which.checkedId()
-        knob = tt.ACCEL[i]
-        for b, k, feel in zip(self.which.buttons(), tt.ACCEL, self.feels):
+        knob = self.knobs[i]
+        for b, k, feel in zip(self.which.buttons(), self.knobs, self.feels):
             b.setText(k.name + (" ✓" if feel is not None else ""))
         self.lbl_ask.setText(f"{knob.name}, this round {knob.text(self.played[i])}:")
         self.answers.begin(knob.feels, self.feels[i])
@@ -112,11 +117,11 @@ class SetPanel(QWidget):
     # ---- the values ----
     def show_picked(self, picked: tt.Values, own: tt.Values, suggested: Optional[tt.Values], measured: Optional[float],
                     tel: Optional[LiveTelemetry]) -> None:
-        for row, knob, now, mine in zip(self.rows, tt.ACCEL, picked, own):
+        for row, knob, now, mine in zip(self.rows, self.knobs, picked, own):
             row.show_value(knob, now, mine, tel)
         seen: List[tt.Values] = []
         offset = tt.ACCEL.index(tt.ACCEL_OFFSET)
-        ready = {OWN: own, DEFAULTS: tt.defaults(tt.ACCEL), ROUND: self.played, SUGGESTED: suggested,
+        ready = {OWN: own, DEFAULTS: tt.defaults(self.knobs), ROUND: self.played, SUGGESTED: suggested,
                  MEASURED: None if measured is None else (*own[:offset], measured, *own[offset + 1:])}
         for key, values in ready.items():
             b = self.sets[key][0]
@@ -139,7 +144,7 @@ class SetPanel(QWidget):
         if text in FEEL_KEYS:
             self.answers.press(text)
         elif text == NEXT_KEY:
-            self.which.button((self.which.checkedId() + 1) % len(tt.ACCEL)).click()
+            self.which.button((self.which.checkedId() + 1) % len(self.knobs)).click()
         elif text == KEEP_KEY and not self.btn_keep.isHidden():
             self.btn_keep.click()
         elif text in self.sets and not self.sets[text][0].isHidden():
@@ -152,7 +157,7 @@ class SetPanel(QWidget):
 def after_answers(played: Sequence[float], feels: Sequence[Optional[int]], tel: Optional[LiveTelemetry]) -> tt.Values:
     """The values to go on with: this round's, each a step further where it felt wrong."""
     found = []
-    for knob, now, feel in zip(tt.ACCEL, played, feels):
+    for knob, now, feel in zip(tt.ACCEL_ALL, played, feels):
         further = tt.next_value(knob, now, feel, tel) if feel is not None else None
         found.append(round(now if further is None else further, 2))
     return tuple(found)

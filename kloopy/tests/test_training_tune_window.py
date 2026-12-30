@@ -255,7 +255,44 @@ class TuneTests(ttw.WindowTests):
         dlg.reject()
         CustomChannelClient(self.main.xfer).reload_eeprom()
         self.assertEqual(self.live(), before)
-        self.assertEqual(len(training_stats.load()[ACCELERATION][0]["tried"]), 4)
+        self.assertEqual(len(training_stats.load()[ACCELERATION][0]["tried"]), 5)
+
+    def test_averaging_is_the_fifth(self):
+        def live():
+            client = CustomChannelClient(self.main.xfer)
+            client.probe_telemetry()  # finds out that there is averaging
+            return client.read_all()
+
+        self.store(0.3, 3, 0.4, 3)
+        before = live()
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        self.to_the_on_part(dlg)
+        self.assertTrue(dlg.knob_rows[4].isVisible())
+        self.assertEqual(dlg.knob_rows[4].lbl.text(), "Averaging: off")
+        QTest.keyClicks(dlg, "gg")
+        self.assertEqual(live().extras.accel_smooth_ms, 10)
+        self.accel_round(dlg)
+        self.assertEqual(live(), before)
+        p = dlg.set_panel
+        self.assertEqual(p.which.checkedId(), 4)
+        QTest.keyClicks(dlg, "e")
+        self.assertEqual(dlg._picked[4], 5)
+        QTest.keyClicks(dlg, "n")
+        dlg.reject()
+        CustomChannelClient(self.main.xfer).reload_eeprom()
+        self.assertEqual(live(), tt.with_value(before, tt.ACCEL_SMOOTH, 5))
+
+    def test_older_firmware_has_four(self):
+        self.main.xfer.__self__.pointer_extras = False
+        self.store(0.3, 3, 0.4, 3)
+        dlg = self.open()
+        self.begin(dlg, ACCELERATION)
+        self.to_the_on_part(dlg)
+        self.assertFalse(dlg.knob_rows[4].isVisible())
+        self.accel_round(dlg)
+        self.assertFalse(dlg.set_panel.rows[4].isVisible() or dlg.set_panel.which.button(4).isVisible())
+        self.assertEqual(len(dlg._picked), 4)
 
     def test_no_defaults_button_with_the_defaults(self):
         self.store(*tt.defaults(tt.ACCEL))
@@ -276,13 +313,13 @@ class TuneTests(ttw.WindowTests):
         self.assertIn("Both", dlg.btn_repeat.text())
         QTest.keyClicks(dlg, "+lxb")
         free = (0.4, 2.5, 0.3, 4)
-        self.assertEqual(tuple(dlg._picked), free)
+        self.assertEqual(tuple(dlg._picked), (*free, 0))
         QTest.keyClicks(dlg, "t")
         self.assertEqual(tt.values(self.live(), tt.ACCEL), free)
         self.accel_round(dlg)  # only the part with acceleration
-        self.assertEqual(p.played, free)
+        self.assertEqual(p.played, (*free, 0))
         QTest.keyClicks(dlg, "r")
-        self.assertEqual(tuple(dlg._picked), free)
+        self.assertEqual(tuple(dlg._picked), (*free, 0))
         with mock.patch.object(dlg._trial, "keep", wraps=dlg._trial.keep) as keep:
             QTest.keyClicks(dlg, "n")
             keep.assert_called_once()
@@ -302,13 +339,13 @@ class TuneTests(ttw.WindowTests):
         p = dlg.set_panel
         self.assertEqual(p.which.checkedId(), 2)  # the one that isn't the user's own
         QTest.keyClicks(dlg, "e")
-        self.assertEqual(tuple(dlg._picked), (0.3, 3, 0.4, 3))
+        self.assertEqual(tuple(dlg._picked), (0.3, 3, 0.4, 3, 0))
         QTest.keyClicks(dlg, "aq")
         self.assertEqual(p.which.checkedId(), 3)
-        self.assertEqual(tuple(dlg._picked), (0.3, 3, 0.4, 4))
+        self.assertEqual(tuple(dlg._picked), (0.3, 3, 0.4, 4, 0))
         self.leave(dlg)
         tried = training_stats.load()[ACCELERATION][0]["tried"]
-        self.assertEqual([t["feel"] for t in tried], [None, None, tt.DOWN, tt.UP])
+        self.assertEqual([t["feel"] for t in tried], [None, None, tt.DOWN, tt.UP, None])
 
     def test_the_defaults_are_suggested(self):
         self.store(0.3, 3, 0.4, 3)
