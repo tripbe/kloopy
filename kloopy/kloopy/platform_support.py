@@ -29,6 +29,12 @@ IS_LINUX = sys.platform.startswith("linux")
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
 
+if IS_WINDOWS:
+    # Helper programs (gh, git, docker, taskkill) are started by name. Windows then looks for them on PATH and in its
+    # own folders, as Linux and macOS do, and not in the current folder first. Counts for subprocess, QProcess, the
+    # programs they start and, from Python 3.12, shutil.which.
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
 
 def os_name() -> str:
     """'linux', 'windows' or 'macos' (other Unixes count as linux)."""
