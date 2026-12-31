@@ -183,10 +183,23 @@ class HudTray(QObject):
         return [self._single] + [e for _a, e in self._subs]
 
     def go_to_layer(self, layer: int, link: Optional["DeviceLink"] = None) -> None:
-        """In the background, over an own connection: the reader thread owns the link's."""
+        """On the guide's own connection to that trackball (its reader thread runs it); with no
+        trackball linked, in the background over an own connection to the first one found."""
         from . import live_layer
 
         link = link or self._menu_link()
+        if link is not None and hasattr(self._ctl, "run_on_link"):
+            name = link.device.model.short_name
+
+            def go(l):
+                info = getattr(l.device, "info", None)
+                if info is not None and layer >= info.layer_count:
+                    return False, f"{name} has layers 0 to {info.layer_count - 1}."
+                ok = l.client.go_to_layer(layer)
+                return ok, live_layer.result_text(ok, name, layer)
+
+            self._ctl.run_on_link(link, go, lambda ok, text: self.layer_result.emit(ok, text))
+            return
         path = getattr(link.device, "device_path", None) if link is not None else None
 
         def work():

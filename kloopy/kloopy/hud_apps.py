@@ -214,38 +214,6 @@ class AppLayerChoice:
         self._ours.pop(key, None)
 
 
-def switch_layer(layer: int, path: Optional[str]) -> Tuple[bool, str]:
-    """Over an own connection (the reader thread owns the link's): only the layer, unlike
-    live_layer.go_to_layer, which also ends drag scroll and sniper at layer 0."""
-    from .custom_channel import RT_TARGET_LAYER, CustomChannelClient
-    from .hid_device import PloopyDevice, list_connected_ploopy_devices
-
-    for d in list_connected_ploopy_devices():
-        if not d.model.supports_custom_fw or (path and d.path != path):
-            continue
-        dev = PloopyDevice(device_path=d.path, model=d.model)
-        try:
-            info = dev.connect()
-            if layer >= info.layer_count:
-                return False, f"{d.model.short_name} has layers 0 to {info.layer_count - 1}"
-            client = CustomChannelClient(dev.xfer)
-            tel = client.probe_telemetry()
-            if tel is None or not tel.can_set_layer:
-                return False, f"{d.model.short_name}: this firmware can't switch layers"
-            client.set_runtime(RT_TARGET_LAYER, layer)
-            return True, ""
-        except Exception as exc:
-            return False, f"{d.model.short_name}: {exc}"
-        finally:
-            dev.close()
-    return False, "the trackball is gone"
-
-
-# ---------------------------------------------------------------------------
-# Which app is in front (KDE: a KWin script)
-# ---------------------------------------------------------------------------
-
-
 def can_watch_apps() -> bool:
     """Kloopy can find out here which program is in front."""
     here = platform_support.desktop()

@@ -631,5 +631,94 @@ class FewerReadsTests(unittest.TestCase):
             self.assertFalse(hud.tell_guide_trackball_written())
 
 
+class OneConnectionTests(unittest.TestCase):
+    """Commands for a trackball with a reader thread (a switch by program, Esc's gestures off,
+    the tray's layer and learn entries) run in that thread, on its one connection: no second
+    one (hidapi on Windows and macOS isn't made for two)."""
+
+    def make(self, wakes: bool):
+        import select
+        import threading
+        import time as _time
+        from kloopy import hud_link
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+
+        class Waiting(MockPloopyDevice):
+            """A simulated trackball the reader thread can wait on: woken by its pipe (as hidraw),
+            or not at all (as hidapi: the wait runs out)."""
+            can_wake = wakes
+
+            def wait_event(self, timeout_s, wake_fd=None):
+                if wake_fd is not None:
+                    select.select([wake_fd], [], [], timeout_s)
+                else:
+                    _time.sleep(min(timeout_s, 2.0))
+                return None
+
+        self.dev = Waiting(model=MODEL_NANO2, layer_gestures=True)
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k")
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.addCleanup(self.ctl.stop, True)
+        self.ctl.scan()
+        self.assertIn("k", self.ctl.readers)  # a reader thread owns it
+        self.main = threading.get_ident()
+        return self.ctl.links["k"]
+
+    def test_hidraw_at_once_in_the_reader_thread(self):
+        import threading
+        import time as _time
+        link = self.make(wakes=True)
+        got = []
+        t = _time.monotonic()
+        self.ctl.run_on_link(link, lambda l: (True, str(threading.get_ident())), lambda ok, text: got.append((ok, text)))
+        self.assertTrue(spin_until(lambda: got, 3000))
+        self.assertLess(_time.monotonic() - t, 1.0)
+        self.assertNotEqual(got[0][1], str(self.main))
+
+    def test_hidapi_quick_while_a_command_is_likely(self):
+        import time as _time
+        from kloopy.hud_apps import AppRules
+        link = self.make(wakes=False)
+        self.ctl.app_rules = AppRules(apps={"vlc": 3}, otherwise=0, delay_ms=0)
+        self.ctl._reader_pace()
+        self.assertTrue(self.ctl.readers["k"].quick)  # switching by program is on
+        spin(600)  # the long wait that started before pace changed has run out
+        t = _time.monotonic()
+        self.ctl.app_in_front(("vlc",))
+        self.assertTrue(spin_until(lambda: self.dev.active_layer == 3, 3000))
+        self.assertLess(_time.monotonic() - t, 1.0)
+
+    def test_no_second_connection(self):
+        from kloopy import hid_device, live_layer
+        link = self.make(wakes=True)
+        refuse = mock.patch.object(hid_device, "PloopyDevice", side_effect=AssertionError("a second connection"))
+        with refuse, mock.patch.object(live_layer, "go_to_layer", side_effect=AssertionError("second")), \
+             mock.patch.object(live_layer, "set_learning", side_effect=AssertionError("second")):
+            results = []
+            self.ctl.learning_result.connect(lambda ok, text: results.append(("learn", ok)))
+            self.ctl.set_learning(link, True)  # the tray's Learn gestures
+            self.assertTrue(spin_until(lambda: results, 3000))
+            tray = hud.HudTray(self.ctl, Path(tempfile.mkdtemp()) / "hud.json", app)
+            self.addCleanup(tray.icon.hide)
+            tray.layer_result.connect(lambda ok, text: results.append(("layer", ok)))
+            tray.go_to_layer(2, link)
+            self.assertTrue(spin_until(lambda: len(results) == 2, 3000))
+        self.assertEqual(results, [("learn", True), ("layer", True)])
+        self.assertEqual(self.dev.active_layer, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

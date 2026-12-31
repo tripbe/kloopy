@@ -31,6 +31,7 @@ log = logging.getLogger("kloopy.hud")
 
 _SIGNS_LOCK = threading.RLock()  # keycodes' key signs are one setting per process (DeviceLink.key_signs)
 
+QUICK_WAIT_S = 0.2  # hidapi: the longest a command waits while one is likely (switching, Esc)
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
 # reader threads re-read the labels at a gesture's start when older: Kloopy says when it wrote
@@ -601,6 +602,7 @@ class LinkReader(QThread):
     lost = pyqtSignal(str, str)      # link key, reason
     labels = pyqtSignal(str)         # link key: its labels were just read again
     layer = pyqtSignal(str)          # link key: its active layer changed (seen at a renewal)
+    done = pyqtSignal(int, bool, str)  # submit(): (token, ok, text), in the controller's thread
 
     def __init__(self, link: "DeviceLink") -> None:
         super().__init__()
@@ -609,14 +611,51 @@ class LinkReader(QThread):
         self._wake_r = self._wake_w = None
         if getattr(link.device, "can_wake", False):
             self._wake_r, self._wake_w = os.pipe()
+            os.set_blocking(self._wake_r, False)
+        # commands for this trackball (a layer switch, gestures off) run here, on the one
+        # connection this thread owns, instead of over a second one (hidapi on Windows and macOS
+        # isn't made for two)
+        import collections
 
-    def request_stop(self) -> None:
-        self._stop = True
+        self._commands: "collections.deque" = collections.deque()
+        self._next_token = 0
+        self.quick = False  # a command is likely soon: hidapi waits in short steps (it can't be woken)
+
+    def submit(self, command) -> int:
+        """Run command(link) -> (ok, text) in this thread; `done` tells the result. Returns its
+        token. hidraw: at once (the thread is woken); hidapi: within the current wait (short
+        while `quick`)."""
+        self._next_token += 1
+        token = self._next_token
+        self._commands.append((token, command))
+        self._wake()
+        return token
+
+    def _wake(self) -> None:
         if self._wake_w is not None:
             try:
                 os.write(self._wake_w, b"x")
             except OSError:
                 pass
+
+    def _run_commands(self) -> None:
+        if self._wake_r is not None:  # the wake-up is read, or the next wait would end at once
+            try:
+                while os.read(self._wake_r, 64):
+                    pass
+            except (BlockingIOError, OSError):
+                pass
+        while self._commands:
+            token, command = self._commands.popleft()
+            try:
+                ok, text = command(self.link)
+            except Exception as exc:
+                ok, text = False, str(exc) or type(exc).__name__
+            self.done.emit(token, bool(ok), text)
+
+    def request_stop(self) -> None:
+        self._stop = True
+        self._wake()
 
     def _renewal(self) -> None:
         """Every RENEW_MS, in this thread: renew the lease (events arriving meanwhile land in
@@ -642,9 +681,13 @@ class LinkReader(QThread):
         next_renew = time.monotonic() + RENEW_MS / 1000
         try:
             while not self._stop:
-                r = dev.wait_event(max(0.0, next_renew - time.monotonic()), self._wake_r)
+                wait = max(0.0, next_renew - time.monotonic())
+                if self.quick and self._wake_r is None:
+                    wait = min(wait, QUICK_WAIT_S)
+                r = dev.wait_event(wait, self._wake_r)
                 if self._stop:
                     break
+                self._run_commands()
                 ev = parse_event(r) if r else None
                 if ev is not None:
                     self.event.emit(link.key, (ev, time.monotonic()))

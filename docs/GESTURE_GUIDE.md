@@ -269,15 +269,20 @@ channel Kloopy uses, and spends almost all of its time asleep.
    stored on the trackball.
 2. **One reader thread per trackball.** Each thread owns its trackball and blocks until a
    report arrives (on Linux it waits on the hidraw device; on Windows and macOS hidapi reads
-   with a 2-second cap). It also renews the lease. The window's thread never talks to the
-   trackball itself, so a slow USB reply can't make the ring stutter.
+   with a 2-second cap, 0.2 seconds while switching by program is on or a ring is held open).
+   It also renews the lease, and it runs the guide's commands for that trackball (a switch by
+   program, gestures off with Esc, the tray's layer and learn entries) on its own connection:
+   one connection per trackball. The window's thread never talks to the trackball itself, so
+   a slow USB reply can't make the ring stutter.
 3. **Events.** The firmware sends START (with the layer and the flick distance), MOVE while
    the ball rolls (with the direction it would fire), and END with the direction that fired. The reader passes them on to the
    window's thread, which shows the ring after the delay, moves the highlight and flashes the
    result.
 4. **Labels.** The labels come from the trackball's button map, gestures and macro names.
-   They're read when a gesture starts (if older than 2 seconds), after START is passed on so
-   the ring isn't held up, and again after a trackball is reconnected.
+   They're read at a gesture's start when Kloopy has said it wrote to the trackball (a
+   "refresh" message to the guide) or when they are older than a minute (changes made by other
+   programs), after START is passed on so the ring isn't held up, and again after a trackball
+   is reconnected.
 5. **Hot-plugging.** Every 5 seconds the guide looks for newly connected trackballs and starts
    a reader for each. An unplugged one is noticed right away by its reader, whose read fails.
 6. **Quitting.** Signals (Ctrl+C, logout) wake the main thread through a wake-up socket
