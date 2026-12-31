@@ -29,6 +29,12 @@ IS_LINUX = sys.platform.startswith("linux")
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
 
+if IS_WINDOWS:
+    # Helper programs (gh, git, docker, taskkill) are started by name. Windows then looks for them on PATH and in its
+    # own folders, as Linux and macOS do, and not in the current folder first. Counts for subprocess, QProcess, the
+    # programs they start and, from Python 3.12, shutil.which.
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
 
 def os_name() -> str:
     """'linux', 'windows' or 'macos' (other Unixes count as linux)."""
@@ -174,9 +180,13 @@ def make_private(folder: Path) -> None:
 
 
 def private_run_dir() -> Path:
-    """Linux, macOS: a folder only this user can enter, for the sockets of running Kloopy windows."""
+    """A folder only this user can enter, for what running Kloopy programs tell each other: the guide's status
+    and, on Linux and macOS, their sockets. On Windows the user's profile is private already, see make_private."""
     run = os.environ.get("XDG_RUNTIME_DIR")
     folder = Path(run) / "kloopy" if run and os.path.isabs(run) else cache_base_dir() / "kloopy" / "run"
+    if not hasattr(os, "getuid"):  # Windows: no user numbers or permission bits
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = os.lstat(folder)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():

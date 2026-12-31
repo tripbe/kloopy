@@ -41,7 +41,8 @@ class ReleaseStateTests(unittest.TestCase):
             (repo / "firmware" / "aplus_kde" / "build_opts.h").write_text("// the user's own options")
             (repo / "firmware" / "mouse_kde" / "config.h").write_text("// no ready-made firmware for this one")
             code = repo / "firmware" / "common" / "pk_leds.c"
-            code.write_bytes(code.read_bytes().replace(b"\n", b"\r\n"))
+            lines = code.read_bytes().replace(b"\r\n", b"\n")  # a checkout on Windows may have CRLF already
+            code.write_bytes(lines.replace(b"\n", b"\r\n"))
             self.assertEqual(before, fv.source_hash(repo))
             (repo / fv.SOURCE).write_text(before + "\n")
             self.assertTrue(fv.is_current(repo, repo))

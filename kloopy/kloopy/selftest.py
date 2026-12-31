@@ -126,6 +126,98 @@ def _guide(app, home: Path) -> str:
     return "the gesture guide"
 
 
+def _guide_start(app, home: Path) -> str:
+    """build_hud(), as `kloopy --hud` calls it, with the user's files. Stand-ins only for what would reach
+    the desktop or another Kloopy: the name only one guide can have, the tray, Esc, the program in front."""
+    import json
+    import logging
+
+    from PyQt6.QtCore import QObject, pyqtSignal
+
+    from . import hud, hud_apps, hud_esc, platform_support
+    from .devices import MODEL_NANO2
+    from .hid_device import MockPloopyDevice
+
+    dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+
+    class Front(QObject):
+        changed = pyqtSignal(object)
+        ok = True
+
+        def stop(self):
+            pass
+
+    class Name(QObject):
+        quitRequested = pyqtSignal()
+        pauseRequested = pyqtSignal(float)
+        refreshRequested = pyqtSignal()
+
+        def __init__(self):
+            super().__init__()
+            self.listener = self
+
+        def close(self):
+            pass
+
+    class NoTray:
+        @staticmethod
+        def isSystemTrayAvailable():
+            return False
+
+    def open_devices(known, quiet=False):
+        if "selftest" in known:
+            return []
+        link = hud.DeviceLink(dev, "selftest")
+        link.quiet = quiet
+        return [link] if link.start() else []
+
+    front, controller = Front(), hud.HudController
+    stand_ins = [
+        (hud, "QApplication", lambda _args: app),  # there can be only one
+        (hud, "_single_instance", lambda _app: Name()),
+        (hud, "QSystemTrayIcon", NoTray),
+        (hud, "HudController", lambda *a: controller(*a, open_devices=open_devices, present_keys=lambda: {"selftest"})),
+        (hud_apps, "can_watch_apps", lambda: True),
+        (hud_apps, "watch_app_in_front", lambda: front),
+        (hud_esc, "esc_key", lambda: None),
+        (platform_support, "hud_window_mode", lambda: "window"),
+        (platform_support, "macos_background_app", lambda: False),
+    ]
+    rules = {"apps": {"selftest-program": 3}, "otherwise": 0, "on": True, "delay_ms": 0, "message": False}
+    for path, data in ((hud_apps.rules_path(), rules), (hud.settings_path(), {"enabled": True})):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+    before = [(module, name, getattr(module, name)) for module, name, _new in stand_ins]
+    log = logging.getLogger()
+    handlers, hook = list(log.handlers), sys.excepthook
+    ctl = None
+    try:
+        for module, name, new in stand_ins:
+            setattr(module, name, new)
+        if hud.build_hud([]) is None:
+            raise RuntimeError("the guide says there is nothing to run")
+        ctl = app._kloopy_hud[0]
+        if hud_apps.read_status() != hud_apps.STATE_ON:
+            raise RuntimeError("Kloopy can't read what the guide says about switching by program")
+        front.changed.emit(("selftest-program",))
+        for _ in range(100):  # up to 5 s: a reader thread may own the trackball
+            if dev.active_layer == 3:
+                break
+            _spin(app, 50)
+        else:
+            raise RuntimeError("the started guide didn't switch the layer")
+    finally:
+        if ctl is not None:
+            ctl.stop(wait=True)
+        for module, name, old in before:
+            setattr(module, name, old)
+        sys.excepthook = hook
+        for h in [h for h in log.handlers if h not in handlers]:  # Windows can't delete an open log file
+            log.removeHandler(h)
+            h.close()
+    return "the guide's start"
+
+
 def _data(app, home: Path) -> str:
     from . import keyboard_layouts, ring_icons, ring_themes
     from .app_icon import make_app_icon
@@ -157,6 +249,7 @@ def _guide_settings(app, home: Path) -> str:
 
 
 STEPS: List[Tuple[str, Callable]] = [("data", _data), ("window", _main_window), ("guide", _guide),
+                                     ("guide's start", _guide_start),
                                      ("settings", _guide_settings)]
 
 

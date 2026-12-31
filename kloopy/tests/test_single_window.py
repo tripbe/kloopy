@@ -115,6 +115,17 @@ class SingleWindowTests(unittest.TestCase):
                  mock.patch.object(platform_support, "IS_MACOS", False):
                 self.assertEqual(platform_support.private_run_dir(), Path(tmp, "kloopy", "run"))
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_private_folder_on_windows(self):
+        """The guide writes its status there, and Kloopy reads it."""
+        from kloopy import hud_apps
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "", "LOCALAPPDATA": tmp}):
+            self.assertEqual(platform_support.private_run_dir(), Path(tmp, "kloopy", "run"))
+            self.assertIsNone(hud_apps.read_status())
+            hud_apps.write_status(hud_apps.STATE_ON)
+            self.assertEqual(hud_apps.read_status(), hud_apps.STATE_ON)
+
     def test_only_one_guide(self):
         from kloopy import hud
         with mock.patch.object(hud, "instance_name", return_value=self.name):
