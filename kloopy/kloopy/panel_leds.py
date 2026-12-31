@@ -220,6 +220,9 @@ class LedsPanelMixin:
         on = (self.cmb_led_pulse.currentData() or "off") != "off"
         for chk in self._pulse_checks:
             chk.setEnabled(on)
+        if on and not self._syncing and not any(chk.isChecked() for chk in self._pulse_checks):
+            for chk in (self.chk_pulse_drag, self.chk_pulse_sniper):  # the user's own choice should do something
+                chk.setChecked(True)
         self._update_led_deps()
 
     def _update_led_deps(self, *_args) -> None:

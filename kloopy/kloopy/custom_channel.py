@@ -389,10 +389,10 @@ class LedSettings:
     fade: bool = True  # colour changes fade, blinks become pulses (CAP2_LED_FADE)
     # LED pulse (CAP2_LED_PULSE): style and the states it runs in
     pulse_style: str = "off"  # one of PULSE_STYLES
-    pulse_drag_scroll: bool = True
+    pulse_drag_scroll: bool = False  # as the firmware starts; from_dict: a file without them meant True
     pulse_gesture: bool = False
     pulse_layers: bool = False  # layers other than the base layer
-    pulse_sniper: bool = True
+    pulse_sniper: bool = False
     idle_timeout_sec: int = 0  # 0 = disabled, stored on wire in 10s units
     layer_hs: List[Tuple[int, int]] = field(default_factory=lambda: list(DEFAULT_LAYER_HS))
     gesture_hs: Tuple[int, int] = (28, 250)      # Yellow
