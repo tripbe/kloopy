@@ -249,8 +249,10 @@ def run_hud_settings(qt_args) -> int:
     os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
     from PyQt6.QtWidgets import QApplication
 
-    from .hud import instance_name
+    from .hud import install_error_log, instance_name
     from .hud_settings_dialog import HudSettingsDialog
+
+    install_error_log("the gesture guide's settings window")
     from .single_window import bring_to_front, claim
 
     app = QApplication([sys.argv[0], *qt_args])

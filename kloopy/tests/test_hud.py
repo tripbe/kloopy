@@ -210,8 +210,8 @@ class HudSettingsTests(unittest.TestCase):
             path.write_text('{"delay_ms": 99999, "size": 5, "position": "moon", "enabled": "yes"}')
             s = hud.load_settings(path)
             self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (True, 2000, 200, "pointer"))
-            path.write_text("not json")
-            self.assertEqual(hud.load_settings(path), hud.HudSettings())
+            path.write_text("not json")  # damaged: the guide off, the rest at their defaults
+            self.assertEqual(hud.load_settings(path), hud.HudSettings(enabled=False))
 
     def test_labels(self):
         self.assertEqual(hud.gesture_label(0), ("", ""))

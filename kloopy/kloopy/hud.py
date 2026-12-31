@@ -1625,14 +1625,17 @@ class SettingsWatcher(QObject):
 
 
 def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Path]:
-    """The guide is quiet by default: warnings only, to stderr (an installed, windowed guide
-    has none, so it says nothing). In debug mode (the settings' "debug log", or
-    KLOOPY_DEBUG=1) it logs everything, the per-gesture lines included, to hud.log in
-    Kloopy's settings folder (512 KB, two older copies kept). Returns the log file, or None."""
+    """The guide is quiet by default: warnings to stderr (an installed, windowed guide has
+    none), and unexpected errors to hud.log once install_error_log() was called. In debug mode
+    (the settings' "debug log", or KLOOPY_DEBUG=1) it logs what it does, the per-gesture lines
+    included, to hud.log in Kloopy's settings folder (512 KB, two older copies kept); the finer
+    lines (debug level) only with KLOOPY_DEBUG=2. Returns the log file in debug mode, else None."""
     global _log_file_handler
     import logging.handlers
 
-    debug = debug or os.environ.get("KLOOPY_DEBUG", "").strip() not in ("", "0")
+    level = os.environ.get("KLOOPY_DEBUG", "").strip()
+    debug = debug or level not in ("", "0")
+    fine = level == "2"
     root = logging.getLogger()
     if not getattr(configure_logging, "_stderr", None):
         h = logging.StreamHandler()
@@ -1654,13 +1657,60 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
         root.removeHandler(_log_file_handler)
         _log_file_handler.close()
         _log_file_handler = None
-    root.setLevel(logging.DEBUG if debug else logging.WARNING)
+    if _log_file_handler is not None:
+        _log_file_handler.setLevel(logging.DEBUG if fine else logging.INFO)
+    _errors_to_file(not debug)  # the debug log has the errors already
+    root.setLevel((logging.DEBUG if fine else logging.INFO) if debug else logging.WARNING)
     return Path(_log_file_handler.baseFilename) if _log_file_handler is not None else None
+
+
+_error_folder: Optional[Path] = None   # install_error_log: unexpected errors go to hud.log here
+_error_handler: Optional[logging.Handler] = None
+
+
+def _errors_to_file(on: bool) -> None:
+    global _error_handler
+    import logging.handlers
+
+    root = logging.getLogger()
+    if on and _error_folder is not None and _error_handler is None:
+        make_private(_error_folder)
+        _error_handler = logging.handlers.RotatingFileHandler(  # opened only when there is an error
+            _error_folder / LOG_FILE, maxBytes=512 * 1024, backupCount=2, encoding="utf-8", delay=True)
+        _error_handler.setLevel(logging.ERROR)
+        _error_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root.addHandler(_error_handler)
+    elif not on and _error_handler is not None:
+        root.removeHandler(_error_handler)
+        _error_handler.close()
+        _error_handler = None
+
+
+def install_error_log(what: str, folder: Optional[Path] = None) -> None:
+    """For the guide's own processes (`kloopy --hud`, `--hud-settings`): an unexpected error is
+    logged to hud.log in Kloopy's settings folder, also without the debug log, and doesn't end
+    the process (PyQt ends it on an error in a slot when nobody handles it)."""
+    global _error_folder
+    if folder is None:
+        from .profiles import default_config_dir
+
+        folder = default_config_dir()
+    _error_folder = Path(folder)
+    _errors_to_file(_log_file_handler is None)
+
+    def hook(exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        logging.getLogger("kloopy.hud").error("Unexpected error in %s", what, exc_info=(exc_type, exc, tb))
+
+    sys.excepthook = hook
 
 
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs or
     nothing is on (neither the guide nor switching layers by program)."""
+    install_error_log("the gesture guide")
     from .hud_apps import can_watch_apps, load_rules, rules_path, watch_app_in_front
 
     try:

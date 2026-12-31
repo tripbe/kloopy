@@ -160,5 +160,69 @@ class SettingsWatcherTests(unittest.TestCase):
         self.assertTrue(spin_until(lambda: got, 3000))
 
 
+class ErrorLogTests(unittest.TestCase):
+    """1.4: the guide's processes log unexpected errors (also without the debug log) and go on;
+    a failed save of the guide's settings is said, and the window stays."""
+
+    def setUp(self):
+        root = logging.getLogger()
+        self._level, self._handlers, self._hook = root.level, list(root.handlers), sys.excepthook
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def tearDown(self):
+        sys.excepthook = self._hook
+        hud._error_folder = None
+        hud._errors_to_file(False)
+        hud.configure_logging(False)
+        root = logging.getLogger()
+        for h in list(root.handlers):
+            if h not in self._handlers:
+                root.removeHandler(h)
+        root.setLevel(self._level)
+
+    def raise_and_hook(self):
+        try:
+            raise ValueError("boom in a slot")
+        except ValueError:
+            sys.excepthook(*sys.exc_info())
+
+    def test_logged_to_hud_log_without_the_debug_log(self):
+        with mock.patch.dict(os.environ, {"KLOOPY_DEBUG": ""}):
+            hud.configure_logging(False, self.folder)
+            hud.install_error_log("the gesture guide", self.folder)
+            hud.log.info("not written")
+            self.assertFalse((self.folder / hud.LOG_FILE).exists())  # nothing until there is an error
+            self.raise_and_hook()  # returns: the process goes on
+            hud._errors_to_file(False)  # close it (Windows)
+        text = (self.folder / hud.LOG_FILE).read_text(encoding="utf-8")
+        self.assertIn("Unexpected error in the gesture guide", text)
+        self.assertIn("boom in a slot", text)
+        self.assertNotIn("not written", text)
+
+    def test_build_hud_installs_it_first(self):
+        with mock.patch("kloopy.guide_start.hud_wanted", return_value=False), \
+             mock.patch("kloopy.profiles.default_config_dir", lambda: self.folder):
+            self.assertIsNone(hud.build_hud([]))
+        self.assertIsNot(sys.excepthook, self._hook)
+
+    def test_a_failed_save_is_said_and_the_window_stays(self):
+        from kloopy import hud_settings_dialog as hsd, platform_support
+        with mock.patch.object(platform_support, "autostart_enabled", return_value=False), \
+             mock.patch.object(platform_support, "hud_window_mode", return_value="window"):
+            d = hsd.HudSettingsDialog(settings_path=self.folder / "hud.json", running=lambda: True,
+                                      start=lambda: None, trackballs=lambda s: [])
+            self.addCleanup(d.deleteLater)
+            d.show()
+            with mock.patch.object(hsd, "save_settings", side_effect=PermissionError(13, "Permission denied")), \
+                 mock.patch.object(hsd.QMessageBox, "warning") as warn:
+                d.accept()
+        warn.assert_called_once()
+        self.assertIn("Permission denied", warn.call_args[0][2])
+        self.assertTrue(d.isVisible())
+        self.assertNotEqual(d.result(), hsd.QDialog.DialogCode.Accepted)
+
+
 if __name__ == "__main__":
     unittest.main()
