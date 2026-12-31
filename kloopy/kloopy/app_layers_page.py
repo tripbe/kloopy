@@ -128,9 +128,12 @@ class AddProgramDialog(QDialog):
 class AppLayersPage(QWidget):
     def __init__(self, win, *, running: Callable[[], bool] = guide_running,
                  start: Callable[[], None] = lambda: platform_support.start_detached(platform_support.hud_command()),
-                 programs: Optional[Callable[[], Sequence[Program]]] = None) -> None:
+                 programs: Optional[Callable[[], Sequence[Program]]] = None,
+                 status: Optional[Callable[[], Optional[str]]] = None) -> None:
+        """status: how the running guide says switching is doing (hud_apps.read_status)."""
         super().__init__()
         self._win, self._running, self._start = win, running, start
+        self._status = status or hud_apps.read_status
         self._starting = -float("inf")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -387,6 +390,10 @@ class AppLayersPage(QWidget):
         elif not self._win._no_trackball and not self._win._fw_has("can_set_layer"):
             text = "The firmware on this trackball can't switch layers from the computer. A newer one is on the " \
                    "Firmware page."
+        elif guide_start.switching_wanted() and self._running():  # its last word is only true while it runs
+            text = {hud_apps.STATE_ON: "Switching works.",
+                    hud_apps.STATE_RETRYING: "Waiting for the desktop. Kloopy tries again every few seconds.",
+                    hud_apps.STATE_OFF: "Switching is off."}.get(self._status(), "")
         self.lbl_problem.setText(text)
         self.btn_problem.setText(button)
         self.btn_problem.setVisible(bool(button))

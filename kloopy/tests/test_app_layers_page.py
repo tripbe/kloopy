@@ -47,11 +47,12 @@ class AppLayersPageTests(unittest.TestCase):
         self.win = MainWindow(device=self.dev, store=ProfileStore(base_dir=Path(tmp.name) / "cfg"))
         self.addCleanup(self.win.close)
         self.here = self.running = True
+        self.status = None  # an older guide, or one that never ran
         self.started = []
 
     def open(self):
-        d = AppLayersPage(self.win, running=lambda: self.running,
-                            start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
+        d = AppLayersPage(self.win, running=lambda: self.running, status=lambda: self.status,
+                          start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
         self.addCleanup(d.deleteLater)
         return d
 
@@ -113,6 +114,22 @@ class AppLayersPageTests(unittest.TestCase):
         d.picker.edit.clear()
         d.picker._pick(d.picker.list.item(1))
         self.assertEqual(d.app_id, "edit")
+
+    def test_says_how_switching_is_doing(self):
+        d = self.open()
+        self.status = "on"
+        d.show_problem()
+        self.assertTrue(d.problem.isHidden())  # no rules, nothing to say
+        save_rules(AppRules({"tool": 1}, 0))
+        for self.status, text in (("on", "Switching works."), ("off", "Switching is off."), (None, ""), ("new", ""),
+                                  ("retrying", "Waiting for the desktop. Kloopy tries again every few seconds.")):
+            d.show_problem()
+            self.assertEqual((d.lbl_problem.text(), d.problem.isHidden(), d.btn_problem.isHidden()),
+                             (text, not text, True), self.status)
+        self.status, self.running = "on", False  # a guide that crashed left its last word behind
+        d._starting -= 60
+        d.show_problem()
+        self.assertIn("isn't running", d.lbl_problem.text())
 
     def test_says_why_it_cannot_work(self):
         d = self.open()
