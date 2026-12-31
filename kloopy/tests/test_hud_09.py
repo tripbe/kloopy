@@ -520,5 +520,42 @@ class MacWinRobustTests(unittest.TestCase):
             read()  # each look pushes and pops an autorelease pool
 
 
+class CursorShortcutTests(unittest.TestCase):
+    """The pointer-position shortcut has a session name: nothing is left in KDE's shortcut
+    settings; the one an older guide left there is removed once."""
+
+    def test_session_name_in_the_script(self):
+        with tempfile.TemporaryDirectory() as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": run}):
+            script = hud.KWinCursor._write_script("org.kloopy.Hud.p1")
+            text = script.read_text(encoding="utf-8")
+        self.assertIn('registerShortcut("_k_session:kloopy-hud-cursor"', text)
+        self.assertTrue(hud.KWinCursor.SHORTCUT.startswith("_k_session:"))
+
+    def test_the_old_entry_is_removed_once(self):
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtDBus import QDBusMessage
+        from kloopy import hud_platform as hp
+
+        def reply(names):
+            call = QDBusMessage.createMethodCall("org.kde.kglobalaccel", "/component/kwin",
+                                                 "org.kde.kglobalaccel.Component", "shortcutNames")
+            return call.createReply([names])
+
+        for names, removed in ((["Walk Through Windows", hp.KWinCursor.OLD_SHORTCUT], True),
+                               (["Walk Through Windows"], False)):
+            c = hp.KWinCursor.__new__(hp.KWinCursor)
+            QObject.__init__(c)
+            self.addCleanup(c.deleteLater)
+            c._bus = None
+            c._accel = mock.Mock()
+            c._accel.call.return_value = reply(names)
+            with mock.patch("PyQt6.QtDBus.QDBusInterface") as iface:
+                c._forget_old_shortcut()
+            if removed:
+                iface.return_value.call.assert_called_once_with("unregister", "kwin", hp.KWinCursor.OLD_SHORTCUT)
+            else:
+                iface.return_value.call.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
