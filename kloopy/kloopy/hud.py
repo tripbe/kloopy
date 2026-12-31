@@ -258,6 +258,7 @@ class HudController(QObject):
         self._auto_unused: set = set()
         # several trackballs switched at once: one message for them (collected a moment)
         self._app_msgs: Dict[str, tuple] = {}
+        self._after_close_msgs: Dict[str, tuple] = {}  # ... waiting for a held ring to close
         self._app_msg_timer = _timer(self, 300, self._clear_app_msgs, single=True)
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
@@ -448,6 +449,7 @@ class HudController(QObject):
         self._auto_unused.clear()
         self._app_msg_timer.stop()
         self._app_msgs = {}
+        self._after_close_msgs = {}
         self._esc_busy = self._digit_busy = False
         self._digit_next = None
         self._auto_seen.clear()
@@ -569,20 +571,25 @@ class HudController(QObject):
         (one that just connected), so a layer chosen by hand on another stays."""
         if not self.switching or not self._app_ids or self.paused or self.app_rules.ignores(self._app_ids):
             return
-        if self._active is not None or self._held is not None:
-            # never during a gesture: once it is over, for the same trackballs
+        # never during a gesture, nor while the user has the ring held open (Gestures on, learning):
+        # those trackballs wait until it is over. A ring that only its layer holds open (the ball
+        # makes gestures there) doesn't count: leaving that layer is what closes it.
+        blocked = {l.key for l in (self._active, self._held_link)
+                   if l is not None and not (l is self._held_link and l is not self._active and self._held_by_layer(l))}
+        waiting = {k for k in (self.links if only is None else only) if k in blocked}
+        if waiting:
+            keys = waiting if only is not None or len(blocked) < len(self.links) else None
             if self._app_waiting:
-                self._app_waiting_keys = None if (only is None or self._app_waiting_keys is None) \
-                    else self._app_waiting_keys | set(only)
+                self._app_waiting_keys = None if (keys is None or self._app_waiting_keys is None) \
+                    else self._app_waiting_keys | keys
             else:
-                self._app_waiting_keys = None if only is None else set(only)
+                self._app_waiting_keys = keys
             self._app_waiting = True
-            return
         from .hud_apps import layer_number
 
         asks: Dict[str, int] = {}
         for key, link in list(self.links.items()):
-            if only is not None and key not in only:
+            if (only is not None and key not in only) or key in blocked:
                 continue
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
@@ -663,6 +670,12 @@ class HudController(QObject):
 
         self.run_on_link(link, switch, lambda ok, text, key=key, layer=layer: self._app_done(key, layer, ok, text))
 
+    def _held_by_layer(self, link: DeviceLink) -> bool:
+        """The ring held open for `link` is there because its layer makes the gestures (not
+        because the user switched them on, or learns)."""
+        mode = self._auto_mode.get(link.key, AUTO_OFF)
+        return mode == AUTO_ON and self._held_layer in getattr(link, "gesture_layers", ())
+
     def _app_after_gesture(self) -> None:
         if self._app_waiting:
             self._app_waiting, keys, self._app_waiting_keys = False, self._app_waiting_keys, None
@@ -708,7 +721,12 @@ class HudController(QObject):
 
     def _show_app_msgs(self) -> None:
         msgs = list(self._app_msgs.values())
-        if not msgs or self.paused or self.suspended or self._ring_busy():
+        if not msgs or self.paused or self.suspended:
+            return
+        if self._ring_busy():
+            if self._held_link is not None and self._active is None:
+                # a ring held open by the layer just left: it closes in a moment; say it then
+                self._after_close_msgs = dict(self._app_msgs)
             return
         names = list(dict.fromkeys(m[0] for m in msgs))
         if len(names) == 1:
@@ -1437,6 +1455,11 @@ class HudController(QObject):
         self._idle.stop()
         self._poll.setInterval(IDLE_POLL_MS)
         self._app_after_gesture()
+        after, self._after_close_msgs = self._after_close_msgs, {}
+        if after and not self._flash.isActive():  # the switch's message that waited for this ring
+            self._app_msgs = after
+            self._show_app_msgs()
+            return
         if not self._flash.isActive():
             self.ring.fade_out()
 

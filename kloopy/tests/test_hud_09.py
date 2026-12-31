@@ -875,5 +875,54 @@ class TwoTrackballsHeldTests(unittest.TestCase):
         self.assertEqual(shown[-1], "Media · Browsing")
 
 
+class GestureLayerRingTests(TwoTrackballsHeldTests):
+    """Seen on Windows: Chrome -> layer 4, which makes the ball gestures on both trackballs. Once
+    a ball moved there, the ring held open by that layer blocked switching by program, so the
+    layer never went back. A ring only the layer holds open doesn't block; one the user opened
+    still waits, and only for its own trackball."""
+
+    def setUp(self):
+        super().setUp()
+        from kloopy.hud_apps import AppRules
+        for link in self.ctl.links.values():
+            link.gesture_layers = {4}
+            link.layer_names = {0: "Base", 4: "Browsing"}
+        self.ctl.app_rules = AppRules(apps={"chrome": 4}, otherwise=0, delay_ms=0)
+        self.shown = []
+        real = self.ctl._show_message
+        self.ctl._show_message = lambda text, color, ms, link=None: (self.shown.append(text), real(text, color, ms, link))
+
+    def layers(self):
+        return [self.devs[k].active_layer for k in ("nano", "adept")]
+
+    def test_leaving_the_program_switches_back_with_the_ring_open(self):
+        from kloopy.custom_channel import AUTO_OFF
+        self.ctl.app_in_front(("chrome",))
+        self.assertEqual(self.layers(), [4, 4])
+        self.ctl._app_switched_at.clear()
+        self.devs["adept"].simulate_auto_gestures(self.AUTO_ON)  # layer 4 makes the gestures
+        self.deliver("adept")
+        self.assertIs(self.ctl._held, self.ctl.links["adept"])
+        self.shown.clear()
+        self.ctl.app_in_front(("notepad",))  # another program: back to 0, not waiting for the ring
+        self.assertEqual(self.layers(), [0, 0])
+        self.assertFalse(self.ctl._app_waiting)
+        self.devs["adept"].simulate_auto_gestures(AUTO_OFF)  # the firmware: layer 4 left, gestures off
+        self.deliver("adept")
+        self.assertIsNone(self.ctl._held)
+        self.assertIn("Base", self.shown)  # the switch's message, once the ring had gone
+
+    def test_a_ring_the_user_opened_waits_but_only_for_its_trackball(self):
+        self.devs["nano"].active_layer = self.ctl.links["nano"].active_layer = 1  # not a gesture layer
+        self.devs["nano"].simulate_auto_gestures(self.AUTO_ON)  # Gestures on, by the user
+        self.deliver("nano")
+        self.assertIs(self.ctl._held, self.ctl.links["nano"])
+        self.ctl.app_in_front(("chrome",))
+        self.assertEqual(self.layers(), [1, 4])  # the Adept switched; the Nano waits
+        self.assertTrue(self.ctl._app_waiting)
+        self.ctl.close_held()  # the user ends it
+        self.assertEqual(self.layers(), [4, 4])
+
+
 if __name__ == "__main__":
     unittest.main()

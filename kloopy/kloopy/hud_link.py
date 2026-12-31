@@ -312,6 +312,13 @@ class DeviceLink:
         from .custom_channel import CAP_TAPHOLD, TAPHOLD_KEY_BASE
 
         self.taphold, self.button_ends, self.gesture_layers = {}, False, set()
+        if tel is not None and getattr(tel, "has_more", False):
+            # the layers where the ball makes the gestures: also for switching by program, which
+            # mustn't wait for a ring that only that layer holds open
+            try:
+                self.gesture_layers = set(self.client.read_more().gesture_layers)
+            except Exception as exc:
+                log.info("%s: gesture layers not read: %s", self.log_name(), exc)
         if tel is None or not getattr(tel, "has_button_events", False):
             return
         try:
@@ -321,8 +328,6 @@ class DeviceLink:
                 self.taphold = {n: self.client.read_taphold(n) for n in sorted(used)}
             if getattr(tel, "has_button_end", False):
                 self.button_ends = self.client.read_extras()[0].button_ends_gestures
-                if getattr(tel, "has_more", False):
-                    self.gesture_layers = set(self.client.read_more().gesture_layers)
         except Exception as exc:
             log.info("%s: button settings not read: %s", self.log_name(), exc)
 
