@@ -16,7 +16,7 @@ from kloopy import hud  # noqa: E402
 from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
-from kloopy.devices import MODEL_NANO2, MODELS_BY_ID  # noqa: E402
+from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 KC_A, KC_B = 0x04, 0x05  # the keys A and B
 N = MODEL_NANO2.short_name

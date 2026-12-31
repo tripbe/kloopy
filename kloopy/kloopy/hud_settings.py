@@ -146,12 +146,28 @@ def settings_path() -> Path:
     return default_config_dir() / SETTINGS_FILE
 
 
-def load_settings(path: Optional[Path] = None) -> HudSettings:
-    path = path or settings_path()
+DAMAGED_SUFFIX = ".damaged"  # hud.json.damaged: a copy of a file that couldn't be read, kept before it is overwritten
+
+
+def _read_raw(path: Path):
+    """(the file's settings, damaged): ({}, False) when there is none."""
     try:
-        return HudSettings.from_dict(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError, AttributeError):
-        return HudSettings()
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}, False
+    except (OSError, ValueError):
+        return None, True
+    return (data, False) if isinstance(data, dict) else (None, True)
+
+
+def load_settings(path: Optional[Path] = None) -> HudSettings:
+    """The guide's settings. No file: the defaults (the guide on). A file that can't be read:
+    the guide off, so a damaged file never switches it on (the rest at their defaults)."""
+    path = path or settings_path()
+    data, damaged = _read_raw(path)
+    if damaged:
+        return HudSettings(enabled=False)
+    return HudSettings.from_dict(data)
 
 
 def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
@@ -163,12 +179,16 @@ def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
         data["theme"], data["theme_file"] = THEME_FILE_FALLBACK, theme[len(ring_themes.THEME_KEY_PREFIX):]
     else:
         data["theme_file"] = ""
-    try:  # keys this version doesn't know (a later one's) stay as they were
-        old = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(old, dict):
-            data = {**{k: v for k, v in old.items() if k not in data}, **data}
-    except (OSError, ValueError):
-        pass
+    old, damaged = _read_raw(path)
+    if damaged:  # keep what was there, once, before it is overwritten
+        try:
+            import shutil
+
+            shutil.copyfile(path, path.with_name(path.name + DAMAGED_SUFFIX))
+        except OSError:
+            pass
+    elif old:  # keys this version doesn't know (a later one's) stay as they were
+        data = {**{k: v for k, v in old.items() if k not in data}, **data}
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)

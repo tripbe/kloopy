@@ -28,7 +28,7 @@ import unicodedata
 import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Optional, Tuple, Union
+from typing import Dict, Iterable, Optional, Tuple, Union
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 
@@ -37,6 +37,8 @@ from . import platform_support
 log = logging.getLogger("kloopy.hud")
 
 APP_LAYERS_FILE = "app_layers.json"
+STATUS_FILE = "hud_status.json"  # in the private run folder: how switching by program is doing, for Kloopy
+STATE_ON, STATE_RETRYING, STATE_OFF = "on", "retrying", "off"
 MAX_RULES = 200
 MAX_LAYER = 31
 MAX_NAME = 64
@@ -239,6 +241,31 @@ def can_watch_apps() -> bool:
     return here in ("macos", "windows") or (here == "kde" and platform_support.wayland_session())
 
 
+def write_status(state: str) -> None:
+    """Tell Kloopy how switching by program is doing: STATE_ON (the program in front is
+    known), STATE_RETRYING (the desktop didn't take the watcher yet; it is tried again) or
+    STATE_OFF. A small file in the private run folder; no program names."""
+    try:
+        folder = platform_support.private_run_dir()
+        tmp = folder / (STATUS_FILE + ".tmp")
+        tmp.write_text(json.dumps({"apps": state}) + "\n", encoding="utf-8")
+        os.replace(tmp, folder / STATUS_FILE)
+    except OSError as exc:
+        log.debug("Status not written: %s", exc)
+
+
+def read_status() -> Optional[str]:
+    """For Kloopy's page: STATE_ON / STATE_RETRYING / STATE_OFF from the running guide, None if
+    it says nothing (not running, or an older guide). Check that the guide runs, too: a guide
+    that crashed leaves its last word behind."""
+    try:
+        data = json.loads((platform_support.private_run_dir() / STATUS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    state = data.get("apps") if isinstance(data, dict) else None
+    return state if state in (STATE_ON, STATE_RETRYING, STATE_OFF) else None
+
+
 def watch_app_in_front() -> Optional[QObject]:
     """Tells which program is in front (attributes ok and ids, signal changed, stop()); None if this system
     can't. For the process with the event loop, in its main thread."""
@@ -273,7 +300,9 @@ class KWinActiveApp(QObject):
     never its title."""
 
     PLUGIN = "kloopy-hud-apps"
+    RETRY_MS = 10_000  # a script KWin didn't take is tried again this often
     changed = pyqtSignal(tuple)  # the app's ids, e.g. ("vlc", "vlc") or ("konsole", "org.kde.konsole")
+    state_changed = pyqtSignal(str)  # STATE_ON, STATE_RETRYING
 
     def __init__(self) -> None:
         super().__init__()
@@ -288,6 +317,13 @@ class KWinActiveApp(QObject):
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
         self._script: Optional[Path] = None
         self.ids: Tuple[str, ...] = ()
+        self.state = STATE_RETRYING
+        from PyQt6.QtCore import QTimer
+
+        self._retry = QTimer(self)
+        self._retry.setSingleShot(True)
+        self._retry.setInterval(self.RETRY_MS)
+        self._retry.timeout.connect(self.load)
         if not self.ok:
             return
         try:
@@ -296,9 +332,37 @@ class KWinActiveApp(QObject):
             log.warning("The script for the app in front can't be written: %s", exc)
             self.ok = False
             return
+        from .hud_platform import watch_kwin
+
+        # KWin restarted: its scripts are gone, this one is loaded again
+        self._kwin_watch = watch_kwin(self, self._kwin_back)
+        self.load()
+
+    def load(self) -> bool:
+        """(Again:) into KWin. Not taken (KWin not there, or busy): tried again after RETRY_MS."""
+        from .hud_platform import kwin_loaded
+
+        self._retry.stop()
         self._kwin.call("unloadScript", self.PLUGIN)  # one left behind by a guide that crashed
-        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
-        self._kwin.call("start")
+        ok = kwin_loaded(self._kwin.call("loadScript", str(self._script), self.PLUGIN))
+        if ok:
+            self._kwin.call("start")
+        else:
+            self._retry.start()
+        self._set_state(STATE_ON if ok else STATE_RETRYING)
+        return ok
+
+    def _kwin_back(self) -> None:
+        log.info("KWin is back: the script for the program in front is loaded again")
+        self.ids = ()  # the program in front is told again
+        self.load()
+
+    def _set_state(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            if state == STATE_RETRYING:
+                log.warning("Layers for programs: KWin didn't take the script; trying again")
+            self.state_changed.emit(state)
 
     @staticmethod
     def script_text(service: str) -> str:
@@ -337,6 +401,7 @@ class KWinActiveApp(QObject):
 
     def stop(self) -> None:
         """The guide quits: take the script out of KWin."""
+        self._retry.stop()
         if self.ok:
             self._kwin.call("unloadScript", self.PLUGIN)
         if self._script is not None:

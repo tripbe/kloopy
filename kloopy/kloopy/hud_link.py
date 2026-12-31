@@ -357,7 +357,7 @@ class DeviceLink:
         for the panel beside the ring. A QPixmap of width x height."""
         from PyQt6.QtGui import QPalette
 
-        from .canvas import LAYER_RING_COLORS, TrackballCanvas
+        from .canvas import TrackballCanvas
         from .custom_channel import describe_wheel_turn
 
         from .devices import MODELS_BY_ID
@@ -392,7 +392,7 @@ class DeviceLink:
         # drawn onto a transparent pixmap without the widget's background (grab() would paint
         # the window colour as a square behind the trackball)
         from PyQt6.QtCore import QPoint as _QPoint
-        from PyQt6.QtGui import QPixmap, QRegion
+        from PyQt6.QtGui import QRegion
 
         dpr = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
         pm = QPixmap(int(c.width() * dpr), int(c.height() * dpr))

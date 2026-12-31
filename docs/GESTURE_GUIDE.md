@@ -197,7 +197,8 @@ is still plainly on; the next movement brings it back at once.
   training, which uses Esc itself) or quits.
 - If the guide crashes, the script notices within half a second (it asks D-Bus whether the
   guide is still there) and gives Esc back; in any case after 90 seconds unless the guide
-  renews it. A KWin restart drops it too.
+  renews it. A KWin restart drops it too; if the ring is still open then, the guide takes
+  Esc again as soon as KWin is back.
 - On macOS and Windows it is a hot key, which needs no permission. The system gives Esc back when the guide
   ends, also after a crash. If another program has reserved Esc, the ring doesn't offer it.
 - It needs firmware that can switch the gestures off from the computer. Elsewhere (X11,
@@ -244,7 +245,11 @@ example the Media layer for VLC and a layer with copy and paste for Konsole. The
   is loaded only while there are rules, and removed when the guide quits. Windows calls the guide when another
   program comes to the front; the taskbar, the Start menu and Alt+Tab don't count as programs.
 
-The guide reads the file again when it changes. Other desktops come later.
+The guide reads the file again when it changes, also when it is edited in place. On KDE, if
+KWin is restarted, the guide loads its script again as soon as KWin is back; if KWin doesn't
+take it (or the guide couldn't start watching), it tries again every few seconds. Kloopy's page
+"Layers for programs" can show whether it works: the guide writes "on", "retrying" or "off" to a
+small file in its private run folder (`hud_status.json`, no program names).
 
 **Without the guide:** the background process also runs when the guide itself is switched off
 but switching layers by program is on. It then shows no ring and no "Copied", asks the
