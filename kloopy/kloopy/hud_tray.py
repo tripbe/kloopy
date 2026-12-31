@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from PyQt6.QtCore import QObject, QRectF, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPen
@@ -15,6 +15,9 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import platform_support
 from .hud_settings import HudSettings
 from .hud_link import DeviceLink, link_label
+
+if TYPE_CHECKING:
+    from .hud import HudController
 
 log = logging.getLogger("kloopy.hud")
 

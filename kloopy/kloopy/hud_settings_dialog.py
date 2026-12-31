@@ -716,7 +716,12 @@ class HudSettingsDialog(QDialog):
 
     def accept(self) -> None:
         settings = self.chosen()
-        save_settings(settings, self._path)  # a running guide applies it at once
+        try:
+            save_settings(settings, self._path)  # a running guide applies it at once
+        except OSError as exc:  # said, and the window stays open with the choices in it
+            QMessageBox.warning(self, "Settings Not Saved",
+                                f"The gesture guide's settings couldn't be saved: {exc.strerror or exc}")
+            return
         if self.chk_autostart.isChecked() != platform_support.autostart_enabled():
             try:
                 platform_support.set_autostart(self.chk_autostart.isChecked())

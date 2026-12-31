@@ -1,0 +1,374 @@
+"""Gesture guide fixes for 0.9 (review findings 1.4-1.8, 5.8): each test fails without its fix."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import safe_env  # noqa: E402,F401  before kloopy
+from kloopy import hud, hud_settings  # noqa: E402
+
+from test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
+
+
+def setUpModule():
+    _hud_setup()
+    import test_hud
+    unittest.addModuleCleanup(test_hud.tearDownModule)
+
+
+class DamagedSettingsTests(unittest.TestCase):
+    """1.8: a damaged hud.json means the guide is off, and a copy is kept before it is overwritten."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "hud.json"
+
+    def test_missing_file_is_as_before(self):
+        self.assertTrue(hud_settings.load_settings(self.path).enabled)
+
+    def test_damaged_means_off(self):
+        for text in ("{not json", "[1, 2]", "\\xff\\xfe", ""):
+            self.path.write_text(text, encoding="utf-8")
+            self.assertFalse(hud_settings.load_settings(self.path).enabled, repr(text))
+
+    def test_a_copy_is_kept_before_the_next_save(self):
+        self.path.write_text('{"enabled": true, "size": 400', encoding="utf-8")
+        hud_settings.save_settings(hud.HudSettings(size=300), self.path)
+        copy = self.path.with_name("hud.json.damaged")
+        self.assertEqual(copy.read_text(encoding="utf-8"), '{"enabled": true, "size": 400')
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["size"], 300)
+
+    def test_a_good_file_keeps_unknown_keys_and_no_copy(self):
+        self.path.write_text('{"enabled": false, "from_a_later_version": 7}', encoding="utf-8")
+        hud_settings.save_settings(hud.HudSettings(enabled=False), self.path)
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["from_a_later_version"], 7)
+        self.assertFalse(self.path.with_name("hud.json.damaged").exists())
+
+
+class AppLayerTimingTests(unittest.TestCase):
+    """1.7: after the training's pause the program's layer is applied; a trackball that connects
+    gets it, the others keep a layer chosen by hand."""
+
+    def setUp(self):
+        from kloopy import hud_link
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.hud_apps import AppRules
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+        self.devs = {k: MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for k in ("a", "b")}
+        self.present = {"a", "b"}
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            out = []
+            for key in sorted(self.present):
+                if key not in known:
+                    link = hud.DeviceLink(self.devs[key], key)
+                    if link.start():
+                        out.append(link)
+            return out
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: set(self.present))
+        self.ctl.app_rules = AppRules(apps={"vlc": 3}, otherwise=0, delay_ms=0)
+        self.addCleanup(self.ctl.stop)
+        self.ctl.scan()
+
+    def test_after_the_trainings_pause(self):
+        self.ctl.pause(10)
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.devs["a"].active_layer, 0)  # paused: nothing switches
+        self.ctl._pause_until = 0.0
+        self.ctl._pause_over()
+        self.assertEqual([d.active_layer for d in self.devs.values()], [3, 3])
+
+    def test_a_trackball_that_connects_gets_it_the_others_keep_theirs(self):
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        self.present = {"a"}
+        self.ctl.links.pop("b").stop()
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.devs["a"].active_layer, 3)
+        self.devs["a"].active_layer = self.ctl.links["a"].active_layer = 1  # chosen by hand
+        self.devs["b"] = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+        self.present = {"a", "b"}
+        self.ctl.scan()  # b plugged in
+        self.assertEqual(self.devs["b"].active_layer, 3)
+        self.assertEqual(self.devs["a"].active_layer, 1)
+
+
+class SettingsWatcherTests(unittest.TestCase):
+    """1.6: app_layers.json edited by hand, in place, is noticed (a folder doesn't tell)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.hud_json = self.folder / "hud.json"
+        self.rules = self.folder / "app_layers.json"
+        self.hud_json.write_text("{}", encoding="utf-8")
+
+    def edit_in_place(self, path, text):
+        with open(path, "r+", encoding="utf-8") as f:  # same file, no rename: only the file watch sees it
+            f.seek(0)
+            f.write(text)
+            f.truncate()
+
+    def watcher(self):
+        w = hud.SettingsWatcher([self.hud_json, self.rules])
+        self.addCleanup(w.deleteLater)
+        got = []
+        w.changed.connect(lambda: got.append(1))
+        return w, got
+
+    def test_rules_edited_in_place(self):
+        self.rules.write_text('{"apps": {}}', encoding="utf-8")
+        _w, got = self.watcher()
+        self.edit_in_place(self.rules, '{"apps": {"vlc": 3}}')
+        self.assertTrue(spin_until(lambda: got, 3000))
+
+    def test_rules_that_appear_later_are_watched_too(self):
+        _w, got = self.watcher()
+        self.rules.write_text('{"apps": {}}', encoding="utf-8")  # a new file: the folder says so
+        self.assertTrue(spin_until(lambda: got, 3000))
+        got.clear()
+        self.edit_in_place(self.rules, '{"apps": {"vlc": 3}}')
+        self.assertTrue(spin_until(lambda: got, 3000))
+
+    def test_after_a_replace_still_watched(self):
+        self.rules.write_text('{"apps": {}}', encoding="utf-8")
+        _w, got = self.watcher()
+        tmp = self.folder / "app_layers.tmp"
+        tmp.write_text('{"apps": {"x": 1}}', encoding="utf-8")
+        os.replace(tmp, self.rules)  # as Kloopy saves
+        self.assertTrue(spin_until(lambda: got, 3000))
+        spin(100)
+        got.clear()
+        self.edit_in_place(self.rules, '{"apps": {"vlc": 3}}')
+        self.assertTrue(spin_until(lambda: got, 3000))
+
+
+class ErrorLogTests(unittest.TestCase):
+    """1.4: the guide's processes log unexpected errors (also without the debug log) and go on;
+    a failed save of the guide's settings is said, and the window stays."""
+
+    def setUp(self):
+        root = logging.getLogger()
+        self._level, self._handlers, self._hook = root.level, list(root.handlers), sys.excepthook
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def tearDown(self):
+        sys.excepthook = self._hook
+        hud._error_folder = None
+        hud._errors_to_file(False)
+        hud.configure_logging(False)
+        root = logging.getLogger()
+        for h in list(root.handlers):
+            if h not in self._handlers:
+                root.removeHandler(h)
+        root.setLevel(self._level)
+
+    def raise_and_hook(self):
+        try:
+            raise ValueError("boom in a slot")
+        except ValueError:
+            sys.excepthook(*sys.exc_info())
+
+    def test_logged_to_hud_log_without_the_debug_log(self):
+        with mock.patch.dict(os.environ, {"KLOOPY_DEBUG": ""}):
+            hud.configure_logging(False, self.folder)
+            hud.install_error_log("the gesture guide", self.folder)
+            hud.log.info("not written")
+            self.assertFalse((self.folder / hud.LOG_FILE).exists())  # nothing until there is an error
+            self.raise_and_hook()  # returns: the process goes on
+            hud._errors_to_file(False)  # close it (Windows)
+        text = (self.folder / hud.LOG_FILE).read_text(encoding="utf-8")
+        self.assertIn("Unexpected error in the gesture guide", text)
+        self.assertIn("boom in a slot", text)
+        self.assertNotIn("not written", text)
+
+    def test_build_hud_installs_it_first(self):
+        with mock.patch("kloopy.guide_start.hud_wanted", return_value=False), \
+             mock.patch("kloopy.profiles.default_config_dir", lambda: self.folder):
+            self.assertIsNone(hud.build_hud([]))
+        self.assertIsNot(sys.excepthook, self._hook)
+
+    def test_a_failed_save_is_said_and_the_window_stays(self):
+        from kloopy import hud_settings_dialog as hsd, platform_support
+        with mock.patch.object(platform_support, "autostart_enabled", return_value=False), \
+             mock.patch.object(platform_support, "hud_window_mode", return_value="window"):
+            d = hsd.HudSettingsDialog(settings_path=self.folder / "hud.json", running=lambda: True,
+                                      start=lambda: None, trackballs=lambda s: [])
+            self.addCleanup(d.deleteLater)
+            d.show()
+            with mock.patch.object(hsd, "save_settings", side_effect=PermissionError(13, "Permission denied")), \
+                 mock.patch.object(hsd.QMessageBox, "warning") as warn:
+                d.accept()
+        warn.assert_called_once()
+        self.assertIn("Permission denied", warn.call_args[0][2])
+        self.assertTrue(d.isVisible())
+        self.assertNotEqual(d.result(), hsd.QDialog.DialogCode.Accepted)
+
+
+class LogTextTests(unittest.TestCase):
+    """5.8 and the status line: no settings path and no line per automatic switch at the normal
+    level of hud.log; with the guide off the status says what is really going on."""
+
+    def setUp(self):
+        from kloopy import hud_link
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.hud_apps import AppRules
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+        self.dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known, quiet=False):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k")
+            link.quiet = quiet
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(enabled=False, delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.ctl.app_rules = AppRules(apps={"vlc": 3}, otherwise=0, delay_ms=0)
+        self.statuses = []
+        self.ctl.status.connect(self.statuses.append)
+        self.addCleanup(self.ctl.stop)
+        self.ctl.start()
+
+    def test_status_with_the_guide_off(self):
+        self.assertTrue(self.statuses)
+        self.assertNotIn("gesture events", self.statuses[-1])
+        self.assertIn("switching layers by program", self.statuses[-1])
+
+    def test_no_line_per_switch_at_the_normal_level(self):
+        with self.assertLogs("kloopy.hud", level="INFO") as logs:
+            self.ctl.app_in_front(("vlc",))
+            hud.log.info("end")
+        self.assertEqual(self.dev.active_layer, 3)
+        self.assertFalse(any("app in front" in line for line in logs.output))
+
+    def test_started_line_without_the_path(self):
+        import inspect
+        src = inspect.getsource(hud.build_hud)
+        self.assertNotIn('log.info("Gesture guide started (%s, settings %s)"', src)
+        self.assertIn('log.debug("Settings: %s", path)', src)
+
+
+def _reply(value=None, error=False):
+    from PyQt6.QtDBus import QDBusMessage
+    call = QDBusMessage.createMethodCall("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript")
+    return call.createErrorReply("org.freedesktop.DBus.Error.ServiceUnknown", "gone") if error \
+        else call.createReply([value])
+
+
+class FakeKWin:
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def call(self, method, *args):
+        self.calls.append(method)
+        if method == "loadScript":
+            return self.answers.pop(0) if self.answers else _reply(1)
+        return _reply(True)
+
+
+class KWinComesBackTests(unittest.TestCase):
+    """1.5: the program in front is known again after a KWin restart, a script KWin didn't take
+    is tried again, Esc held is taken again, and Kloopy can read how it is doing."""
+
+    def apps(self, answers):
+        from PyQt6.QtCore import QObject, QTimer
+        from kloopy import hud_apps
+        w = hud_apps.KWinActiveApp.__new__(hud_apps.KWinActiveApp)
+        QObject.__init__(w)
+        w._kwin, w._script, w.ids, w.state, w.ok = FakeKWin(answers), Path("/x/hud_apps.js"), (), hud_apps.STATE_RETRYING, True
+        w._retry = QTimer(w)
+        w._retry.setSingleShot(True)
+        w._retry.setInterval(10_000)
+        w._retry.timeout.connect(w.load)
+        self.addCleanup(w.deleteLater)
+        return w
+
+    def test_answers(self):
+        from kloopy.hud_platform import kwin_loaded
+        self.assertTrue(kwin_loaded(_reply(3)))
+        self.assertFalse(kwin_loaded(_reply(-1)))  # refused, or loaded already
+        self.assertFalse(kwin_loaded(_reply(error=True)))  # KWin not there
+        self.assertFalse(kwin_loaded(None))
+
+    def test_not_taken_is_tried_again(self):
+        from kloopy import hud_apps
+        w = self.apps([_reply(error=True), _reply(4)])
+        states = []
+        w.state_changed.connect(states.append)
+        self.assertFalse(w.load())
+        self.assertEqual(w.state, hud_apps.STATE_RETRYING)
+        self.assertTrue(w._retry.isActive())
+        w._retry.timeout.emit()  # the next try
+        self.assertEqual(w.state, hud_apps.STATE_ON)
+        self.assertFalse(w._retry.isActive())
+        self.assertEqual(states, [hud_apps.STATE_ON])
+        self.assertEqual(w._kwin.calls.count("start"), 1)
+
+    def test_kwin_restart_loads_it_again(self):
+        w = self.apps([_reply(1), _reply(2)])
+        w.load()
+        w.ids = ("vlc",)
+        w._kwin_back()  # KWin's service appeared again
+        self.assertEqual(w._kwin.calls.count("loadScript"), 2)
+        self.assertEqual(w.ids, ())  # the program in front is told again, also if it is the same
+        got = []
+        w.changed.connect(got.append)
+        w.deliver("vlc", "")
+        self.assertEqual(got, [("vlc",)])
+
+    def test_esc_held_is_taken_again(self):
+        from PyQt6.QtCore import QObject
+        from kloopy import hud_esc
+        k = hud_esc.KWinEscKey.__new__(hud_esc.KWinEscKey)
+        QObject.__init__(k)
+        self.addCleanup(k.deleteLater)
+        loads = []
+        k._load = lambda: loads.append(1)
+        k.held = False
+        k._kwin_back()
+        self.assertEqual(loads, [])  # not held: nothing to take
+        k.held = True
+        k._kwin_back()
+        self.assertEqual(loads, [1])
+
+    def test_status_for_kloopy(self):
+        from kloopy import hud_apps
+        with tempfile.TemporaryDirectory() as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": run}):
+            self.assertIsNone(hud_apps.read_status())
+            hud_apps.write_status(hud_apps.STATE_RETRYING)
+            self.assertEqual(hud_apps.read_status(), hud_apps.STATE_RETRYING)
+            hud_apps.write_status(hud_apps.STATE_ON)
+            self.assertEqual(hud_apps.read_status(), hud_apps.STATE_ON)
+
+
+if __name__ == "__main__":
+    unittest.main()

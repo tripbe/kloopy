@@ -236,6 +236,7 @@ class HudController(QObject):
         self._app_ids: tuple = ()
         self._app_choice = AppLayerChoice()
         self._app_waiting = False  # the app changed during a gesture: switch once it is over
+        self._app_waiting_keys: Optional[set] = None  # ... for these trackballs only (None: all)
         self._app_problems: set = set()  # each problem is logged once
         self._app_busy: set = set()   # trackballs with a switch under way (at most one each)
         self._app_again: set = set()  # ... whose app changed meanwhile: decide again when it is done
@@ -422,9 +423,9 @@ class HudController(QObject):
     # -- devices --
 
     def scan(self) -> None:
-        added = False
+        added = set()
         for link in self._open_devices(self.links, **({"quiet": True} if self._quiet else {})):
-            added = True
+            added.add(link.key)
             self._app_choice.forget(link.key)
             self.links[link.key] = link
             link.want_icons = self.settings.icons != "names"
@@ -444,7 +445,7 @@ class HudController(QObject):
                 self.readers[link.key] = reader
                 reader.start()
         if added:
-            self._apply_app_layers()  # a trackball just connected gets the app's layer too
+            self._apply_app_layers(added)  # only the trackballs that just connected get the app's layer
         own = [v for k, v in self.links.items() if v is not None and k not in self.readers]
         # only links without a reader thread are polled; quiet ones send no events, but their
         # layer is read with each renewal (for the tray)
@@ -456,7 +457,8 @@ class HudController(QObject):
         self._forget_unplugged()
         live = sum(1 for v in self.links.values() if v is not None)
         self.live_count = live
-        text = f"{live} trackball(s) with gesture events"
+        text = (f"{live} trackball(s) for switching layers by program (the guide shows nothing)" if self._quiet
+                else f"{live} trackball(s) with gesture events")
         if text != self._last_status:  # scans repeat every few seconds
             self._last_status = text
             self.status.emit(text)
@@ -486,16 +488,26 @@ class HudController(QObject):
         else:  # each change starts the time again; then the newest ids decide
             self._app_delay.start(self.app_rules.delay_ms)
 
-    def _apply_app_layers(self) -> None:
+    def _apply_app_layers(self, only: Optional[set] = None) -> None:
+        """Switch the trackballs to the layer for the program in front. only: these trackballs
+        (one that just connected), so a layer chosen by hand on another stays."""
         if not self.switching or not self._app_ids or self.paused:
             return
         if self._active is not None or self._held is not None:
-            self._app_waiting = True  # never during a gesture
+            # never during a gesture: once it is over, for the same trackballs
+            if self._app_waiting:
+                self._app_waiting_keys = None if (only is None or self._app_waiting_keys is None) \
+                    else self._app_waiting_keys | set(only)
+            else:
+                self._app_waiting_keys = None if only is None else set(only)
+            self._app_waiting = True
             return
         from .hud_apps import layer_number
 
         asks: Dict[str, int] = {}
         for key, link in list(self.links.items()):
+            if only is not None and key not in only:
+                continue
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
                 continue
@@ -587,8 +599,8 @@ class HudController(QObject):
 
     def _app_after_gesture(self) -> None:
         if self._app_waiting:
-            self._app_waiting = False
-            self._apply_app_layers()
+            self._app_waiting, keys, self._app_waiting_keys = False, self._app_waiting_keys, None
+            self._apply_app_layers(keys)
 
     def _app_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
         self._app_busy.discard(key)
@@ -607,7 +619,8 @@ class HudController(QObject):
             if link.active_layer != layer:
                 link.active_layer = layer
                 self.layer_changed.emit(link)
-            log.info("%s: layer %d for the app in front", link.log_name(), layer)
+            # one line per switch would fill the log: only at the finer level (KLOOPY_DEBUG=2)
+            log.debug("%s: layer %d for the app in front", link.log_name(), layer)
             self._app_message(link, layer)
         if again:  # another app came to the front meanwhile: from its ids, now
             self._apply_app_layers()
@@ -884,6 +897,7 @@ class HudController(QObject):
             if link is not None:
                 link.keep_lease = False
         log.info("Training over: the gesture guide shows again")
+        self._apply_app_layers()  # the program that came to the front meanwhile gets its layer
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
         if ev.kind == EVT_BALL_MODE:
@@ -1585,15 +1599,45 @@ LOG_FILE = "hud.log"
 _log_file_handler: Optional[logging.Handler] = None
 
 
+class SettingsWatcher(QObject):
+    """`changed` when the guide's settings may have changed: the folder (a file Kloopy wrote,
+    by replacing it, or a new one) and the files the guide reads that people may also edit by
+    hand, in place (hud.json, app_layers.json): a folder doesn't tell about those. A file that
+    is replaced or appears later is watched again."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, files: List[Path], parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._files = [Path(f) for f in files if f is not None]
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.fileChanged.connect(self._on_change)
+        self._watcher.directoryChanged.connect(self._on_change)
+        self.watch()
+
+    def watch(self) -> None:
+        watched = set(self._watcher.files() + self._watcher.directories())
+        for p in [*self._files, *{f.parent for f in self._files}]:
+            if p.exists() and str(p) not in watched:
+                self._watcher.addPath(str(p))
+
+    def _on_change(self, _path: str = "") -> None:
+        self.watch()  # a replaced file drops out of the watch list
+        self.changed.emit()
+
+
 def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Path]:
-    """The guide is quiet by default: warnings only, to stderr (an installed, windowed guide
-    has none, so it says nothing). In debug mode (the settings' "debug log", or
-    KLOOPY_DEBUG=1) it logs everything, the per-gesture lines included, to hud.log in
-    Kloopy's settings folder (512 KB, two older copies kept). Returns the log file, or None."""
+    """The guide is quiet by default: warnings to stderr (an installed, windowed guide has
+    none), and unexpected errors to hud.log once install_error_log() was called. In debug mode
+    (the settings' "debug log", or KLOOPY_DEBUG=1) it logs what it does, the per-gesture lines
+    included, to hud.log in Kloopy's settings folder (512 KB, two older copies kept); the finer
+    lines (debug level) only with KLOOPY_DEBUG=2. Returns the log file in debug mode, else None."""
     global _log_file_handler
     import logging.handlers
 
-    debug = debug or os.environ.get("KLOOPY_DEBUG", "").strip() not in ("", "0")
+    level = os.environ.get("KLOOPY_DEBUG", "").strip()
+    debug = debug or level not in ("", "0")
+    fine = level == "2"
     root = logging.getLogger()
     if not getattr(configure_logging, "_stderr", None):
         h = logging.StreamHandler()
@@ -1615,13 +1659,60 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
         root.removeHandler(_log_file_handler)
         _log_file_handler.close()
         _log_file_handler = None
-    root.setLevel(logging.DEBUG if debug else logging.WARNING)
+    if _log_file_handler is not None:
+        _log_file_handler.setLevel(logging.DEBUG if fine else logging.INFO)
+    _errors_to_file(not debug)  # the debug log has the errors already
+    root.setLevel((logging.DEBUG if fine else logging.INFO) if debug else logging.WARNING)
     return Path(_log_file_handler.baseFilename) if _log_file_handler is not None else None
+
+
+_error_folder: Optional[Path] = None   # install_error_log: unexpected errors go to hud.log here
+_error_handler: Optional[logging.Handler] = None
+
+
+def _errors_to_file(on: bool) -> None:
+    global _error_handler
+    import logging.handlers
+
+    root = logging.getLogger()
+    if on and _error_folder is not None and _error_handler is None:
+        make_private(_error_folder)
+        _error_handler = logging.handlers.RotatingFileHandler(  # opened only when there is an error
+            _error_folder / LOG_FILE, maxBytes=512 * 1024, backupCount=2, encoding="utf-8", delay=True)
+        _error_handler.setLevel(logging.ERROR)
+        _error_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root.addHandler(_error_handler)
+    elif not on and _error_handler is not None:
+        root.removeHandler(_error_handler)
+        _error_handler.close()
+        _error_handler = None
+
+
+def install_error_log(what: str, folder: Optional[Path] = None) -> None:
+    """For the guide's own processes (`kloopy --hud`, `--hud-settings`): an unexpected error is
+    logged to hud.log in Kloopy's settings folder, also without the debug log, and doesn't end
+    the process (PyQt ends it on an error in a slot when nobody handles it)."""
+    global _error_folder
+    if folder is None:
+        from .profiles import default_config_dir
+
+        folder = default_config_dir()
+    _error_folder = Path(folder)
+    _errors_to_file(_log_file_handler is None)
+
+    def hook(exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        logging.getLogger("kloopy.hud").error("Unexpected error in %s", what, exc_info=(exc_type, exc, tb))
+
+    sys.excepthook = hook
 
 
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs or
     nothing is on (neither the guide nor switching layers by program)."""
+    install_error_log("the gesture guide")
     from .hud_apps import can_watch_apps, load_rules, rules_path, watch_app_in_front
 
     try:
@@ -1666,26 +1757,18 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     ctl.can_watch_apps = can_watch_apps()
     ctl.app_rules = load_rules(ctl.rules_path)
     ctl.status.connect(lambda s: log.info("%s", s))
-    log.info("Gesture guide started (%s, settings %s)", mode, path)
+    log.info("Gesture guide started (%s)", mode)
+    log.debug("Settings: %s", path)  # the path holds the user's name: only at the finer level
 
-    watcher = QFileSystemWatcher(app)
+    watcher = SettingsWatcher([path, ctl.rules_path], app)
 
-    def watch() -> None:
-        watched = watcher.files() + watcher.directories()
-        for p in (str(path), str(path.parent)):
-            if Path(p).exists() and p not in watched:
-                watcher.addPath(p)
-
-    def reload(_=None) -> None:
+    def reload() -> None:
         new = load_settings(path)
         configure_logging(new.debug, path.parent)  # switching the debug log on/off takes effect now
         ctl.apply_settings(new)
         ctl.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
-        watch()
 
-    watcher.fileChanged.connect(reload)
-    watcher.directoryChanged.connect(reload)
-    watch()
+    watcher.changed.connect(reload)
 
     import signal
 
@@ -1706,26 +1789,45 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     apps = None
     if ctl.can_watch_apps:
 
+        from .hud_apps import STATE_OFF, STATE_ON, STATE_RETRYING, write_status
+
+        apps_retry = _timer(app, 15_000, lambda: watch_apps(), single=True)
+
         def watch_apps(_=None) -> None:  # only while switching is on and has rules
             nonlocal apps
             wanted = ctl.app_rules.on and bool(ctl.app_rules.apps)
             if apps is None and wanted:
                 apps = watch_app_in_front()
-                if apps.ok:
+                if apps is not None and apps.ok:
                     apps.changed.connect(ctl.app_in_front)
+                    state_changed = getattr(apps, "state_changed", None)
+                    if state_changed is not None:  # KDE: KWin may come back, or take it later
+                        state_changed.connect(write_status)
+                    write_status(getattr(apps, "state", STATE_ON))
                     log.info("A layer for the app in front: on")
+                else:  # it couldn't start (no session bus yet, say): tried again, and Kloopy is told
+                    if apps is not None:
+                        apps.stop()
+                    apps = None
+                    write_status(STATE_RETRYING)
+                    apps_retry.start()
             elif apps is not None and not wanted:
                 apps.stop()
                 apps = None
+                write_status(STATE_OFF)
                 log.info("A layer for the app in front: off")
+            elif not wanted:
+                apps_retry.stop()
+                write_status(STATE_OFF)
 
         def stop_apps() -> None:
+            apps_retry.stop()
             if apps is not None:
                 apps.stop()
+            write_status(STATE_OFF)
 
         watch_apps()
-        watcher.directoryChanged.connect(watch_apps)
-        watcher.fileChanged.connect(watch_apps)
+        watcher.changed.connect(watch_apps)
         app.aboutToQuit.connect(stop_apps)
     from .hud_esc import esc_key
 
@@ -1747,8 +1849,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
             clipboard = None
 
     watch_clipboard()
-    watcher.fileChanged.connect(watch_clipboard)
-    watcher.directoryChanged.connect(watch_clipboard)
+    watcher.changed.connect(watch_clipboard)
     # neither the guide nor switching is on any more: release the trackballs and quit
     ctl.quit_wanted.connect(app.quit)
     app.aboutToQuit.connect(server.close)

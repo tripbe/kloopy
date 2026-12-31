@@ -120,6 +120,14 @@ class KWinEscKey(QObject):
             self.ok = False
             return
         self._kwin.call("unloadScript", PLUGIN)  # one left behind (its watchdog would end it soon)
+        from .hud_platform import watch_kwin
+
+        # KWin restarted while the ring was held open: Esc went with its scripts; taken again
+        self._kwin_watch = watch_kwin(self, self._kwin_back)
+
+    def _kwin_back(self) -> None:
+        if self.held:
+            self._load()
 
     @staticmethod
     def _write_script(text: str) -> Path:

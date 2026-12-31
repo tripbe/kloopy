@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import functools
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QPen
 
 from . import ring_themes
+
+if TYPE_CHECKING:
+    from .hud_settings import HudSettings
 
 
 # ---------------------------------------------------------------------------

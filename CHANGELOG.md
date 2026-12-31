@@ -3,6 +3,24 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.9.0 (not released yet)
+
+- **Fixed: copying one trackball's setup to another** could leave out the settings without a word when the trackball
+  didn't answer for a moment. Kloopy now stops before it writes anything and says so.
+- **Fixed: "Reset button map" on the Adept and the Nano 2** wrote Ploopy's drag scroll key instead of the one Kloopy's
+  firmware comes with.
+- **Fixed: profiles from another version of Kloopy.** A key whose name this version doesn't know is taken over by its
+  number, and the preview says so. A damaged file gives a message instead of an error report.
+- **Fixed: a macro with an empty key** could make a backup that Kloopy refused to load.
+- **LED colours come back exactly** from profiles and backups; some were a step off before.
+- **Fixed: a training that was cut off** always offers your settings from before, also on a trackball without a serial number.
+- **Gesture guide:** a damaged settings file now means off, and the old file is kept. Unexpected errors are written to its
+  log instead of ending it. If its settings can't be saved, it says so.
+- **Layers for programs** come back after KWin was restarted. A trackball you just plugged in gets the program's layer; the
+  others keep the layer you chose.
+- **Fixed: a key could stay pressed (firmware)** when the same Tap / Hold slot was on two buttons and both were held.
+- **Damaged settings on the trackball (firmware)** can no longer freeze the pointer: every value is checked at the start.
+
 ## 0.8.9 (2026-12-30)
 
 - **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as
