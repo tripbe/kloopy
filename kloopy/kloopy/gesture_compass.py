@@ -13,9 +13,10 @@ from .canvas import _blend, faded, INHERITED
 from .custom_channel import DEFAULT_KDE_GESTURES, GESTURE_DIRECTIONS
 from .dragged import drag_label, dropped_cell, dropped_code, far_enough
 from .keycodes import action_label, describe_keycode, gesture_tap_problem
+from .part_focus import PartFocus, way_name
 
 
-class GestureCompassWidget(QWidget):
+class GestureCompassWidget(PartFocus, QWidget):
     """Interactive 8-sector compass diagram for editing mouse gestures."""
 
     directionSelected = pyqtSignal(int)
@@ -29,6 +30,7 @@ class GestureCompassWidget(QWidget):
         self.setMinimumSize(270, 270)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
+        self.init_part_focus("Gestures")
         self._drop_on: Optional[int] = None
         self._press: Optional[Tuple[int, QPointF]] = None
         self._marked = True
@@ -62,15 +64,46 @@ class GestureCompassWidget(QWidget):
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
         """Right-click, or the menu key for the selected direction."""
-        by_mouse = event.reason() == event.Reason.Mouse
-        idx = self._sector_at(QPointF(event.pos())) if by_mouse else self._selected
-        if idx not in self._sector_paths:
+        if event.reason() != event.Reason.Mouse:
+            self.open_part_menu()
             return
-        self._selected = idx
+        idx = self._sector_at(QPointF(event.pos()))
+        if idx is None:
+            return
+        self.choose_part(idx)
+        self.menuRequested.emit(idx, self.mapToGlobal(event.pos()))
+
+    # ---- keyboard use (PartFocus) -------------------------------------------
+    def parts(self) -> Dict[int, QRectF]:
+        return {idx: path.boundingRect() for idx, path in self._sector_paths.items()}
+
+    def first_part(self) -> Optional[int]:
+        return self._selected
+
+    def part_outline(self, part: int) -> QPainterPath:
+        return self._sector_paths[part]
+
+    def step_part(self, part: int, key: int) -> Optional[int]:
+        """Around the wheel: right and down go clockwise."""
+        order = sorted(self._sector_paths)
+        way = 1 if key in (Qt.Key.Key_Right, Qt.Key.Key_Down) else -1
+        return order[(order.index(part) + way) % len(order)]
+
+    def part_text(self, part: int) -> str:
+        code = self._keycodes[part]
+        name = self._names.get(part) or ("nothing" if code in (0, 1) else action_label(code)[0])
+        return (f"Gesture {way_name(GESTURE_DIRECTIONS[part][2])}: {name}"
+                + (", selected" if part == self._selected and self._marked else ""))
+
+    def choose_part(self, part: int) -> None:
+        self._selected = part
         self.update()
-        self.directionSelected.emit(idx)
-        pos = event.pos() if by_mouse else self._sector_paths[idx].boundingRect().center().toPoint()
-        self.menuRequested.emit(idx, self.mapToGlobal(pos))
+        self.directionSelected.emit(part)
+
+    def part_menu(self, part: int) -> bool:
+        self.choose_part(part)
+        self.menuRequested.emit(part, self.mapToGlobal(self._sector_paths[part].boundingRect().center().toPoint()))
+        return True
 
     def _sector_at(self, pos: QPointF) -> Optional[int]:
         return next((i for i, path in self._sector_paths.items() if path.contains(pos)), None)
@@ -187,6 +220,7 @@ class GestureCompassWidget(QWidget):
         text_rect = inner_rect.adjusted(r_inner * 0.3, r_inner * 0.3, -r_inner * 0.3, -r_inner * 0.3)
         p.setFont(self._fit_font(f_c, "Flick\nBall", text_rect, r_outer * 0.075))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, "Flick\nBall")
+        self.paint_focus_ring(p)
         p.end()
 
     @staticmethod
