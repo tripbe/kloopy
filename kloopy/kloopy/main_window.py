@@ -1305,7 +1305,28 @@ class MainWindow(
         dlg.exec()
         return chosen[0] if chosen else None
 
+    _refreshing = False
+    _refresh_again = False  # asked for while one was running
+    refreshes = 0  # how often everything was shown anew
+
     def _refresh_canvas_and_summary(self) -> None:
+        """Show everything anew. Asked for from inside itself (a name being typed is stored by it), it runs once
+        more afterwards and not in the middle of the first."""
+        if self._refreshing:
+            self._refresh_again = True
+            return
+        self._refreshing = True
+        try:
+            for _ in range(3):  # what one run changes, the next shows; it never needs more
+                self._refresh_again = False
+                self.refreshes += 1
+                self._refresh_everything()
+                if not self._refresh_again:
+                    break
+        finally:
+            self._refreshing = False
+
+    def _refresh_everything(self) -> None:
         overrides = {QK_MACRO + i: f"M{i}\n{t}" for i, t in self.macro_editor.titles().items()}
         overrides.update(
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}

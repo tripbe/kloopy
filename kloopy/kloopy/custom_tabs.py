@@ -608,7 +608,8 @@ class CustomFirmwarePanel(
             self._syncing = False
         self._th_refresh_list()
         self._th_slot_selected(max(0, self.th_list.currentRow()))
-        self.tapHoldEdited.emit()
+        if self.cfg.taphold != self._th_told:  # most loads leave the slots alone
+            self._tell_taphold()
 
     def collect_config_from_ui(self) -> CustomFwConfig:
         self._save_current_wheel_layer_fields()
