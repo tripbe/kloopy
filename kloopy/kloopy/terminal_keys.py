@@ -25,6 +25,7 @@ KNOWN = frozenset((
     "org.gnome.console", "org.gnome.ptyxis", "kitty", "alacritty", "foot", "footclient", "org.wezfurlong.wezterm",
     "com.mitchellh.ghostty", "com.gexperts.tilix", "tilix", "xfce4-terminal", "terminator", "xterm",
     "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wezterm-gui", "mintty",
+    "bash", "wsl",  # Windows' old console goes by the program started in it
     "com.apple.terminal", "com.googlecode.iterm2", "net.kovidgoyal.kitty", "org.alacritty",
     "com.github.wez.wezterm", "dev.warp.warp-stable"))
 

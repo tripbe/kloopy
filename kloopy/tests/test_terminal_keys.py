@@ -61,6 +61,8 @@ class ListTests(unittest.TestCase):
         self.assertFalse(rules.protects(("firefox",)) or rules.protects(()))
         self.assertFalse(replace(rules, safe_keys=False).protects(KONSOLE))
         self.assertTrue(rules.wanted and not rules.switches)
+        for shell in ("windowsterminal", "cmd", "powershell", "mintty", "bash"):  # as Windows 11 reported them
+            self.assertTrue(rules.protects((shell,)), shell)
         self.assertFalse(AppRules().safe_keys)  # off until the user wants it
 
 

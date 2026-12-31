@@ -31,7 +31,7 @@ FRAME_TRIES, FRAME_WAIT_MS = 5, 200  # a Store app's window can come a moment af
 # not programs: ids of files, and windows of Explorer other than its folders and the desktop
 SHELL_IDS = frozenset(("startmenuexperiencehost", "searchhost", "searchapp", "searchui", "shellexperiencehost",
                        "shellhost", "lockapp", "textinputhost"))
-SHELL_WINDOWS = frozenset(("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow", "ForegroundStaging",
+SHELL_WINDOWS = frozenset(("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow", "XamlExplorerHostIslandWindow_WASDK", "ForegroundStaging",
                            "MultitaskingViewFrame", "TaskSwitcherWnd", "TaskSwitcherOverlayWnd", "NotifyIconOverflowWindow",
                            "TopLevelWindowForOverflowXamlIsland", "Windows.UI.Input.InputSite.WindowClass"))
 
