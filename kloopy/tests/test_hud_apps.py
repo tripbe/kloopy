@@ -148,6 +148,22 @@ class ControllerTests(unittest.TestCase):
         self.ctl.app_in_front(("firefox",))
         self.assertEqual(self.dev.active_layer, 1)
 
+    def test_an_ignored_program_changes_nothing(self):
+        from dataclasses import replace
+
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_in_front(("io.github.tripbe.kloopy", "Kloopy"))  # as macOS says it; ignored from the start
+        self.assertEqual(self.dev.active_layer, 3)  # not back to `otherwise`
+        self.ctl.app_in_front(("firefox",))
+        self.assertEqual(self.dev.active_layer, 0)  # the guide still knows that it switched
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_rules = replace(self.ctl.app_rules, ignore=())  # the list can be emptied
+        self.ctl.app_in_front(("kloopy",))
+        self.assertEqual(self.dev.active_layer, 0)
+        self.ctl.app_rules = replace(self.ctl.app_rules, ignore=("vlc",))  # its own layer counts more
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.dev.active_layer, 3)
+
     def test_never_during_a_gesture(self):
         self.dev.simulate_gesture([(30, 0, 0)])
         end = self.dev._events.pop()  # held: no END yet
@@ -534,6 +550,16 @@ class SavingTests(unittest.TestCase):
             self.assertFalse(ha.switching_wanted(path.with_name("missing.json")))
             ha.save_rules(ha.AppRules({"../x": 1, "vlc": 99}, 0), path)
             self.assertEqual(ha.load_rules(path).apps, {})
+
+    def test_the_ignore_list(self):
+        self.assertEqual(rules_from_dict({}).ignore, ("kloopy",))  # also in files from before the list
+        self.assertEqual(rules_from_dict({"ignore": "vlc"}).ignore, ("kloopy",))
+        self.assertEqual(rules_from_dict({"ignore": []}).ignore, ())
+        self.assertEqual(rules_from_dict({"ignore": ["KRunner", "krunner", 3, "a b", "x"]}).ignore, ("krunner", "x"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app_layers.json"
+            hud_apps.save_rules(AppRules(apps={"vlc": 3}, ignore=("krunner",)), path)
+            self.assertEqual(hud_apps.load_rules(path).ignore, ("krunner",))
 
     def test_ask_and_message_have_safe_defaults(self):
         from kloopy.hud_apps import rules_from_dict

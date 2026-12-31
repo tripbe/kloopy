@@ -471,7 +471,7 @@ happens when you quit Kloopy.
 **Layers for programs** (experimental, KDE Plasma on Wayland, macOS and Windows): the page **Layers for programs** gives a program its
 own layer, for example Media for VLC. The trackball switches when the program comes to the front, and back when you
 leave it. A layer you chose with a button stays until the next program from the list. A short delay keeps Alt+Tab from
-switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
+switching on the way past a program. Programs on the ignore list, such as Kloopy itself, leave the layer as it is. Kloopy can also ask first, or show the layer's name briefly. This works with or
 without the ring, and nothing is stored on the trackball.
 
 **Copy and paste in a terminal:** Ctrl+C ends the running program there. The actions "Copy in a terminal" and "Paste in a

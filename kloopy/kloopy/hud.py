@@ -513,7 +513,7 @@ class HudController(QObject):
     def _apply_app_layers(self, only: Optional[set] = None) -> None:
         """Switch the trackballs to the layer for the program in front. only: these trackballs
         (one that just connected), so a layer chosen by hand on another stays."""
-        if not self.switching or not self._app_ids or self.paused:
+        if not self.switching or not self._app_ids or self.paused or self.app_rules.ignores(self._app_ids):
             return
         if self._active is not None or self._held is not None:
             # never during a gesture: once it is over, for the same trackballs

@@ -23,7 +23,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Use it with the keyboard:** Tab reaches the trackball picture, the gesture wheel and the on-screen keyboard; the arrow
   keys move over their parts, Enter chooses, and the menu key or Shift+F10 opens the menu. They have names for screen
   readers, too.
-- **Layers for programs** says on its page whether switching works at the moment.
+- **Layers for programs** says on its page whether switching works at the moment. New is a list of programs to ignore: while
+  one of them is in front, the layer stays as it is. Kloopy itself is on it, so setting up a layer no longer switches it.
 - **Building with GitHub Actions** no longer sends the name you gave the firmware options; it was visible in the public
   build log. Firmware that doesn't say which options it was built with is refused.
 - **Saving files is safer** when Kloopy and the gesture guide save at the same moment.

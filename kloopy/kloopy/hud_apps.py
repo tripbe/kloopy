@@ -43,6 +43,7 @@ MAX_RULES = 200
 MAX_LAYER = 31
 MAX_NAME = 64
 DELAY_MS = (0, 3000)
+IGNORED = ("kloopy",)  # until the user changes the list: setting up a layer in Kloopy must not switch it
 
 BY_FILE = platform_support.IS_WINDOWS  # an app's id comes from the name of its program file
 
@@ -66,6 +67,7 @@ class AppRules:
     on: bool = True  # off keeps the rules; independent of whether the guide shows anything
     ask: bool = False  # ask before switching to a program's layer
     message: bool = True  # say on the screen that the layer was switched
+    ignore: Tuple[str, ...] = IGNORED  # app ids that leave the layer as it is, unlike `otherwise`
     delay_ms: int = 300  # a program must be in front this long, so that Alt+Tab past it switches nothing
 
     def layer_for(self, ids: Iterable[str]) -> Optional[Layer]:
@@ -74,6 +76,12 @@ class AppRules:
             if layer is not None:
                 return layer
         return None
+
+    def ignores(self, ids: Iterable[str]) -> bool:
+        """While this program is in front, nothing switches: neither to a layer nor back. A layer of its own
+        counts more than the list."""
+        ids = tuple(ids)
+        return self.layer_for(ids) is None and any(i.lower() in self.ignore for i in ids)
 
 
 def rules_path() -> Path:
@@ -108,10 +116,15 @@ def rules_from_dict(d) -> AppRules:
     if "otherwise" in d:
         o = d["otherwise"]
         otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
+    ignore = d.get("ignore")
+    if isinstance(ignore, (list, tuple)):  # an empty one is the user's choice, too
+        ignore = tuple(dict.fromkeys(i.lower() for i in ignore if isinstance(i, str) and _ID_RE.fullmatch(i)))[:MAX_RULES]
+    else:
+        ignore = IGNORED
     delay = d.get("delay_ms")
     delay = max(DELAY_MS[0], min(DELAY_MS[1], delay)) if type(delay) is int else AppRules.delay_ms
     return AppRules(apps=apps, otherwise=otherwise, on=d.get("on") is not False, ask=d.get("ask") is True, message=d.get("message") is not False,
-                    delay_ms=delay)
+                    ignore=ignore, delay_ms=delay)
 
 
 def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]:
