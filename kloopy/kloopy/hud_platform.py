@@ -188,3 +188,30 @@ def make_layer_surface(widget: QWidget) -> Optional[QObject]:
     lw.setProperty("margins", QMargins(0, 0, 0, 0))  # the first QMargins set doesn't take
     lw.setProperty("margins", QMargins(0, 0, 0, 0))
     return lw
+
+
+def kwin_loaded(reply) -> bool:
+    """A loadScript answer from KWin: True for a script id, False for an error or -1 (KWin
+    refused it, or it was loaded already)."""
+    from PyQt6.QtDBus import QDBusMessage
+
+    if reply is None or reply.type() != QDBusMessage.MessageType.ReplyMessage:
+        return False
+    args = reply.arguments()
+    try:
+        return bool(args) and int(args[0]) >= 0
+    except (TypeError, ValueError):
+        return False
+
+
+def watch_kwin(parent: QObject, came_back: Callable[[], None]) -> Optional[QObject]:
+    """Calls `came_back` when KWin's D-Bus service appears again: KWin was restarted, and the
+    scripts loaded into it are gone."""
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusServiceWatcher
+    except ImportError:
+        return None
+    watcher = QDBusServiceWatcher("org.kde.KWin", QDBusConnection.sessionBus(),
+                                  QDBusServiceWatcher.WatchModeFlag.WatchForRegistration, parent)
+    watcher.serviceRegistered.connect(lambda _name: came_back())
+    return watcher

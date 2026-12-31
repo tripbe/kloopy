@@ -274,5 +274,98 @@ class LogTextTests(unittest.TestCase):
         self.assertIn('log.debug("Settings: %s", path)', src)
 
 
+def _reply(value=None, error=False):
+    from PyQt6.QtDBus import QDBusMessage
+    call = QDBusMessage.createMethodCall("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript")
+    return call.createErrorReply("org.freedesktop.DBus.Error.ServiceUnknown", "gone") if error \
+        else call.createReply([value])
+
+
+class FakeKWin:
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def call(self, method, *args):
+        self.calls.append(method)
+        if method == "loadScript":
+            return self.answers.pop(0) if self.answers else _reply(1)
+        return _reply(True)
+
+
+class KWinComesBackTests(unittest.TestCase):
+    """1.5: the program in front is known again after a KWin restart, a script KWin didn't take
+    is tried again, Esc held is taken again, and Kloopy can read how it is doing."""
+
+    def apps(self, answers):
+        from PyQt6.QtCore import QObject, QTimer
+        from kloopy import hud_apps
+        w = hud_apps.KWinActiveApp.__new__(hud_apps.KWinActiveApp)
+        QObject.__init__(w)
+        w._kwin, w._script, w.ids, w.state, w.ok = FakeKWin(answers), Path("/x/hud_apps.js"), (), hud_apps.STATE_RETRYING, True
+        w._retry = QTimer(w)
+        w._retry.setSingleShot(True)
+        w._retry.setInterval(10_000)
+        w._retry.timeout.connect(w.load)
+        self.addCleanup(w.deleteLater)
+        return w
+
+    def test_answers(self):
+        from kloopy.hud_platform import kwin_loaded
+        self.assertTrue(kwin_loaded(_reply(3)))
+        self.assertFalse(kwin_loaded(_reply(-1)))  # refused, or loaded already
+        self.assertFalse(kwin_loaded(_reply(error=True)))  # KWin not there
+        self.assertFalse(kwin_loaded(None))
+
+    def test_not_taken_is_tried_again(self):
+        from kloopy import hud_apps
+        w = self.apps([_reply(error=True), _reply(4)])
+        states = []
+        w.state_changed.connect(states.append)
+        self.assertFalse(w.load())
+        self.assertEqual(w.state, hud_apps.STATE_RETRYING)
+        self.assertTrue(w._retry.isActive())
+        w._retry.timeout.emit()  # the next try
+        self.assertEqual(w.state, hud_apps.STATE_ON)
+        self.assertFalse(w._retry.isActive())
+        self.assertEqual(states, [hud_apps.STATE_ON])
+        self.assertEqual(w._kwin.calls.count("start"), 1)
+
+    def test_kwin_restart_loads_it_again(self):
+        w = self.apps([_reply(1), _reply(2)])
+        w.load()
+        w.ids = ("vlc",)
+        w._kwin_back()  # KWin's service appeared again
+        self.assertEqual(w._kwin.calls.count("loadScript"), 2)
+        self.assertEqual(w.ids, ())  # the program in front is told again, also if it is the same
+        got = []
+        w.changed.connect(got.append)
+        w.deliver("vlc", "")
+        self.assertEqual(got, [("vlc",)])
+
+    def test_esc_held_is_taken_again(self):
+        from PyQt6.QtCore import QObject
+        from kloopy import hud_esc
+        k = hud_esc.KWinEscKey.__new__(hud_esc.KWinEscKey)
+        QObject.__init__(k)
+        self.addCleanup(k.deleteLater)
+        loads = []
+        k._load = lambda: loads.append(1)
+        k.held = False
+        k._kwin_back()
+        self.assertEqual(loads, [])  # not held: nothing to take
+        k.held = True
+        k._kwin_back()
+        self.assertEqual(loads, [1])
+
+    def test_status_for_kloopy(self):
+        from kloopy import hud_apps
+        with tempfile.TemporaryDirectory() as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": run}):
+            self.assertIsNone(hud_apps.read_status())
+            hud_apps.write_status(hud_apps.STATE_RETRYING)
+            self.assertEqual(hud_apps.read_status(), hud_apps.STATE_RETRYING)
+            hud_apps.write_status(hud_apps.STATE_ON)
+            self.assertEqual(hud_apps.read_status(), hud_apps.STATE_ON)
+
+
 if __name__ == "__main__":
     unittest.main()

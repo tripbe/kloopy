@@ -1789,22 +1789,42 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     apps = None
     if ctl.can_watch_apps:
 
+        from .hud_apps import STATE_OFF, STATE_ON, STATE_RETRYING, write_status
+
+        apps_retry = _timer(app, 15_000, lambda: watch_apps(), single=True)
+
         def watch_apps(_=None) -> None:  # only while switching is on and has rules
             nonlocal apps
             wanted = ctl.app_rules.on and bool(ctl.app_rules.apps)
             if apps is None and wanted:
                 apps = watch_app_in_front()
-                if apps.ok:
+                if apps is not None and apps.ok:
                     apps.changed.connect(ctl.app_in_front)
+                    state_changed = getattr(apps, "state_changed", None)
+                    if state_changed is not None:  # KDE: KWin may come back, or take it later
+                        state_changed.connect(write_status)
+                    write_status(getattr(apps, "state", STATE_ON))
                     log.info("A layer for the app in front: on")
+                else:  # it couldn't start (no session bus yet, say): tried again, and Kloopy is told
+                    if apps is not None:
+                        apps.stop()
+                    apps = None
+                    write_status(STATE_RETRYING)
+                    apps_retry.start()
             elif apps is not None and not wanted:
                 apps.stop()
                 apps = None
+                write_status(STATE_OFF)
                 log.info("A layer for the app in front: off")
+            elif not wanted:
+                apps_retry.stop()
+                write_status(STATE_OFF)
 
         def stop_apps() -> None:
+            apps_retry.stop()
             if apps is not None:
                 apps.stop()
+            write_status(STATE_OFF)
 
         watch_apps()
         watcher.changed.connect(watch_apps)
