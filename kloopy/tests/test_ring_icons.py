@@ -92,6 +92,29 @@ class ShippedTests(unittest.TestCase):
         self.assertIsNone(ri.shipped_image("../themes/nord"))
         self.assertIsNone(ri.shipped_image("no-such-icon"))
 
+    def test_words(self):
+        from kloopy import icon_words as iw
+        self.assertEqual(set(iw.WORDS), set(ri.shipped_names()))  # every icon can be found, and nothing else
+
+        def found(text):
+            return [n for n in iw.in_order(ri.shipped_names()) if iw.matches(n, text)]
+        self.assertEqual(found("arrow")[:4], ["up", "down", "left", "right"])
+        self.assertEqual(found("Volume Up"), ["volume-up"])
+        self.assertIn("mute", found("sound"))
+        self.assertIn("delete", found(" tras"))
+        self.assertEqual(found("nosuchthing"), [])
+        self.assertEqual(len(found("")), len(iw.WORDS))
+        for text in ("up", "down"):
+            self.assertEqual(found(text)[0], text)
+
+    def test_shortcuts_without_a_name(self):
+        from kloopy import keycodes
+        for mac, code, icon in ((False, 0x0116, "save"), (True, 0x0816, "save"), (False, 0x0450, "back"),
+                                (True, 0x0450, ""), (True, 0x0116, "")):  # Option+Left is a word to the left
+            with mock.patch.object(keycodes, "_IS_MACOS", mac):
+                self.assertEqual(ri.builtin_icon(code), icon and f"kloopy:{icon}", (mac, hex(code)))
+        self.assertLessEqual({*ri.SHORTCUT_ICONS.values(), *ri.SHORTCUT_ICONS_MAC.values()}, set(ri.shipped_names()))
+
     def test_stronger_lines(self):
         thin = ri.image_from_bytes((ri.shipped_dir() / "undo.svg").read_bytes(), svg=True, size=48)
         strong = ri.shipped_image("undo", 48)
@@ -102,7 +125,8 @@ class ShippedTests(unittest.TestCase):
 
     def test_actions_by_their_meaning(self):
         for keys, icon in (("LCTL(KC_C)", "copy"), ("LCTL(KC_V)", "paste"), ("LCTL(KC_Z)", "undo"),
-                           ("KC_MPLY", "play-pause"), ("KC_VOLU", "volume-up"), ("KC_WBAK", "back")):
+                           ("KC_MPLY", "play-pause"), ("KC_VOLU", "volume-up"), ("KC_WBAK", "back"),
+                           ("KC_UP", "up"), ("KC_DOWN", "down"), ("KC_PGDN", "page-down"), ("KC_DEL", "delete")):
             self.assertEqual(ri.builtin_icon(parse_keycode(keys)), f"kloopy:{icon}", keys)
         self.assertEqual(ri.builtin_icon(parse_keycode("KC_A")), "")
 

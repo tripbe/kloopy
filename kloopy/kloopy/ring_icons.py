@@ -65,7 +65,21 @@ NAME_ICONS = {
     "Volume Up": "volume-up", "Volume Down": "volume-down", "Mute Audio": "mute",
     "Browser Back": "back", "Browser Forward": "forward", "Browser Refresh": "reload",
     "Back": "back", "Forward": "forward",
+    "Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page Up": "page-up", "Page Down": "page-down",
+    "Home": "line-start", "End": "line-end", "Enter": "enter", "Backspace": "backspace", "Delete": "delete",
+    "Desktop Above": "desktop-up", "Desktop Below": "desktop-down", "Tile Top": "tile-top", "Tile Bottom": "tile-bottom",
+    "Switch Window": "switch-window", "Prev Window": "switch-window", "Zoom Reset": "zoom-reset",
+    "Media Stop": "stop", "Brightness Up": "brightness-up", "Brightness Down": "brightness-down",
+    "Calculator": "calculator", "System Sleep": "sleep", "Print Screen": "screenshot",
+    "Scroll Up": "up", "Scroll Down": "down", "Scroll Left": "left", "Scroll Right": "right",
+    "Task Switch Next": "switch-window", "Task Switch Previous": "switch-window", "Sniper DPI Toggle": "crosshair",
+    "Drag Scroll On/Off": "up-down", "System Power": "power", "My Computer / Files": "folder",
 }
+# shortcuts shown as their keys ("Ctrl+S") that mean the same in nearly every program
+SHORTCUT_ICONS = {0x0116: "save", 0x0109: "search", 0x0104: "select-all", 0x0113: "print",
+                  0x0306: "copy", 0x0319: "paste", 0x0450: "back", 0x044F: "forward",
+                  0x0808: "folder", 0x0819: "clipboard-list", 0x0837: "emoji"}
+SHORTCUT_ICONS_MAC = {0x0816: "save", 0x0809: "search", 0x0804: "select-all", 0x0813: "print"}
 
 
 # -- the shipped set --
@@ -86,11 +100,11 @@ def shipped_names() -> List[str]:
 
 def builtin_icon(keycode: int) -> str:
     """The shipped icon's id for a built-in action, "" if it has none."""
-    from .keycodes import builtin_description
+    from .keycodes import _IS_MACOS, builtin_description
 
     text = builtin_description(keycode)
     name = text[:-1].split(" (", 1)[0] if text.endswith(")") and " (" in text else text
-    icon = NAME_ICONS.get(name)
+    icon = NAME_ICONS.get(name) or (SHORTCUT_ICONS_MAC if _IS_MACOS else SHORTCUT_ICONS).get(keycode)
     return f"kloopy:{icon}" if icon else ""
 
 

@@ -107,6 +107,35 @@ class AssignPaneTests(_Home, unittest.TestCase):
         w._write_macros([MacroSlot("One", text)])
         self.assertEqual(ri.load_choices(store.base_dir), {})
 
+    def test_search(self):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+        from kloopy import icon_chooser as ic
+        loader = ri.IconLoader(programs=lambda: FAKE)
+        dlg = ic.IconChooser("Copy", "", self.home, loader=loader)
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(spin_until(lambda: dlg.list_programs.count() > 0, 5000))
+        dlg.show()
+
+        def shown():
+            lst = dlg.list_kloopy
+            return [lst.item(i).text() for i in range(lst.count()) if not lst.isRowHidden(i)]
+        everything = shown()
+        self.assertEqual(everything[:3], ["Automatic", "up", "down"])
+        dlg.ed_search.setText("volume down")
+        self.assertEqual(shown(), ["volume down"])
+        QTest.keyClick(dlg.ed_search, Qt.Key.Key_Return)  # takes what was found; the window stays
+        self.assertEqual((dlg.isVisible(), dlg.chosen_id), (True, "kloopy:volume-down"))
+        dlg.ed_search.setText("no such icon")
+        self.assertEqual((shown(), dlg.list_programs.count()), ([], 0))
+        self.assertIn("none found", dlg.lbl_kloopy.text())
+        QTest.keyClick(dlg.ed_search, Qt.Key.Key_Return)
+        self.assertEqual((dlg.isVisible(), dlg.chosen_id), (True, "kloopy:volume-down"))
+        dlg.ed_search.clear()
+        self.assertEqual(shown(), everything)
+        QTest.keyClick(dlg.ed_search, Qt.Key.Key_Return)  # nothing typed: as OK
+        self.assertEqual(dlg.result(), ic.QDialog.DialogCode.Accepted)
+
     def test_a_picture_of_ones_own(self):
         from PyQt6.QtWidgets import QMessageBox
         from kloopy import icon_chooser as ic

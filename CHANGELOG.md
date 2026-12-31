@@ -36,6 +36,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   ring is open.
 - **Fixed: "Layers for programs" got stuck on a layer with ball gestures.** Once the ball had moved there, leaving the
   program didn't switch back.
+- **172 icons instead of 36** for the gesture ring, arrows up and down among them, and a search field that finds icons and
+  programs ("arrow", "sound"). Arrow keys, Page Up and Down, Delete, Save, Find, brightness and more now have an icon by themselves.
 - **Your own pictures as icons** in the gesture ring: **Icon…** in the Assign pane, then **Add Picture…** (PNG, JPEG, ICO or
   SVG). Kloopy keeps a small copy on this computer; it isn't in profiles or backups.
 - **The gesture guide's settings fit small screens.** They scroll, and the preview and Save stay in view. On Windows and

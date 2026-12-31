@@ -75,6 +75,6 @@ Breeze is the theme of the KDE community; Kloopy isn't affiliated with KDE or en
 The one-colour icons in `kloopy/kloopy/data/icons/` are Tabler Icons
 (https://github.com/tabler/tabler-icons), MIT, Copyright (c) 2020-2026 Paweł Kuna; the MIT
 text is in `LICENSES/MIT.txt`. Only the icons used are included, as plain path data, with a
-thicker line when drawn. `desktop-next`, `desktop-prev`, `tab-next` and `tab-prev` are Tabler's
+thicker line when drawn. `desktop-next`, `desktop-prev`, `desktop-up`, `desktop-down`, `tab-next` and `tab-prev` are Tabler's
 `device-desktop` and `browser` with an arrow added. Programs' icons are not part of Kloopy: the
 guide shows those installed on the computer it runs on.

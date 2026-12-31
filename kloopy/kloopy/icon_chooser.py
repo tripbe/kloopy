@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import ring_icons
+from . import icon_words, ring_icons
 from .fitting import fits_screen
 from .plain_text import QMessageBox
 
@@ -55,6 +55,20 @@ def guide_shows_icons(base_dir: Optional[Path] = None) -> bool:
     return load_settings(path).icons != "names"
 
 
+class _Search(QLineEdit):
+    """Enter or the down arrow goes to what was found, instead of closing the window."""
+
+    to_results = pyqtSignal()
+
+    def keyPressEvent(self, event) -> None:
+        enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.text().strip()
+        if event.key() == Qt.Key.Key_Down or enter:
+            self.to_results.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class IconChooser(QDialog):
     """Pick an icon; chosen_id after accept() ("" = automatic)."""
 
@@ -77,12 +91,22 @@ class IconChooser(QDialog):
         self.lbl_off.setVisible(not guide_shows_icons(base_dir))
         lay.addWidget(self.lbl_off)
 
+        self.ed_search = _Search()
+        self.ed_search.setPlaceholderText("Search icons and programs, such as “arrow” or “sound”")
+        self.ed_search.setAccessibleName("Search icons and programs")
+        self.ed_search.setClearButtonEnabled(True)
+        self.ed_search.textChanged.connect(self._filter_icons)
+        self.ed_search.textChanged.connect(self._fill_programs)
+        self.ed_search.to_results.connect(self._to_results)
+        lay.addWidget(self.ed_search)
+
         self.list_kloopy = QListWidget()
         self.list_kloopy.setViewMode(QListWidget.ViewMode.IconMode)
         self.list_kloopy.setIconSize(QSize(ICON_SIDE, ICON_SIDE))
-        self.list_kloopy.setGridSize(QSize(ICON_SIDE + 52, ICON_SIDE + 30))
+        self.list_kloopy.setGridSize(QSize(ICON_SIDE + 52, ICON_SIDE + 40))
         self.list_kloopy.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.list_kloopy.setMovement(QListWidget.Movement.Static)
+        self.list_kloopy.setWordWrap(True)
         self.list_kloopy.setAccessibleName("Kloopy's icons")
         auto = QListWidgetItem("Automatic")
         auto.setData(Qt.ItemDataRole.UserRole, AUTOMATIC)
@@ -90,19 +114,15 @@ class IconChooser(QDialog):
                         "else the name")
         self.list_kloopy.addItem(auto)
         tint = self.palette().text().color()
-        for name in ring_icons.shipped_names():
+        for name in icon_words.in_order(ring_icons.shipped_names()):
             item = QListWidgetItem(icon_from_image(ring_icons.shipped_image(name, 64), tint), name.replace("-", " "))
             item.setData(Qt.ItemDataRole.UserRole, f"kloopy:{name}")
             self.list_kloopy.addItem(item)
-        lay.addWidget(QLabel("Kloopy's icons:"))
-        lay.addWidget(self.list_kloopy, 2)
+        self.lbl_kloopy = QLabel("Kloopy's icons:")
+        lay.addWidget(self.lbl_kloopy)
+        lay.addWidget(self.list_kloopy, 4)
 
         lay.addWidget(QLabel("Or a program on this computer:"))
-        self.ed_search = QLineEdit()
-        self.ed_search.setPlaceholderText("Search programs")
-        self.ed_search.setClearButtonEnabled(True)
-        self.ed_search.textChanged.connect(self._fill_programs)
-        lay.addWidget(self.ed_search)
         self.list_programs = QListWidget()
         self.list_programs.setIconSize(QSize(24, 24))
         self.list_programs.setAccessibleName("Programs on this computer")
@@ -161,6 +181,27 @@ class IconChooser(QDialog):
         if missing:
             self._loader.want(missing)
         self._fill_programs()
+
+    def _filter_icons(self, text: str) -> None:
+        found = 0
+        for i in range(self.list_kloopy.count()):
+            icon_id = self.list_kloopy.item(i).data(Qt.ItemDataRole.UserRole)
+            name = icon_id[len("kloopy:"):]
+            hit = icon_words.matches(name, text) if name else not text.strip()  # "Automatic": only without a search
+            self.list_kloopy.setRowHidden(i, not hit)
+            found += hit
+        self.lbl_kloopy.setText("Kloopy's icons:" if found else "Kloopy's icons: none found")
+        self.list_kloopy.doItemsLayout()
+        self.list_kloopy.scrollToTop()
+
+    def _to_results(self) -> None:
+        for lst in (self.list_kloopy, self.list_programs):
+            row = next((i for i in range(lst.count()) if not lst.isRowHidden(i)), None)
+            if row is not None:
+                lst.setCurrentRow(row)
+                lst.setFocus()
+                self._picked(lst.item(row))
+                return
 
     def _fill_programs(self, *_args) -> None:
         programs = self._loader.installed() or []

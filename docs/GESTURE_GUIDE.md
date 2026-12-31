@@ -105,8 +105,9 @@ the outer ring get their icons the same way, upright in the band. A layer switch
 icon you chose for it; without one it keeps the layer's name.
 
 - **Actions:** Kloopy's own one-colour icons for common actions (copy, paste, undo, desktops,
-  tabs, windows, tiling, media, volume, zoom, search, lock, screenshot), in the theme's text
-  colour, in the lit text colour when lit. They come from Tabler Icons (MIT).
+  tabs, windows, tiling, media, volume, zoom, search, lock, screenshot, arrow and page keys), in the
+  theme's text colour, in the lit text colour when lit. There are 172 to choose from, with a search
+  field; the words they are found by are in `icon_words.py`. They come from Tabler Icons (MIT).
 - **Programs:** a macro made with "Open a program" shows the program's own icon from this
   computer (Linux: the icon theme, KDE's or GTK's, else Breeze, hicolor and Adwaita; Windows and
   macOS: the icon the system shows for the program). Kloopy ships no program logos.
