@@ -236,6 +236,7 @@ class HudController(QObject):
         self._app_ids: tuple = ()
         self._app_choice = AppLayerChoice()
         self._app_waiting = False  # the app changed during a gesture: switch once it is over
+        self._app_waiting_keys: Optional[set] = None  # ... for these trackballs only (None: all)
         self._app_problems: set = set()  # each problem is logged once
         self._app_busy: set = set()   # trackballs with a switch under way (at most one each)
         self._app_again: set = set()  # ... whose app changed meanwhile: decide again when it is done
@@ -422,9 +423,9 @@ class HudController(QObject):
     # -- devices --
 
     def scan(self) -> None:
-        added = False
+        added = set()
         for link in self._open_devices(self.links, **({"quiet": True} if self._quiet else {})):
-            added = True
+            added.add(link.key)
             self._app_choice.forget(link.key)
             self.links[link.key] = link
             link.want_icons = self.settings.icons != "names"
@@ -444,7 +445,7 @@ class HudController(QObject):
                 self.readers[link.key] = reader
                 reader.start()
         if added:
-            self._apply_app_layers()  # a trackball just connected gets the app's layer too
+            self._apply_app_layers(added)  # only the trackballs that just connected get the app's layer
         own = [v for k, v in self.links.items() if v is not None and k not in self.readers]
         # only links without a reader thread are polled; quiet ones send no events, but their
         # layer is read with each renewal (for the tray)
@@ -486,16 +487,26 @@ class HudController(QObject):
         else:  # each change starts the time again; then the newest ids decide
             self._app_delay.start(self.app_rules.delay_ms)
 
-    def _apply_app_layers(self) -> None:
+    def _apply_app_layers(self, only: Optional[set] = None) -> None:
+        """Switch the trackballs to the layer for the program in front. only: these trackballs
+        (one that just connected), so a layer chosen by hand on another stays."""
         if not self.switching or not self._app_ids or self.paused:
             return
         if self._active is not None or self._held is not None:
-            self._app_waiting = True  # never during a gesture
+            # never during a gesture: once it is over, for the same trackballs
+            if self._app_waiting:
+                self._app_waiting_keys = None if (only is None or self._app_waiting_keys is None) \
+                    else self._app_waiting_keys | set(only)
+            else:
+                self._app_waiting_keys = None if only is None else set(only)
+            self._app_waiting = True
             return
         from .hud_apps import layer_number
 
         asks: Dict[str, int] = {}
         for key, link in list(self.links.items()):
+            if only is not None and key not in only:
+                continue
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
                 continue
@@ -587,8 +598,8 @@ class HudController(QObject):
 
     def _app_after_gesture(self) -> None:
         if self._app_waiting:
-            self._app_waiting = False
-            self._apply_app_layers()
+            self._app_waiting, keys, self._app_waiting_keys = False, self._app_waiting_keys, None
+            self._apply_app_layers(keys)
 
     def _app_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
         self._app_busy.discard(key)
@@ -884,6 +895,7 @@ class HudController(QObject):
             if link is not None:
                 link.keep_lease = False
         log.info("Training over: the gesture guide shows again")
+        self._apply_app_layers()  # the program that came to the front meanwhile gets its layer
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
         if ev.kind == EVT_BALL_MODE:
