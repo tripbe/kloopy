@@ -109,5 +109,56 @@ class AppLayerTimingTests(unittest.TestCase):
         self.assertEqual(self.devs["a"].active_layer, 1)
 
 
+class SettingsWatcherTests(unittest.TestCase):
+    """1.6: app_layers.json edited by hand, in place, is noticed (a folder doesn't tell)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.hud_json = self.folder / "hud.json"
+        self.rules = self.folder / "app_layers.json"
+        self.hud_json.write_text("{}", encoding="utf-8")
+
+    def edit_in_place(self, path, text):
+        with open(path, "r+", encoding="utf-8") as f:  # same file, no rename: only the file watch sees it
+            f.seek(0)
+            f.write(text)
+            f.truncate()
+
+    def watcher(self):
+        w = hud.SettingsWatcher([self.hud_json, self.rules])
+        self.addCleanup(w.deleteLater)
+        got = []
+        w.changed.connect(lambda: got.append(1))
+        return w, got
+
+    def test_rules_edited_in_place(self):
+        self.rules.write_text('{"apps": {}}', encoding="utf-8")
+        _w, got = self.watcher()
+        self.edit_in_place(self.rules, '{"apps": {"vlc": 3}}')
+        self.assertTrue(spin_until(lambda: got, 3000))
+
+    def test_rules_that_appear_later_are_watched_too(self):
+        _w, got = self.watcher()
+        self.rules.write_text('{"apps": {}}', encoding="utf-8")  # a new file: the folder says so
+        self.assertTrue(spin_until(lambda: got, 3000))
+        got.clear()
+        self.edit_in_place(self.rules, '{"apps": {"vlc": 3}}')
+        self.assertTrue(spin_until(lambda: got, 3000))
+
+    def test_after_a_replace_still_watched(self):
+        self.rules.write_text('{"apps": {}}', encoding="utf-8")
+        _w, got = self.watcher()
+        tmp = self.folder / "app_layers.tmp"
+        tmp.write_text('{"apps": {"x": 1}}', encoding="utf-8")
+        os.replace(tmp, self.rules)  # as Kloopy saves
+        self.assertTrue(spin_until(lambda: got, 3000))
+        spin(100)
+        got.clear()
+        self.edit_in_place(self.rules, '{"apps": {"vlc": 3}}')
+        self.assertTrue(spin_until(lambda: got, 3000))
+
+
 if __name__ == "__main__":
     unittest.main()

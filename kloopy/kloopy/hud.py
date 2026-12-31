@@ -1597,6 +1597,33 @@ LOG_FILE = "hud.log"
 _log_file_handler: Optional[logging.Handler] = None
 
 
+class SettingsWatcher(QObject):
+    """`changed` when the guide's settings may have changed: the folder (a file Kloopy wrote,
+    by replacing it, or a new one) and the files the guide reads that people may also edit by
+    hand, in place (hud.json, app_layers.json): a folder doesn't tell about those. A file that
+    is replaced or appears later is watched again."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, files: List[Path], parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._files = [Path(f) for f in files if f is not None]
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.fileChanged.connect(self._on_change)
+        self._watcher.directoryChanged.connect(self._on_change)
+        self.watch()
+
+    def watch(self) -> None:
+        watched = set(self._watcher.files() + self._watcher.directories())
+        for p in [*self._files, *{f.parent for f in self._files}]:
+            if p.exists() and str(p) not in watched:
+                self._watcher.addPath(str(p))
+
+    def _on_change(self, _path: str = "") -> None:
+        self.watch()  # a replaced file drops out of the watch list
+        self.changed.emit()
+
+
 def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Path]:
     """The guide is quiet by default: warnings only, to stderr (an installed, windowed guide
     has none, so it says nothing). In debug mode (the settings' "debug log", or
@@ -1680,24 +1707,15 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     ctl.status.connect(lambda s: log.info("%s", s))
     log.info("Gesture guide started (%s, settings %s)", mode, path)
 
-    watcher = QFileSystemWatcher(app)
+    watcher = SettingsWatcher([path, ctl.rules_path], app)
 
-    def watch() -> None:
-        watched = watcher.files() + watcher.directories()
-        for p in (str(path), str(path.parent)):
-            if Path(p).exists() and p not in watched:
-                watcher.addPath(p)
-
-    def reload(_=None) -> None:
+    def reload() -> None:
         new = load_settings(path)
         configure_logging(new.debug, path.parent)  # switching the debug log on/off takes effect now
         ctl.apply_settings(new)
         ctl.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
-        watch()
 
-    watcher.fileChanged.connect(reload)
-    watcher.directoryChanged.connect(reload)
-    watch()
+    watcher.changed.connect(reload)
 
     import signal
 
@@ -1736,8 +1754,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
                 apps.stop()
 
         watch_apps()
-        watcher.directoryChanged.connect(watch_apps)
-        watcher.fileChanged.connect(watch_apps)
+        watcher.changed.connect(watch_apps)
         app.aboutToQuit.connect(stop_apps)
     from .hud_esc import esc_key
 
@@ -1759,8 +1776,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
             clipboard = None
 
     watch_clipboard()
-    watcher.fileChanged.connect(watch_clipboard)
-    watcher.directoryChanged.connect(watch_clipboard)
+    watcher.changed.connect(watch_clipboard)
     # neither the guide nor switching is on any more: release the trackballs and quit
     ctl.quit_wanted.connect(app.quit)
     app.aboutToQuit.connect(server.close)
