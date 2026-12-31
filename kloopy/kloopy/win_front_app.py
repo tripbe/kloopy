@@ -121,6 +121,7 @@ class WinActiveApp(QObject):
         self.ids: Tuple[str, ...] = ()
         self._api = api or WindowsApi()
         self._tries = 0
+        self._failed = False  # the last look failed (said once)
         self._soon = QTimer(self)  # Windows' callback only starts it
         self._soon.setSingleShot(True)
         self._soon.timeout.connect(self._look)
@@ -136,6 +137,16 @@ class WinActiveApp(QObject):
         self._soon.start(0)
 
     def _look(self) -> None:
+        try:
+            self._look_now()
+        except Exception as exc:  # said once, until a look works again; the next window is told anyway
+            if not self._failed:
+                self._failed = True
+                log.warning("The program in front can't be read: %s", exc)
+            return
+        self._failed = False
+
+    def _look_now(self) -> None:
         window = self._api.foreground()
         if not window:
             return  # between two windows: the next one is told, too

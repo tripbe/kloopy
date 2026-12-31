@@ -18,6 +18,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 log = logging.getLogger("kloopy.hud")
 
 LOOK_MS = 200
+SLOW_MS = 5000  # after a look that failed: the next ones less often, until one works again
 
 
 def _reader() -> Callable[[], Optional[Tuple[str, ...]]]:
@@ -35,6 +36,10 @@ def _reader() -> Callable[[], Optional[Tuple[str, ...]]]:
     text = ctypes.CFUNCTYPE(ctypes.c_char_p, ptr, ptr)(send)
     front, bundle, utf8, url, path = (objc.sel_registerName(n) for n in (
         b"frontmostApplication", b"bundleIdentifier", b"UTF8String", b"bundleURL", b"path"))
+    # the objects these give back are autoreleased: drained after each look, also where no Cocoa
+    # event loop drains them (offscreen: the tests, --selftest)
+    objc.objc_autoreleasePoolPush.restype, objc.objc_autoreleasePoolPush.argtypes = ptr, []
+    objc.objc_autoreleasePoolPop.restype, objc.objc_autoreleasePoolPop.argtypes = None, [ptr]
     workspace = get(objc.objc_getClass(b"NSWorkspace"), objc.sel_registerName(b"sharedWorkspace"))
     if not workspace:
         raise OSError("no NSWorkspace")
@@ -43,12 +48,16 @@ def _reader() -> Callable[[], Optional[Tuple[str, ...]]]:
         return (text(value, utf8) or b"").decode("utf-8", "replace") if value else ""
 
     def read() -> Optional[Tuple[str, ...]]:
-        app = get(workspace, front)
-        if not app:
-            return None
-        where = get(app, url)
-        file = PurePosixPath(string(get(where, path)) if where else "")
-        return tuple(i for i in (string(get(app, bundle)), file.stem if file.suffix == ".app" else "") if i) or ("",)
+        pool = objc.objc_autoreleasePoolPush()
+        try:
+            app = get(workspace, front)
+            if not app:
+                return None
+            where = get(app, url)
+            file = PurePosixPath(string(get(where, path)) if where else "")
+            return tuple(i for i in (string(get(app, bundle)), file.stem if file.suffix == ".app" else "") if i) or ("",)
+        finally:
+            objc.objc_autoreleasePoolPop(pool)
 
     return read
 
@@ -74,7 +83,15 @@ class MacActiveApp(QObject):
         self._timer.start()  # the first look comes after `changed` is connected
 
     def look(self) -> None:
-        ids = self._read()
+        try:
+            ids = self._read()
+        except Exception as exc:  # said once; tried less often until it works again
+            if self._timer.interval() != SLOW_MS:
+                log.warning("The app in front can't be read: %s", exc)
+                self._timer.setInterval(SLOW_MS)
+            return
+        if self._timer.interval() != LOOK_MS:
+            self._timer.setInterval(LOOK_MS)
         if ids is not None and ids != self.ids:  # ("",) is a program without a rule
             self.ids = ids
             self.changed.emit(self.ids)

@@ -13,6 +13,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hud, hud_settings  # noqa: E402
 
 from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
@@ -365,6 +367,157 @@ class KWinComesBackTests(unittest.TestCase):
             self.assertEqual(hud_apps.read_status(), hud_apps.STATE_RETRYING)
             hud_apps.write_status(hud_apps.STATE_ON)
             self.assertEqual(hud_apps.read_status(), hud_apps.STATE_ON)
+
+
+class HalfWrittenTests(unittest.TestCase):
+    """A running guide and a settings file an editor writes in place: emptied first, written a
+    moment later. The settings in use stay meanwhile; "damaged means off" is only for the start."""
+
+    def setUp(self):
+        from kloopy import hud_link
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.hud_apps import AppRules
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.hud_json = self.folder / "hud.json"
+        self.rules = self.folder / "app_layers.json"
+        self.hud_json.write_text('{"enabled": true, "size": 300}', encoding="utf-8")
+        self.rules.write_text('{"apps": {"vlc": 3}}', encoding="utf-8")
+        self.dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known, quiet=False):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k")
+            link.quiet = quiet
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud_settings.load_settings(self.hud_json),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.ctl.settings_file, self.ctl.rules_path = self.hud_json, self.rules
+        self.ctl.app_rules = AppRules(apps={"vlc": 3})
+        self.ctl._reload_retry.setInterval(50)
+        self.ctl._rules_retry.setInterval(50)
+        self.quits = []
+        self.ctl.quit_wanted.connect(lambda: self.quits.append(1))
+        self.addCleanup(self.ctl.stop)
+        self.ctl.start()
+        self.watcher = hud.SettingsWatcher([self.hud_json, self.rules])
+        self.addCleanup(self.watcher.deleteLater)
+        self.watcher.changed.connect(self.ctl.reload_settings_file)
+
+    def write_in_place(self, path, text):
+        with open(path, "r+", encoding="utf-8") as f:
+            f.seek(0)
+            f.write(text)
+            f.truncate()
+
+    def test_hud_json_emptied_then_written(self):
+        self.write_in_place(self.hud_json, "")  # the editor's first step
+        self.assertTrue(spin_until(lambda: self.ctl._reload_retry.isActive(), 3000))
+        self.assertTrue(self.ctl.settings.enabled)  # what is in use stays
+        self.assertTrue(self.ctl.links)
+        self.assertEqual(self.quits, [])
+        self.write_in_place(self.hud_json, '{"enabled": true, "size": 420}')  # the second step
+        self.assertTrue(spin_until(lambda: self.ctl.settings.size == 420, 3000))
+        self.assertEqual(self.quits, [])
+
+    def test_still_damaged_later_is_read_again_and_nothing_quits(self):
+        self.write_in_place(self.hud_json, '{"enabled": tr')
+        self.assertTrue(spin_until(lambda: self.ctl._reload_retry.isActive(), 3000))
+        spin(200)  # several tries
+        self.assertTrue(self.ctl.settings.enabled)
+        self.assertEqual(self.quits, [])
+
+    def test_rules_emptied_then_written(self):
+        self.write_in_place(self.rules, "")
+        self.assertTrue(spin_until(lambda: self.ctl._rules_retry.isActive(), 3000))
+        self.assertEqual(self.ctl.app_rules.apps, {"vlc": 3})  # the rules in use stay
+        self.write_in_place(self.rules, '{"apps": {"vlc": 3, "org.kde.konsole": 2}}')
+        self.assertTrue(spin_until(lambda: self.ctl.app_rules.apps.get("org.kde.konsole") == 2, 3000))
+
+    def test_the_start_still_says_off(self):
+        self.hud_json.write_text("", encoding="utf-8")
+        self.assertFalse(hud_settings.load_settings(self.hud_json).enabled)
+
+
+class MacWinRobustTests(unittest.TestCase):
+    """From the review of the macOS and Windows parts: a failing look is said once and doesn't
+    reach Qt (before 0.9 that ended the guide; now it would fill hud.log), and Windows' reason
+    is logged when Esc isn't free."""
+
+    def test_mac_failing_look_said_once_then_slower_then_back(self):
+        from kloopy import mac_front_app as mf
+        state = {"fail": True}
+
+        def read():
+            if state["fail"]:
+                raise OSError("NSWorkspace went away")
+            return ("com.apple.safari",)
+        w = mf.MacActiveApp(read=read)
+        self.addCleanup(w.stop)
+        got = []
+        w.changed.connect(got.append)
+        with self.assertLogs("kloopy.hud", level="WARNING") as logs:
+            w.look()
+            w.look()  # no second line
+            hud.log.warning("end")
+        self.assertEqual(sum("can't be read" in line for line in logs.output), 1)
+        self.assertEqual(w._timer.interval(), mf.SLOW_MS)
+        state["fail"] = False
+        w.look()
+        self.assertEqual(w._timer.interval(), mf.LOOK_MS)
+        self.assertEqual(got, [("com.apple.safari",)])
+
+    def test_windows_failing_look_said_once(self):
+        from kloopy import win_front_app as wa
+        from tests.test_win_front_app import FakeApi
+        api = FakeApi()
+        api.windows[1] = ("Qt", 200, r"C:\x\vlc.exe")
+        api.front = 1
+        w = wa.WinActiveApp(api)
+        self.addCleanup(w.stop)
+        app.processEvents()
+        broken = mock.patch.object(api, "foreground", side_effect=OSError("access denied"))
+        with self.assertLogs("kloopy.hud", level="WARNING") as logs, broken:
+            w._look()
+            w._look()
+            hud.log.warning("end")
+        self.assertEqual(sum("can't be read" in line for line in logs.output), 1)
+        w._look()  # works again
+        self.assertFalse(w._failed)
+
+    def test_windows_esc_not_free_says_why(self):
+        from kloopy import win_esc as we
+
+        class Busy:
+            last_error = 1409
+
+            def take(self):
+                return False
+
+            def give_back(self):
+                pass
+        k = we.WinEscKey(Busy())
+        self.addCleanup(k.stop)
+        with self.assertLogs("kloopy.hud", level="INFO") as logs:
+            k.grab()
+        self.assertFalse(k.held)
+        self.assertTrue(any("1409" in line for line in logs.output))
+
+    @unittest.skipUnless(sys.platform == "darwin", "AppKit is macOS's")
+    def test_mac_reader_with_its_pool(self):
+        from kloopy import mac_front_app as mf
+        read = mf._reader()
+        for _ in range(3):
+            read()  # each look pushes and pops an autorelease pool
 
 
 if __name__ == "__main__":
