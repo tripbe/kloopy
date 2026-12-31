@@ -14,7 +14,7 @@ it runs.
 | `kloopy-adept-<variant>.uf2` | Adept |
 
 Refresh: download the `kloopy-firmware-variants` artifact of the CI run for the commit,
-replace the variant folders and `SHA256SUMS` with it, and update the "Built by" sentence.
+replace the variant folders, `SHA256SUMS` and `SOURCE` (which source it was built from) with it, and update the "Built by" sentence.
 `python -m kloopy.firmware_variants check firmware/prebuilt` (from `kloopy/`) checks the
 checksums and that every file carries its variant's fingerprint.
 
