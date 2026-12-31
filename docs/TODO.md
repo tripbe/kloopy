@@ -19,11 +19,12 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **0.9** (started 2026-12-31): no new features, but a sound base. The findings of the full review after 0.8.9, more tests
   (no test can reach real settings or a trackball any more), a linter in CI, and what comes out of testing 0.8.9 by hand.
   All firmware changes come in one flash.
-  Two small additions by agreement: programs that "Layers for programs" ignores, and number keys 0 to 7 that choose the
-  layer while a gesture ring is held open (an option, off by default).
+  Small additions by agreement: programs that "Layers for programs" ignores, number keys 0 to 7 that choose the
+  layer while a gesture ring is held open (an option, off by default), and pictures of one's own as icons in the ring.
 - **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
 - **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
-- **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
+- **Later:** whole icon sets for the ring (one file per set, PNG only, checked before the import, like the themes), other
+  projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a
   collection of their own.
 

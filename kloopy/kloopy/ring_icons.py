@@ -5,7 +5,9 @@ An action's icon is named by an id, never a path:
   with the theme's text colour;
 - "app:<ident>": a program installed on this computer, by the plain name installed_programs gives
   it (the .desktop file's id, the shortcut's or app's name). Its own icon is used: Linux reads the
-  icon theme, Windows and macOS ask the system (platform_support.program_icon).
+  icon theme, Windows and macOS ask the system (platform_support.program_icon);
+- "own:<hash>": a picture the user added (add_own). Kloopy keeps a small PNG it made itself in the
+  settings folder, icons/<hash>.png; the file it came from is read once, in Kloopy, never by the guide.
 
 Which one: the user's choice for the action (action_icons.json: per keycode, for all trackballs and
 per layer, as the names), else the program a macro opens, else the icon for a built-in action by its
@@ -18,6 +20,7 @@ What is installed is personal: nothing about programs or their icons goes into l
 from __future__ import annotations
 
 import configparser
+import hashlib
 import json
 import os
 import re
@@ -25,7 +28,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QImageReader, QPainter
 
 from . import platform_support
@@ -38,7 +41,13 @@ SHIPPED_STROKE = "2.5"         # Tabler's 2 is thin at the ring's sizes
 ICONS_FILE = "action_icons.json"
 SLOTS = "slots"  # "<serial or model>:slots": the icons of that trackball's macros, tap/hold slots and layers
 _ON_MAIN = object()  # the loader: this one is read on the main thread
-ID_RE = re.compile(r"(kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
+OWN_DIR = "icons"
+OWN_PX = 192                   # own pictures are kept no larger than this
+MAX_OWN = 200
+MAX_PICTURE_BYTES = 20 * 1024 * 1024   # a photo from a phone is fine
+MAX_PICTURE_PIXELS = 40_000_000
+PICTURE_FORMATS = ("png", "jpeg", "ico")  # by what is in the file, not its name; and plain SVG
+ID_RE = re.compile(r"(own:[0-9a-f]{16}|kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
 
 # a built-in action's icon by its name (keycodes.builtin_description), the same on every system
 NAME_ICONS = {
@@ -203,7 +212,7 @@ def scope_for(model_id: str, layer: int, serial: str = "", base_dir: Optional[Pa
 
 def for_backup(model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
     """The user's choices for a backup file: "all" and layer numbers → keycode → id. Only Kloopy's own icons: which
-    programs are installed is nobody's business."""
+    programs are installed is nobody's business, and neither are the user's own pictures."""
     choices = load_choices(base_dir)
     found = {"all": choices.get("all", {}), SLOTS: _slot_choices(choices, model_id, serial),
              **{str(i): e for i, e in _own_layers(choices, model_id, serial).items()}}
@@ -228,6 +237,117 @@ def fill_in(icons: Dict[str, Dict[int, str]], model_id: str, serial: str = "", b
         for code, icon in entries.items():
             if code not in have:
                 save_choice(code, icon, scope, base_dir)
+
+
+# -- the user's own pictures --
+
+
+class PictureError(ValueError):
+    """Why a file can't be used, for the user."""
+
+
+def own_dir(base_dir: Optional[Path] = None) -> Path:
+    return icons_path(base_dir).parent / OWN_DIR
+
+
+def own_ids(base_dir: Optional[Path] = None) -> List[str]:
+    """The user's pictures, the newest first."""
+    try:
+        found = [(p.stat().st_mtime, p.stem) for p in own_dir(base_dir).glob("*.png")]
+    except OSError:
+        return []
+    return [i for _t, name in sorted(found, reverse=True) if ID_RE.fullmatch(i := f"own:{name}")]
+
+
+def own_image(icon_id: str, base_dir: Optional[Path] = None, size: int = ICON_PX) -> Optional[QImage]:
+    if not re.fullmatch(r"own:[0-9a-f]{16}", icon_id):
+        return None
+    data = _read_limited(own_dir(base_dir) / f"{icon_id[len('own:'):]}.png")
+    return image_from_bytes(data, svg=False, size=size) if data and data.startswith(b"\x89PNG") else None
+
+
+def _picture(data: bytes) -> QImage:
+    """The picture in a file's bytes, at most OWN_PX large; PictureError if there is none."""
+    head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
+    if head.startswith(b"<"):
+        # only shapes: nothing that refers to another file or multiplies itself
+        if b"<svg" not in data or b"\x00" in data or re.search(rb"<!ENTITY|<image|@import|href\s*=\s*[\"'](?!#)|url\(\s*[\"']?(?!#)", data, re.I):
+            raise PictureError("Kloopy can't use this SVG file. A PNG works.")
+        img = image_from_bytes(data, svg=True, size=OWN_PX) if len(data) <= MAX_ICON_BYTES else None
+        if img is None:
+            raise PictureError("This SVG file is damaged or too large.")
+        return img
+    buf = QBuffer()
+    buf.setData(QByteArray(data))
+    buf.open(QIODevice.OpenModeFlag.ReadOnly)
+    reader = QImageReader(buf)
+    if bytes(reader.format()).decode("ascii", "replace").lower() not in PICTURE_FORMATS:
+        raise PictureError("This isn't a PNG, JPEG, ICO or SVG picture.")
+    if reader.imageCount() > 1:  # an .ico has several sizes
+        sizes = []
+        for i in range(min(reader.imageCount(), 32)):
+            if reader.jumpToImage(i):
+                sizes.append((reader.size().width(), i))
+        if sizes:
+            reader.jumpToImage(max(sizes)[1])
+    dims = reader.size()
+    if not dims.isValid() or dims.width() * dims.height() > MAX_PICTURE_PIXELS:
+        raise PictureError("This picture is damaged or too large.")
+    if max(dims.width(), dims.height()) > OWN_PX:
+        reader.setScaledSize(dims.scaled(OWN_PX, OWN_PX, Qt.AspectRatioMode.KeepAspectRatio).expandedTo(QSize(1, 1)))
+    reader.setAutoTransform(True)  # photos held upright
+    img = reader.read()
+    if img.isNull():
+        raise PictureError("This picture is damaged.")
+    return img
+
+
+def add_own(path: Path, base_dir: Optional[Path] = None) -> str:
+    """Take a picture over: a small square PNG of Kloopy's own making, without anything else that was in the file
+    (a photo's place, for one). Returns its id. PictureError says why not; OSError when it can't be read or saved."""
+    path = Path(path)
+    if not path.is_file():
+        raise PictureError("This isn't a file.")
+    with open(path, "rb") as f:
+        data = f.read(MAX_PICTURE_BYTES + 1)
+    if len(data) > MAX_PICTURE_BYTES:
+        raise PictureError("This file is too large.")
+    img = _picture(data)
+    side = max(img.width(), img.height())
+    square = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+    square.fill(0)
+    p = QPainter(square)
+    p.drawImage((side - img.width()) // 2, (side - img.height()) // 2, img)
+    p.end()
+    out = QBuffer()
+    out.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not square.save(out, "PNG"):
+        raise PictureError("This picture can't be used.")
+    png = bytes(out.data())
+    name = hashlib.sha256(png).hexdigest()[:16]
+    folder = own_dir(base_dir)
+    if f"own:{name}" not in (have := own_ids(base_dir)):
+        if len(have) >= MAX_OWN:
+            raise PictureError(f"There are {MAX_OWN} pictures already. Delete one first.")
+        platform_support.make_private(folder.parent)
+        platform_support.make_private(folder)
+        platform_support.write_file(folder / f"{name}.png", png)
+    return f"own:{name}"
+
+
+def uses(icon_id: str, base_dir: Optional[Path] = None) -> int:
+    return sum(v == icon_id for entries in load_choices(base_dir).values() for v in entries.values())
+
+
+def delete_own(icon_id: str, base_dir: Optional[Path] = None) -> None:
+    """Remove a picture and the choices of it: those actions are automatic again."""
+    if not re.fullmatch(r"own:[0-9a-f]{16}", icon_id):
+        return
+    for scope, entries in load_choices(base_dir).items():
+        for code, icon in entries.items():
+            if icon == icon_id:
+                save_choice(code, "", scope, base_dir)
+    (own_dir(base_dir) / f"{icon_id[len('own:'):]}.png").unlink(missing_ok=True)
 
 
 # -- reading images --
@@ -518,6 +638,8 @@ class IconLoader(QObject):
     def _load(self, icon_id: str):
         if icon_id.startswith("kloopy:"):
             return shipped_image(icon_id[len("kloopy:"):])
+        if icon_id.startswith("own:"):
+            return own_image(icon_id)
         if icon_id.startswith("app:"):
             program = (self._programs or {}).get(icon_id[len("app:"):])
             if program is None or not program.icon:

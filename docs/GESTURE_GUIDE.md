@@ -111,12 +111,19 @@ icon you chose for it; without one it keeps the layer's name.
   computer (Linux: the icon theme, KDE's or GTK's, else Breeze, hicolor and Adwaita; Windows and
   macOS: the icon the system shows for the program). Kloopy ships no program logos.
 - **Your own choice:** **Icon…** next to the action's name in the Assign pane picks one of
-  Kloopy's icons or a program on this computer, for every layer or only this one, like the name.
+  Kloopy's icons, a program on this computer or a picture of your own, for every layer or only this one, like the name.
   The icon of a macro, a Tap / Hold slot or a layer switch counts on every layer, but only on its own trackball.
   It is kept in `action_icons.json` in Kloopy's settings folder, as an id (`kloopy:copy`, or
   `app:` and the program's name in the system's list), never as a path. A program that isn't
   installed any more counts as no choice. The file says which programs are installed, so it
   isn't in profiles, backups or logs.
+
+- **Pictures of your own:** **Icon… › Add Picture…** takes a PNG, JPEG, ICO or SVG file. Kloopy
+  reads it once and keeps a square PNG of at most 192 pixels in `icons/` in its settings
+  folder, without anything else that was in the file (such as where a photo was taken). The
+  guide reads only that copy. Pictures keep their colours, so a black one is hard to see on a
+  dark ring. SVG files that refer to other files are refused. **Delete Picture…** removes one;
+  actions that used it are automatic again. Pictures aren't in profiles or backups.
 
 Icons are read in the background and kept in memory, so the ring never waits for them; until
 an icon is there, and for one that is damaged or larger than 512 KB, the name shows. The

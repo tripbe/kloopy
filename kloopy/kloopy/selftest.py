@@ -224,6 +224,10 @@ def _data(app, home: Path) -> str:
 
     if ring_icons.shipped_image("copy") is None:
         raise RuntimeError("the guide's icons are missing")
+    from PyQt6.QtGui import QImageReader
+
+    if missing := set(ring_icons.PICTURE_FORMATS) - {bytes(f).decode() for f in QImageReader.supportedImageFormats()}:
+        raise RuntimeError(f"pictures of these kinds can't be read: {', '.join(sorted(missing))}")
     if not ring_themes.available():
         raise RuntimeError("the guide's themes are missing")
     if len(keyboard_layouts.LAYOUTS) < 2:

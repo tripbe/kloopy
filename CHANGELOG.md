@@ -36,6 +36,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   ring is open.
 - **Fixed: "Layers for programs" got stuck on a layer with ball gestures.** Once the ball had moved there, leaving the
   program didn't switch back.
+- **Your own pictures as icons** in the gesture ring: **Icon…** in the Assign pane, then **Add Picture…** (PNG, JPEG, ICO or
+  SVG). Kloopy keeps a small copy on this computer; it isn't in profiles or backups.
 - **The gesture guide's settings fit small screens.** They scroll, and the preview and Save stay in view. On Windows and
   macOS, scrolling there no longer changes the values under the pointer.
 - **Layers for programs:** when you rename a layer that programs switch to, Kloopy asks whether they should use the new name.

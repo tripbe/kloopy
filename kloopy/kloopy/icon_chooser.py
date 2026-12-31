@@ -1,5 +1,5 @@
 """Choosing an action's icon for the gesture guide, from the Assign pane: Kloopy's own icons or an
-installed program's. Stored as an id in action_icons.json (ring_icons), never a path.
+installed program's, or a picture of the user's own. Stored as an id in action_icons.json (ring_icons), never a path.
 
 The installed programs are read in the background and stay in this window: nothing about them is
 logged or reported.
@@ -15,15 +15,20 @@ from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from . import ring_icons
+from .fitting import fits_screen
+from .plain_text import QMessageBox
 
 ICON_SIDE = 32
 AUTOMATIC = ""  # the id for "no choice of my own"
@@ -58,6 +63,7 @@ class IconChooser(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Icon in the Gesture Guide")
         self.chosen_id = current
+        self._base_dir = base_dir
         self._loader = loader or ring_icons.IconLoader(parent=self)
         lay = QVBoxLayout(self)
         title = QLabel(f"The icon for “{action}” in the on-screen gesture guide.")
@@ -104,15 +110,41 @@ class IconChooser(QDialog):
         self.lbl_reading = QLabel("Reading the programs on this computer…")
         lay.addWidget(self.lbl_reading)
 
-        for lst in (self.list_kloopy, self.list_programs):
+        own_row = QHBoxLayout()
+        own_row.addWidget(QLabel("Or a picture of your own:"), 1)
+        self.btn_add = QPushButton("Add Picture…")
+        self.btn_add.setAutoDefault(False)
+        self.btn_add.setToolTip("PNG, JPEG, ICO or SVG. Kloopy keeps a small copy; the file itself isn't needed any more.")
+        self.btn_add.clicked.connect(self._add_picture)
+        self.btn_delete = QPushButton("Delete Picture…")
+        self.btn_delete.setAutoDefault(False)
+        self.btn_delete.clicked.connect(self._delete_picture)
+        own_row.addWidget(self.btn_add)
+        own_row.addWidget(self.btn_delete)
+        lay.addLayout(own_row)
+        self.list_own = QListWidget()
+        self.list_own.setViewMode(QListWidget.ViewMode.IconMode)
+        self.list_own.setIconSize(QSize(ICON_SIDE, ICON_SIDE))
+        self.list_own.setGridSize(QSize(ICON_SIDE + 16, ICON_SIDE + 12))
+        self.list_own.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.list_own.setMovement(QListWidget.Movement.Static)
+        self.list_own.setAccessibleName("Your own pictures")
+        self.list_own.setMinimumHeight(ICON_SIDE + 20)
+        lay.addWidget(self.list_own, 1)
+        self.list_own.currentItemChanged.connect(lambda *_a: self._own_buttons())
+        self._fill_own()
+
+        for lst in (self.list_kloopy, self.list_programs, self.list_own):
             lst.itemClicked.connect(self._picked)
+            lst.itemSelectionChanged.connect(lambda lst=lst: self._picked(lst.selectedItems()[0])  # arrow keys
+                                             if lst.hasFocus() and lst.selectedItems() else None)
             lst.itemDoubleClicked.connect(lambda item: (self._picked(item), self.accept()))
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
-        self.resize(560, 620)
+        self.resize(fits_screen(self, 560, 700))
         self._shown_programs: List[str] = []
         self._loader.changed.connect(self._programs_ready)
         self._loader.want(["kloopy:__start"])  # starts reading the programs in the background
@@ -151,17 +183,72 @@ class IconChooser(QDialog):
             self.list_programs.addItem(item)
         self._select(self.chosen_id)
 
+    # -- the user's own pictures --
+
+    def _fill_own(self) -> None:
+        self.list_own.clear()
+        for n, icon_id in enumerate(ring_icons.own_ids(self._base_dir), 1):
+            item = QListWidgetItem(icon_from_image(ring_icons.own_image(icon_id, self._base_dir)), "")
+            item.setData(Qt.ItemDataRole.UserRole, icon_id)
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, f"Your picture {n}")
+            self.list_own.addItem(item)
+        self.list_own.setVisible(self.list_own.count() > 0)
+        self._own_buttons()
+
+    def _own_buttons(self) -> None:
+        self.btn_delete.setVisible(self.list_own.count() > 0)
+        self.btn_delete.setEnabled(self.chosen_id.startswith("own:"))
+
+    def _add_picture(self) -> None:
+        path, _f = QFileDialog.getOpenFileName(self, "Add Picture", "", "Pictures (*.png *.jpg *.jpeg *.ico *.svg)")
+        if not path:
+            return
+        try:
+            icon_id = ring_icons.add_own(Path(path), self._base_dir)
+        except ring_icons.PictureError as exc:
+            QMessageBox.warning(self, "Picture Not Added", str(exc))
+            return
+        except OSError as exc:
+            QMessageBox.warning(self, "Picture Not Added", f"The picture couldn't be read or saved: {exc.strerror or 'error'}.")
+            return
+        self._fill_own()
+        self.choose(icon_id)
+
+    def _delete_picture(self) -> None:
+        icon_id = self.chosen_id
+        if not icon_id.startswith("own:"):
+            return
+        used = ring_icons.uses(icon_id, self._base_dir)
+        text = "Delete this picture from Kloopy?"
+        if used:
+            text += f"\n\nIt is in use in {used} place{'s' if used > 1 else ''}; the automatic icon comes back there."
+        if QMessageBox.question(self, "Delete Picture", text) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            ring_icons.delete_own(icon_id, self._base_dir)
+        except OSError as exc:
+            QMessageBox.warning(self, "Delete Picture", f"The picture couldn't be deleted: {exc.strerror or 'error'}.")
+        self.chosen_id = AUTOMATIC
+        self._fill_own()
+        self._select(AUTOMATIC)
+
     def _select(self, icon_id: str) -> None:
-        for lst in (self.list_kloopy, self.list_programs):
+        for lst in (self.list_kloopy, self.list_programs, self.list_own):
             for i in range(lst.count()):
                 if lst.item(i).data(Qt.ItemDataRole.UserRole) == icon_id:
                     lst.setCurrentRow(i)
+                    self._show_only(lst)
                     return
 
     def _picked(self, item: QListWidgetItem) -> None:
         self.chosen_id = item.data(Qt.ItemDataRole.UserRole) or AUTOMATIC
-        other = self.list_programs if item.listWidget() is self.list_kloopy else self.list_kloopy
-        other.clearSelection()
+        self._show_only(item.listWidget())
+
+    def _show_only(self, chosen: QListWidget) -> None:
+        for lst in (self.list_kloopy, self.list_programs, self.list_own):
+            if lst is not chosen:
+                lst.clearSelection()
+        self._own_buttons()
 
     def choose(self, icon_id: str) -> None:
         """For tests and keyboard users: pick by id."""
