@@ -43,6 +43,7 @@ from .custom_channel import (
     CAP4_BUTTON_ENDS_GESTURES,
     CAP4_BUTTON_EVENTS,
     CAP4_POINTER,
+    CAP4_TERMINAL,
     EVT_BUTTON,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
@@ -80,6 +81,9 @@ from .custom_channel import (
     VAL_LONG,
     VAL_MORE,
     VAL_TAPHOLD,
+    VAL_TERMINAL,
+    TERMINAL_MAX_LEASE_S,
+    EVT_HELD_BACK,
     VAL_WHEEL_LAYER,
     is_event_report,
 )
@@ -861,6 +865,9 @@ class MockPloopyDevice:
         self.button_end = True
         self.pointer_extras = True
         self.button_events = True
+        self.terminal_supported = True  # False: firmware from before 0.9
+        self.terminal: Optional[Tuple[list, list]] = None  # (swaps, blocked) while protected
+        self._terminal_until = 0.0
         self.modes = True  # False: firmware from before CAP3_MODES (0.7)
         self.ball_mode = 0  # BALL_*
         self.build_time = ""  # "23:43"; "": firmware from before 0.6
@@ -1073,7 +1080,8 @@ class MockPloopyDevice:
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0) | self.ball_mode << 4
                 pkt[18] = 0x03 | (  # hi-res + matrix test
                     (CAP4_BUTTON_ENDS_GESTURES if self.button_end else 0) | (CAP4_POINTER if self.pointer_extras else 0)
-                    | (CAP4_BUTTON_EVENTS if self.button_events and self.events_supported else 0))
+                    | (CAP4_BUTTON_EVENTS if self.button_events and self.events_supported else 0)
+                    | (CAP4_TERMINAL if self.terminal_supported else 0))
                 pkt[19] = 8  # layer count
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
                 dpi_idx = hw[6] if hw else 1
@@ -1085,6 +1093,17 @@ class MockPloopyDevice:
                     pkt[11], pkt[12] = (900 >> 8) & 0xFF, 900 & 0xFF
                 return bytes(pkt)
 
+            if val_id == VAL_TERMINAL and self.terminal_supported:
+                lease, n = min(pkt[3], TERMINAL_MAX_LEASE_S), pkt[4]
+                codes = [pkt[i] << 8 | pkt[i + 1] for i in range(5, 31, 2)]
+                swaps, rest = list(zip(codes[:2 * n:2], codes[1:2 * n:2])), codes[2 * n:]
+                blocked = rest[:rest.index(0)] if 0 in rest else rest
+                if n > 4 or any(not 0x100 <= a <= 0x1FFF or not 1 < b <= 0x1FFF for a, b in swaps):
+                    lease = 0  # not a valid list
+                self.terminal = (swaps, blocked) if lease else None
+                self._terminal_until = time.monotonic() + lease
+                pkt[3] = lease
+                return bytes(pkt)
             if val_id == VAL_EVENTS and self.events_supported:
                 lease = min(pkt[3], EVT_MAX_LEASE_S)
                 self._events_until = time.monotonic() + lease if lease else 0.0
@@ -1200,6 +1219,16 @@ class MockPloopyDevice:
             layer = 0
         if self.button_events:
             self._emit(EVT_BUTTON, bytes([button, layer, what]))
+
+    def simulate_tap(self, code: int) -> int:
+        """What the computer gets for a key as stored on the trackball: itself, another one, or 0."""
+        if self.terminal is not None and time.monotonic() < self._terminal_until:
+            swaps, blocked = self.terminal
+            if code in blocked:
+                self._emit(EVT_HELD_BACK, bytes([blocked.index(code)]))
+                return 0
+            return dict(swaps).get(code, code)
+        return code
 
     def read_event(self) -> Optional[bytes]:
         """Next queued event report, or None."""

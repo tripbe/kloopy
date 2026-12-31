@@ -55,7 +55,7 @@ class ProtocolConstantsTests(unittest.TestCase):
             for name in HEADERS:
                 Path(tmp, f"{name}.h").write_text('#include "core_stub.h"\n')
             Path(tmp, "p.c").write_text("#include <stdio.h>\n" + "".join(
-                f'#include "{h}.h"\n' for h in ("ploopy_kde", "pk_bootguard", "pk_events", "pk_gestures", "pk_more", "pk_taphold"))
+                f'#include "{h}.h"\n' for h in ("ploopy_kde", "pk_bootguard", "pk_events", "pk_gestures", "pk_more", "pk_taphold", "pk_terminal"))
                 + '#define P(n) printf("%s %lld\\n", #n, (long long)(n))\nint main(void) {\n' + lines + "return 0;}\n")
             built = subprocess.run([CC, "-std=gnu11", "-w", "-I", tmp, "-I", str(HERE / "firmware"), "-I", str(COMMON),
                                     '-DQMK_KEYBOARD_H="core_stub.h"', "-o", str(Path(tmp, "p")), str(Path(tmp, "p.c"))],

@@ -148,6 +148,12 @@ void pk_events_button(keypos_t key, uint8_t layer, uint8_t what) {
     send_event(PK_EVT_BUTTON, p, sizeof(p));
 }
 
+void pk_events_held_back(uint8_t index) {
+    if (pk_events_active()) {
+        send_event(PK_EVT_HELD_BACK, &index, 1);
+    }
+}
+
 void pk_events_wheel(void) {
     wheel_acted = true;
 }

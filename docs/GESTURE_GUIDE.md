@@ -281,6 +281,22 @@ take it (or the guide couldn't start watching), it tries again every few seconds
 "Layers for programs" can show whether it works: the guide writes "on", "retrying" or "off" to a
 small file in its private run folder (`hud_status.json`, no program names).
 
+### Safe shortcuts in a terminal
+
+**Send safe shortcuts while a terminal is in front** (`safe_keys`, off by default, firmware 0.9) changes what the trackball
+sends then, on every layer: Ctrl+C and Ctrl+V become Ctrl+Shift+C and Ctrl+Shift+V (Cmd+C and Cmd+V on macOS), and
+Ctrl+X, Z, D, S and W aren't sent. The guide says so briefly ("Ctrl+X isn't sent in a terminal").
+
+- It counts for buttons, gestures, long flicks, Tap / Hold slots, wheels and drag actions; not for macros, and never for
+  the keyboard, which Kloopy doesn't see.
+- It starts as soon as the guide hears that a terminal came to the front, without `delay_ms`. A key pressed in that very
+  moment can still get through.
+- Kloopy knows the usual terminals; `terminals` holds the ids of others. A terminal inside an editor can't be told from
+  the editor. Some terminals have other keys for copying (xterm, older Windows consoles): there nothing is copied, but
+  nothing is stopped either.
+- The guide gives the trackball the list of keys, as they are on this computer's keyboard layout, for 10 seconds at a time.
+  Nothing is stored. If the guide ends or crashes, every key is itself again.
+
 **Without the guide:** the background process also runs when the guide itself is switched off
 but switching layers by program is on. It then shows no ring and no "Copied", asks the
 trackballs for no gesture events, and reads the active layer when it needs it. The message after

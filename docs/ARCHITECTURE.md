@@ -128,6 +128,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
+| 0x73 | `VAL_TERMINAL` | get only | Shortcuts to replace (data[4] pairs from data[5]) or hold back (the rest) for a lease (data[3] seconds, 0 = off), while a terminal is in front (`pk_terminal.h`); bit 0x80 of byte 18. In RAM only |
 
 **Events.** While a program holds a `VAL_EVENTS` lease, the firmware sends gesture events
 on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, types gesture
@@ -140,7 +141,8 @@ leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture gui
 Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
 whether turning a scroll wheel did it, so the guide can show it. Type 0x07 tells which button started an
 action (column, layer, and whether it was the tap, hold, double tap or tap-then-hold action), never which key; the texts
-for it are kept by `button_messages.py`. Type 0x06 tells a ball mode and after how many
+for it are kept by `button_messages.py`. Type 0x08 tells that a shortcut was held back because of `VAL_TERMINAL` (its
+place in the list). Type 0x06 tells a ball mode and after how many
 seconds at rest it ends; it is also sent after each request while a mode is on. For long flicks, start carries from how
 many counts a flick is long (bytes 8-9, 0 = off) and which directions have a long action (byte 10), move and end whether
 it is long now (bytes 9 and 6). The gesture guide gives each trackball a

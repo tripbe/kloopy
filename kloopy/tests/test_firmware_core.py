@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COMMON = HERE.parents[1] / "firmware" / "common"
 CC = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
-SOURCES = ("ploopy_kde", "pk_bootguard", "pk_events", "pk_gestures", "pk_leds", "pk_more", "pk_pointer", "pk_taphold", "pk_via",
+SOURCES = ("ploopy_kde", "pk_bootguard", "pk_events", "pk_gestures", "pk_leds", "pk_more", "pk_pointer", "pk_taphold", "pk_terminal", "pk_via",
            "pk_wiggle", "dragscroll_straighten", "task_switch")
 HEADERS = ("action", "dynamic_keymap", "pointing_device_accel", "quantum", "raw_hid", "report", "usb_descriptor",
            "version", "via")

@@ -48,6 +48,7 @@ enum aplus_custom_value_id {
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
+    VAL_TERMINAL     = 0x73, /* get only: shortcuts to replace or hold back for a lease (pk_terminal.h, PK_CAP4_TERMINAL) */
     VAL_EVENTS       = 0x72, /* get only: ask for gesture events for a lease (pk_events.h, PK_CAP2_EVENTS) */
 };
 

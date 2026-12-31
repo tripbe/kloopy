@@ -12,6 +12,7 @@
 #include "pk_gestures.h"
 #include "pk_pointer.h"
 #include "pk_taphold.h"
+#include "pk_terminal.h"
 
 #ifdef PK_HAS_WHEELS
 #    define PK_CAP_WHEELS_BIT PK_CAP_WHEELS
@@ -109,7 +110,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 write_u16_be(&data[14], PK_DPI_MIN);
                 write_u16_be(&data[16], PK_DPI_MAX);
                 /* build-time options (Build & Flash dialog) */
-                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT
+                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT | PK_CAP4_TERMINAL
 #ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
                            | 0x01
 #endif
@@ -228,6 +229,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 pk_events_request(data);
                 break;
 #endif
+            case VAL_TERMINAL:
+                pk_terminal_request(data);
+                break;
             case VAL_SYSINFO:
                 pk_sysinfo_get(data);
                 break;

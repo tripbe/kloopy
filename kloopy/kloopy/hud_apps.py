@@ -32,7 +32,7 @@ from typing import List, Dict, Iterable, Optional, Tuple, Union
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 
-from . import platform_support
+from . import platform_support, terminal_keys
 
 log = logging.getLogger("kloopy.hud")
 
@@ -68,7 +68,21 @@ class AppRules:
     ask: bool = False  # ask before switching to a program's layer
     message: bool = True  # say on the screen that the layer was switched
     ignore: Tuple[str, ...] = IGNORED  # app ids that leave the layer as it is, unlike `otherwise`
+    safe_keys: bool = False  # in a terminal, the trackball sends safe shortcuts (terminal_keys)
+    terminals: Tuple[str, ...] = ()  # app ids that are terminals, besides the known ones
     delay_ms: int = 300  # a program must be in front this long, so that Alt+Tab past it switches nothing
+
+    @property
+    def switches(self) -> bool:
+        return self.on and bool(self.apps)
+
+    @property
+    def wanted(self) -> bool:
+        """The guide has to know which program is in front."""
+        return self.switches or self.safe_keys
+
+    def protects(self, ids: Iterable[str]) -> bool:
+        return self.safe_keys and terminal_keys.is_terminal(ids, self.terminals)
 
     def layer_for(self, ids: Iterable[str]) -> Optional[Layer]:
         for app_id in ids:
@@ -116,15 +130,18 @@ def rules_from_dict(d) -> AppRules:
     if "otherwise" in d:
         o = d["otherwise"]
         otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
-    ignore = d.get("ignore")
-    if isinstance(ignore, (list, tuple)):  # an empty one is the user's choice, too
-        ignore = tuple(dict.fromkeys(i.lower() for i in ignore if isinstance(i, str) and _ID_RE.fullmatch(i)))[:MAX_RULES]
-    else:
-        ignore = IGNORED
+
+    def ids(name: str, default: Tuple[str, ...]) -> Tuple[str, ...]:
+        raw = d.get(name)
+        if not isinstance(raw, (list, tuple)):
+            return default
+        return tuple(dict.fromkeys(i.lower() for i in raw if isinstance(i, str) and _ID_RE.fullmatch(i)))[:MAX_RULES]
+
+    ignore = ids("ignore", IGNORED)  # an empty one is the user's choice, too
     delay = d.get("delay_ms")
     delay = max(DELAY_MS[0], min(DELAY_MS[1], delay)) if type(delay) is int else AppRules.delay_ms
     return AppRules(apps=apps, otherwise=otherwise, on=d.get("on") is not False, ask=d.get("ask") is True, message=d.get("message") is not False,
-                    ignore=ignore, delay_ms=delay)
+                    ignore=ignore, delay_ms=delay, safe_keys=d.get("safe_keys") is True, terminals=ids("terminals", ()))
 
 
 def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]:
@@ -174,8 +191,7 @@ def apps_on(rules: AppRules, name: str) -> List[str]:
 
 def switching_wanted(path: Optional[Path] = None) -> bool:
     """The background process is needed for this, also when the guide itself is switched off."""
-    rules = load_rules(path)
-    return rules.on and bool(rules.apps)
+    return load_rules(path).wanted
 
 
 def app_id(program_id: str) -> Optional[str]:

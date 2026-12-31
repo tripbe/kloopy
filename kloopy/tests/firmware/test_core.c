@@ -8,6 +8,7 @@
 #include "pk_gestures.h"
 #include "pk_pointer.h"
 #include "pk_taphold.h"
+#include "pk_terminal.h"
 
 #define CHECK(what) do { if (!(what)) { printf("line %d: %s\n", __LINE__, #what); failed++; } } while (0)
 
@@ -63,8 +64,9 @@ void dynamic_keymap_macro_send(uint8_t i) {}
 void dynamic_keymap_reset(void) { keymap_resets++; }
 void dynamic_keymap_macro_reset(void) {}
 static uint8_t  told[8][3]; /* the button events since the last look */
-static int      tells;
-void raw_hid_send(uint8_t *d, uint8_t n) { if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_BUTTON && tells < 8) memcpy(told[tells++], &d[4], 3); }
+static int      tells, held_back, held_back_key;
+void raw_hid_send(uint8_t *d, uint8_t n) { if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_BUTTON && tells < 8) memcpy(told[tells++], &d[4], 3);
+    if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_HELD_BACK) { held_back++; held_back_key = d[4]; } }
 static report_mouse_t raw_report;
 uint16_t pointing_device_get_cpi(void) { return 1000; }
 report_mouse_t pointing_device_get_report(void) { return raw_report; }
@@ -535,7 +537,81 @@ static void what_the_app_may_send(void) {
     CHECK(pk_bootguard_state() != PK_BOOT_ARMED);
 }
 
+/* Ctrl+C -> Ctrl+Shift+C, Ctrl+V -> Ctrl+Shift+V; Ctrl+X and Ctrl+Z held back. Returns the lease granted. */
+static int terminal(uint8_t secs) {
+    uint8_t d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, secs, 2, 1, KC_C, 3, KC_C, 1, KC_V, 3, KC_V, 1, KC_X, 1, KC_Z};
+    via_command_kb(d, 32);
+    via_custom_value_command_kb(d, 32);
+    return d[0] == id_custom_get_value ? d[3] : -1;
+}
+
+static void shortcuts_in_a_terminal(void) {
+    boot();
+    uint8_t info[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_INFO};
+    via_custom_value_command_kb(info, 32);
+    CHECK(info[18] & PK_CAP4_TERMINAL);
+    send(id_custom_get_value, VAL_EVENTS, 30, 0);
+    keymap[0][0] = C(KC_C);
+    keymap[0][1] = C(KC_X);
+    keymap[0][2] = 0x1000 | C(KC_C); /* right Ctrl */
+    keymap[0][3] = KC_C;
+    keymap[0][4] = LCS(KC_Z);
+    /* off: as always */
+    button(0, true); CHECK(held == C(KC_C)); button(0, false); CHECK(held == 0);
+    CHECK(terminal(10) == 10);
+    button(0, true); CHECK(held == LCS(KC_C)); button(0, false); CHECK(held == 0);
+    button(2, true); CHECK(held == LCS(KC_C)); button(2, false); CHECK(held == 0);
+    held_back = 0;
+    button(1, true); CHECK(held == 0 && held_back == 1 && held_back_key == 0); button(1, false); CHECK(held == 0);
+    button(3, true); CHECK(held == KC_C); button(3, false); CHECK(held == 0);       /* a letter */
+    button(4, true); CHECK(held == LCS(KC_Z)); button(4, false); CHECK(held == 0);  /* another shortcut */
+    /* a repeating action tells once in a while */
+    for (int i = 0; i < 20; i++) { last_tap = 0; pk_tap_action(C(KC_Z)); CHECK(last_tap == 0); }
+    CHECK(held_back == 1);
+    roll(600, 0, 0);
+    pk_tap_action(C(KC_Z));
+    CHECK(held_back == 2 && held_back_key == 1);
+    /* wheels, long flicks and gestures */
+    pk_tap_action(C(KC_V)); CHECK(last_tap == LCS(KC_V));
+    keymap[0][PK_GESTURE_CELL_COL] = C(KC_X);
+    louder = held = 0;
+    action_exec(MAKE_KEYEVENT(0, PK_GESTURE_CELL_COL, true)); CHECK(held == 0);
+    action_exec(MAKE_KEYEVENT(0, PK_GESTURE_CELL_COL, false));
+    /* a slot: tap and hold */
+    slot(0, C(KC_C), C(KC_V), 0);
+    keymap[0][5] = PKC_TH_0;
+    button(5, true); roll(400, 0, 0); CHECK(held == LCS(KC_V)); button(5, false); CHECK(held == 0);
+    roll(600, 0, 0);
+    /* what came to the front between press and release */
+    CHECK(terminal(10) == 10);
+    button(0, true); CHECK(terminal(0) == 0); CHECK(held == LCS(KC_C)); button(0, false); CHECK(held == 0);
+    button(0, true); CHECK(terminal(10) == 10); CHECK(held == C(KC_C)); button(0, false); CHECK(held == 0);
+    button(1, true); terminal(0); held = KC_A; button(1, false); CHECK(held == KC_A); held = 0;
+    /* the guide is gone */
+    CHECK(terminal(5) == 5);
+    roll(5100, 0, 0);
+    button(0, true); CHECK(held == C(KC_C)); button(0, false);
+    CHECK(terminal(200) == PK_TERM_MAX_LEASE_S);
+    /* a list that isn't valid protects nothing: letters, no target, too many */
+    uint8_t bad[3][32] = {{id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, 1, 0, KC_A, 0, KC_C},
+                          {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, 1, 1, KC_C, 0x7C, 0},
+                          {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, 200}};
+    for (int i = 0; i < 3; i++) {
+        via_custom_value_command_kb(bad[i], 32);
+        CHECK(bad[i][3] == 0 && pk_terminal_key(C(KC_C)) == C(KC_C));
+    }
+    uint8_t full[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, PK_TERM_SWAPS};
+    for (int i = 5; i < 32; i++) full[i] = i % 2 ? 1 : KC_C + i; /* read to its end, not beyond */
+    via_custom_value_command_kb(full, 32);
+    CHECK(full[3] == 10);
+    /* asking for it doesn't end the wait for the bootloader's hold */
+    send(id_custom_save, SAVE_OP_BOOTLOADER, 0, 0);
+    CHECK(terminal(0) == 0 && pk_bootguard_state() == PK_BOOT_ARMED);
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
+}
+
 int main(void) {
+    shortcuts_in_a_terminal();
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
     gesture_layers_come_back();

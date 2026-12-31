@@ -46,6 +46,7 @@ from .custom_channel import (
     EVT_GESTURE_START,
     EVT_BALL_MODE,
     EVT_BUTTON,
+    EVT_HELD_BACK,
     EVT_LAYER,
     GESTURE_NONE,
     GestureEvent,
@@ -261,6 +262,13 @@ class HudController(QObject):
         self._after_close_msgs: Dict[str, tuple] = {}  # ... waiting for a held ring to close
         self._after_close_until = 0.0  # ... which is a matter of moments: later it would be old news
         self._app_msg_timer = _timer(self, 300, self._clear_app_msgs, single=True)
+        # a terminal in front: renewed while it is, as the trackball forgets it after the lease
+        self._terminal_renew = _timer(self, RENEW_MS, self._terminal_send)
+        self._terminal_problem = False  # logged once
+        self._held_back = ""  # "Ctrl+X isn't sent…", waiting for the ring to go
+        self._held_back_until = 0.0
+        self._held_back_wait = _timer(self, 100, self._show_held_back, single=True)
+        self._held_back_hint = _timer(self, 2500, self._held_back_over, single=True)
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
         self._quiet = False     # running only for switching layers by program
@@ -405,12 +413,17 @@ class HudController(QObject):
     @property
     def switching(self) -> bool:
         """Switching layers by program is on, has rules, and isn't paused."""
-        return self.can_watch_apps and self.app_rules.on and bool(self.app_rules.apps) and not self.suspended
+        return self.can_watch_apps and self.app_rules.switches and not self.suspended
+
+    @property
+    def protecting(self) -> bool:
+        """Safe shortcuts in a terminal are on, whatever is in front."""
+        return self.can_watch_apps and self.app_rules.safe_keys and not self.suspended
 
     @property
     def wanted(self) -> bool:
         """The process is needed at all (pausing doesn't change that)."""
-        return self.settings.enabled or (self.can_watch_apps and self.app_rules.on and bool(self.app_rules.apps))
+        return self.settings.enabled or (self.can_watch_apps and self.app_rules.wanted)
 
     def set_suspended(self, on: bool) -> None:
         """The tray's Pause: nothing shows and nothing switches; the trackballs are released
@@ -423,7 +436,7 @@ class HudController(QObject):
 
     def _update_running(self) -> None:
         """Start, stop or reopen the trackballs for what is on now; quit when nothing is."""
-        want = self.shows or self.switching
+        want = self.shows or self.switching or self.protecting
         if self._running and (not want or self._quiet != (not self.shows)):
             self.stop()
         if want and not self._running:
@@ -433,7 +446,7 @@ class HudController(QObject):
         self._reader_pace()
 
     def start(self) -> None:
-        if not (self.shows or self.switching):  # paused or off: no trackball opened, no events asked for
+        if not (self.shows or self.switching or self.protecting):  # paused or off: no trackball opened, no events asked for
             return
         self._quiet = not self.shows
         self._running = True
@@ -446,7 +459,8 @@ class HudController(QObject):
         self._running = False
         self._app_delay.stop()
         self._app_cancel_question()
-        for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
+        self._held_back = ""
+        for t in (self._terminal_renew, self._held_back_wait, self._held_back_hint, self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
             t.stop()
         self._held = self._active = None
         self._commands.clear()  # the reader threads end without them
@@ -530,6 +544,7 @@ class HudController(QObject):
                 reader.start()
         self._reader_pace()
         if added:
+            self._terminal_update()
             self._apply_app_layers(added)  # only the trackballs that just connected get the app's layer
         own = [v for k, v in self.links.items() if v is not None and k not in self.readers]
         # only links without a reader thread are polled; quiet ones send no events, but their
@@ -567,11 +582,64 @@ class HudController(QObject):
             self._app_cancel_question()
             self._app_asked = None
         self._app_ids = ids
+        self._terminal_update()  # at once: the delay is for layers
         self._app_delay.stop()
         if self.app_rules.delay_ms <= 0:
             self._apply_app_layers()
         else:  # each change starts the time again; then the newest ids decide
             self._app_delay.start(self.app_rules.delay_ms)
+
+    # -- safe shortcuts in a terminal (terminal_keys) --
+
+    def _terminal_update(self) -> None:
+        """Another program, trackball or setting: protect every trackball now, or stop it."""
+        if self.protecting and self.app_rules.protects(self._app_ids):
+            self._terminal_send()
+            self._terminal_renew.start()
+        elif self._terminal_renew.isActive():
+            self._terminal_renew.stop()
+            self._terminal_send()
+
+    def _terminal_send(self) -> None:
+        on = self.protecting and self.app_rules.protects(self._app_ids)
+        for link in list(self.links.values()):
+            tel = getattr(link, "telemetry", None) if link is not None else None
+            if tel is not None and getattr(tel, "has_terminal", False):
+                self.run_on_link(link, lambda l: (l.protect_terminal(on), ""), self._terminal_done)
+
+    def _terminal_done(self, ok: bool, problem: str) -> None:
+        if not ok and not self._terminal_problem:
+            self._terminal_problem = True
+            log.warning("Safe shortcuts in a terminal: %s", problem or "the trackball didn't take them")
+
+    def _on_held_back(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The trackball didn't send a shortcut, as a terminal is in front: say so."""
+        if not self.shows or self.paused or not self.settings_for(link).trackball_on:
+            return
+        from .terminal_keys import name_of
+
+        name = name_of(ev.place)
+        if self._held_link is not None and self._active is None:  # in the ring held open: its line
+            self.ring.set_hint((f"{name} isn't sent", "in a terminal"))
+            self._held_back_hint.start()
+            return
+        self._held_back, self._held_back_until = f"{name} isn't sent in a terminal", time.monotonic() + 3
+        self._show_held_back()
+
+    def _show_held_back(self) -> None:
+        """Once the ring of the gesture is gone."""
+        text = self._held_back
+        if not text or time.monotonic() > self._held_back_until:
+            self._held_back = ""
+        elif self._ring_busy():
+            self._held_back_wait.start()
+        else:
+            self._held_back = ""
+            self._show_message(text, None, self.settings.copied_message_ms)
+
+    def _held_back_over(self) -> None:
+        if self._held_link is not None:
+            self.ring.set_hint(self._held_hint(self._auto_mode.get(self._held_link.key, AUTO_OFF)))
 
     def _apply_app_layers(self, only: Optional[set] = None) -> None:
         """Switch the trackballs to the layer for the program in front. only: these trackballs
@@ -940,6 +1008,7 @@ class HudController(QObject):
         if rules != self.app_rules:
             self.app_rules = rules
             self._update_running()  # switching alone may keep the process, or be all it was for
+            self._terminal_update()
             self._apply_app_layers()
         for key, link in list(self.links.items()):
             if link is None:
@@ -975,7 +1044,7 @@ class HudController(QObject):
     def _reader_pace(self) -> None:
         """hidapi readers wait in short steps while a command is likely soon (switching by
         program on, or a ring held open, where Esc may come); otherwise in long ones."""
-        quick = self.switching or self._held_link is not None
+        quick = self.switching or self.protecting or self._held_link is not None
         for reader in self.readers.values():
             reader.quick = quick
 
@@ -1066,6 +1135,9 @@ class HudController(QObject):
             return
         if ev.kind == EVT_BUTTON:
             self._on_button(link, ev)
+            return
+        if ev.kind == EVT_HELD_BACK:
+            self._on_held_back(link, ev)
             return
         if ev.kind == EVT_GESTURE_END:
             self._note_copy(link, ev)
@@ -1298,6 +1370,8 @@ class HudController(QObject):
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
         something; the same labels and names as the ring."""
         eff = self.settings_for(link)
+        if self._held_back:
+            return  # it wasn't sent, and a message says so
         if not (eff.action_message and ev.sent and 0 <= ev.direction < 8):
             return
         layer = self._active_layer
@@ -1994,9 +2068,9 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
 
         apps_retry = _timer(app, 15_000, lambda: watch_apps(), single=True)
 
-        def watch_apps(_=None) -> None:  # only while switching is on and has rules
+        def watch_apps(_=None) -> None:  # only while the rules need it
             nonlocal apps
-            wanted = ctl.app_rules.on and bool(ctl.app_rules.apps)
+            wanted = ctl.app_rules.wanted
             if apps is None and wanted:
                 apps = watch_app_in_front()
                 if apps is not None and apps.ok:

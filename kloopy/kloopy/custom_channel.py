@@ -55,6 +55,7 @@ CAP3_VALID = 0x80
 CAP4_BUTTON_ENDS_GESTURES = 0x10  # VAL_INFO byte 18, above the build options: any button can end "Gestures on / off"
 CAP4_POINTER = 0x20  # VAL_EXTRAS bytes 24-25: vertical speed, averaged speed for the acceleration
 CAP4_BUTTON_EVENTS = 0x40  # EVT_BUTTON
+CAP4_TERMINAL = 0x80  # VAL_TERMINAL
 VERTICAL_MIN, VERTICAL_MAX, ACCEL_SMOOTH_MAX_MS = 25, 250, 100
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
@@ -97,6 +98,8 @@ LONG_DEFAULT, LONG_MIN, LONG_MAX = 150, 40, 1000  # sensor counts
 VAL_RUNTIME = 0x60  # set only; live state, not saved
 VAL_TAPHOLD = 0x70  # data[3] = slot 0..7
 VAL_SYSINFO = 0x71  # get only
+VAL_TERMINAL = 0x73  # get only: shortcuts to replace or hold back for a lease (firmware pk_terminal.h)
+TERMINAL_MAX_LEASE_S, TERMINAL_SWAPS, TERMINAL_BLOCKS = 30, 4, 9
 VAL_EVENTS = 0x72  # get only: data[3] = lease in seconds (0 = stop); reply data[3] granted, data[4] version
 
 # Event reports the firmware sends on its own while a VAL_EVENTS lease runs (pk_events.h):
@@ -109,6 +112,7 @@ EVT_GESTURE_MOVE = 0x02   # [4..5] x, [6..7] y (int16, total since the press), [
 EVT_GESTURE_END = 0x03    # [4] direction or 0xFF, [5] 1 = a keycode was sent, [6] 1 = the long action
 EVT_GESTURE_AUTO = 0x04   # [4] AUTO_*, [6] gesture flags, [7] active layer, [8..9] threshold; on a change and after each lease
 EVT_LAYER = 0x05          # [4] active layer, [5] 1 = by turning a scroll wheel; on a change only
+EVT_HELD_BACK = 0x08      # [4] place in VAL_TERMINAL's list: that shortcut wasn't sent, a terminal is in front
 EVT_BUTTON = 0x07         # [4] button (matrix column), [5] layer its action is from, [6] BUTTON_*: which of its actions; never the key
 BUTTON_PRESS, BUTTON_TAP, BUTTON_HOLD, BUTTON_DOUBLE_TAP, BUTTON_TAP_HOLD = range(5)
 EVT_BALL_MODE = 0x06      # [4] BALL_*, [5] seconds at rest that end it (0 = never); on a change, while on after each lease
@@ -1000,6 +1004,11 @@ class LiveTelemetry:
         return bool(self.build_flags and self.build_flags & CAP4_BUTTON_EVENTS)
 
     @property
+    def has_terminal(self) -> bool:
+        """The trackball can replace or hold back shortcuts while a terminal is in front (VAL_TERMINAL)."""
+        return bool(self.build_flags and self.build_flags & CAP4_TERMINAL)
+
+    @property
     def has_ball_keys(self) -> bool:
         """Gestures on/off, next flick is a gesture, zoom with the ball."""
         return bool(self.caps3 and self.caps3 & CAP3_BALL_KEYS)
@@ -1072,6 +1081,7 @@ class GestureEvent:
     idle_s: int = 0  # BALL_MODE: seconds at rest that end it, 0 = never
     button: int = -1  # BUTTON: the matrix column; `layer` is the one its action is from
     what: int = BUTTON_PRESS  # BUTTON: which of its actions (BUTTON_*)
+    place: int = 0  # HELD_BACK: which shortcut of the list
 
 
 def is_event_report(report: bytes) -> bool:
@@ -1111,6 +1121,8 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
         return GestureEvent(kind, seq, ball=report[4], idle_s=report[5])
     if kind == EVT_BUTTON:
         return GestureEvent(kind, seq, button=report[4], layer=report[5], what=report[6])
+    if kind == EVT_HELD_BACK:
+        return GestureEvent(kind, seq, place=report[4])
     return None
 
 
@@ -1302,6 +1314,17 @@ class CustomChannelClient:
         confirmation. Renew well before the lease runs out."""
         lease = max(0, min(EVT_MAX_LEASE_S, int(lease_s)))
         resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_EVENTS, lease)
+        return resp[3]
+
+    def protect_terminal(self, lease_s: int, swaps: List[Tuple[int, int]], blocked: List[int]) -> int:
+        """Replace or hold back these shortcuts for `lease_s` seconds (0 ends it); returns the lease granted. The
+        codes as stored on the trackball. A *get* for the same reason as request_events."""
+        if len(swaps) > TERMINAL_SWAPS or len(blocked) > TERMINAL_BLOCKS:
+            raise ValueError("too many shortcuts")
+        lease = max(0, min(TERMINAL_MAX_LEASE_S, int(lease_s)))
+        codes = [c for pair in swaps for c in pair] + list(blocked)
+        resp = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, lease, len(swaps),
+                          *(b for c in codes for b in (c >> 8 & 0xFF, c & 0xFF)))
         return resp[3]
 
     def read_all(self) -> CustomFwConfig:

@@ -106,6 +106,32 @@ class AppLayersPageTests(unittest.TestCase):
         self.assertIsNone(load_rules().otherwise)
         self.assertEqual(load_rules().apps, {"org.example.player": 2, "edit": 3})
 
+    def test_safe_shortcuts_in_a_terminal(self):
+        d = self.open()
+        self.assertFalse(load_rules().safe_keys)
+        self.assertTrue(d.terminals_frame.isHidden())
+        d.chk_safe.click()
+        self.assertTrue(load_rules().safe_keys)
+        self.assertTrue(guide_start.switching_wanted())  # the background program is needed, without any layer
+        self.assertEqual(d.lbl_problem.text(), "")  # an older guide says nothing about itself
+        self.status = hud_apps.STATE_ON
+        d.show_problem()
+        self.assertEqual(d.lbl_problem.text(), "Kloopy sees which program is in front.")
+        d.add_terminal("my.term")
+        with mock.patch.object(alp.QMessageBox, "information") as said:
+            d.add_terminal("org.kde.konsole")
+        said.assert_called_once()
+        self.assertEqual((load_rules().terminals, list(d._terminals)), (("my.term",), ["my.term"]))
+        self.assertEqual(load_rules().ignore, hud_apps.IGNORED)
+        d._terminals["my.term"][3].click()
+        self.assertEqual((load_rules().terminals, d.terminals_frame.isHidden()), ((), True))
+        self.dev.terminal_supported = False
+        self.win.custom_fw_panel.telemetry = self.win.custom_fw_panel.client.probe_telemetry()
+        d.show_problem()
+        self.assertIn("newer firmware", d.lbl_problem.text())
+        d.chk_safe.click()
+        self.assertFalse(load_rules().wanted)
+
     def test_programs_to_ignore(self):
         d = self.open()
         self.assertEqual(list(d._ignored), ["kloopy"])  # also without a file

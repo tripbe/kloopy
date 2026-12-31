@@ -15,6 +15,7 @@
  * another button pressed), the tap action is sent after the release.
  */
 #include "pk_taphold.h"
+#include "pk_terminal.h"
 
 #include "ploopy_kde.h"
 #include "dynamic_keymap.h"
@@ -154,6 +155,9 @@ static void th_action(uint16_t kc, bool pressed) {
     if (kc > 0x1FFF) {
         return; /* not possible here, e.g. a one-shot layer: register_code16 would press its low byte */
     }
+    if (pk_terminal_process(kc, pressed)) {
+        return; /* a terminal is in front */
+    }
     if (pressed) {
         register_code16(kc);
     } else {
@@ -163,7 +167,10 @@ static void th_action(uint16_t kc, bool pressed) {
 
 void pk_tap_action(uint16_t kc) {
     if (kc <= 0x1FFF) { /* keys, with modifiers or not */
-        tap_code16(kc);
+        kc = pk_terminal_key(kc);
+        if (kc != KC_NO) {
+            tap_code16(kc);
+        }
         return;
     }
     th_action(kc, true);

@@ -17,6 +17,7 @@
 #include "pk_events.h"
 #include "pk_pointer.h"
 #include "pk_taphold.h"
+#include "pk_terminal.h"
 #include "pk_layers.h"
 #include "pk_bootguard.h"
 #include "pointing_device_accel.h"
@@ -872,6 +873,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     /* "Next flick is a gesture": another button means the user changed their mind */
     if (record->event.pressed && keycode != PKC_GESTURE_ONCE && pk_gesture_auto_get() == PK_GESTURE_AUTO_ONCE) {
         pk_gesture_auto_off();
+    }
+
+    if (pk_terminal_process(keycode, record->event.pressed)) {
+        return false;
     }
 
     switch (keycode) {

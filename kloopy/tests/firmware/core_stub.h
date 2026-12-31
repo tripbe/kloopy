@@ -27,7 +27,7 @@ extern layer_state_t layer_state, default_layer_state;
 #define MAKE_KEYPOS(r,c) ((keypos_t){.row=(r),.col=(c)})
 #define MAKE_KEYEVENT(r,c,p) ((keyevent_t){.key=MAKE_KEYPOS(r,c),.pressed=(p),.time=1})
 #define CONSTRAIN_HID_XY(v) ((v)<-32767?-32767:(v)>32767?32767:(v))
-enum {KC_NO,KC_TRNS,KC_A=4,KC_C=6,KC_V=0x19,KC_X=0x1B,KC_Z=0x1D,KC_TAB=0x2B,KC_RGHT=0x4F,KC_LEFT=0x50,KC_VOLU=0xA9,KC_VOLD,KC_MNXT,KC_MPRV,KC_MPLY=0xAE,KC_BRIU=0xBD,KC_BRID,MS_BTN1=0xD1,MS_BTN2,KC_LCTL=0xE0,KC_LSFT,KC_LALT,KC_LGUI};
+enum {KC_NO,KC_TRNS,KC_A=4,KC_C=6,KC_D,KC_V=0x19,KC_X=0x1B,KC_Z=0x1D,KC_TAB=0x2B,KC_RGHT=0x4F,KC_LEFT=0x50,KC_VOLU=0xA9,KC_VOLD,KC_MNXT,KC_MPRV,KC_MPLY=0xAE,KC_BRIU=0xBD,KC_BRID,MS_BTN1=0xD1,MS_BTN2,KC_LCTL=0xE0,KC_LSFT,KC_LALT,KC_LGUI};
 #define C(k) (0x100|(k))
 #define LCG(k) (0x900|(k))
 #define LCS(k) (0x300|(k))

@@ -15,7 +15,7 @@ from PyQt6.QtCore import QThread, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPixmap
 from PyQt6.QtWidgets import QWidget
 
-from . import platform_support
+from . import platform_support, terminal_keys
 from .custom_channel import (
     CAP_LEDS,
     CAP_WHEELS,
@@ -27,6 +27,7 @@ from .custom_channel import (
 from .devices import key_in_effect, layer_gesture_codes, names_in_effect
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 from .hud_theme import RingTheme
+from .keyboard_layouts import stored_code
 
 log = logging.getLogger("kloopy.hud")
 
@@ -138,6 +139,7 @@ class DeviceLink:
         # only for switching layers by program (the guide shows nothing): no event lease, no
         # reader thread, no labels; the active layer is read when needed
         self.quiet = False
+        self.protected = False  # a terminal is in front: the trackball sends safe shortcuts
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -211,6 +213,22 @@ class DeviceLink:
             return False
         self.active_layer = tel.active_layer
         return True
+
+    def protect_terminal(self, on: bool) -> bool:
+        """A terminal is in front: safe shortcuts for the next LEASE_S seconds; or off again. In the thread that
+        owns the device. False: this firmware can't, or didn't."""
+        if self.telemetry is None or not getattr(self.telemetry, "has_terminal", False):
+            return False
+        if not on:
+            if self.protected:
+                self.client.protect_terminal(0, [], [])
+            self.protected = False
+            return True
+        layout = getattr(self.device, "key_layout", None) or "us"
+        self.protected = True  # also when the answer is lost: stop() then ends it
+        return self.client.protect_terminal(
+            LEASE_S, [(stored_code(a, layout), stored_code(b, layout)) for a, b in terminal_keys.swaps()],
+            [stored_code(c, layout) for c in terminal_keys.BLOCKED]) > 0
 
     def log_name(self) -> str:
         """For the log: the user's name or the model, never the serial number or the port."""
@@ -588,6 +606,10 @@ class DeviceLink:
         return events
 
     def stop(self) -> None:
+        try:
+            self.protect_terminal(False)
+        except Exception:
+            pass  # it ends by itself
         try:
             if not self.keep_lease and not self.quiet:  # another program (Kloopy's training) may be using it
                 self.client.request_events(0)
