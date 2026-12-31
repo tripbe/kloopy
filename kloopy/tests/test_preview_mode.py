@@ -151,7 +151,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(load_layer_action_names("aplus", self.store.base_dir)[st.target][0x0015], "Record")
 
     def test_target_and_get_there_with(self):
-        st = self.open(layer_file())
+        self.open(layer_file())
         self.win._preview_set_target(6)
         self.assertEqual(self.win.keymap[6][0], 0x2C)
         self.assertEqual(self.win.keymap[5][0], 1)

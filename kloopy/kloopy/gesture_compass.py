@@ -112,7 +112,6 @@ class GestureCompassWidget(QWidget):
             sweep_deg = 41.0
 
             rad_s = math.radians(start_deg)
-            rad_e = math.radians(start_deg + sweep_deg)
             path = QPainterPath()
             path.moveTo(cx + r_inner * math.cos(rad_s), cy - r_inner * math.sin(rad_s))
             path.arcTo(outer_rect, start_deg, sweep_deg)

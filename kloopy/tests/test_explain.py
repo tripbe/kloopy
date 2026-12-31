@@ -17,7 +17,8 @@ from PyQt6.QtWidgets import QAbstractButton, QLabel, QWidget  # noqa: E402
 
 from kloopy import help_window as hw  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
-from kloopy.explain import ACCELERATION, HelpButton, acceleration_factor, explanation  # noqa: E402
+from kloopy.explain import HelpButton, acceleration_factor, explanation  # noqa: E402
+from kloopy.help_window import ACCELERATION  # noqa: E402
 from kloopy.explain_pictures import (  # noqa: E402
     AccelerationPicture, BlindPicture, DragScrollPicture, GesturePicture, LongFlickPicture, MazePicture, Movie, SniperPicture,
     SpeedPicture)  # noqa: E402

@@ -1,6 +1,5 @@
 """Switching between systems and keyboard layouts: what must come back, and what must be asked first."""
 
-import copy
 import os
 import random
 import tempfile

@@ -284,7 +284,7 @@ class ImportConfirmationTests(unittest.TestCase):
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = qt_app()
+        qt_app()
         cfg = CustomFwConfig()
         cfg.gestures.threshold = 77  # differs from the trackball's
         data = {"schema": "kloopy-profile-v1", "device": "aplus", "name": "P",
@@ -410,7 +410,7 @@ class FollowUpReviewTests(unittest.TestCase):
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = qt_app()
+        qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.layout.json"  # VIA layout: no macros (Profile.macros is None)
             path.write_text(json.dumps({"name": "VIA", "vendorProductId": 0, "layers": [["KC_A"] * 8]}))
@@ -609,7 +609,7 @@ class ImportListFolderTests(unittest.TestCase):
         from kloopy.devices import MODELS_BY_ID
         from kloopy.github_dialog import GitHubFilesDialog
         from kloopy.preset_preview import PreviewContext
-        app = qt_app()
+        qt_app()
         dlg = GitHubFilesDialog(lambda: PreviewContext(model=MODELS_BY_ID["nano2"]))
         try:
             def rf(name, folder=""):

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import json
 import logging
 import re
 import time
@@ -48,7 +47,7 @@ from .keep_mine import KeepMineMixin
 from .key_layout_choice import KeyLayoutMixin
 from .keyboard_layouts import detect as detect_layout, known as known_layout, show_signs, US as US_LAYOUT
 from .keycodes import (
-    action_names, builtin_description, clean_action_name, describe_keycode, format_keycode, gesture_tap_problem,
+    builtin_description, clean_action_name, describe_keycode, format_keycode, gesture_tap_problem,
     QK_MACRO, QK_MACRO_MAX, set_action_names, wheel_turn_problem,
 )
 from .layer_actions import LayerActionsMixin
@@ -68,7 +67,7 @@ from .picker import fill_keys, KeyPickerWidget
 from .plain_text import QMessageBox
 from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profile_window import ProfileWindowMixin
-from .profiles import Profile, ProfileStore
+from .profiles import ProfileStore
 from .profiles_tab import ProfilesTab
 from .qt_util import submenu
 from .reconnect import ReconnectMixin, REOPENED

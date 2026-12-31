@@ -31,7 +31,7 @@ from kloopy.left_hand import RestoreLayerDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
 from kloopy.shortcut_builder import KdeLayer3Dialog  # noqa: E402
 from kloopy.pages import BASIC, EXPERT  # noqa: E402
-from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json  # noqa: E402
+from kloopy.profiles import ProfileStore, load_layout_json, save_layout_json  # noqa: E402
 from kloopy.saving import ON_SAVE  # noqa: E402
 
 T = 0x0001
