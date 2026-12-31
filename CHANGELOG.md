@@ -31,6 +31,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Gesture guide: quicker and lighter.** It reads the trackball's gestures again when Kloopy changed something, not at
   nearly every gesture. On Windows and macOS it uses one connection for each trackball instead of two at times. On KDE its
   helper shortcut no longer shows up in System Settings; the old entry is removed once.
+- **Gesture guide with two trackballs.** A ring held open on one no longer hides the other's gestures. When "Layers for
+  programs" switches several trackballs at once, a gesture ring opens only on the one you use, and there is one message.
 - **Windows: helper programs come from the usual places only.** Kloopy starts programs such as git or Docker for building
   firmware; Windows no longer looks for them in the current folder first.
 - **Fixed: a key could stay pressed (firmware)** when the same Tap / Hold slot was on two buttons and both were held.

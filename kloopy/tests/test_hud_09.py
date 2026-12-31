@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -720,6 +721,158 @@ class OneConnectionTests(unittest.TestCase):
             self.assertTrue(spin_until(lambda: len(results) == 2, 3000))
         self.assertEqual(results, [("learn", True), ("layer", True)])
         self.assertEqual(self.dev.active_layer, 2)
+
+
+class TwoTrackballsHeldTests(unittest.TestCase):
+    """Two trackballs: a ring held open on one (gestures without a held button) mustn't hide the
+    other's gestures. Seen on Windows: Nano 2 with a gesture layer, Adept without, a switch by
+    program put both on that layer; the Adept's gestures didn't show."""
+
+    def setUp(self, cursor=None):
+        from kloopy import hud_link
+        from kloopy.custom_channel import AUTO_ON
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+        self.AUTO_ON = AUTO_ON
+        self.devs = {k: MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True) for k in ("nano", "adept")}
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            out = []
+            for key, dev in self.devs.items():
+                if key not in known:
+                    link = hud.DeviceLink(dev, key)
+                    if link.start():
+                        out.append(link)
+            return out
+
+        self.cursor = cursor or FakeCursor()
+        self.ctl = hud.HudController(self.ring, self.cursor, hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: set(self.devs))
+        self.addCleanup(self.ctl.stop)
+        self.ctl.scan()
+
+    def deliver(self, key):
+        link = self.ctl.links[key]
+        for ev in link.poll():
+            self.ctl.handle(link, ev)
+
+    def nano_mode_on(self):
+        self.devs["nano"].simulate_auto_gestures(self.AUTO_ON)
+        self.deliver("nano")
+
+    def adept_gesture(self, end=True):
+        dev = self.devs["adept"]
+        dev.simulate_gesture([(20, 0, 255), (60, 0, 0)], fired=0)
+        last = dev._events.pop()
+        self.deliver("adept")
+        spin(30)
+        if end:
+            dev._events.append(last)
+            self.deliver("adept")
+
+    def test_a_gesture_on_the_other_trackball_takes_the_ring(self):
+        self.nano_mode_on()
+        self.assertIs(self.ctl._held, self.ctl.links["nano"])
+        self.adept_gesture(end=False)
+        self.assertIsNone(self.ctl._held)
+        self.assertIs(self.ctl._active, self.ctl.links["adept"])
+        self.assertEqual(self.ring.hot, 0)  # the Adept's direction lights up
+        dev = self.devs["adept"]
+        dev._emit(hud.EVT_GESTURE_END, bytes([0, 1, 1]))
+        self.deliver("adept")
+        self.assertTrue(spin_until(lambda: self.ctl._held is self.ctl.links["nano"], 3000))  # back after the flash
+
+    def test_a_quick_gesture_gives_it_back_at_once(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=5000))
+        self.nano_mode_on()
+        self.adept_gesture()  # over before the delay: the ring never showed for it
+        self.assertIs(self.ctl._held, self.ctl.links["nano"])
+
+    def test_the_held_ring_waiting_for_its_place_doesnt_take_it_back(self):
+        class Later:
+            def __init__(self):
+                self.waiting = []
+
+            def request(self, callback):
+                self.waiting.append(callback)
+        self.ctl.cursor = later = Later()
+        self.nano_mode_on()  # its ring waits for the pointer's position
+        self.assertIs(self.ctl._held, self.ctl.links["nano"])
+        self.devs["adept"].simulate_gesture([(20, 0, 255)], fired=0)
+        self.devs["adept"]._events.pop()
+        self.deliver("adept")
+        for cb in list(later.waiting):  # the held ring's position arrives late, then the Adept's
+            cb(None)
+        spin(30)
+        self.assertIs(self.ctl._active, self.ctl.links["adept"])
+        self.assertIsNone(self.ctl._held)
+
+    def test_a_mode_the_guides_switch_started_opens_when_its_ball_moves(self):
+        nano = self.ctl.links["nano"]
+        self.ctl._app_switched_at["nano"] = time.monotonic()  # the guide just switched it
+        self.nano_mode_on()
+        self.assertIsNone(self.ctl._held)  # not on a trackball that may not be in use
+        self.adept_gesture()
+        self.assertIsNone(self.ctl._held)  # nor after the Adept's gesture
+        self.devs["nano"].simulate_gesture([(20, 0, 255)], fired=0)  # the Nano's ball moves
+        self.devs["nano"]._events.pop()
+        self.deliver("nano")
+        self.assertIs(self.ctl._held, nano)
+
+    def unused_mode(self):
+        """The guide's switch started the Nano's mode, and its ball hasn't moved yet."""
+        self.ctl._app_switched_at["nano"] = time.monotonic()
+        self.nano_mode_on()
+        self.assertEqual(self.ctl._auto_unused, {"nano"})
+
+    def nano_gesture(self):
+        self.devs["nano"].simulate_gesture([(20, 0, 255)], fired=0)
+        self.deliver("nano")
+
+    def test_unplugged_before_its_ball_moved(self):
+        self.unused_mode()
+        self.ctl._drop("nano", OSError("unplugged"))
+        self.devs["nano"].simulate_auto_gestures(0)
+        self.devs["nano"]._events.clear()
+        self.ctl.scan()
+        self.nano_gesture()
+        self.assertIsNone(self.ctl._held)  # an ordinary gesture: no ring that stays
+
+    def test_mode_ended_while_paused(self):
+        self.unused_mode()
+        self.ctl.pause(60)
+        self.devs["nano"].simulate_auto_gestures(0)
+        self.deliver("nano")
+        self.ctl._pause_until = 0.0
+        self.nano_gesture()
+        self.assertIsNone(self.ctl._held)
+
+    def test_stopped_before_its_ball_moved(self):
+        self.unused_mode()
+        self.ctl.stop()
+        self.assertEqual((self.ctl._auto_unused, self.ctl._app_switched_at, self.ctl._app_msgs), (set(), {}, {}))
+
+    def test_the_trackball_that_took_the_ring_is_unplugged(self):
+        self.nano_mode_on()
+        self.adept_gesture(end=False)
+        self.ctl._drop("adept", OSError("unplugged"))
+        self.assertIs(self.ctl._held, self.ctl.links["nano"])
+
+    def test_one_message_for_trackballs_switched_at_once(self):
+        shown = []
+        real = self.ctl._show_message
+        self.ctl._show_message = lambda text, color, ms, link=None: (shown.append(text), real(text, color, ms, link))
+        from kloopy.hud_apps import AppRules
+        self.ctl.links["nano"].layer_names = {0: "Base", 3: "Media"}
+        self.ctl.links["adept"].layer_names = {0: "Base", 3: "Browsing"}
+        self.ctl.app_rules = AppRules(apps={"vlc": 3}, otherwise=0, delay_ms=0)
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(shown[-1], "Media · Browsing")
 
 
 if __name__ == "__main__":

@@ -250,6 +250,13 @@ class HudController(QObject):
         self._reload_retry = _timer(self, REREAD_MS, self.reload_settings_file, single=True)
         self._rules_retry = _timer(self, REREAD_MS, self.settings_folder_changed, single=True)
         self._commands: Dict[tuple, Callable[[bool, str], None]] = {}  # (key, token) -> then, see run_on_link
+        # a mode the guide's own switch by program started (a gesture layer): its ring opens only once
+        # that trackball's ball moves (START), not on a trackball nobody is using
+        self._app_switched_at: Dict[str, float] = {}
+        self._auto_unused: set = set()
+        # several trackballs switched at once: one message for them (collected a moment)
+        self._app_msgs: Dict[str, tuple] = {}
+        self._app_msg_timer = _timer(self, 300, self._clear_app_msgs, single=True)
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
         self._quiet = False     # running only for switching layers by program
@@ -386,6 +393,10 @@ class HudController(QObject):
         self._commands.clear()  # the reader threads end without them
         self._app_busy.clear()
         self._app_again.clear()
+        self._app_switched_at.clear()
+        self._auto_unused.clear()
+        self._app_msg_timer.stop()
+        self._app_msgs = {}
         self._esc_busy = False
         self._auto_seen.clear()
         self._set_auto_mode(None, AUTO_OFF)
@@ -589,6 +600,7 @@ class HudController(QObject):
         over an own connection (the reader thread owns the link's)."""
         # its layer event is the guide's own: no layer message for it (_app_done says it, if wanted)
         self._app_quiet[key] = (layer, time.monotonic() + APP_QUIET_S)
+        self._app_switched_at[key] = time.monotonic()
         self._app_busy.add(key)
 
         def switch(l: DeviceLink):
@@ -629,13 +641,28 @@ class HudController(QObject):
 
     def _app_message(self, link: DeviceLink, layer: int) -> None:
         """The layer's name briefly, like a layer message, after the guide switched by itself
-        (AppRules.message). Several trackballs switched at once: the last one's replaces it."""
+        (AppRules.message). Several trackballs switched at once: one message for them."""
         if not self.app_rules.message or self.paused or self.suspended:
             return  # it belongs to the switching: also when the guide itself shows nothing
-        eff = self.settings_for(link)
-        if self._ring_busy():
+        # several trackballs switched at once show one message, not the last one's alone: the
+        # first at once, and with the others' names if they follow within a moment
+        self._app_msgs[link.key] = (link.layer_title(layer), link.layer_color(layer),
+                                    self.settings_for(link).layer_message_ms, link)
+        self._app_msg_timer.start()
+        self._show_app_msgs()
+
+    def _clear_app_msgs(self) -> None:
+        self._app_msgs = {}
+
+    def _show_app_msgs(self) -> None:
+        msgs = list(self._app_msgs.values())
+        if not msgs or self.paused or self.suspended or self._ring_busy():
             return
-        self._show_message(link.layer_title(layer), link.layer_color(layer), eff.layer_message_ms, link)
+        names = list(dict.fromkeys(m[0] for m in msgs))
+        if len(names) == 1:
+            self._show_message(names[0], msgs[0][1], msgs[0][2], msgs[0][3])
+        else:  # different layers: their names side by side, without one trackball's colour
+            self._show_message(" · ".join(names), None, max(m[2] for m in msgs), None)
 
     def _layer_in_passing(self, link: DeviceLink, layer: int) -> None:
         """An event about something else names the active layer. Right after a switch by the guide,
@@ -797,6 +824,9 @@ class HudController(QObject):
         self._app_quiet.pop(key, None)
         self._app_busy.discard(key)
         self._app_again.discard(key)
+        self._app_switched_at.pop(key, None)
+        self._auto_unused.discard(key)
+        self._app_msgs.pop(key, None)
         log.info("Trackball %s gone: %s", link.log_name() if link is not None else "", exc)
         self._auto_seen.pop(key, None)
         if self._auto_mode.pop(key, AUTO_OFF) in LEARN_HINTS:
@@ -807,10 +837,8 @@ class HudController(QObject):
             except Exception:
                 pass
             if link is self._active or link is self._held:
-                was_held = link is self._held
                 self._cancel()
-                if was_held:
-                    self._open_waiting_held()
+                self._reopen_held()  # also when its gesture had taken the ring from a held one
         # commands its reader thread didn't get to: whoever waits for them must not wait for ever
         for waiting in [c for c in self._commands if c[0] == key]:
             self._commands.pop(waiting)(False, "the trackball is gone")
@@ -965,10 +993,23 @@ class HudController(QObject):
             self._note_copy(link, ev)
         if self.paused:
             return  # the training shows the gestures
+        if link.key in self._auto_unused and ev.kind == EVT_GESTURE_START:
+            # the mode the guide's switch started: now its ball moves, so it is in use
+            self._auto_unused.discard(link.key)
+            if self._held is None and self._active is None:
+                self.open_held(link, link.active_layer)
+                self.ring.set_hint(self._held_hint(self._auto_mode.get(link.key, AUTO_OFF)))
         if self._held is not None:
             if link is self._held:
                 self._held_event(link, ev)
-            return  # while one trackball holds the ring open, the others wait
+                return
+            if ev.kind != EVT_GESTURE_START:
+                return
+            # a gesture with its button held on another trackball: the one in the hand takes the
+            # ring while it lasts; the ring held open comes back afterwards (_reopen_held)
+            self._idle.stop()
+            self._held = None
+            self.ring.hide()
         if ev.kind == EVT_GESTURE_START:
             self._begin(link, ev)
         elif link is not self._active:
@@ -1037,6 +1078,7 @@ class HudController(QObject):
             if self.ring.showing_ring():
                 # the ring of the gesture before (its flash was cut short by this one's start)
                 self.ring.fade_out()
+            self._reopen_held()
             return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
             self.ring.flash(ev.direction, ev.is_long)
@@ -1207,7 +1249,7 @@ class HudController(QObject):
             self.ring.rest()
         elif self._pending_message:
             self._show_message(*self._pending_message)  # replaces the ring where it is
-        else:
+        elif not self._reopen_held():
             self.ring.fade_out()
 
     # -- the ring held open --
@@ -1222,6 +1264,8 @@ class HudController(QObject):
             return
         self._auto_seen[link.key] = seen
         self._set_auto_mode(link.key, ev.auto)
+        if ev.auto == AUTO_OFF:
+            self._auto_unused.discard(link.key)  # paused, too: else its next gesture would open a ring for good
         self._layer_in_passing(link, ev.layer)
         if self.paused:
             # a mode started meanwhile (the training's practice) is seen, but opens no ring,
@@ -1231,6 +1275,10 @@ class HudController(QObject):
             if self._held is link:
                 self.close_held()
                 self._open_waiting_held()
+        elif self._held is not link and time.monotonic() - self._app_switched_at.get(link.key, -1e9) <= APP_QUIET_S:
+            # the guide's own switch by program turned on a layer with ball gestures: this
+            # trackball may not be the one in use, so its ring opens once its ball moves
+            self._auto_unused.add(link.key)
         elif self._held is link:
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
@@ -1283,15 +1331,24 @@ class HudController(QObject):
 
         self.run_on_link(link, learn, then)
 
-    def _open_waiting_held(self) -> None:
+    def _open_waiting_held(self) -> bool:
         """Another trackball's mode stayed on while one held the ring (it waited): its turn now.
-        Its repeats were already seen, so they won't open it by themselves."""
+        Its repeats were already seen, so they won't open it by themselves. Not one the guide's
+        switch started that nobody has used yet. True when a ring opened."""
         for key, mode in self._auto_mode.items():
             other = self.links.get(key)
-            if mode != AUTO_OFF and other is not None and other is not self._held:
+            if mode != AUTO_OFF and other is not None and other is not self._held and key not in self._auto_unused:
                 self.open_held(other, other.active_layer)
                 self.ring.set_hint(self._held_hint(mode))
-                return
+                return True
+        return False
+
+    def _reopen_held(self) -> bool:
+        """A gesture with a held button has ended: a ring held open that it took over comes back,
+        if its mode is still on."""
+        if self._held is not None or self._active is not None or self.paused:
+            return False
+        return self._open_waiting_held()
 
     def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
         """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
