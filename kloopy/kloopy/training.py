@@ -93,8 +93,14 @@ def live_off(client: CustomChannelClient, layer: Optional[int] = None) -> None:
         client.set_runtime(RT_TARGET_LAYER, layer)
 
 
+def owner(serial: Optional[str], model_id: str) -> str:
+    """What the kept settings are filed under. A trackball that tells no serial number goes by its model: before
+    anything is put back, unfinished() looks at what it really has."""
+    return serial or f"model:{model_id}"
+
+
 class Trial:
-    """Settings tried on one trackball. Settle unsaved changes first: starting brings back what
+    """Settings tried on one trackball. serial: its serial number, or owner() without one. Settle unsaved changes first: starting brings back what
     is stored. The device errors of the connection pass through; the file then stays for later."""
 
     def __init__(self, client: CustomChannelClient, serial: Optional[str], base: Optional[Path] = None) -> None:
@@ -107,7 +113,9 @@ class Trial:
 
     def set(self, cfg: CustomFwConfig) -> None:
         """Try settings: they count now and aren't stored. Start from a deep copy of `before`."""
-        self._tried = [*self._tried[-1:], cfg.to_file()]  # the last two: this write may stop halfway
+        tried = cfg.to_file()
+        if tried not in self._tried:  # all of them: a button on the trackball can store any, at any time
+            self._tried.append(tried)
         _keep(self.serial, self.before, self.base, self._tried)
         self.client.write_all(cfg, save=False)
 
@@ -240,4 +248,4 @@ def unfinished(client: CustomChannelClient, serial: Optional[str],
     return before
 
 
-__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "buttons_for", "cut_off", "forget", "live_off", "locked", "put_back", "unfinished"]
+__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "buttons_for", "cut_off", "forget", "live_off", "locked", "owner", "put_back", "unfinished"]

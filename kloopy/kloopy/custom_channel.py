@@ -226,6 +226,14 @@ def hex_to_qmk_hs(hex_color: str) -> Tuple[int, int]:
     return (int(round(h * 255)) & 0xFF, int(round(sat * 255)) & 0xFF)
 
 
+def _color(text: Any, exact: Any) -> Tuple[int, int]:
+    """A colour in a file: the exact pair, unless somebody changed the text beside it."""
+    if isinstance(exact, list) and len(exact) == 2 and all(type(v) is int and 0 <= v <= 255 for v in exact) \
+            and qmk_hs_to_hex(*exact) == str(text).lower():
+        return exact[0], exact[1]
+    return hex_to_qmk_hs(str(text))
+
+
 @dataclass
 class WheelLayerConfig:
     left_mode: int = WHEEL_MODE_INHERIT
@@ -425,13 +433,20 @@ class LedSettings:
             "gesture_color": qmk_hs_to_hex(*self.gesture_hs),
             "drag_scroll_color": qmk_hs_to_hex(*self.drag_scroll_hs),
             "blink_color": qmk_hs_to_hex(*self.blink_hs),
+            # the same as the trackball has them, [hue, saturation]: a colour as text comes back a step off
+            "exact_colors": {"layers": [list(hs) for hs in self.layer_hs[:8]], "gesture": list(self.gesture_hs),
+                             "drag_scroll": list(self.drag_scroll_hs), "blink": list(self.blink_hs),
+                             "sniper": list(self.sniper_hs), "caps_lock": list(self.caps_hs)},
         }
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "LedSettings":
+        exact = d.get("exact_colors") if isinstance(d.get("exact_colors"), dict) else {}
         raw_lc = d.get("layer_colors")
         if isinstance(raw_lc, list) and len(raw_lc) == 8:
-            lhs = [hex_to_qmk_hs(str(c)) for c in raw_lc]
+            rows = exact.get("layers")
+            rows = rows if isinstance(rows, list) and len(rows) == 8 else [None] * 8
+            lhs = [_color(c, row) for c, row in zip(raw_lc, rows)]
         else:
             lhs = list(DEFAULT_LAYER_HS)
         pulse = d.get("pulse") if isinstance(d.get("pulse"), dict) else {}
@@ -461,23 +476,23 @@ class LedSettings:
             pulse_speed=speed if speed in PULSE_SPEEDS else "normal",
             idle_dim=bool(d.get("idle_dim", False)),
             sniper_color=bool(sniper.get("on", False)),
-            sniper_hs=hex_to_qmk_hs(str(sniper["color"])) if "color" in sniper else (0, 0),
+            sniper_hs=_color(sniper["color"], exact.get("sniper")) if "color" in sniper else (0, 0),
             caps_color=bool(caps.get("on", False)),
-            caps_hs=hex_to_qmk_hs(str(caps["color"])) if "color" in caps else (43, 255),
+            caps_hs=_color(caps["color"], exact.get("caps_lock")) if "color" in caps else (43, 255),
             idle_timeout_sec=max(0, min(2550, int(d.get("idle_timeout_sec", 0)))),
             layer_hs=lhs,
             gesture_hs=(
-                hex_to_qmk_hs(str(d["gesture_color"]))
+                _color(d["gesture_color"], exact.get("gesture"))
                 if "gesture_color" in d
                 else (28, 250)
             ),
             drag_scroll_hs=(
-                hex_to_qmk_hs(str(d["drag_scroll_color"]))
+                _color(d["drag_scroll_color"], exact.get("drag_scroll"))
                 if "drag_scroll_color" in d
                 else (128, 240)
             ),
             blink_hs=(
-                hex_to_qmk_hs(str(d["blink_color"]))
+                _color(d["blink_color"], exact.get("blink"))
                 if "blink_color" in d
                 else (230, 250)
             ),

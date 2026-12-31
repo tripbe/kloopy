@@ -209,31 +209,38 @@ class WheelBoxMixin:
         else:
             self._set_wheel_turn(preset.mode)
 
+    _wheel_presets_made: list = []
+
     def _rebuild_wheel_presets(self) -> None:
         from .wheel_presets import wheel_presets
         grid = self.wheel_preset_grid
-        while grid.count():
-            w = grid.takeAt(0).widget()
-            if w is not None:
-                w.deleteLater()
         base = 1 if (self._has_custom_fw and self.custom_fw_panel.cfg.hardware.left_handed) else 0
         presets = wheel_presets(platform_support.os_name(), kde=platform_support.desktop() == "kde",
                                 base_layer=self.current_layer == base,
                                 layer_step=self._fw_has("has_layer_step"))
-        self._wheel_preset_buttons = {}
+        made = [(pr.label, pr.tooltip, pr.mode, pr.cw, pr.ccw) for pr in presets]
+        if made != self._wheel_presets_made:  # the same buttons stay: one of them may have the focus
+            self._wheel_presets_made = made
+            while grid.count():
+                w = grid.takeAt(0).widget()
+                if w is not None:
+                    w.deleteLater()
+            self._wheel_preset_buttons = {}
+            for i, pr in enumerate(presets):
+                b = QPushButton(pr.label)
+                b.setToolTip(pr.tooltip)
+                b.setCheckable(True)
+                b.clicked.connect(lambda _c=False, p=pr: self.apply_wheel_preset(p))
+                grid.addWidget(b, i // 6, i % 6)
+                self._wheel_preset_buttons[pr.label] = b
         side = "right" if self.selected_col == 7 else "left"
         wl = self.custom_fw_panel.cfg.wheels.layers[self.current_layer]
         now = (getattr(wl, f"{side}_mode"), getattr(wl, f"{side}_cw"), getattr(wl, f"{side}_ccw"))
-        for i, pr in enumerate(presets):
-            b = QPushButton(pr.label)
-            b.setToolTip(pr.tooltip)
+        for pr in presets:
             active = now[0] == pr.mode and (pr.mode != WHEEL_MODE_CUSTOM_KEYS or now[1:] == (pr.cw, pr.ccw))
-            b.setCheckable(True)
+            b = self._wheel_preset_buttons[pr.label]
             b.setChecked(active)  # shows which use is set now
             b.setProperty("active", active)
-            b.clicked.connect(lambda _c=False, p=pr: self.apply_wheel_preset(p))
-            grid.addWidget(b, i // 6, i % 6)
-            self._wheel_preset_buttons[pr.label] = b
 
     def _populate_wheel_context_box(self, is_right: bool, turn_detail: str, speed: str = "") -> None:
         wheel_title = "#8 Right Scroll Wheel" if is_right else "#7 Left Scroll Wheel"

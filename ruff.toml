@@ -1,0 +1,6 @@
+# Lint for the mistakes that tests on one system don't find: undefined names, unused imports and
+# variables, syntax errors. Nothing about style. Run: ruff check
+target-version = "py310"
+
+[lint]
+select = ["F", "E9"]

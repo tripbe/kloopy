@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .basic_ui import muted
-from .help_window import ACCELERATION, SETTINGS_FILE, load_topics, open_help
+from .help_window import SETTINGS_FILE, load_topics, open_help
 
 
 class HelpButton(QAbstractButton):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from typing import Dict, Optional
 
 from PyQt6.QtCore import QPointF, Qt
@@ -216,7 +218,7 @@ class TapHoldPanelMixin:
         self._th_refresh_list()
         self._show_taphold_state()
         self._th_slot_selected(self.th_list.currentRow())
-        self.tapHoldEdited.emit()
+        self._tell_taphold()
 
     def _th_set(self, key: str, kc: int) -> None:
         setattr(self._th_current(), key, kc & 0xFFFF)
@@ -242,6 +244,12 @@ class TapHoldPanelMixin:
         slot.term_ms = self.th_term.value()
         self._th_refresh_list()
         self._show_taphold_state()
+        self._tell_taphold()
+
+    _th_told = None  # the slots as the window last heard of them
+
+    def _tell_taphold(self) -> None:
+        self._th_told = copy.deepcopy(self.cfg.taphold)
         self.tapHoldEdited.emit()
 
     def refresh_taphold_presets(self) -> None:

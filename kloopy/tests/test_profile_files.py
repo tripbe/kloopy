@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import safe_env  # noqa: F401  before kloopy
+from kloopy.custom_channel import LedSettings
 from kloopy.devices import MODEL_APLUS
 from kloopy.macros import MacroSlot, decode_macro
 from kloopy.profiles import Profile, load_layout_json, load_whole_layout_json
@@ -76,6 +77,23 @@ class FileTests(unittest.TestCase):
                     self.load(data, how)
                 except ValueError:
                     pass
+
+    def test_led_colours_come_back_exactly(self):
+        for sat in range(0, 256, 5):
+            for hue in range(256):
+                leds = LedSettings(gesture_hs=(hue, sat), sniper_hs=(sat, hue))
+                leds.layer_hs[7] = (hue, sat)
+                self.assertEqual(LedSettings.from_dict(json.loads(json.dumps(leds.to_dict()))), leds)
+
+    def test_a_colour_changed_by_hand_or_without_the_pair(self):
+        data = LedSettings(gesture_hs=(28, 250)).to_dict()
+        data["gesture_color"] = "#00FF00"
+        self.assertEqual(LedSettings.from_dict(data).gesture_hs, (85, 255))
+        for wrong in (None, [], [1], "x", [300, 5], [None, None], [True, 1]):
+            data["exact_colors"] = {"gesture": wrong, "layers": wrong}
+            self.assertEqual(LedSettings.from_dict(data).gesture_hs, (85, 255))
+        del data["exact_colors"]  # from an older Kloopy
+        self.assertEqual(LedSettings.from_dict(data).gesture_hs, (85, 255))
 
     def test_every_macro_a_trackball_can_hold_makes_a_backup_that_loads(self):
         for op in range(1, 5):

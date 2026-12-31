@@ -402,13 +402,13 @@ def rp2_block_device() -> Optional[Path]:
 
 def _children_linux(pid: int) -> List[int]:
     out = []
-    for stat in Path("/proc").glob("[0-9]*/stat"):
+    for entry in Path("/proc").glob("[0-9]*/stat"):
         try:
-            fields = stat.read_text().rsplit(")", 1)[1].split()
+            fields = entry.read_text().rsplit(")", 1)[1].split()
         except (OSError, IndexError):
             continue
         if len(fields) > 1 and int(fields[1]) == pid:
-            out.append(int(stat.parent.name))
+            out.append(int(entry.parent.name))
     return out
 
 

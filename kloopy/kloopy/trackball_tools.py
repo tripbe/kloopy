@@ -91,7 +91,7 @@ class TrackballToolsMixin:
 
     def _add_firmware_file(self, path: Optional[Path] = None) -> None:
         """Keep a .uf2 file in the list on the Firmware page, without flashing it."""
-        from . import file_dialogs, firmware_list
+        from . import firmware_list
 
         if path is None:
             chosen = file_dialogs.open_file(

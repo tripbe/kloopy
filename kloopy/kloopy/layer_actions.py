@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import json
 import logging
 import re
 from dataclasses import replace
@@ -19,7 +18,7 @@ from .custom_channel import describe_wheel_turn, turn_inherited, WHEEL_MODE_INHE
 from .devices import key_in_effect, names_in_effect
 from .glyphs import CW
 from .hid_device import HidDeviceError
-from .keycodes import action_names, QK_TO, remap_layer_key, short_button_label
+from .keycodes import QK_TO, remap_layer_key, short_button_label
 from .layer_transfer import make_layer_profile, remap_wheel, swap_layers
 from .layer_views import layer_short_name
 from .live_layer import result_text

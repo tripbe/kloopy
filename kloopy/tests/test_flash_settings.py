@@ -19,7 +19,7 @@ from kloopy import main_window as mw  # noqa: E402
 from kloopy import firmware_builder as fb  # noqa: E402
 from kloopy import firmware_log, firmware_manager, flash_settings  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient, LiveTelemetry, MoreSettings, TapHoldSlot  # noqa: E402
-from kloopy.devices import MODEL_APLUS, with_gesture_cells  # noqa: E402
+from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
 from kloopy.macros import MacroSlot, MacroStep  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402

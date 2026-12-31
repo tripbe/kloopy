@@ -17,7 +17,7 @@ from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from tests_support import OwnDrop  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtCore import QSize  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QSlider, QSpinBox  # noqa: E402
 
 from kloopy import backup_dialog
 from kloopy import app as app_module  # noqa: E402
