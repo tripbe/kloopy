@@ -152,6 +152,30 @@ class PressTests(_Base, unittest.TestCase):
         self.assertEqual(self.devs["b"].active_layer, 0)
         self.assertEqual(self.link.active_layer, 3)
         self.assertEqual(self.ctl._held_layer, 3)
+        self.deliver("a")  # the firmware ended the gestures with the switch
+        self.assertIsNone(self.ctl._held)
+        self.assertEqual((self.keys.held, self.keys.digits), (False, 0))  # typing works again
+
+    def test_the_ring_stays_on_a_layer_that_makes_the_gestures(self):
+        from kloopy.custom_channel import CustomChannelClient, MoreSettings
+        dev = self.devs["a"]
+        dev.more_settings = True
+        CustomChannelClient(dev.xfer).write_more(MoreSettings(gesture_layers=[4]))
+        self.ctl.digit_pressed(4)
+        self.deliver("a")
+        self.assertIs(self.ctl._held, self.link)
+        self.ctl.digit_pressed(0)
+        self.deliver("a")
+        self.assertIsNone(self.ctl._held)
+
+    def test_a_waiting_switch_by_program_doesnt_undo_the_key(self):
+        self.ctl.app_rules = AppRules(apps={"vlc": 2}, otherwise=0, delay_ms=0)
+        self.ctl.app_in_front(("vlc",))  # the user's ring is open on a: only b switches now
+        self.assertEqual([self.devs[k].active_layer for k in "ab"], [0, 2])
+        self.ctl.digit_pressed(5)
+        self.deliver("a")  # the ring closes: what waited for that is out of date
+        self.assertIsNone(self.ctl._held)
+        self.assertEqual([self.devs[k].active_layer for k in "ab"], [5, 2])
 
     def test_a_layer_it_doesnt_have_does_nothing(self):
         self.layers("a", 4)

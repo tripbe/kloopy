@@ -213,8 +213,9 @@ trackball). Only the layers that trackball has get a key; the other digits stay 
 programs, and so do Ctrl+1, Alt+1 and every other digit with a modifier. While that ring is open,
 other programs don't get these numbers.
 
-- The ring then shows the new layer. If the gestures came from the layer (a layer with ball
-  gestures), they end with it and the ring closes, as when the layer changes any other way.
+- The ring then closes and the ball moves the pointer again: the trackball ends gestures without
+  a held button whenever the computer switches its layer. It stays open, with the new layer's
+  gestures, when that layer makes the gestures itself (a layer with ball gestures).
 - A layer chosen with a key counts as chosen by hand: switching by program doesn't take it back;
   the next program that has a rule applies as usual.
 - The keys are taken and given back exactly like Esc (when the ring closes, on pause, when another

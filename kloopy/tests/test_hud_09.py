@@ -875,5 +875,130 @@ class TwoTrackballsHeldTests(unittest.TestCase):
         self.assertEqual(shown[-1], "Media · Browsing")
 
 
+class GestureLayerRingTests(TwoTrackballsHeldTests):
+    """Seen on Windows: Chrome -> layer 4, which makes the ball gestures on both trackballs. Once
+    a ball moved there, the ring held open by that layer blocked switching by program, so the
+    layer never went back. A ring only the layer holds open doesn't block; one the user opened
+    still waits, and only for its own trackball."""
+
+    def setUp(self):
+        super().setUp()
+        from kloopy.hud_apps import AppRules
+        for link in self.ctl.links.values():
+            link.gesture_layers = {4}
+            link.layer_names = {0: "Base", 4: "Browsing"}
+        self.ctl.app_rules = AppRules(apps={"chrome": 4}, otherwise=0, delay_ms=0)
+        self.shown = []
+        real = self.ctl._show_message
+        self.ctl._show_message = lambda text, color, ms, link=None: (self.shown.append(text), real(text, color, ms, link))
+
+    def layers(self):
+        return [self.devs[k].active_layer for k in ("nano", "adept")]
+
+    def test_leaving_the_program_switches_back_with_the_ring_open(self):
+        from kloopy.custom_channel import AUTO_OFF
+        self.ctl.app_in_front(("chrome",))
+        self.assertEqual(self.layers(), [4, 4])
+        self.ctl._app_switched_at.clear()
+        self.devs["adept"].simulate_auto_gestures(self.AUTO_ON)  # layer 4 makes the gestures
+        self.deliver("adept")
+        self.assertIs(self.ctl._held, self.ctl.links["adept"])
+        self.shown.clear()
+        self.ctl.app_in_front(("notepad",))  # another program: back to 0, not waiting for the ring
+        self.assertEqual(self.layers(), [0, 0])
+        self.assertFalse(self.ctl._app_waiting)
+        self.devs["adept"].simulate_auto_gestures(AUTO_OFF)  # the firmware: layer 4 left, gestures off
+        self.deliver("adept")
+        self.assertIsNone(self.ctl._held)
+        self.assertIn("Base", self.shown)  # the switch's message, once the ring had gone
+
+    def test_a_message_that_waited_long_is_old_news(self):
+        self.ctl.app_in_front(("chrome",))
+        self.layer_ring()
+        self.shown.clear()
+        self.ctl.app_in_front(("notepad",))
+        self.ctl._after_close_until = 0.0
+        self.layer_left()
+        self.assertEqual(self.shown, [])
+        self.assertIsNone(self.ctl._held)
+
+    def layer_ring(self, key="adept"):
+        """That trackball's ball moves on the gesture layer: its ring is held open by the layer."""
+        self.ctl._app_switched_at.clear()
+        self.devs[key].simulate_auto_gestures(self.AUTO_ON)
+        self.deliver(key)
+
+    def layer_left(self, key="adept"):
+        from kloopy.custom_channel import AUTO_OFF
+        self.devs[key].simulate_auto_gestures(AUTO_OFF)  # the firmware ends the mode with the layer
+        self.deliver(key)
+
+    def test_enter_and_leave_twice_with_and_without_a_moved_ball(self):
+        for moved in (True, False, True):
+            self.ctl.app_in_front(("chrome",))
+            self.assertEqual(self.layers(), [4, 4], moved)
+            if moved:
+                self.layer_ring()
+                self.assertIs(self.ctl._held, self.ctl.links["adept"])
+            self.shown.clear()
+            self.ctl.app_in_front(("notepad",))
+            self.assertEqual(self.layers(), [0, 0], moved)
+            if moved:
+                self.layer_left()
+            self.assertIsNone(self.ctl._held)
+            self.assertIn("Base", self.shown, moved)
+
+    def test_a_program_change_during_a_gesture_in_the_held_ring_waits_for_its_end(self):
+        self.ctl.app_in_front(("chrome",))
+        self.layer_ring()
+        dev = self.devs["adept"]
+        dev.simulate_gesture([(30, 0, 255)], fired=0)  # a flick in the held ring, still moving
+        end = dev._events.pop()
+        self.deliver("adept")
+        self.assertIs(self.ctl._active, self.ctl.links["adept"])
+        self.ctl.app_in_front(("notepad",))
+        self.assertEqual(self.layers(), [0, 4])  # the Nano at once; the Adept after its flick
+        dev._events.append(end)
+        self.deliver("adept")
+        self.assertEqual(self.layers(), [0, 0])
+
+    def test_ask_first_with_the_layer_ring(self):
+        from kloopy.hud_apps import AppRules
+        self.ctl.app_rules = AppRules(apps={"chrome": 4}, otherwise=0, delay_ms=0, ask=True)
+        self.ctl.app_in_front(("chrome",))
+        self.assertTrue(self.ctl._prompt.asking())
+        self.addCleanup(self.ctl._prompt.deleteLater)
+        self.ctl._app_answer(True)
+        self.assertEqual(self.layers(), [4, 4])
+        self.layer_ring()
+        self.ctl.app_in_front(("notepad",))  # going back isn't asked, also with the ring open
+        self.assertFalse(self.ctl._prompt.asking())
+        self.assertEqual(self.layers(), [0, 0])
+        self.layer_left()
+        self.ctl.app_in_front(("chrome",))  # the program came anew: asked again
+        self.assertTrue(self.ctl._prompt.asking())
+
+    def test_a_layer_chosen_with_a_number_key_stays(self):
+        self.ctl.apply_settings(hud.HudSettings(delay_ms=0, digits_choose_layer=True))
+        self.ctl.app_in_front(("chrome",))
+        self.layer_ring()
+        self.ctl.digit_pressed(2)  # chosen with a key in the ring held by layer 4
+        self.assertEqual(self.devs["adept"].active_layer, 2)
+        self.layer_left()
+        self.ctl.app_in_front(("notepad",))
+        self.assertEqual(self.layers(), [0, 2])  # the Nano goes back; the Adept's own choice stays
+
+    def test_a_ring_the_user_opened_waits_but_only_for_its_trackball(self):
+        self.devs["nano"].active_layer = self.ctl.links["nano"].active_layer = 1  # not a gesture layer
+        self.devs["nano"].simulate_auto_gestures(self.AUTO_ON)  # Gestures on, by the user
+        self.deliver("nano")
+        self.assertIs(self.ctl._held, self.ctl.links["nano"])
+        self.ctl.app_in_front(("chrome",))
+        self.assertEqual(self.layers(), [1, 4])  # the Adept switched; the Nano waits
+        self.assertTrue(self.ctl._app_waiting)
+        self.ctl.close_held()  # the user ends it
+        self.assertEqual(self.layers(), [4, 4])
+
+
 if __name__ == "__main__":
     unittest.main()

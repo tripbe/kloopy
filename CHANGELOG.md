@@ -32,7 +32,10 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   nearly every gesture. On Windows and macOS it uses one connection for each trackball instead of two at times. On KDE its
   helper shortcut no longer shows up in System Settings; the old entry is removed once.
 - **Gesture guide: number keys choose the layer.** While a ring is held open, the keys 0 to 7 switch that trackball to layer
-  0 to 7. Off by default, in the guide's settings; other programs don't get these numbers while the ring is open.
+  0 to 7, and the ring closes. Off by default, in the guide's settings; other programs don't get these numbers while the
+  ring is open.
+- **Fixed: "Layers for programs" got stuck on a layer with ball gestures.** Once the ball had moved there, leaving the
+  program didn't switch back.
 - **Gesture guide with two trackballs.** A ring held open on one no longer hides the other's gestures. When "Layers for
   programs" switches several trackballs at once, a gesture ring opens only on the one you use, and there is one message.
 - **Windows: helper programs come from the usual places only.** Kloopy starts programs such as git or Docker for building

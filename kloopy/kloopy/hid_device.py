@@ -992,7 +992,15 @@ class MockPloopyDevice:
         if cmd == CMD_CUSTOM_SET_VALUE and val_id == VAL_RUNTIME:
             target, action = pkt[3], pkt[4]
             if target == RT_TARGET_LAYER and self.can_set_layer and action < len(self._keymap):
-                self.active_layer = action
+                was, self.active_layer = self.active_layer, action
+                more = self._ext_buf.get((VAL_MORE, 0)) if self.more_settings else None
+                # like the firmware: a switch from the computer ends the gestures without a held
+                # button, whoever started them, and a gesture layer starts its own
+                if more is not None and 1 <= action <= 7 and more[6] >> action & 1:
+                    if action != was or not self._auto_state[0]:
+                        self.simulate_auto_gestures(1)
+                elif self._auto_state[0]:
+                    self.simulate_auto_gestures(0)
                 return bytes(pkt)
             if target == RT_TARGET_BALL_MODE and self.modes and action <= 5:
                 self.simulate_ball_mode(action)
