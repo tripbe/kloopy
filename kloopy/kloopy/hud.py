@@ -714,7 +714,7 @@ class HudController(QObject):
         # several trackballs switched at once show one message, not the last one's alone: the
         # first at once, and with the others' names if they follow within a moment
         self._app_msgs[link.key] = (link.layer_title(layer), link.layer_color(layer),
-                                    self.settings_for(link).layer_message_ms, link)
+                                    self.settings_for(link).layer_message_ms, link, layer)
         self._app_msg_timer.start()
         self._show_app_msgs()
 
@@ -1458,7 +1458,10 @@ class HudController(QObject):
         self._poll.setInterval(IDLE_POLL_MS)
         self._app_after_gesture()
         after, self._after_close_msgs = self._after_close_msgs, {}
-        if after and not self._flash.isActive():  # the switch's message that waited for this ring
+        # the switch's message that waited for this ring, if those layers are still the ones on
+        after = {k: m for k, m in after.items()
+                 if k in self.links and self.links[k] is not None and m[3].active_layer == m[4]}
+        if after and not self._flash.isActive():
             self._app_msgs = after
             self._show_app_msgs()
             return
@@ -1490,6 +1493,7 @@ class HudController(QObject):
             self._poll.setInterval(IDLE_POLL_MS)
             if was_active:
                 self._log_gesture(ev)
+            self._app_after_gesture()  # a switch by program that waited for this gesture
             if ev.direction != GESTURE_NONE and ev.direction < 8:
                 self.ring.flash(ev.direction, ev.is_long)
                 self._flash.start()
