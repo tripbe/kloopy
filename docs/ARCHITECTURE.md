@@ -390,6 +390,8 @@ capability byte and still jumps at once.
 │  ├── resources.py       Bundled files: the PyInstaller bundle in │
 │  │                      a packaged app, else the source tree     │
 │  ├── app.py             Entry point, command line (--check, …)   │
+│  ├── selftest.py        --selftest (hidden): window, guide, data │
+│  │                      offscreen, simulated trackball, 0 or 1   │
 │  └── qt_keys.py         Qt key events → QMK keycodes (recording) │
 ├──────────────────────────────────────────────────────────────────┤
 │  UI helpers                                                      │
