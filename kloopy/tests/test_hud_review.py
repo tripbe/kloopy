@@ -1,7 +1,6 @@
 """Findings HU-1 to HU-12 of the 0.8 code review of the gesture guide, one test each."""
 from __future__ import annotations
 
-import json
 import os
 import sys
 import tempfile
@@ -18,7 +17,7 @@ from PyQt6.QtCore import QPoint  # noqa: E402
 from kloopy import hud, platform_support  # noqa: E402
 from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
-from kloopy.custom_channel import GESTURE_NONE, LongFlicks  # noqa: E402
+from kloopy.custom_channel import LongFlicks  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
 

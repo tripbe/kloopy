@@ -16,7 +16,7 @@ from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from kloopy import hud, hud_settings, platform_support  # noqa: E402
+from kloopy import hud, platform_support  # noqa: E402
 from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
@@ -553,7 +553,6 @@ class ReaderThreadTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "hidraw is Linux only; select() on Windows takes sockets, not pipes")
     def test_hidraw_wait_can_be_woken(self):
         import os as _os
-        import select
         r, w = _os.pipe()
         a, b = _os.pipe()  # stands in for the hidraw fd
         try:

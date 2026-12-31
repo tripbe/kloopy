@@ -183,7 +183,7 @@ class WholeGuideTests(unittest.TestCase):
     def test_windows_from_the_start_of_the_guide_to_the_trackball(self):
         self.whole(WHOLE_GUIDE_WINDOWS, "vlc")
 
-    def whole(self, program, app):
+    def whole(self, program, app_id):
         """build_hud() itself, as the app starts it: it once allowed only KDE, though all the parts worked."""
         for guide in (True, False):
             with self.subTest(guide=guide), tempfile.TemporaryDirectory() as tmp:
@@ -195,7 +195,7 @@ class WholeGuideTests(unittest.TestCase):
                     env=env, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
                 self.assertTrue(Path(folder).resolve().is_relative_to(Path(tmp).resolve()))
                 (Path(folder) / "app_layers.json").write_text(json.dumps(
-                    {"apps": {app: 3}, "otherwise": 0, "on": True, "delay_ms": 0}), encoding="utf-8")
+                    {"apps": {app_id: 3}, "otherwise": 0, "on": True, "delay_ms": 0}), encoding="utf-8")
                 (Path(folder) / "hud.json").write_text(json.dumps({"enabled": guide}), encoding="utf-8")
                 r = subprocess.run([sys.executable, "-c", program], env=env, capture_output=True, text=True, timeout=60)
                 self.assertIn("LAYERS 3 0", r.stdout, r.stderr[-1500:])

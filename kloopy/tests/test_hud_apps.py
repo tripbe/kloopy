@@ -17,7 +17,6 @@ from PyQt6.QtCore import Qt  # noqa: E402
 
 from kloopy import hud, hud_apps  # noqa: E402
 from kloopy import hud_link  # noqa: E402
-from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_apps import AppLayerChoice, AppRules, rules_from_dict  # noqa: E402
