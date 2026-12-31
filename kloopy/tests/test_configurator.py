@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import linux_key_names, patch_window, qt_app  # noqa: E402
 from kloopy.custom_channel import (
     CustomFwConfig,
@@ -1941,7 +1942,9 @@ class PlatformSupportTests(unittest.TestCase):
         ]
         fake = types.SimpleNamespace(device=FakeDev, enumerate=lambda vid, pid: entries)
         with mock.patch.dict(sys.modules, {"hid": fake}), mock.patch.object(ps, "IS_LINUX", False), \
-                mock.patch.dict(os.environ, {"KLOOPY_HID_BACKEND": ""}):
+                mock.patch.dict(os.environ, {"KLOOPY_HID_BACKEND": ""}), \
+                mock.patch.object(hd, "_list_hidapi", safe_env.real_list_hidapi), \
+                mock.patch.object(hd, "_open_transport", safe_env.real_open_transport):
             self.assertEqual(hd.hid_backend(), "hidapi")
             found = hd.list_connected_ploopy_devices()
             self.assertEqual([d.path for d in found], ["\\\\?\\hid#raw"])
@@ -2027,7 +2030,7 @@ class PlatformSupportTests(unittest.TestCase):
 
         with mock.patch.dict(sys.modules, {"hid": None, "hidraw": None}), mock.patch.object(ps, "IS_LINUX", False):
             with self.assertRaisesRegex(hd.HidDeviceError, "pip install hidapi"):
-                hd._list_hidapi()
+                safe_env.real_list_hidapi()
 
 
 class FirmwareManagerTests(unittest.TestCase):

@@ -3,6 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import custom_channel as cc
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS
 from kloopy.hid_device import MockPloopyDevice

@@ -11,6 +11,7 @@ from unittest import mock
 
 from PyQt6.QtWidgets import QMessageBox
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import app
 from kloopy import hid_device as hd
 from kloopy.custom_channel import VAL_LONG, VAL_TAPHOLD, VAL_WHEEL_LAYER, CustomChannelClient

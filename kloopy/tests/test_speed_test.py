@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_button_test as tb  # noqa: E402
 from kloopy import speed_test as st, speed_window as sw  # noqa: E402
 from kloopy.hid_device import CMD_CUSTOM_GET_VALUE, CMD_GET_PROTOCOL_VERSION, MockPloopyDevice  # noqa: E402

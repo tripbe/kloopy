@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kloopy"))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy.devices import MODELS_BY_ID, with_gesture_cells  # noqa: E402
 from kloopy.keycodes import gesture_tap_problem, parse_keycode  # noqa: E402
 from kloopy.profiles import load_layout_json  # noqa: E402

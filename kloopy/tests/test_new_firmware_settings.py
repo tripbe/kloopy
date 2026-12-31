@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_preview_mode as base
 from PyQt6.QtWidgets import QMessageBox
 from tests_support import linux_key_names

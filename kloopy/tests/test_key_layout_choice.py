@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_button_test as tb  # noqa: E402  (sets up Qt)
 
 from kloopy import key_layout_choice as kc  # noqa: E402

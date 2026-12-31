@@ -2,6 +2,7 @@
 
 import unittest
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import trackball_copy as tc
 from kloopy.custom_channel import CustomChannelClient, TapHoldSlot
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS

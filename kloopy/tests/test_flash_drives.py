@@ -11,6 +11,7 @@ from unittest import mock
 from PyQt6.QtCore import QEventLoop, QTimer
 from PyQt6.QtWidgets import QMessageBox
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import build_dialog as bd
 from kloopy import firmware_builder as fb
 from kloopy import firmware_manager as fm

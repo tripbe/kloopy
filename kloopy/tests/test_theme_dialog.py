@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtGui import QColor  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hud, platform_support, ring_themes as rt  # noqa: E402
 from kloopy import hud_settings_dialog as hsd  # noqa: E402
 from kloopy import theme_editor as te  # noqa: E402

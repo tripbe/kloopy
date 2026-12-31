@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import handedness as hand  # noqa: E402
 from kloopy.custom_channel import (  # noqa: E402
     WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_DISABLED, WHEEL_MODE_HORIZ_SCROLL, WHEEL_MODE_INHERIT, WHEEL_MODE_VERT_SCROLL,

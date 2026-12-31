@@ -11,6 +11,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy import hud, hud_esc, hud_link  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402

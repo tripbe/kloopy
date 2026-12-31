@@ -17,6 +17,7 @@ from PyQt6.QtGui import QWheelEvent  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_button_test as tb  # noqa: E402
 from kloopy import training, training_stats, training_window as tw  # noqa: E402
 from kloopy.custom_channel import (  # noqa: E402

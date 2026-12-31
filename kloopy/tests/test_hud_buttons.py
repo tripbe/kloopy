@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtCore import QObject, pyqtSignal  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import button_messages, hud, hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import BUTTON_HOLD, BUTTON_PRESS, BUTTON_TAP, TAPHOLD_KEY_BASE, TapHoldSlot  # noqa: E402

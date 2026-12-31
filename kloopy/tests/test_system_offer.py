@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_button_test as tb  # noqa: E402  (sets up Qt)
 
 from kloopy import convert_start, system_offer  # noqa: E402

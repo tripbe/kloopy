@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy.custom_channel import CustomChannelClient, GestureSettings
 from kloopy.custom_channel import CustomFwConfig  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS

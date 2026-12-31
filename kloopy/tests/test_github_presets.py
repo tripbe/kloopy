@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import linux_key_names, qt_app  # noqa: E402
 from kloopy import github_files as gh  # noqa: E402
 from kloopy import macro_presets as mp  # noqa: E402

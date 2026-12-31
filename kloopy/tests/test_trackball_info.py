@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_button_test as tb  # noqa: E402
 from kloopy import custom_channel as cc, firmware_log, pages, trackball_info as ti, trackball_names  # noqa: E402
 from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS  # noqa: E402

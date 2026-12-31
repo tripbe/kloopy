@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import training as tr
 from kloopy.custom_channel import (
     AUTO_PRACTICE,

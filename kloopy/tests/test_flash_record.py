@@ -13,6 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_flash_steps as steps  # noqa: E402
 from tests_support import patch_window  # noqa: E402
 from kloopy import build_dialog as bd  # noqa: E402

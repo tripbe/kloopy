@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import convert_system as cs, custom_channel as cc, flash_settings as fs, keycodes as kc  # noqa: E402
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import DeviceRejected, MockPloopyDevice  # noqa: E402

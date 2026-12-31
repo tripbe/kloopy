@@ -4,6 +4,7 @@ import sys
 import unittest
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: F401  (sets the offscreen platform)
 
 from kloopy import preset_preview  # noqa: E402
