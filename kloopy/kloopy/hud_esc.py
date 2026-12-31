@@ -53,20 +53,32 @@ def esc_key() -> Optional[QObject]:
     return KWinEscKey()
 
 
-def script_text(service: str, guide: str) -> str:
-    """The KWin script: Esc calls the guide; it unloads itself when the guide's connection
-    (`guide`, its unique D-Bus name) is gone, or after MAX_MS."""
+DIGIT_SHORTCUT = "_k_session:kloopy-hud-layer-{n}"  # number keys choose the layer (also never saved)
+MAX_DIGITS = 8  # keys 0-7 for layers 0-7
+
+
+def script_text(service: str, guide: str, esc: bool = True, digits: int = 0) -> str:
+    """The KWin script: Esc and the number keys 0 .. digits-1 (plain, without modifiers) call the
+    guide; it unloads itself when the guide's connection (`guide`, its unique D-Bus name) is
+    gone, or after MAX_MS."""
     for value in (service, guide):
         if not value or not all(c.isalnum() or c in ".:_-" for c in value):
             raise ValueError("not a D-Bus name")
+    keys = ""
+    if esc:
+        keys += (f'registerShortcut("{SHORTCUT}", "Kloopy gesture guide: Esc closes the ring", "Escape", function () {{\n'
+                 f'    callDBus("{service}", "/esc", "org.kloopy.Hud", "esc");\n'
+                 "});\n")
+    for n in range(max(0, min(MAX_DIGITS, int(digits)))):
+        keys += (f'registerShortcut("{DIGIT_SHORTCUT.format(n=n)}", "Kloopy gesture guide: layer {n}", "{n}", function () {{\n'
+                 f'    callDBus("{service}", "/esc", "org.kloopy.Hud", "digit", {n});\n'
+                 "});\n")
     return (
         f'var plugin = "{PLUGIN}";\n'
         "function unload() {\n"
         '    callDBus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", plugin);\n'
         "}\n"
-        f'registerShortcut("{SHORTCUT}", "Kloopy gesture guide: Esc closes the ring", "Escape", function () {{\n'
-        f'    callDBus("{service}", "/esc", "org.kloopy.Hud", "esc");\n'
-        "});\n"
+        + keys +
         "var left = " + str(MAX_MS // WATCH_MS) + ";\n"
         "var watch = new QTimer();\n"
         f"watch.interval = {WATCH_MS};\n"
@@ -89,11 +101,17 @@ class _EscReceiver(QObject):
     def esc(self) -> None:
         self._owner.deliver()
 
+    @pyqtSlot(int)
+    def digit(self, n: int) -> None:
+        self._owner.deliver_digit(n)
+
 
 class KWinEscKey(QObject):
-    """grab() while the ring is held open, release() when it closes; `pressed` on plain Esc."""
+    """take(esc, digits) while the ring is held open, release() when it closes; `pressed` on
+    plain Esc, `digit(n)` on a plain number key 0 .. digits-1."""
 
     pressed = pyqtSignal()
+    digit = pyqtSignal(int)
 
     def __init__(self) -> None:
         super().__init__()
@@ -107,15 +125,16 @@ class KWinEscKey(QObject):
         )
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
         self._script: Optional[Path] = None
-        self.held = False
+        self.held = False  # Esc
+        self.digits = 0    # number keys 0 .. digits-1
         self._reload = QTimer(self)
         self._reload.setInterval(RELOAD_MS)
         self._reload.timeout.connect(self._load)
         if not self.ok:
             return
         try:
-            self._script = self._write_script(script_text(self.service, self._bus.baseService()))
-        except (OSError, ValueError) as exc:
+            script_text(self.service, self._bus.baseService())  # the names are fit for a script
+        except ValueError as exc:
             log.warning("The script for Esc can't be written: %s", exc)
             self.ok = False
             return
@@ -126,7 +145,7 @@ class KWinEscKey(QObject):
         self._kwin_watch = watch_kwin(self, self._kwin_back)
 
     def _kwin_back(self) -> None:
-        if self.held:
+        if self.held or self.digits:
             self._load()
 
     @staticmethod
@@ -145,28 +164,44 @@ class KWinEscKey(QObject):
         return script
 
     def _load(self) -> None:
-        """(Again:) a fresh script, so its time limit starts again."""
+        """(Again:) a fresh script with the keys held now, so its time limit starts again."""
+        try:
+            self._script = self._write_script(script_text(self.service, self._bus.baseService(),
+                                                          self.held, self.digits))
+        except (OSError, ValueError) as exc:
+            log.warning("The script for Esc can't be written: %s", exc)
+            return
         self._kwin.call("unloadScript", PLUGIN)
         self._kwin.call("loadScript", str(self._script), PLUGIN)
         self._kwin.call("start")
 
-    def grab(self) -> None:
-        if not self.ok or self.held:
+    def take(self, esc: bool, digits: int = 0) -> None:
+        """Hold Esc (or not) and the number keys 0 .. digits-1; nothing held: all given back."""
+        digits = max(0, min(MAX_DIGITS, int(digits))) if self.ok else 0
+        esc = bool(esc) and self.ok
+        if (esc, digits) == (self.held, self.digits):
             return
-        self.held = True
+        self.held, self.digits = esc, digits
+        if not esc and not digits:
+            self._reload.stop()
+            self._kwin.call("unloadScript", PLUGIN)
+            return
         self._load()
         self._reload.start()
 
+    def grab(self) -> None:
+        self.take(True, self.digits)
+
     def release(self) -> None:
-        if not self.held:
-            return
-        self.held = False
-        self._reload.stop()
-        self._kwin.call("unloadScript", PLUGIN)
+        self.take(False, 0)
 
     def deliver(self) -> None:
         if self.held:
             self.pressed.emit()
+
+    def deliver_digit(self, n: int) -> None:
+        if 0 <= n < self.digits:
+            self.digit.emit(n)
 
     def stop(self) -> None:
         """The guide quits."""

@@ -202,6 +202,8 @@ class HudController(QObject):
         # Esc closes a ring held open (hud_esc.esc_key(), set by build_hud; None: not here)
         self.esc = None
         self._esc_busy = False  # switching the gestures off after Esc: under way
+        self._digit_busy = False  # a number key's layer switch: under way
+        self._digit_next: Optional[int] = None  # ... and a key pressed meanwhile
         # a ring held open (gestures without a held button): from open_held to close_held
         self._held: Optional[DeviceLink] = None
         self._held_layer = 0
@@ -298,12 +300,61 @@ class HudController(QObject):
             return
         link = self._held_link
         tel = getattr(link, "telemetry", None) if link is not None else None
-        want = (link is not None and self.settings.esc_closes and self.shows and not self.paused
-                and tel is not None and tel.has_ball_keys)
-        if want and not esc.held:
+        on = link is not None and self.shows and not self.paused and tel is not None
+        want = on and self.settings.esc_closes and tel.has_ball_keys
+        # the number keys choose this trackball's layer: one key for each layer it has (up to 8)
+        digits = 0
+        if on and self.settings.digits_choose_layer and tel.can_set_layer:
+            info = getattr(link.device, "info", None)
+            digits = min(8, info.layer_count if info is not None else len(link.keymap or []))
+        take = getattr(esc, "take", None)
+        if take is not None:
+            take(want, digits)  # also when only the set of number keys changed (another trackball)
+        elif want and not esc.held:
             esc.grab()
         elif not want and esc.held:
             esc.release()
+
+    def digit_pressed(self, layer: int) -> None:
+        """A number key with the ring held open: that trackball to this layer, at runtime (as a
+        switch by program; nothing stored). The ring then shows it. A layer chosen this way
+        counts as chosen by hand for switching by program. A press while one is under way is
+        kept and done after it."""
+        link = self._held_link
+        if link is None:
+            return
+        info = getattr(link.device, "info", None)
+        if info is not None and not 0 <= layer < info.layer_count:
+            return
+        if self._digit_busy:
+            self._digit_next = layer
+            return
+        self._digit_busy = True
+
+        def switch(l: DeviceLink):
+            from .custom_channel import RT_TARGET_LAYER
+
+            l.client.set_runtime(RT_TARGET_LAYER, layer)
+            return True, ""
+
+        self.run_on_link(link, switch, lambda ok, text, key=link.key: self._on_digit_done(key, layer, ok, text))
+
+    def _on_digit_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
+        self._digit_busy = False
+        link = self.links.get(key)
+        if link is not None and ok:
+            self._app_choice.forget(key)  # chosen by hand: the guide doesn't switch it back
+            if link.active_layer != layer:
+                link.active_layer = layer
+                self.layer_changed.emit(link)
+            if self._held_link is link and self._held_layer != layer:
+                self._held_layer = layer
+                self._show_layer(link, layer)
+        elif not ok:
+            log.warning("A number key didn't switch the layer: %s", problem)
+        pending, self._digit_next = self._digit_next, None
+        if pending is not None and pending != layer:
+            self.digit_pressed(pending)
 
     def esc_pressed(self) -> None:
         """Esc with the ring held open: switch the gestures off on the trackball (AUTO_OFF),
@@ -397,7 +448,8 @@ class HudController(QObject):
         self._auto_unused.clear()
         self._app_msg_timer.stop()
         self._app_msgs = {}
-        self._esc_busy = False
+        self._esc_busy = self._digit_busy = False
+        self._digit_next = None
         self._auto_seen.clear()
         self._set_auto_mode(None, AUTO_OFF)
         readers, self.readers = self.readers, {}
@@ -1945,6 +1997,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     if esc is not None and esc.ok:
         ctl.esc = esc
         esc.pressed.connect(ctl.esc_pressed)
+        if hasattr(esc, "digit"):
+            esc.digit.connect(ctl.digit_pressed)
         app.aboutToQuit.connect(esc.stop)
     clipboard = None
 

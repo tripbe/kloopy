@@ -353,7 +353,7 @@ class KWinComesBackTests(unittest.TestCase):
         self.addCleanup(k.deleteLater)
         loads = []
         k._load = lambda: loads.append(1)
-        k.held = False
+        k.held, k.digits = False, 0
         k._kwin_back()
         self.assertEqual(loads, [])  # not held: nothing to take
         k.held = True

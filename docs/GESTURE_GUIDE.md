@@ -204,6 +204,27 @@ is still plainly on; the next movement brings it back at once.
 - It needs firmware that can switch the gestures off from the computer. Elsewhere (X11,
   GNOME) the setting isn't offered yet.
 
+### Number keys choose the layer
+
+**Number keys choose the layer while the ring is held open** (off by default, next to the Esc
+setting, and independent of it): while a ring held open is on the screen, the keys 0 to 7 switch
+that trackball to layer 0 to 7, at runtime like a switch by program (nothing is stored on the
+trackball). Only the layers that trackball has get a key; the other digits stay with the other
+programs, and so do Ctrl+1, Alt+1 and every other digit with a modifier. While that ring is open,
+other programs don't get these numbers.
+
+- The ring then shows the new layer. If the gestures came from the layer (a layer with ball
+  gestures), they end with it and the ring closes, as when the layer changes any other way.
+- A layer chosen with a key counts as chosen by hand: switching by program doesn't take it back;
+  the next program that has a rule applies as usual.
+- The keys are taken and given back exactly like Esc (when the ring closes, on pause, when another
+  trackball's gesture takes the ring, when the guide quits or crashes). When the ring of a
+  trackball with fewer layers takes over, fewer keys are taken.
+- Which keys: on Windows and macOS the top row's keys by position (on a French keyboard the key
+  with 1 on it, pressed without Shift) and the number pad's (on Windows with Num Lock on). On KDE
+  the keys are the ones that type 0 to 7 without Shift; on keyboards where digits need Shift
+  (French) and on the number pad this isn't tried yet.
+
 ## A layer for the app in front (experimental, KDE Plasma on Wayland, macOS and Windows)
 
 The guide can switch the trackball to a layer when another app comes to the front: for
