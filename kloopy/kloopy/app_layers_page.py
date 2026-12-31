@@ -21,6 +21,7 @@ from . import guide_start, hud_apps, platform_support
 from .basic_ui import WrappedLabel, muted, short_file_name
 from .hud_apps import AppRules, Layer
 from .hud_settings_dialog import guide_running
+from .app_icon import make_app_icon
 from .icon_chooser import icon_from_image
 from .installed_programs import Program
 from .plain_text import QMessageBox, plain
@@ -74,18 +75,21 @@ class LayerChoice(QComboBox):
 
 
 class AddProgramDialog(QDialog):
-    def __init__(self, layers: Sequence[Tuple[str, str]], parent=None) -> None:
+    def __init__(self, layers: Optional[Sequence[Tuple[str, str]]], parent=None) -> None:
+        """layers None: a program to ignore, which has no layer."""
         super().__init__(parent)
-        self.setWindowTitle("Add a Program")
+        self.setWindowTitle("Add a Program" if layers is not None else "Ignore a Program")
         v = QVBoxLayout(self)
         self.picker = ProgramPicker(launcher=False)
         v.addWidget(self.picker, stretch=1)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Layer:"))
-        self.cmb = LayerChoice(layers, 0)
-        self.cmb.setAccessibleName("Layer")
-        row.addWidget(self.cmb, stretch=1)
-        v.addLayout(row)
+        self.cmb: Optional[LayerChoice] = None
+        if layers is not None:
+            row = QHBoxLayout()
+            row.addWidget(QLabel("Layer:"))
+            self.cmb = LayerChoice(layers, 0)
+            self.cmb.setAccessibleName("Layer")
+            row.addWidget(self.cmb, stretch=1)
+            v.addLayout(row)
         self.lbl = WrappedLabel()
         self.lbl.setStyleSheet("color: gray;")
         v.addWidget(self.lbl)
@@ -187,6 +191,26 @@ class AppLayersPage(QWidget):
         v.addLayout(self.other_row)
         v.addWidget(muted("Kloopy only goes back if it switched the layer itself. A layer you chose with a button "
                           "stays until the next program from the list."))
+        head = QLabel("Programs to ignore")
+        font = head.font()
+        font.setBold(True)
+        head.setFont(font)
+        v.addSpacing(8)
+        v.addWidget(head)
+        v.addWidget(muted("The layer stays as it is while one of these is in front."))
+        self.ignore_frame = QFrame()
+        self.ignore_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        self._ignore_list = QVBoxLayout(self.ignore_frame)
+        self._ignore_list.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.ignore_frame)
+        self.btn_ignore = QPushButton("Add a program…")
+        self.btn_ignore.setAccessibleName("Add a program to ignore")
+        self.btn_ignore.clicked.connect(self._add_ignored)
+        row = QHBoxLayout()
+        row.addWidget(self.btn_ignore)
+        row.addStretch(1)
+        v.addLayout(row)
+        v.addSpacing(8)
         self.spin_delay = QDoubleSpinBox()
         self.spin_delay.setDecimals(1)
         self.spin_delay.setSingleStep(0.1)
@@ -218,6 +242,7 @@ class AppLayersPage(QWidget):
         self.icons = IconLoader(programs, self)
         self.icons.changed.connect(self._show_programs)
         self._rows: Dict[str, Tuple[QLabel, QLabel, QLabel, LayerChoice, QPushButton]] = {}
+        self._ignored: Dict[str, Tuple[QLabel, QLabel, QLabel, QPushButton]] = {}
         self.rules = AppRules(apps={})
         self.refresh()
         self.icons.want(["app:"])  # starts reading the installed programs
@@ -286,6 +311,35 @@ class AppLayersPage(QWidget):
         while self._list.count():
             self._list.takeAt(0).widget().deleteLater()
         self._list.addWidget(inside)
+        inside = QWidget()
+        grid = QGridLayout(inside)
+        grid.setColumnStretch(1, 1)
+        self._ignored = {}
+        for app_id in self.rules.ignore:
+            icon, name, ident = QLabel(), QLabel(), QLabel()
+            icon.setFixedSize(QSize(ICON, ICON))
+            for lbl in (name, ident):
+                lbl.setTextFormat(Qt.TextFormat.PlainText)
+            ident.setStyleSheet("color: gray;")
+            texts = QVBoxLayout()
+            texts.setSpacing(0)
+            texts.addWidget(name)
+            texts.addWidget(ident)
+            if app_id in self.rules.apps:  # only from a file changed by hand
+                texts.addWidget(QLabel("It has a layer of its own above, and that counts."))
+            btn = QPushButton("Remove")
+            btn.clicked.connect(lambda _c=False, a=app_id: self._remove_ignored(a))
+            r = grid.rowCount()
+            grid.addWidget(icon, r, 0)
+            grid.addLayout(texts, r, 1)
+            grid.addWidget(btn, r, 2)
+            self._ignored[app_id] = (icon, name, ident, btn)
+        if not self._ignored:
+            grid.addWidget(muted("No program is ignored."), 1, 0, 1, 3)
+        while self._ignore_list.count():
+            self._ignore_list.takeAt(0).widget().deleteLater()
+        self._ignore_list.addWidget(inside)
+        self.btn_ignore.setEnabled(len(self.rules.ignore) < hud_apps.MAX_RULES)
         if self.cmb_other is not None:
             self.other_row.removeWidget(self.cmb_other)
             self.cmb_other.deleteLater()
@@ -309,8 +363,21 @@ class AppLayersPage(QWidget):
         installed = [p for p in self.icons.installed() or () if p.app_id or not hud_apps.BY_FILE]
         known = {hud_apps.app_id(p.ident): p for p in installed if not hud_apps.BY_FILE}  # macOS: rules from before the bundle ids
         known.update({hud_apps.app_id(p.front_id): p for p in installed})
-        wanted = {a: f"app:{known[a].ident}" for a in self._rows if a in known}
+        wanted = {a: f"app:{known[a].ident}" for a in (*self._rows, *self._ignored) if a in known}
         self.icons.want(wanted.values())
+        for app_id, (icon, name, ident, btn) in self._ignored.items():
+            # Kloopy started from its source folder isn't among the installed programs
+            title = known[app_id].name if app_id in known else "Kloopy" if app_id == "kloopy" else app_id
+            name.setText(short_file_name(title, 32))
+            ident.setText(short_file_name(app_id, 36))
+            ident.setVisible(title.lower() != app_id)
+            name.setToolTip(plain(f"{title}\n{app_id}" if title != app_id else app_id))
+            btn.setAccessibleName(f"Stop ignoring {title}")
+            image = self.icons.image(wanted[app_id]) if app_id in wanted else None
+            if image is None and app_id == "kloopy":
+                icon.setPixmap(make_app_icon().pixmap(ICON, ICON))
+            else:
+                icon.setPixmap(icon_from_image(image, side=ICON).pixmap(ICON, ICON))
         for app_id, (icon, name, ident, cmb, btn) in self._rows.items():
             title = known[app_id].name if app_id in known else app_id
             name.setText(short_file_name(title, 32))
@@ -366,8 +433,46 @@ class AppLayersPage(QWidget):
         finally:
             dlg.deleteLater()
 
+    def _title(self, app_id: str) -> str:
+        row = self._rows.get(app_id) or self._ignored.get(app_id)
+        return row[1].text() if row else app_id
+
+    def _add_ignored(self) -> None:
+        dlg = AddProgramDialog(None, self)
+        try:
+            if dlg.exec() and dlg.app_id is not None:
+                self.ignore_program(dlg.app_id)
+        finally:
+            dlg.deleteLater()
+
+    def ignore_program(self, app_id: str) -> None:
+        """A program is never in both lists: with a layer of its own, the user says which it is to be."""
+        now = hud_apps.load_rules()
+        apps = dict(now.apps)
+        if app_id in apps:
+            answer = QMessageBox.question(
+                self, "Layers for Programs",
+                f"{self._title(app_id)} has a layer of its own. Take that away and ignore the program instead?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            del apps[app_id]
+        if self._save(apps=apps, ignore=tuple(dict.fromkeys((*now.ignore, app_id)))):
+            self.reload()
+            if app_id in self._ignored:
+                self._ignored[app_id][3].setFocus()
+                QTimer.singleShot(0, self._show_focused)
+
+    def _remove_ignored(self, app_id: str) -> None:
+        at = list(self._ignored).index(app_id)
+        if self._save(ignore=tuple(a for a in hud_apps.load_rules().ignore if a != app_id)):
+            self.reload()
+            left = [row[3] for row in self._ignored.values()]
+            (left[min(at, len(left) - 1)] if left else self.btn_ignore).setFocus()
+
     def add_rule(self, app_id: str, layer: Optional[Layer]) -> None:
-        if layer is not None and self._save(apps={**hud_apps.load_rules().apps, app_id: layer}):
+        now = hud_apps.load_rules()
+        if layer is not None and self._save(apps={**now.apps, app_id: layer},
+                                            ignore=tuple(a for a in now.ignore if a != app_id)):
             self.reload()
             if app_id in self._rows:
                 self._rows[app_id][3].setFocus()

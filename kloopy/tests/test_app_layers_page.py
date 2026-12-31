@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 
+from kloopy import app_layers_page as alp
 from kloopy import guide_start, hud_apps, hud_settings, installed_programs
 from kloopy.app_layers_page import AddProgramDialog, AppLayersPage, LayerChoice
 from kloopy.devices import MODELS_BY_ID
@@ -72,6 +73,47 @@ class AppLayersPageTests(unittest.TestCase):
         self.pick(d.cmb_other, 0)
         self.assertIsNone(load_rules().otherwise)
         self.assertEqual(load_rules().apps, {"org.example.player": 2, "edit": 3})
+
+    def test_programs_to_ignore(self):
+        d = self.open()
+        self.assertEqual(list(d._ignored), ["kloopy"])  # also without a file
+        self.assertFalse(self.path.exists())
+        icon, name, ident, btn = d._ignored["kloopy"]
+        self.assertEqual((name.text(), btn.accessibleName()), ("Kloopy", "Stop ignoring Kloopy"))
+        self.assertFalse(icon.pixmap().isNull())
+        d.ignore_program("edit")
+        d.ignore_program("edit")  # twice is once
+        self.assertEqual((load_rules().ignore, list(d._ignored)), (("kloopy", "edit"), ["kloopy", "edit"]))
+        d._ignored["kloopy"][3].click()
+        d._ignored["edit"][3].click()
+        self.assertEqual((load_rules().ignore, d._ignored), ((), {}))  # emptied stays empty
+        self.assertEqual(AppLayersPage(self.win, programs=lambda: PROGRAMS)._ignored, {})
+
+    def test_a_program_is_in_one_list_only(self):
+        save_rules(AppRules({"tool": 1}, 0, ignore=("kloopy", "edit")))
+        d = self.open()
+        d.add_rule("edit", 3)  # a layer takes it off the other list
+        self.assertEqual((load_rules().apps, load_rules().ignore), ({"tool": 1, "edit": 3}, ("kloopy",)))
+        with mock.patch.object(alp.QMessageBox, "question", return_value=alp.QMessageBox.StandardButton.No) as q:
+            d.ignore_program("tool")
+            self.assertIn("has a layer of its own", q.call_args.args[2])
+            self.assertEqual((load_rules().apps, load_rules().ignore), ({"tool": 1, "edit": 3}, ("kloopy",)))
+            q.return_value = alp.QMessageBox.StandardButton.Yes
+            d.ignore_program("tool")
+        self.assertEqual((load_rules().apps, load_rules().ignore), ({"edit": 3}, ("kloopy", "tool")))
+        self.assertEqual((list(d._rows), list(d._ignored)), (["edit"], ["kloopy", "tool"]))
+
+    def test_the_chooser_without_a_layer(self):
+        d = AddProgramDialog(None)
+        self.addCleanup(d.close)
+        self.assertEqual((d.windowTitle(), d.cmb), ("Ignore a Program", None))
+        chosen = mock.MagicMock()
+        chosen.exec.return_value, chosen.app_id = True, "edit"
+        page = self.open()
+        with mock.patch.object(alp, "AddProgramDialog", return_value=chosen) as made:
+            page.btn_ignore.click()
+        self.assertIsNone(made.call_args.args[0])
+        self.assertIn("edit", load_rules().ignore)
 
     def test_looking_changes_nothing(self):
         save_rules(AppRules({"tool": "Drawing", "a": 31}, "Elsewhere", ask=True, message=False, delay_ms=250))
