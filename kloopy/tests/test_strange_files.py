@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import macro_presets as mp
 from kloopy import preset_preview as pp
 from kloopy.devices import MODELS_BY_ID

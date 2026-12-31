@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import training_stats as st
 from kloopy.custom_channel import CustomFwConfig, TapHoldSlot
 from kloopy.training import DIRECTIONS, SCROLL, SNIPER, buttons_for

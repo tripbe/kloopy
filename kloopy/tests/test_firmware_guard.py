@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: F401  before kloopy
+
 HERE = Path(__file__).resolve().parent
 COMMON = HERE.parents[1] / "firmware" / "common"
 CC = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")

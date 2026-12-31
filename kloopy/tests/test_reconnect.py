@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import reconnect
 from kloopy.devices import MODELS_BY_ID
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice

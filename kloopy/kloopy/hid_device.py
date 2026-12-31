@@ -66,6 +66,7 @@ from .custom_channel import (
     RT_TARGET_LAYER,
     RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
+    SAVE_OP_COMMIT,
     SAVE_OP_RELOAD,
     SAVE_OP_RESET_DEFAULTS,
     VAL_HARDWARE,
@@ -953,6 +954,10 @@ class MockPloopyDevice:
             raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
 
         val_id = pkt[2]
+        if val_id == VAL_WHEEL_LAYER and pkt[3] > 7 and cmd != CMD_CUSTOM_SAVE:
+            raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
+        if cmd == CMD_CUSTOM_SAVE and self.boot_state in (BOOT_ARMED, BOOT_HOLDING):
+            self.boot_state = BOOT_TIMED_OUT  # like via_command_kb
         if cmd == CMD_CUSTOM_SAVE:
             if val_id == SAVE_OP_RESET_DEFAULTS:
                 self._init_mock_custom_channel()
@@ -961,8 +966,10 @@ class MockPloopyDevice:
                 self.boot_state = BOOT_ARMED if self.boot_jump else BOOT_DISABLED
             elif val_id == SAVE_OP_RELOAD:
                 self._ext_buf = {k: bytearray(v) for k, v in self._ext_stored.items()}
-            else:
+            elif val_id == SAVE_OP_COMMIT:
                 self._ext_stored = {k: bytes(v) for k, v in self._ext_buf.items()}
+            else:
+                raise DeviceRejected("Device rejected VIA command 0x09")
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_SET_VALUE and self.boot_state in (BOOT_ARMED, BOOT_HOLDING):

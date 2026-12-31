@@ -168,7 +168,6 @@ shot(g, "flash-confirm.png")
 g.close()
 
 # gestures per layer (experimental build option): the Gestures page of the A+, the Nano 2's wheel
-from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402
 
 ga = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, layer_gestures=True),

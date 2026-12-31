@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import training as tr
 from kloopy.custom_channel import (
     AUTO_PRACTICE,
@@ -102,6 +103,33 @@ class TrainingTests(unittest.TestCase):
         self.assertTrue(tr.put_back(client, kept))
         tr.forget(SERIAL, self.base)
         self.assertIsNone(tr.unfinished(client, SERIAL, self.base))
+
+    def test_every_tried_setting_is_remembered(self):
+        """A button on the trackball stored the first of four speeds; Kloopy ended during the fourth."""
+        dev, client = self.trackball()
+        before = client.read_all()
+        trial = tr.Trial(client, SERIAL, self.base)
+        for n, dpi in enumerate((350, 500, 700, 900)):
+            cfg = copy.deepcopy(trial.before)
+            cfg.hardware.sniper_dpi = dpi
+            trial.set(cfg)
+            trial.set(cfg)  # the same again takes no second place
+            if n == 0:
+                client.commit_eeprom()
+        self.assertEqual(len(json.loads((self.base / tr.FILE_NAME).read_text())["trackballs"][SERIAL]["tried"]), 4)
+        client.reload_eeprom()
+        self.assertEqual(client.read_all().hardware.sniper_dpi, 350)
+        self.assertEqual(tr.unfinished(client, SERIAL, self.base), before)
+
+    def test_a_trackball_without_serial_number_goes_by_its_model(self):
+        dev, client = self.trackball()
+        before = client.read_all()
+        who = tr.owner("", "aplus")
+        self.assertEqual((who, tr.owner(SERIAL, "aplus")), ("model:aplus", SERIAL))
+        self.tried(tr.Trial(client, who, self.base))
+        client.commit_eeprom()
+        self.assertTrue(tr.cut_off(who, self.base))
+        self.assertEqual(tr.unfinished(client, who, self.base), before)
 
     def test_a_failed_end_says_so_and_keeps_the_file(self):
         dev, client = self.trackball()

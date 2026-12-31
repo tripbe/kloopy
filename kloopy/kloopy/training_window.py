@@ -108,6 +108,7 @@ INTROS = {
 PAGE_NAMES = {"buttons": "Buttons", "gestures": "Gestures", "pointer": "Pointer & Scrolling"}
 STEPS = 5  # at most, in each exercise
 TICK_MS = 25
+PUT_BACK_RETRY_MS = 2000  # the question after a cut-off training, while another window is in the way
 SHOW_S = 0.7  # how long a right answer is shown before the next task
 TWICE_S = 0.5  # two presses within this time pause
 REST_S = 170  # the firmware ends practice mode after 180 s without movement (PK_GESTURE_LEARN_MS)
@@ -623,7 +624,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
                 problem = "" if saved else "No backup was saved."
         except (HidDeviceError, OSError) as exc:
             problem = str(exc)
-            self._log(f"can't start: {exc}")
+            self._log(f"can't start: {_why(exc)}")
         self._check(True, called, f"{self.device.model.name}, connected")
         if saved:
             self._check(True, "Backup saved", "Buttons, macros and settings, in the list of profiles and backups")
@@ -1192,7 +1193,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         try:
             training_stats.add(exercise or self.now, run)
         except OSError as exc:
-            self._log(f"the results couldn't be kept: {exc}")
+            self._log(f"the results couldn't be kept: {_why(exc)}")
 
     def _clear_stats(self) -> None:
         if QMessageBox.question(self, "Delete Statistics", "Delete the results of all your trainings on this computer?") \
@@ -1200,7 +1201,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             try:
                 training_stats.clear()
             except OSError as exc:
-                self._log(f"the results couldn't be deleted: {exc}")
+                self._log(f"the results couldn't be deleted: {_why(exc)}")
             self._show_results()
 
     def _this_run(self) -> dict:
@@ -1275,7 +1276,7 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
             self._end_trial()
             return True
         except (HidDeviceError, OSError) as exc:
-            self._log(f"the settings from before couldn't be put back: {exc}")
+            self._log(f"the settings from before couldn't be put back: {_why(exc)}")
             return False
 
     def tick(self) -> None:
@@ -1431,6 +1432,13 @@ class TrainingWindow(TuneMixin, GamesMixin, QDialog):
         get_logger().log(logging.INFO, f"Training: {text}")
 
 
+def _why(exc: Exception) -> str:
+    """For the log: an error about a file without its path, which has the user's name in it."""
+    if isinstance(exc, OSError) and exc.filename is not None:
+        return exc.strerror or type(exc).__name__
+    return str(exc)
+
+
 class TrainingHint(QFrame):
     """The line in the main window that says once that there is a training."""
 
@@ -1506,7 +1514,7 @@ class TrainingMixin:
         dlg = self._training = TrainingWindow(
             device, self._called().screen,
             backup=self._flash_tools("the training", "pre_training")[3], open_page=self.show_page, parent=self,
-            serial=self._serial, kde_mouse=self._kde_mouse_now)
+            serial=self._training_owner(), kde_mouse=self._kde_mouse_now)
         dlg.changed.connect(self._training_changed)
         dlg.finished.connect(self._training_closed)
         dlg.show()
@@ -1521,14 +1529,26 @@ class TrainingMixin:
         except KdeMouseError:
             return None
 
+    def _training_owner(self) -> str:
+        return training.owner(self._serial, self.model.model_id)
+
+    _put_back_later: Optional[QTimer] = None
+
     def _put_training_back(self) -> None:
         """After connecting: a training was cut off while it tried settings, and those are still there."""
         device = self._real_device()
-        if device is None or self._preview is not None or not self._has_custom_fw or self._trackball_taken() \
-                or QApplication.activeModalWidget() is not None:
+        if device is None or self._preview is not None or not self._has_custom_fw:
             return
-        serial, client = self._serial, CustomChannelClient(device.xfer)
+        serial, client = self._training_owner(), CustomChannelClient(device.xfer)
         if not training.cut_off(serial):
+            return
+        if self._trackball_taken() or QApplication.activeModalWidget() is not None:
+            if self._put_back_later is None:  # not now, but it mustn't be forgotten: the next save would store them
+                self._put_back_later = QTimer(self)
+                self._put_back_later.setSingleShot(True)
+                self._put_back_later.setInterval(PUT_BACK_RETRY_MS)
+                self._put_back_later.timeout.connect(self._put_training_back)
+            self._put_back_later.start()
             return
         try:
             before = training.unfinished(client, serial)
@@ -1542,7 +1562,7 @@ class TrainingMixin:
                 return
             training.forget(serial)
         except (HidDeviceError, OSError) as exc:
-            self._report(f"Could not check the settings after the training: {exc}", 6000)
+            self._report(f"Could not check the settings after the training: {_why(exc)}", 6000)
             return
         if answer == QMessageBox.StandardButton.Yes:
             self.refresh_device_list(connect_initial=True)
@@ -1551,7 +1571,7 @@ class TrainingMixin:
         dlg, self._training = self._training, None
         if dlg is not None:
             dlg.deleteLater()
-        if self.device.connected and training.cut_off(self._serial):  # it didn't answer at the end, but it is still there
+        if self.device.connected and training.cut_off(self._training_owner()):  # it didn't answer at the end, but it is still there
             QTimer.singleShot(0, self._put_training_back)
 
     def _close_training(self) -> None:

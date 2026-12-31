@@ -3,6 +3,7 @@ import json
 import time
 import unittest
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy.devices import MODEL_APLUS
 from kloopy.macros import MacroError, MacroSlot, MacroStep, from_via_expression, to_via_expression
 from kloopy.profiles import Profile

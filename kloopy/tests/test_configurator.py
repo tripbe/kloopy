@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import linux_key_names, patch_window, qt_app  # noqa: E402
 from kloopy.custom_channel import (
     CustomFwConfig,
@@ -21,7 +22,6 @@ from kloopy.custom_channel import (
 from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2, model_for_usb
 from kloopy.hid_device import MockAplusDevice, MockPloopyDevice
 from kloopy.kde_mouse import (
-    KdeMouseSettings,
     MockKdeMouseBackend,
     scroll_factor_to_slider,
     slider_to_scroll_factor,
@@ -759,7 +759,7 @@ class ExtrasProtocolTests(unittest.TestCase):
         self.assertEqual(back.hardware.sensor_angle_deg, 170)
 
     def test_extras_profile_dict_roundtrip(self):
-        from kloopy.custom_channel import CustomFwConfig, ExtrasSettings
+        from kloopy.custom_channel import ExtrasSettings
 
         cfg = CustomFwConfig(extras=ExtrasSettings(straighten_pct=90, caps_trigger=2, layer_a=4))
         back = CustomFwConfig.from_dict(cfg.to_dict())
@@ -772,7 +772,7 @@ class ExtrasProtocolTests(unittest.TestCase):
     def test_v1_firmware_never_sees_extras(self):
         client, sent = self._capture_client()
         client.has_extras = False
-        from kloopy.custom_channel import CustomFwConfig, VAL_EXTRAS
+        from kloopy.custom_channel import VAL_EXTRAS
 
         client.write_all(CustomFwConfig(), save=False)
         self.assertFalse(any(a[2] == VAL_EXTRAS for a in sent if len(a) > 2))
@@ -1575,7 +1575,6 @@ class MacroEditorTests(unittest.TestCase):
 class RenameCompatibilityTests(unittest.TestCase):
     def test_old_profiles_and_config_dir(self) -> None:
         from unittest import mock
-        from kloopy.custom_channel import CustomFwConfig
         from kloopy.devices import MODEL_APLUS
         from kloopy import profiles as prof_mod
 
@@ -1818,7 +1817,6 @@ _no_hardware = None
 def setUpModule():
     global _no_hardware
     from unittest import mock
-    from kloopy import main_window
 
     _no_hardware = patch_window("list_connected_ploopy_devices", lambda: [])
     _no_hardware.start()
@@ -1941,7 +1939,9 @@ class PlatformSupportTests(unittest.TestCase):
         ]
         fake = types.SimpleNamespace(device=FakeDev, enumerate=lambda vid, pid: entries)
         with mock.patch.dict(sys.modules, {"hid": fake}), mock.patch.object(ps, "IS_LINUX", False), \
-                mock.patch.dict(os.environ, {"KLOOPY_HID_BACKEND": ""}):
+                mock.patch.dict(os.environ, {"KLOOPY_HID_BACKEND": ""}), \
+                mock.patch.object(hd, "_list_hidapi", safe_env.real_list_hidapi), \
+                mock.patch.object(hd, "_open_transport", safe_env.real_open_transport):
             self.assertEqual(hd.hid_backend(), "hidapi")
             found = hd.list_connected_ploopy_devices()
             self.assertEqual([d.path for d in found], ["\\\\?\\hid#raw"])
@@ -1999,7 +1999,6 @@ class PlatformSupportTests(unittest.TestCase):
         (reported from Windows: the whole pane ignored clicks and wheel); the KDE Mouse tab
         only exists on KDE."""
         from unittest import mock
-        from PyQt6.QtWidgets import QScrollArea
         from kloopy import platform_support as ps
         from kloopy.hid_device import MockPloopyDevice
         from kloopy.main_window import MainWindow
@@ -2027,7 +2026,7 @@ class PlatformSupportTests(unittest.TestCase):
 
         with mock.patch.dict(sys.modules, {"hid": None, "hidraw": None}), mock.patch.object(ps, "IS_LINUX", False):
             with self.assertRaisesRegex(hd.HidDeviceError, "pip install hidapi"):
-                hd._list_hidapi()
+                safe_env.real_list_hidapi()
 
 
 class FirmwareManagerTests(unittest.TestCase):
@@ -2054,7 +2053,7 @@ class FirmwareManagerTests(unittest.TestCase):
             # every button has a default and the base layer matches the button list
             self.assertEqual(len(m.factory_keymap[0]), m.cols)
             self.assertEqual(sorted(b.col for b in m.buttons), list(range(m.cols)))
-            self.assertIn(f"PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text(encoding="utf-8"))
+            self.assertIn("PK_DEVICE_TYPE", (repo / "firmware" / t.keymap_src / "config.h").read_text(encoding="utf-8"))
         self.assertEqual(fc.TARGETS["nano2"].uf2_name(stock=True), "stock-nano2.uf2")
 
     def test_recipe_fingerprint_and_files(self):
@@ -2233,7 +2232,6 @@ class DeviceSelectionMemoryTests(unittest.TestCase):
 
     def test_last_device_is_restored(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from unittest import mock
         from kloopy import main_window
         from kloopy.hid_device import DiscoveredDevice
         from kloopy.main_window import MainWindow
@@ -2282,7 +2280,7 @@ class TapHoldAndDeviceTests(unittest.TestCase):
     """Tap/hold slots (protocol, profiles, editor, picture) and the memory monitor."""
 
     def test_slot_protocol_and_profile_round_trip(self):
-        from kloopy.custom_channel import CustomChannelClient, CustomFwConfig, TapHoldSlot
+        from kloopy.custom_channel import CustomChannelClient, TapHoldSlot
         from kloopy.devices import MODEL_ADEPT
 
         dev = MockPloopyDevice(model=MODEL_ADEPT)
@@ -2390,7 +2388,6 @@ class ProfileNameTests(unittest.TestCase):
     def test_save_dialog_uses_prefix(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
-        from kloopy import main_window
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
@@ -2417,7 +2414,7 @@ class FlashCloseProtectionTests(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from unittest import mock
         from PyQt6.QtWidgets import QMessageBox
-        from kloopy import build_dialog, main_window
+        from kloopy import build_dialog
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
@@ -2599,7 +2596,7 @@ class BootGuardTests(unittest.TestCase):
         from kloopy import firmware_builder as fb
         from kloopy.custom_channel import BOOT_ARMED, BOOT_HOLDING, BOOT_TIMED_OUT
 
-        app = qt_app()
+        qt_app()
         states = iter([BOOT_ARMED, BOOT_HOLDING, BOOT_ARMED, BOOT_TIMED_OUT])
         asked = []
         with mock.patch.object(fb, "find_rp2_mount", lambda: None), \
@@ -2630,7 +2627,7 @@ class BootGuardTests(unittest.TestCase):
 
         from kloopy import build_dialog
 
-        app = qt_app()
+        qt_app()
         dlg = build_dialog.BuildFlashDialog(MODEL_ADEPT, reboot_to_bootloader=lambda: "off")
         dlg._request_boot()
         self.assertIn("built without the bootloader jump", dlg.log.toPlainText())
@@ -3438,7 +3435,7 @@ class LayerTransferTests(unittest.TestCase):
     """Export some layers to a layer file; import some layers (wheels and macros come along)."""
 
     def _profile_with_layer3(self):
-        from kloopy.custom_channel import CustomFwConfig, WHEEL_MODE_CUSTOM_KEYS
+        from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS
         from kloopy.keycodes import QK_MACRO
         from kloopy.macros import MacroSlot, MacroStep
         from kloopy.profiles import Profile
@@ -3553,7 +3550,6 @@ class LayerTransferTests(unittest.TestCase):
 
     def test_import_dialog_choices(self):
         from unittest import mock
-        from PyQt6.QtCore import Qt
         from kloopy import layer_views
         from kloopy.profiles import save_layout_json
         with tempfile.TemporaryDirectory() as tmp:

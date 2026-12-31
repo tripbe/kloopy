@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import main_window as mw
 from kloopy.custom_channel import CustomFwConfig, MoreSettings
 from kloopy.devices import MODEL_APLUS

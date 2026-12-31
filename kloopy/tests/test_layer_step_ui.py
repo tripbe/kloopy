@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 
 from kloopy import custom_channel as cc, custom_tabs  # noqa: E402

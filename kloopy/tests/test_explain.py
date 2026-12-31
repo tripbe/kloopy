@@ -10,6 +10,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
@@ -17,7 +18,8 @@ from PyQt6.QtWidgets import QAbstractButton, QLabel, QWidget  # noqa: E402
 
 from kloopy import help_window as hw  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
-from kloopy.explain import ACCELERATION, HelpButton, acceleration_factor, explanation  # noqa: E402
+from kloopy.explain import HelpButton, acceleration_factor, explanation  # noqa: E402
+from kloopy.help_window import ACCELERATION  # noqa: E402
 from kloopy.explain_pictures import (  # noqa: E402
     AccelerationPicture, BlindPicture, DragScrollPicture, GesturePicture, LongFlickPicture, MazePicture, Movie, SniperPicture,
     SpeedPicture)  # noqa: E402

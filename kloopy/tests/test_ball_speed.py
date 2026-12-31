@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import ball_speed as bs
 from kloopy.custom_channel import CustomFwConfig
 from kloopy.explain import acceleration_factor

@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import handedness as hand  # noqa: E402
 from kloopy.custom_channel import (  # noqa: E402
     WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_DISABLED, WHEEL_MODE_HORIZ_SCROLL, WHEEL_MODE_INHERIT, WHEEL_MODE_VERT_SCROLL,
@@ -149,6 +150,24 @@ class LayerDefaultsTests(unittest.TestCase):
         one = hand.layer_defaults(MODEL_APLUS, 1, left=False, stock=True)
         self.assertEqual((one.keys, one.name), (STOCK_LEFT_LAYER, "L1: Base (Left)"))
         self.assertEqual(hand.layer_defaults(MODEL_APLUS, 2, left=False, stock=True).keys[0], MIRROR_KEY)
+
+    def test_the_button_that_depends_on_the_firmware(self):
+        for name, col, ours, stock in (("adept", 3, 0x7E45, 0x7E01), ("nano2", 0, 0x7E4A, 0x7E01), ("aplus", 3, 0x7E45, 0x7E45)):
+            model = MODELS_BY_ID[name]
+            self.assertEqual(hand.layer_defaults(model, 0, left=False).keys[col], ours)
+            self.assertEqual(hand.layer_defaults(model, 0, left=False, stock=True).keys[col], stock)
+        self.assertEqual(hand.layer_defaults(MODELS_BY_ID["nano2"], 0, left=False, click_gesture=True).keys[0], 0x7E4E)
+        self.assertEqual(hand.layer_defaults(MODELS_BY_ID["nano2"], 0, left=False, stock=True, click_gesture=True).keys[0], 0x7E01)
+
+    def test_the_firmware_ships_the_same_buttons(self):
+        """The first layer in keymap.c, and what "Reset button map" writes."""
+        codes = {"MS_BTN1": 0xD1, "MS_BTN2": 0xD2, "MS_BTN3": 0xD3, "MS_BTN4": 0xD4, "MS_BTN5": 0xD5, "PKC_DRAG_SCROLL": 0x7E45,
+                 "PKC_GESTURE": 0x7E44, "TG(LAYER_CONTROL)": 0x5262}
+        for model in (MODEL_APLUS, MODELS_BY_ID["adept"]):
+            text = (FIRMWARE / f"{model.model_id}_kde" / "keymap.c").read_text(encoding="utf-8")
+            row = re.search(r"\] = PK_KEYS\((.*?)PK_GESTURE_CELLS_DEFAULT", text, re.S).group(1)
+            shipped = sorted(codes[k.strip()] for k in row.split(",") if k.strip())
+            self.assertEqual(shipped, sorted(hand.layer_defaults(model, 0, left=False).keys))
 
     def test_every_model_and_layer(self):
         for model in MODELS_BY_ID.values():

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from test_convert_system import L, M, W, setup
 
 from kloopy import convert_system as c

@@ -10,6 +10,7 @@ from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import dragged
 from kloopy.devices import MODEL_APLUS
 from kloopy.hid_device import MockPloopyDevice

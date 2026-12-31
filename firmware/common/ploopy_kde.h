@@ -16,6 +16,8 @@
  */
 #pragma once
 
+#include <stddef.h>
+
 #include QMK_KEYBOARD_H
 #include "pk_more.h"
 
@@ -92,6 +94,7 @@ enum aplus_custom_value_id {
 #    define PK_DPI_MAX 12000
 #endif
 /* Sniper may go below the sensor minimum: the difference is made up in software */
+#define PK_DEADZONE_MAX 512 /* as in the app */
 #ifndef PK_SNIPER_MIN
 #    define PK_SNIPER_MIN 100
 #endif
@@ -209,6 +212,21 @@ typedef struct __attribute__((packed)) {
 
 _Static_assert(sizeof(pk_config_t) <= EECONFIG_USER_DATA_SIZE, "pk_config_t exceeds EECONFIG_USER_DATA_SIZE");
 _Static_assert(sizeof(pk_config_t) <= 192, "pk_config_t must stay below the tap/hold slots at 192");
+/* Where the fields are on every trackball in use. A new field at the end changes only the size. */
+_Static_assert(sizeof(pk_config_t) == 191, "a new field at the end? Then this size, too");
+_Static_assert(PK_CONFIG_MAGIC == 0x50412B01UL, "another magic would drop everyone's settings");
+#define PK_STORED_AT(field, at) _Static_assert(offsetof(pk_config_t, field) == (at), #field " has moved")
+PK_STORED_AT(wheel_layers, 13);
+PK_STORED_AT(gesture_flags, 93);
+PK_STORED_AT(led_brightness, 111);
+PK_STORED_AT(hw_flags, 136);
+PK_STORED_AT(ext2_version, 157);
+PK_STORED_AT(keymap_layers, 178);
+PK_STORED_AT(led_pulse, 179);
+PK_STORED_AT(led_ext, 180);
+PK_STORED_AT(layer_fx, 185);
+PK_STORED_AT(dir_colors, 188);
+PK_STORED_AT(mode_idle, 190);
 
 #define LED_PULSE_STYLE_MASK  0x03
 #define LED_PULSE_BREATHE     1

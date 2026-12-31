@@ -42,6 +42,8 @@ typedef struct __attribute__((packed)) {
 } pk_th_table_t;
 
 _Static_assert(offsetof(pk_th_table_t, slots) == 8, "the slots stay where they are stored");
+_Static_assert(PK_TH_OFFSET == 192 && PK_TH_MAGIC == 0x50544831UL, "the slots stay where they are stored");
+_Static_assert(PK_TH_OFFSET + sizeof(pk_th_table_t) <= 288, "pk_more_t starts at 288");
 _Static_assert(sizeof(pk_th_slot_t) == 10, "pk_th_slot_t layout is part of the protocol");
 _Static_assert(PK_TH_OFFSET + sizeof(pk_th_table_t) <= EECONFIG_USER_DATA_SIZE,
                "tap/hold table does not fit the EEPROM user datablock");

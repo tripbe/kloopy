@@ -8,7 +8,6 @@ import os
 import re
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hud, platform_support, ring_icons as ri  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402

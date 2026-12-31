@@ -12,6 +12,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import firmware_builder as fb  # noqa: E402
 from kloopy import firmware_variants as fv  # noqa: E402
 from kloopy.devices import MODELS_BY_ID  # noqa: E402

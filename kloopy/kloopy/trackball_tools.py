@@ -68,8 +68,8 @@ class TrackballToolsMixin:
             QMessageBox.warning(
                 self,
                 "Bootloader Jump Failed",
-                "The trackball did not accept the bootloader command. This needs the custom "
-                "KDE firmware; on stock firmware: "
+                "The trackball did not accept the bootloader command, or it didn't answer: then try again. "
+                "This needs Kloopy's firmware; with Ploopy's own: "
                 + MANUAL_BOOT_STEPS.get(self.model.model_id, "hold its boot button while plugging it in.")
                 + BOOT_RESETS,
             )
@@ -91,7 +91,7 @@ class TrackballToolsMixin:
 
     def _add_firmware_file(self, path: Optional[Path] = None) -> None:
         """Keep a .uf2 file in the list on the Firmware page, without flashing it."""
-        from . import file_dialogs, firmware_list
+        from . import firmware_list
 
         if path is None:
             chosen = file_dialogs.open_file(
@@ -429,7 +429,7 @@ class TrackballToolsMixin:
 
         layout = self.device.key_layout
         if keymap is None and (self._is_left() or layout != US_LAYOUT) \
-                and self.keymap == meant_keymap(self.model.factory_keymap_list(len(self.keymap)), layout):
+                and self.keymap == meant_keymap([self._shipped(i).keys for i in range(len(self.keymap))], layout):
             # the new firmware's buttons are for the right hand and a US keyboard
             self._write_full_keymap([self._layer_defaults(i).keys for i in range(len(self.keymap))], hold=False,
                                     status_msg="Set the default button map for your hand and keyboard.")
@@ -455,14 +455,17 @@ class TrackballToolsMixin:
     def _request_bootloader(self) -> str:
         """Ask the trackball to enter its bootloader: "jump" (firmware from before the
         guard reboots at once), "confirm" (waits for a 2 s button hold on the trackball),
-        "off" (built without the jump) or "" (no custom firmware, or it refused)."""
+        "off" (built without the jump) or "" (no custom firmware, no answer, or it refused)."""
         if (
             not isinstance(self.device, PloopyDevice)
             or not self.device.connected
             or not self._has_custom_fw
         ):
             return ""
-        tel = CustomChannelClient(self.device.xfer).probe_telemetry()
+        try:
+            tel = CustomChannelClient(self.device.xfer).probe_telemetry(strict=True)
+        except HidDeviceError:
+            return ""  # not "jump": it may be one that waits for the hold
         mode = tel.boot_mode if tel else "jump"
         if mode == "off":
             return "off"

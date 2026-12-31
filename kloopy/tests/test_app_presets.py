@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kloopy"))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy.keycodes import parse_keycode  # noqa: E402
 from kloopy.profiles import load_layout_json  # noqa: E402
 

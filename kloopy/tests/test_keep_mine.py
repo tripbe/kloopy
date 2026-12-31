@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_preview_mode as base
 from PyQt6.QtWidgets import QMessageBox
 

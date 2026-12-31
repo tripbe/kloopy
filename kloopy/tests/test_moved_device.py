@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hid_device as h
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS
 

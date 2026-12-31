@@ -13,6 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtWidgets import QDialog, QMessageBox  # noqa: E402
 
@@ -31,7 +32,7 @@ from kloopy.left_hand import RestoreLayerDialog  # noqa: E402
 from kloopy.main_window import MainWindow  # noqa: E402
 from kloopy.shortcut_builder import KdeLayer3Dialog  # noqa: E402
 from kloopy.pages import BASIC, EXPERT  # noqa: E402
-from kloopy.profiles import Profile, ProfileStore, load_layout_json, save_layout_json  # noqa: E402
+from kloopy.profiles import ProfileStore, load_layout_json, save_layout_json  # noqa: E402
 from kloopy.saving import ON_SAVE  # noqa: E402
 
 T = 0x0001

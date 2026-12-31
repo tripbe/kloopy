@@ -41,10 +41,11 @@ class Comparison:
 
 
 def read_setup(device) -> Setup:
-    """Everything that can be copied, read from a connected trackball."""
+    """Everything that can be copied, read from a connected trackball. Raises HidDeviceError without an answer:
+    a trackball that says nothing isn't one without settings."""
     info = device.info
     client = CustomChannelClient(device.xfer)
-    tel = client.probe_telemetry()
+    tel = client.probe_telemetry(strict=True)
     raw = device.read_macros_raw(info.macro_count) if info.macro_count else b""
     used = b"".join(m + b"\0" for m in (raw.split(b"\0") + [b""] * info.macro_count)[:info.macro_count])
     return Setup(device.model, [list(r) for r in device.get_keymap()], used, info.macro_count, info.macro_buffer_size,
@@ -86,16 +87,16 @@ def write(source: Setup, device) -> str:
     """Put the setup on the trackball. Returns what didn't stick, in words; "" if everything did.
     Raises HidDeviceError when the trackball goes away: it may then hold a part of both setups."""
     wrong = []
+    client = CustomChannelClient(device.xfer)
+    # before anything is written: the client learns here what this firmware can store
+    tel = client.probe_telemetry(strict=True) if source.settings is not None else None
     device.set_keymap(source.keymap)
     if source.macros:
         device.write_macro_buffer(source.macros)
-    if source.settings is not None:
-        client = CustomChannelClient(device.xfer)
-        tel = client.probe_telemetry()  # the client learns here what this firmware can store
-        if tel is not None:
-            _written, lost = put_back(source.settings, client, tel)
-            if lost:
-                wrong.append(lost)
+    if tel is not None:
+        _written, lost = put_back(source.settings, client, tel)
+        if lost:
+            wrong.append(lost)
     if [list(r) for r in device.get_keymap()] != source.keymap:
         wrong.insert(0, "buttons")
     return ", ".join(wrong)

@@ -3,6 +3,7 @@
 import copy
 import unittest
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import convert_system as c
 from kloopy.custom_channel import MOD_LGUI, WHEEL_MODE_CUSTOM_KEYS, CustomFwConfig, TapHoldSlot
 from kloopy.devices import MODEL_APLUS, with_gesture_cells

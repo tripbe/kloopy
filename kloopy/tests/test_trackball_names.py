@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import trackball_names as tn
 from kloopy.devices import MODEL_APLUS
 from kloopy.hid_device import DiscoveredDevice

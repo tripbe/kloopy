@@ -12,6 +12,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import safe_env  # noqa: F401  before kloopy
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
