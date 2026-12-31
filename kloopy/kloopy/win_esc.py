@@ -105,7 +105,7 @@ class WinEscKey(QObject):
         self._soon = QTimer(self)  # `pressed` leads to release(), so not from inside the filter
         self._soon.setSingleShot(True)
         self._soon.timeout.connect(self._press)
-        self._digit_pressed: Optional[int] = None
+        self._waiting: list = []  # keys pressed since: "esc" or a layer number
 
     def grab(self) -> None:
         if self.ok and not self.held:
@@ -119,7 +119,6 @@ class WinEscKey(QObject):
         if esc and not self.held:
             self.grab()
         elif not esc and self.held:
-            self._soon.stop()
             self.held = False
             self._keys.give_back()
         digits = max(0, min(MAX_DIGITS, int(digits))) if self.ok and hasattr(self._keys, "take_digit") else 0
@@ -132,26 +131,26 @@ class WinEscKey(QObject):
 
     def release(self) -> None:
         self._soon.stop()
-        if self.held:
-            self.held = False
-            self._keys.give_back()
+        self._waiting = []
         self.take(False, 0)
 
     def _told(self, key: object = "esc") -> None:
         if key == "esc":
-            if self.held:
-                self._soon.start(0)
-        elif isinstance(key, int) and 0 <= key < self.digits:
-            self._digit_pressed = key
+            wanted = self.held
+        else:
+            wanted = isinstance(key, int) and 0 <= key < self.digits
+        if wanted:
+            self._waiting.append(key)
             self._soon.start(0)
 
     def _press(self) -> None:
-        n, self._digit_pressed = self._digit_pressed, None
-        if n is not None:
-            if 0 <= n < self.digits:
-                self.digit.emit(n)
-        elif self.held:
-            self.pressed.emit()
+        waiting, self._waiting = self._waiting, []
+        for key in waiting:  # in their order; one given back meanwhile doesn't count any more
+            if key == "esc":
+                if self.held:
+                    self.pressed.emit()
+            elif key < self.digits:
+                self.digit.emit(key)
 
     def stop(self) -> None:
         self.release()

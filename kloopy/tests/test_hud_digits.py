@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -200,6 +199,20 @@ class PressTests(_Base, unittest.TestCase):
         run_next()
         self.assertEqual(self.devs["a"].active_layer, 4)
 
+    def test_a_kept_press_isnt_for_another_trackballs_ring(self):
+        self.ctl._digit_busy = True
+        self.ctl.digit_pressed(3)  # meant for a
+        self.mode("a", on=False)
+        self.mode("b")
+        self.ctl._on_digit_done("a", 1, True, "")
+        self.assertEqual((self.devs["b"].active_layer, self.ctl._digit_busy), (0, False))
+
+    def test_the_same_key_again_after_a_failure(self):
+        self.ctl._digit_busy = True
+        self.ctl.digit_pressed(3)
+        self.ctl._on_digit_done("a", 3, False, "no answer")
+        self.assertEqual(self.devs["a"].active_layer, 3)
+
     def test_settings(self):
         self.assertFalse(hud.HudSettings().digits_choose_layer)
         self.assertTrue(hud.HudSettings.from_dict({"digits_choose_layer": True}).digits_choose_layer)
@@ -243,7 +256,33 @@ class KWinScriptTests(unittest.TestCase):
         k._kwin.call.assert_called_with("unloadScript", hud_esc.PLUGIN)  # all given back
 
 
+    def test_no_script_no_keys(self):
+        from PyQt6.QtCore import QObject, QTimer
+        k = hud_esc.KWinEscKey.__new__(hud_esc.KWinEscKey)
+        QObject.__init__(k)
+        self.addCleanup(k.deleteLater)
+        k.ok, k.held, k.digits, k.service = True, False, 0, "org.kloopy.HudEsc.p1"
+        k._bus, k._kwin, k._reload = mock.Mock(baseService=lambda: ":1.2"), mock.Mock(), QTimer(k)
+        k._write_script = mock.Mock(side_effect=OSError("disk full"))
+        with self.assertLogs("kloopy.hud", "WARNING"):
+            k.take(True, 4)
+        self.assertEqual((k.held, k.digits, k._reload.isActive()), (False, 0, False))
+
+
 class WindowsTests(unittest.TestCase):
+    def test_keys_pressed_quickly_all_count(self):
+        from kloopy import win_esc as we
+        k = we.WinEscKey(mock.Mock(take=lambda: True, take_digit=lambda n: True))
+        self.addCleanup(k.stop)
+        k.take(True, 3)
+        got = []
+        k.digit.connect(got.append)
+        k.pressed.connect(lambda: got.append("esc"))
+        for key in (0, 2, "esc"):
+            k._told(key)
+        app.processEvents()
+        self.assertEqual(got, [0, 2, "esc"])
+
     def test_keys_by_position_and_the_number_pad(self):
         from kloopy import win_esc as we
 
@@ -316,18 +355,19 @@ class MacTests(unittest.TestCase):
         from kloopy import mac_esc as me
         k, lib = self.key()
         k.take(True, 3)
+        ids = [me.DIGIT_ID + 2, me.DIGIT_ID, me.KEYPAD_ID, me.ESC_ID]
 
         def get_param(event, name, kind, actual, size, out_size, data):
-            ctypes_id = me._HotKeyID.from_address(data._obj and __import__("ctypes").addressof(data._obj))
-            ctypes_id.signature, ctypes_id.id = me.SIGNATURE, me.DIGIT_ID + 2
+            data._obj.signature, data._obj.id = me.SIGNATURE, ids.pop(0)
             return 0
         lib.GetEventParameter.side_effect = get_param
         got = []
         k.digit.connect(got.append)
         k.pressed.connect(lambda: got.append("esc"))
-        k._on_hot_key(None, 1, None)
+        for _ in range(4):
+            k._on_hot_key(None, 1, None)
         spin(20)
-        self.assertEqual(got, [2])
+        self.assertEqual(got, [2, 0, 0, "esc"])  # key 0 is layer 0, not Esc
 
 
 if __name__ == "__main__":

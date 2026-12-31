@@ -170,6 +170,9 @@ class KWinEscKey(QObject):
                                                           self.held, self.digits))
         except (OSError, ValueError) as exc:
             log.warning("The script for Esc can't be written: %s", exc)
+            self.held, self.digits = False, 0  # so the ring doesn't offer keys that do nothing
+            self._reload.stop()
+            self._kwin.call("unloadScript", PLUGIN)
             return
         self._kwin.call("unloadScript", PLUGIN)
         self._kwin.call("loadScript", str(self._script), PLUGIN)
@@ -186,8 +189,8 @@ class KWinEscKey(QObject):
             self._reload.stop()
             self._kwin.call("unloadScript", PLUGIN)
             return
-        self._load()
         self._reload.start()
+        self._load()
 
     def grab(self) -> None:
         self.take(True, self.digits)

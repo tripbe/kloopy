@@ -203,7 +203,7 @@ class HudController(QObject):
         self.esc = None
         self._esc_busy = False  # switching the gestures off after Esc: under way
         self._digit_busy = False  # a number key's layer switch: under way
-        self._digit_next: Optional[int] = None  # ... and a key pressed meanwhile
+        self._digit_next: Optional[tuple] = None  # ... and a key pressed meanwhile: (trackball, layer)
         # a ring held open (gestures without a held button): from open_held to close_held
         self._held: Optional[DeviceLink] = None
         self._held_layer = 0
@@ -328,7 +328,7 @@ class HudController(QObject):
         if info is not None and not 0 <= layer < info.layer_count:
             return
         if self._digit_busy:
-            self._digit_next = layer
+            self._digit_next = (link.key, layer)
             return
         self._digit_busy = True
 
@@ -354,8 +354,10 @@ class HudController(QObject):
         elif not ok:
             log.warning("A number key didn't switch the layer: %s", problem)
         pending, self._digit_next = self._digit_next, None
-        if pending is not None and pending != layer:
-            self.digit_pressed(pending)
+        if pending is None or (ok and pending == (key, layer)):
+            return
+        if self._held_link is not None and self._held_link.key == pending[0]:  # not on another one's ring
+            self.digit_pressed(pending[1])
 
     def esc_pressed(self) -> None:
         """Esc with the ring held open: switch the gestures off on the trackball (AUTO_OFF),

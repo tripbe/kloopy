@@ -99,7 +99,8 @@ class MacEscKey(QObject):
             got = _HotKeyID()
             if event and self._lib.GetEventParameter(event, PARAM_DIRECT, TYPE_HOT_KEY_ID, None,
                                                      ctypes.sizeof(got), None, ctypes.byref(got)) == 0:
-                key = key_of(got.id) or "esc"
+                known = key_of(got.id)
+                key = "esc" if known is None else known  # not `or`: key 0 is a layer, too
         except (AttributeError, OSError, ctypes.ArgumentError):
             pass
         # not inside macOS' own call: this may take the hot key away
