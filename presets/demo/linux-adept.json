@@ -277,10 +277,10 @@
       "fade": true,
       "pulse": {
         "style": "off",
-        "drag_scroll": true,
+        "drag_scroll": false,
         "gesture": false,
         "layers": false,
-        "sniper": true,
+        "sniper": false,
         "speed": "normal"
       },
       "idle_timeout_sec": 0,

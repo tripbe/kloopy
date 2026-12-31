@@ -13,6 +13,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   number, and the preview says so. A damaged file gives a message instead of an error report.
 - **Fixed: a macro with an empty key** could make a backup that Kloopy refused to load.
 - **LED colours come back exactly** from profiles and backups; some were a step off before.
+- **LED ring:** choosing a pulse now ticks Drag scroll and Sniper if no place was ticked, so that you see it. Until then no
+  place is ticked, as on the trackball itself.
 - **Fixed: a training that was cut off** always offers your settings from before, also on a trackball without a serial number.
 - **Gesture guide:** a damaged settings file now means off, and the old file is kept. Unexpected errors are written to its
   log instead of ending it. If its settings can't be saved, it says so.
