@@ -16,7 +16,9 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   change has to be flashed and tested); a plugin system for desktops and systems, and messages for buttons; themes
   and icons for the gesture ring. In the firmware: separate vertical speed and a steadier speed measurement for the
   acceleration (all below).
-- **0.9:** free, for one more large pre-release if it is needed.
+- **0.9** (started 2026-12-31): no new features, but a sound base. The findings of the full review after 0.8.9, more tests
+  (no test can reach real settings or a trackball any more), a linter in CI, and what comes out of testing 0.8.9 by hand.
+  All firmware changes come in one flash.
 - **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
 - **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
 - **Later:** other projects' firmware, firmware backup on Windows, a layer chosen by the system.
