@@ -392,8 +392,15 @@ class HudSettingsDialog(QDialog):
         self.lbl_esc_note = QLabel("While that ring is open, other programs don't get Esc.")
         self.lbl_esc_note.setWordWrap(True)
         form.addRow(self.lbl_esc_note)
-        for w in (self.chk_esc, self.lbl_esc_note):  # only where the guide can take Esc
-            form.setRowVisible(w, can_take_esc())
+        self.chk_digits = _check("Number keys choose the layer while the ring is held open", s.digits_choose_layer,
+                                 "For gestures without a held button: 0 to 7 switch that trackball to layer 0 to 7 "
+                                 "(only the layers it has). Ctrl+1 and the like keep working in other programs.")
+        form.addRow(self.chk_digits)
+        self.lbl_digits_note = QLabel("While that ring is open, other programs don't get these numbers.")
+        self.lbl_digits_note.setWordWrap(True)
+        form.addRow(self.lbl_digits_note)
+        for w in (self.chk_esc, self.lbl_esc_note, self.chk_digits, self.lbl_digits_note):
+            form.setRowVisible(w, can_take_esc())  # only where the guide can take keys
 
         self.chk_debug = _check("Write a debug log (hud.log in Kloopy's settings folder)", s.debug,
                                 "Every gesture and what the guide did with it, for finding out "
@@ -702,7 +709,8 @@ class HudSettingsDialog(QDialog):
                   "style": self.cmb_style, "centre_name": self.cmb_centre, "long_band": self.cmb_long,
                   "icons": self.cmb_icons, "layer_border": self.chk_border, "show_keys": self.chk_keys,
                   "text_size": self.sld_text, "tray_layer": self.chk_tray_layer, "theme": self.cmb_theme,
-                  "esc_closes": self.chk_esc, "held_faint": self.chk_faint}
+                  "esc_closes": self.chk_esc, "held_faint": self.chk_faint,
+                  "digits_choose_layer": self.chk_digits}
         return HudSettings(
             **{k: _read(w) for k, w in common.items()},
             **pt,
