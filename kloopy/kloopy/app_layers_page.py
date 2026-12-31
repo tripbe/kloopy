@@ -551,7 +551,7 @@ class AppLayersPage(QWidget):
         elif guide_start.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
             text, button = "Kloopy's background program does the switching, and it isn't running.", "Start it"
         elif self.rules.safe_keys and not self._win._no_trackball and not self._win._fw_has("has_terminal"):
-            text = "Safe shortcuts in a terminal need a newer firmware on this trackball. It is on the Firmware page."
+            text = "Safe shortcuts in a terminal aren't in this trackball's firmware: it is older, or was built without them. See the Firmware page."
         elif not self._win._no_trackball and not self._win._fw_has("can_set_layer"):
             text = "The firmware on this trackball can't switch layers from the computer. A newer one is on the " \
                    "Firmware page."

@@ -16,11 +16,17 @@
  *   reply   [3] lease granted (0 also when the list isn't valid: then nothing is protected)
  * Only keys with a modifier can be named, without telling left and right modifiers apart.
  * Advertised by PK_CAP4_TERMINAL in VAL_INFO byte 18.
+ *
+ * Build option PK_OPT_TERMINAL (on by default): 0 leaves all of it out, and keys go straight through.
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#ifndef PK_OPT_TERMINAL
+#    define PK_OPT_TERMINAL 1
+#endif
 
 #define PK_CAP4_TERMINAL 0x80 /* VAL_INFO byte 18: VAL_TERMINAL */
 #define PK_TERM_MAX_LEASE_S 30
@@ -28,9 +34,16 @@
 #define PK_TERM_BLOCKS 9
 #define PK_TERM_TELL_MS 500 /* PK_EVT_HELD_BACK at most this often (a drag action repeats) */
 
+#if PK_OPT_TERMINAL
+#define PK_CAP4_TERMINAL_IF_BUILT PK_CAP4_TERMINAL
 void pk_terminal_request(uint8_t *data); /* the 32-byte VIA buffer, replied in place */
 /* A key about to be tapped: itself, another one, or KC_NO to send nothing. */
 uint16_t pk_terminal_key(uint16_t kc);
 /* A key pressed or released: true if it was dealt with here. A release always matches its press,
  * whatever came to the front meanwhile. */
 bool pk_terminal_process(uint16_t kc, bool pressed);
+#else
+#define PK_CAP4_TERMINAL_IF_BUILT 0
+static inline uint16_t pk_terminal_key(uint16_t kc) { return kc; }
+static inline bool pk_terminal_process(uint16_t kc, bool pressed) { (void)kc; (void)pressed; return false; }
+#endif

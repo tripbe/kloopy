@@ -2,6 +2,8 @@
  * Terminal protection; see pk_terminal.h. */
 #include "pk_terminal.h"
 
+#if PK_OPT_TERMINAL
+
 #include "quantum.h"
 #include "pk_events.h"
 
@@ -112,3 +114,5 @@ bool pk_terminal_process(uint16_t kc, bool pressed) {
     }
     return true; /* more held at once than there are fingers for: nothing is sent */
 }
+
+#endif /* PK_OPT_TERMINAL */

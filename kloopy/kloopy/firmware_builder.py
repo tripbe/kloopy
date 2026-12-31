@@ -79,6 +79,13 @@ BUILD_OPTIONS: List[BuildOption] = [
         macro="PK_OPT_GESTURE_EVENTS",
     ),
     BuildOption(
+        "terminal", "Safe shortcuts in a terminal", True,
+        "While a terminal is in front, the trackball can copy with Ctrl+Shift+C instead of stopping the program "
+        "with Ctrl+C, and hold back Ctrl+X, Z, D, S and W. You switch it on under Layers for programs. Takes no "
+        "settings memory. Off = left out of the firmware.",
+        macro="PK_OPT_TERMINAL",
+    ),
+    BuildOption(
         "hires_scroll", "Hi-res scrolling", True,
         "Wheel reports in fractions of a notch (smooth scrolling on KDE). Off = classic "
         "notches everywhere; drag-scroll divisors then act ~120x stronger, retune them.",

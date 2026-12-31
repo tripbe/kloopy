@@ -128,7 +128,7 @@ class AppLayersPageTests(unittest.TestCase):
         self.dev.terminal_supported = False
         self.win.custom_fw_panel.telemetry = self.win.custom_fw_panel.client.probe_telemetry()
         d.show_problem()
-        self.assertIn("newer firmware", d.lbl_problem.text())
+        self.assertIn("built without them", d.lbl_problem.text())
         d.chk_safe.click()
         self.assertFalse(load_rules().wanted)
 

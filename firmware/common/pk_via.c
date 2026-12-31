@@ -110,7 +110,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 write_u16_be(&data[14], PK_DPI_MIN);
                 write_u16_be(&data[16], PK_DPI_MAX);
                 /* build-time options (Build & Flash dialog) */
-                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT | PK_CAP4_TERMINAL
+                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT | PK_CAP4_TERMINAL_IF_BUILT
 #ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
                            | 0x01
 #endif
@@ -229,9 +229,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 pk_events_request(data);
                 break;
 #endif
+#if PK_OPT_TERMINAL
             case VAL_TERMINAL:
                 pk_terminal_request(data);
                 break;
+#endif
             case VAL_SYSINFO:
                 pk_sysinfo_get(data);
                 break;

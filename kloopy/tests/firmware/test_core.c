@@ -545,6 +545,16 @@ static int terminal(uint8_t secs) {
     return d[0] == id_custom_get_value ? d[3] : -1;
 }
 
+#if !PK_OPT_TERMINAL
+static void shortcuts_in_a_terminal(void) { /* built without it: not offered, and every key is itself */
+    boot();
+    uint8_t info[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_INFO};
+    via_custom_value_command_kb(info, 32);
+    CHECK(!(info[18] & PK_CAP4_TERMINAL));
+    CHECK(terminal(10) == -1);
+    CHECK(pk_terminal_key(C(KC_C)) == C(KC_C) && !pk_terminal_process(C(KC_X), true));
+}
+#else
 static void shortcuts_in_a_terminal(void) {
     boot();
     uint8_t info[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_INFO};
@@ -609,6 +619,7 @@ static void shortcuts_in_a_terminal(void) {
     CHECK(terminal(0) == 0 && pk_bootguard_state() == PK_BOOT_ARMED);
     send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
 }
+#endif
 
 int main(void) {
     shortcuts_in_a_terminal();

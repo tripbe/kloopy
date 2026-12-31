@@ -31,6 +31,14 @@ class ListTests(unittest.TestCase):
         self.assertIn(f"VAL_TERMINAL     = 0x{cc.VAL_TERMINAL:02X}", text)
         self.assertIn(f"PK_EVT_HELD_BACK     = 0x{cc.EVT_HELD_BACK:02X}", (FIRMWARE / "pk_events.h").read_text())
 
+    def test_build_option(self):
+        from kloopy import firmware_builder as fb, firmware_manager as fm
+        self.assertIs(fb.OPTIONS_BY_KEY["terminal"].default, True)
+        self.assertIn("#define PK_OPT_TERMINAL 0", fb.render_header({"terminal": False}))
+        ids = [fm.Recipe("r", "nano2", "kloopy", o).recipe_id for o in ({}, {"terminal": True}, {"terminal": False})]
+        self.assertEqual(ids[0], ids[1])  # existing recipes keep their fingerprint
+        self.assertNotEqual(ids[0], ids[2])
+
     def test_names_fit_their_keys(self):
         from kloopy.keycodes import parse_keycode
         self.assertEqual([tk.name_of(i) for i in range(len(tk.BLOCKED))],
