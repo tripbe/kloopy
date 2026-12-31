@@ -20,6 +20,7 @@ from kloopy.custom_channel import (
     qmk_hs_to_hex,
 )
 from kloopy.devices import ALL_MODELS, MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2, model_for_usb
+from kloopy.firmware_manager import Recipe as fm_recipe
 from kloopy.hid_device import MockAplusDevice, MockPloopyDevice
 from kloopy.kde_mouse import (
     MockKdeMouseBackend,
@@ -1007,7 +1008,8 @@ class FirmwareBuilderTests(unittest.TestCase):
         fb = self.fb
         app = qt_app()
         uf2 = self.repo / fb.uf2_path(MODEL_NANO2).name
-        uf2.write_bytes(self._uf2())  # the dialog checks built firmware too
+        # the dialog checks built firmware too
+        uf2.write_bytes(self._uf2(recipe=fm_recipe("", MODEL_NANO2.model_id)))
         mnt = self.repo / "RPI-RP2"
         mnt.mkdir()
         rebooted = []
@@ -1079,13 +1081,15 @@ class FirmwareBuilderTests(unittest.TestCase):
             app.processEvents()
 
     @staticmethod
-    def _uf2(family=0xE48BFF56, blocks=3) -> bytes:
+    def _uf2(family=0xE48BFF56, blocks=3, recipe=None) -> bytes:
+        """A small UF2 file; `recipe`: with the mark of the recipe it was built from, as Kloopy's firmware has."""
         import struct
 
+        mark = b"" if recipe is None else b"KLRI" + struct.pack("<I", recipe.recipe_id)
         out = b""
         for i in range(blocks):
             head = struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + 256 * i, 256, i, blocks, family)
-            out += head + bytes(476) + struct.pack("<I", 0x0AB16F30)
+            out += head + (mark if i == 0 else b"").ljust(476, b"\0") + struct.pack("<I", 0x0AB16F30)
         return out
 
     def test_inspect_uf2(self):
@@ -1711,7 +1715,7 @@ class ReviewFixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             uf2 = tmp / "fw.uf2"
-            uf2.write_bytes(FirmwareBuilderTests._uf2())
+            uf2.write_bytes(FirmwareBuilderTests._uf2(recipe=fm_recipe("", MODEL_NANO2.model_id)))
             mnt = tmp / "RPI-RP2"
             mnt.mkdir()
             disc = DiscoveredDevice(path="/dev/fake", model=MODEL_NANO2, hid_name="Nano 2", vid=0x5043, pid=0x4CE5)

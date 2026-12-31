@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077  # the backup is the user's own
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Usage: flash-firmware.sh [DEVICE] [--factory|--stock]   (default: aplus)
@@ -76,7 +77,8 @@ find_rp2() {
   local candidate
   # /proc/mounts escapes spaces as \040; read line by line so paths with spaces survive
   while IFS= read -r candidate; do
-    if [[ -n "$candidate" && -d "$candidate" && -f "$candidate/INFO_UF2.TXT" ]]; then
+    if [[ -n "$candidate" && -d "$candidate" && -f "$candidate/INFO_UF2.TXT" ]] \
+       && grep -q "^Board-ID: *RPI-RP2" "$candidate/INFO_UF2.TXT"; then  # not a Pico 2 or another chip
       echo "$candidate"
       return 0
     fi
@@ -154,6 +156,7 @@ if [[ -n "$PRE_MNT" ]]; then
   fi
 fi
 
+CONNECTED="$(ploopy_count)"  # one of them has to leave before a drive can be its bootloader
 echo "Waiting for $DEVICE in RP2040 bootloader mode (RPI-RP2)..."
 echo "  (Already on custom firmware? Use 'Reboot into Bootloader' in the configurator instead.)"
 for i in "${!BOOT_STEPS[@]}"; do
@@ -167,6 +170,14 @@ for _ in {1..60}; do
       echo "More than one bootloader drive is connected, so it isn't clear which is the trackball's." >&2
       echo "Nothing was flashed. Unplug the other devices and run this again." >&2
       exit 1
+    fi
+    if [[ -z "$PRE_MNT" ]] && (( $(ploopy_count) >= CONNECTED )); then
+      echo "A bootloader drive appeared at $MNT, but no Ploopy trackball was seen to leave." >&2
+      echo "It may belong to another device; firmware for the wrong board can damage it." >&2
+      if ! ask "Copy the $DEVICE firmware to it anyway?"; then
+        echo "Cancelled. Nothing was flashed." >&2
+        exit 1
+      fi
     fi
     echo "Found RP2040 bootloader at $MNT — copying $(basename "$TARGET_UF2") ..."
     BEFORE="$(ploopy_count)"

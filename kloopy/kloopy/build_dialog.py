@@ -532,7 +532,7 @@ class BuildFlashDialog(BuildPagesMixin, RecipesMixin, BootHoldMixin, QDialog):
             found = fb.check_firmware_file(uf2, self.model)
             self._sha, self._want_recipe, self._built = found.sha256, found.recipe_id or 0, found.built
             want = self._build_recipe.recipe_id if self._build_recipe is not None and not self._expect_stock else None
-            if want is not None and found.recipe_id not in (None, want):
+            if want is not None and found.recipe_id != want:
                 raise ValueError(
                     "it has other options than the ones chosen here. "
                     + ("Your copy of Kloopy on GitHub is probably older than this Kloopy and doesn't know one of them. "
