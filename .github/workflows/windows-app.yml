@@ -19,6 +19,7 @@ permissions:
 jobs:
   installer:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -31,9 +32,9 @@ jobs:
         run: |
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
           if (-not $iscc) { choco install innosetup --version 6.7.1 -y --no-progress }
-      - name: Build app and installer
+      - name: Build app and installer (ci.yml runs the tests; the script tries the finished app)
         shell: pwsh
-        run: packaging/windows/build.ps1 -Python python
+        run: packaging/windows/build.ps1 -Python python -SkipTests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kloopy-windows-installer

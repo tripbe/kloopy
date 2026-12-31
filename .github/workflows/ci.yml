@@ -80,6 +80,11 @@ jobs:
           key: qmk-${{ hashFiles('.github/scripts/fetch-qmk.sh') }}
       - name: Fetch pinned QMK and drashna modules
         run: bash .github/scripts/fetch-qmk.sh qmk_firmware
+      - name: Pins and button order in the keymaps match QMK
+        working-directory: kloopy
+        env:
+          QMK_DIR: ${{ github.workspace }}/qmk_firmware
+        run: PYTHONPATH=.:tests python3 -m unittest test_keymaps_match_qmk
       - name: Build
         run: |
           for d in aplus nano2 adept classic thumb mouse; do

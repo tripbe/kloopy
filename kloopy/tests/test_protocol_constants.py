@@ -1,6 +1,7 @@
 """The numbers the firmware and the app share (ids, bits, keycodes): read from the firmware's headers by a C
 compiler and compared with custom_channel.py and keycodes.py. Skipped without a C compiler."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -33,6 +34,13 @@ def firmware_names() -> tuple:
     enums = {n for body in re.findall(r"\benum\b[^{;]*\{(.*?)\}", text, flags=re.S)
              for n in re.findall(r"(?:^|,)\s*([A-Z]\w+)", body)}
     return set(re.findall(r"^\s*#\s*define\s+(\w+)\s+\S", text, flags=re.M)), enums
+
+
+class CompilerTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS"), "only there it must be installed")
+    def test_ci_has_one(self):
+        """Without a C compiler every test of the firmware's code is skipped: that must not go unnoticed."""
+        self.assertIsNotNone(CC)
 
 
 @unittest.skipIf(CC is None, "no C compiler")
