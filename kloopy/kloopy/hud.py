@@ -1932,6 +1932,10 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     elif mode == "xwayland":
         platform_support.set_own_env("QT_QPA_PLATFORM", "xcb")  # an X11 window: on top, unfocused, placeable
     app = QApplication([sys.argv[0], *qt_args])
+    from . import wheel_guard
+
+    wheel_guard.install(app)  # the settings window opens in this process on Windows and macOS
+    app.aboutToQuit.connect(lambda: wheel_guard.remove(app))
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
     app.setQuitOnLastWindowClosed(False)

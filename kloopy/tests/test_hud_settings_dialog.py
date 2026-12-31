@@ -40,6 +40,28 @@ class HudSettingsDialogTests(unittest.TestCase):
                                  start=lambda: self.started.append(True),
                                  trackballs=lambda s: list(trackballs))  # never the real ones
 
+    def test_it_fits_a_small_screen(self):
+        """Save was out of reach on a low screen: the settings scroll, the preview and the buttons stay."""
+        from PyQt6.QtCore import QPoint, QSize
+        from PyQt6.QtWidgets import QApplication, QDialogButtonBox
+        from kloopy import hud_settings_dialog as hsd
+
+        for room, scrolls in ((QSize(1081, 494), True), (QSize(2000, 2000), False)):  # 1920 x 1080 at 175 %
+            with self.subTest(room), mock.patch.object(
+                    hsd, "fits_screen", lambda _w, w, h: QSize(min(w, room.width()), min(h, room.height()))):
+                d = self._dialog(trackballs=self.TWO)
+                self.addCleanup(d.deleteLater)
+                d.show()
+                QApplication.processEvents()
+                self.assertLessEqual(d.height(), room.height())
+                self.assertEqual(d.scroll.verticalScrollBar().maximum() > 0, scrolls)
+                for w in (d.preview, d.findChild(QDialogButtonBox)):
+                    self.assertLessEqual(w.mapTo(d, QPoint(0, w.height())).y(), d.height())
+                last = d.chk_debug
+                d.scroll.ensureWidgetVisible(last)
+                self.assertTrue(d.scroll.viewport().rect().contains(last.mapTo(d.scroll.viewport(), last.rect().center())))
+                d.close()
+
     # -- settings per trackball --
 
     TWO = (("SER-A", "Desk (A+)"), ("SER-B", "Travel (A+)"))

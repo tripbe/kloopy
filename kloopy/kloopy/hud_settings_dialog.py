@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support, ring_themes
+from .fitting import HeightScroll, fits_screen
 from .hud_preview import GuidePreview
 from .hud_esc import can_take_esc
 from .hud_settings import PER_TRACKBALL_KEYS, HudSettings, load_settings, save_settings
@@ -175,7 +176,10 @@ class HudSettingsDialog(QDialog):
             "events (Build & Flash: “On-screen gesture guide support”)."
         )
         intro.setWordWrap(True)
-        lay.addWidget(intro)
+        inside = QWidget()  # scrolls where the screen is too low for all of it
+        page = QVBoxLayout(inside)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.addWidget(intro)
 
         form = QFormLayout()
         self._form = form
@@ -410,11 +414,14 @@ class HudSettingsDialog(QDialog):
         side = QVBoxLayout()
         side.addWidget(self.preview)
         side.addStretch(1)
+        page.addLayout(form)
+        page.addStretch(1)
+        self.scroll = HeightScroll(inside, wrapped=True)
         both = QHBoxLayout()
-        both.addLayout(form, 1)
+        both.addWidget(self.scroll, 1)
         both.addSpacing(12)
-        both.addLayout(side)
-        lay.addLayout(both)
+        both.addLayout(side)  # the preview stays in view, and so do the buttons below
+        lay.addLayout(both, 1)
         for cmb in (self.cmb_style, self.cmb_centre, self.cmb_icons, self.cmb_long, self.cmb_theme):
             cmb.currentIndexChanged.connect(self._update_preview)
         for sld in (self.sld_opacity, self.sld_text):
@@ -448,6 +455,12 @@ class HudSettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+        # everything in view where there is room for it
+        hint, area = self.sizeHint(), self.scroll.sizeHint()
+        width = max(hint.width(), self.minimumSizeHint().width())
+        content = page.minimumHeightForWidth(inside.minimumSizeHint().width())
+        others = max(hint.height() - max(area.height(), side.sizeHint().height()), 0)
+        self.resize(fits_screen(self, width, others + max(content, side.sizeHint().height())))
 
     def _per_trackball_controls(self) -> Dict[str, Tuple[Callable[[], object], Callable[[object], None], QWidget]]:
         """The controls a trackball can have its own value for: key -> (read, write, the widget

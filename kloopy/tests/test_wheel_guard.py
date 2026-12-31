@@ -91,6 +91,13 @@ class WheelGuardTests(unittest.TestCase):
         source = inspect.getsource(kloopy_app)
         self.assertEqual(source.count("QApplication(["), source.count("wheel_guard.install(app)"))
 
+    def test_the_guides_process_has_it_too(self):
+        """On Windows and macOS its tray opens the settings window in that process."""
+        from kloopy import hud
+        source = inspect.getsource(hud.build_hud)
+        self.assertEqual((source.count("QApplication(["), source.count("wheel_guard.install(app)")), (1, 1))
+        self.assertIn("aboutToQuit.connect(lambda: wheel_guard.remove(app))", source)
+
 
 if __name__ == "__main__":
     unittest.main()
