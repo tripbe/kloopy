@@ -206,7 +206,8 @@ def decode_macro(data: bytes) -> List[MacroStep]:
         op = data[i + 1] if i + 1 < len(data) else 0
         if op in (SS_TAP, SS_DOWN, SS_UP) and i + 2 < len(data):
             kind = {SS_TAP: "tap", SS_DOWN: "down", SS_UP: "up"}[op]
-            steps.append(MacroStep(kind, data[i + 2]))
+            if data[i + 2] != 0x01:  # "transparent" does nothing here, and no step may hold it
+                steps.append(MacroStep(kind, data[i + 2]))
             i += 3
         elif op == SS_DELAY:
             j = i + 2

@@ -58,6 +58,8 @@ class DeviceModel:
     gesture_cells_col: int = -1
     # For the left hand: the button on the other side of each real button; () = no left-hand mode
     mirror_cols: Tuple[int, ...] = ()
+    # Where Ploopy's own firmware has another key on layer 0: (cell, keycode)
+    stock_keys: Tuple[Tuple[int, int], ...] = ()
 
     @property
     def real_cols(self) -> int:
@@ -157,7 +159,7 @@ ADEPT_LAYER_NAMES: Tuple[str, ...] = (
 )
 
 ADEPT_FACTORY_KEYMAP: Tuple[Tuple[int, ...], ...] = (
-    (0x00D1, 0x00D4, 0x00D5, 0x7E01, 0x00D2, 0x00D3),  # L0 Base
+    (0x00D1, 0x00D4, 0x00D5, 0x7E45, 0x00D2, 0x00D3),  # L0 Base
     (0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001),
     (0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001),
     (0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001),
@@ -196,6 +198,7 @@ MODEL_ADEPT = DeviceModel(
     sensor="PMW3360",
     sensor_dpi_range=(100, 12000),
     fw_device_type=0x03,
+    stock_keys=((3, 0x7E01),),
 )
 
 # ---------------------------------------------------------------------------
@@ -220,7 +223,7 @@ NANO2_LAYER_NAMES: Tuple[str, ...] = (
     "L7: Custom 7",
 )
 
-NANO2_FACTORY_KEYMAP: Tuple[Tuple[int, ...], ...] = ((0x7E01,),) + tuple((0x0001,) for _ in range(7))
+NANO2_FACTORY_KEYMAP: Tuple[Tuple[int, ...], ...] = ((0x7E4A,),) + tuple((0x0001,) for _ in range(7))
 
 MODEL_NANO2 = DeviceModel(
     model_id="nano2",
@@ -242,6 +245,7 @@ MODEL_NANO2 = DeviceModel(
     sensor="PAW3222",
     sensor_dpi_range=(480, 4020),
     fw_device_type=0x02,
+    stock_keys=((0, 0x7E01),),
 )
 
 

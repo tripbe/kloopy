@@ -1,12 +1,13 @@
 """Copying one trackball's setup to another."""
 
 import unittest
+from unittest import mock
 
 import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import trackball_copy as tc
 from kloopy.custom_channel import CustomChannelClient, TapHoldSlot
 from kloopy.devices import MODEL_ADEPT, MODEL_APLUS
-from kloopy.hid_device import HidDeviceError, MockPloopyDevice
+from kloopy.hid_device import CMD_CUSTOM_GET_VALUE, DeviceRejected, HidDeviceError, MockPloopyDevice
 from kloopy.keycodes import parse_keycode as K
 from kloopy.macros import encode_buffer, steps_for_keycode
 
@@ -25,6 +26,39 @@ def configured(**kw):
         cfg.more.dragact_pause_ms, cfg.more.gesture_layers = 200, [3]
     client.write_all(cfg)
     return dev
+
+
+class NoAnswerTests(unittest.TestCase):
+    """The trackball's settings don't answer: that isn't a trackball without settings."""
+
+    def test_silence_stops_the_copy(self):
+        source, b = tc.read_setup(configured()), MockPloopyDevice(model=MODEL_APLUS)
+        before = b.get_keymap()
+        real = b.xfer
+
+        def silent(cmd, *args, **kw):
+            if cmd == CMD_CUSTOM_GET_VALUE:
+                raise HidDeviceError("no answer")
+            return real(cmd, *args, **kw)
+
+        with mock.patch.object(b, "xfer", silent):
+            with self.assertRaises(HidDeviceError):
+                tc.read_setup(b)
+            with self.assertRaises(HidDeviceError):
+                tc.write(source, b)
+        self.assertEqual(b.get_keymap(), before)
+
+    def test_ploopys_own_firmware_has_none(self):
+        b = MockPloopyDevice(model=MODEL_APLUS)
+        real = b.xfer
+
+        def refuses(cmd, *args, **kw):
+            if cmd == CMD_CUSTOM_GET_VALUE:
+                raise DeviceRejected("no")
+            return real(cmd, *args, **kw)
+
+        with mock.patch.object(b, "xfer", refuses):
+            self.assertIsNone(tc.read_setup(b).settings)
 
 
 class TrackballCopyTests(unittest.TestCase):

@@ -119,10 +119,16 @@ def is_old_left_layer(profile) -> bool:
                                                   (WHEEL_MODE_INHERIT, WHEEL_MODE_INHERIT)))
 
 
-def layer_defaults(model, layer: int, left: bool, stock: bool = False) -> LayerDefaults:
+def layer_defaults(model, layer: int, left: bool, stock: bool = False, click_gesture: bool = False) -> LayerDefaults:
     """What a layer is like as the firmware ships it, for the chosen hand. stock: Ploopy's own
-    firmware, where layer 1 is the left-handed base layer and layer 2 has the key for it."""
+    firmware, where layer 1 is the left-handed base layer and layer 2 has the key for it.
+    click_gesture: Kloopy's firmware for the Nano 2 built with "click, hold for gestures"."""
     keys = model.factory_keymap_list(layer + 1)[layer]
+    if stock and layer == 0:
+        for col, kc in model.stock_keys:
+            keys[col] = kc
+    elif click_gesture and layer == 0 and model.model_id == "nano2":
+        keys[0] = 0x7E4E  # PKC_CLICK_GESTURE
     if stock and model.mirror_cols:
         if layer == 1:
             keys[:len(STOCK_LEFT_LAYER)] = STOCK_LEFT_LAYER
