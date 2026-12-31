@@ -36,6 +36,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   ring is open.
 - **Fixed: "Layers for programs" got stuck on a layer with ball gestures.** Once the ball had moved there, leaving the
   program didn't switch back.
+- **Layers for programs:** when you rename a layer that programs switch to, Kloopy asks whether they should use the new name.
+  Before, they stopped switching without a word.
 - **Gesture guide with two trackballs.** A ring held open on one no longer hides the other's gestures. When "Layers for
   programs" switches several trackballs at once, a gesture ring opens only on the one you use, and there is one message.
 - **Windows: helper programs come from the usual places only.** Kloopy starts programs such as git or Docker for building

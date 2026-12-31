@@ -28,7 +28,7 @@ import unicodedata
 import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Tuple, Union
+from typing import List, Dict, Iterable, Optional, Tuple, Union
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 
@@ -164,6 +164,12 @@ def save_rules(rules: AppRules, path: Optional[Path] = None) -> None:
     clean = asdict(rules_from_dict(asdict(rules)))
     platform_support.make_private(path.parent)
     platform_support.write_file(path, json.dumps(clean, indent=2, ensure_ascii=False) + "\n")
+
+
+def apps_on(rules: AppRules, name: str) -> List[str]:
+    """The programs whose rule means the layer with this name."""
+    want = name.strip().casefold()
+    return [a for a, layer in rules.apps.items() if isinstance(layer, str) and layer.strip().casefold() == want]
 
 
 def switching_wanted(path: Optional[Path] = None) -> bool:

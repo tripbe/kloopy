@@ -51,6 +51,38 @@ class AppLayersPageTests(unittest.TestCase):
         self.status = None  # an older guide, or one that never ran
         self.started = []
 
+    def rename(self, idx, name, answer):
+        """Rename a layer; returns the questions asked."""
+        yes = alp.QMessageBox.StandardButton.Yes if answer else alp.QMessageBox.StandardButton.No
+        with mock.patch("kloopy.layer_actions.QInputDialog.getText", return_value=(name, True)), \
+                mock.patch("kloopy.layer_actions.QMessageBox.question", return_value=yes) as asked:
+            self.win._rename_layer(idx)
+        return [c.args[2] for c in asked.call_args_list]
+
+    def test_a_renamed_layer_asks_about_its_programs(self):
+        hud_apps.save_rules(hud_apps.AppRules(apps={"chrome": "Browsing", "firefox": "browsing", "vlc": "Media"}, delay_ms=700))
+        self.rename(4, "Browsing", False)
+        self.assertEqual(self.rename(4, "BROWSING", True), [])  # the same name to the guide
+        asked = self.rename(4, "VLC", False)
+        self.assertIn("2 programs switch", asked[0])
+        self.assertEqual(hud_apps.load_rules().apps["chrome"], "Browsing")  # No: as it was
+        self.rename(4, "Browsing", False)
+        self.assertEqual(len(self.rename(4, "Web", True)), 1)
+        rules = hud_apps.load_rules()
+        self.assertEqual((rules.apps, rules.delay_ms), ({"chrome": "Web", "firefox": "Web", "vlc": "Media"}, 700))
+        self.rename(4, "", True)  # back to the default name: by its number
+        self.assertEqual(hud_apps.load_rules().apps["chrome"], 4)
+
+    def test_no_question_when_nothing_is_lost(self):
+        hud_apps.save_rules(hud_apps.AppRules(apps={"chrome": "Browsing"}))
+        self.rename(3, "Browsing", False)
+        self.rename(4, "Browsing", False)
+        self.assertEqual(self.rename(4, "VLC", True), [])  # layer 3 still has that name
+        self.assertEqual(self.rename(5, "Editing", True), [])  # no program uses layer 5
+        self.path.write_text("{", encoding="utf-8")
+        self.assertEqual(self.rename(3, "Else", True), [])  # a damaged file is left alone
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{")
+
     def open(self):
         d = AppLayersPage(self.win, running=lambda: self.running, status=lambda: self.status,
                           start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
