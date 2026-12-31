@@ -180,9 +180,13 @@ def make_private(folder: Path) -> None:
 
 
 def private_run_dir() -> Path:
-    """Linux, macOS: a folder only this user can enter, for the sockets of running Kloopy windows."""
+    """A folder only this user can enter, for what running Kloopy programs tell each other: the guide's status
+    and, on Linux and macOS, their sockets. On Windows the user's profile is private already, see make_private."""
     run = os.environ.get("XDG_RUNTIME_DIR")
     folder = Path(run) / "kloopy" if run and os.path.isabs(run) else cache_base_dir() / "kloopy" / "run"
+    if not hasattr(os, "getuid"):  # Windows: no user numbers or permission bits
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = os.lstat(folder)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():

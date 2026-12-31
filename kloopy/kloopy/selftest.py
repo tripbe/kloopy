@@ -80,7 +80,7 @@ def _guide(app, home: Path) -> str:
     from .custom_channel import GESTURE_NONE
     from .devices import MODEL_NANO2
     from .hid_device import MockPloopyDevice
-    from .hud_apps import AppRules
+    from .hud_apps import STATE_ON, AppRules, read_status, write_status
 
     dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
 
@@ -119,6 +119,9 @@ def _guide(app, home: Path) -> str:
         ctl.app_in_front(("selftest-program",))
         if dev.active_layer != 3:
             raise RuntimeError("switching by program didn't switch the layer")
+        write_status(STATE_ON)  # as the guide does when it starts
+        if read_status() != STATE_ON:
+            raise RuntimeError("Kloopy can't read what the guide says about switching by program")
     finally:
         ctl.stop(wait=True)
         ring.deleteLater()

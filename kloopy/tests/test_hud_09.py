@@ -677,6 +677,7 @@ class OneConnectionTests(unittest.TestCase):
         self.main = threading.get_ident()
         return self.ctl.links["k"]
 
+    @unittest.skipIf(sys.platform == "win32", "Windows can't wait on a pipe this way, and has no hidraw")
     def test_hidraw_at_once_in_the_reader_thread(self):
         import threading
         import time as _time
@@ -686,6 +687,7 @@ class OneConnectionTests(unittest.TestCase):
         self.ctl.run_on_link(link, lambda l: (True, str(threading.get_ident())), lambda ok, text: got.append((ok, text)))
         self.assertTrue(spin_until(lambda: got, 3000))
         self.assertLess(_time.monotonic() - t, 1.0)
+        self.assertTrue(got[0][0], got[0][1])
         self.assertNotEqual(got[0][1], str(self.main))
 
     def test_hidapi_quick_while_a_command_is_likely(self):
@@ -703,7 +705,7 @@ class OneConnectionTests(unittest.TestCase):
 
     def test_no_second_connection(self):
         from kloopy import hid_device, live_layer
-        link = self.make(wakes=True)
+        link = self.make(wakes=sys.platform != "win32")
         refuse = mock.patch.object(hid_device, "PloopyDevice", side_effect=AssertionError("a second connection"))
         with refuse, mock.patch.object(live_layer, "go_to_layer", side_effect=AssertionError("second")), \
              mock.patch.object(live_layer, "set_learning", side_effect=AssertionError("second")):
