@@ -470,7 +470,11 @@ def main(argv: list[str] | None = None) -> int:
         win.show()
         if "mode" not in ProfileStore().load_ui_state():  # first start, or first after the update
             QTimer.singleShot(0, win.ask_ui_mode)
+    from .guide_news import GuideNews
+
+    news = GuideNews()
     code = app.exec()
+    news.close()
     wheel_guard.remove(app)
     return code
 

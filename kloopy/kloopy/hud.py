@@ -25,7 +25,6 @@ from __future__ import annotations
 from dataclasses import replace
 import logging
 import os
-import threading
 import time
 from pathlib import Path
 import sys
@@ -172,8 +171,6 @@ class HudController(QObject):
     learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
     learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
     quit_wanted = pyqtSignal()  # neither the guide nor switching layers by program is on: the process quits
-    _app_switched = pyqtSignal(str, int, bool, str)  # from a thread: (trackball key, layer, ok, problem)
-    _esc_done = pyqtSignal(str, bool, str)  # from a thread: (trackball key, ok, problem)
 
     def __init__(
         self,
@@ -247,13 +244,12 @@ class HudController(QObject):
         self._app_quiet: Dict[str, tuple] = {}  # key -> (layer, until): the layer event of the guide's own switch
         # a program must stay in front for AppRules.delay_ms: Alt+Tab past it switches nothing
         self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
-        self._app_switched.connect(self._app_done)
-        self._esc_done.connect(self._on_esc_done)
         # files that can't be read while the guide runs (an editor writing them in place) are
         # read again a moment later; meanwhile what is in use stays
         self.settings_file: Optional[Path] = None  # hud.json, set by build_hud
         self._reload_retry = _timer(self, REREAD_MS, self.reload_settings_file, single=True)
         self._rules_retry = _timer(self, REREAD_MS, self.settings_folder_changed, single=True)
+        self._commands: Dict[tuple, Callable[[bool, str], None]] = {}  # (key, token) -> then, see run_on_link
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
         self._quiet = False     # running only for switching layers by program
@@ -284,6 +280,8 @@ class HudController(QObject):
     def _held(self, link: Optional[DeviceLink]) -> None:
         self._held_link = link
         self._esc_update()
+        if hasattr(self, "_commands"):  # not while __init__ sets it the first time
+            self._reader_pace()
 
     def _esc_update(self) -> None:
         """Esc is taken only while a ring held open is on the screen (gestures without a held
@@ -307,26 +305,12 @@ class HudController(QObject):
         if link is None or self._esc_busy:
             return
         self._esc_busy = True
-        if link.key not in self.readers:  # this thread owns the device
-            try:
-                ok = link.client.set_learning(AUTO_OFF)
-                problem = "" if ok else "the trackball didn't take it"
-            except Exception as exc:
-                ok, problem = False, str(exc)
-            self._on_esc_done(link.key, ok, problem)
-            return
-        from . import live_layer
 
-        path = getattr(link.device, "device_path", None)
+        def off(l: DeviceLink):
+            ok = l.client.set_learning(AUTO_OFF)
+            return ok, "" if ok else "the trackball didn't take it"
 
-        def work(key=link.key) -> None:
-            try:
-                ok, text = live_layer.set_learning(AUTO_OFF, path=path)
-            except Exception as exc:
-                ok, text = False, str(exc)
-            self._esc_done.emit(key, ok, "" if ok else text)
-
-        threading.Thread(target=work, daemon=True).start()
+        self.run_on_link(link, off, lambda ok, text, key=link.key: self._on_esc_done(key, ok, text))
 
     def _on_esc_done(self, key: str, ok: bool, problem: str) -> None:
         self._esc_busy = False
@@ -380,6 +364,7 @@ class HudController(QObject):
             self.start()
         if not self.wanted:
             self.quit_wanted.emit()
+        self._reader_pace()
 
     def start(self) -> None:
         if not (self.shows or self.switching):  # paused or off: no trackball opened, no events asked for
@@ -398,6 +383,10 @@ class HudController(QObject):
         for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
             t.stop()
         self._held = self._active = None
+        self._commands.clear()  # the reader threads end without them
+        self._app_busy.clear()
+        self._app_again.clear()
+        self._esc_busy = False
         self._auto_seen.clear()
         self._set_auto_mode(None, AUTO_OFF)
         readers, self.readers = self.readers, {}
@@ -464,8 +453,10 @@ class HudController(QObject):
                 reader.lost.connect(self._on_reader_lost)
                 reader.labels.connect(self._on_reader_labels)
                 reader.layer.connect(self._on_reader_layer)
+                reader.done.connect(lambda token, ok, text, key=link.key: self._on_reader_done(key, token, ok, text))
                 self.readers[link.key] = reader
                 reader.start()
+        self._reader_pace()
         if added:
             self._apply_app_layers(added)  # only the trackballs that just connected get the app's layer
         own = [v for k, v in self.links.items() if v is not None and k not in self.readers]
@@ -598,26 +589,15 @@ class HudController(QObject):
         over an own connection (the reader thread owns the link's)."""
         # its layer event is the guide's own: no layer message for it (_app_done says it, if wanted)
         self._app_quiet[key] = (layer, time.monotonic() + APP_QUIET_S)
-        if key not in self.readers:  # this thread owns the device
-            from .custom_channel import RT_TARGET_LAYER
-
-            try:
-                link.client.set_runtime(RT_TARGET_LAYER, layer)
-            except Exception as exc:
-                self._app_done(key, layer, False, str(exc))
-            else:
-                self._app_done(key, layer, True, "")
-            return
-        path = getattr(link.device, "device_path", None)
         self._app_busy.add(key)
 
-        def work(key=key, layer=layer, path=path) -> None:
-            from .hud_apps import switch_layer
+        def switch(l: DeviceLink):
+            from .custom_channel import RT_TARGET_LAYER
 
-            ok, problem = switch_layer(layer, path)
-            self._app_switched.emit(key, layer, ok, problem)
+            l.client.set_runtime(RT_TARGET_LAYER, layer)  # only the layer, unlike go_to_layer at layer 0
+            return True, ""
 
-        threading.Thread(target=work, daemon=True).start()
+        self.run_on_link(link, switch, lambda ok, text, key=key, layer=layer: self._app_done(key, layer, ok, text))
 
     def _app_after_gesture(self) -> None:
         if self._app_waiting:
@@ -831,6 +811,9 @@ class HudController(QObject):
                 self._cancel()
                 if was_held:
                     self._open_waiting_held()
+        # commands its reader thread didn't get to: whoever waits for them must not wait for ever
+        for waiting in [c for c in self._commands if c[0] == key]:
+            self._commands.pop(waiting)(False, "the trackball is gone")
 
     def settings_folder_changed(self) -> None:
         """Something in Kloopy's settings folder changed, such as the keyboard layout for
@@ -857,6 +840,47 @@ class HudController(QObject):
                 continue
             link.labels_at = 0.0
             if key not in self.readers and link.apply_key_layout():
+                try:
+                    link.refresh_labels()
+                except Exception as exc:
+                    self._drop(key, exc)
+                    continue
+                self._on_reader_labels(key)
+
+    def run_on_link(self, link: DeviceLink, command, then) -> None:
+        """command(link) -> (ok, text), on the connection the guide has to that trackball: in its
+        reader thread when it has one (one connection per trackball: hidapi on Windows and macOS
+        isn't made for two), else here; then(ok, text) in this thread either way."""
+        reader = self.readers.get(link.key)
+        if reader is None:
+            try:
+                ok, text = command(link)
+            except Exception as exc:
+                ok, text = False, str(exc) or type(exc).__name__
+            then(bool(ok), text)
+            return
+        self._commands[(link.key, reader.submit(command))] = then
+
+    def _on_reader_done(self, key: str, token: int, ok: bool, text: str) -> None:
+        then = self._commands.pop((key, token), None)
+        if then is not None:
+            then(ok, text)
+
+    def _reader_pace(self) -> None:
+        """hidapi readers wait in short steps while a command is likely soon (switching by
+        program on, or a ring held open, where Esc may come); otherwise in long ones."""
+        quick = self.switching or self._held_link is not None
+        for reader in self.readers.values():
+            reader.quick = quick
+
+    def trackballs_written(self) -> None:
+        """Kloopy wrote to a trackball: its labels are read again. With a reader thread at the
+        next gesture's start (that thread owns the device), else here and now."""
+        for key, link in list(self.links.items()):
+            if link is None or link.quiet:
+                continue
+            link.labels_at = 0.0
+            if key not in self.readers:
                 try:
                     link.refresh_labels()
                 except Exception as exc:
@@ -1249,26 +1273,15 @@ class HudController(QObject):
             return
         mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings_for(link).learn_carry_out else AUTO_PRACTICE)
         name = link.device.model.short_name
-        if link.key not in self.readers:
-            try:
-                ok = link.client.set_learning(mode)
-            except Exception as exc:
-                self.learning_result.emit(False, f"{name}: {exc}")
-                return
-            self.learning_result.emit(ok, learning_text(ok, name, on))
-            return
-        from . import live_layer
 
-        path = getattr(link.device, "device_path", None)
+        def learn(l: DeviceLink):
+            ok = l.client.set_learning(mode)
+            return ok, learning_text(ok, name, on)
 
-        def work():
-            try:
-                res = live_layer.set_learning(mode, path=path)
-            except Exception as exc:
-                res = (False, f"{name}: {exc}")
-            self.learning_result.emit(*res)
+        def then(ok: bool, text: str) -> None:
+            self.learning_result.emit(ok, text if text.startswith(name) else f"{name}: {text}")
 
-        threading.Thread(target=work, daemon=True).start()
+        self.run_on_link(link, learn, then)
 
     def _open_waiting_held(self) -> None:
         """Another trackball's mode stayed on while one held the ring (it waited): its turn now.
@@ -1433,7 +1446,10 @@ def guide_name_taken(timeout_ms: int = 200) -> bool:
 
 QUIT_MESSAGE = b"quit\n"
 PAUSE_MESSAGE = b"pause\n"  # Kloopy's training: keep quiet for PAUSE_S, sent again every few seconds
-_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE)
+# Kloopy wrote to a trackball: the guide reads its button map, gestures and names again at the
+# next gesture (instead of at every gesture, which cost about a dozen exchanges each time)
+REFRESH_MESSAGE = b"refresh\n"
+_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE, REFRESH_MESSAGE)
 _MAX_MESSAGE = max(len(m) for m in _MESSAGES)
 MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
 GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
@@ -1447,6 +1463,7 @@ class GuideListener(QObject):
 
     quitRequested = pyqtSignal()
     pauseRequested = pyqtSignal()  # "pause\n": show nothing for PAUSE_S (Kloopy's training)
+    refreshRequested = pyqtSignal()  # "refresh\n": Kloopy wrote to a trackball
 
     def __init__(self, server) -> None:
         super().__init__(server)
@@ -1480,6 +1497,9 @@ class GuideListener(QObject):
         elif bytes(buf) == PAUSE_MESSAGE:
             self._drop(sock)
             self.pauseRequested.emit()
+        elif bytes(buf) == REFRESH_MESSAGE:
+            self._drop(sock)
+            self.refreshRequested.emit()
         elif not any(m.startswith(bytes(buf)) for m in _MESSAGES):
             self._drop(sock)  # not a message, or too long
 
@@ -1526,6 +1546,18 @@ def pause_guide(timeout_ms: int = 200) -> bool:
     sends it again every few seconds; the guide comes back by itself when that stops). Its
     event lease and the trackball's modes stay as they are. True when it was sent; never
     raises, and waits at most about `timeout_ms` a few times. An older guide drops it."""
+    return _send_to_guide(PAUSE_MESSAGE, timeout_ms, "pause")
+
+
+def tell_guide_trackball_written(timeout_ms: int = 200) -> bool:
+    """For Kloopy, after it wrote to a trackball (button map, macros, gestures, long flicks,
+    LEDs, wheels, Tap / Hold): the running guide reads them again at the next gesture. Without
+    it the guide notices within LABELS_MAX_AGE_S. True when it was sent; never raises. Cheap
+    enough to call after each write; an older guide drops it."""
+    return _send_to_guide(REFRESH_MESSAGE, timeout_ms, "read the trackballs again")
+
+
+def _send_to_guide(message: bytes, timeout_ms: int, what: str) -> bool:
     try:
         from PyQt6.QtNetwork import QLocalSocket
 
@@ -1535,13 +1567,13 @@ def pause_guide(timeout_ms: int = 200) -> bool:
         sock.connectToServer(platform_support.socket_name(instance_name()))
         if not sock.waitForConnected(timeout_ms):
             return False
-        sock.write(PAUSE_MESSAGE)
+        sock.write(message)
         ok = sock.waitForBytesWritten(timeout_ms)
         sock.disconnectFromServer()
         sock.abort()
         return bool(ok)
-    except Exception as exc:  # never let a guide that went away stop the training
-        log.info("Couldn't ask the gesture guide to pause: %s", exc)
+    except Exception as exc:  # never let a guide that went away stop Kloopy
+        log.info("Couldn't ask the gesture guide to %s: %s", what, exc)
         return False
 
 
@@ -1806,6 +1838,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
+    server.listener.refreshRequested.connect(ctl.trackballs_written)
     apps = None
     if ctl.can_watch_apps:
 

@@ -15,7 +15,7 @@ import os
 import re
 import select
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import (
     BOOT_ARMED,
@@ -483,6 +483,19 @@ def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[D
     return here or (same[0] if len(same) == 1 else None)
 
 
+on_write: Optional[Callable[[], None]] = None  # called after each command that stores something, in its thread
+
+
+def is_write(cmd: int, args: Sequence[int]) -> bool:
+    """Does this command change what the trackball has stored or shows of it: the button map, macros and
+    Kloopy's settings, but not live switches (drag scroll on, go to layer 2) or the bootloader."""
+    if cmd == CMD_CUSTOM_SET_VALUE:
+        return len(args) < 2 or args[1] != VAL_RUNTIME
+    if cmd == CMD_CUSTOM_SAVE:
+        return len(args) < 2 or args[1] != SAVE_OP_BOOTLOADER
+    return cmd in (CMD_DYNAMIC_KEYMAP_SET_KEYCODE, CMD_DYNAMIC_KEYMAP_RESET, CMD_EEPROM_RESET, CMD_MACRO_SET_BUFFER)
+
+
 class PloopyDevice:
     """Direct VIA Raw HID interface to any supported Ploopy trackball (A+ or Adept)."""
 
@@ -646,6 +659,8 @@ class PloopyDevice:
                 continue
             verdict = reply_verdict(cmd, args, resp)
             if verdict == REPLY_OK:
+                if on_write is not None and is_write(cmd, args):
+                    on_write()
                 return resp
             if verdict == REPLY_REJECTED:
                 raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")

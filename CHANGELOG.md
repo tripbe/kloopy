@@ -28,6 +28,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
 - **Building with GitHub Actions** no longer sends the name you gave the firmware options; it was visible in the public
   build log. Firmware that doesn't say which options it was built with is refused.
 - **Saving files is safer** when Kloopy and the gesture guide save at the same moment.
+- **Gesture guide: quicker and lighter.** It reads the trackball's gestures again when Kloopy changed something, not at
+  nearly every gesture. On Windows and macOS it uses one connection for each trackball instead of two at times. On KDE its
+  helper shortcut no longer shows up in System Settings; the old entry is removed once.
 - **Fixed: a key could stay pressed (firmware)** when the same Tap / Hold slot was on two buttons and both were held.
 - **Damaged settings on the trackball (firmware)** can no longer freeze the pointer: every value is checked at the start.
 

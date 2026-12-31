@@ -51,7 +51,11 @@ class KWinCursor(QObject):
     restarted), the script is loaded again for the next request."""
 
     PLUGIN = "kloopy-hud-cursor"
-    SHORTCUT = "Kloopy gesture guide: pointer position"
+    # "_k_session:": kglobalaccel never writes it to kglobalshortcutsrc, so nothing is left in
+    # System Settings › Shortcuts (it is gone when the script is unloaded)
+    SHORTCUT = "_k_session:kloopy-hud-cursor"
+    TEXT = "Kloopy gesture guide: pointer position"
+    OLD_SHORTCUT = "Kloopy gesture guide: pointer position"  # up to 0.8.9: saved, removed once
 
     def __init__(self) -> None:
         super().__init__()
@@ -80,7 +84,21 @@ class KWinCursor(QObject):
         self._timeout.setInterval(300)
         self._timeout.timeout.connect(self._no_answer)
         if self.ok:
+            self._forget_old_shortcut()
             self._load()
+
+    def _forget_old_shortcut(self) -> None:
+        """The guide up to 0.8.9 left its shortcut in kglobalshortcutsrc (KWin's group): taken
+        out once, if it is there. Only that entry; nothing else is touched."""
+        from PyQt6.QtDBus import QDBusInterface, QDBusMessage
+
+        reply = self._accel.call("shortcutNames")
+        names = reply.arguments()[0] if reply.type() == QDBusMessage.MessageType.ReplyMessage and reply.arguments() \
+            else []
+        if self.OLD_SHORTCUT in (names or []):
+            QDBusInterface("org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", self._bus).call(
+                "unregister", "kwin", self.OLD_SHORTCUT)
+            log.info("The old pointer-position shortcut was removed from KDE's shortcut settings")
 
     @classmethod
     def _write_script(cls, service: str) -> Path:
@@ -90,7 +108,7 @@ class KWinCursor(QObject):
         fd, tmp = tempfile.mkstemp(dir=folder, prefix="hud_cursor-")  # a new file, 0600
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(f'registerShortcut("{cls.SHORTCUT}", "{cls.SHORTCUT}", "", function () {{\n'
+                f.write(f'registerShortcut("{cls.SHORTCUT}", "{cls.TEXT}", "", function () {{\n'
                         f'    callDBus("{service}", "/cursor", "org.kloopy.Hud", "cursor", '
                         "workspace.cursorPos.x, workspace.cursorPos.y);\n});\n")
             os.replace(tmp, script)  # a link in its place is replaced, not followed

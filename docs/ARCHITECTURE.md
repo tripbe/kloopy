@@ -243,6 +243,7 @@ capability byte and still jumps at once.
 │  ├── preview_mode.py    A file shown in the window before writing│
 │  ├── follow_layer.py    The window follows the active layer      │
 │  ├── guide_start.py     Is the background process needed? Start it│
+│  ├── guide_news.py      Tells the guide when something was stored │
 │  ├── guide_offer.py     The question before the guide's first start│
 │  ├── app_layers_page.py Rules: which program gets which layer      │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│

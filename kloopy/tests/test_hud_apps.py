@@ -409,29 +409,39 @@ class AskTests(unittest.TestCase):
         self.assertFalse(self.prompt().asking())
 
 
+class FakeReader:
+    """Stands in for a LinkReader: submitted commands wait until a test runs them, in its order."""
+
+    def __init__(self):
+        self.commands, self.quick = [], False
+
+    def submit(self, command):
+        self.commands.append(command)
+        return len(self.commands)
+
+
 class ThreadedSwitchTests(unittest.TestCase):
-    """A trackball with a reader thread is switched over an own connection, in a thread. Fast
-    Alt+Tab: at most one switch per trackball at a time, then a new decision from the newest
-    app. The threads are run here by hand, in the order a test chooses."""
+    """A trackball with a reader thread is switched on that thread's connection (one per
+    trackball). Fast Alt+Tab: at most one switch per trackball at a time, then a new decision
+    from the newest app. The commands are run here by hand, in the order a test chooses."""
 
     def setUp(self):
         ControllerTests.setUp(self)
-        self.ctl.readers["mock"] = mock.Mock()  # as if a reader thread owned the device
+        self.reader = FakeReader()
+        self.ctl.readers["mock"] = self.reader  # as if a reader thread owned the device
         self.addCleanup(self.ctl.readers.pop, "mock", None)
-        self.threads = []
-        p1 = mock.patch.object(hud.threading, "Thread",
-                               lambda target, daemon=True: mock.Mock(start=lambda: self.threads.append(target)))
-        p2 = mock.patch.object(hud_apps, "switch_layer", self.fake_switch)
-        for p in (p1, p2):
-            p.start()
-            self.addCleanup(p.stop)
-
-    def fake_switch(self, layer, path):
-        self.dev.active_layer = layer
-        return True, ""
+        self.threads = self.reader.commands
+        self.tokens = 0
 
     def run_next(self):
-        self.threads.pop(0)()
+        command = self.threads.pop(0)
+        self.tokens += 1
+        token = min(t for (k, t) in self.ctl._commands if k == "mock")
+        try:
+            ok, text = command(self.link)
+        except Exception as exc:
+            ok, text = False, str(exc)
+        self.ctl._on_reader_done("mock", token, ok, text)
 
     def test_newest_app_wins(self):
         self.ctl.app_in_front(("vlc",))
@@ -455,7 +465,7 @@ class ThreadedSwitchTests(unittest.TestCase):
         self.assertEqual(self.threads, [])
 
     def test_a_failed_switch_frees_the_trackball(self):
-        with mock.patch.object(hud_apps, "switch_layer", lambda layer, path: (False, "gone")):
+        with mock.patch.object(self.link.client, "set_runtime", side_effect=OSError("gone")):
             self.ctl.app_in_front(("vlc",))
             self.run_next()
         self.ctl.app_in_front(("org.kde.konsole",))
