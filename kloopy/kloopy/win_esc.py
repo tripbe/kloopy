@@ -46,9 +46,13 @@ class WindowsKeys:
         self._register.restype, self._register.argtypes = w.BOOL, [w.HWND, ctypes.c_int, w.UINT, w.UINT]
         self._unregister.restype, self._unregister.argtypes = w.BOOL, [w.HWND, ctypes.c_int]
 
+    last_error = 0  # Windows' reason when take() failed (1409: another program has the key)
+
     def take(self) -> bool:
-        """False: another program has it."""
-        return bool(self._register(None, HOTKEY_ID, MOD_NOREPEAT, VK_ESCAPE))
+        """False: another program has it (last_error says why)."""
+        ok = bool(self._register(None, HOTKEY_ID, MOD_NOREPEAT, VK_ESCAPE))
+        self.last_error = 0 if ok else ctypes.get_last_error()
+        return ok
 
     def give_back(self) -> None:
         self._unregister(None, HOTKEY_ID)
@@ -76,7 +80,8 @@ class WinEscKey(QObject):
         if self.ok and not self.held:
             self.held = self._keys.take()
             if not self.held:
-                log.info("Esc is taken by another program, so it doesn't close the ring")
+                log.info("Esc isn't free (Windows error %d), so it doesn't close the ring",
+                         getattr(self._keys, "last_error", 0))
 
     def release(self) -> None:
         self._soon.stop()

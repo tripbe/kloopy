@@ -144,6 +144,7 @@ SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
 BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
+REREAD_MS = 1000  # a settings file that can't be read while the guide runs is read again after this
 APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this long
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement (HudSettings.held_faint)
 HELD_FAINT = 0.55    # ... to this share of its opacity: see-through, but still plainly on
@@ -248,9 +249,30 @@ class HudController(QObject):
         self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
         self._app_switched.connect(self._app_done)
         self._esc_done.connect(self._on_esc_done)
+        # files that can't be read while the guide runs (an editor writing them in place) are
+        # read again a moment later; meanwhile what is in use stays
+        self.settings_file: Optional[Path] = None  # hud.json, set by build_hud
+        self._reload_retry = _timer(self, REREAD_MS, self.reload_settings_file, single=True)
+        self._rules_retry = _timer(self, REREAD_MS, self.settings_folder_changed, single=True)
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
         self._quiet = False     # running only for switching layers by program
+
+    def reload_settings_file(self) -> bool:
+        """hud.json changed: apply it. While it can't be read (an editor empties a file before it
+        writes it) the settings in use stay and it is read again after REREAD_MS: "damaged means
+        off" is only for the start, a running guide mustn't quit in the middle of a save."""
+        from .hud_settings import read_settings
+
+        new = read_settings(self.settings_file)
+        if new is None:
+            self._reload_retry.start()
+            return False
+        self._reload_retry.stop()
+        configure_logging(new.debug, self.settings_file.parent if self.settings_file else None)
+        self.apply_settings(new)
+        self.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
+        return True
 
     # -- the ring held open, and Esc --
 
@@ -817,12 +839,15 @@ class HudController(QObject):
         with the new layout; reading at the gesture (and again at the one after, as the age
         check allows) catches up. A trackball without a reader thread is read here at once,
         as this thread owns it."""
-        from .hud_apps import load_rules
+        from .hud_apps import read_rules
 
         for link in self.links.values():  # texts are files only: read here, whoever owns the device
             if link is not None:
                 link.reload_button_messages()
-        rules = load_rules(self.rules_path) if self.rules_path is not None else self.app_rules
+        rules = read_rules(self.rules_path) if self.rules_path is not None else self.app_rules
+        if rules is None:  # half written (an editor empties it first): keep the rules in use, look again
+            self._rules_retry.start()
+            rules = self.app_rules
         if rules != self.app_rules:
             self.app_rules = rules
             self._update_running()  # switching alone may keep the process, or be all it was for
@@ -1762,13 +1787,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
 
     watcher = SettingsWatcher([path, ctl.rules_path], app)
 
-    def reload() -> None:
-        new = load_settings(path)
-        configure_logging(new.debug, path.parent)  # switching the debug log on/off takes effect now
-        ctl.apply_settings(new)
-        ctl.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
-
-    watcher.changed.connect(reload)
+    ctl.settings_file = path
+    watcher.changed.connect(ctl.reload_settings_file)  # also switches the debug log on/off
 
     import signal
 

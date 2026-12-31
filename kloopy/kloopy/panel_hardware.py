@@ -65,6 +65,10 @@ class HardwarePanelMixin:
         df.addRow(label_with_help("Sniper DPI:", self.sniper_help(), self.spn_sniper_dpi),
                   self.spn_sniper_dpi)
         df.addRow("Vertical speed:", self.spn_vertical)
+        self.lbl_vertical = QLabel("Left and right follow the DPI alone. To change only those, change the DPI and make up "
+                                   "for it here: from 1000 to 800 DPI, set 125 %.")
+        self.lbl_vertical.setWordWrap(True)
+        df.addRow("", self.lbl_vertical)
         df.addRow("Sensor rotation angle:", self.spn_sensor_angle)
         df.addRow("", self.chk_hw_lefty)
         v.addWidget(dpi_box)

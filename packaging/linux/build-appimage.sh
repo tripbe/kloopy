@@ -116,6 +116,7 @@ chmod +x "$OUT"
 
 step "Smoke test"
 QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 "$OUT" --help >/dev/null
+APPIMAGE_EXTRACT_AND_RUN=1 "$OUT" --selftest  # window, gesture guide and data, simulated trackball
 for f in targets.json variants.json prebuilt/SHA256SUMS; do
   [[ -f "$BUILD/dist/Kloopy/_internal/firmware/$f" ]] || { echo "Error: firmware/$f is missing from the AppImage" >&2; exit 1; }
 done
