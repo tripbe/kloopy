@@ -160,6 +160,13 @@ def _read_raw(path: Path):
     return (data, False) if isinstance(data, dict) else (None, True)
 
 
+def read_settings(path: Optional[Path] = None) -> Optional[HudSettings]:
+    """For a running guide: the settings, or None while the file can't be read (an editor
+    may have emptied it and not written it yet). No file: the defaults."""
+    data, damaged = _read_raw(path or settings_path())
+    return None if damaged else HudSettings.from_dict(data)
+
+
 def load_settings(path: Optional[Path] = None) -> HudSettings:
     """The guide's settings. No file: the defaults (the guide on). A file that can't be read:
     the guide off, so a damaged file never switches it on (the rest at their defaults)."""

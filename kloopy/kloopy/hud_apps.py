@@ -123,6 +123,19 @@ def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]
     return next((n for n, name in sorted(names.items()) if name and name.strip().casefold() == want), None)
 
 
+def read_rules(path: Optional[Path] = None) -> Optional[AppRules]:
+    """For a running guide: the rules, or None while the file can't be read (half written by
+    an editor). No file: no rules."""
+    path = path or rules_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return AppRules(apps={})
+    except (OSError, ValueError):
+        return None
+    return rules_from_dict(data) if isinstance(data, dict) else None
+
+
 def load_rules(path: Optional[Path] = None) -> AppRules:
     """The rules, or none when the file is missing or damaged (the feature is then off)."""
     path = path or rules_path()
