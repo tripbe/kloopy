@@ -457,7 +457,8 @@ class HudController(QObject):
         self._forget_unplugged()
         live = sum(1 for v in self.links.values() if v is not None)
         self.live_count = live
-        text = f"{live} trackball(s) with gesture events"
+        text = (f"{live} trackball(s) for switching layers by program (the guide shows nothing)" if self._quiet
+                else f"{live} trackball(s) with gesture events")
         if text != self._last_status:  # scans repeat every few seconds
             self._last_status = text
             self.status.emit(text)
@@ -618,7 +619,8 @@ class HudController(QObject):
             if link.active_layer != layer:
                 link.active_layer = layer
                 self.layer_changed.emit(link)
-            log.info("%s: layer %d for the app in front", link.log_name(), layer)
+            # one line per switch would fill the log: only at the finer level (KLOOPY_DEBUG=2)
+            log.debug("%s: layer %d for the app in front", link.log_name(), layer)
             self._app_message(link, layer)
         if again:  # another app came to the front meanwhile: from its ids, now
             self._apply_app_layers()
@@ -1755,7 +1757,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     ctl.can_watch_apps = can_watch_apps()
     ctl.app_rules = load_rules(ctl.rules_path)
     ctl.status.connect(lambda s: log.info("%s", s))
-    log.info("Gesture guide started (%s, settings %s)", mode, path)
+    log.info("Gesture guide started (%s)", mode)
+    log.debug("Settings: %s", path)  # the path holds the user's name: only at the finer level
 
     watcher = SettingsWatcher([path, ctl.rules_path], app)
 

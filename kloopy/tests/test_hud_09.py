@@ -224,5 +224,55 @@ class ErrorLogTests(unittest.TestCase):
         self.assertNotEqual(d.result(), hsd.QDialog.DialogCode.Accepted)
 
 
+class LogTextTests(unittest.TestCase):
+    """5.8 and the status line: no settings path and no line per automatic switch at the normal
+    level of hud.log; with the guide off the status says what is really going on."""
+
+    def setUp(self):
+        from kloopy import hud_link
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        from kloopy.hud_apps import AppRules
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+        self.dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known, quiet=False):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k")
+            link.quiet = quiet
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(enabled=False, delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.ctl.app_rules = AppRules(apps={"vlc": 3}, otherwise=0, delay_ms=0)
+        self.statuses = []
+        self.ctl.status.connect(self.statuses.append)
+        self.addCleanup(self.ctl.stop)
+        self.ctl.start()
+
+    def test_status_with_the_guide_off(self):
+        self.assertTrue(self.statuses)
+        self.assertNotIn("gesture events", self.statuses[-1])
+        self.assertIn("switching layers by program", self.statuses[-1])
+
+    def test_no_line_per_switch_at_the_normal_level(self):
+        with self.assertLogs("kloopy.hud", level="INFO") as logs:
+            self.ctl.app_in_front(("vlc",))
+            hud.log.info("end")
+        self.assertEqual(self.dev.active_layer, 3)
+        self.assertFalse(any("app in front" in line for line in logs.output))
+
+    def test_started_line_without_the_path(self):
+        import inspect
+        src = inspect.getsource(hud.build_hud)
+        self.assertNotIn('log.info("Gesture guide started (%s, settings %s)"', src)
+        self.assertIn('log.debug("Settings: %s", path)', src)
+
+
 if __name__ == "__main__":
     unittest.main()
