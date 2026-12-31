@@ -38,6 +38,13 @@ class SelfTestTests(unittest.TestCase):
         self.assertIn("failed in step 'data'", done.stdout)
         self.assertIn("icons are missing", done.stdout)
 
+    def test_a_guide_that_cant_start_fails(self):
+        """0.9 on Windows, before its release: every part worked, but not the start of the guide."""
+        done = run("from kloopy import platform_support\ndef broken(): raise AttributeError('getuid')\n"
+                   "platform_support.private_run_dir = broken")
+        self.assertEqual(done.returncode, 1, done.stdout[-3000:])
+        self.assertIn("failed in step 'guide's start'", done.stdout)
+
     def test_without_a_console(self):
         """Kloopy.exe on Windows: nowhere to write, only the exit code."""
         self.assertEqual(run("sys.stdout = sys.stderr = None").returncode, 0)
