@@ -13,10 +13,9 @@ from kloopy import custom_channel as cc, hud, hud_apps, terminal_keys as tk
 from kloopy.hud_apps import AppRules
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tests.test_hud import setUpModule as _hud_setup, spin_until  # noqa: E402,F401
+from tests.test_hud import setUpModule, spin_until, tearDownModule  # noqa: E402,F401
 from tests.test_hud_apps import ControllerTests  # noqa: E402
 
-setUpModule = _hud_setup
 FIRMWARE = Path(__file__).resolve().parents[2] / "firmware" / "common"
 CTRL_C, CTRL_X, CTRL_Z = 0x0106, 0x011B, 0x011D
 KONSOLE = ("org.kde.konsole", "konsole")
