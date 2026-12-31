@@ -13,7 +13,6 @@ The button map and macros are stored at once by VIA, so training never changes t
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -30,7 +29,7 @@ from .custom_channel import (
     LiveTelemetry,
 )
 from .hid_device import HidDeviceError
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .profiles import default_config_dir
 
 DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION = "directions", "own", "scroll", "sniper", "acceleration"
@@ -180,9 +179,7 @@ def _store(kept: Dict[str, dict], base: Optional[Path]) -> None:
         path.unlink(missing_ok=True)
         return
     make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "trackballs": kept}, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps({"schema": SCHEMA, "trackballs": kept}, indent=2) + "\n")
 
 
 def _keep(serial: Optional[str], cfg: CustomFwConfig, base: Optional[Path], tried: Sequence[dict] = ()) -> None:

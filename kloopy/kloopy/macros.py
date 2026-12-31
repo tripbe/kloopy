@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, builtin_description, clean_action_names, key_name
 
 SS_PREFIX = 0x01
@@ -424,18 +424,6 @@ def write_slots(device, slots: Sequence[MacroSlot], buffer_size: int) -> int:
     data = encode_buffer([s.steps for s in slots], buffer_size)
     device.write_macro_buffer(data)
     return len(data)
-
-
-def write_file(path: Path, text: str) -> None:
-    """Replace a file in one step: a full disk or a crash leaves the old one, never half of the new one."""
-    path = Path(os.path.realpath(path))  # through a link, not in its place
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        tmp.unlink(missing_ok=True)
-        raise
 
 
 class MacroNames:

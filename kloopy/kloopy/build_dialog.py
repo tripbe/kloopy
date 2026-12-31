@@ -819,15 +819,15 @@ class BuildFlashDialog(BuildPagesMixin, RecipesMixin, BootHoldMixin, QDialog):
     def _copy_firmware(self, mnt: Path) -> bool:
         """Copy the checked file, if it is still the same one."""
         try:
-            same = hashlib.sha256(self._uf2.read_bytes()).hexdigest() == self._sha
+            data = self._uf2.read_bytes()
         except OSError as exc:
             self._fail(f"{self._uf2.name} can't be read any more, so nothing was flashed: {exc}. {REPLUG_NOTE}")
             return False
-        if not same:
+        if hashlib.sha256(data).hexdigest() != self._sha:
             self._fail(f"{self._uf2.name} has changed since Kloopy checked it, so nothing was flashed. {REPLUG_NOTE}")
             return False
         try:
-            fb.copy_uf2(self._uf2, mnt)
+            fb.write_uf2(data, mnt / self._uf2.name)  # what was checked, not the file again
         except OSError as exc:
             self._fail(f"Copying the firmware to {mnt} failed: {exc}")
             return False

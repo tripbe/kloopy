@@ -20,6 +20,13 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   log instead of ending it. If its settings can't be saved, it says so.
 - **Layers for programs** come back after KWin was restarted. A trackball you just plugged in gets the program's layer; the
   others keep the layer you chose.
+- **Use it with the keyboard:** Tab reaches the trackball picture, the gesture wheel and the on-screen keyboard; the arrow
+  keys move over their parts, Enter chooses, and the menu key or Shift+F10 opens the menu. They have names for screen
+  readers, too.
+- **Layers for programs** says on its page whether switching works at the moment.
+- **Building with GitHub Actions** no longer sends the name you gave the firmware options; it was visible in the public
+  build log. Firmware that doesn't say which options it was built with is refused.
+- **Saving files is safer** when Kloopy and the gesture guide save at the same moment.
 - **Fixed: a key could stay pressed (firmware)** when the same Tap / Hold slot was on two buttons and both were held.
 - **Damaged settings on the trackball (firmware)** can no longer freeze the pointer: every value is checked at the start.
 

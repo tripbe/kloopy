@@ -85,6 +85,25 @@ class ScriptHardeningTests(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn("NO BACKUP", r.stderr)
             self.assertIn("Nothing was flashed", r.stderr)
+            # a drive that turns up although no trackball left, and one of another chip: not without asking.
+            # (USER leads the script's /media/$USER/RPI-RP2 here; `sleep` is where the drive is plugged in.)
+            if not Path("/media").is_dir():
+                return
+            (t / "kloopy" / "bin" / "kloopy").write_text("#!/bin/sh\nexit 0\n")  # there is a backup
+            tools, drive = t / "tools", t / "RPI-RP2"
+            tools.mkdir()
+            for board, says in (("RPI-RP2", "no Ploopy trackball was seen to leave"), ("RP2350", "Timed out")):
+                (tools / "sleep").write_text(
+                    f"#!/bin/sh\nmkdir -p '{drive}'; printf 'Model: x\\nBoard-ID: {board}\\n' > '{drive}/INFO_UF2.TXT'\n")
+                (tools / "sleep").chmod(0o755)
+                shutil.rmtree(drive, ignore_errors=True)
+                r = subprocess.run(["bash", str(t / "kloopy" / "flash-firmware.sh"), "nano2"], capture_output=True,
+                                   text=True, timeout=60, stdin=subprocess.DEVNULL,
+                                   env={**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(t / "config"),
+                                        "USER": "../" + str(t).lstrip("/"), "PATH": f"{tools}:{os.environ['PATH']}"})
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(says, r.stderr)
+                self.assertEqual([p.name for p in drive.iterdir()], ["INFO_UF2.TXT"])
 
 
 class PrebuiltChecksumTests(unittest.TestCase):

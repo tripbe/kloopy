@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
 import json
-import os
 import re
 from pathlib import Path
 from typing import Dict, Optional
 
 from . import ring_themes
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 
 
 SETTINGS_FILE = "hud.json"
@@ -196,6 +195,4 @@ def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
             pass
     elif old:  # keys this version doesn't know (a later one's) stay as they were
         data = {**{k: v for k, v in old.items() if k not in data}, **data}
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps(data, indent=2) + "\n")

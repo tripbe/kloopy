@@ -7,6 +7,7 @@ import atexit
 import os
 import shutil
 import site
+import sys
 import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -19,7 +20,9 @@ def _own_home() -> str:
     inherited = os.environ.get(_MARK)
     if inherited and os.path.isdir(inherited):
         return inherited  # started by a test
-    home = tempfile.mkdtemp(prefix="kloopy-tests-")
+    # macOS: sockets are below the home folder, their paths can't be longer than 103 characters, and its own
+    # temporary folder uses up 49 of them
+    home = tempfile.mkdtemp(prefix="kloopy-tests-", dir="/tmp" if sys.platform == "darwin" else None)
     atexit.register(shutil.rmtree, home, ignore_errors=True)
     os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())  # where pip --user put PyQt
     for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):

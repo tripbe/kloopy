@@ -123,7 +123,7 @@ def load_choices(base_dir: Optional[Path] = None) -> Dict[str, Dict[int, str]]:
 def save_choice(keycode: int, icon_id: str, scope: str = "all", base_dir: Optional[Path] = None) -> None:
     """Set (or with icon_id "" remove) the user's icon for a keycode, in `scope` ("all", or
     "<serial or model>:<layer>" for one layer only)."""
-    from .macros import write_file
+    from .platform_support import write_file
 
     if icon_id and not ID_RE.fullmatch(icon_id):
         raise ValueError("not an icon id")

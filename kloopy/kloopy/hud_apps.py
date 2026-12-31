@@ -150,9 +150,7 @@ def save_rules(rules: AppRules, path: Optional[Path] = None) -> None:
     path = path or rules_path()
     clean = asdict(rules_from_dict(asdict(rules)))
     platform_support.make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    platform_support.write_file(path, json.dumps(clean, indent=2, ensure_ascii=False) + "\n")
 
 
 def switching_wanted(path: Optional[Path] = None) -> bool:
@@ -260,9 +258,7 @@ def write_status(state: str) -> None:
     STATE_OFF. A small file in the private run folder; no program names."""
     try:
         folder = platform_support.private_run_dir()
-        tmp = folder / (STATUS_FILE + ".tmp")
-        tmp.write_text(json.dumps({"apps": state}) + "\n", encoding="utf-8")
-        os.replace(tmp, folder / STATUS_FILE)
+        platform_support.write_file(folder / STATUS_FILE, json.dumps({"apps": state}) + "\n")
     except OSError as exc:
         log.debug("Status not written: %s", exc)
 

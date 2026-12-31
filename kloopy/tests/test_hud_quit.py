@@ -32,7 +32,7 @@ app = QCoreApplication([])
 server = hud._single_instance(app)
 server.listener.quitRequested.connect(lambda: QTimer.singleShot(int(sys.argv[3]), app.quit))
 app.aboutToQuit.connect(server.close)
-print("ready", flush=True)
+print("ready" if server.isListening() else server.errorString(), flush=True)
 app.exec()
 print("gone", flush=True)
 """
@@ -195,8 +195,11 @@ class GuideQuitTests(unittest.TestCase):
         self.assertIn("can't be asked", log.output[-1])
 
     def gone(self):
+        try:
+            self.assertEqual(self.proc.wait(20), 0)
+        except subprocess.TimeoutExpired:
+            self.fail("the guide didn't end")
         self.assertEqual(self.proc.stdout.readline().strip(), "gone")
-        self.assertEqual(self.proc.wait(5), 0)
 
     def guide(self, ms_to_end):
         self.proc = proc = subprocess.Popen([sys.executable, "-c", GUIDE, ROOT, self.name, str(ms_to_end)],
@@ -204,7 +207,7 @@ class GuideQuitTests(unittest.TestCase):
                                 env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
         self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.wait, 5)
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())  # before the wait
         self.assertEqual(proc.stdout.readline().strip(), "ready")
 
 

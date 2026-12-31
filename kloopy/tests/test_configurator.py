@@ -987,13 +987,13 @@ class FirmwareBuilderTests(unittest.TestCase):
         self.assertTrue(any("software" in n for n in fb.firmware_notes(MODEL_NANO2)))
         self.assertFalse(any("software" in n for n in fb.firmware_notes(MODEL_ADEPT)))
 
-    def test_copy_uf2_and_flags(self):
+    def test_write_uf2_and_flags(self):
         fb = self.fb
         uf2 = self.repo / "fw.uf2"
         uf2.write_bytes(b"UF2\n" * 64)
         mnt = self.repo / "RPI-RP2"
         mnt.mkdir()
-        self.assertEqual(fb.copy_uf2(uf2, mnt).read_bytes(), uf2.read_bytes())
+        self.assertEqual(fb.write_uf2(uf2.read_bytes(), mnt / uf2.name).read_bytes(), uf2.read_bytes())
         self.assertEqual(fb.describe_build_flags(0x03, 8), "hi-res on, matrix test on, 8 layers")
         self.assertEqual(fb.describe_build_flags(0x0C, 4), "hi-res off, matrix test off, NKRO, console, 4 layers")
 
@@ -1031,6 +1031,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             from kloopy.hid_device import HidDeviceError
 
             dev = MockPloopyDevice(model=kw["model"])
+            dev.recipe_id = fm_recipe("", MODEL_NANO2.model_id).recipe_id  # it runs what was built
             opens["n"] += 1
             if opens["n"] <= 2:
                 def denied():
@@ -1068,7 +1069,7 @@ class FirmwareBuilderTests(unittest.TestCase):
             self.assertIn("Done", dlg.status.text())
             self.assertGreaterEqual(opens["n"], 3)  # retried past the permission race
             self.assertEqual(rebooted, [True])
-            self.assertEqual((mnt / uf2.name).read_bytes(), self._uf2())
+            self.assertEqual((mnt / uf2.name).read_bytes(), uf2.read_bytes())
             self.assertIn("building", log)
             self.assertIn("custom firmware v2", log)
             self.assertTrue((self.repo / "firmware" / "nano2_kde" / "build_opts.h").is_file())
@@ -1760,7 +1761,7 @@ class ReviewFixTests(unittest.TestCase):
             dst = Path(tmp) / "drive"
             dst.mkdir()
             with mock.patch.object(fb.os, "fsync", side_effect=OSError(5, "EIO")):
-                self.assertEqual(fb.copy_uf2(src, dst).read_bytes(), b"x" * 1000)
+                self.assertEqual(fb.write_uf2(src.read_bytes(), dst / "a.uf2").read_bytes(), b"x" * 1000)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "checks the process tree in /proc")
     def test_cancel_kills_the_whole_build(self) -> None:
@@ -3772,10 +3773,12 @@ class CloudBuildNoAccessTests(unittest.TestCase):
         from kloopy import cloud_build as cb
         from kloopy import firmware_manager as fm
         from kloopy import firmware_builder as fb
-        recipe = fm.Recipe("A", "aplus", options=fb.default_options())
+        recipe = fm.Recipe("My secret name", "aplus", options=fb.default_options())
 
         def fake_gh(*args, capture=True):
             if args[:2] == ("workflow", "run"):
+                sent = json.loads(next(a for a in args if a.startswith("recipe="))[len("recipe="):])
+                self.assertEqual((sent["name"], sent["model_id"]), ("", "aplus"))  # free text stays out of the public log
                 raise SystemExit(self.MSG_403)
             raise AssertionError("should stop after the refused dispatch")
 

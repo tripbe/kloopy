@@ -8,13 +8,12 @@ A trackball that reports no serial number can't have one.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
 
 from .hid_device import DiscoveredDevice
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .profiles import default_config_dir
 
 FILE_NAME = "trackball-names.json"
@@ -64,9 +63,7 @@ def put(serial: str, name: str, base: Optional[Path] = None) -> str:
         names[serial] = name
     path = _path(base)
     make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "names": names}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps({"schema": SCHEMA, "names": names}, indent=2, ensure_ascii=False) + "\n")
     return name
 
 

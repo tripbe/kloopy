@@ -22,6 +22,9 @@ settings that are in use. The pictures below show expert mode.
 
 ![Main window: A+ button map with the Assign pane](screenshots/main-assign.png)
 
+It works with the keyboard, too: Tab goes to the picture, the arrow keys to a button, Enter chooses it, and Shift+F10
+opens its menu. The gesture wheel and the on-screen keyboard work the same way.
+
 Click a button on the picture, then pick its action on the right. The Assign pane holds
 every action in one tree: KDE Plasma 6 shortcuts, mouse and Ploopy keys, editing,
 browsing, media, layers, macros and plain keys. A ★ Recent list keeps your last picks.

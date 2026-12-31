@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import training
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 
 FILE_NAME = "training-results.json"
 SCHEMA = "kloopy-training-results-v1"
@@ -82,9 +82,7 @@ def add(exercise: str, run: dict, base: Optional[Path] = None) -> None:
     set_aside(path, SCHEMA)
     everything[exercise] = (everything.get(exercise, []) + [{"day": date.today().isoformat(), **run}])[-KEPT:]
     make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "exercises": everything}, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps({"schema": SCHEMA, "exercises": everything}, indent=2) + "\n")
 
 
 def clear(base: Optional[Path] = None) -> None:

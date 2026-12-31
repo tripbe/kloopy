@@ -228,6 +228,7 @@ capability byte and still jumps at once.
 │  ├── kde_mouse_page.py  KDE's own settings for the trackball     │
 │  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
+│  ├── part_focus.py      Tab, arrows and Enter in the drawn ones  │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
 │  ├── wheel_presets.py   One-click uses for the A+ wheels         │
 │  ├── glyphs.py          Rotation arrows / icons per system       │

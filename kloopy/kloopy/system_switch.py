@@ -15,14 +15,14 @@ its setup is for, and nothing is written here to it: the result is a profile. No
 from __future__ import annotations
 
 import json
-import os
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import convert_system as cs
-from .macros import MacroError, MacroStep, make_private
+from .macros import MacroError, MacroStep
+from .platform_support import make_private, write_file
 
 FILE = "system_setups.json"
 MOST_PAIRS = 8  # per place
@@ -228,11 +228,9 @@ class SystemSetups:
     def set(self, model_id: str, memory: Memory, serial: str = "") -> bool:
         data = self._load()
         data[serial or model_id] = {"own": memory.own, "pairs": memory.pairs}
-        part = self.path.with_suffix(".tmp")
         try:
             make_private(self.path.parent)
-            part.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
-            os.replace(part, self.path)
+            write_file(self.path, json.dumps(data, ensure_ascii=False) + "\n")
         except OSError:
             return False
         return True

@@ -13,12 +13,12 @@ import unicodedata
 from typing import Dict, List, Optional
 
 from . import backup_origin, platform_support
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .custom_channel import TAPHOLD_SLOTS, CustomFwConfig, TapHoldSlot, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import clean_action_names, format_keycode, parse_keycode
-from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression, write_file
+from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression
 from .via_names import VIA_CUSTOM_BASE, format_via, parse_via
 
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id

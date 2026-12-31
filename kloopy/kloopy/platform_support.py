@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 import shlex
 import signal
 import stat
@@ -143,6 +144,21 @@ def cache_base_dir() -> Path:
         return Path.home() / "Library" / "Caches"
     xdg = os.environ.get("XDG_CACHE_HOME")
     return Path(xdg) if xdg else Path.home() / ".cache"
+
+
+def write_file(path: Path, text: str) -> None:
+    """Replace a file in one step: a full disk or a crash leaves the old one, never half of the new one. For
+    everything Kloopy saves. The file it writes first has a name nobody can guess, and must not exist yet: the
+    guide may save at the same moment, and the folder may be one others can write to."""
+    path = Path(os.path.realpath(path))  # through a link, not in its place
+    tmp = path.with_name(f".{path.name[:80]}.{secrets.token_hex(8)}.tmp")
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def make_private(folder: Path) -> None:
