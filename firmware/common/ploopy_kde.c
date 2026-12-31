@@ -354,6 +354,56 @@ void pk_save_config(void) {
     eeconfig_update_kb(keyboard_config.raw);
 }
 
+static uint16_t at_least(uint16_t v, uint16_t min) {
+    return v < min ? min : v;
+}
+
+/* For what the computer sends and for what is stored: a Sniper DPI of 0 would freeze the pointer,
+ * an acceleration takeoff of 0 divides by zero. Changes nothing in the storage. */
+void pk_clamp_config(void) {
+    ext_cfg.vert_speed_div    = at_least(ext_cfg.vert_speed_div, 1);
+    ext_cfg.horiz_speed_div   = at_least(ext_cfg.horiz_speed_div, 1);
+    ext_cfg.keycode_tick_size = at_least(ext_cfg.keycode_tick_size, 40);
+    ext_cfg.volume_tick_size  = at_least(ext_cfg.volume_tick_size, 40);
+    ext_cfg.deadzone          = at_least(ext_cfg.deadzone, 36);
+    if (ext_cfg.deadzone > PK_DEADZONE_MAX) ext_cfg.deadzone = PK_DEADZONE_MAX;
+    for (uint8_t i = 0; i < 8; i++) {
+        ext_cfg.wheel_layers[i].left_mode &= 0x07;
+        ext_cfg.wheel_layers[i].right_mode &= 0x07;
+    }
+    ext_cfg.gesture_threshold = at_least(ext_cfg.gesture_threshold, 10);
+
+    ext_cfg.drag_scroll_div_v_x10 = at_least(ext_cfg.drag_scroll_div_v_x10, 1);
+    ext_cfg.drag_scroll_div_h_x10 = at_least(ext_cfg.drag_scroll_div_h_x10, 1);
+    if (ext_cfg.active_dpi_index > 4) ext_cfg.active_dpi_index = 1;
+    for (uint8_t i = 0; i < 5; i++) {
+        ext_cfg.dpi_presets[i] = pk_clamp_dpi(ext_cfg.dpi_presets[i]);
+    }
+    ext_cfg.sniper_dpi        = pk_clamp_sniper(ext_cfg.sniper_dpi);
+    ext_cfg.accel_takeoff_x10 = at_least(ext_cfg.accel_takeoff_x10, 1);
+    ext_cfg.accel_growth_x100 = at_least(ext_cfg.accel_growth_x100, 1);
+    ext_cfg.accel_offset_x10  = at_least(ext_cfg.accel_offset_x10, 1);
+    ext_cfg.accel_limit_x100  = at_least(ext_cfg.accel_limit_x100, 1);
+
+    if (ext_cfg.ds_straighten_pct > 100) ext_cfg.ds_straighten_pct = 100;
+    ext_cfg.ds_lock_trigger &= 0x3F;
+    if (ext_cfg.ds_layer_a > 7) ext_cfg.ds_layer_a = DS_LAYER_OFF;
+    if (ext_cfg.ds_layer_b > 7) ext_cfg.ds_layer_b = DS_LAYER_OFF;
+    ext_cfg.dragact_step = at_least(ext_cfg.dragact_step, 5);
+    if (ext_cfg.ts_mods == 0) ext_cfg.ts_mods = MOD_LALT;
+    ext_cfg.ts_key &= 0xFF;
+    if (ext_cfg.mode_idle == 0xFF) ext_cfg.mode_idle = 0;
+    if (ext_cfg.sensor_angle_full > 180) ext_cfg.sensor_angle_full = 180;
+    if (ext_cfg.sensor_angle_full < -180) ext_cfg.sensor_angle_full = -180;
+    ext_cfg.sensor_angle_deg = pk_angle_int8();
+}
+
+/* The sensor angle as far as protocol v1's signed byte can say it. */
+int8_t pk_angle_int8(void) {
+    int16_t a = ext_cfg.sensor_angle_full;
+    return (int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
+}
+
 void pk_load_config(void) {
     eeconfig_read_user_datablock(&ext_cfg, 0, sizeof(ext_cfg));
     if (ext_cfg.mode_idle == 0xFF) ext_cfg.mode_idle = 0;
@@ -377,6 +427,7 @@ void pk_load_config(void) {
         pk_set_ext2_defaults();
         pk_save_config();
     }
+    pk_clamp_config();
     pk_apply_runtime_config();
 }
 
@@ -714,6 +765,7 @@ bool via_command_kb(uint8_t *data, uint8_t length) {
         case id_dynamic_keymap_set_buffer:
         case id_dynamic_keymap_set_encoder:
         case id_custom_set_value:
+        case id_custom_save: /* asking for the bootloader starts a new window right after this */
         case id_eeprom_reset:
             pk_bootguard_cancel();
             break;

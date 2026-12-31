@@ -66,6 +66,12 @@ static void th_release_all(void) {
     }
 }
 
+/* 0 = the build's tapping term; otherwise at least PK_TH_MIN_TERM_DIV10 (50 ms): a
+ * near-zero term would turn every click into a hold */
+static uint8_t th_clamp_term(uint8_t div10) {
+    return (div10 && div10 < PK_TH_MIN_TERM_DIV10) ? PK_TH_MIN_TERM_DIV10 : div10;
+}
+
 /* ---- storage ---- */
 
 void pk_taphold_reset(void) {
@@ -86,6 +92,9 @@ void pk_taphold_load(void) {
         /* never had slots (or the bytes held VIA data of an older layout): start empty */
         pk_taphold_reset();
         pk_taphold_save();
+    }
+    for (uint8_t i = 0; i < PK_TH_SLOTS; i++) {
+        pk_th_table.slots[i].term_div10 = th_clamp_term(pk_th_table.slots[i].term_div10);
     }
 }
 
@@ -216,6 +225,17 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
     const pk_th_slot_t *s  = &pk_th_table.slots[i];
     th_state_t         *st = &th_st[i];
 
+    bool same = st->key.row == record->event.key.row && st->key.col == record->event.key.col;
+    if (st->state == TH_DOWN1 || st->state == TH_DOWN2 || st->state == TH_HOLDING || st->state == TH_MOVE_HELD) {
+        /* Held down. The slot can be on another button, too: that one does nothing meanwhile. */
+        if (!same) {
+            return false;
+        }
+        if (record->event.pressed) {
+            th_release(i); /* its release never came */
+        }
+    }
+
     if (record->event.pressed) {
         if (st->state == TH_IDLE || st->state == TH_MOVE_RESOLVE) {
             st->key   = record->event.key;
@@ -234,10 +254,14 @@ bool pk_taphold_process(uint16_t keycode, keyrecord_t *record) {
             if (timer_elapsed32(st->t) < th_term(s)) {
                 st->state = TH_DOWN2;
                 st->t     = timer_read32();
+                st->key   = record->event.key; /* maybe the other button with this slot */
+                st->layer = layer_switch_get_layer(st->key);
                 return false;
             }
             th_tap(s->tap); /* housekeeping hasn't sent the late tap yet */
             th_tell(st, s->tap, PK_EVT_BUTTON_TAP);
+            st->key   = record->event.key;
+            st->layer = layer_switch_get_layer(st->key);
         }
         if (s->hold == KC_NO && s->double_tap == KC_NO && s->tap_hold == KC_NO) {
             th_hold_start(st, s->tap); /* tap action only: a plain key */
@@ -402,8 +426,6 @@ void pk_taphold_set(uint8_t *data) {
     s->hold         = get16(&data[6]);
     s->double_tap   = get16(&data[8]);
     s->tap_hold     = get16(&data[10]);
-    /* 0 = the build's tapping term; otherwise at least PK_TH_MIN_TERM_DIV10 (50 ms): a
-     * near-zero term would turn every click into a hold */
-    s->term_div10 = (data[12] && data[12] < PK_TH_MIN_TERM_DIV10) ? PK_TH_MIN_TERM_DIV10 : data[12];
+    s->term_div10   = th_clamp_term(data[12]);
     s->flags        = data[13] & PK_TH_FLAG_MOVEMENT;
 }

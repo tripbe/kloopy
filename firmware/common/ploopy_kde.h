@@ -94,6 +94,7 @@ enum aplus_custom_value_id {
 #    define PK_DPI_MAX 12000
 #endif
 /* Sniper may go below the sensor minimum: the difference is made up in software */
+#define PK_DEADZONE_MAX 512 /* as in the app */
 #ifndef PK_SNIPER_MIN
 #    define PK_SNIPER_MIN 100
 #endif

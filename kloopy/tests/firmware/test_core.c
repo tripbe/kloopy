@@ -22,13 +22,13 @@ pointing_device_accel_config_t g_pointing_device_accel_config;
 static uint8_t  eeprom[512], mods;
 static uint16_t keymap[8][MATRIX_COLS], held, keys_down, keys_up, last_tap;
 static bool     buttons[MATRIX_COLS];
-static int      failed, reboots, keymap_resets;
+static int      louder, failed, reboots, keymap_resets;
 
 uint8_t get_highest_layer(layer_state_t s) { int l = 0; for (int i = 0; i < 32; i++) if (s >> i & 1) l = i; return l; }
 uint8_t get_mods(void) { return mods; }
 void register_mods(uint8_t m) { mods |= m; }
 void unregister_mods(uint8_t m) { mods &= ~m; }
-void register_code16(uint16_t k) { held = k; }
+void register_code16(uint16_t k) { held = k; louder += k == KC_VOLU; }
 void unregister_code16(uint16_t k) { if (held == k) held = 0; }
 void tap_code16(uint16_t k) { last_tap = k; keys_up += k == KC_VOLU; keys_down += k == KC_VOLD; }
 layer_state_t layer_state_set_user(layer_state_t);
@@ -431,6 +431,110 @@ static void impossible_actions_press_nothing(void) {
     button(2, false);
 }
 
+static void one_slot_on_two_buttons(void) {
+    for (int movement = 0; movement < 2; movement++) {
+        for (int wait = 0; wait < 2; wait++) { /* the second press before or after the first one is a hold */
+            for (int first = 0; first < 2; first++) {
+                boot();
+                keymap[0][3] = keymap[0][4] = PKC_TH_0;
+                slot(0, KC_A, KC_LCTL, movement ? PK_TH_FLAG_MOVEMENT : 0);
+                button(3, true);
+                roll(wait ? 400 : 20, 0, 0);
+                button(4, true);
+                roll(400, 0, 0);
+                CHECK(held == KC_LCTL);
+                button(first ? 3 : 4, false);
+                roll(400, 0, 0);
+                CHECK(held == (first ? 0 : KC_LCTL)); /* the one that was pressed first counts */
+                button(first ? 4 : 3, false);
+                roll(400, 0, 0);
+                CHECK(held == 0);
+            }
+        }
+    }
+    /* a double tap across both buttons still works, and doesn't hang */
+    uint8_t d[32] = {id_custom_set_value, PLOOPY_CUSTOM_CHANNEL, VAL_TAPHOLD, 0, 0, KC_A, 0, KC_LCTL, 0, KC_VOLU};
+    via_custom_value_command_kb(d, 32);
+    louder = 0;
+    button(3, true); button(3, false); roll(20, 0, 0);
+    button(4, true); button(4, false); roll(400, 0, 0);
+    CHECK(louder == 1);
+    button(3, true);
+    roll(400, 0, 0);
+    CHECK(held == KC_LCTL);
+    button(3, false);
+    CHECK(held == 0);
+    /* a release that never came: the next press lets go first and works */
+    button(3, true);
+    roll(400, 0, 0);
+    button(3, true);
+    CHECK(held == 0);
+    roll(400, 0, 0);
+    CHECK(held == KC_LCTL);
+    button(3, false);
+    CHECK(held == 0);
+    slot(0, 0, 0, 0);
+}
+
+static void broken_stored_settings(void) {
+    boot();
+    send(id_custom_save, SAVE_OP_RESET_DEFAULTS, 0, 0);
+    pk_config_t good = ext_cfg;
+    boot();
+    CHECK(memcmp(&good, &ext_cfg, sizeof(good)) == 0); /* the defaults are within the ranges */
+    ext_cfg.sniper_dpi        = 0;
+    ext_cfg.accel_takeoff_x10 = 0;
+    ext_cfg.dpi_presets[2]    = 0;
+    ext_cfg.vert_speed_div    = 0;
+    ext_cfg.active_dpi_index  = 200;
+    ext_cfg.sensor_angle_full = 9999;
+    ext_cfg.deadzone          = 0xFFFF;
+    pk_th_table.slots[2].term_div10 = 1;
+    pk_save_config();
+    uint8_t stored[sizeof(eeprom)];
+    memcpy(stored, eeprom, sizeof(eeprom));
+    boot();
+    CHECK(ext_cfg.sniper_dpi == PK_SNIPER_MIN && ext_cfg.accel_takeoff_x10 == 1 && ext_cfg.dpi_presets[2] == PK_DPI_MIN);
+    CHECK(ext_cfg.vert_speed_div == 1 && ext_cfg.active_dpi_index == 1 && ext_cfg.sensor_angle_full == 180);
+    CHECK(ext_cfg.deadzone == PK_DEADZONE_MAX && pk_th_table.slots[2].term_div10 == PK_TH_MIN_TERM_DIV10);
+    CHECK(memcmp(ext_cfg.gesture_keycodes, good.gesture_keycodes, sizeof(good.gesture_keycodes)) == 0);
+    CHECK(memcmp(stored, eeprom, sizeof(eeprom)) == 0); /* starting writes nothing */
+    send(id_custom_save, SAVE_OP_RESET_DEFAULTS, 0, 0);
+}
+
+static void what_the_app_may_send(void) {
+    boot();
+    uint8_t d[32] = {id_custom_set_value, PLOOPY_CUSTOM_CHANNEL, VAL_WHEEL_LAYER, 9, 5};
+    pk_config_t before = ext_cfg;
+    via_custom_value_command_kb(d, 32);
+    CHECK(d[0] == id_unhandled && memcmp(&before, &ext_cfg, sizeof(before)) == 0);
+    /* an unknown save operation stores nothing */
+    uint8_t stored[sizeof(eeprom)];
+    memcpy(stored, eeprom, sizeof(eeprom));
+    ext_cfg.led_brightness ^= 1;
+    uint8_t s[32] = {id_custom_save, PLOOPY_CUSTOM_CHANNEL, 0x42};
+    via_custom_value_command_kb(s, 32);
+    CHECK(s[0] == id_unhandled && memcmp(stored, eeprom, sizeof(eeprom)) == 0);
+    ext_cfg.led_brightness ^= 1;
+    /* the hardware settings alone keep an angle their byte can't say, and still set another one */
+    ext_cfg.sensor_angle_full = 170;
+    uint8_t h[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_HARDWARE};
+    via_custom_value_command_kb(h, 32);
+    h[0] = id_custom_set_value;
+    via_custom_value_command_kb(h, 32);
+    CHECK(ext_cfg.sensor_angle_full == 170);
+    h[19] = (uint8_t)-20;
+    via_custom_value_command_kb(h, 32);
+    CHECK(ext_cfg.sensor_angle_full == -20 && ext_cfg.sensor_angle_deg == -20);
+    h[19] = 0;
+    via_custom_value_command_kb(h, 32);
+    /* saving ends the wait for the bootloader's hold */
+    send(id_custom_save, SAVE_OP_BOOTLOADER, 0, 0);
+    CHECK(pk_bootguard_state() == PK_BOOT_ARMED);
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
+    CHECK(pk_bootguard_state() != PK_BOOT_ARMED);
+}
+
 int main(void) {
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
@@ -443,6 +547,9 @@ int main(void) {
     no_key_stays_down();
     slot_ends_its_own_drag_scroll();
     impossible_actions_press_nothing();
+    one_slot_on_two_buttons();
+    broken_stored_settings();
+    what_the_app_may_send();
     printf(failed ? "%d checks failed\n" : "OK\n", failed);
     return failed ? 1 : 0;
 }
