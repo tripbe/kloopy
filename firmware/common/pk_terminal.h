@@ -17,7 +17,8 @@
  * Only keys with a modifier can be named, without telling left and right modifiers apart.
  * Advertised by PK_CAP4_TERMINAL in VAL_INFO byte 18.
  *
- * Build option PK_OPT_TERMINAL (on by default): 0 leaves all of it out, and keys go straight through.
+ * Build option PK_OPT_TERMINAL (off by default, also in the ready-made firmware): without it all of this
+ * is left out, and keys go straight through.
  */
 #pragma once
 
@@ -25,7 +26,7 @@
 #include <stdint.h>
 
 #ifndef PK_OPT_TERMINAL
-#    define PK_OPT_TERMINAL 1
+#    define PK_OPT_TERMINAL 0
 #endif
 
 #define PK_CAP4_TERMINAL 0x80 /* VAL_INFO byte 18: VAL_TERMINAL */

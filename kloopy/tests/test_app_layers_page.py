@@ -106,8 +106,16 @@ class AppLayersPageTests(unittest.TestCase):
         self.assertIsNone(load_rules().otherwise)
         self.assertEqual(load_rules().apps, {"org.example.player": 2, "edit": 3})
 
+    def firmware_with_terminal(self, has: bool):
+        self.dev.terminal_supported = has
+        self.win.custom_fw_panel.telemetry = self.win.custom_fw_panel.client.probe_telemetry()
+
     def test_safe_shortcuts_in_a_terminal(self):
         d = self.open()
+        self.assertTrue(d.terminal_part.isHidden())  # the ready-made firmware doesn't have it
+        self.firmware_with_terminal(True)
+        d.show_problem()
+        self.assertFalse(d.terminal_part.isHidden())
         self.assertFalse(load_rules().safe_keys)
         self.assertTrue(d.terminals_frame.isHidden())
         d.chk_safe.click()
@@ -125,10 +133,10 @@ class AppLayersPageTests(unittest.TestCase):
         self.assertEqual(load_rules().ignore, hud_apps.IGNORED)
         d._terminals["my.term"][3].click()
         self.assertEqual((load_rules().terminals, d.terminals_frame.isHidden()), ((), True))
-        self.dev.terminal_supported = False
-        self.win.custom_fw_panel.telemetry = self.win.custom_fw_panel.client.probe_telemetry()
+        self.firmware_with_terminal(False)
         d.show_problem()
-        self.assertIn("built without them", d.lbl_problem.text())
+        self.assertIn("build your own", d.lbl_problem.text())
+        self.assertFalse(d.terminal_part.isHidden())  # to switch it off
         d.chk_safe.click()
         self.assertFalse(load_rules().wanted)
 

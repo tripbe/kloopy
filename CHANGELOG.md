@@ -38,7 +38,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   program didn't switch back.
 - **Safe shortcuts in a terminal** (firmware): while a terminal is in front, the trackball sends Ctrl+Shift+C and
   Ctrl+Shift+V instead of Ctrl+C and Ctrl+V (Cmd+C and Cmd+V on a Mac), and holds back Ctrl+X, Z, D, S and W, with a short
-  message. Off by default, on the page "Layers for programs"; a build option leaves it out of the firmware. Macros and the keyboard stay as they are.
+  message. Only in firmware you build yourself with the option "Safe shortcuts in a terminal"; then switch it on under
+  "Layers for programs". Macros and the keyboard stay as they are.
 - **172 icons instead of 36** for the gesture ring, arrows up and down among them, and a search field that finds icons and
   programs ("arrow", "sound"). Arrow keys, Page Up and Down, Delete, Save, Find, brightness and more now have an icon by themselves.
 - **Your own pictures as icons** in the gesture ring: **Icon…** in the Assign pane, then **Add Picture…** (PNG, JPEG, ICO or

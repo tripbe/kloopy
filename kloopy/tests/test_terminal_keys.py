@@ -32,12 +32,14 @@ class ListTests(unittest.TestCase):
         self.assertIn(f"PK_EVT_HELD_BACK     = 0x{cc.EVT_HELD_BACK:02X}", (FIRMWARE / "pk_events.h").read_text())
 
     def test_build_option(self):
-        from kloopy import firmware_builder as fb, firmware_manager as fm
-        self.assertIs(fb.OPTIONS_BY_KEY["terminal"].default, True)
-        self.assertIn("#define PK_OPT_TERMINAL 0", fb.render_header({"terminal": False}))
-        ids = [fm.Recipe("r", "nano2", "kloopy", o).recipe_id for o in ({}, {"terminal": True}, {"terminal": False})]
+        from kloopy import firmware_builder as fb, firmware_manager as fm, firmware_variants as fv
+        self.assertIs(fb.OPTIONS_BY_KEY["terminal"].default, False)
+        self.assertIn("#define PK_OPT_TERMINAL 1", fb.render_header({"terminal": True}))
+        ids = [fm.Recipe("r", "nano2", "kloopy", o).recipe_id for o in ({}, {"terminal": False}, {"terminal": True})]
         self.assertEqual(ids[0], ids[1])  # existing recipes keep their fingerprint
         self.assertNotEqual(ids[0], ids[2])
+        for v in fv.load_variants():  # none of the ready-made firmware
+            self.assertFalse(v.options.get("terminal"), v.id)
 
     def test_names_fit_their_keys(self):
         from kloopy.keycodes import parse_keycode
@@ -66,6 +68,8 @@ class ListTests(unittest.TestCase):
 class GuideTests(unittest.TestCase):
     def setUp(self):
         ControllerTests.setUp(self)
+        self.dev.terminal_supported = True
+        self.link.telemetry = self.link.client.probe_telemetry()
         self.shown = []
         self.ctl._show_message = lambda text, color, ms, link=None: self.shown.append(text)
         self.ctl.app_rules = AppRules(apps={}, safe_keys=True)

@@ -283,7 +283,8 @@ small file in its private run folder (`hud_status.json`, no program names).
 
 ### Safe shortcuts in a terminal
 
-**Send safe shortcuts while a terminal is in front** (`safe_keys`, off by default, firmware 0.9) changes what the trackball
+**Send safe shortcuts while a terminal is in front** (`safe_keys`, off by default; needs firmware 0.9
+built with the option "Safe shortcuts in a terminal", which the ready-made firmware doesn't have) changes what the trackball
 sends then, on every layer: Ctrl+C and Ctrl+V become Ctrl+Shift+C and Ctrl+Shift+V (Cmd+C and Cmd+V on macOS), and
 Ctrl+X, Z, D, S and W aren't sent. The guide says so briefly ("Ctrl+X isn't sent in a terminal").
 

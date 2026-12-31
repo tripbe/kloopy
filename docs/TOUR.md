@@ -478,7 +478,7 @@ without the ring, and nothing is stored on the trackball.
 terminal" (Ctrl+Shift+C and Ctrl+Shift+V) are under Editing. Put them on a layer of their own and choose that layer for your
 terminal in "Layers for programs"; then the same button copies everywhere.
 
-Or without a layer (firmware 0.9): tick **Send safe shortcuts while a terminal is in front** on the same page. The
+Or without a layer, with firmware you build yourself (0.9, option **Safe shortcuts in a terminal**): tick **Send safe shortcuts while a terminal is in front** on the same page. The
 trackball then sends Ctrl+Shift+C and Ctrl+Shift+V there by itself and holds back Ctrl+X, Z, D, S and W.
 
 **Messages for buttons** (firmware 0.8.9): tick "Show a message" below the actions on the Buttons page and type a text, for

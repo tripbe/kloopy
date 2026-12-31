@@ -865,7 +865,7 @@ class MockPloopyDevice:
         self.button_end = True
         self.pointer_extras = True
         self.button_events = True
-        self.terminal_supported = True  # False: firmware from before 0.9
+        self.terminal_supported = False  # True: built with the option "Safe shortcuts in a terminal"
         self.terminal: Optional[Tuple[list, list]] = None  # (swaps, blocked) while protected
         self._terminal_until = 0.0
         self.modes = True  # False: firmware from before CAP3_MODES (0.7)

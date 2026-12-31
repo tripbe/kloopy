@@ -231,9 +231,12 @@ class AppLayersPage(QWidget):
         self.chk_message = QCheckBox("Show a short message when the layer was switched")
         for w in (self.chk_ask, self.chk_message):
             v.addWidget(w)
+        page, self.terminal_part = v, QWidget()  # only with firmware built with it, see show_problem
+        v.addWidget(self.terminal_part)
+        v = QVBoxLayout(self.terminal_part)
+        v.setContentsMargins(0, 8, 0, 0)
         head = QLabel("In a terminal")
         head.setFont(font)
-        v.addSpacing(8)
         v.addWidget(head)
         self.chk_safe = QCheckBox("Send safe shortcuts while a terminal is in front")
         self.chk_safe.setToolTip("Works on every layer, with or without the list above. Macros and your keyboard stay as they are.")
@@ -252,6 +255,7 @@ class AppLayersPage(QWidget):
         row.addWidget(self.btn_terminal)
         row.addStretch(1)
         v.addLayout(row)
+        v = page
         v.addSpacing(8)
         lbl = muted('To have this as soon as you log in: <a href="background">Settings › In the background</a>')
         lbl.linkActivated.connect(win._open_settings)
@@ -544,6 +548,7 @@ class AppLayersPage(QWidget):
 
     def show_problem(self) -> None:
         text, button = "", ""
+        self.terminal_part.setVisible(self.rules.safe_keys or self._win._fw_has("has_terminal"))
         only_keys = self.rules.safe_keys and not self.rules.switches  # nothing switches layers
         if not guide_start.can_switch_here():
             text = "This works only with KDE Plasma on Wayland, macOS and Windows for now. You can fill in the list, but nothing " \
@@ -551,7 +556,8 @@ class AppLayersPage(QWidget):
         elif guide_start.switching_wanted() and not self._running() and time.monotonic() - self._starting > START_S:
             text, button = "Kloopy's background program does the switching, and it isn't running.", "Start it"
         elif self.rules.safe_keys and not self._win._no_trackball and not self._win._fw_has("has_terminal"):
-            text = "Safe shortcuts in a terminal aren't in this trackball's firmware: it is older, or was built without them. See the Firmware page."
+            text = "Safe shortcuts in a terminal aren't in this trackball's firmware: build your own " \
+                   "with that option, on the Firmware page."
         elif not self._win._no_trackball and not self._win._fw_has("can_set_layer"):
             text = "The firmware on this trackball can't switch layers from the computer. A newer one is on the " \
                    "Firmware page."

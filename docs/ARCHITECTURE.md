@@ -128,7 +128,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
-| 0x73 | `VAL_TERMINAL` | get only | Shortcuts to replace (data[4] pairs from data[5]) or hold back (the rest) for a lease (data[3] seconds, 0 = off), while a terminal is in front (`pk_terminal.h`); bit 0x80 of byte 18. In RAM only. Build option `PK_OPT_TERMINAL` (on by default) leaves it out |
+| 0x73 | `VAL_TERMINAL` | get only | Shortcuts to replace (data[4] pairs from data[5]) or hold back (the rest) for a lease (data[3] seconds, 0 = off), while a terminal is in front (`pk_terminal.h`); bit 0x80 of byte 18. In RAM only. Build option `PK_OPT_TERMINAL`, off by default and in the ready-made firmware |
 
 **Events.** While a program holds a `VAL_EVENTS` lease, the firmware sends gesture events
 on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, types gesture

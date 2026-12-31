@@ -79,10 +79,10 @@ BUILD_OPTIONS: List[BuildOption] = [
         macro="PK_OPT_GESTURE_EVENTS",
     ),
     BuildOption(
-        "terminal", "Safe shortcuts in a terminal", True,
+        "terminal", "Safe shortcuts in a terminal", False,
         "While a terminal is in front, the trackball can copy with Ctrl+Shift+C instead of stopping the program "
-        "with Ctrl+C, and hold back Ctrl+X, Z, D, S and W. You switch it on under Layers for programs. Takes no "
-        "settings memory. Off = left out of the firmware.",
+        "with Ctrl+C, and hold back Ctrl+X, Z, D, S and W. You switch it on under Layers for programs. Takes "
+        "about 700 bytes of the firmware's space and no settings memory.",
         macro="PK_OPT_TERMINAL",
     ),
     BuildOption(
