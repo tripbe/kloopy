@@ -557,5 +557,79 @@ class CursorShortcutTests(unittest.TestCase):
                 iface.return_value.call.assert_not_called()
 
 
+class FewerReadsTests(unittest.TestCase):
+    """Labels are read again when Kloopy says it wrote to a trackball ("refresh"), not at every
+    gesture (about a dozen exchanges each time); otherwise at most once a minute."""
+
+    def setUp(self):
+        from kloopy import hud_link
+        from kloopy.devices import MODEL_NANO2
+        from kloopy.hid_device import MockPloopyDevice
+        p = mock.patch.object(hud_link, "load_macro_names", lambda model_id, serial="": {})
+        p.start()
+        self.addCleanup(p.stop)
+        self.dev = MockPloopyDevice(model=MODEL_NANO2, layer_gestures=True)
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k")
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.addCleanup(self.ctl.stop)
+        self.ctl.scan()
+        self.link = self.ctl.links["k"]
+
+    def test_not_at_every_gesture(self):
+        from kloopy import hud_link
+        self.assertGreaterEqual(hud_link.LABELS_MAX_AGE_S, 30)
+
+    def test_kloopy_wrote_reads_again(self):
+        from kloopy.keycodes import parse_keycode
+        col = self.dev.model.gesture_cells_col
+        self.dev.set_keycode(0, col, parse_keycode("LCTL(KC_Z)"))  # Kloopy wrote this
+        self.link.labels_at = 1e12  # fresh as far as the guide knows
+        self.ctl.trackballs_written()
+        self.assertEqual(self.link.labels_for(0)[0][1], "Ctrl+Z")
+
+    def test_a_reader_link_reads_at_the_next_gesture(self):
+        self.ctl.readers["k"] = mock.Mock()  # as if a reader thread owned it
+        self.addCleanup(self.ctl.readers.pop, "k", None)
+        self.link.labels_at = 1e12
+        with mock.patch.object(self.link, "refresh_labels", side_effect=AssertionError("not here")):
+            self.ctl.trackballs_written()
+        self.assertEqual(self.link.labels_at, 0.0)  # the reader thread reads at the next START
+
+    def test_the_message(self):
+        import threading
+        from tests.tests_support import own_name
+        name = own_name("kr")
+        with mock.patch.object(hud, "instance_name", return_value=name):
+            server = hud._single_instance(app)
+            self.addCleanup(server.close)
+            got = []
+            server.listener.refreshRequested.connect(lambda: got.append("refresh"))
+            server.listener.pauseRequested.connect(lambda: got.append("pause"))
+            sent = []
+            sender = threading.Thread(target=lambda: sent.append(hud.tell_guide_trackball_written()), daemon=True)
+            sender.start()
+            self.assertTrue(spin_until(lambda: got and sent, 5000))
+            sender.join(1)
+        self.assertEqual((sent, got), ([True], ["refresh"]))
+
+    def test_no_guide_is_quick_and_quiet(self):
+        import time
+        with mock.patch.object(hud, "guide_name_taken", return_value=False):
+            t = time.monotonic()
+            self.assertFalse(hud.tell_guide_trackball_written())
+            self.assertLess(time.monotonic() - t, 1.0)
+        with mock.patch.object(hud, "guide_name_taken", side_effect=OSError("gone")):
+            self.assertFalse(hud.tell_guide_trackball_written())
+
+
 if __name__ == "__main__":
     unittest.main()

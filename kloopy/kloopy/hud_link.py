@@ -33,7 +33,9 @@ _SIGNS_LOCK = threading.RLock()  # keycodes' key signs are one setting per proce
 
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
-LABELS_MAX_AGE_S = 2.0  # reader threads re-read the labels at a gesture's start when older
+# reader threads re-read the labels at a gesture's start when older: Kloopy says when it wrote
+# (hud.tell_guide_trackball_written), so this is only for changes made by other programs
+LABELS_MAX_AGE_S = 60.0
 
 
 # ---------------------------------------------------------------------------

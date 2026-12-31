@@ -864,6 +864,21 @@ class HudController(QObject):
                     continue
                 self._on_reader_labels(key)
 
+    def trackballs_written(self) -> None:
+        """Kloopy wrote to a trackball: its labels are read again. With a reader thread at the
+        next gesture's start (that thread owns the device), else here and now."""
+        for key, link in list(self.links.items()):
+            if link is None or link.quiet:
+                continue
+            link.labels_at = 0.0
+            if key not in self.readers:
+                try:
+                    link.refresh_labels()
+                except Exception as exc:
+                    self._drop(key, exc)
+                    continue
+                self._on_reader_labels(key)
+
     def renew(self) -> None:
         for key, link in list(self.links.items()):
             if link is None or key in self.readers:
@@ -1433,7 +1448,10 @@ def guide_name_taken(timeout_ms: int = 200) -> bool:
 
 QUIT_MESSAGE = b"quit\n"
 PAUSE_MESSAGE = b"pause\n"  # Kloopy's training: keep quiet for PAUSE_S, sent again every few seconds
-_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE)
+# Kloopy wrote to a trackball: the guide reads its button map, gestures and names again at the
+# next gesture (instead of at every gesture, which cost about a dozen exchanges each time)
+REFRESH_MESSAGE = b"refresh\n"
+_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE, REFRESH_MESSAGE)
 _MAX_MESSAGE = max(len(m) for m in _MESSAGES)
 MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
 GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
@@ -1447,6 +1465,7 @@ class GuideListener(QObject):
 
     quitRequested = pyqtSignal()
     pauseRequested = pyqtSignal()  # "pause\n": show nothing for PAUSE_S (Kloopy's training)
+    refreshRequested = pyqtSignal()  # "refresh\n": Kloopy wrote to a trackball
 
     def __init__(self, server) -> None:
         super().__init__(server)
@@ -1480,6 +1499,9 @@ class GuideListener(QObject):
         elif bytes(buf) == PAUSE_MESSAGE:
             self._drop(sock)
             self.pauseRequested.emit()
+        elif bytes(buf) == REFRESH_MESSAGE:
+            self._drop(sock)
+            self.refreshRequested.emit()
         elif not any(m.startswith(bytes(buf)) for m in _MESSAGES):
             self._drop(sock)  # not a message, or too long
 
@@ -1526,6 +1548,18 @@ def pause_guide(timeout_ms: int = 200) -> bool:
     sends it again every few seconds; the guide comes back by itself when that stops). Its
     event lease and the trackball's modes stay as they are. True when it was sent; never
     raises, and waits at most about `timeout_ms` a few times. An older guide drops it."""
+    return _send_to_guide(PAUSE_MESSAGE, timeout_ms, "pause")
+
+
+def tell_guide_trackball_written(timeout_ms: int = 200) -> bool:
+    """For Kloopy, after it wrote to a trackball (button map, macros, gestures, long flicks,
+    LEDs, wheels, Tap / Hold): the running guide reads them again at the next gesture. Without
+    it the guide notices within LABELS_MAX_AGE_S. True when it was sent; never raises. Cheap
+    enough to call after each write; an older guide drops it."""
+    return _send_to_guide(REFRESH_MESSAGE, timeout_ms, "read the trackballs again")
+
+
+def _send_to_guide(message: bytes, timeout_ms: int, what: str) -> bool:
     try:
         from PyQt6.QtNetwork import QLocalSocket
 
@@ -1535,13 +1569,13 @@ def pause_guide(timeout_ms: int = 200) -> bool:
         sock.connectToServer(platform_support.socket_name(instance_name()))
         if not sock.waitForConnected(timeout_ms):
             return False
-        sock.write(PAUSE_MESSAGE)
+        sock.write(message)
         ok = sock.waitForBytesWritten(timeout_ms)
         sock.disconnectFromServer()
         sock.abort()
         return bool(ok)
-    except Exception as exc:  # never let a guide that went away stop the training
-        log.info("Couldn't ask the gesture guide to pause: %s", exc)
+    except Exception as exc:  # never let a guide that went away stop Kloopy
+        log.info("Couldn't ask the gesture guide to %s: %s", what, exc)
         return False
 
 
@@ -1806,6 +1840,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
+    server.listener.refreshRequested.connect(ctl.trackballs_written)
     apps = None
     if ctl.can_watch_apps:
 
