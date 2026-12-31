@@ -174,6 +174,7 @@ With the Kloopy firmware, these settings change over USB, without flashing.
 - **Averaging** (firmware 0.8.9): the acceleration goes by the average speed of the last moments, so it changes less
   abruptly. The movement itself isn't delayed. Off by default; try 5 to 20 ms.
 - **Vertical speed** (firmware 0.8.9): how fast the pointer moves up and down compared with sideways, 25 to 250 %.
+  Sideways follows the DPI alone: to change only that, change the DPI and make up for it here (from 1000 to 800 DPI: 125 %).
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
