@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -14,11 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import safe_env  # noqa: E402,F401  before kloopy
 from PyQt6.QtGui import QColor, QImage  # noqa: E402
 from kloopy import ring_icons as ri  # noqa: E402
+from kloopy.installed_programs import Program  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402
 
-from tests.test_hud import app, setUpModule as _hud_setup, spin_until  # noqa: E402,F401
+from tests.test_hud import app, setUpModule as _hud_setup, spin, spin_until  # noqa: E402,F401
 from tests.test_ring_icons import FAKE, _Home  # noqa: E402
 
 
@@ -172,6 +174,112 @@ class AssignPaneTests(_Home, unittest.TestCase):
             dlg.btn_delete.click()
         self.assertIn("1 place;", asked.call_args.args[2])
         self.assertEqual((dlg.chosen_id, ri.load_choices(store.base_dir), ri.own_ids(store.base_dir)), ("", {}, []))
+
+
+class ManyProgramsTests(_Home, unittest.TestCase):
+    """Issue 45: with many programs the window froze on macOS and Windows, which read program icons on the main
+    thread: each was queued again and again, and all were read in one go."""
+    COUNT = 400
+
+    def setUp(self):
+        super().setUp()
+        self.loads, self.cost = [], 0.0
+        self.programs = [Program(f"Program {i:03d}", f"p{i}", f"p{i}", f"/made/up/{i}") for i in range(self.COUNT)]
+        for name, value in (("IS_LINUX", False), ("program_icon", self.icon)):
+            patch = mock.patch.object(ri.platform_support, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def icon(self, ref, size):
+        self.loads.append(ref)
+        time.sleep(self.cost)
+        image = QImage(size, size, QImage.Format.Format_ARGB32)
+        image.fill(QColor("red"))
+        return image
+
+    def loader(self):
+        """Done before the test ends: what it still reads would count in the next one."""
+        loader = ri.IconLoader(programs=lambda: list(self.programs))
+        self.addCleanup(self.quiet, loader)
+        return loader
+
+    def open(self, loader):
+        from kloopy.icon_chooser import IconChooser
+        dlg = IconChooser("Copy", "", self.home, loader=loader)
+        self.addCleanup(dlg.deleteLater)
+        self.addCleanup(dlg.hide)
+        dlg.show()
+        self.assertTrue(spin_until(lambda: dlg.list_programs.count() == self.COUNT, 5000))
+        return dlg
+
+    def shown(self, dlg, row):
+        return spin_until(lambda: not dlg.list_programs.item(row).icon().pixmap(24).toImage().pixelColor(12, 12).alpha() == 0,
+                          5000)
+
+    def quiet(self, loader):
+        self.assertTrue(spin_until(lambda: not loader._pending, 5000))
+        spin(80)
+        self.assertTrue(spin_until(lambda: not loader._pending, 5000))
+
+    def test_only_what_is_in_view_and_each_once(self):
+        loader = self.loader()
+        dlg = self.open(loader)
+        self.assertTrue(self.shown(dlg, 0))
+        self.quiet(loader)
+        self.assertEqual(len(self.loads), len(set(self.loads)))
+        self.assertLess(len(self.loads), 60)
+        self.assertNotIn("/made/up/399", self.loads)
+        dlg.list_programs.scrollToBottom()
+        self.assertTrue(self.shown(dlg, 399))
+        dlg.ed_search.setText("program 2")
+        self.assertTrue(self.shown(dlg, 0))
+        self.quiet(loader)
+        self.assertEqual(len(self.loads), len(set(self.loads)))
+        before = len(self.loads)
+        dlg.hide()
+        again = self.open(loader)  # the same loader: there at once
+        self.assertTrue(self.shown(again, 0))
+        self.quiet(loader)
+        self.assertEqual(len(self.loads), before)
+
+    def test_icons_come_while_scrolling(self):
+        loader = self.loader()
+        dlg = self.open(loader)
+        bar = dlg.list_programs.verticalScrollBar()
+        end = time.monotonic() + 5
+        while len(self.loads) < 60 and time.monotonic() < end:  # never a pause
+            bar.setValue((bar.value() + 1) % bar.maximum())
+            app.processEvents()
+            time.sleep(0.002)
+        self.assertGreaterEqual(len(self.loads), 60)
+
+    def test_asked_again_while_waiting(self):
+        loader = self.loader()
+        ids = [f"app:{p.ident}" for p in self.programs]
+        loader.changed.connect(lambda: loader.want(ids))  # as the window did after every icon
+        loader.want(ids)
+        self.assertTrue(spin_until(lambda: all(loader.known(i) for i in ids), 8000))
+        self.quiet(loader)
+        self.assertEqual(len(self.loads), self.COUNT)
+
+    def test_slow_icons_leave_room_for_the_window(self):
+        self.cost = 0.004
+        loader = self.loader()
+        loader.want(f"app:{p.ident}" for p in self.programs[:100])  # 0.4 s in one go
+        self.assertTrue(spin_until(lambda: bool(self.loads), 5000))
+        most, seen = 0, len(self.loads)
+        while loader._pending:
+            app.processEvents()
+            most, seen = max(most, len(self.loads) - seen), len(self.loads)
+        self.assertEqual(len(self.loads), 100)
+        self.assertLessEqual(most, 10)  # a few at a time, then the window's turn
+
+    def test_a_new_program_shows_the_next_time(self):
+        loader = self.loader()
+        self.open(loader).hide()
+        self.programs.append(Program("Aaa new", "new", "new", "/made/up/new"))
+        self.COUNT += 1
+        self.assertEqual(self.open(loader).list_programs.item(0).text(), "Aaa new")
 
 
 if __name__ == "__main__":

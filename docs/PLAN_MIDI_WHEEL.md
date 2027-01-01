@@ -135,6 +135,7 @@ wheel sent fixed controllers.
 
 **Open:**
 
+- With two knobs on the ball, a single Pan step slips into Volume at times ([issue 46](https://github.com/tripbe/kloopy/issues/46)).
 - Ardour. Its set follows the documentation. In REAPER, other controls than the volume.
 - A note and a fixed value, from a button.
 - The Nano 2 with MIDI, and the MIDI ball on Linux.

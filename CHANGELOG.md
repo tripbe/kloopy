@@ -3,6 +3,15 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.9.6 (2027-01-02)
+
+No new firmware: nothing to flash after 0.9.5.
+
+- **Fixed: the window for choosing an icon froze for a long time on macOS and Windows** when many programs are installed
+  ([issue 45](https://github.com/tripbe/kloopy/issues/45)). Kloopy read the same program icons many times over. Now it reads
+  each one once, those in view first, and keeps them, so the window opens faster the next time.
+- After a search in that window, the list of programs starts at the top again.
+
 ## 0.9.5 (2027-01-01)
 
 - **MIDI controls**, in a ready-made firmware of their own: with "MIDI controls" flashed, the trackball is a MIDI
