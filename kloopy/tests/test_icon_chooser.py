@@ -197,6 +197,12 @@ class ManyProgramsTests(_Home, unittest.TestCase):
         image.fill(QColor("red"))
         return image
 
+    def loader(self):
+        """Done before the test ends: what it still reads would count in the next one."""
+        loader = ri.IconLoader(programs=lambda: list(self.programs))
+        self.addCleanup(self.quiet, loader)
+        return loader
+
     def open(self, loader):
         from kloopy.icon_chooser import IconChooser
         dlg = IconChooser("Copy", "", self.home, loader=loader)
@@ -216,7 +222,7 @@ class ManyProgramsTests(_Home, unittest.TestCase):
         self.assertTrue(spin_until(lambda: not loader._pending, 5000))
 
     def test_only_what_is_in_view_and_each_once(self):
-        loader = ri.IconLoader(programs=lambda: self.programs)
+        loader = self.loader()
         dlg = self.open(loader)
         self.assertTrue(self.shown(dlg, 0))
         self.quiet(loader)
@@ -237,7 +243,7 @@ class ManyProgramsTests(_Home, unittest.TestCase):
         self.assertEqual(len(self.loads), before)
 
     def test_icons_come_while_scrolling(self):
-        loader = ri.IconLoader(programs=lambda: self.programs)
+        loader = self.loader()
         dlg = self.open(loader)
         bar = dlg.list_programs.verticalScrollBar()
         end = time.monotonic() + 5
@@ -248,7 +254,7 @@ class ManyProgramsTests(_Home, unittest.TestCase):
         self.assertGreaterEqual(len(self.loads), 60)
 
     def test_asked_again_while_waiting(self):
-        loader = ri.IconLoader(programs=lambda: self.programs)
+        loader = self.loader()
         ids = [f"app:{p.ident}" for p in self.programs]
         loader.changed.connect(lambda: loader.want(ids))  # as the window did after every icon
         loader.want(ids)
@@ -258,7 +264,7 @@ class ManyProgramsTests(_Home, unittest.TestCase):
 
     def test_slow_icons_leave_room_for_the_window(self):
         self.cost = 0.004
-        loader = ri.IconLoader(programs=lambda: self.programs)
+        loader = self.loader()
         loader.want(f"app:{p.ident}" for p in self.programs[:100])  # 0.4 s in one go
         self.assertTrue(spin_until(lambda: bool(self.loads), 5000))
         most, seen = 0, len(self.loads)
@@ -269,7 +275,7 @@ class ManyProgramsTests(_Home, unittest.TestCase):
         self.assertLessEqual(most, 10)  # a few at a time, then the window's turn
 
     def test_a_new_program_shows_the_next_time(self):
-        loader = ri.IconLoader(programs=lambda: list(self.programs))
+        loader = self.loader()
         self.open(loader).hide()
         self.programs.append(Program("Aaa new", "new", "new", "/made/up/new"))
         self.COUNT += 1
