@@ -34,6 +34,7 @@ from .file_drop import FileDrop
 from .fitting import fits_screen, PictureSplitter, TopBar
 from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
+from .gesture_icons import GestureIconsMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -104,7 +105,8 @@ class MainWindow(
         ShortcutBuilderMixin, WheelBoxMixin, KdeMousePageMixin, LayerActionsMixin, ButtonMenuMixin,
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
-        GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin, QMainWindow,
+        GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
+        GestureIconsMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -471,6 +473,7 @@ class MainWindow(
         self.custom_fw_panel.shows_preview = lambda: self._preview is not None
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
+        self._build_gesture_icons()
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.gestureCellsSwapped.connect(
@@ -1364,6 +1367,7 @@ class MainWindow(
             self._show_layer_gestures(self.keymap, self.layer_action_names)
         self._show_side_wheel()
         self._show_message_box()
+        self._show_gesture_icons()
         target = self.wheel_target()
         if self.gesture_chosen:
             self.picker.set_current_code(self.custom_fw_panel.gesture_code(), self.current_layer)
