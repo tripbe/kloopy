@@ -177,8 +177,8 @@ class IconChooser(QDialog):
         self._view_timer.setInterval(30)
         self._view_timer.timeout.connect(self._want_in_view)
         bar = self.list_programs.verticalScrollBar()
-        bar.valueChanged.connect(lambda _v: self._view_timer.start())
-        bar.rangeChanged.connect(lambda _a, _b: self._view_timer.start())
+        bar.valueChanged.connect(lambda _v: self._look_soon())
+        bar.rangeChanged.connect(lambda _a, _b: self._look_soon())
         self._loader.programs_ready.connect(self._programs_ready)
         self._loader.icon_ready.connect(self._program_icon_ready)
         self._loader.refresh_programs()  # in the background
@@ -191,6 +191,10 @@ class IconChooser(QDialog):
             return
         self.lbl_reading.setVisible(False)
         self._fill_programs()
+
+    def _look_soon(self) -> None:
+        if not self._view_timer.isActive():  # not put off again and again while the list is being scrolled
+            self._view_timer.start()
 
     def _want_in_view(self) -> None:
         """Read the icons of the programs in view and a few more; the others when they are scrolled to. With
@@ -205,12 +209,12 @@ class IconChooser(QDialog):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        self._view_timer.start()
+        self._look_soon()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if hasattr(self, "_view_timer"):
-            self._view_timer.start()
+            self._look_soon()
 
     def _program_icon_ready(self, icon_id: str) -> None:
         item = self._program_rows.get(icon_id)
@@ -259,7 +263,7 @@ class IconChooser(QDialog):
             self._program_rows[icon_id] = item
         self.list_programs.scrollToTop()  # what a search found first; the chosen one scrolls into view by itself
         self._select(self.chosen_id)
-        self._view_timer.start()
+        self._look_soon()
 
     # -- the user's own pictures --
 

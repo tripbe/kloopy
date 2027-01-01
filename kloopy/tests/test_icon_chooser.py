@@ -236,6 +236,17 @@ class ManyProgramsTests(_Home, unittest.TestCase):
         self.quiet(loader)
         self.assertEqual(len(self.loads), before)
 
+    def test_icons_come_while_scrolling(self):
+        loader = ri.IconLoader(programs=lambda: self.programs)
+        dlg = self.open(loader)
+        bar = dlg.list_programs.verticalScrollBar()
+        end = time.monotonic() + 5
+        while len(self.loads) < 60 and time.monotonic() < end:  # never a pause
+            bar.setValue((bar.value() + 1) % bar.maximum())
+            app.processEvents()
+            time.sleep(0.002)
+        self.assertGreaterEqual(len(self.loads), 60)
+
     def test_asked_again_while_waiting(self):
         loader = ri.IconLoader(programs=lambda: self.programs)
         ids = [f"app:{p.ident}" for p in self.programs]
