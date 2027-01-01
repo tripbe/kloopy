@@ -133,6 +133,7 @@ class DeviceLink:
         self._canvas = None  # the trackball drawn for the panel's picture, made once
         self.midi_controls = None  # midi_controls.MidiControls, read with the labels (firmware with MIDI)
         self.midi_labels: Dict[int, str] = {}  # MIDI key -> "Volume ▲", for this trackball only
+        self.drag_keys: List[int] = []  # extras.drag_action_keys, read with the MIDI controls
         # button messages (button_messages.py): the user's texts, the Tap / Hold slots their
         # buttons use, and whether any button ends "Gestures on / off" (and where not)
         self.button_messages: Dict[int, Dict[Tuple[int, int], str]] = {}
@@ -334,6 +335,9 @@ class DeviceLink:
             return
         try:
             self.midi_controls = self.client.read_midi()
+            # the drag action's keys, for "MIDI ball" while the ball sends MIDI (one more exchange)
+            self.drag_keys = list(self.client.read_extras()[0].drag_action_keys) \
+                if getattr(tel, "has_extras", True) else []
         except Exception as exc:
             log.info("%s: MIDI controls not read: %s", self.log_name(), exc)
             return
@@ -355,7 +359,9 @@ class DeviceLink:
         for c in controls.slots:  # names are only on this computer: from the file each time
             if c is not None:
                 c.name = ""
-        self.midi_labels = midi_controls.key_labels(midi_controls.with_names(controls, names))
+        named = midi_controls.with_names(controls, names)
+        # the drag action's two keys are "MIDI ball …" while it sends MIDI, as in Kloopy's picture
+        self.midi_labels = {**midi_controls.key_labels(named), **midi_controls.ball_labels(self.drag_keys, named)}
 
     def reload_button_messages(self) -> None:
         """The user's button texts, from the file (no device: any thread). Never logged."""

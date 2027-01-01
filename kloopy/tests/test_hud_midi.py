@@ -95,6 +95,20 @@ class MidiTests(unittest.TestCase):
             self.ctl.settings_folder_changed()  # the guide's folder watcher
         self.assertEqual(self.labels("a")[0], "Master ▲")
 
+    def test_the_ball_keys_while_the_ball_sends_midi(self):
+        dev = self.devs["a"]
+        client = cc.CustomChannelClient(dev.xfer)
+        extras, angle = client.read_extras()
+        col = dev.model.gesture_cells_col
+        dev.set_keycode(0, col + 6, mc.BALL_HELD)  # North: the drag action (held)
+        self.ctl.links["a"].refresh_labels()
+        self.assertEqual(self.labels("a")[6], "Drag Action")  # the ball doesn't send MIDI yet
+        extras.drag_action_keys = [mc.FIRST_KEY, 0, 0, 0]  # now it turns "Volume"
+        client.write_extras(extras, angle)
+        self.ctl.trackballs_written()  # Kloopy said it wrote
+        name, keys = self.ctl.links["a"].labels_for(0)[6]
+        self.assertEqual(f"{name} ({keys})", mc.BALL_HELD_NAME)  # "MIDI ball", and "while held" under it
+
     def test_icons_by_kind(self):
         c = self.ctl.links["a"].icon_candidates(0)
         self.assertEqual((c[0][-1], c[4][-1], c[2][-1]), ("kloopy:plus", "kloopy:minus", "kloopy:music"))
