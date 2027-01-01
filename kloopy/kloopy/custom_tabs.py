@@ -77,6 +77,7 @@ class CustomFirmwarePanel(
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._preset_combos: List[QComboBox] = []
+        self._dragact_combos: List[QComboBox] = []  # these offer the MIDI controls, too
         self.client: Optional[CustomChannelClient] = None
         self.telemetry: Optional[LiveTelemetry] = None
         self.cfg: CustomFwConfig = CustomFwConfig()
@@ -185,7 +186,7 @@ class CustomFirmwarePanel(
     def show_key_signs(self) -> None:
         """Another keyboard layout: the same shortcuts with other signs."""
         for cmb in self._preset_combos:
-            for i, (label, code) in enumerate(_PRESET_KEYS, 1):  # 0 is "Preset…"
+            for i, (label, code) in enumerate(_PRESET_KEYS, cmb.count() - len(_PRESET_KEYS)):  # after "Preset…" and MIDI
                 cmb.setItemText(i, with_key_sign(label, code))
 
     def _pick_preset_into(self, combo: QComboBox, edit: QLineEdit, idx: int, on_pick=None) -> None:

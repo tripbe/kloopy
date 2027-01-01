@@ -12,6 +12,7 @@ from test_saving import Base
 import test_saving
 from kloopy import keycodes, midi_controls as mc, panel_midi
 from kloopy.custom_channel import WHEEL_MODE_CUSTOM_KEYS, describe_wheel_turn
+from kloopy.devices import MODELS_BY_ID
 from kloopy.hid_device import MockPloopyDevice
 from kloopy.midi_controls import FIXED, KNOB, NOTE
 from kloopy.midi_window import MIDI_NAMES_FILE, key_labels
@@ -410,6 +411,65 @@ class UseTests(MidiBase):
         box.assert_not_called()
         self.assertIsNone(self.panel.cfg.midi.slots[3])
         self.assertEqual(self.panel.midi_list.count(), 3)
+
+
+class BallTests(MidiBase):
+    """A knob turned with the ball: the drag action, on every trackball."""
+    MODEL = "aplus"
+
+    def setUp(self):
+        real = MockPloopyDevice
+        model = MODELS_BY_ID[self.MODEL]
+        patch = mock.patch(f"{__name__}.MockPloopyDevice", lambda **kw: real(**{**kw, "model": model}))
+        patch.start()
+        self.addCleanup(patch.stop)
+        super().setUp()
+        self.panel.add_midi_set("lmms")  # Volume, Pan
+
+    def choices(self):
+        return [a for a in self.panel.btn_midi_wheel.menu().actions() if a.isVisible()]
+
+    def test_up_down_and_left_right(self):
+        p = self.panel
+        self.assertEqual(self.win.model.model_id, self.MODEL)
+        ball = [a for a in self.choices() if "ball" in a.text()]
+        self.assertEqual((len(ball), len(self.choices())), (2, 4 if self.MODEL == "aplus" else 2))
+        for row in range(len(self.win.keymap)):  # no button has Drag Action yet
+            self.assertNotIn(0x7E4B, self.win.keymap[row])
+        p.show_midi_control(0)
+        ball[0].trigger()
+        self.assertEqual(p.cfg.extras.drag_action_keys[:2], [UP, UP + 1])
+        self.assertEqual(self.win.page, "buttons")  # one has to be given
+        self.assertEqual(self.win.picker.search.text(), "Drag Action")
+        self.win._write_single_keycode(0, 0, 0x7E4B)
+        self.win.show_page("midi")
+        p.show_midi_control(1)
+        ball[1].trigger()
+        self.assertEqual(self.win.page, "midi")
+        self.assertEqual(p.cfg.extras.drag_action_keys, [UP, UP + 1, UP + 3, UP + 2])  # right is up
+        self.assertEqual(self.win._uses_of_midi(0), ["a drag action (▲)", "a drag action (▼)"])
+
+    def test_the_drag_actions_lists_offer_the_controls(self):
+        p = self.panel
+        box = p._dragact_combos[1]
+        self.assertEqual([box.itemText(i) for i in range(1, 5)],
+                         ["MIDI: Volume ▲", "MIDI: Volume ▼", "MIDI: Pan ▲", "MIDI: Pan ▼"])
+        before = box.itemText(5)
+        p.show_key_signs()
+        self.assertEqual((box.itemText(2), box.itemText(5)), ("MIDI: Volume ▼", before))
+        box.setCurrentIndex(2)
+        self.assertEqual(p._dragact_edits[1].text(), "PKC_MIDI_1_DOWN")
+        p.remove_midi_control(0)
+        p.remove_midi_control(1)
+        self.assertEqual((box.itemText(0), box.itemText(1)), ("Preset…", before))
+
+
+class AdeptBallTests(BallTests):
+    MODEL = "adept"
+
+
+class NanoBallTests(BallTests):
+    MODEL = "nano2"
 
 
 class NoMidiTests(MidiBase):

@@ -357,10 +357,16 @@ class MidiPanelMixin:
         used.addWidget(self.btn_midi_remove, alignment=Qt.AlignmentFlag.AlignTop)
         v.addLayout(used)
         use = QHBoxLayout()
-        self.btn_midi_wheel = QPushButton("Put on a wheel…")
+        self.btn_midi_wheel = QPushButton("Turn it with…")
+        self.btn_midi_wheel.setToolTip("A wheel, or the ball while you hold a button")
         menu = QMenu(self.btn_midi_wheel)
-        menu.addAction("Left wheel, on this layer", lambda: self.midiUseRequested.emit("wheel:left", self.midi_index()))
-        menu.addAction("Right wheel, on this layer", lambda: self.midiUseRequested.emit("wheel:right", self.midi_index()))
+        self.midi_on_wheels = [
+            menu.addAction("Left wheel, on this layer", lambda: self.midiUseRequested.emit("wheel:left", self.midi_index())),
+            menu.addAction("Right wheel, on this layer", lambda: self.midiUseRequested.emit("wheel:right", self.midi_index()))]
+        menu.addAction("The ball, rolled up and down (Drag Action)",
+                       lambda: self.midiUseRequested.emit("ball:up", self.midi_index()))
+        menu.addAction("The ball, rolled left and right (Drag Action)",
+                       lambda: self.midiUseRequested.emit("ball:left", self.midi_index()))
         self.btn_midi_wheel.setMenu(menu)
         self.btn_midi_buttons = QPushButton("Buttons…")
         self.btn_midi_buttons.setToolTip("Open the Buttons page with this control chosen")
@@ -429,6 +435,7 @@ class MidiPanelMixin:
         self._midi_selected(self.midi_list.currentRow())
         self._show_midi_use()
         self._show_midi_state()
+        self._show_midi_presets()
 
     def _midi_selected(self, _row: int = 0) -> None:
         c, index = self._midi_current(), self.midi_index()
@@ -455,7 +462,9 @@ class MidiPanelMixin:
             self.midi_form.setRowVisible(row, on)
         self.btn_midi_up.setText(f"Send {midi_controls.UP_SIGN} up" if knob else "Send it once")
         self.btn_midi_down.setVisible(knob)
-        self.btn_midi_wheel.setVisible(knob and getattr(self, "_model_wheels", True))
+        self.btn_midi_wheel.setVisible(knob)
+        for action in self.midi_on_wheels:
+            action.setVisible(getattr(self, "_model_wheels", True))
         self._show_midi_use()
 
     def _show_midi_use(self) -> None:
@@ -492,6 +501,20 @@ class MidiPanelMixin:
         self._midi_told = copy.deepcopy(self.cfg.midi)
         self._midi_told_names = [c and c.name for c in (self.cfg.midi.slots if self.cfg.midi else ())]
         self.midiEdited.emit()
+
+    def _show_midi_presets(self) -> None:
+        """The controls on top of the preset lists of the drag actions."""
+        controls = self.cfg.midi if self._has_midi else None
+        found = [(code, midi_controls.key_label(code, controls)) for i, c in enumerate(controls.slots if controls else ())
+                 for code in midi_controls.keys_of(i, c)]
+        for cmb in self._dragact_combos:
+            cmb.blockSignals(True)
+            while cmb.count() > 1 and midi_controls.is_key(cmb.itemData(1)):
+                cmb.removeItem(1)
+            for n, (code, label) in enumerate(found, 1):
+                cmb.insertItem(n, f"MIDI: {label}", code)
+            cmb.setCurrentIndex(0)
+            cmb.blockSignals(False)
 
     def _name_midi(self, cfg) -> None:
         """Just read from the trackball: the names Kloopy keeps for its controls."""

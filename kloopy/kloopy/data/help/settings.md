@@ -173,7 +173,7 @@ Music programs can be controlled over MIDI, the language of keyboards and mixers
 - **Note:** sounds while the button is held, like a piano key.
 - **Fixed value:** one value when you press and, if you like, another when you let go. For switches such as record or mute.
 
-**Without a wheel** (Adept, Nano 2), or for a second pair: use the ball. On the page Pointer & Scrolling, under **Drag action**, choose the control's ▲ for "Roll up" and its ▼ for "Roll down", and another control for left and right if you like. Then give a button the action **Drag Action**: while you hold it, rolling the ball turns the knob.
+**Without a wheel** (Adept, Nano 2), or for a second pair: use the ball. Select a knob, click **Turn it with…** and choose the ball, rolled up and down. Another knob can have left and right. Then give a button the action **Drag Action**: while you hold it, rolling the ball turns the knob. How far to roll for one step is set on the page Pointer & Scrolling, under **Drag action**.
 
 **Teach your program (MIDI learn):**
 

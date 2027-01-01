@@ -22,6 +22,9 @@ from .plain_text import QMessageBox
 Use = Tuple[Tuple, int, str]  # (where as a key, keycode, where in words)
 
 
+DRAG_ACTION_KEYS = (0x7E4B, 0x7E5F)  # held, on / off
+
+
 class MidiWindowMixin:
     """For MainWindow."""
 
@@ -164,6 +167,25 @@ class MidiWindowMixin:
         self._report(f"Turning wheel {col + 1} on layer {self.current_layer} now sends MIDI control {found[0] + 1}.", 5000)
         return True
 
+    def _midi_onto_ball(self, sideways: bool, up: int) -> None:
+        """The drag action: while its button is held, rolling the ball turns the knob. Up and right are ▲."""
+        cfg = self.custom_fw_panel.collect_config_from_ui()
+        keys = list(cfg.extras.drag_action_keys)  # up, down, left, right
+        keys[2 if sideways else 0], keys[3 if sideways else 1] = (up + 1, up) if sideways else (up, up + 1)
+        cfg.extras.drag_action_keys = keys
+        if not self._store_wheel_config(cfg):
+            return
+        self.custom_fw_panel.refresh_midi()
+        ways = "left and right" if sideways else "up and down"
+        control = midi_controls.control_of_key(up)[0] + 1
+        if any(code in DRAG_ACTION_KEYS for row in self.keymap for code in row) or any(
+                code in DRAG_ACTION_KEYS for slot in cfg.taphold for code in (slot.tap, slot.hold, slot.double_tap, slot.tap_hold)):
+            self._report(f"Rolling the ball {ways} during Drag Action now sends MIDI control {control}.", 8000)
+        elif self.show_page("buttons"):
+            self.picker.search.setText("Drag Action")
+            self._report(f"Rolling {ways} sends MIDI control {control} while Drag Action is on. Now select a button and click "
+                         "“Drag Action”.", 12000)
+
     def _use_midi(self, where: str, index: int) -> None:
         """The buttons under a control's details."""
         if index < 0:
@@ -172,6 +194,9 @@ class MidiWindowMixin:
         if where.startswith("wheel:"):
             self._midi_onto_wheel(7 if where.endswith("right") else 6, up, whole=True)
             self.custom_fw_panel.refresh_midi()
+            return
+        if where.startswith("ball:"):
+            self._midi_onto_ball(where.endswith("left"), up)
             return
         if self.show_page(where):
             self.picker.select("list", MIDI_CATEGORY)

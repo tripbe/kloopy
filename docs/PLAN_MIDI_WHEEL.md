@@ -112,7 +112,9 @@ encodings, F19 a note. It is on a local branch, not in any release.
   source the volume would only go up in this mode, so it says nothing about how fine the steps feel.
 - ✅ By hand: the pointer stays smooth while nobody reads the MIDI messages; scrolling, drag scroll, gestures and the
   guide work as before; the wheel still sends after plugging in again and after sleep.
-- Open: controllers 20 and 22, the note, REAPER, Windows, macOS.
+- ✅ LMMS 1.2.2, with the real firmware of 2027-01-01 and "Position": its knob follows the wheel both ways to each end. The
+  jump on the first turn feels strange; it stays, as the trackball can't know where the knob stands.
+- Open: the note, the drag action, REAPER, Windows, macOS, and the Adept and Nano 2.
 
 ## When
 
