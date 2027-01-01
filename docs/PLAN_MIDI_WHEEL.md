@@ -118,11 +118,14 @@ encodings, F19 a note. It is on a local branch, not in any release.
 - ✅ Windows 11 26H2 (build 26300) with the Adept, built there from 42f3d6d: a PC that knew the trackball without MIDI sets it
   up without an error (device version 0x0180), Kloopy connects, the button map survived the flash. The page's Test and the
   ball (Drag Action, 80 steps both ways) arrive at a MIDI listener. Two programs can have the input open at once there; older
-  Windows versions may differ. All tests pass.
+  Windows versions may differ. All tests pass, also at 7b73dae.
+- ✅ The same, by hand: rolling up sends 1 and rolling down 127; two programs both get every message; after plugging in again
+  the MIDI input is back, Kloopy reconnects in about 8 s and the ball sends again. After a short sleep (9 s, the trackball
+  kept its power) an open program goes on receiving.
 - That test also showed the trap of "Drag Action 2": buttons with it send no MIDI, as the knob is on the first one. Since then
   the ball's keys are called "MIDI ball", and the page says when no button starts it.
-- Open: the note, REAPER, macOS, the Nano 2 and the ball on Linux; on Windows also plugging in again, sleep, and going back to
-  firmware without MIDI.
+- Open: the note, REAPER, macOS, the Nano 2 and the ball on Linux; on Windows also a longer sleep, a
+  program that stays open while the trackball is unplugged, and going back to firmware without MIDI.
 
 ## When
 
