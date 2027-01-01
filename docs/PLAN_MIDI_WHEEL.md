@@ -94,7 +94,7 @@ Screen design (2027-01-01, by mock-up, on the local branch `ui-midi-design`):
 - "Save Controls" and "Cancel" of its own, like Tap / Hold.
 - "Amount per step", not "per click": the A+'s wheels have no clicks.
 - To confirm: one Test button that sends up and then down, or two buttons.
-- To decide: without MIDI in the firmware, hide the page or show a hint with the way to the Firmware page.
+- Without MIDI in the firmware the page stays visible, with a hint and a button to the Firmware page.
 
 The wheel mode of the first draft (controller and encoding in the wheel's two key fields) is dropped.
 
