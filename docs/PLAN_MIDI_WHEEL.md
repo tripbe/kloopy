@@ -114,7 +114,14 @@ encodings, F19 a note. It is on a local branch, not in any release.
   guide work as before; the wheel still sends after plugging in again and after sleep.
 - ✅ LMMS 1.2.2, with the real firmware of 2027-01-01 and "Position": its knob follows the wheel both ways to each end. The
   jump on the first turn feels strange; it stays, as the trackball can't know where the knob stands.
-- Open: the note, the drag action, REAPER, Windows, macOS, and the Adept and Nano 2.
+- ✅ Windows 11 26H2 (build 26300) with the Adept, built there from 42f3d6d: a PC that knew the trackball without MIDI sets it
+  up without an error (device version 0x0180), Kloopy connects, the button map survived the flash. The page's Test and the
+  ball (Drag Action, 80 steps both ways) arrive at a MIDI listener. Two programs can have the input open at once there; older
+  Windows versions may differ. All tests pass.
+- That test also showed the trap of "Drag Action 2": buttons with it send no MIDI, as the knob is on the first one. Since then
+  the ball's keys are called "MIDI ball", and the page says when no button starts it.
+- Open: the note, REAPER, macOS, the Nano 2 and the ball on Linux; on Windows also plugging in again, sleep, and going back to
+  firmware without MIDI.
 
 ## When
 
