@@ -3,7 +3,7 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
-## 0.9.0 (not released yet)
+## 0.9.0 (2027-01-01)
 
 - **Fixed: copying one trackball's setup to another** could leave out the settings without a word when the trackball
   didn't answer for a moment. Kloopy now stops before it writes anything and says so.
@@ -36,7 +36,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   ring is open.
 - **Fixed: "Layers for programs" got stuck on a layer with ball gestures.** Once the ball had moved there, leaving the
   program didn't switch back.
-- **Safe shortcuts in a terminal** (firmware): while a terminal is in front, the trackball sends Ctrl+Shift+C and
+- **Safe shortcuts in a terminal** (a build option, off by default): while a terminal is in front, the trackball sends Ctrl+Shift+C and
   Ctrl+Shift+V instead of Ctrl+C and Ctrl+V (Cmd+C and Cmd+V on a Mac), and holds back Ctrl+X, Z, D, S and W, with a short
   message. Only in firmware you build yourself with the option "Safe shortcuts in a terminal"; then switch it on under
   "Layers for programs". Macros and the keyboard stay as they are.

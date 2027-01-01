@@ -16,7 +16,7 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   change has to be flashed and tested); a plugin system for desktops and systems, and messages for buttons; themes
   and icons for the gesture ring. In the firmware: separate vertical speed and a steadier speed measurement for the
   acceleration (all below).
-- **0.9** (started 2026-12-31): no new features, but a sound base. The findings of the full review after 0.8.9, more tests
+- **0.9** (released 2027-01-01): no new features, but a sound base. The findings of the full review after 0.8.9, more tests
   (no test can reach real settings or a trackball any more), a linter in CI, and what comes out of testing 0.8.9 by hand.
   All firmware changes come in one flash.
   Small additions by agreement: programs that "Layers for programs" ignores, number keys 0 to 7 that choose the
