@@ -70,7 +70,8 @@ Simulated trackball and tests. Help text with the REAPER steps (MIDI learn, whic
 
 **3. Ready-made firmware (small).** A variant "MIDI (experimental)" for the A+, if people ask for it.
 
-**4. Perhaps later.** Notes on buttons (also Adept and Nano 2), the ball as CC while a key is held.
+**4. Perhaps later.** Notes on buttons (also Adept and Nano 2), the ball as CC while a key is held
+([The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob)).
 
 ## When
 
