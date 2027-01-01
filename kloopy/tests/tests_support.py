@@ -3,6 +3,7 @@
 import atexit
 import itertools
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -47,6 +48,9 @@ def _close_qt() -> None:
     app, _app = _app, None
     if app is None or sip.isdeleted(app):
         return
+    icons = sys.modules.get("kloopy.ring_icons")
+    if icons is not None:
+        icons._end_all()  # as the app does: a thread that still draws an icon without Qt crashes
     for w in app.topLevelWidgets():
         if not sip.isdeleted(w):
             sip.delete(w)
