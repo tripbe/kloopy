@@ -1217,8 +1217,14 @@ def describe_wheel_turn(
     if eff_mode == WHEEL_MODE_CUSTOM_KEYS:
         def short(kc: int) -> str:
             return short_button_label(kc, names).replace("\n", " ") if kc else "—"
+        a, b = midi_controls.control_of_key(cw), midi_controls.control_of_key(ccw)
+        if a is not None and b is not None and a[0] == b[0] and a[1] != b[1]:  # a knob: one name for both ways
+            turn = short(min(cw, ccw)).replace(f" {midi_controls.UP_SIGN}", "")
+            wheel = f"{turn} {midi_controls.UP_SIGN}{midi_controls.DOWN_SIGN}"
+        else:
+            wheel = f"{CW} {short(cw)} {CCW} {short(ccw)}"
         return (
-            f"{CW} {short(cw)} {CCW} {short(ccw)}",
+            wheel,
             f"CW: {describe_keycode(cw, names)} [{format_keycode(cw)}] • "
             f"CCW: {describe_keycode(ccw, names)} [{format_keycode(ccw)}]{inv_str}{inh_str}",
         )
