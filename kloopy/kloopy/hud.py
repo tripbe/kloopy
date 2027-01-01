@@ -1001,6 +1001,7 @@ class HudController(QObject):
         for link in self.links.values():  # texts are files only: read here, whoever owns the device
             if link is not None:
                 link.reload_button_messages()
+                link.reload_midi_names()  # a control renamed in Kloopy: shown without a restart
         rules = read_rules(self.rules_path) if self.rules_path is not None else self.app_rules
         if rules is None:  # half written (an editor empties it first): keep the rules in use, look again
             self._rules_retry.start()

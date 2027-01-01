@@ -155,6 +155,45 @@ def key_label(code: int, controls: Optional[MidiControls]) -> str:
     return f"{name} {DOWN_SIGN if down else UP_SIGN}"
 
 
+MIDI_NAMES_FILE = "midi_names.json"  # the controls' names, on this computer (MacroNames: serial, else model)
+NOTHING = " (does nothing)"
+
+
+def key_labels(controls: Optional["MidiControls"]) -> Dict[int, str]:
+    """What each of the 32 keys is called; one that has no control, or the second key of a note, does nothing.
+    No window imports: the gesture guide uses it too."""
+    out = {}
+    for code in range(FIRST_KEY, LAST_KEY + 1):
+        index = control_of_key(code)[0]
+        control = controls.slots[index] if controls is not None else None
+        works = code in keys_of(index, control)
+        out[code] = key_label(code, controls) + ("" if works else NOTHING)
+    return out
+
+
+def with_names(controls: "MidiControls", names: Dict[int, str]) -> "MidiControls":
+    """The controls with the names kept on this computer (index from 0 -> name)."""
+    for i, c in enumerate(controls.slots):
+        if c is not None:
+            c.name = clean_name(names.get(i, "")) or c.name
+    return controls
+
+
+ICONS = {KNOB: ("plus", "minus"), NOTE: ("music", "music"), FIXED: ("hand-click", "hand-click")}
+
+
+def key_icon(code: int, controls: Optional["MidiControls"]) -> str:
+    """Kloopy's icon for a MIDI key, by its control's kind; "" for a key that does nothing."""
+    where = control_of_key(code)
+    if where is None or controls is None:
+        return ""
+    index, down = where
+    c = controls.slots[index]
+    if c is None or code not in keys_of(index, c):
+        return ""
+    return f"kloopy:{ICONS[c.kind][int(down)]}"
+
+
 def program_set(program: str) -> List[MidiControl]:
     """Knobs to start with, in the encoding this program reads."""
     relative = {"reaper": 1, "ardour": 1, "qtractor": 2}[program]
