@@ -1,6 +1,6 @@
 # Plan: the wheel sends MIDI (user request)
 
-**Status: planned for after 1.0, with a page of its own.** Noted 2027-01-01. Nothing is built into Kloopy; a trial build
+**Status: being built for 0.9.5, with a page of its own.** Noted 2027-01-01. Nothing is built into Kloopy; a trial build
 works on an A+ under Linux ([below](#the-trial-2027-01-01)).
 
 ## The request
@@ -115,9 +115,7 @@ encodings, F19 a note. It is on a local branch, not in any release.
 
 ## When
 
-Not in 0.9: its firmware is finished and waits for the hand tests. 1.0 beta takes only bug fixes. So step 0 can happen any
-time, and the feature comes after 1.0 if the trial is good. It goes well with "Layers for programs": REAPER in front, MIDI
-layer on.
+0.9.5 (decided 2027-01-01), before the 1.0 beta. It goes well with "Layers for programs": REAPER in front, MIDI layer on.
 
 ## To ask the one who wrote
 

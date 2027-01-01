@@ -17,7 +17,10 @@ import select
 import time
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import midi_controls
+from .midi_controls import MidiControl, MidiControls
 from .custom_channel import (
+    CAP5_MIDI,
     BOOT_ARMED,
     BOOT_CONFIRMED,
     BOOT_DISABLED,
@@ -78,7 +81,9 @@ from .custom_channel import (
     LONG_DEFAULT,
     LONG_SETTINGS,
     RT_TARGET_BALL_MODE,
+    VAL_CAPS,
     VAL_LONG,
+    VAL_MIDI,
     VAL_MORE,
     VAL_TAPHOLD,
     VAL_TERMINAL,
@@ -146,7 +151,7 @@ REPLY_ECHO_BYTES: Dict[int, int] = {
 }
 # These custom values are asked for by layer or slot, which comes back as well (not so for others: the
 # firmware may limit the byte there).
-INDEXED_VALUES = (0x11, 0x52, 0x70)  # custom_channel's VAL_WHEEL_LAYER, VAL_LONG, VAL_TAPHOLD
+INDEXED_VALUES = (0x11, 0x52, 0x53, 0x70)  # custom_channel's VAL_WHEEL_LAYER, VAL_LONG, VAL_MIDI, VAL_TAPHOLD
 REPLY_OK, REPLY_REJECTED, REPLY_FOREIGN = "ok", "rejected", "foreign"
 
 def reply_verdict(cmd: int, args: Tuple[int, ...], resp: bytes) -> str:
@@ -847,9 +852,12 @@ class MockPloopyDevice:
         simulate_custom_firmware: bool = True,
         layer_gestures: bool = False,
         more_settings: bool = False,
+        midi: bool = False,
     ) -> None:
         self.key_layout = US
-        self.more_settings = more_settings and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
+        self.midi = midi and model.model_id in LAYER_GESTURE_MODELS  # CAP5_MIDI build
+        self.midi_sent: List[bytes] = []  # what "Test" sent: the control, then up, down or release
+        self.more_settings = (more_settings or self.midi) and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
         # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
         self.layer_gestures = layer_gestures and model.model_id in LAYER_GESTURE_MODELS
         if self.layer_gestures:
@@ -865,6 +873,7 @@ class MockPloopyDevice:
         self.button_end = True
         self.pointer_extras = True
         self.button_events = True
+        self.caps_supported = True  # False: firmware from before VAL_CAPS (0.9.5)
         self.terminal_supported = False  # True: built with the option "Safe shortcuts in a terminal"
         self.terminal: Optional[Tuple[list, list]] = None  # (swaps, blocked) while protected
         self._terminal_until = 0.0
@@ -1028,10 +1037,20 @@ class MockPloopyDevice:
             if val_id == VAL_LONG and not self._has_long:
                 pkt[0] = 0xFF
                 raise DeviceRejected("Device rejected VIA command 0x07")
+            if val_id == VAL_MIDI:
+                self._set_midi(pkt)
+                return bytes(pkt)
             self._ext_buf[(val_id, sub_idx)] = bytearray(pkt)
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_GET_VALUE:
+            if val_id == VAL_CAPS and not self.caps_supported:
+                raise DeviceRejected("Device rejected VIA command 0x08")
+            if val_id == VAL_CAPS:
+                return bytes(pkt[:3]) + bytes([CAP5_MIDI if self.midi else 0]).ljust(len(pkt) - 3, b"\0")
+            if val_id == VAL_MIDI and self.midi and pkt[3] < 4:
+                stored = self._ext_buf.get((VAL_MIDI, pkt[3]))
+                return bytes(pkt[:4]) + (bytes(stored[4:20]) if stored else b"").ljust(len(pkt) - 4, b"\0")
             if val_id == VAL_INFO:
                 # Simulates protocol v2 custom firmware for this model
                 is_nano = self.model.model_id == "nano2"
@@ -1150,6 +1169,22 @@ class MockPloopyDevice:
     @property
     def _has_long(self) -> bool:
         return self.modes and self.more_settings and self.layer_gestures
+
+    def _set_midi(self, pkt: bytearray) -> None:
+        """Like pk_midi_set: refuses what it can't send, and keeps an empty place for what can't be a control."""
+        where = pkt[3]
+        if self.midi and where == midi_controls.TEST:
+            c = MidiControl.from_bytes(bytes(pkt[4:8]))
+            if c is not None and pkt[8] <= 2 and (pkt[8] != midi_controls.TEST_DOWN or c.kind == midi_controls.KNOB):
+                self.midi_sent.append(bytes(pkt[4:9]))
+                return
+        elif self.midi and where < 4:
+            controls = MidiControls()
+            controls.take_packet(where, bytes(pkt[4:20]))
+            self._ext_buf[(VAL_MIDI, where)] = bytearray(bytes(pkt[:4]) + controls.packet(where))
+            return
+        pkt[0] = 0xFF
+        raise DeviceRejected("Device rejected VIA command 0x07")
 
     def _long(self, layer: int) -> Tuple[int, int]:
         """What the firmware says about long flicks: from how many counts, and the directions' bits."""

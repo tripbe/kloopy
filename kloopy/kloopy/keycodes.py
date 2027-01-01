@@ -7,6 +7,8 @@ import re
 from typing import Dict, List, Optional, Tuple
 import sys as _sys
 
+from . import midi_controls
+
 _IS_MACOS = _sys.platform == "darwin"
 _IS_WINDOWS = _sys.platform == "win32"
 
@@ -161,6 +163,8 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E60: ("PKC_MODE_DRAG_ACTION_2", "Drag Action 2 On/Off"),
     0x7E61: ("PKC_MODE_ZOOM", "Zoom with the Ball On/Off (Ctrl)"),
     0x7E62: ("PKC_MODE_ZOOM_CMD", "Zoom with the Ball On/Off (Cmd)"),
+    **{midi_controls.FIRST_KEY + 2 * i + d: (f"PKC_MIDI_{i + 1}_{w}", f"MIDI {i + 1} {sign}") for i in range(midi_controls.CONTROLS)
+       for d, (w, sign) in enumerate((("UP", midi_controls.UP_SIGN), ("DOWN", midi_controls.DOWN_SIGN)))},
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -579,7 +583,7 @@ def can_name(code: int) -> bool:
     """Whether the user can name this keycode. Macros, layer keys and tap/hold slots show
     their own name or contents, which differ per trackball."""
     code &= 0xFFFF
-    if code <= 0x0001 or QK_MACRO <= code <= QK_MACRO_MAX or 0x7E4F <= code <= 0x7E56:
+    if code <= 0x0001 or QK_MACRO <= code <= QK_MACRO_MAX or 0x7E4F <= code <= 0x7E56 or midi_controls.is_key(code):
         return False
     if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
         return False
@@ -1321,7 +1325,7 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
 
 
 LAYER_UP, LAYER_DOWN = 0x7E5C, 0x7E5D
-LAST_KLOOPY_KEY = 0x7E62  # firmware PKC_LAST
+LAST_KLOOPY_KEY = midi_controls.LAST_KEY  # firmware PKC_LAST
 MODE_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_MODES (0.7): any button ends them
     ("Drag Scroll On/Off (without holding)", 0x7E5E),
     ("Drag Action On/Off (without holding)", 0x7E5F),

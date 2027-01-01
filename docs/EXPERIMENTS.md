@@ -274,6 +274,8 @@ it with "Gestures on / off" for a few days.
 
 ## The ball as a knob
 
+Circling is planned for 0.9.5 as a trial: [PLAN_CIRCLES.md](PLAN_CIRCLES.md).
+
 Turning a value up and down with the ball: volume, scrolling, zoom, a layer's custom keys, or MIDI
 ([PLAN_MIDI_WHEEL.md](PLAN_MIDI_WHEEL.md); the Adept and the Nano 2 have no wheel for that).
 

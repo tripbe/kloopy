@@ -25,8 +25,9 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   ring, with a click to change them.
 - **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
 - **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).
-- **After 1.0:** a page "MIDI" with 16 controls for wheels, buttons and gestures, asked for by a user; planned in
-  [PLAN_MIDI_WHEEL.md](PLAN_MIDI_WHEEL.md), where the trial is described, too.
+- **0.9.5** (started 2027-01-01): MIDI controls, 16 of them for wheels, buttons and gestures, with a page and a ready-made
+  firmware of their own ([PLAN_MIDI_WHEEL.md](PLAN_MIDI_WHEEL.md)); and turning something up and down by rolling the ball in
+  small circles ([PLAN_CIRCLES.md](PLAN_CIRCLES.md)), first as a trial.
 - **Later:** own lists of keys to change or hold back per program (the firmware takes any list), whole icon sets for the ring (one file per set, PNG only, checked before the import, like the themes), other
   projects' firmware, firmware backup on Windows, a layer chosen by the system.
 - **Own project:** City Shield, Marble Run and Meteors were taken out of 0.8 (last commit with them: `89b0d0d`) and become a

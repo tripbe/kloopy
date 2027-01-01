@@ -7,6 +7,8 @@ import copy
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from . import midi_controls
+from .midi_controls import MidiControl, MidiControls
 from .glyphs import BOTH, CCW, CW
 from .keyboard_layouts import US, meant_code, stored_code
 from .keycodes import (
@@ -56,6 +58,7 @@ CAP4_BUTTON_ENDS_GESTURES = 0x10  # VAL_INFO byte 18, above the build options: a
 CAP4_POINTER = 0x20  # VAL_EXTRAS bytes 24-25: vertical speed, averaged speed for the acceleration
 CAP4_BUTTON_EVENTS = 0x40  # EVT_BUTTON
 CAP4_TERMINAL = 0x80  # VAL_TERMINAL
+CAP5_MIDI = 0x01  # VAL_CAPS byte 3: VAL_MIDI
 VERTICAL_MIN, VERTICAL_MAX, ACCEL_SMOOTH_MAX_MS = 25, 250, 100
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
@@ -84,6 +87,7 @@ CMD_CUSTOM_SAVE = 0x09
 
 # Value IDs on channel 0x50
 VAL_INFO = 0x01
+VAL_CAPS = 0x02  # get only: [3] CAP5_*; VAL_INFO is full. Firmware before 0.9.5 rejects it
 VAL_WHEEL_GLOBAL = 0x10
 VAL_WHEEL_LAYER = 0x11
 VAL_GESTURES = 0x20
@@ -93,6 +97,7 @@ VAL_HARDWARE = 0x40
 VAL_EXTRAS = 0x50
 VAL_MORE = 0x51  # second drag action set, pauses, gesture layers (CAP3_MORE)
 VAL_LONG = 0x52  # long flicks: data[3] = layer (its eight keys), or LONG_SETTINGS (flags, limit)
+VAL_MIDI = 0x53  # MIDI controls, four for each data[3], or send one (midi_controls.py, firmware pk_midi.h)
 LONG_SETTINGS = 0xFF
 LONG_DEFAULT, LONG_MIN, LONG_MAX = 150, 40, 1000  # sensor counts
 VAL_RUNTIME = 0x60  # set only; live state, not saved
@@ -883,6 +888,7 @@ class CustomFwConfig:
     # None: the firmware (or the file) doesn't have them, and writing leaves them alone
     more: Optional[MoreSettings] = None
     long: Optional[LongFlicks] = None
+    midi: Optional[MidiControls] = None
     # Settings that the firmware (or the file) doesn't have: their values here mean nothing. Files
     # leave them out (to_file), and importing leaves the trackball's own alone (keep_unsaid).
     unsaid: FrozenSet[Field] = field(default_factory=frozenset, compare=False)
@@ -910,6 +916,7 @@ class CustomFwConfig:
             "taphold": [s.to_dict() for s in self.taphold],
             **({"more": self.more.to_dict()} if self.more is not None else {}),
             **({"long": self.long.to_dict()} if self.long is not None else {}),
+            **({"midi": self.midi.to_dict()} if self.midi is not None else {}),
         }
 
     @classmethod
@@ -926,6 +933,7 @@ class CustomFwConfig:
             )[:TAPHOLD_SLOTS],
             more=MoreSettings.from_dict(d["more"]) if isinstance(d.get("more"), dict) else None,
             long=LongFlicks.from_dict(d["long"]) if isinstance(d.get("long"), dict) else None,
+            midi=MidiControls.from_dict(d["midi"]) if isinstance(d.get("midi"), dict) else None,
             unsaid=_missing(d),
         )
 
@@ -957,6 +965,7 @@ class LiveTelemetry:
     caps3: Optional[int] = None
     build_date: str = ""
     build_time: str = ""  # "23:43" on the building computer's clock; "" before 0.6
+    caps5: int = 0  # CAP5_*, from VAL_CAPS
 
     @property
     def has_layer_fx(self) -> bool:
@@ -982,6 +991,11 @@ class LiveTelemetry:
     def has_long(self) -> bool:
         """Long flicks can have their own action."""
         return self.has_modes and self.has_more and self.has_layer_gestures
+
+    @property
+    def has_midi(self) -> bool:
+        """Built with "MIDI controls"."""
+        return bool(self.caps5 & CAP5_MIDI)
 
     @property
     def has_layer_step(self) -> bool:
@@ -1234,6 +1248,8 @@ class CustomChannelClient:
         self.has_led_ext = self.has_layer_fx = self.has_dirs = self.has_more = self.has_long = False
         self.has_taphold = False
         self.has_sysinfo = False
+        self.has_midi = False
+        self._caps5: Optional[int] = None  # asked for once
         self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
 
     # keys are what they mean on the computer's keyboard; the trackball holds what to press (key_layouts.py)
@@ -1292,7 +1308,16 @@ class CustomChannelClient:
         self.has_extras = bool(resp[7] & CAP_EXTRAS)
         self.has_taphold = bool(resp[7] & CAP_TAPHOLD)
         self.has_sysinfo = bool(resp[7] & CAP_SYSINFO)
+        if self.has_more and self._caps5 is None:  # what it can say needs that memory so far
+            try:
+                self._caps5 = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_CAPS)[3]
+            except DeviceRejected:
+                self._caps5 = 0
+            except HidDeviceError:
+                if strict:
+                    raise
         tel = LiveTelemetry(
+            caps5=self._caps5 or 0,
             protocol_version=resp[6],
             capabilities=resp[7],
             active_layer=resp[8],
@@ -1305,6 +1330,7 @@ class CustomChannelClient:
             **extra,
         )
         self.has_long = tel.has_long
+        self.has_midi = tel.has_midi
         self._unsaid = frozenset(f for f, has in LATER_SETTINGS.items() if not getattr(tel, has))
         return tel
 
@@ -1343,6 +1369,8 @@ class CustomChannelClient:
             cfg.more = self.read_more()
         if self.has_long:
             cfg.long = self.read_long()
+        if self.has_midi:
+            cfg.midi = self.read_midi()
         cfg.unsaid = self._unsaid
         return cfg
 
@@ -1361,6 +1389,8 @@ class CustomChannelClient:
             self.write_more(cfg.more)
         if self.has_long and cfg.long is not None:
             self.write_long(cfg.long)
+        if self.has_midi and cfg.midi is not None:
+            self.write_midi(cfg.midi)
         if save:
             self.commit_eeprom()
 
@@ -1749,6 +1779,21 @@ class CustomChannelClient:
         for layer, row in enumerate(m.keys[:8]):
             self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_LONG, layer,
                        *(b for kc in row[:8] for b in self._put_key(0 if kc == 1 else kc)))
+
+    def read_midi(self) -> MidiControls:
+        controls = MidiControls()
+        for block in range(midi_controls.CONTROLS // midi_controls.PER_PACKET):
+            r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, block)
+            controls.take_packet(block, bytes(r[4:20]))
+        return controls
+
+    def write_midi(self, m: MidiControls) -> None:
+        for block in range(midi_controls.CONTROLS // midi_controls.PER_PACKET):
+            self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, block, *m.packet(block))
+
+    def test_midi(self, control: MidiControl, what: int) -> None:
+        """Send it once (midi_controls.TEST_UP, _DOWN or _RELEASE); it needs not be stored."""
+        self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, midi_controls.TEST, *control.to_bytes(), what)
 
     def read_extras(self) -> Tuple[ExtrasSettings, int]:
         """Returns (extras, full-range sensor angle in degrees)."""
