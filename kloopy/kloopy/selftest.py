@@ -252,6 +252,20 @@ def _guide_settings(app, home: Path) -> str:
     return "the guide's settings window"
 
 
+def _close(app) -> None:
+    """Windows first, then the application, while Python is still whole. Left to the interpreter's end, PyQt
+    crashed there in some runs (1 in 20), after everything had passed."""
+    from PyQt6 import sip
+
+    from . import ring_icons
+
+    ring_icons._end_all()  # a thread that still draws an icon without Qt crashes
+    for w in app.topLevelWidgets():
+        if not sip.isdeleted(w):
+            sip.delete(w)
+    sip.delete(app)
+
+
 STEPS: List[Tuple[str, Callable]] = [("data", _data), ("window", _main_window), ("guide", _guide),
                                      ("guide's start", _guide_start),
                                      ("settings", _guide_settings)]
@@ -261,7 +275,7 @@ def run(qt_args: List[str]) -> int:
     home = _own_home()
     if sys.stderr is not None:  # Windows' app without a console has none, and faulthandler needs it
         faulthandler.dump_traceback_later(TIMEOUT_S, exit=True)
-    step = "start"
+    step, app = "start", None
     try:
         _no_real_trackballs()
         from PyQt6.QtWidgets import QApplication
@@ -277,5 +291,7 @@ def run(qt_args: List[str]) -> int:
         print(f"Kloopy self-test: failed in step '{step}'", file=sys.stderr)
         return 1
     finally:
+        if app is not None:
+            _close(app)
         faulthandler.cancel_dump_traceback_later()
         shutil.rmtree(home, ignore_errors=True)
