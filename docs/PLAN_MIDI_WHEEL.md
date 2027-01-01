@@ -1,7 +1,20 @@
-# Plan: the wheel sends MIDI (user request)
+# MIDI controls (from a user request)
 
-**Status: being built for 0.9.5, with a page of its own.** Noted 2027-01-01. Nothing is built into Kloopy; a trial build
-works on an A+ under Linux ([below](#the-trial-2027-01-01)).
+**Status: built, in 0.9.5 (2027-01-01), experimental.** In the ready-made firmware "MIDI controls" and as a build option, off
+by default. How to use it: the "?" on the page "MIDI controls". The messages are in [ARCHITECTURE.md](ARCHITECTURE.md), the
+decision in [DECISIONS.md](DECISIONS.md) (27). This file keeps the request, what we found, and [what was tested and is
+open](#tests).
+
+| Asked for | In 0.9.5 |
+|---|---|
+| A wheel sends relative CC, on chosen layers | ✅ |
+| Controller, channel, amount per step | ✅ on the page; how far to turn for one step is the wheel's own setting |
+| Invert | ✅ per wheel, as for scrolling |
+| Buttons that send notes | ✅ and a fixed value, like a switch; gestures, too |
+| A+ and Adept | ✅ and the Nano 2. Without a wheel, the ball turns the knobs |
+| Opt-in, normal scrolling stays the default | ✅ |
+| A ready-made file | ✅ for all three |
+| Restored after a flash, warning if it can't be | ✅ |
 
 ## The request
 
@@ -9,7 +22,7 @@ A wheel that sends relative MIDI CC on chosen layers, for REAPER with vim-style 
 trackball can trigger commands or end up in a text field. Opt-in per build, normal scrolling stays the default. Wanted:
 controller, channel, steps per notch, invert. Nice to have: buttons that send notes. A+ and Adept.
 
-## Assessment
+## Assessment (before it was built)
 
 **Worth doing, as an opt-in build for the A+.** The reasoning in the request holds: a MIDI binding in the host is apart
 from its keyboard shortcuts, and turning scroll into CC outside the trackball is a workaround. It also serves other audio
@@ -51,28 +64,16 @@ and video programs with MIDI learn. Most of it fits what is there; the risk is t
 - **The whole trackball as a MIDI device** isn't cheaper for the wheel. Notes on buttons come almost for free with QMK's MIDI
   keycodes, but need names and a place in the Assign pane: a later step.
 
-## Steps
+## How it is built
 
-Each one ends with a decision to go on.
-
-**0. Try it (small).** A private A+ build: MIDI on, one layer whose wheel sends a fixed CC. The one who asked and we try it.
-Goes on only if VIA, the pointer, the wheels and the gesture guide work as before on all three systems, REAPER follows
-in both directions, and nothing hangs with the port closed.
-
-**1. Firmware (medium).** Build option `PK_OPT_MIDI` (off), which needs "More settings memory". 16 controls of 4 bytes at the
-end of `pk_more_t` (64 of its 76 free bytes): type and channel, number, value or step, encoding. All zero = empty. 32 new
-keycodes, "up" and "down" for each control; they work wherever a key does (buttons, wheels, gestures, tap / hold). `VAL_MIDI`
-to read, write and test one control; `VAL_CAPS` with the capability bit. Own device version. Host tests for the three
-encodings, press and release, empty and invalid controls, and both builds.
-
-**2. Kloopy (medium to large).** The page "MIDI controls" (below) and a group of the same name in the Assign pane. The controls belong in backups, profiles, the preview and the list of settings a firmware can't hold. Simulated
-trackball and tests. Help text with the REAPER steps (MIDI learn, which relative mode).
-
-**3. Ready-made firmware (small).** A variant "MIDI (experimental)" of its own, next to the existing ones, which stay without
-MIDI (decided 2027-01-01). For the A+, the Adept and the Nano 2: everything in "All features", as MIDI needs "More settings
-memory" anyway, plus MIDI. So nobody needs a build environment, and whoever has "All features" keeps all settings.
-
-**4. Perhaps later.** The ball as CC while a key is held ([The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob)).
+- **Firmware:** `pk_midi.c`, build option `PK_OPT_MIDI`, which needs "More settings memory". 16 controls of 4 bytes at the end of
+  `pk_more_t`; all zero = empty. 32 keycodes, "up" and "down" for each control, work wherever a key does. `VAL_MIDI` reads,
+  writes and tests a control, `VAL_CAPS` says that there are any. The USB device has a version of its own (0x0180).
+- **Kloopy:** `midi_controls.py`, `panel_midi.py`, `midi_window.py`. The controls are in backups, profiles and the preview; their
+  names are only on the computer.
+- **Ready-made firmware:** the variant `midi`, everything in "All features" plus MIDI. The other variants stay without it.
+- **The ball** turns knobs through the Drag Action, which is called "MIDI ball" while it does. Turning the ball like a knob
+  isn't possible with one sensor ([EXPERIMENTS.md](EXPERIMENTS.md#the-ball-as-a-knob)).
 
 ## The page (agreed 2027-01-01)
 
@@ -86,26 +87,28 @@ layer. So the Adept and the Nano 2 can use it too, on buttons and gestures.
 - **Note:** the strength. On while the button is held. One action.
 - **Fixed value:** the values for press and release. One action. With both values the 4 bytes are full.
 - **Test** sends a control once, so that MIDI learn can catch it.
-- Sets for REAPER, Ardour and Qtractor add the knobs Volume, Pan and Scrub in the encoding that program reads. Qtractor:
-  Relative 2, and no Volume, which would only go up there.
+- Sets for REAPER, Ardour, Qtractor and LMMS add knobs such as Volume and Pan in the form that program reads: REAPER
+  Relative 1, Ardour and LMMS Position, Qtractor Relative 2 and no Volume, which would only go up there.
 - Limits to tell the user: the trackball only sends and doesn't know where a fader stands.
 
-Screen design (2027-01-01, by mock-up, on the local branch `ui-midi-design`):
+Screen design (2027-01-01):
 
 - The list of controls, the selected one's details beside it, and the trackball's picture, like the Tap / Hold page. A
   control can be dragged onto the picture; a knob fills both directions of a wheel, and on a button Kloopy asks which one.
 - "Save Controls" and "Cancel" of its own, like Tap / Hold. "Save Controls" also writes what waits for "Save on trackball"
   (decided 2027-01-01): wheels, ball and buttons belong to the controls, and one click must do.
 - "Amount per step", not "per click": the A+'s wheels have no clicks.
-- To confirm: one Test button that sends up and then down, or two buttons.
+- "Turn it with" always shows what each wheel and each way of the ball turns, and which button starts the ball. The first
+  version had only a menu there, which was confusing.
+- Two Test buttons, up and down.
 - Without MIDI in the firmware the page stays visible, with a hint and a button to the Firmware page.
 
 The wheel mode of the first draft (controller and encoding in the wheel's two key fields) is dropped.
 
-## The trial (2027-01-01)
+## Tests
 
-A+ on Linux, firmware 0.9 with MIDI switched on. F13 to F18 on a wheel send controllers 20 to 22 in the three relative
-encodings, F19 a note. It is on a local branch, not in any release.
+All on 2027-01-01. The first four are from a trial build: an A+ on Linux, firmware 0.9 with MIDI switched on, where F13 to F19 on a
+wheel sent fixed controllers.
 
 - ✅ The system sees a MIDI device, next to mouse and keyboard; Kloopy still connects and reads the button map.
 - ✅ Each wheel step arrives, 65 one way and 63 the other (controller 21, "Relative 2", seen with `aseqdump`).
@@ -125,19 +128,20 @@ encodings, F19 a note. It is on a local branch, not in any release.
 - ✅ macOS 26.7 on an M1 with an A+, app built there from 7b73dae: after the flash the system lists the trackball as a MIDI
   device and Kloopy connects. 99 steps of "Volume" by hand arrived at a MIDI listener, 1 one way and 127 the other, with no
   stray values. All tests pass.
+- ✅ REAPER, tried by hand on Windows 11 with the Adept and on the M1 with the A+ (there the volume, with a wheel). No details
+  noted on how fine the steps feel.
 - The test on Windows also showed the trap of "Drag Action 2": buttons with it send no MIDI, as the knob is on the first one. Since then
   the ball's keys are called "MIDI ball", and the page says when no button starts it.
-- Open: the note, REAPER, the Nano 2, the ball on Linux, a music program on macOS; on Windows also a longer sleep, a
-  program that stays open while the trackball is unplugged, and going back to firmware without MIDI.
 
-## When
+**Open:**
 
-0.9.5 (decided 2027-01-01), before the 1.0 beta. It goes well with "Layers for programs": REAPER in front, MIDI layer on.
+- Ardour. Its set follows the documentation. In REAPER, other controls than the volume.
+- A note and a fixed value, from a button.
+- The Nano 2 with MIDI, and the MIDI ball on Linux.
+- Windows: a longer sleep, a program that stays open while the trackball is unplugged, going back to firmware without MIDI.
 
 ## To ask the one who wrote
 
-1. Which trackball: A+ or Adept? (The Adept has no wheel.)
-2. Which system, and is REAPER's relative mode 1, 2 or 3 in use already?
-3. What should the wheel control (a fader, a plug-in parameter, zoom, scrubbing)? That decides how fine the steps must be.
-4. Would F13 to F24 do for now?
-5. Would they test a trial build, with the button map and macros backed up first?
+1. Which trackball and which system?
+2. Does the set for REAPER (Relative 1) work, and are the steps fine enough for what the wheel controls?
+3. Does it leave reaper-keys alone, as hoped?
