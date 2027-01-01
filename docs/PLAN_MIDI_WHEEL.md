@@ -122,9 +122,12 @@ encodings, F19 a note. It is on a local branch, not in any release.
 - ✅ The same, by hand: rolling up sends 1 and rolling down 127; two programs both get every message; after plugging in again
   the MIDI input is back, Kloopy reconnects in about 8 s and the ball sends again. After a short sleep (9 s, the trackball
   kept its power) an open program goes on receiving.
-- That test also showed the trap of "Drag Action 2": buttons with it send no MIDI, as the knob is on the first one. Since then
+- ✅ macOS 26.7 on an M1 with an A+, app built there from 7b73dae: after the flash the system lists the trackball as a MIDI
+  device and Kloopy connects. 99 steps of "Volume" by hand arrived at a MIDI listener, 1 one way and 127 the other, with no
+  stray values. All tests pass.
+- The test on Windows also showed the trap of "Drag Action 2": buttons with it send no MIDI, as the knob is on the first one. Since then
   the ball's keys are called "MIDI ball", and the page says when no button starts it.
-- Open: the note, REAPER, macOS, the Nano 2 and the ball on Linux; on Windows also a longer sleep, a
+- Open: the note, REAPER, the Nano 2, the ball on Linux, a music program on macOS; on Windows also a longer sleep, a
   program that stays open while the trackball is unplugged, and going back to firmware without MIDI.
 
 ## When
