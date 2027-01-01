@@ -4,7 +4,7 @@ Kloopy started as a KDE Plasma app on Linux. The `cross-platform` branch (merged
 `main` on 2026-12-18) made it work on other desktops and on Windows and macOS. The firmware is the same everywhere: it runs on the
 trackball, so one `.uf2` file per trackball works whatever computer flashes it.
 
-Status as of 2026-12-23 (on `main`, Kloopy 0.4.0).
+Status as of 2027-01-01 (on `main`, Kloopy 0.9.6).
 
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS, Intel | macOS, Apple silicon |
 |---|---|---|---|---|---|
