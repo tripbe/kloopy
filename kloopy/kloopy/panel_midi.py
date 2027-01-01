@@ -18,6 +18,8 @@ from PyQt6.QtWidgets import (
 from . import midi_controls
 from .basic_ui import CARD_STYLE, MAIN_STYLE, WrappedLabel, heading, muted
 from .dragged import drag_label
+from .explain import HelpButton
+from .help_window import MIDI_CONTROLS
 from .midi_controls import FIXED, KNOB, NOTE, MidiControl, MidiControls
 
 __all__ = ["MidiPanelMixin", "control_summary", "kind_name"]
@@ -114,8 +116,11 @@ class MidiPanelMixin:
         self.midi_stack.addWidget(page)
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(_hint("Use the trackball as a MIDI controller for music programs. Set up to 16 controls here, then "
-                          "put them on wheels, buttons and gestures like any other action."))
+        top = QHBoxLayout()
+        top.addWidget(_hint("Use the trackball as a MIDI controller for music programs. Set up to 16 controls here, then "
+                            "put them on wheels, buttons and gestures like any other action."), stretch=1)
+        top.addWidget(HelpButton(MIDI_CONTROLS, "MIDI controls"), alignment=Qt.AlignmentFlag.AlignTop)
+        v.addLayout(top)
         row = QHBoxLayout()
         left = QVBoxLayout()
         self.midi_list = ControlList(lambda r: self._midi_rows[r])

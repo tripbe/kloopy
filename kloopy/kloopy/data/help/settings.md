@@ -161,3 +161,28 @@ One button, up to four actions: one for a tap, one for holding it, one for a dou
 **Timing:** how long a press may last to count as a tap. Your taps turn into holds? Raise it.
 
 With a double tap or a tap followed by a hold set, a single tap waits briefly to see whether more follows. Leave both empty on a button that has to be quick.
+
+<!-- id: midi-controls -->
+## MIDI controls
+
+Music programs can be controlled over MIDI, the language of keyboards and mixers. With the firmware that has MIDI controls, the trackball is such a device too: a wheel turns a knob in the program, a button switches something. It types no keys, so it also works while you type in a text field or use single-key commands.
+
+**What to try first:** start with the set for your program, then put **Volume** or **Pan** on a wheel.
+
+- **Knob:** up and down, for volume, pan, zoom or scrubbing. It nudges the value from where it is. The trackball only sends, so it doesn't know where that is.
+- **Note:** sounds while the button is held, like a piano key.
+- **Fixed value:** one value when you press and, if you like, another when you let go. For switches such as record or mute.
+
+**Teach your program (MIDI learn):**
+
+1. In the program's settings, switch the trackball on as a MIDI input. In REAPER it is under Preferences, in the list of MIDI inputs, where it also needs to be allowed for control messages.
+2. Start "MIDI learn" there for the thing you want to control.
+3. In Kloopy, select the control and click **Test**. The program catches it.
+
+**Goes only one way, or jumps?** Then the program reads the knob in another form. Change **Sent as** here, or the mode in the program, so that both say the same. REAPER calls the forms Relative 1, 2 and 3 as well.
+
+- **REAPER:** Relative 1. The same choice is in its MIDI learn window.
+- **Ardour:** its MIDI learn doesn't know knobs of this kind; they need a "binding map", a small file described in Ardour's manual. Notes and fixed values can be learned.
+- **Qtractor:** Relative 2. Its volume only goes up this way; pan works.
+
+**Nothing arrives?** Close other programs that use MIDI, as on Windows often only one can use a device. Then unplug the trackball and plug it in again.
