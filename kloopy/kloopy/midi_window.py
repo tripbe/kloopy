@@ -40,7 +40,7 @@ class MidiWindowMixin:
         panel.store_midi_names = lambda names: self.midi_names_store.set(self.model.model_id, names, self._names_of)
         panel.midi_used = self._uses_of_midi
         panel.midi_key_for = lambda code: self._midi_key_for(code, "this gesture")
-        panel.midiDone.connect(self._save_midi)
+        panel.midiDone.connect(self._save_midi_page)
         panel.midiEdited.connect(self._on_midi_edited)
         panel.midiUseRequested.connect(self._use_midi)
         panel.midiRemoveRequested.connect(self._remove_midi)

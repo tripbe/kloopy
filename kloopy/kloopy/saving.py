@@ -188,7 +188,9 @@ class SavingMixin:
         return out
 
     def _update_pending_bar(self) -> None:
-        self.pending_bar.show_items(self.pending_items())
+        items = self.pending_items()
+        self.pending_bar.show_items(items)
+        self.custom_fw_panel.show_midi_waiting(bool(items))  # "Save Controls" writes them, too
 
     # ---- settings ----------------------------------------------------------
     def _settings_tick(self) -> None:
@@ -271,6 +273,14 @@ class SavingMixin:
     def _save_midi(self) -> bool:
         """"Save Controls" on the MIDI controls page."""
         return self._save_draft("midi", "Saved the MIDI controls.")
+
+    def _save_midi_page(self) -> bool:
+        """The button itself: the controls first, then all that waits for "Save on trackball" (the wheels, the
+        ball and the buttons that use them), so that one click leaves nothing half done."""
+        if not self._save_midi():
+            return False
+        self._settle_settings()
+        return self.save_pending() if self.pending_items() else True
 
     def _save_draft(self, part: str, said: str) -> bool:
         panel = self.custom_fw_panel

@@ -173,7 +173,7 @@ class MidiPanelMixin:
         self.midi_dead_row.hide()
         v.addWidget(self.midi_dead_row)
         foot = QHBoxLayout()
-        note = QLabel("Written to the trackball with <b>Save Controls</b>.")
+        note = QLabel("<b>Save Controls</b> writes the controls to the trackball, and everything else that waits to be saved.")
         note.setWordWrap(True)
         foot.addWidget(note, stretch=1)
         self.btn_midi_cancel = QPushButton("Cancel")
@@ -564,10 +564,18 @@ class MidiPanelMixin:
             "group “MIDI controls”"
             + (f", as “{name} {midi_controls.UP_SIGN}” and “{name} {midi_controls.DOWN_SIGN}”." if c.kind == KNOB else "."))
 
+    _midi_waiting = False  # wheels, ball or buttons wait for "Save on trackball"
+
+    def show_midi_waiting(self, waiting: bool) -> None:
+        if waiting != self._midi_waiting:
+            self._midi_waiting = waiting
+            self._show_midi_state()
+
     def _show_midi_state(self) -> None:
         dirty = "midi" in self.dirty_parts()
-        self.btn_midi_done.setEnabled(dirty)
-        self.btn_midi_done.setStyleSheet(MAIN_STYLE if dirty else "")
+        save = dirty or self._midi_waiting
+        self.btn_midi_done.setEnabled(save)
+        self.btn_midi_done.setStyleSheet(MAIN_STYLE if save else "")
         self.btn_midi_cancel.setEnabled(dirty)
 
     # ---- changing ----------------------------------------------------------

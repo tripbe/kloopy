@@ -94,7 +94,8 @@ Screen design (2027-01-01, by mock-up, on the local branch `ui-midi-design`):
 
 - The list of controls, the selected one's details beside it, and the trackball's picture, like the Tap / Hold page. A
   control can be dragged onto the picture; a knob fills both directions of a wheel, and on a button Kloopy asks which one.
-- "Save Controls" and "Cancel" of its own, like Tap / Hold.
+- "Save Controls" and "Cancel" of its own, like Tap / Hold. "Save Controls" also writes what waits for "Save on trackball"
+  (decided 2027-01-01): wheels, ball and buttons belong to the controls, and one click must do.
 - "Amount per step", not "per click": the A+'s wheels have no clicks.
 - To confirm: one Test button that sends up and then down, or two buttons.
 - Without MIDI in the firmware the page stays visible, with a hint and a button to the Firmware page.

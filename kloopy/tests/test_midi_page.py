@@ -416,6 +416,44 @@ class UseTests(MidiBase):
         self.assertEqual(self.panel.midi_list.count(), 3)
 
 
+class OneSaveTests(MidiBase):
+    """"Save Controls" also writes what waits for "Save on trackball"."""
+    MODE = ON_SAVE
+
+    def test_one_click_saves_controls_ball_and_buttons(self):
+        p, win = self.panel, self.win
+        p.add_midi_set("lmms")
+        p.midiTurnRequested.emit("ball:up", 0)
+        win._write_single_keycode(0, 3, mc.BALL_TOGGLE)
+        self.assertTrue(win.pending_items())
+        self.assertEqual(self.client.read_extras()[0].drag_action_keys[:2].count(UP), 0)
+        p.btn_midi_done.click()
+        self.assertEqual(self.on_trackball().slots[0].number, 7)
+        self.assertEqual(self.client.read_extras()[0].drag_action_keys[:2], [UP, UP + 1])
+        self.assertEqual(self.dev.get_keycode(0, 3), mc.BALL_TOGGLE)
+        self.assertEqual((win.pending_items(), p.dirty_parts(), p.btn_midi_done.isEnabled()), ([], [], False))
+
+    def test_it_is_there_when_only_a_button_waits(self):
+        p, win = self.panel, self.win
+        win._write_single_keycode(0, 3, mc.BALL_HELD)
+        win._update_pending_bar()
+        self.assertTrue(p.btn_midi_done.isEnabled())
+        self.assertFalse(p.btn_midi_cancel.isEnabled())  # Cancel is for the controls; the bar has Discard
+        p.btn_midi_done.click()
+        self.assertEqual(self.dev.get_keycode(0, 3), mc.BALL_HELD)
+        self.assertFalse(p.btn_midi_done.isEnabled())
+
+    def test_if_the_controls_fail_the_rest_keeps_waiting(self):
+        p, win = self.panel, self.win
+        p.add_midi_set("lmms")
+        win._write_single_keycode(0, 3, mc.BALL_HELD)
+        with mock.patch.object(p, "store", side_effect=OSError("gone")):
+            p.btn_midi_done.click()
+        self.assertTrue(win.pending_items())
+        self.assertIn("midi", p.dirty_parts())
+        self.assertNotEqual(self.dev.get_keycode(0, 3), mc.BALL_HELD)
+
+
 class BallTests(MidiBase):
     """A knob turned with the ball: the drag action, on every trackball."""
     MODEL = "aplus"
