@@ -26,11 +26,12 @@ import json
 import os
 import re
 import threading
+import time
 import weakref
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QImage, QImageReader, QPainter
 
 from . import platform_support
@@ -581,14 +582,19 @@ def _end_all() -> None:
             life.thread.join(2)
 
 
+MAIN_BUSY_S, MAIN_PAUSE_MS = 0.010, 5  # reading program icons on the main thread
+
+
 class IconLoader(QObject):
     """Loads icon images in a thread and keeps them; `changed` when new ones are there.
 
     want(ids) asks for them; image(id) gives the image, None while loading or for no icon.
-    Windows and macOS give a program's icon only on the main thread: those are read there, one
-    at a time between other work, so the ring never waits for them."""
+    Windows and macOS give a program's icon only on the main thread: those are read there for a few
+    milliseconds at a time, with pauses for the mouse and the keyboard (issue 45)."""
 
     changed = pyqtSignal()
+    icon_ready = pyqtSignal(str)     # this one is there now (an image or none); before `changed`
+    programs_ready = pyqtSignal()    # installed() is there, or was read again
     _main_wanted = pyqtSignal()
 
     def __init__(self, programs: Optional[Callable[[], Sequence]] = None, parent: Optional[QObject] = None) -> None:
@@ -598,13 +604,18 @@ class IconLoader(QObject):
         self._images: Dict[str, Optional[QImage]] = {}
         self._queue: List[str] = []
         self._main_queue: List[Tuple[str, str]] = []
+        self._pending: Set[str] = set()                      # asked for and not there yet, in whichever queue
+        self._read_again = False
         self._programs: Optional[Dict[str, object]] = None   # ident → Program
         self._by_typed: Dict[str, str] = {}                  # what a macro types → ident
         self._chain: Optional[List[str]] = None
         self._life = _Life()
         _lives.add(self._life)
         self.destroyed.connect(self._life.end)
-        self._main_wanted.connect(self._load_on_main, Qt.ConnectionType.QueuedConnection)
+        self._main_timer = QTimer(self)
+        self._main_timer.setSingleShot(True)
+        self._main_timer.timeout.connect(self._load_on_main)
+        self._main_wanted.connect(self._main_soon, Qt.ConnectionType.QueuedConnection)
 
     # what the guide asks
 
@@ -619,7 +630,8 @@ class IconLoader(QObject):
 
     def want(self, ids: Iterable[str]) -> None:
         with self._lock:
-            new = [i for i in dict.fromkeys(ids) if i and i not in self._images and i not in self._queue]
+            new = [i for i in dict.fromkeys(ids) if i and i not in self._images and i not in self._pending]
+            self._pending.update(new)
             self._queue += new
         if new:
             self._start()
@@ -635,6 +647,13 @@ class IconLoader(QObject):
         with self._lock:
             return None if self._programs is None else list(self._programs.values())
 
+    def refresh_programs(self) -> None:
+        """Read the installed programs again in the background; icons that are there stay."""
+        with self._lock:
+            self._read_again = True
+        self._start()
+        self._life.wake.set()
+
     def forget(self) -> None:
         """Read everything again (after the setting or the user's choices changed)."""
         with self._lock:
@@ -648,12 +667,17 @@ class IconLoader(QObject):
             life.thread = threading.Thread(target=self._run, name="kloopy-icons", daemon=True)
             life.thread.start()
 
-    def _tell(self, signal: str) -> None:
+    def _keep(self, icon_id: str, image: Optional[QImage]) -> None:
+        with self._lock:
+            self._images[icon_id] = image
+            self._pending.discard(icon_id)
+
+    def _tell(self, signal: str, *args) -> None:
         """Emit from the thread, unless the loader is gone."""
         with self._life.lock:
             if not self._life.gone:
                 try:
-                    getattr(self, signal).emit()
+                    getattr(self, signal).emit(*args)
                 except RuntimeError:
                     self._life.gone = True  # deleted without a word
 
@@ -671,24 +695,30 @@ class IconLoader(QObject):
         by_typed = {p.typed.strip().lower(): p.ident for p in found if getattr(p, "ident", "")}
         with self._lock:
             self._programs, self._by_typed = programs, by_typed
+        self._tell("programs_ready")
         self._tell("changed")  # macros' programs can be matched now
 
     def _run(self) -> None:
-        if self._programs is None:
-            self._read_programs()
         while not self._life.gone:
             self._life.wake.clear()  # before looking: what is wanted from now on wakes it again
+            with self._lock:
+                read, self._read_again = self._read_again or self._programs is None, False
+            if read:
+                self._read_programs()
             with self._lock:
                 icon_id = self._queue.pop(0) if self._queue else None
             if icon_id is None:
                 if not self._life.wake.wait(30):
-                    return  # idle: the thread ends, a new want() starts another
+                    with self._lock:
+                        if not self._queue and not self._read_again:
+                            self._life.thread = None
+                            return  # idle: the thread ends, a new want() starts another
                 continue
             image = self._load(icon_id)
             if image is _ON_MAIN:
                 continue
-            with self._lock:
-                self._images[icon_id] = image
+            self._keep(icon_id, image)
+            self._tell("icon_ready", icon_id)
             self._tell("changed")
 
     def _load(self, icon_id: str):
@@ -710,20 +740,27 @@ class IconLoader(QObject):
             return _ON_MAIN
         return None
 
+    def _main_soon(self) -> None:
+        if not self._main_timer.isActive():  # one is under way: it takes this one, too
+            self._main_timer.start(0)
+
     def _load_on_main(self) -> None:
-        """Windows and macOS: one program icon, then the next at the next turn of the event loop."""
-        with self._lock:
-            item = self._main_queue.pop(0) if self._main_queue else None
-        if item is None:
-            return
-        icon_id, ref = item
-        try:
-            image = platform_support.program_icon(ref, ICON_PX)
-        except Exception:
-            image = None
-        with self._lock:
-            self._images[icon_id] = image
-            more = bool(self._main_queue)
-        self.changed.emit()
-        if more:
-            self._main_wanted.emit()
+        """Windows and macOS: program icons for MAIN_BUSY_S, then a pause in which the window can react.
+        A queued signal instead of the timer would run them all in one go: Qt delivers those first."""
+        end = time.monotonic() + MAIN_BUSY_S
+        while True:
+            with self._lock:
+                item = self._main_queue.pop(0) if self._main_queue else None
+            if item is None:
+                return
+            icon_id, ref = item
+            try:
+                image = platform_support.program_icon(ref, ICON_PX)
+            except Exception:
+                image = None
+            self._keep(icon_id, image)
+            self.icon_ready.emit(icon_id)
+            self.changed.emit()
+            if time.monotonic() >= end:
+                break
+        self._main_timer.start(MAIN_PAUSE_MS)

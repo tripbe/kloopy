@@ -1011,14 +1011,21 @@ class KeyPickerWidget(QWidget):
         self.btn_icon.setIcon(icon_from_image(image, None if own else self.palette().buttonText().color(), 20))
         self.btn_icon.setText("Icon…" if not icon_id.startswith("app:") else "Icon: program…")
 
+    _program_icons: Optional[ring_icons.IconLoader] = None
+
     def _choose_icon(self) -> None:
         from .icon_chooser import IconChooser
 
         if self._icons_for() is None or self._name_code is None:
             return
         code = self._name_code
-        dlg = IconChooser(builtin_description(code), self._current_icon(), self.icon_owner()[0], parent=self)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        if self._program_icons is None:  # kept: the next time the icons are there at once
+            self._program_icons = ring_icons.IconLoader(parent=self)
+        dlg = IconChooser(builtin_description(code), self._current_icon(), self.icon_owner()[0],
+                          loader=self._program_icons, parent=self)
+        answer = dlg.exec()
+        dlg.deleteLater()
+        if answer != QDialog.DialogCode.Accepted:
             self._show_icon()  # its picture may have been deleted there
             return
         self.save_icon(code, dlg.chosen_id)

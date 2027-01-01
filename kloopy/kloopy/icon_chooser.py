@@ -8,9 +8,9 @@ logged or reported.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
@@ -31,6 +31,8 @@ from .fitting import fits_screen
 from .plain_text import QMessageBox
 
 ICON_SIDE = 32
+PROGRAM_SIDE = 24
+ROWS_AHEAD = 12  # programs below the ones in view whose icons are read, too
 AUTOMATIC = ""  # the id for "no choice of my own"
 
 
@@ -124,7 +126,7 @@ class IconChooser(QDialog):
 
         lay.addWidget(QLabel("Or a program on this computer:"))
         self.list_programs = QListWidget()
-        self.list_programs.setIconSize(QSize(24, 24))
+        self.list_programs.setIconSize(QSize(PROGRAM_SIDE, PROGRAM_SIDE))
         self.list_programs.setAccessibleName("Programs on this computer")
         lay.addWidget(self.list_programs, 3)
         self.lbl_reading = QLabel("Reading the programs on this computer…")
@@ -166,8 +168,20 @@ class IconChooser(QDialog):
         lay.addWidget(buttons)
         self.resize(fits_screen(self, 560, 700))
         self._shown_programs: List[str] = []
-        self._loader.changed.connect(self._programs_ready)
-        self._loader.want(["kloopy:__start"])  # starts reading the programs in the background
+        self._program_rows: Dict[str, QListWidgetItem] = {}
+        blank = QPixmap(PROGRAM_SIDE, PROGRAM_SIDE)  # so that the name doesn't move when the icon comes
+        blank.fill(Qt.GlobalColor.transparent)
+        self._blank = QIcon(blank)
+        self._view_timer = QTimer(self)
+        self._view_timer.setSingleShot(True)
+        self._view_timer.setInterval(30)
+        self._view_timer.timeout.connect(self._want_in_view)
+        bar = self.list_programs.verticalScrollBar()
+        bar.valueChanged.connect(lambda _v: self._view_timer.start())
+        bar.rangeChanged.connect(lambda _a, _b: self._view_timer.start())
+        self._loader.programs_ready.connect(self._programs_ready)
+        self._loader.icon_ready.connect(self._program_icon_ready)
+        self._loader.refresh_programs()  # in the background
         self._programs_ready()
         self._select(current)
 
@@ -176,11 +190,33 @@ class IconChooser(QDialog):
         if programs is None:
             return
         self.lbl_reading.setVisible(False)
-        ids = [f"app:{p.ident}" for p in programs if p.ident]
-        missing = [i for i in ids if not self._loader.known(i)]
-        if missing:
-            self._loader.want(missing)
         self._fill_programs()
+
+    def _want_in_view(self) -> None:
+        """Read the icons of the programs in view and a few more; the others when they are scrolled to. With
+        hundreds of programs, reading all would keep a Mac busy for long (issue 45)."""
+        lst = self.list_programs
+        if not lst.count() or not self.isVisible():
+            return
+        first = max(0, lst.indexAt(QPoint(4, 2)).row())
+        last = lst.indexAt(QPoint(4, lst.viewport().height() - 2)).row()
+        last = lst.count() - 1 if last < 0 else min(lst.count() - 1, last + ROWS_AHEAD)
+        self._loader.want(lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(first, last + 1))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._view_timer.start()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "_view_timer"):
+            self._view_timer.start()
+
+    def _program_icon_ready(self, icon_id: str) -> None:
+        item = self._program_rows.get(icon_id)
+        image = self._loader.image(icon_id) if item is not None else None
+        if image is not None:
+            item.setIcon(icon_from_image(image, side=PROGRAM_SIDE))
 
     def _filter_icons(self, text: str) -> None:
         found = 0
@@ -210,19 +246,20 @@ class IconChooser(QDialog):
                        key=lambda p: p.name.lower())
         current = [f"app:{p.ident}" for p in shown]
         if current == self._shown_programs and self.list_programs.count():
-            for i in range(self.list_programs.count()):  # icons that came since
-                item = self.list_programs.item(i)
-                if item.icon().isNull():
-                    item.setIcon(icon_from_image(self._loader.image(item.data(Qt.ItemDataRole.UserRole)), side=24))
             return
         self._shown_programs = current
+        self._program_rows = {}
         self.list_programs.clear()
         for p in shown:
             icon_id = f"app:{p.ident}"
-            item = QListWidgetItem(icon_from_image(self._loader.image(icon_id), side=24), p.name)
+            image = self._loader.image(icon_id)
+            item = QListWidgetItem(self._blank if image is None else icon_from_image(image, side=PROGRAM_SIDE), p.name)
             item.setData(Qt.ItemDataRole.UserRole, icon_id)
             self.list_programs.addItem(item)
+            self._program_rows[icon_id] = item
+        self.list_programs.scrollToTop()  # what a search found first; the chosen one scrolls into view by itself
         self._select(self.chosen_id)
+        self._view_timer.start()
 
     # -- the user's own pictures --
 
