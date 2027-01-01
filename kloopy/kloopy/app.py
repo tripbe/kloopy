@@ -355,6 +355,11 @@ def main(argv: list[str] | None = None) -> int:
         "firmware (8 gesture cells per layer in the button map)",
     )
     parser.add_argument(
+        "--midi",
+        action="store_true",
+        help="With --offline: preview the firmware with MIDI controls",
+    )
+    parser.add_argument(
         "--hud",
         action="store_true",
         help="Run the on-screen gesture guide (shows the gesture actions while the gesture "
@@ -451,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.offline:
         model = MODELS_BY_ID[args.device] if args.device else MODEL_APLUS
-        win = MainWindow(device=MockPloopyDevice(model=model, layer_gestures=args.layer_gestures))
+        win = MainWindow(device=MockPloopyDevice(model=model, layer_gestures=args.layer_gestures, midi=args.midi))
     elif args.device:
         win = MainWindow(device=_open_cli_device(args.device))
     else:

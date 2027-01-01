@@ -14,7 +14,7 @@ from . import firmware_log, platform_support
 from .basic_ui import heading, muted
 from .custom_channel import (
     CAP_EXTRAS, CAP_GESTURES, CAP_HARDWARE, CAP_LEDS, CAP_TAPHOLD, CAP_WHEELS, CustomChannelClient, CustomFwConfig,
-    LedSettings, LiveTelemetry, LongFlicks, MoreSettings, TAPHOLD_SLOTS,
+    LedSettings, LiveTelemetry, LongFlicks, MidiControls, MoreSettings, TAPHOLD_SLOTS,
 )
 from .devices import MODELS_BY_ID
 from .firmware_page import FirmwareCard
@@ -25,6 +25,7 @@ from .panel_firmware import FirmwarePanelMixin
 from .panel_gestures import GesturesPanelMixin
 from .panel_hardware import HardwarePanelMixin
 from .panel_leds import LedsPanelMixin
+from .panel_midi import MidiPanelMixin
 from .panel_taphold import TapHoldPanelMixin
 from .panel_wheels import WheelsPanelMixin
 from .plain_text import QMessageBox
@@ -39,7 +40,7 @@ OWN_CHANGES = ("wheels", "gestures", "leds", "hardware", "extras")  # settings t
 
 class CustomFirmwarePanel(
         FirmwarePanelMixin, WheelsPanelMixin, GesturesPanelMixin, LedsPanelMixin, HardwarePanelMixin,
-        TapHoldPanelMixin, QWidget,
+        TapHoldPanelMixin, MidiPanelMixin, QWidget,
 ):
     """Live editor for the KDE custom QMK firmware (Channel 0x50) on A+, Nano 2 and Adept."""
 
@@ -64,6 +65,11 @@ class CustomFirmwarePanel(
     firmwareInfoRequested = pyqtSignal()
     pageRequested = pyqtSignal(str)
     tapHoldEdited = pyqtSignal()  # slot contents changed (not yet saved)
+    midiDone = pyqtSignal()  # write the MIDI controls
+    midiEdited = pyqtSignal()  # a control changed (not yet saved)
+    midiUseRequested = pyqtSignal(str, int)  # "wheel:left", "wheel:right", "buttons" or "gestures"; the control
+    midiRemoveRequested = pyqtSignal(int)  # the window looks first where it is used
+    midiClearRequested = pyqtSignal()  # set what points to a missing control to "nothing"
     assignTabRequested = pyqtSignal()  # "← Back to Buttons" on the Tap / Hold page
     flatProfileRequested = pyqtSignal()  # switch KDE's own pointer acceleration off
     importPresetsRequested = pyqtSignal()  # "Import Presets…" in the Tap / Hold preset list
@@ -114,6 +120,7 @@ class CustomFirmwarePanel(
             "extras": self._build_extras_tab(),
             "taphold": self._build_taphold_tab(),
         }
+        self.midi_page = self._build_midi_tab()  # not among the sections: without MIDI it shows the way to it
         self._gestures_below: Dict[int, int] = {}
         self._sections_on: Dict[str, bool] = {key: True for key in self.sections}
         self._expert = True
@@ -206,6 +213,7 @@ class CustomFirmwarePanel(
         is_supported: the selected model has a KDE custom firmware (DeviceModel.supports_custom_fw).
         serial: the trackball's, "" if it has none; None: a preview, so nothing was ever flashed to it.
         """
+        self._midi_let_go()  # a note that Test still holds
         self.client = None
         self.telemetry = None
         self._own_seen = None
@@ -250,6 +258,7 @@ class CustomFirmwarePanel(
         self._has_leds = telemetry.has(CAP_LEDS)
         self._apply_capabilities(telemetry)
         self.cfg = client.read_all()
+        self._name_midi(self.cfg)
         self.fw_banner.setText("Kloopy's firmware" + (" (offline preview)" if is_offline else ""))
         self.btn_fw_info.hide()
         if not is_offline or telemetry.recipe_id:
@@ -277,6 +286,7 @@ class CustomFirmwarePanel(
             self._saved_snapshot[part] = self.ui_snapshot()[part]
             self.undo_base[part] = copy.deepcopy(self._saved_snapshot[part])
         self._show_taphold_state()
+        self._show_midi_state()
 
     def saved_part(self, part: str):
         return copy.deepcopy(self._saved_snapshot[part])
@@ -389,6 +399,10 @@ class CustomFirmwarePanel(
         if "taphold" in parts and client.has_taphold:
             for i, slot in enumerate(cfg.taphold[:TAPHOLD_SLOTS]):
                 client.write_taphold(i, slot)
+        if "midi" in parts and client.has_midi and cfg.midi is not None:
+            client.write_midi(cfg.midi)
+            if self.store_midi_names is not None:  # the trackball has no room for them
+                self.store_midi_names({i: c.name for i, c in enumerate(cfg.midi.slots) if c is not None and c.name})
         self._commit(parts)
 
     def show_config(self, cfg: CustomFwConfig) -> None:
@@ -413,6 +427,7 @@ class CustomFirmwarePanel(
         for p in parts:
             self.undo_base[p] = copy.deepcopy(old[p])
         self._show_taphold_state()
+        self._show_midi_state()
 
     def _apply_capabilities(self, telemetry: LiveTelemetry) -> None:
         """Show only the settings the firmware reports (protocol v2 feature flags)."""
@@ -534,6 +549,12 @@ class CustomFirmwarePanel(
                 cfg.long = None
             elif cfg.long is None:
                 cfg.long = copy.deepcopy(self.cfg.long) or LongFlicks()
+            if not self._has_midi:
+                cfg.midi = None
+            elif cfg.midi is None:
+                cfg.midi = copy.deepcopy(self.cfg.midi) or MidiControls()
+            elif self.cfg.midi is not None and cfg.midi is not self.cfg.midi:
+                cfg.midi.keep_names(self.cfg.midi)  # read from the trackball, they come without
             cfg.keep_unsaid(self.cfg)
             self.cfg = cfg
             # Wheels global
@@ -610,6 +631,10 @@ class CustomFirmwarePanel(
         self._th_slot_selected(max(0, self.th_list.currentRow()))
         if self.cfg.taphold != self._th_told:  # most loads leave the slots alone
             self._tell_taphold()
+        self.refresh_midi()
+        if self.cfg.midi != self._midi_told or [c and c.name for c in (self.cfg.midi.slots if self.cfg.midi else ())] \
+                != self._midi_told_names:
+            self._tell_midi()
 
     def collect_config_from_ui(self) -> CustomFwConfig:
         self._save_current_wheel_layer_fields()

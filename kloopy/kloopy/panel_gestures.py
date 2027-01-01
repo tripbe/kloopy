@@ -360,7 +360,10 @@ class GesturesPanelMixin:
         self._refresh_compass()
 
     def _on_gesture_dropped(self, idx: int, code: int) -> None:
-        self.set_gesture(idx, code)
+        if self.midi_key_for is not None:  # a knob dragged from the MIDI controls page: up or down?
+            code = self.midi_key_for(code)
+        if code is not None:
+            self.set_gesture(idx, code)
 
     def _pick_gesture_action(self) -> None:
         if self.pick_keycode is None:

@@ -38,7 +38,8 @@ from PyQt6.QtWidgets import (
 
 from .dragged import KEYCODE_MIME
 from .plain_text import plain
-from . import platform_support, ring_icons
+from . import midi_controls, platform_support, ring_icons
+from .midi_controls import MidiControls
 from .platform_support import make_private
 from .keyboard_layouts import LAYOUTS, US, cannot_type, code_of_sign
 from .keyboard_view import KeyboardPage, gui_key_name
@@ -88,6 +89,7 @@ QK_LGUI = 0x0800
 
 LAYERS_CATEGORY = "Layers"
 MY_NAMES_CATEGORY = "My names"
+MIDI_CATEGORY = "MIDI controls"
 NAME_LAYER_ROLE = Qt.ItemDataRole.UserRole + 1  # list item: the one layer its name counts on
 MACRO_TEXT_ROLE = Qt.ItemDataRole.UserRole + 2  # list item: not a keycode, but a new macro that types this
 RECENT_LIMIT = 12
@@ -339,6 +341,7 @@ def build_catalog(
     has_more: bool = False,
     has_modes: bool = False,
     has_layer_step: bool = False,
+    midi: Optional[MidiControls] = None,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -370,6 +373,11 @@ def build_catalog(
             )
             for i in range(8)
         ]
+    controls = [
+        KeyAction(midi_controls.key_label(code, midi), code, (MIDI_CATEGORY, ""), "midi knob note controller cc music")
+        for i, c in enumerate(midi.slots if midi is not None and has_custom_fw else ())
+        for code in midi_controls.keys_of(i, c)
+    ]
     special = [
         KeyAction(TRANSPARENT_LABEL, 0x0001, ("Special", ""), "trns pass through use the layer below"),
         KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
@@ -387,6 +395,7 @@ def build_catalog(
         + _media_actions()
         + _layer_actions(layer_names, has_custom_fw and has_layer_step)
         + taphold
+        + controls
         + macros
         + _keyboard_actions()
         + special
@@ -874,13 +883,14 @@ class KeyPickerWidget(QWidget):
         has_more: bool = False,
     has_modes: bool = False,
         has_layer_step: bool = False,
+        midi: Optional[MidiControls] = None,
     ) -> None:
         self._layer_names = layer_action_names or {}
         self._catalog = build_catalog(
             model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names,
             layer_action_names=self._layer_names, has_ball_keys=has_ball_keys, has_more=has_more,
             has_modes=has_modes,
-            has_layer_step=has_layer_step,
+            has_layer_step=has_layer_step, midi=midi,
         )
         if self._only is not None:
             self._catalog = [a for a in self._catalog if self._only(a.code) is None]

@@ -554,6 +554,7 @@ WINDOWS_COMBO_NAMES: Dict[int, str] = _windows_combo_names()
 # ---------------------------------------------------------------------------
 ACTION_NAME_MAX = 24
 _action_names: Dict[int, str] = {}  # the names in use; set_action_names() replaces them all
+_midi_labels: Dict[int, str] = {}  # MIDI key → "Volume ▲", by the connected trackball's controls (set_midi_labels)
 
 
 def remap_layer_key(code: int, moves: Dict[int, int]) -> int:
@@ -606,6 +607,12 @@ def set_action_names(names: Dict[int, str]) -> None:
     """Replace all names in use ({} = none), so a removed name goes away too."""
     global _action_names
     _action_names = clean_action_names(names)
+
+
+def set_midi_labels(labels: Dict[int, str]) -> None:
+    """What the MIDI keys are called now ({} = "MIDI 3 ▲"): the controls have names, the keys don't."""
+    global _midi_labels
+    _midi_labels = dict(labels)
 
 
 def action_names() -> Dict[int, str]:
@@ -692,6 +699,8 @@ def builtin_description(code: int) -> str:
         return with_key_sign(combos[code], code)
     if code in BASIC_KEYCODES:
         return key_name(code, alone=True)
+    if code in _midi_labels:
+        return _midi_labels[code]
     if code in PLOOPY_CUSTOM_KEYCODES:
         return PLOOPY_CUSTOM_KEYCODES[code][1]
     if QK_MACRO <= code <= QK_MACRO_MAX:
@@ -739,6 +748,8 @@ def short_button_label(code: int, names: LayerNames = None) -> str:
     own = user_action_name(code, names)
     if own:
         return own
+    if code in _midi_labels:
+        return _midi_labels[code].replace(" (", "\n(")
     overrides = {
         0x0000: "None",
         0x0001: "▽",

@@ -409,7 +409,8 @@ class PreviewMixin:
         dev = MockPloopyDevice(
             model=MODELS_BY_ID.get(model.model_id, model), initial_keymap=snap.profile.keymap,
             simulate_custom_firmware=custom, layer_gestures=model.gesture_cells_col >= 0,
-            more_settings=like is not None and like.more is not None)
+            more_settings=like is not None and like.more is not None,
+            midi=like is not None and like.midi is not None)
         dev.modes = like is None or like.long is not None or ("extras", "mode_idle_s") not in like.unsaid
         dev.button_end = like is None or ("extras", "button_ends_gestures") not in like.unsaid
         dev.pointer_extras = like is None or ("extras", "vertical_pct") not in like.unsaid
