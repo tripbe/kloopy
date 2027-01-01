@@ -19,12 +19,14 @@ What is installed is personal: nothing about programs or their icons goes into l
 
 from __future__ import annotations
 
+import atexit
 import configparser
 import hashlib
 import json
 import os
 import re
 import threading
+import weakref
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -550,6 +552,35 @@ def linux_program_image(icon: str, chain: Optional[Sequence[str]] = None, size: 
 # -- the loader --
 
 
+class _Life:
+    """Whether a loader may still be told something: its window can be deleted, and the program can end, while the
+    thread reads. Touching Qt then crashes."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()  # held while the thread emits, so that end() waits for it
+        self.wake = threading.Event()
+        self.gone = False
+        self.thread: Optional[threading.Thread] = None
+
+    def end(self, _obj=None) -> None:
+        with self.lock:
+            self.gone = True
+        self.wake.set()
+
+
+_lives: "weakref.WeakSet[_Life]" = weakref.WeakSet()
+
+
+@atexit.register  # after PyQt's own, so it runs before it
+def _end_all() -> None:
+    lives = list(_lives)
+    for life in lives:
+        life.end()
+    for life in lives:
+        if life.thread is not None:
+            life.thread.join(2)
+
+
 class IconLoader(QObject):
     """Loads icon images in a thread and keeps them; `changed` when new ones are there.
 
@@ -570,8 +601,9 @@ class IconLoader(QObject):
         self._programs: Optional[Dict[str, object]] = None   # ident → Program
         self._by_typed: Dict[str, str] = {}                  # what a macro types → ident
         self._chain: Optional[List[str]] = None
-        self._wake = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._life = _Life()
+        _lives.add(self._life)
+        self.destroyed.connect(self._life.end)
         self._main_wanted.connect(self._load_on_main, Qt.ConnectionType.QueuedConnection)
 
     # what the guide asks
@@ -591,7 +623,7 @@ class IconLoader(QObject):
             self._queue += new
         if new:
             self._start()
-            self._wake.set()
+            self._life.wake.set()
 
     def program_for_typed(self, typed: str) -> str:
         """The ident of the installed program a macro opens ("" if none, or not read yet)."""
@@ -611,9 +643,19 @@ class IconLoader(QObject):
     # the thread
 
     def _start(self) -> None:
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._run, name="kloopy-icons", daemon=True)
-            self._thread.start()
+        life = self._life
+        if not life.gone and (life.thread is None or not life.thread.is_alive()):
+            life.thread = threading.Thread(target=self._run, name="kloopy-icons", daemon=True)
+            life.thread.start()
+
+    def _tell(self, signal: str) -> None:
+        """Emit from the thread, unless the loader is gone."""
+        with self._life.lock:
+            if not self._life.gone:
+                try:
+                    getattr(self, signal).emit()
+                except RuntimeError:
+                    self._life.gone = True  # deleted without a word
 
     def _read_programs(self) -> None:
         try:
@@ -629,17 +671,17 @@ class IconLoader(QObject):
         by_typed = {p.typed.strip().lower(): p.ident for p in found if getattr(p, "ident", "")}
         with self._lock:
             self._programs, self._by_typed = programs, by_typed
-        self.changed.emit()  # macros' programs can be matched now
+        self._tell("changed")  # macros' programs can be matched now
 
     def _run(self) -> None:
         if self._programs is None:
             self._read_programs()
-        while True:
+        while not self._life.gone:
+            self._life.wake.clear()  # before looking: what is wanted from now on wakes it again
             with self._lock:
                 icon_id = self._queue.pop(0) if self._queue else None
             if icon_id is None:
-                self._wake.clear()
-                if not self._wake.wait(30):
+                if not self._life.wake.wait(30):
                     return  # idle: the thread ends, a new want() starts another
                 continue
             image = self._load(icon_id)
@@ -647,7 +689,7 @@ class IconLoader(QObject):
                 continue
             with self._lock:
                 self._images[icon_id] = image
-            self.changed.emit()
+            self._tell("changed")
 
     def _load(self, icon_id: str):
         if icon_id.startswith("kloopy:"):
@@ -664,7 +706,7 @@ class IconLoader(QObject):
                 return linux_program_image(program.icon, self._chain)
             with self._lock:
                 self._main_queue.append((icon_id, program.icon))
-            self._main_wanted.emit()
+            self._tell("_main_wanted")
             return _ON_MAIN
         return None
 

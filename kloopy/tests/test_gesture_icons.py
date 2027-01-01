@@ -10,12 +10,20 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QDialog
 from test_saving import Base
 
-from kloopy import gesture_icons, icon_chooser, ring_icons
+from kloopy import gesture_icons, icon_chooser, keycodes, ring_icons
 from kloopy.gesture_compass import GestureCompassWidget
 from kloopy.keycodes import QK_TO
 from kloopy.saving import ON_SAVE
 
 KC_A, NOTHING = 0x04, 0x0001
+
+
+def setUpModule():
+    """The simulated trackball's shortcuts are KDE's: on a Mac Ctrl+C isn't Copy and has no icon."""
+    for name in ("_IS_WINDOWS", "_IS_MACOS"):
+        patch = mock.patch.object(keycodes, name, False)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
 
 
 class CandidateTests(unittest.TestCase):
@@ -91,7 +99,8 @@ class WheelTests(Base):
         def plus():
             image, spot = self.wheel.grab().toImage(), self.wheel._icon_spots[0]
             c = spot.center().toPoint()
-            return QColor(image.pixel(c)).red() > 200 and QColor(image.pixel(c)).green() < 80
+            near = [QColor(image.pixel(c.x() + x, c.y() + y)) for x in (-1, 0, 1) for y in (-1, 0, 1)]
+            return any(q.red() > 200 and q.green() < 120 and q.blue() > 200 for q in near)
 
         self.wheel._selected = 4
         self.assertFalse(plus())  # quiet until the user is there

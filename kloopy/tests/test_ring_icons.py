@@ -8,6 +8,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -561,6 +563,45 @@ class DialogTests(unittest.TestCase):
         d.accept()
         self.assertEqual(set(Path(self.tmp.name).iterdir()) - before, {self.path})  # the example writes nothing
         self.assertEqual(json.loads(self.path.read_text())["icons"], "icons")
+
+
+class LoaderEndsTests(unittest.TestCase):
+    """The reading thread must not touch Qt once its window or the program is gone: that crashed."""
+
+    def test_with_its_window(self):
+        from PyQt6 import sip
+        from PyQt6.QtCore import QObject
+
+        reading, go_on = threading.Event(), threading.Event()
+
+        def programs():
+            reading.set()
+            go_on.wait(5)
+            return FAKE
+        owner = QObject()
+        loader = ri.IconLoader(programs, parent=owner)
+        loader.want(["app:x"])
+        self.assertTrue(reading.wait(5))
+        with mock.patch.object(threading, "excepthook") as hook:
+            sip.delete(owner)
+            self.assertTrue(loader._life.gone)
+            go_on.set()
+            loader._life.thread.join(5)
+            self.assertFalse(loader._life.thread.is_alive())
+        hook.assert_not_called()
+        loader._start()  # nothing starts again
+        self.assertFalse(loader._life.thread.is_alive())
+
+    def test_with_the_program(self):
+        code = ("import safe_env\nfrom PyQt6.QtGui import QGuiApplication\nfrom kloopy import ring_icons as r\n"
+                "a = QGuiApplication([])\nx = r.IconLoader(lambda: [])\n"
+                "x.want(['kloopy:' + n for n in r.shipped_names()])\n"
+                "import atexit\natexit.register(lambda: print(x._life.thread.is_alive()))\nr.atexit.unregister(r._end_all)\n"
+                "r.atexit.register(lambda: (r._end_all(), print(x._life.thread.is_alive())))")
+        here = Path(__file__).resolve().parent
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=os.pathsep.join((str(here.parent), str(here))))
+        done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.split()[0], done.stderr), (0, "False", ""))
 
 
 if __name__ == "__main__":
