@@ -19,6 +19,8 @@ from .panel_midi import dragging_control
 from .picker import MIDI_CATEGORY
 from .plain_text import QMessageBox
 
+Use = Tuple[Tuple, int, str]  # (where as a key, keycode, where in words)
+
 
 class MidiWindowMixin:
     """For MainWindow."""
