@@ -1,6 +1,7 @@
 # Plan: the wheel sends MIDI (user request)
 
-**Status: assessed, not decided.** Noted 2027-01-01. Nothing is built into Kloopy; one trial build was made and thrown away.
+**Status: assessed, not decided.** Noted 2027-01-01. Nothing is built into Kloopy; a trial build
+works on an A+ under Linux ([below](#the-trial-2027-01-01)).
 
 ## The request
 
@@ -72,6 +73,18 @@ Simulated trackball and tests. Help text with the REAPER steps (MIDI learn, whic
 
 **4. Perhaps later.** Notes on buttons (also Adept and Nano 2), the ball as CC while a key is held
 ([The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob)).
+
+## The trial (2027-01-01)
+
+A+ on Linux, firmware 0.9 with MIDI switched on. F13 to F18 on a wheel send controllers 20 to 22 in the three relative
+encodings, F19 a note. It is on a local branch, not in any release.
+
+- ✅ The system sees a MIDI device, next to mouse and keyboard; Kloopy still connects and reads the button map.
+- ✅ Each wheel step arrives, 65 one way and 63 the other (controller 21, "Relative 2", seen with `aseqdump`).
+- ✅ Qtractor 1.7: track panning follows the wheel both ways, with "Delta" ticked. Its steps are fixed at 0.1, and by its
+  source the volume would only go up in this mode, so it says nothing about how fine the steps feel.
+- Open: the pointer while nobody reads the MIDI messages, plugging in again, sleep, gestures and the guide with it,
+  controllers 20 and 22, the note, REAPER, Windows, macOS.
 
 ## When
 
