@@ -80,7 +80,8 @@ MIDI gets a page of its own instead of a wheel mode: controls are set up once an
 layer. So the Adept and the Nano 2 can use it too, on buttons and gestures.
 
 - Up to 16 controls. Each has a name (kept by Kloopy), a type, a channel (1 to 16) and a number (0 to 127).
-- **Knob (relative):** the encoding, named as in REAPER (Relative 1, 2, 3), and the amount per step. Gives two actions,
+- **Knob:** the encoding, named as in REAPER (Relative 1, 2, 3), or Position (added 2027-01-01 for programs such as LMMS and
+  Ardour's MIDI learn, which take a value as the knob's position: the trackball counts 0 to 127), and the amount per step. Gives two actions,
   "Volume ▲" and "Volume ▼"; a wheel shows "Volume ▲▼".
 - **Note:** the strength. On while the button is held. One action.
 - **Fixed value:** the values for press and release. One action. With both values the 4 bytes are full.

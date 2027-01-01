@@ -14,6 +14,8 @@ PER_PACKET = 4     # controls in one VAL_MIDI packet
 KNOB, NOTE, FIXED = "knob", "note", "fixed"
 _TYPES = (None, KNOB, NOTE, FIXED)  # the firmware's PK_MIDI_*
 RELATIVE = (1, 2, 3)  # REAPER's names: two's complement, offset 64, sign bit
+POSITION = 4  # where the knob stands, 0 to 127; the trackball counts, from the middle on after plugging it in
+FORMS = RELATIVE + (POSITION,)
 STEP_MAX = 63
 NO_RELEASE = 0x80
 NAME_MAX = 16
@@ -42,7 +44,7 @@ class MidiControl:
     channel: int = 1   # 1 to 16, as programs show it
     number: int = 0    # controller or note, 0 to 127
     step: int = 1      # knob: amount per step
-    relative: int = 2  # knob: REAPER's Relative 1, 2 or 3
+    relative: int = 2  # knob, one of FORMS: how a step is sent
     strength: int = 100               # note
     press: int = 127                  # fixed value
     release: Optional[int] = 0        # fixed value; None: nothing is sent on release
@@ -52,7 +54,7 @@ class MidiControl:
         head = _TYPES.index(self.kind) << 4 | _limit(self.channel, 1, 16, 1) - 1
         number = _limit(self.number, 0, 127, 0)
         if self.kind == KNOB:
-            return bytes((head, number, _limit(self.step, 1, STEP_MAX, 1), self.relative if self.relative in RELATIVE else 2))
+            return bytes((head, number, _limit(self.step, 1, STEP_MAX, 1), self.relative if self.relative in FORMS else 2))
         if self.kind == NOTE:
             return bytes((head, number, _limit(self.strength, 1, 127, 100), 0))
         return bytes((head, number, _limit(self.press, 0, 127, 127),
@@ -92,7 +94,7 @@ class MidiControl:
             return None
         release = d.get("release", 0)
         new = cls(d["type"], _limit(d.get("channel"), 1, 16, 1), _limit(d.get("number"), 0, 127, 0),
-                  _limit(d.get("step"), 1, STEP_MAX, 1), _limit(d.get("relative"), 1, 3, 2),
+                  _limit(d.get("step"), 1, STEP_MAX, 1), _limit(d.get("relative"), 1, POSITION, 2),
                   _limit(d.get("strength"), 1, 127, 100), _limit(d.get("press"), 0, 127, 127),
                   None if release is None else _limit(release, 0, 127, 0), clean_name(d.get("name")))
         return new
@@ -196,8 +198,10 @@ def key_icon(code: int, controls: Optional["MidiControls"]) -> str:
 
 def program_set(program: str) -> List[MidiControl]:
     """Knobs to start with, in the encoding this program reads."""
-    relative = {"reaper": 1, "ardour": 1, "qtractor": 2}[program]
+    relative = {"reaper": 1, "ardour": POSITION, "qtractor": 2, "lmms": POSITION}[program]
     knobs = [("Volume", 7), ("Pan", 10), ("Scrub", 20)]
     if program == "qtractor":
         knobs = knobs[1:]  # its "Delta" mode takes every volume step as up
+    elif program == "lmms":
+        knobs = knobs[:2]
     return [MidiControl(KNOB, 1, number, relative=relative, name=name) for name, number in knobs]

@@ -711,6 +711,32 @@ static void midi_controls(void) {
     button(4, true); roll(400, 0, 0); CHECK(midi_only(9, 0, 60, 100)); button(4, false); CHECK(midi_only(8, 0, 60, 0));
     roll(600, 0, 0);
     button(4, true); roll(20, 0, 0); button(4, false); roll(600, 0, 0); CHECK(midi_only(0xB, 0, 20, 1));
+    /* the ball as a fader: rolling up and down while the drag action is held */
+    keymap[0][5] = PKC_DRAG_ACTION;
+    ext_cfg.dragact_keys[0] = UP(0); ext_cfg.dragact_keys[1] = DOWN(0); ext_cfg.dragact_step = 20;
+    button(5, true);
+    roll(10, 0, -2); CHECK(midi_only(0xB, 0, 20, 1));
+    roll(20, 0, 2); CHECK(sends == 2 && sent[0][3] == 127 && sent[1][3] == 127); sends = 0;
+    button(5, false); roll(20, 0, 2); CHECK(midi_none());
+    /* a knob that sends its position: from the middle, and it stops at both ends */
+    uint8_t p[16] = {0x10, 7, 30, PK_MIDI_POSITION,   0x10, 8, 1, PK_MIDI_POSITION};
+    midi_set(1, p, 16, 0);
+    pk_tap_action(UP(4)); CHECK(midi_only(0xB, 0, 7, 94));
+    pk_tap_action(UP(5)); CHECK(midi_only(0xB, 0, 8, 65)); /* each has its own */
+    pk_tap_action(UP(4)); CHECK(midi_only(0xB, 0, 7, 124));
+    pk_tap_action(UP(4)); CHECK(midi_only(0xB, 0, 7, 127));
+    pk_tap_action(UP(4)); CHECK(midi_only(0xB, 0, 7, 127));
+    pk_tap_action(DOWN(4)); CHECK(midi_only(0xB, 0, 7, 97));
+    midi_set(PK_MIDI_TEST, p, 4, PK_MIDI_TEST_DOWN); CHECK(midi_only(0xB, 0, 7, 67)); /* the stored one: goes on from there */
+    for (int i = 0; i < 2; i++) { pk_tap_action(DOWN(4)); } sends = 0;
+    pk_tap_action(DOWN(4)); CHECK(midi_only(0xB, 0, 7, 0));
+    midi_set(1, p, 16, 0);
+    pk_tap_action(UP(4)); CHECK(midi_only(0xB, 0, 7, 30)); /* saved again unchanged: stays where it is */
+    p[1] = 9;
+    midi_set(PK_MIDI_TEST, p, 4, PK_MIDI_TEST_UP); CHECK(midi_only(0xB, 0, 9, 94)); /* not stored: one of its own */
+    midi_set(PK_MIDI_TEST, p, 4, PK_MIDI_TEST_UP); CHECK(midi_only(0xB, 0, 9, 124));
+    midi_set(1, p, 16, 0);
+    pk_tap_action(DOWN(4)); CHECK(midi_only(0xB, 0, 9, 34)); /* another knob: from the middle again */
     /* read back, and kept after a save */
     send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
     memset(pk_more.midi, 0, sizeof(pk_more.midi));
@@ -721,7 +747,7 @@ static void midi_controls(void) {
     CHECK(midi_set(4, a, 16, 0) == id_unhandled);
     /* what can't be a control is dropped, its neighbours stay */
     const uint8_t bad[][4] = {{0x00, 1, 1, 1}, {0x40, 1, 1, 1}, {0x10, 128, 1, 1}, {0x10, 1, 0, 1}, {0x10, 1, 64, 1}, {0x10, 1, 1, 0},
-                              {0x10, 1, 1, 4}, {0x20, 1, 0, 0}, {0x20, 1, 128, 0}, {0x20, 1, 1, 1}, {0x30, 1, 128, 0}, {0x30, 1, 0, 0x81}, {0xFF, 255, 255, 255}};
+                              {0x10, 1, 1, 5}, {0x20, 1, 0, 0}, {0x20, 1, 128, 0}, {0x20, 1, 1, 1}, {0x30, 1, 128, 0}, {0x30, 1, 0, 0x81}, {0xFF, 255, 255, 255}};
     for (unsigned i = 0; i < sizeof(bad) / 4; i++) {
         uint8_t c[16]; memcpy(c, a, 16); memcpy(&c[4], bad[i], 4);
         midi_set(0, c, 16, 0);

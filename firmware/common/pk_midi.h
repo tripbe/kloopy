@@ -8,7 +8,7 @@
  *   [0] type (PK_MIDI_*) in the high half, channel 0..15 in the low half; 0 = empty
  *   [1] number 0..127 (controller or note)
  *   [2] knob: amount per step 1..63     note: strength 1..127     fixed: value when pressed 0..127
- *   [3] knob: encoding PK_MIDI_REL_*    note: 0                   fixed: value when released, or PK_MIDI_NO_RELEASE
+ *   [3] knob: encoding PK_MIDI_REL_* or PK_MIDI_POSITION  note: 0                   fixed: value when released, or PK_MIDI_NO_RELEASE
  * Control n has two keys, PKC_MIDI_FIRST + 2n ("up") and + 2n + 1 ("down", knobs only).
  *
  * VAL_MIDI (custom channel), data[3] = 0..3: four controls from number 4 * data[3] on, in [4..19].
@@ -36,6 +36,7 @@
 #define PK_MIDI_REL_TWOS 1   /* Relative 1: two's complement, 1 up and 127 down */
 #define PK_MIDI_REL_OFFSET 2 /* Relative 2: around 64, 65 up and 63 down */
 #define PK_MIDI_REL_SIGN 3   /* Relative 3: bit 6 is the sign, 1 up and 65 down */
+#define PK_MIDI_POSITION 4   /* no step but where the knob stands, 0..127: the trackball counts, from 64 on after a start */
 #define PK_MIDI_MAX_STEP 63
 #define PK_MIDI_NO_RELEASE 0x80
 

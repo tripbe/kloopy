@@ -274,7 +274,8 @@ it with "Gestures on / off" for a few days.
 
 ## The ball as a knob
 
-Circling is planned for 0.9.5 as a trial: [PLAN_CIRCLES.md](PLAN_CIRCLES.md).
+**Decided 2027-01-01: no knob.** One sensor can't see a twist, and circling isn't going in. Rolling up and down while a
+button is held fits better, and is there: the drag action, also with MIDI controls.
 
 Turning a value up and down with the ball: volume, scrolling, zoom, a layer's custom keys, or MIDI
 ([PLAN_MIDI_WHEEL.md](PLAN_MIDI_WHEEL.md); the Adept and the Nano 2 have no wheel for that).
@@ -286,8 +287,8 @@ sensor. The PMW3360 can deliver raw pictures, but doesn't track the pointer mean
 
 **Circling** could work: while a key is held, the ball is rolled in small circles, clockwise for up and anticlockwise for
 down, like the wheel of an old iPod. The firmware adds up how far the direction of movement turns and makes a step every so
-many degrees. To find out: how even small circles are with a ball, how many degrees a step needs, a lowest speed below which
-the direction is only noise, and how to ignore a straight roll or a change of direction.
+many degrees. The
+recognition was written and passed its tests on the computer (local branch `trial-0.9.5`).
 
-**Rolling up or down** while a key is held is simpler and partly there: "Zoom with the Ball" does it for zoom. The same for
-volume, custom keys or MIDI would be the first step, and may be enough.
+**Rolling up or down** while a key is held is the drag action (Pointer & Scrolling): up, down, left and right each send a key
+of your choice, such as volume or a MIDI control. "Zoom with the Ball" does it for zoom.

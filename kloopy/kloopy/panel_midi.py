@@ -11,7 +11,7 @@ from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QButtonGroup, QComboBox, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMenu, QPushButton, QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -27,9 +27,9 @@ __all__ = ["MidiPanelMixin", "control_summary", "kind_name"]
 KINDS = ((KNOB, "Knob", "up and down, like a volume knob"),
          (NOTE, "Note", "sounds while the button is held"),
          (FIXED, "Fixed value", "one value, like a switch"))
-PROGRAMS = (("reaper", "REAPER"), ("ardour", "Ardour"), ("qtractor", "Qtractor"))
-LIMIT = ("The trackball only sends. It doesn't know where a fader stands in your program, so a knob always nudges "
-         "it from where it is.")
+PROGRAMS = (("reaper", "REAPER"), ("ardour", "Ardour"), ("qtractor", "Qtractor"), ("lmms", "LMMS"))
+LIMIT = ("The trackball only sends. It doesn't know where a fader stands in your program, so a knob nudges it "
+         "from where it is. With “Position” the trackball counts itself, and the first turn can make the value jump.")
 NOTE_MS = 200  # how long Test holds a note or a fixed value down
 _dragging = [False]  # a control is being dragged from the page's list: as a whole, not one of its keys
 
@@ -234,13 +234,13 @@ class MidiPanelMixin:
         start.addStretch(1)
         b.addLayout(start)
         b.addWidget(QLabel("Or start with a set for:"))
-        ready = QHBoxLayout()
-        for key, title in PROGRAMS:
+        ready = QGridLayout()
+        for i, (key, title) in enumerate(PROGRAMS):
             btn = QPushButton(title)
             btn.clicked.connect(lambda _c=False, p=key: self.add_midi_set(p))
-            ready.addWidget(btn)
+            ready.addWidget(btn, i // 2, i % 2)
             self.midi_start_buttons[key] = btn
-        ready.addStretch(1)
+        ready.setColumnStretch(2, 1)
         b.addLayout(ready)
         b.addWidget(_hint("A set adds Volume, Pan and Scrub as knobs in the form that program reads. Qtractor's has no "
                           "Volume: it can only turn the volume up from a knob like this."))
@@ -287,22 +287,23 @@ class MidiPanelMixin:
         self.midi_relative = QComboBox()
         for n in midi_controls.RELATIVE:
             self.midi_relative.addItem(f"Relative {n}", n)
+        self.midi_relative.addItem("Position (0–127)", midi_controls.POSITION)
         self.midi_relative.setToolTip("How “up” and “down” are written, by the names REAPER uses. The buttons below "
                                       "set it for a program.")
         row = QHBoxLayout()
         row.addWidget(self.midi_relative)
         row.addStretch(1)
         self.midi_row_relative = self._midi_row(form, "Sent as:", row)
-        row = QHBoxLayout()
+        grid = QGridLayout()  # four in a row would make the page too wide
         self.midi_program_buttons: Dict[str, QPushButton] = {}
-        for key, title in PROGRAMS:
+        for i, (key, title) in enumerate(PROGRAMS):
             btn = QPushButton(title)
             btn.setToolTip(f"Send it in the form {title} reads")
             btn.clicked.connect(lambda _c=False, p=key: self._midi_for_program(p))
-            row.addWidget(btn)
+            grid.addWidget(btn, i // 2, i % 2)
             self.midi_program_buttons[key] = btn
-        row.addStretch(1)
-        self.midi_row_program = self._midi_row(form, "Set it for:", row)
+        grid.setColumnStretch(2, 1)
+        self.midi_row_program = self._midi_row(form, "Set it for:", grid)
         self.midi_step = _spin(1, midi_controls.STEP_MAX)
         self.midi_step.setToolTip("More makes one step of the wheel go further")
         row = QHBoxLayout()

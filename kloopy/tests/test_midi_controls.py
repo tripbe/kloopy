@@ -22,6 +22,7 @@ class BytesTests(unittest.TestCase):
         for control, raw in (
             (MidiControl(KNOB, 1, 20, step=1, relative=1), "10140101"),
             (MidiControl(KNOB, 16, 127, step=63, relative=3), "1f7f3f03"),
+            (MidiControl(KNOB, 1, 7, step=2, relative=mc.POSITION), "10070204"),
             (MidiControl(NOTE, 10, 36, strength=100), "29246400"),
             (MidiControl(FIXED, 1, 64, press=127, release=0), "30407f00"),
             (MidiControl(FIXED, 1, 65, press=5, release=None), "30410580"),
@@ -31,7 +32,7 @@ class BytesTests(unittest.TestCase):
                 self.assertEqual(MidiControl.from_bytes(bytes.fromhex(raw)), control)
 
     def test_nothing_known_is_empty(self):
-        for raw in ("00000000", "ffffffff", "40010101", "10800101", "10010001", "10014001", "10010104", "20010000", "20010101",
+        for raw in ("00000000", "ffffffff", "40010101", "10800101", "10010001", "10014001", "10010105", "20010000", "20010101",
                     "30018000", "30010081"):
             with self.subTest(raw):
                 self.assertIsNone(MidiControl.from_bytes(bytes.fromhex(raw)))
@@ -140,6 +141,7 @@ class KeyTests(unittest.TestCase):
     def test_sets_for_programs(self):
         self.assertEqual([c.name for c in mc.program_set("reaper")], ["Volume", "Pan", "Scrub"])
         self.assertEqual([(c.name, c.relative) for c in mc.program_set("qtractor")], [("Pan", 2), ("Scrub", 2)])
+        self.assertEqual([(c.name, c.relative) for c in mc.program_set("lmms")], [("Volume", 4), ("Pan", 4)])
 
 
 class BuildOptionTests(unittest.TestCase):

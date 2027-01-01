@@ -173,6 +173,8 @@ Music programs can be controlled over MIDI, the language of keyboards and mixers
 - **Note:** sounds while the button is held, like a piano key.
 - **Fixed value:** one value when you press and, if you like, another when you let go. For switches such as record or mute.
 
+**Without a wheel** (Adept, Nano 2), or for a second pair: use the ball. On the page Pointer & Scrolling, under **Drag action**, choose the control's ▲ for "Roll up" and its ▼ for "Roll down", and another control for left and right if you like. Then give a button the action **Drag Action**: while you hold it, rolling the ball turns the knob.
+
 **Teach your program (MIDI learn):**
 
 1. In the program's settings, switch the trackball on as a MIDI input. In REAPER it is under Preferences, in the list of MIDI inputs, where it also needs to be allowed for control messages.
@@ -182,7 +184,7 @@ Music programs can be controlled over MIDI, the language of keyboards and mixers
 **Goes only one way, or jumps?** Then the program reads the knob in another form. Change **Sent as** here, or the mode in the program, so that both say the same. REAPER calls the forms Relative 1, 2 and 3 as well.
 
 - **REAPER:** Relative 1. The same choice is in its MIDI learn window.
-- **Ardour:** its MIDI learn doesn't know knobs of this kind; they need a "binding map", a small file described in Ardour's manual. Notes and fixed values can be learned.
+- **Ardour and LMMS:** Position. They expect a knob that says where it stands, so the trackball counts from 0 to 127 itself. It starts in the middle after you plug it in, and the first turn can make the value jump.
 - **Qtractor:** Relative 2. Its volume only goes up this way; pan works.
 
 **Nothing arrives?** Close other programs that use MIDI, as on Windows often only one can use a device. Then unplug the trackball and plug it in again.

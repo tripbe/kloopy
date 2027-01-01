@@ -17,6 +17,11 @@ _Static_assert(sizeof(pk_more.midi) == PK_MIDI_CONTROLS * PK_MIDI_SIZE, "the con
 /* What is held, as it was when it was pressed; all zero = nothing */
 static uint8_t held[PK_MIDI_CONTROLS][PK_MIDI_SIZE];
 
+/* PK_MIDI_POSITION: where each knob stands, as -64..63 from the middle, so that a start at zero is the middle.
+ * Not stored. The last one belongs to a control that is only being tested. */
+static int8_t  position[PK_MIDI_CONTROLS + 1];
+static uint8_t tested[PK_MIDI_SIZE];
+
 static bool valid(const uint8_t *c) {
     uint8_t type = c[0] >> 4;
     if (c[1] > 127) {
@@ -24,7 +29,7 @@ static bool valid(const uint8_t *c) {
     }
     switch (type) {
         case PK_MIDI_KNOB:
-            return c[2] >= 1 && c[2] <= PK_MIDI_MAX_STEP && c[3] >= PK_MIDI_REL_TWOS && c[3] <= PK_MIDI_REL_SIGN;
+            return c[2] >= 1 && c[2] <= PK_MIDI_MAX_STEP && c[3] >= PK_MIDI_REL_TWOS && c[3] <= PK_MIDI_POSITION;
         case PK_MIDI_NOTE:
             return c[2] >= 1 && c[2] <= 127 && c[3] == 0;
         case PK_MIDI_FIXED:
@@ -34,12 +39,16 @@ static bool valid(const uint8_t *c) {
     }
 }
 
-static void send_press(const uint8_t *c, bool down) {
+static void send_press(const uint8_t *c, bool down, int8_t *at) {
     uint8_t channel = c[0] & 0x0F;
     switch (c[0] >> 4) {
         case PK_MIDI_KNOB: {
             uint8_t value = c[2]; /* up is the same in both others */
-            if (c[3] == PK_MIDI_REL_OFFSET) {
+            if (c[3] == PK_MIDI_POSITION) {
+                int16_t to = *at + (down ? -c[2] : c[2]);
+                *at        = to < -64 ? -64 : to > 63 ? 63 : to;
+                value      = 64 + *at; /* at the end it is sent again: the program may stand elsewhere */
+            } else if (c[3] == PK_MIDI_REL_OFFSET) {
                 value = down ? 64 - c[2] : 64 + c[2];
             } else if (down) {
                 value = c[3] == PK_MIDI_REL_SIGN ? 64 + c[2] : 128 - c[2];
@@ -82,7 +91,7 @@ bool pk_midi_process(uint16_t kc, bool pressed) {
     if (!valid(c) || (down && c[0] >> 4 != PK_MIDI_KNOB)) {
         return true; /* empty, or a note has no "down" */
     }
-    send_press(c, down);
+    send_press(c, down, &position[n]);
     if (!down) {
         memcpy(held[n], c, PK_MIDI_SIZE);
     }
@@ -106,12 +115,26 @@ bool pk_midi_set(const uint8_t *data) {
         if (data[8] == PK_MIDI_TEST_RELEASE) {
             send_release(&data[4]);
         } else {
-            send_press(&data[4], data[8] == PK_MIDI_TEST_DOWN);
+            uint8_t n = 0;
+            while (n < PK_MIDI_CONTROLS && memcmp(pk_more.midi[n], &data[4], PK_MIDI_SIZE) != 0) {
+                n++;
+            }
+            if (n == PK_MIDI_CONTROLS && memcmp(tested, &data[4], PK_MIDI_SIZE) != 0) {
+                memcpy(tested, &data[4], PK_MIDI_SIZE);
+                position[n] = 0;
+            }
+            send_press(&data[4], data[8] == PK_MIDI_TEST_DOWN, &position[n]);
         }
         return true;
     }
     if (data[3] >= PK_MIDI_CONTROLS / 4) {
         return false;
+    }
+    for (uint8_t i = 0; i < 4; i++) {
+        uint8_t n = data[3] * 4 + i;
+        if (memcmp(pk_more.midi[n], &data[4 + i * PK_MIDI_SIZE], PK_MIDI_SIZE) != 0) {
+            position[n] = 0; /* another knob now */
+        }
     }
     memcpy(pk_more.midi[data[3] * 4], &data[4], 4 * PK_MIDI_SIZE);
     pk_midi_clean();
