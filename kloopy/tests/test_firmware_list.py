@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import safe_env  # noqa: E402,F401  before kloopy
 from test_flash_steps import uf2  # noqa: E402
+from tests_support import shipped  # noqa: E402
 from kloopy import firmware_builder as fb, firmware_list as fl, firmware_log as log, firmware_manager as fm  # noqa: E402
 from kloopy import firmware_variants as fv  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402
@@ -76,7 +77,7 @@ class RowTests(ListCase):
         self.keep(2)
         self.keep(3, fm.FROM_READY, title="Standard")
         found = self.rows()
-        ready = len(fv.variants_for("aplus"))
+        ready = len(shipped("aplus"))
         self.assertEqual([r.kind for r in found], [fl.READY] * (ready + 1) + [fl.FILE, fl.BUILD, fl.BACKUP])
         self.assertEqual([r.title for r in found[ready:]], ["Standard", "a.uf2", "Evening", "Backup, 2026-12-28 12:01"])
         self.assertEqual(found[0].entry, None)
@@ -86,7 +87,7 @@ class RowTests(ListCase):
     def test_a_copy_of_what_still_ships_is_not_shown_twice(self):
         ready = fb.prebuilt_uf2(MODEL_APLUS)
         fm.add_file_to_library(fb.check_firmware_file(ready, MODEL_APLUS), "aplus", self.base, source=fm.FROM_READY)
-        self.assertEqual(len(self.rows()), len(fv.variants_for("aplus")))
+        self.assertEqual(len(self.rows()), len(shipped("aplus")))
 
     def test_the_marks(self):
         old, same = telemetry(day="2026-12-01"), self.rows()[0].built

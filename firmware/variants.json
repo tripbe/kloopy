@@ -42,6 +42,16 @@
       "default": false,
       "experimental": true,
       "changes_layout": true
+    },
+    {
+      "id": "midi",
+      "name": "MIDI controls (experimental)",
+      "description": "All features, and the trackball is a MIDI device too: wheels, buttons and gestures can turn knobs and play notes in music programs such as REAPER. 16 controls, set up on the page MIDI controls. Kloopy backs up buttons, macros and settings before flashing and puts back what is reset.",
+      "products": ["aplus", "nano2", "adept"],
+      "options": {"layer_gestures": true, "more_settings": true, "midi": true},
+      "default": false,
+      "experimental": true,
+      "changes_layout": true
     }
   ]
 }

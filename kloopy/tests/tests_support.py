@@ -20,6 +20,14 @@ def own_name(start: str) -> str:
     return f"{start}{os.getpid()}-{next(_numbers)}"
 
 
+def shipped(model_id: str) -> list:
+    """The ready-made kinds of firmware whose file is there. A new kind has none until GitHub has built it."""
+    from kloopy import firmware_builder as fb, firmware_variants as fv
+    from kloopy.devices import MODELS_BY_ID
+
+    return [v for v in fv.variants_for(model_id) if fb.prebuilt_uf2(MODELS_BY_ID[model_id], v.id) is not None]
+
+
 def qt_app() -> QApplication:
     """The one QApplication, kept for the whole run. Held by a test case only, it would go away with
     each finished test while widgets are still there, and Qt may crash when the next one is made."""

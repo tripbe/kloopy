@@ -24,6 +24,7 @@ from .custom_channel import (
     LATER_SETTINGS,
     LiveTelemetry,
     LongFlicks,
+    MidiControls,
     MoreSettings,
 )
 from .devices import DeviceModel
@@ -39,7 +40,8 @@ _SINCE = {"has_led_fade": "2026-12-21", "has_led_pulse": "2026-12-21", "has_led_
 _PARTS_SINCE = {"extras": "2026-12-15", "taphold": "2026-12-18", "long": "2026-12-28"}
 _PART_NAMES = {"wheels": "scroll wheels", "gestures": "gestures", "leds": "LED ring", "hardware": "pointer and drag scroll",
                "extras": "extra drag scroll settings and task switcher", "taphold": "tap/hold slots",
-               "more": "second drag action, pauses and gesture layers", "long": "long flicks"}
+               "more": "second drag action, pauses and gesture layers", "long": "long flicks",
+               "midi": "MIDI controls"}
 _LATER_NAMES = {"has_pointer_extras": "vertical speed and averaged speed", "has_button_end": "any button ends “Gestures on / off”", "has_modes": "when drag scroll and other ball modes end by themselves", "has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
                 "has_led_pulse": "LED pulse", "has_led_ext": "LED colours for Sniper and Caps Lock, dimming and pulse speed",
                 "has_layer_fx": "LED effects per layer", "has_dirs": "LED colours for each direction"}
@@ -103,6 +105,8 @@ def stored_fields(tel: LiveTelemetry) -> Set[Field]:
         out.add(("more", ""))
     if tel.has_long:
         out.add(("long", ""))
+    if tel.has_midi:
+        out.add(("midi", ""))
     return {f for f in out if f not in LATER_SETTINGS or getattr(tel, LATER_SETTINGS[f])}
 
 
@@ -132,7 +136,7 @@ def _names(found: Set[Field]) -> str:
 
 
 def _in_use(kept: KeptSettings) -> Set[Field]:
-    default = CustomFwConfig(more=MoreSettings(), long=LongFlicks())
+    default = CustomFwConfig(more=MoreSettings(), long=LongFlicks(), midi=MidiControls())
     return {f for f in stored_fields(kept.telemetry) if _get(kept.config, f) != _get(default, f)}
 
 
@@ -145,6 +149,9 @@ def no_place_in_build(kept: KeptSettings, options: Dict[str, object], built: str
         since = _SINCE[LATER_SETTINGS[f]] if f in LATER_SETTINGS else _PARTS_SINCE.get(f[0], "")
         if f[0] == "more":
             if not options.get("more_settings"):
+                gone.add(f)
+        elif f[0] == "midi":  # an option from the day it came
+            if not options.get("midi"):
                 gone.add(f)
         elif f[0] == "long" and not (options.get("more_settings") and options.get("layer_gestures")):
             gone.add(f)

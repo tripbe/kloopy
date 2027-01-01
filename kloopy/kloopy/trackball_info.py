@@ -35,6 +35,7 @@ FEATURES: Tuple[Tuple[object, str], ...] = (
     ("has_more", "more settings memory"),
     ("has_modes", "drag scroll, drag action and zoom on / off"),
     ("has_long", "long flicks"),
+    ("has_midi", "MIDI controls"),
     (cc.CAP_SYSINFO, "memory report"),
 )
 LED_FEATURES: Tuple[Tuple[object, str], ...] = (
