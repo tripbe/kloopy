@@ -172,7 +172,8 @@ Byte 26 is full. Newer capabilities are in byte 18, above the build options (bit
 0x10 any trackball button can end "Gestures on / off" (`VAL_EXTRAS` byte 3 bit 0x04, `ds2_flags`; off by default). The
 button that ends it does nothing else. Layers where the ball makes gestures are left out, as their buttons have to work.
 0x20 separate vertical speed and averaged speed (`VAL_EXTRAS` bytes 24-25: percent 25-250, half-life 0-100 ms; a 0 in
-byte 24 leaves both alone, for apps that don't know them). 0x40 `EVT_BUTTON`. One bit (0x80) is free.
+byte 24 leaves both alone, for apps that don't know them). 0x40 `EVT_BUTTON`. 0x80 `VAL_TERMINAL`. With that all of
+`VAL_INFO` is taken: the next capability needs a value of its own.
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
