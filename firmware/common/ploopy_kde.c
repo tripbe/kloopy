@@ -18,6 +18,7 @@
 #include "pk_pointer.h"
 #include "pk_taphold.h"
 #include "pk_terminal.h"
+#include "pk_midi.h"
 #include "pk_layers.h"
 #include "pk_bootguard.h"
 #include "pointing_device_accel.h"
@@ -876,6 +877,9 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     }
 
     if (pk_terminal_process(keycode, record->event.pressed)) {
+        return false;
+    }
+    if (pk_midi_process(keycode, record->event.pressed)) {
         return false;
     }
 

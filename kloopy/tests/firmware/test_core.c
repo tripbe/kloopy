@@ -9,6 +9,7 @@
 #include "pk_pointer.h"
 #include "pk_taphold.h"
 #include "pk_terminal.h"
+#include "pk_midi.h"
 
 #define CHECK(what) do { if (!(what)) { printf("line %d: %s\n", __LINE__, #what); failed++; } } while (0)
 
@@ -621,8 +622,127 @@ static void shortcuts_in_a_terminal(void) {
 }
 #endif
 
+/* ---- MIDI controls (PK_OPT_MIDI) ---- */
+static int caps(void) {
+    uint8_t d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_CAPS, 0xAA, 0xAA};
+    d[31] = 0xAA;
+    via_custom_value_command_kb(d, 32);
+    for (int i = 4; i < 32; i++) CHECK(d[i] == 0);
+    return d[0] == id_custom_get_value ? d[3] : -1;
+}
+
+#if !PK_OPT_MIDI
+static void midi_controls(void) { /* built without it: not offered, and its keys do nothing */
+    boot();
+    CHECK(caps() == 0);
+    uint8_t d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, 0};
+    via_custom_value_command_kb(d, 32);
+    CHECK(d[0] == id_unhandled);
+    last_tap = held = 0;
+    pk_tap_action(PKC_MIDI_FIRST);
+    CHECK(last_tap == 0 && held == 0);
+    /* controls of another build stay stored */
+    pk_more.midi[15][3] = 2;
+    pk_more_save();
+    pk_more_load();
+    CHECK(pk_more.midi[15][3] == 2);
+    pk_more_reset();
+}
+#else
+MidiDevice      midi_device;
+static uint8_t  sent[16][4]; /* what (0xB CC, 9 note on, 8 note off), channel, number, value */
+static int      sends;
+static void midi(uint8_t what, uint8_t c, uint8_t n, uint8_t v) {
+    if (sends < 16) { uint8_t m[4] = {what, c, n, v}; memcpy(sent[sends], m, 4); }
+    sends++;
+}
+void midi_send_cc(MidiDevice *d, uint8_t c, uint8_t n, uint8_t v) { midi(0xB, c, n, v); }
+void midi_send_noteon(MidiDevice *d, uint8_t c, uint8_t n, uint8_t v) { midi(9, c, n, v); }
+void midi_send_noteoff(MidiDevice *d, uint8_t c, uint8_t n, uint8_t v) { midi(8, c, n, v); }
+/* exactly one message since the last look, and this one */
+static bool midi_only(uint8_t what, uint8_t c, uint8_t n, uint8_t v) {
+    uint8_t m[4] = {what, c, n, v};
+    bool    ok   = sends == 1 && memcmp(sent[0], m, 4) == 0;
+    sends = 0;
+    return ok;
+}
+static bool midi_none(void) { bool ok = sends == 0; sends = 0; return ok; }
+static uint8_t midi_set(uint8_t block, const uint8_t *c, uint8_t n, uint8_t extra) {
+    uint8_t d[32] = {id_custom_set_value, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, block};
+    memcpy(&d[4], c, n);
+    if (block == PK_MIDI_TEST) d[8] = extra;
+    via_custom_value_command_kb(d, 32);
+    return d[0];
+}
+#define UP(n) (PKC_MIDI_FIRST + 2 * (n))
+#define DOWN(n) (UP(n) + 1)
+
+static void midi_controls(void) {
+    boot();
+    sends = 0;
+    CHECK(caps() == PK_CAP5_MIDI);
+    pk_tap_action(UP(0)); CHECK(midi_none()); /* nothing set up yet */
+    const uint8_t a[16] = {0x10, 20, 1, 1,   0x1F, 21, 3, 2,   0x12, 127, 63, 3,   0x20, 60, 100, 0};
+    const uint8_t b[16] = {0x31, 30, 127, 0,   0x31, 31, 5, PK_MIDI_NO_RELEASE};
+    CHECK(midi_set(0, a, 16, 0) == id_custom_set_value && midi_set(3, b, 16, 0) == id_custom_set_value);
+    /* the three encodings, both ways (wheels, gestures and drag actions come this way) */
+    pk_tap_action(UP(0));   CHECK(midi_only(0xB, 0, 20, 1));
+    pk_tap_action(DOWN(0)); CHECK(midi_only(0xB, 0, 20, 127));
+    pk_tap_action(UP(1));   CHECK(midi_only(0xB, 15, 21, 67));
+    pk_tap_action(DOWN(1)); CHECK(midi_only(0xB, 15, 21, 61));
+    pk_tap_action(UP(2));   CHECK(midi_only(0xB, 2, 127, 63));
+    pk_tap_action(DOWN(2)); CHECK(midi_only(0xB, 2, 127, 127));
+    /* a button: the note lasts as long as it is held; a note and a fixed value have no "down" */
+    keymap[0][0] = UP(3); keymap[0][1] = DOWN(3); keymap[0][2] = UP(12); keymap[0][3] = UP(13);
+    button(0, true); CHECK(midi_only(9, 0, 60, 100)); roll(50, 0, 0); CHECK(midi_none()); button(0, false); CHECK(midi_only(8, 0, 60, 0));
+    button(1, true); button(1, false); CHECK(midi_none());
+    button(2, true); CHECK(midi_only(0xB, 1, 30, 127)); button(2, false); CHECK(midi_only(0xB, 1, 30, 0));
+    button(3, true); CHECK(midi_only(0xB, 1, 31, 5)); button(3, false); CHECK(midi_none());
+    CHECK(held == 0);
+    /* changed while it is held: the note that sounds ends */
+    button(0, true); CHECK(midi_only(9, 0, 60, 100));
+    uint8_t other[16]; memcpy(other, a, 16); other[13] = 61;
+    midi_set(0, other, 16, 0);
+    button(0, false); CHECK(midi_only(8, 0, 60, 0));
+    midi_set(0, a, 16, 0);
+    /* a Tap / Hold slot: the note on hold, the knob on tap */
+    slot(0, UP(0), UP(3), 0);
+    keymap[0][4] = PKC_TH_0;
+    button(4, true); roll(400, 0, 0); CHECK(midi_only(9, 0, 60, 100)); button(4, false); CHECK(midi_only(8, 0, 60, 0));
+    roll(600, 0, 0);
+    button(4, true); roll(20, 0, 0); button(4, false); roll(600, 0, 0); CHECK(midi_only(0xB, 0, 20, 1));
+    /* read back, and kept after a save */
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
+    memset(pk_more.midi, 0, sizeof(pk_more.midi));
+    send(id_custom_save, SAVE_OP_RELOAD, 0, 0);
+    uint8_t d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, 0};
+    via_custom_value_command_kb(d, 32); CHECK(memcmp(&d[4], a, 16) == 0);
+    d[3] = 4; via_custom_value_command_kb(d, 32); CHECK(d[0] == id_unhandled);
+    CHECK(midi_set(4, a, 16, 0) == id_unhandled);
+    /* what can't be a control is dropped, its neighbours stay */
+    const uint8_t bad[][4] = {{0x00, 1, 1, 1}, {0x40, 1, 1, 1}, {0x10, 128, 1, 1}, {0x10, 1, 0, 1}, {0x10, 1, 64, 1}, {0x10, 1, 1, 0},
+                              {0x10, 1, 1, 4}, {0x20, 1, 0, 0}, {0x20, 1, 128, 0}, {0x20, 1, 1, 1}, {0x30, 1, 128, 0}, {0x30, 1, 0, 0x81}, {0xFF, 255, 255, 255}};
+    for (unsigned i = 0; i < sizeof(bad) / 4; i++) {
+        uint8_t c[16]; memcpy(c, a, 16); memcpy(&c[4], bad[i], 4);
+        midi_set(0, c, 16, 0);
+        CHECK(memcmp(pk_more.midi[1], "\0\0\0\0", 4) == 0 && memcmp(pk_more.midi[2], &a[8], 4) == 0);
+        pk_tap_action(UP(1)); CHECK(midi_none());
+        CHECK(midi_set(PK_MIDI_TEST, bad[i], 4, PK_MIDI_TEST_UP) == id_unhandled && midi_none());
+    }
+    /* a test needs no stored control */
+    CHECK(midi_set(PK_MIDI_TEST, &a[4], 4, PK_MIDI_TEST_DOWN) == id_custom_set_value && midi_only(0xB, 15, 21, 61));
+    CHECK(midi_set(PK_MIDI_TEST, &a[12], 4, PK_MIDI_TEST_UP) == id_custom_set_value && midi_only(9, 0, 60, 100));
+    CHECK(midi_set(PK_MIDI_TEST, &a[12], 4, PK_MIDI_TEST_RELEASE) == id_custom_set_value && midi_only(8, 0, 60, 0));
+    CHECK(midi_set(PK_MIDI_TEST, &a[12], 4, PK_MIDI_TEST_DOWN) == id_unhandled && midi_set(PK_MIDI_TEST, a, 4, 3) == id_unhandled && midi_none());
+    /* back to the defaults: no controls */
+    send(id_custom_save, SAVE_OP_RESET_DEFAULTS, 0, 0);
+    pk_tap_action(UP(0)); CHECK(midi_none());
+}
+#endif
+
 int main(void) {
     shortcuts_in_a_terminal();
+    midi_controls();
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
     gesture_layers_come_back();

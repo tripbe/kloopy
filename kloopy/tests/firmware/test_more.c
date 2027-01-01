@@ -50,7 +50,7 @@ int main(void) {
     CHECK(pk_long_get(back) && back[4] == 0x12 && back[19] == 0x78);
     back[3] = 8;
     CHECK(!pk_long_get(back) && !pk_long_set(back));
-    for (int i = 288 + 148; i < 512; i++) CHECK(ee[i] == 0);
+    for (int i = 288 + 212; i < 512; i++) CHECK(ee[i] == 0);
     printf("%d failures\n", failures);
     return failures != 0;
 }

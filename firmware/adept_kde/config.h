@@ -27,6 +27,12 @@
  * It must stay 288 for good. */
 #define EECONFIG_USER_DATA_VERSION 288
 
+/* With MIDI the trackball is another USB device: Windows keeps what it learned about one by its ids and version */
+#if PK_OPT_MIDI
+#    undef DEVICE_VER
+#    define DEVICE_VER 0x0180
+#endif
+
 /* Experimental "gestures per layer" (Build & Flash): 8 virtual cells after the 6 real
  * buttons, one per gesture direction, as on the Nano 2 (see its config.h). The pins repeat
  * keyboard.json's matrix_pins.direct (checked by kloopy/tests/test_layer_gestures.py);

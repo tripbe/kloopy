@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * MIDI controls (build option PK_OPT_MIDI, needs PK_OPT_MORE_SETTINGS): the trackball is a MIDI device
+ * besides mouse and keyboard. Up to 16 controls are set up once (pk_more_t) and then assigned like any key,
+ * to buttons, wheels, gestures, long flicks, Tap / Hold slots and drag actions. It only sends.
+ *
+ * A control is 4 bytes:
+ *   [0] type (PK_MIDI_*) in the high half, channel 0..15 in the low half; 0 = empty
+ *   [1] number 0..127 (controller or note)
+ *   [2] knob: amount per step 1..63     note: strength 1..127     fixed: value when pressed 0..127
+ *   [3] knob: encoding PK_MIDI_REL_*    note: 0                   fixed: value when released, or PK_MIDI_NO_RELEASE
+ * Control n has two keys, PKC_MIDI_FIRST + 2n ("up") and + 2n + 1 ("down", knobs only).
+ *
+ * VAL_MIDI (custom channel), data[3] = 0..3: four controls from number 4 * data[3] on, in [4..19].
+ * Set only, data[3] = PK_MIDI_TEST: send the control in [4..7], which needs not be stored;
+ *   [8] = PK_MIDI_TEST_UP, _DOWN or _RELEASE.
+ * Advertised by PK_CAP5_MIDI in VAL_CAPS byte 3.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifndef PK_OPT_MIDI
+#    define PK_OPT_MIDI 0
+#endif
+
+#define PK_MIDI_CONTROLS 16
+#define PK_MIDI_SIZE 4 /* bytes of one control */
+
+#define PK_MIDI_KNOB 1
+#define PK_MIDI_NOTE 2
+#define PK_MIDI_FIXED 3
+
+/* How a step is written, by the names REAPER uses */
+#define PK_MIDI_REL_TWOS 1   /* Relative 1: two's complement, 1 up and 127 down */
+#define PK_MIDI_REL_OFFSET 2 /* Relative 2: around 64, 65 up and 63 down */
+#define PK_MIDI_REL_SIGN 3   /* Relative 3: bit 6 is the sign, 1 up and 65 down */
+#define PK_MIDI_MAX_STEP 63
+#define PK_MIDI_NO_RELEASE 0x80
+
+#define PK_MIDI_TEST 0xFE
+#define PK_MIDI_TEST_UP 0
+#define PK_MIDI_TEST_DOWN 1
+#define PK_MIDI_TEST_RELEASE 2
+
+#define PK_CAP5_MIDI 0x01 /* VAL_CAPS byte 3: VAL_MIDI and PKC_MIDI_FIRST.. */
+
+#if PK_OPT_MIDI
+#    define PK_CAP5_MIDI_IF_BUILT PK_CAP5_MIDI
+/* A key pressed or released: true if it is one of the 32. A release belongs to what its press sent, even if
+ * the control was changed meanwhile. */
+bool pk_midi_process(uint16_t kc, bool pressed);
+bool pk_midi_get(uint8_t *data);       /* the 32-byte VIA buffer; false: no such controls */
+bool pk_midi_set(const uint8_t *data);
+void pk_midi_clean(void);              /* what can't be a control becomes empty */
+#else
+#    define PK_CAP5_MIDI_IF_BUILT 0
+static inline bool pk_midi_process(uint16_t kc, bool pressed) { (void)kc; (void)pressed; return false; }
+#endif

@@ -10,6 +10,7 @@
 #include "pk_core.h"
 #include "pk_events.h"
 #include "pk_gestures.h"
+#include "pk_midi.h"
 #include "pk_pointer.h"
 #include "pk_taphold.h"
 #include "pk_terminal.h"
@@ -92,6 +93,10 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 
     if (cmd_id == id_custom_get_value) {
         switch (value_id) {
+            case VAL_CAPS:
+                memset(&data[3], 0, length - 3);
+                data[3] = PK_CAP5_MIDI_IF_BUILT;
+                break;
             case VAL_INFO: {
                 data[3] = 'P';
                 data[4] = 'A';
@@ -240,6 +245,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #if PK_OPT_MORE_SETTINGS
             case VAL_MORE:
                 pk_more_get(data);
+                break;
+#endif
+#if PK_OPT_MIDI
+            case VAL_MIDI:
+                if (!pk_midi_get(data)) {
+                    data[0] = id_unhandled;
+                }
                 break;
 #endif
 #if PK_LONG_FLICKS
@@ -428,6 +440,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #if PK_OPT_MORE_SETTINGS
             case VAL_MORE:
                 pk_more_set(data);
+                break;
+#endif
+#if PK_OPT_MIDI
+            case VAL_MIDI:
+                if (!pk_midi_set(data)) {
+                    data[0] = id_unhandled;
+                }
                 break;
 #endif
 #if PK_LONG_FLICKS

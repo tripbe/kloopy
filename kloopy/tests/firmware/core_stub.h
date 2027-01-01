@@ -70,3 +70,5 @@ enum {id_dynamic_keymap_set_keycode=5,id_dynamic_keymap_reset=6,id_custom_set_va
 #define RAW_EPSIZE 32
 typedef struct { bool enabled; float takeoff,growth_rate,offset,limit; } pointing_device_accel_config_t; extern pointing_device_accel_config_t g_pointing_device_accel_config;
 #define QMK_BUILDDATE "2026-12-28-10:00:00"
+typedef struct { int unused; } MidiDevice; extern MidiDevice midi_device;
+void midi_send_cc(MidiDevice*,uint8_t,uint8_t,uint8_t); void midi_send_noteon(MidiDevice*,uint8_t,uint8_t,uint8_t); void midi_send_noteoff(MidiDevice*,uint8_t,uint8_t,uint8_t);
