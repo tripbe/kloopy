@@ -66,14 +66,16 @@ Windows and macOS use the `hidapi` package (`pip install -r requirements.txt`).
 ./bin/kloopy --offline --device nano2 --layer-gestures
 ./bin/kloopy --offline --midi
 
-# Switch the trackball to layer N and exit (bind to a shortcut to leave a layer)
+# Switch the trackball to layer N and exit; 0 also ends drag scroll and sniper (bind it to a shortcut
+# to leave a layer)
 ./bin/kloopy --layer 0
 
 # Live drag scroll / sniper from a desktop shortcut (custom firmware v2)
 ./bin/kloopy --drag-scroll toggle
 ./bin/kloopy --sniper toggle
 
-# Put a saved profile on the trackball (backs up first)
+# Put a saved profile on the trackball, after a backup; opens Kloopy's window. Only the name of a
+# file in the profiles folder, no path (for other files: --import-json)
 ./bin/kloopy --switch-profile my-profile.json
 
 # Run the on-screen gesture guide (own process; see ../docs/GESTURE_GUIDE.md)
