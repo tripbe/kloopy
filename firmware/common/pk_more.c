@@ -29,6 +29,9 @@ void pk_more_load(void) {
     if (pk_more.magic != PK_MORE_MAGIC) {
         pk_more_reset();
     }
+#if PK_OPT_MIDI
+    pk_midi_clean();
+#endif
 }
 
 void pk_more_get(uint8_t *data) {

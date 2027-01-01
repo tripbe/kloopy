@@ -298,6 +298,7 @@ class HardwarePanelMixin:
             edt = QLineEdit()
             edits.append(edt)
             form.addRow(label, self._with_preset_picker(edt, on_pick=lambda: None))
+            self._dragact_combos.append(self._preset_combos[-1])
         step = QSpinBox()
         step.setRange(5, 255)
         step.setSuffix(" counts per key")

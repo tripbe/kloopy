@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QDialog, QInputDialog
 
 from . import button_messages, file_dialogs, ring_icons
 from .basic_ui import basic_name
-from .custom_channel import CAP_TAPHOLD, LongFlicks, MoreSettings
+from .custom_channel import CAP_TAPHOLD, LongFlicks, MidiControls, MoreSettings
 from .github_dialog import GitHubFilesDialog, read_capped
 from .github_files import GitHubError
 from .hid_device import HidDeviceError, MockPloopyDevice, PloopyDevice
@@ -206,6 +206,8 @@ class ProfileWindowMixin:
                                     "(they need the firmware with more settings memory)")
                 if profile.custom_config.long not in (None, LongFlicks()) and not self._fw_has("has_long"):
                     left_out.append("long flicks (they need the firmware with all features, from Kloopy 0.7 or newer)")
+                if profile.custom_config.midi not in (None, MidiControls()) and not self._fw_has("has_midi"):
+                    left_out.append("MIDI controls (they need the firmware with MIDI controls)")
             else:
                 left_out.append("settings (they need the Kloopy firmware)")
         return left_out

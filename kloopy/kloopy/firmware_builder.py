@@ -153,6 +153,14 @@ BUILD_OPTIONS: List[BuildOption] = [
         models=("nano2", "aplus", "adept"),
     ),
     BuildOption(
+        "midi", "MIDI controls (experimental)", False,
+        "The trackball is a MIDI device, too: up to 16 controls for music programs such as REAPER, for wheels, "
+        "buttons and gestures. Needs More settings memory and switches it on. Takes about 2.5 KB of the "
+        "firmware's space.",
+        macro="PK_OPT_MIDI", make_var="MIDI_ENABLE",
+        models=("nano2", "aplus", "adept"),
+    ),
+    BuildOption(
         "console", "Debug console", False,
         "QMK debug output (qmk console / hid_listen). Adds code and a USB interface.",
         make_var="CONSOLE_ENABLE",
@@ -272,6 +280,8 @@ def normalize_options(
             except (TypeError, ValueError):
                 continue
             out[key] = max(option_minimum(opt, model), min(opt.maximum, n))
+    if out.get("midi"):
+        out["more_settings"] = True  # the controls are stored there
     return out
 
 

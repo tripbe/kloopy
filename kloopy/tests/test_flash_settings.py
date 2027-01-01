@@ -1,6 +1,7 @@
 """What a flash resets comes back: the settings too, not only the button map and macros."""
 
 import copy
+import dataclasses
 import os
 import tempfile
 import unittest
@@ -18,10 +19,12 @@ from kloopy import build_dialog as bd  # noqa: E402
 from kloopy import main_window as mw  # noqa: E402
 from kloopy import firmware_builder as fb  # noqa: E402
 from kloopy import firmware_log, firmware_manager, flash_settings  # noqa: E402
-from kloopy.custom_channel import CustomChannelClient, LiveTelemetry, MoreSettings, TapHoldSlot  # noqa: E402
+from kloopy.custom_channel import CAP5_MIDI, CustomChannelClient, CustomFwConfig, LiveTelemetry, MoreSettings, TapHoldSlot  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402
 from kloopy.hid_device import HidDeviceError, MockPloopyDevice  # noqa: E402
+from kloopy.flash_settings import KeptSettings, no_place_for, no_place_in_build, put_back  # noqa: E402
 from kloopy.macros import MacroSlot, MacroStep  # noqa: E402
+from kloopy.midi_controls import MidiControl, MidiControls  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 
 
@@ -231,6 +234,35 @@ class FlashSettingsTests(unittest.TestCase):
     def test_an_own_build(self):
         self.assertEqual(self.said_before(self.build()), self.MORE)
         self.assertEqual(self.said_before(self.build(more_settings=True)), "")
+
+    def test_midi_controls(self):
+        def said(caps5):
+            dev = MockPloopyDevice(model=MODEL_APLUS, more_settings=True)
+            dev.connect()
+            return dataclasses.replace(CustomChannelClient(dev.xfer).probe_telemetry(), caps5=caps5)
+        kept = KeptSettings(CustomFwConfig(more=MoreSettings(), midi=MidiControls()), said(CAP5_MIDI))
+        self.assertEqual(no_place_in_build(kept, {}), ("", True))  # there, but none set up
+        kept.config.midi.slots[3] = MidiControl(name="Volume")
+        self.assertEqual(no_place_in_build(kept, {"more_settings": True}), ("MIDI controls", True))
+        self.assertEqual(no_place_in_build(kept, {"more_settings": True, "midi": True}), ("", True))
+        self.assertEqual(no_place_for(kept, said(0)), "MIDI controls")
+        self.assertEqual(no_place_for(kept, said(CAP5_MIDI)), "")
+
+    def test_midi_controls_are_put_back(self):
+        old, new = (MockPloopyDevice(model=MODEL_APLUS, midi=True) for _ in range(2))
+        clients = []
+        for dev in (old, new):
+            dev.connect()
+            clients.append(CustomChannelClient(dev.xfer))
+        tel = clients[0].probe_telemetry()
+        controls = MidiControls()
+        controls.slots[0], controls.slots[15] = MidiControl(number=7, name="Volume"), MidiControl("note", 10, 36)
+        clients[0].write_midi(controls)
+        kept = KeptSettings(clients[0].read_all(), tel)
+        now = clients[1].probe_telemetry()
+        self.assertEqual(put_back(kept, clients[1], now), (True, ""))
+        self.assertEqual(clients[1].read_midi(), controls)
+        self.assertEqual(put_back(kept, clients[1], now), (False, ""))
 
     def test_an_unknown_file_and_unreadable_settings(self):
         plain = fb.FirmwareFile(self.tmp / "x.uf2", "UF2", "00", None, True, True)

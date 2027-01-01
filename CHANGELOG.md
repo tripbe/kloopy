@@ -3,6 +3,14 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.9.5 (not released yet)
+
+- **MIDI controls** (firmware): with the ready-made firmware "MIDI controls" the trackball is a MIDI device too and can turn
+  knobs, play notes and press switches in music programs such as REAPER. Set up to 16 controls on the new page "MIDI
+  controls", or start with a set for your program, and put them on wheels, buttons and gestures like any action. The ball
+  turns knobs, too, while you hold a button or switched on and off. It types no keys. In firmware you build yourself it is
+  an option, off by default.
+
 ## 0.9.0 (2027-01-01)
 
 - **Fixed: copying one trackball's setup to another** could leave out the settings without a word when the trackball

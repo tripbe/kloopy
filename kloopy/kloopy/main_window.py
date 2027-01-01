@@ -35,6 +35,7 @@ from .fitting import fits_screen, PictureSplitter, TopBar
 from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
 from .gesture_icons import GestureIconsMixin
+from .midi_window import MidiWindowMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -106,7 +107,7 @@ class MainWindow(
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -474,6 +475,7 @@ class MainWindow(
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
         self._build_gesture_icons()
+        self._build_midi()
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.gestureCellsSwapped.connect(
@@ -1217,6 +1219,11 @@ class MainWindow(
 
     def _on_keycode_dropped(self, col: int, code: int) -> None:
         """An action dragged onto a button in the picture: from the Assign pane, a list or the gesture wheel."""
+        if self._midi_onto_wheel(col, code):  # a knob on a wheel: both ways at once
+            return
+        code = self._midi_key_for(code, f"button {col + 1}")
+        if code is None:
+            return
         self._side_gesture = False
         self.selected_col = col
         self._refresh_canvas_and_summary()
@@ -1273,6 +1280,8 @@ class MainWindow(
             macro_names=self.macro_editor.titles(),
             taphold_names=names,
             layer_action_names=self.layer_action_names,
+            midi=self._midi_controls(),
+            midi_ball=self._midi_ball_words(),
         )
 
     def _on_taphold_edited(self) -> None:
@@ -1297,6 +1306,7 @@ class MainWindow(
             has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
+            midi=self._midi_controls(),
         )
         chosen: List[int] = []
         picker.keycodeChosen.connect(lambda kc: (chosen.append(kc), dlg.accept()))
@@ -1329,6 +1339,7 @@ class MainWindow(
             self._refreshing = False
 
     def _refresh_everything(self) -> None:
+        self._show_midi_names()
         overrides = {QK_MACRO + i: f"M{i}\n{t}" for i, t in self.macro_editor.titles().items()}
         overrides.update(
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
@@ -1682,6 +1693,7 @@ class MainWindow(
             self.custom_fw_panel.set_gesture(self.custom_fw_panel.selected_gesture, kc)
             self.picker.note_recent(kc)
             self._refresh_canvas_and_summary()
+            self._after_ball_key(kc)
             return
         target = self.wheel_target()
         if target in ("cw", "ccw"):
@@ -1695,6 +1707,7 @@ class MainWindow(
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
         self.picker.note_recent(kc)
         self._open_taphold_editor_for(kc)
+        self._after_ball_key(kc)
 
     def _open_taphold_editor_for(self, kc: int) -> bool:
         """A button with a tap/hold slot: show that slot on the Tap / Hold page."""

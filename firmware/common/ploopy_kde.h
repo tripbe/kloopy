@@ -36,6 +36,7 @@
 
 enum aplus_custom_value_id {
     VAL_INFO         = 0x01,
+    VAL_CAPS         = 0x02, /* get only: more capabilities, as VAL_INFO is full: [3] PK_CAP5_*, the rest 0. Not answered by firmware before 0.9.5 */
     VAL_WHEEL_GLOBAL = 0x10,
     VAL_WHEEL_LAYER  = 0x11,
     VAL_GESTURES     = 0x20,
@@ -45,6 +46,7 @@ enum aplus_custom_value_id {
     VAL_EXTRAS       = 0x50, /* protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation */
     VAL_MORE         = 0x51, /* second drag action set, pauses, gesture layers (pk_more.h, PK_CAP3_MORE) */
     VAL_LONG         = 0x52, /* long flicks: a layer's actions, or the settings (pk_more.h) */
+    VAL_MIDI         = 0x53, /* MIDI controls, four at a time, or send one (pk_midi.h, PK_CAP5_MIDI) */
     VAL_RUNTIME      = 0x60, /* protocol v2, set only: switch live state (not saved), e.g. from a KDE shortcut */
     VAL_TAPHOLD      = 0x70, /* tap/hold slots: data[3] = slot 0..7 (capability PK_CAP_TAPHOLD) */
     VAL_SYSINFO      = 0x71, /* get only: RAM, stacks, uptime, settings storage (PK_CAP_SYSINFO) */
@@ -318,7 +320,10 @@ enum my_keycodes {
     PKC_MODE_DRAG_ACTION_2, /* 0x7E60: PK_CAP3_MORE builds */
     PKC_MODE_ZOOM,          /* 0x7E61 */
     PKC_MODE_ZOOM_CMD,      /* 0x7E62 */
-    PKC_LAST = PKC_MODE_ZOOM_CMD
+    /* PK_CAP5_MIDI: two for each of the 16 controls, "up" and "down" (pk_midi.h) */
+    PKC_MIDI_FIRST, /* 0x7E63 */
+    PKC_MIDI_LAST = PKC_MIDI_FIRST + 31, /* 0x7E82 */
+    PKC_LAST = PKC_MIDI_LAST
 };
 
 /* What the ball does until it is switched off again */

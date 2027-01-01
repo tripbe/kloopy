@@ -3,6 +3,7 @@
 import atexit
 import itertools
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -18,6 +19,14 @@ def own_name(start: str) -> str:
     """A name for a guide or window that nothing else uses, also no other test of this run: on Windows a
     name can still be taken for a moment after its test. Short, for macOS's limit on socket paths."""
     return f"{start}{os.getpid()}-{next(_numbers)}"
+
+
+def shipped(model_id: str) -> list:
+    """The ready-made kinds of firmware whose file is there. A new kind has none until GitHub has built it."""
+    from kloopy import firmware_builder as fb, firmware_variants as fv
+    from kloopy.devices import MODELS_BY_ID
+
+    return [v for v in fv.variants_for(model_id) if fb.prebuilt_uf2(MODELS_BY_ID[model_id], v.id) is not None]
 
 
 def qt_app() -> QApplication:
@@ -39,6 +48,9 @@ def _close_qt() -> None:
     app, _app = _app, None
     if app is None or sip.isdeleted(app):
         return
+    icons = sys.modules.get("kloopy.ring_icons")
+    if icons is not None:
+        icons._end_all()  # as the app does: a thread that still draws an icon without Qt crashes
     for w in app.topLevelWidgets():
         if not sip.isdeleted(w):
             sip.delete(w)

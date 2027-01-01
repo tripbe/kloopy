@@ -1,0 +1,162 @@
+"""MIDI controls: the 4 bytes of each, files, the simulated trackball, and their keys."""
+
+import unittest
+
+import safe_env  # noqa: F401  before kloopy
+from kloopy import firmware_builder as fb, firmware_manager as fm, keycodes, midi_controls as mc
+from kloopy.custom_channel import CustomChannelClient, CustomFwConfig
+from kloopy.devices import MODEL_ADEPT, MODEL_NANO2
+from kloopy.hid_device import DeviceRejected, MockPloopyDevice
+from kloopy.midi_controls import FIXED, KNOB, NOTE, MidiControl, MidiControls
+
+
+def device(**kw):
+    dev = MockPloopyDevice(model=kw.pop("model", MODEL_ADEPT), **kw)
+    dev.connect()
+    client = CustomChannelClient(dev.xfer)
+    return dev, client, client.probe_telemetry()
+
+
+class BytesTests(unittest.TestCase):
+    def test_as_the_firmware_stores_them(self):
+        for control, raw in (
+            (MidiControl(KNOB, 1, 20, step=1, relative=1), "10140101"),
+            (MidiControl(KNOB, 16, 127, step=63, relative=3), "1f7f3f03"),
+            (MidiControl(KNOB, 1, 7, step=2, relative=mc.POSITION), "10070204"),
+            (MidiControl(NOTE, 10, 36, strength=100), "29246400"),
+            (MidiControl(FIXED, 1, 64, press=127, release=0), "30407f00"),
+            (MidiControl(FIXED, 1, 65, press=5, release=None), "30410580"),
+        ):
+            with self.subTest(raw):
+                self.assertEqual(control.to_bytes().hex(), raw)
+                self.assertEqual(MidiControl.from_bytes(bytes.fromhex(raw)), control)
+
+    def test_nothing_known_is_empty(self):
+        for raw in ("00000000", "ffffffff", "40010101", "10800101", "10010001", "10014001", "10010105", "20010000", "20010101",
+                    "30018000", "30010081"):
+            with self.subTest(raw):
+                self.assertIsNone(MidiControl.from_bytes(bytes.fromhex(raw)))
+
+    def test_out_of_range_is_brought_back(self):
+        c = MidiControl(KNOB, 99, 500, step=0, relative=7)
+        self.assertEqual(c.to_bytes().hex(), "1f7f0102")
+        self.assertIsNotNone(MidiControl.from_bytes(c.to_bytes()))
+
+
+class FileTests(unittest.TestCase):
+    def test_round_trip(self):
+        m = MidiControls()
+        m.slots[0] = MidiControl(KNOB, 1, 7, name="Volume")
+        m.slots[15] = MidiControl(FIXED, 2, 64, release=None, name="Record")
+        back = MidiControls.from_dict(m.to_dict())
+        self.assertEqual(back, m)
+        self.assertEqual([c.name for c in back.slots if c], ["Volume", "Record"])
+
+    def test_edited_by_hand(self):
+        for bad in (None, 5, [], {"1": 5, "2": {"type": "fader"}, "17": {"type": KNOB}, "x": 1}):
+            self.assertEqual(MidiControls.from_dict(bad), MidiControls())
+        c = MidiControl.from_dict({"type": KNOB, "channel": "x", "number": 1e999, "step": -5, "relative": None, "name": "a\nb" + "c" * 99})
+        self.assertEqual((c.channel, c.number, c.step, c.relative), (1, 0, 1, 2))
+        self.assertEqual(c.name, "a b" + "c" * 13)
+        self.assertEqual(MidiControl.from_dict({"type": NOTE, "name": 5}).name, "")
+
+    def test_a_file_without_them_says_nothing(self):
+        self.assertNotIn("midi", CustomFwConfig().to_dict())
+        self.assertIsNone(CustomFwConfig.from_dict({}).midi)
+        self.assertEqual(CustomFwConfig.from_dict({"midi": {}}).midi, MidiControls())
+
+
+class TrackballTests(unittest.TestCase):
+    def test_write_and_read(self):
+        dev, client, tel = device(midi=True)
+        self.assertTrue(tel.has_midi and tel.has_more)
+        cfg = client.read_all()
+        self.assertEqual(cfg.midi, MidiControls())
+        cfg.midi.slots[5] = MidiControl(KNOB, 3, 21, step=2, relative=3, name="Pan")
+        cfg.midi.slots[14] = MidiControl(NOTE, 10, 36)
+        client.write_all(cfg)
+        again = client.read_all().midi
+        self.assertEqual(again, cfg.midi)
+        self.assertEqual(again.slots[5].name, "")  # not stored there
+        again.keep_names(cfg.midi)
+        self.assertEqual(again.slots[5].name, "Pan")
+        changed = MidiControls([MidiControl(NOTE)] * 16)
+        changed.keep_names(cfg.midi)
+        self.assertEqual(changed.slots[5].name, "")  # another control
+
+    def test_send_one(self):
+        dev, client, _tel = device(midi=True, model=MODEL_NANO2)
+        client.test_midi(MidiControl(KNOB, 1, 21), mc.TEST_DOWN)
+        client.test_midi(MidiControl(NOTE, 1, 60), mc.TEST_RELEASE)
+        self.assertEqual([m.hex() for m in dev.midi_sent], ["1015010201", "203c640002"])
+        with self.assertRaises(DeviceRejected):
+            client.test_midi(MidiControl(NOTE, 1, 60), mc.TEST_DOWN)
+        self.assertEqual(client.read_midi(), MidiControls())
+
+    def test_firmware_without(self):
+        for kw, caps in ((dict(more_settings=True), True), (dict(more_settings=True), False), ({}, True)):
+            with self.subTest(kw=kw, caps=caps):
+                dev = MockPloopyDevice(model=MODEL_ADEPT, **kw)
+                dev.caps_supported = caps
+                dev.connect()
+                client = CustomChannelClient(dev.xfer)
+                self.assertFalse(client.probe_telemetry(strict=True).has_midi)
+                cfg = client.read_all()
+                self.assertIsNone(cfg.midi)
+                cfg.midi = MidiControls()
+                client.write_all(cfg)  # leaves them out
+                with self.assertRaises(DeviceRejected):
+                    client.test_midi(MidiControl(), mc.TEST_UP)
+
+    def test_capabilities_are_asked_for_once(self):
+        dev = MockPloopyDevice(model=MODEL_ADEPT, midi=True)
+        dev.connect()
+        asked = []
+        real = dev.xfer
+        client = CustomChannelClient(lambda *a: (asked.append(a), real(*a))[1])
+        for _ in range(3):
+            self.assertTrue(client.probe_telemetry().has_midi)
+        self.assertEqual(sum(a[2] == 2 for a in asked), 1)
+
+
+class KeyTests(unittest.TestCase):
+    def test_names(self):
+        up = mc.FIRST_KEY + 4
+        self.assertEqual(keycodes.format_keycode(up + 1), "PKC_MIDI_3_DOWN")
+        self.assertEqual(keycodes.parse_keycode("PKC_MIDI_16_DOWN"), mc.LAST_KEY)
+        self.assertEqual(keycodes.describe_keycode(up), "MIDI 3 ▲")
+        self.assertFalse(keycodes.can_name(up))
+        self.assertIsNone(keycodes.wheel_turn_problem(up, any_action=True))
+        self.assertIsNone(keycodes.gesture_tap_problem(up))
+
+    def test_a_controls_own_name(self):
+        m = MidiControls()
+        m.slots[0], m.slots[1], m.slots[2] = MidiControl(KNOB, name="Volume"), MidiControl(NOTE, name="Kick"), MidiControl(KNOB)
+        labels = [mc.key_label(mc.FIRST_KEY + i, m) for i in (0, 1, 2, 4, 6)]
+        self.assertEqual(labels, ["Volume ▲", "Volume ▼", "Kick", "MIDI 3 ▲", "MIDI 4 ▲"])
+        self.assertEqual(mc.keys_of(0, m.slots[0]), [mc.FIRST_KEY, mc.FIRST_KEY + 1])
+        self.assertEqual(mc.keys_of(1, m.slots[1]), [mc.FIRST_KEY + 2])
+        self.assertEqual(mc.keys_of(3, None), [])
+
+    def test_sets_for_programs(self):
+        self.assertEqual([c.name for c in mc.program_set("reaper")], ["Volume", "Pan", "Scrub"])
+        self.assertEqual([(c.name, c.relative) for c in mc.program_set("qtractor")], [("Pan", 2), ("Scrub", 2)])
+        self.assertEqual([(c.name, c.relative) for c in mc.program_set("lmms")], [("Volume", 4), ("Pan", 4)])
+
+
+class BuildOptionTests(unittest.TestCase):
+    def test_off_by_default_and_brings_its_memory(self):
+        self.assertIs(fb.OPTIONS_BY_KEY["midi"].default, False)
+        opts = fb.normalize_options({"midi": True, "more_settings": False}, MODEL_ADEPT)
+        self.assertTrue(opts["midi"] and opts["more_settings"])
+        self.assertIn("#define PK_OPT_MIDI 1", fb.render_header(opts))
+        self.assertIn("MIDI_ENABLE = yes", fb.render_makefile(opts))
+
+    def test_other_firmware_keeps_its_fingerprint(self):
+        ids = [fm.Recipe("r", "adept", "kloopy", o).recipe_id for o in ({}, {"midi": False}, {"midi": True})]
+        self.assertEqual(ids[0], ids[1])
+        self.assertNotEqual(ids[0], ids[2])
+
+
+if __name__ == "__main__":
+    unittest.main()

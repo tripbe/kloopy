@@ -205,6 +205,7 @@ def running_options(model: DeviceModel, tel) -> Dict[str, fb.OptionValue]:
         out.update(gesture_events=tel.has_events, layer_gestures=tel.has_layer_gestures)
     if tel.caps3 is not None:
         out["more_settings"] = tel.has_more
+        out["midi"] = tel.has_midi
     return out
 
 

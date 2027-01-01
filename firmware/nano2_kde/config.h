@@ -45,6 +45,12 @@
  * It must stay 288 for good. */
 #define EECONFIG_USER_DATA_VERSION 288
 
+/* With MIDI the trackball is another USB device: Windows keeps what it learned about one by its ids and version */
+#if PK_OPT_MIDI
+#    undef DEVICE_VER
+#    define DEVICE_VER 0x0180
+#endif
+
 /* Live Matrix Test in the configurator (single button, nothing sensitive to expose) */
 #ifndef PK_OPT_MATRIX_TEST
 #    define PK_OPT_MATRIX_TEST 1

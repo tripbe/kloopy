@@ -54,7 +54,7 @@ class FirmwareMoreSettingsTests(unittest.TestCase):
     def test_storage_and_protocol(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
-            for name in ("pk_more.c", "pk_more.h"):
+            for name in ("pk_more.c", "pk_more.h", "pk_midi.h"):
                 shutil.copy(COMMON / name, t / name)
             stub = (HERE / "firmware" / "qmk_stub.h").read_text().replace(
                 "#define EECONFIG_USER_DATA_SIZE 288", "#define EECONFIG_USER_DATA_SIZE 512").replace(

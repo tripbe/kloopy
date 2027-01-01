@@ -47,8 +47,13 @@ PART_NAMES = {
     "more": "second drag action, pauses and gesture layers",
     "long": "long flicks",
     "taphold": "tap/hold slots",
+    "midi": "MIDI controls",
 }
-DRAFT = "taphold"  # written with its own button, like the macros
+DRAFTS = ("taphold", "midi")  # written with their own button, like the macros
+
+
+def _drafts_of(snapshot) -> Dict[str, Any]:
+    return {p: snapshot[p] for p in DRAFTS if p in snapshot}
 
 
 def part_names(parts) -> List[str]:
@@ -159,7 +164,7 @@ class SavingMixin:
 
     def _pending_parts(self) -> List[str]:
         """Settings that aren't stored yet, without the tap/hold drafts."""
-        return [p for p in self.custom_fw_panel.dirty_parts() if p != DRAFT]
+        return [p for p in self.custom_fw_panel.dirty_parts() if p not in DRAFTS]
 
     def pending_items(self) -> List[str]:
         """What waits for Save, in words."""
@@ -177,15 +182,15 @@ class SavingMixin:
         return items + part_names(self._pending_parts())
 
     def _drafts(self) -> List[str]:
-        out = []
-        if DRAFT in self.custom_fw_panel.dirty_parts():
-            out.append("tap/hold slots")
+        out = part_names([p for p in self.custom_fw_panel.dirty_parts() if p in DRAFTS])
         if self.macro_editor.is_dirty():
             out.append("macros")
         return out
 
     def _update_pending_bar(self) -> None:
-        self.pending_bar.show_items(self.pending_items())
+        items = self.pending_items()
+        self.pending_bar.show_items(items)
+        self.custom_fw_panel.show_midi_waiting(bool(items))  # "Save Controls" writes them, too
 
     # ---- settings ----------------------------------------------------------
     def _settings_tick(self) -> None:
@@ -214,7 +219,7 @@ class SavingMixin:
         if panel.client is None:
             return True
         now, base = panel.ui_snapshot(), panel.undo_base
-        parts = [p for p in now if p != DRAFT and now[p] != base[p]]
+        parts = [p for p in now if p not in DRAFTS and now[p] != base.get(p)]
         if not parts:
             return True
         old = {p: base[p] for p in parts}  # before store() moves the base
@@ -230,7 +235,7 @@ class SavingMixin:
             stored = panel.ui_snapshot()
             old, now = {p: overlay(now[p], old[p], stored[p]) for p in parts}, stored
         self._settings_failed = None
-        panel.undo_base = {**now, DRAFT: base[DRAFT]}
+        panel.undo_base = {**now, **_drafts_of(base)}
         self._push_undo(lambda: self._restore_settings(old))
         self._update_pending_bar()
         return True
@@ -243,8 +248,8 @@ class SavingMixin:
             return False
         before, base = panel.ui_snapshot(), panel.undo_base
         panel.show_config(CustomFwConfig.from_dict({**before, **copy.deepcopy(old)}))
-        panel.undo_base = {**panel.ui_snapshot(), DRAFT: panel.undo_base[DRAFT]}
-        if not self._holding() or DRAFT in old:
+        panel.undo_base = {**panel.ui_snapshot(), **_drafts_of(panel.undo_base)}
+        if not self._holding() or any(p in DRAFTS for p in old):
             try:
                 panel.store([p for p in panel.dirty_parts() if p in old])
             except Exception as exc:
@@ -263,18 +268,33 @@ class SavingMixin:
 
     def _save_taphold(self) -> bool:
         """"Save Slots" on the Tap / Hold page."""
+        return self._save_draft("taphold", "Saved the tap/hold slots.")
+
+    def _save_midi(self) -> bool:
+        """"Save Controls" on the MIDI controls page."""
+        return self._save_draft("midi", "Saved the MIDI controls.")
+
+    def _save_midi_page(self) -> bool:
+        """The button itself: the controls first, then all that waits for "Save on trackball" (the wheels, the
+        ball and the buttons that use them), so that one click leaves nothing half done."""
+        if not self._save_midi():
+            return False
+        self._settle_settings()
+        return self.save_pending() if self.pending_items() else True
+
+    def _save_draft(self, part: str, said: str) -> bool:
         panel = self.custom_fw_panel
-        if DRAFT not in panel.dirty_parts():
+        if part not in panel.dirty_parts():
             return True
-        old = {DRAFT: panel.saved_part(DRAFT)}
+        old = {part: panel.saved_part(part)}
         try:
-            panel.store([DRAFT])
+            panel.store([part])
         except Exception as exc:
             self._warn("Not saved on the trackball", str(exc))
             return False
         self._push_undo(lambda: self._restore_settings(old))
         self._refresh_canvas_and_summary()
-        self._report("Saved the tap/hold slots.", 4000)
+        self._report(said, 4000)
         return True
 
     def _on_macros_replaced(self, old) -> None:
@@ -314,6 +334,7 @@ class SavingMixin:
         ok = True
         if drafts:
             ok = self._save_taphold()
+            ok = self._save_midi() and ok
             if self.macro_editor.is_dirty():
                 ok = self.macro_editor.save_to_device() and ok
         self._refresh_canvas_and_summary()
@@ -346,7 +367,7 @@ class SavingMixin:
             self._push_undo(bring_back)
             if self._pending_cells():
                 self.keymap = [list(r) for r in self._saved_keymap]
-        panel.discard_changes(parts + ([DRAFT] if drafts else []))
+        panel.discard_changes(parts + (list(DRAFTS) if drafts else []))
         if drafts:
             self.macro_editor.revert()
         self._refresh_canvas_and_summary()

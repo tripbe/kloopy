@@ -47,14 +47,15 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("profiles", "Profiles", False),
     ("macros", "Macros", True),
     ("taphold", "Tap / Hold", True),
+    ("midi", "MIDI controls", True),
     ("memory", "Trackball Info", False),  # from here on set apart: nothing about buttons and gestures
     ("firmware", "Firmware", False),
     ("settings", "Settings", False),
 )
 COMPUTER_PAGES = {"connect", "apps", "settings"}  # about this computer: they need no trackball
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
-SIDE_WHEEL_PAGES = {"buttons", "macros", "taphold"}  # where the gesture wheel can stand under it
-PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold"}  # pages about the buttons in the picture
+SIDE_WHEEL_PAGES = {"buttons", "macros", "taphold", "midi"}  # where the gesture wheel can stand under it
+PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold", "midi"}  # pages about the buttons in the picture
 
 NOTE_STYLE = ("#expertNote { border: 1px solid #c58b1b; border-radius: 4px; background: #fdf4dd; }"
               "#expertNote QLabel { color: #1e2329; }")
@@ -180,6 +181,7 @@ class PagesMixin:
             "profiles": HeightScroll(self.profiles_tab, wrapped=True),
             "macros": HeightScroll(self.macro_editor, wrapped=True),
             "taphold": self._scroll(s["taphold"]),
+            "midi": panel.midi_page,  # it scrolls its details itself, so that Save Controls stays in view
             "firmware": self._scroll(panel),
             "memory": self._build_info_page(),
             "connect": self._build_no_trackball(),
@@ -452,6 +454,9 @@ class PagesMixin:
         self._on_gesture_selected(self.custom_fw_panel.select_gesture(direction))
 
     def _on_side_drop(self, direction: int, code: int) -> None:
+        code = self._midi_key_for(code, "this gesture")
+        if code is None:
+            return
         self._on_side_gesture(direction)
         self.custom_fw_panel.set_gesture(direction, code)
         self._refresh_canvas_and_summary()
@@ -499,7 +504,7 @@ class PagesMixin:
             return custom and panel.section_on(key)
         if key == "leds":
             return custom and self.model.has_leds and panel.section_on(key)
-        if key == "firmware":
+        if key in ("firmware", "midi"):
             return custom
         return True
 
@@ -541,6 +546,7 @@ class PagesMixin:
             "<a href='more' style='color:#1f5f90'>What does that mean?</a>")
         self.computer_section.setVisible(self._kde_mouse_supported and expert)
         self.custom_fw_panel.set_expert(expert)
+        self.custom_fw_panel.refresh_midi()
         self.info_page.changed(expert)
         self.picker.set_expert(expert)
         self.profiles_tab.set_expert(expert)

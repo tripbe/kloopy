@@ -13,6 +13,7 @@
 #pragma once
 
 #include QMK_KEYBOARD_H
+#include "pk_midi.h"
 
 #ifndef PK_OPT_MORE_SETTINGS
 #    define PK_OPT_MORE_SETTINGS 0
@@ -38,7 +39,8 @@ typedef struct __attribute__((packed)) {
     uint8_t  long_unused;
     uint16_t long_limit;         /* sensor counts from which a flick is long; 0 = PK_LONG_DEFAULT */
     uint16_t long_keys[8][8];    /* layer, direction (pk_gesture_direction); 0 = the short one */
-    uint8_t  reserved[PK_MORE_SIZE - 148]; /* zero */
+    uint8_t  midi[PK_MIDI_CONTROLS][PK_MIDI_SIZE]; /* kept, but unused, in builds without MIDI (pk_midi.h) */
+    uint8_t  reserved[PK_MORE_SIZE - 212]; /* zero */
 } pk_more_t;
 
 #define PK_LONG_ON 0x01

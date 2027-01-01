@@ -340,3 +340,14 @@ knows the program in front, tells it when. The guide also sends the list, becaus
 list counts for 30 seconds at most and is never stored, so a guide that is gone can't leave keys that don't work. Only
 shortcuts can be named, not single letters. It is a build option, off by
 default and in the ready-made firmware: some use Ctrl+C on a gesture to stop a program.
+
+## 27. MIDI controls: set up once, assigned like keys, in firmware of their own (2027-01)
+
+A user asked for wheels that send MIDI. Instead of one more wheel mode there are 16 controls with two keys each (up, down),
+so they work wherever a key does: wheels, buttons, gestures, tap / hold slots, drag actions, and nothing else in the firmware
+had to learn about MIDI. The trackball only sends; it has no idea where a fader stands. Names stay on the computer.
+
+With MIDI the trackball is another USB device. Windows keeps what it once learned about a device by its ids and version, so
+these builds carry another version number, and a fault there would hit mouse and keyboard too. So it is a build option, off
+by default, and one ready-made kind; the others stay as they are. The firmware tells it in `VAL_CAPS`, a new place for
+capabilities: `VAL_INFO` has no free byte left.
