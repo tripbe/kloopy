@@ -27,6 +27,7 @@ from .custom_channel import (
 from .devices import key_in_effect, layer_gesture_codes, names_in_effect
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 from .hud_theme import RingTheme
+from .midi_controls import FIRST_KEY as FIRST_MIDI_KEY, LAST_KEY as LAST_MIDI_KEY
 from .keyboard_layouts import stored_code
 
 log = logging.getLogger("kloopy.hud")
@@ -130,6 +131,8 @@ class DeviceLink:
         self.serial = serial  # USB serial number: finds the user's name for it; never logged
         self.keep_lease = False  # stop() leaves the event lease running (guide paused for training)
         self._canvas = None  # the trackball drawn for the panel's picture, made once
+        self.midi_controls = None  # midi_controls.MidiControls, read with the labels (firmware with MIDI)
+        self.midi_labels: Dict[int, str] = {}  # MIDI key -> "Volume ▲", for this trackball only
         # button messages (button_messages.py): the user's texts, the Tap / Hold slots their
         # buttons use, and whether any button ends "Gestures on / off" (and where not)
         self.button_messages: Dict[int, Dict[Tuple[int, int], str]] = {}
@@ -266,10 +269,18 @@ class DeviceLink:
 
         from .keyboard_layouts import signs_of
 
+        from . import keycodes
+
         @contextmanager
         def signs():
+            # the MIDI keys' names are one setting for the process too: this trackball's controls
             with _SIGNS_LOCK, signs_of(getattr(self.device, "key_layout", None) or "us"):
-                yield
+                before = keycodes.midi_labels_shown()
+                keycodes.set_midi_labels(self.midi_labels)
+                try:
+                    yield
+                finally:
+                    keycodes.set_midi_labels(before)
 
         return signs()
 
@@ -288,6 +299,7 @@ class DeviceLink:
         self._read_icon_sources()
         self.keymap = [list(r) for r in self.device.read_keymap_buffer()]
         self.reload_button_messages()
+        self._read_midi(self.telemetry)
         self._read_button_side(self.telemetry)
         if self.per_layer:
             col = self.device.model.gesture_cells_col
@@ -313,6 +325,37 @@ class DeviceLink:
             except Exception as exc:
                 log.info("%s: long flicks not read: %s", self.log_name(), exc)
                 self.long = None
+
+    def _read_midi(self, tel) -> None:
+        """The MIDI controls (firmware built with "MIDI controls"): what their keys are called
+        and which icon they get. Read with the labels, so only after Kloopy wrote."""
+        if tel is None or not getattr(tel, "has_midi", False):
+            self.midi_controls, self.midi_labels = None, {}
+            return
+        try:
+            self.midi_controls = self.client.read_midi()
+        except Exception as exc:
+            log.info("%s: MIDI controls not read: %s", self.log_name(), exc)
+            return
+        self.reload_midi_names()
+
+    def reload_midi_names(self) -> None:
+        """The controls' names, from midi_names.json (no device: any thread). Never logged."""
+        from . import midi_controls
+        from .macros import MacroNames
+
+        controls = self.midi_controls
+        if controls is None:
+            self.midi_labels = {}
+            return
+        try:
+            names = MacroNames(filename=midi_controls.MIDI_NAMES_FILE).get(self.device.model.model_id, self.serial)
+        except Exception:
+            names = {}
+        for c in controls.slots:  # names are only on this computer: from the file each time
+            if c is not None:
+                c.name = ""
+        self.midi_labels = midi_controls.key_labels(midi_controls.with_names(controls, names))
 
     def reload_button_messages(self) -> None:
         """The user's button texts, from the file (no device: any thread). Never logged."""
@@ -581,7 +624,12 @@ class DeviceLink:
                 continue
             if QK_MACRO <= kc < QK_MACRO + 32 and self.macro_programs.get(kc - QK_MACRO):
                 ids.append("typed:" + self.macro_programs[kc - QK_MACRO])
-            ids.append(ring_icons.builtin_icon(kc))
+            if FIRST_MIDI_KEY <= kc <= LAST_MIDI_KEY:  # by the control's kind: knob, note, switch
+                from .midi_controls import key_icon
+
+                ids.append(key_icon(kc, self.midi_controls))
+            else:
+                ids.append(ring_icons.builtin_icon(kc))
             out.append([i for i in ids if i])
         return out
 

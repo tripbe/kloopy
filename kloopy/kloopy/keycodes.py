@@ -615,6 +615,11 @@ def set_midi_labels(labels: Dict[int, str]) -> None:
     _midi_labels = dict(labels)
 
 
+def midi_labels_shown() -> Dict[int, str]:
+    """What set_midi_labels() set last (the gesture guide sets each trackball's while it names its keys)."""
+    return dict(_midi_labels)
+
+
 def action_names() -> Dict[int, str]:
     return dict(_action_names)
 

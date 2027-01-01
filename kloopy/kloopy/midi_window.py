@@ -6,7 +6,7 @@ into no log and no report."""
 
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QMenu
@@ -14,26 +14,10 @@ from PyQt6.QtWidgets import QMenu
 from . import keycodes, midi_controls
 from .custom_channel import GESTURE_DIRECTIONS, WHEEL_MODE_CUSTOM_KEYS
 from .macros import MacroNames
-from .midi_controls import KNOB, MidiControls
+from .midi_controls import KNOB, MIDI_NAMES_FILE, NOTHING, MidiControls, key_labels  # noqa: F401  (the guide uses them too)
 from .panel_midi import dragging_control
 from .picker import MIDI_CATEGORY
 from .plain_text import QMessageBox
-
-MIDI_NAMES_FILE = "midi_names.json"
-NOTHING = " (does nothing)"
-
-Use = Tuple[Tuple, int, str]  # (where as a key, keycode, where in words)
-
-
-def key_labels(controls: Optional[MidiControls]) -> Dict[int, str]:
-    """What each of the 32 keys is called; one that has no control, or the second key of a note, does nothing."""
-    out = {}
-    for code in range(midi_controls.FIRST_KEY, midi_controls.LAST_KEY + 1):
-        index = midi_controls.control_of_key(code)[0]
-        control = controls.slots[index] if controls is not None else None
-        works = code in midi_controls.keys_of(index, control)
-        out[code] = midi_controls.key_label(code, controls) + ("" if works else NOTHING)
-    return out
 
 
 class MidiWindowMixin:
