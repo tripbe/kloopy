@@ -1,6 +1,7 @@
 # Plan: small circles with the ball turn something up and down
 
-**Status: planned for 0.9.5, first as a trial.** Noted 2027-01-01. Why twisting the ball can't work, and the first thoughts:
+**Status: planned for 0.9.5, first as a trial.** Noted 2027-01-01. Step 1, the recognition, is done (`firmware/common/pk_circle.c`);
+the trial firmware is built, and not tried by hand yet. Why twisting the ball can't work, and the first thoughts:
 [The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob).
 
 ## What it does
