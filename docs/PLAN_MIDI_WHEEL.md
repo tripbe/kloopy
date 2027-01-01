@@ -1,6 +1,6 @@
 # Plan: the wheel sends MIDI (user request)
 
-**Status: assessed, not decided.** Noted 2027-01-01. Nothing is built into Kloopy; a trial build
+**Status: planned for after 1.0, with a page of its own.** Noted 2027-01-01. Nothing is built into Kloopy; a trial build
 works on an A+ under Linux ([below](#the-trial-2027-01-01)).
 
 ## The request
@@ -20,11 +20,11 @@ and video programs with MIDI learn. Most of it fits what is there; the risk is t
 | QMK has MIDI | Yes. The A+ firmware builds with `MIDI_ENABLE = yes` beside VIA, about 1.9 KB larger. Not run on a trackball |
 | USB room | Fine: MIDI needs two more endpoints, and the RP2040 has enough (the build checks it) |
 | VIA keeps working | Expected: Kloopy finds its interface by usage page, not by number. Needs the hand test |
-| A+ **and Adept** | The Adept has **no wheel**. There only buttons (notes) or the ball (drag scroll as CC) could send MIDI |
+| A+ **and Adept** | The Adept has **no wheel**. There buttons and gestures can send MIDI |
 | "Steps per notch" | The A+'s wheels have no notches: they are magnetic and measured finely. The setting is "how far to turn per step", as for the arrow keys today, and can be finer than a notch |
 | Invert | Exists per wheel, for all layers |
-| Stored with the layer settings | **Needs no new settings memory.** Each wheel has 4 bytes per layer for its two custom keys, which a MIDI wheel doesn't use: controller, channel, encoding and step size fit in |
-| Restored across a flash | Mostly given: the wheel settings are in the backup already. Older firmware reads the new mode as "Inherit" (it keeps only 3 bits), which is harmless, but Kloopy must name it as a setting that gets lost |
+| Stored with the layer settings | The assignments are, like all keys. The controls themselves need 64 bytes, which only builds with "More settings memory" have |
+| Restored across a flash | The assignments are in the backup already, the controls must be added. Kloopy must name them as settings that other firmware can't hold |
 | Greyed out without support | Needs something new: all 32 bytes of `VAL_INFO` are taken. A small value for further capabilities (`VAL_CAPS`) is due for the next feature anyway |
 | A ready-made `-midi.uf2` | Possible as a variant, later. Each variant is built, checked and explained for every release |
 
@@ -59,20 +59,35 @@ Each one ends with a decision to go on.
 Goes on only if VIA, the pointer, the wheels and the gesture guide work as before on all three systems, REAPER follows
 in both directions, and nothing hangs with the port closed.
 
-**1. Firmware (medium).** Build option `PK_OPT_MIDI` (off). Wheel mode 8 "MIDI control"; `pk_clamp_config` must let it
-through and turn it into "Disabled" in builds without MIDI. Layout in the two key fields: first = channel (bits 8–11) and
-controller (0–6); second = encoding (bits 14–15) and step size. `VAL_CAPS` with the capability bit. Own device version.
-Host tests for the step counting, the three encodings, an invalid layout and both builds.
+**1. Firmware (medium).** Build option `PK_OPT_MIDI` (off), which needs "More settings memory". 16 controls of 4 bytes at the
+end of `pk_more_t` (64 of its 76 free bytes): type and channel, number, value or step, encoding. All zero = empty. 32 new
+keycodes, "up" and "down" for each control; they work wherever a key does (buttons, wheels, gestures, tap / hold). `VAL_MIDI`
+to read, write and test one control; `VAL_CAPS` with the capability bit. Own device version. Host tests for the three
+encodings, press and release, empty and invalid controls, and both builds.
 
-**2. Kloopy (medium).** The mode in the wheel box and on the wheel page, shown only with such firmware; controller,
-channel (shown as 1 to 16), encoding, step size. Everything that reads the two fields as keys must know the mode: profiles,
-converting to another system, left-handed mirroring, button menu, previews, the list of settings a firmware can't hold.
-Simulated trackball and tests. Help text with the REAPER steps (MIDI learn, which relative mode).
+**2. Kloopy (medium to large).** The page "MIDI" (below), shown only with such firmware, and a group "MIDI" in the Assign
+pane. The controls belong in backups, profiles, the preview and the list of settings a firmware can't hold. Simulated
+trackball and tests. Help text with the REAPER steps (MIDI learn, which relative mode).
 
-**3. Ready-made firmware (small).** A variant "MIDI (experimental)" for the A+, if people ask for it.
+**3. Ready-made firmware (small).** A variant "MIDI (experimental)", if people ask for it.
 
-**4. Perhaps later.** Notes on buttons (also Adept and Nano 2), the ball as CC while a key is held
-([The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob)).
+**4. Perhaps later.** The ball as CC while a key is held ([The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob)).
+
+## The page (agreed 2027-01-01)
+
+MIDI gets a page of its own instead of a wheel mode: controls are set up once and then assigned like any other action, per
+layer. So the Adept and the Nano 2 can use it too, on buttons and gestures.
+
+- Up to 16 controls. Each has a name (kept by Kloopy), a type, a channel (1 to 16) and a number (0 to 127).
+- **Knob (relative):** the encoding, named as in REAPER (Relative 1, 2, 3), and the amount per step. Gives two actions,
+  "Volume up" and "Volume down".
+- **Note:** the strength. On while the button is held. One action.
+- **Fixed value:** the values for press and release. One action. With both values the 4 bytes are full.
+- **Test** sends a control once, so that MIDI learn can catch it.
+- Presets for REAPER, Ardour and Qtractor set the encoding.
+- Limits to tell the user: the trackball only sends and doesn't know where a fader stands.
+
+The wheel mode of the first draft (controller and encoding in the wheel's two key fields) is dropped.
 
 ## The trial (2027-01-01)
 
