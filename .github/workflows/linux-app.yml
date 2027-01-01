@@ -7,9 +7,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["docs/**", "*.md"]
+    paths-ignore: ["docs/**", "*.md", "kloopy/README.md"]
   pull_request:
-    paths: ["packaging/linux/**", "packaging/requirements/**", "kloopy/**", "firmware/prebuilt/**",
+    paths: ["packaging/linux/**", "packaging/requirements/**", "kloopy/**", "!kloopy/README.md", "firmware/prebuilt/**",
             "firmware/targets.json", "firmware/variants.json", ".github/workflows/linux-app.yml"]
   workflow_dispatch:
 

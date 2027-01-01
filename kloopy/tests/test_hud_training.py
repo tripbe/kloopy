@@ -124,8 +124,7 @@ class GuidePauseTests(unittest.TestCase):
         self.dev.simulate_gesture([(80, 0, 0)], fired=0)
         self.dev._events.pop()
         self.deliver()
-        spin(30)
-        self.assertTrue(self.ring.isVisible())
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.ctl.pause()
         self.assertFalse(self.ring.isVisible())
         self.dev.simulate_gesture([(80, 0, 0)], fired=0)
@@ -161,19 +160,17 @@ class GuidePauseTests(unittest.TestCase):
         self.assertTrue(self.ring.isVisible())
 
     def test_renewed_and_over_by_itself(self):
-        self.ctl.pause(0.3)
-        spin(200)
-        self.ctl.pause(0.3)  # renewed
-        spin(200)
+        self.ctl.pause(0.6)
+        spin(350)
+        self.ctl.pause(0.6)  # renewed
+        spin(350)
         self.assertTrue(self.ctl.paused)
         self.assertTrue(spin_until(lambda: not self.ctl.paused, 2000))
-        spin(100)
-        self.assertFalse(self.link.keep_lease)
+        self.assertTrue(spin_until(lambda: not self.link.keep_lease))
         self.dev.simulate_gesture([(80, 0, 0)], fired=0)
         self.dev._events.pop()
         self.deliver()
-        spin(30)
-        self.assertTrue(self.ring.isVisible())
+        self.assertTrue(spin_until(self.ring.isVisible))
 
     def test_lease_kept_while_paused(self):
         self.ctl.pause()

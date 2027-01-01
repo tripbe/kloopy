@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import safe_env  # noqa: E402,F401  before kloopy
-from tests_support import own_name, qt_app  # noqa: E402
+from tests_support import own_name, qt_app, spin_until  # noqa: E402
 from PyQt6.QtCore import QCoreApplication
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
@@ -57,6 +57,11 @@ class GuideQuitTests(unittest.TestCase):
             QCoreApplication.processEvents()
             time.sleep(0.01)
 
+    def asked_once(self, asked):
+        self.assertTrue(spin_until(lambda: asked))
+        self.spin(50)
+        self.assertEqual(asked, [1])
+
     def listener(self):
         server = hud._single_instance(self.app)
         self.addCleanup(server.close)
@@ -79,8 +84,7 @@ class GuideQuitTests(unittest.TestCase):
     def test_quit_message_asks_to_quit(self):
         _server, asked = self.listener()
         self.client(hud.QUIT_MESSAGE)
-        self.spin()
-        self.assertEqual(asked, [1])
+        self.asked_once(asked)
 
     def test_message_in_pieces(self):
         _server, asked = self.listener()
@@ -88,8 +92,7 @@ class GuideQuitTests(unittest.TestCase):
         self.spin(100)
         sock.write(b"it\n")
         sock.flush()
-        self.spin()
-        self.assertEqual(asked, [1])
+        self.asked_once(asked)
 
     def test_connecting_without_a_message_does_nothing(self):
         # what guide_running() and a second guide starting do
@@ -118,10 +121,10 @@ class GuideQuitTests(unittest.TestCase):
         silent = self.client(close=False)
         self.spin(50)
         self.client(hud.QUIT_MESSAGE)
-        self.spin()
-        self.assertEqual(asked, [1])
-        self.spin(hud.GUIDE_CLIENT_MS + 300)  # and it is dropped after a while
-        self.assertNotEqual(silent.state(), QLocalSocket.LocalSocketState.ConnectedState)
+        self.asked_once(asked)
+        # and it is dropped after a while
+        self.assertTrue(spin_until(lambda: silent.state() != QLocalSocket.LocalSocketState.ConnectedState,
+                                   hud.GUIDE_CLIENT_MS + 5000))
 
     def test_too_many_clients_are_dropped(self):
         _server, asked = self.listener()

@@ -238,17 +238,17 @@ class DelayAndMessageTests(unittest.TestCase):
         self.assertTrue(spin_until(lambda: self.dev.active_layer == 3, 5000))
 
     def test_alt_tab_past_switches_nothing(self):
-        self.rules(delay_ms=60)
+        self.rules(delay_ms=300)
         self.ctl.app_in_front(("vlc",))
-        spin(20)
+        spin(100)
         self.ctl.app_in_front(("org.kde.konsole",))  # each change starts the time again
-        spin(40)
-        self.assertEqual(self.dev.active_layer, 0)  # 60 ms after VLC, but Konsole came meanwhile
+        spin(220)
+        self.assertEqual(self.dev.active_layer, 0)  # 300 ms after VLC, but Konsole came meanwhile
         self.assertTrue(spin_until(lambda: self.dev.active_layer == 2, 5000))  # only the newest
         self.ctl.app_in_front(("vlc",))
         spin(20)
         self.ctl.app_in_front(("org.kde.konsole",))  # back before the time was up
-        spin(150)
+        spin(400)
         self.assertEqual(self.dev.active_layer, 2)
 
     def test_going_back_waits_too(self):

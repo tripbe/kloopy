@@ -8,9 +8,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["docs/**", "*.md"]
+    paths-ignore: ["docs/**", "*.md", "kloopy/README.md"]
   pull_request:
-    paths: ["packaging/macos/**", "packaging/requirements/**", "kloopy/**", "firmware/prebuilt/**", "firmware/targets.json", "firmware/variants.json",
+    paths: ["packaging/macos/**", "packaging/requirements/**", "kloopy/**", "!kloopy/README.md", "firmware/prebuilt/**", "firmware/targets.json", "firmware/variants.json",
             ".github/workflows/macos-app.yml"]
   workflow_dispatch:
 
@@ -23,8 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # no tests: ci.yml runs them on the same kind of Mac with the same Qt; build.sh still tests the finished app
           - runner: macos-15-intel
             artifact: kloopy-macos-dmg
+            options: --skip-tests
           - runner: macos-15
             artifact: kloopy-macos-arm64-dmg
     name: app (${{ matrix.runner }})
@@ -39,7 +41,7 @@ jobs:
           python-version: "3.12"
       # with the tests: ci.yml has no Apple silicon, and this Qt is older (macOS 11)
       - name: Build app and disk image
-        run: packaging/macos/build.sh --python "$(command -v python)"
+        run: packaging/macos/build.sh --python "$(command -v python)" ${{ matrix.options }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}

@@ -394,8 +394,7 @@ class PerTrackballSettingsTests(unittest.TestCase):
 
     def test_each_trackball_its_own_delay_and_size(self):
         self.start("a")
-        spin(30)
-        self.assertTrue(self.ring.isVisible())  # A: no delay
+        self.assertTrue(spin_until(self.ring.isVisible))  # A: no delay
         self.assertEqual(self.ring.ring_size, 300)
         self.devs["a"]._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
         self.deliver(self.a)
@@ -415,8 +414,7 @@ class PerTrackballSettingsTests(unittest.TestCase):
         self.deliver(self.b)
         self.assertFalse(self.ring.isVisible())  # no held ring either
         self.start("a")
-        spin(30)
-        self.assertTrue(self.ring.isVisible())  # A still has it
+        self.assertTrue(spin_until(self.ring.isVisible))  # A still has it
 
     def test_action_message_only_where_switched_on(self):
         self.devs["b"].simulate_gesture([(80, 0, 0)], fired=0)  # quick: ring never shown

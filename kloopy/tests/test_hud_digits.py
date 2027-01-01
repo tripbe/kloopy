@@ -21,7 +21,7 @@ from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_apps import AppRules  # noqa: E402
 
-from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin  # noqa: E402,F401
+from tests.test_hud import FakeCursor, app, setUpModule as _hud_setup, spin_until  # noqa: E402,F401
 
 
 def setUpModule():
@@ -390,7 +390,7 @@ class MacTests(unittest.TestCase):
         k.pressed.connect(lambda: got.append("esc"))
         for _ in range(4):
             k._on_hot_key(None, 1, None)
-        spin(20)
+        spin_until(lambda: len(got) >= 4)
         self.assertEqual(got, [2, 0, 0, "esc"])  # key 0 is layer 0, not Esc
 
 

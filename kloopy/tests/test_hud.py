@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import safe_env  # noqa: E402,F401  before kloopy
-from tests_support import qt_app  # noqa: E402
+from tests_support import qt_app, spin, spin_until  # noqa: E402,F401
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -37,24 +37,6 @@ _kde_names = [mock.patch.object(keycodes, "_IS_WINDOWS", False), mock.patch.obje
 def tearDownModule():
     for p in _kde_names:
         p.stop()
-
-
-def spin(ms: int) -> None:
-    end = time.monotonic() + ms / 1000
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.005)
-
-
-def spin_until(cond, ms: int) -> bool:
-    """Process events until cond() is true or ms have passed (slow CI machines)."""
-    end = time.monotonic() + ms / 1000
-    while time.monotonic() < end:
-        app.processEvents()
-        if cond():
-            return True
-        time.sleep(0.005)
-    return cond()
 
 
 def setUpModule():
@@ -114,8 +96,7 @@ class HudTests(unittest.TestCase):
         events = self.ctl.links["mock"].poll()
         for ev in events[:-1]:
             self.ctl.handle(self.ctl.links["mock"], ev)
-        spin(30)
-        self.assertTrue(self.ring.isVisible())
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.assertEqual(self.ring.hot, 0)
         self.assertEqual(self.ring.vector, (80, 5))
         self.assertEqual(self.cursor.requests, 1)

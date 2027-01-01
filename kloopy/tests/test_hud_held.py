@@ -248,8 +248,7 @@ class ActionMessageTests(_HeldBase, unittest.TestCase):
     def test_not_when_the_ring_was_shown(self):
         self.ctl.settings.delay_ms = 0
         self.gesture([(80, 0, 0)], fired=0, end=False)
-        spin(30)
-        self.assertTrue(self.ring.isVisible())
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.dev._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
         self.deliver()
         self.assertEqual(getattr(self.ring, "message", ""), "")
@@ -342,7 +341,7 @@ class LayerMessageTests(_HeldBase, unittest.TestCase):
     def test_ring_fading_is_not_covered(self):
         self.ctl.settings.delay_ms = 0
         self.gesture([(80, 0, 0)], fired=0, end=False)
-        spin(30)
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.dev._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
         self.deliver()  # flashing, then fading
         self.assertTrue(self.ring.showing_ring())
