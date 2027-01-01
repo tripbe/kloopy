@@ -65,8 +65,7 @@ keycodes, "up" and "down" for each control; they work wherever a key does (butto
 to read, write and test one control; `VAL_CAPS` with the capability bit. Own device version. Host tests for the three
 encodings, press and release, empty and invalid controls, and both builds.
 
-**2. Kloopy (medium to large).** The page "MIDI" (below), shown only with such firmware, and a group "MIDI" in the Assign
-pane. The controls belong in backups, profiles, the preview and the list of settings a firmware can't hold. Simulated
+**2. Kloopy (medium to large).** The page "MIDI controls" (below) and a group of the same name in the Assign pane. The controls belong in backups, profiles, the preview and the list of settings a firmware can't hold. Simulated
 trackball and tests. Help text with the REAPER steps (MIDI learn, which relative mode).
 
 **3. Ready-made firmware (small).** A variant "MIDI (experimental)", if people ask for it.
@@ -80,12 +79,22 @@ layer. So the Adept and the Nano 2 can use it too, on buttons and gestures.
 
 - Up to 16 controls. Each has a name (kept by Kloopy), a type, a channel (1 to 16) and a number (0 to 127).
 - **Knob (relative):** the encoding, named as in REAPER (Relative 1, 2, 3), and the amount per step. Gives two actions,
-  "Volume up" and "Volume down".
+  "Volume ▲" and "Volume ▼"; a wheel shows "Volume ▲▼".
 - **Note:** the strength. On while the button is held. One action.
 - **Fixed value:** the values for press and release. One action. With both values the 4 bytes are full.
 - **Test** sends a control once, so that MIDI learn can catch it.
-- Presets for REAPER, Ardour and Qtractor set the encoding.
+- Sets for REAPER, Ardour and Qtractor add the knobs Volume, Pan and Scrub in the encoding that program reads. Qtractor:
+  Relative 2, and no Volume, which would only go up there.
 - Limits to tell the user: the trackball only sends and doesn't know where a fader stands.
+
+Screen design (2027-01-01, by mock-up, on the local branch `ui-midi-design`):
+
+- The list of controls, the selected one's details beside it, and the trackball's picture, like the Tap / Hold page. A
+  control can be dragged onto the picture; a knob fills both directions of a wheel, and on a button Kloopy asks which one.
+- "Save Controls" and "Cancel" of its own, like Tap / Hold.
+- "Amount per step", not "per click": the A+'s wheels have no clicks.
+- To confirm: one Test button that sends up and then down, or two buttons.
+- To decide: without MIDI in the firmware, hide the page or show a hint with the way to the Firmware page.
 
 The wheel mode of the first draft (controller and encoding in the wheel's two key fields) is dropped.
 
