@@ -62,6 +62,29 @@ Windows and macOS use the `hidapi` package (`pip install -r requirements.txt`).
 # Launch in offline mock mode (no hardware touched)
 ./bin/kloopy --offline
 
+# Offline previews: gestures-per-layer firmware, MIDI controls
+./bin/kloopy --offline --device nano2 --layer-gestures
+./bin/kloopy --offline --midi
+
+# Switch the trackball to layer N and exit (bind to a shortcut to leave a layer)
+./bin/kloopy --layer 0
+
+# Live drag scroll / sniper from a desktop shortcut (custom firmware v2)
+./bin/kloopy --drag-scroll toggle
+./bin/kloopy --sniper toggle
+
+# Put a saved profile on the trackball (backs up first)
+./bin/kloopy --switch-profile my-profile.json
+
+# Run the on-screen gesture guide (own process; see ../docs/GESTURE_GUIDE.md)
+./bin/kloopy --hud
+
+# Open only the gesture guide's settings window
+./bin/kloopy --hud-settings
+
+# Start minimized in the system tray (macOS: menu bar)
+./bin/kloopy --tray
+
 # Qt options are passed through, e.g. another style
 ./bin/kloopy -style fusion
 
