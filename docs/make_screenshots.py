@@ -32,8 +32,23 @@ tmp = Path(tempfile.mkdtemp())
 for var in ("XDG_CONFIG_HOME", "APPDATA"):
     os.environ[var] = str(tmp / "config")
 
+def icons_read():
+    """The icons at the gesture ring are read in a thread: wait for them, at most 5 seconds."""
+    from kloopy.ring_icons import IconLoader
+
+    loaders = [i for w in QApplication.topLevelWidgets() for i in w.findChildren(IconLoader)]
+    for _ in range(500):
+        app.processEvents()
+        if not any(i._queue for i in loaders):
+            break
+        time.sleep(0.01)
+    for _ in range(10):  # the last one may still be on its way
+        time.sleep(0.01)
+        app.processEvents()
+
+
 def shot(widget, name):
-    app.processEvents()
+    icons_read()
     widget.grab().save(str(OUT / name))
     print("saved", name)
 
