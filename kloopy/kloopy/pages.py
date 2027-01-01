@@ -181,7 +181,7 @@ class PagesMixin:
             "profiles": HeightScroll(self.profiles_tab, wrapped=True),
             "macros": HeightScroll(self.macro_editor, wrapped=True),
             "taphold": self._scroll(s["taphold"]),
-            "midi": self._scroll(panel.midi_page),
+            "midi": panel.midi_page,  # it scrolls its details itself, so that Save Controls stays in view
             "firmware": self._scroll(panel),
             "memory": self._build_info_page(),
             "connect": self._build_no_trackball(),

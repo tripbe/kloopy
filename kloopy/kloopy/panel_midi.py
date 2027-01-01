@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtWidgets import (
     QButtonGroup, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QListWidgetItem, QMenu, QPushButton, QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from . import midi_controls
@@ -126,7 +126,7 @@ class MidiPanelMixin:
         self.midi_list = ControlList(lambda r: self._midi_rows[r])
         self.midi_list.setAccessibleName("MIDI controls")
         self.midi_list.setToolTip("Drag a control onto a wheel or button in the picture")
-        self.midi_list.setFixedWidth(190)
+        self.midi_list.setFixedWidth(150)
         self.midi_list.currentRowChanged.connect(self._midi_selected)
         left.addWidget(self.midi_list, stretch=1)
         self.btn_midi_add = QPushButton("Add a control…")
@@ -150,7 +150,14 @@ class MidiPanelMixin:
         dv.addWidget(_hint(LIMIT))
         dv.addStretch(1)
         self.midi_right.addWidget(details)
-        row.addWidget(self.midi_right, stretch=1)
+        # only the details scroll: the list beside them and Save / Cancel below stay in view
+        area = self.midi_scroll = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setWidget(self.midi_right)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # never sideways: it is as wide as
+        area.setMinimumWidth(self.midi_right.minimumSizeHint().width() + 18)      # its widest row, and a scroll bar
+        row.addWidget(area, stretch=1)
         v.addLayout(row, stretch=1)
         self.midi_dead_row = QWidget()
         dead = QHBoxLayout(self.midi_dead_row)
@@ -195,7 +202,8 @@ class MidiPanelMixin:
         c.addWidget(heading("MIDI controls need another firmware", 1.1))
         c.addWidget(WrappedLabel("With it the trackball can work as a MIDI controller for music programs such as REAPER: "
                                  "the wheels as knobs, buttons as switches. The firmware on this trackball doesn't have "
-                                 "it. On the Firmware page, build one with the option “MIDI controls”."))
+                                 "it. On the Firmware page, choose the ready-made kind “MIDI controls” from the list, or "
+                                 "build your own with the option “MIDI controls”."))
         self.btn_midi_firmware = QPushButton("Go to Firmware")
         self.btn_midi_firmware.setStyleSheet(MAIN_STYLE)
         self.btn_midi_firmware.clicked.connect(lambda: self.pageRequested.emit("firmware"))
@@ -225,8 +233,8 @@ class MidiPanelMixin:
             self.midi_start_buttons[kind] = btn
         start.addStretch(1)
         b.addLayout(start)
+        b.addWidget(QLabel("Or start with a set for:"))
         ready = QHBoxLayout()
-        ready.addWidget(QLabel("Or start with a set for:"))
         for key, title in PROGRAMS:
             btn = QPushButton(title)
             btn.clicked.connect(lambda _c=False, p=key: self.add_midi_set(p))
@@ -338,9 +346,15 @@ class MidiPanelMixin:
         v.addLayout(test)
         v.addWidget(_hint("Start “MIDI learn” in your program, then click."))
         v.addWidget(_line())
+        used = QHBoxLayout()
         self.lbl_midi_used = WrappedLabel()
         self.lbl_midi_used.setTextFormat(Qt.TextFormat.RichText)
-        v.addWidget(self.lbl_midi_used)
+        used.addWidget(self.lbl_midi_used, stretch=1)
+        self.btn_midi_remove = QPushButton("Remove")
+        self.btn_midi_remove.setToolTip("Remove this control")
+        self.btn_midi_remove.clicked.connect(lambda: self.midiRemoveRequested.emit(self.midi_index()))
+        used.addWidget(self.btn_midi_remove, alignment=Qt.AlignmentFlag.AlignTop)
+        v.addLayout(used)
         use = QHBoxLayout()
         self.btn_midi_wheel = QPushButton("Put on a wheel…")
         menu = QMenu(self.btn_midi_wheel)
@@ -353,12 +367,9 @@ class MidiPanelMixin:
         self.btn_midi_gestures = QPushButton("Gestures…")
         self.btn_midi_gestures.setToolTip("Open the Gestures page with this control chosen")
         self.btn_midi_gestures.clicked.connect(lambda: self.midiUseRequested.emit("gestures", self.midi_index()))
-        self.btn_midi_remove = QPushButton("Remove")
-        self.btn_midi_remove.clicked.connect(lambda: self.midiRemoveRequested.emit(self.midi_index()))
         for btn in (self.btn_midi_wheel, self.btn_midi_buttons, self.btn_midi_gestures):
             use.addWidget(btn)
         use.addStretch(1)
-        use.addWidget(self.btn_midi_remove)
         v.addLayout(use)
         self.lbl_midi_how = _hint("")
         v.addWidget(self.lbl_midi_how)

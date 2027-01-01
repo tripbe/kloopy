@@ -629,6 +629,7 @@ class CustomFirmwarePanel(
             self._syncing = False
         self._th_refresh_list()
         self._th_slot_selected(max(0, self.th_list.currentRow()))
+        self._show_taphold_state()  # a slot may have changed from outside the page: Save Slots is then on
         if self.cfg.taphold != self._th_told:  # most loads leave the slots alone
             self._tell_taphold()
         self.refresh_midi()

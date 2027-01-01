@@ -1305,6 +1305,7 @@ class MainWindow(
             has_layer_step=self._fw_has("has_layer_step"),
             macro_count=self._macro_count,
             macro_names=self.macro_editor.names(),
+            midi=self._midi_controls(),
         )
         chosen: List[int] = []
         picker.keycodeChosen.connect(lambda kc: (chosen.append(kc), dlg.accept()))

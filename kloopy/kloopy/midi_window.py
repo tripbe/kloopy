@@ -91,6 +91,10 @@ class MidiWindowMixin:
         for i, slot in enumerate(cfg.taphold):
             for part in ("tap", "hold", "double_tap", "tap_hold"):
                 add(("taphold", i, part), getattr(slot, part), f"tap/hold slot {i + 1}")
+        for i, code in enumerate(cfg.extras.drag_action_keys):
+            add(("drag", i), code, "a drag action")
+        for i, code in enumerate(cfg.more.dragact2_keys if cfg.more is not None else ()):
+            add(("drag2", i), code, "the second drag action")
         for layer, row in enumerate(cfg.long.keys if cfg.long is not None else ()):
             for i, code in enumerate(row):
                 add(("long", layer, i), code, f"the long gesture {GESTURE_DIRECTIONS[i][2]}{self._on_layer(layer)}")
@@ -220,5 +224,11 @@ class MidiWindowMixin:
                 settings = True
             elif kind == "long" and cfg.long is not None:
                 cfg.long.keys[key[1]][key[2]], settings = 0, True
+            elif kind == "drag":
+                cfg.extras.drag_action_keys[key[1]], settings = 0, True
+            elif kind == "drag2" and cfg.more is not None:
+                cfg.more.dragact2_keys[key[1]], settings = 0, True
         if settings:
             self._store_wheel_config(cfg)
+        if any(key[0] == "taphold" for key, _code, _where in uses):  # a draft of its own, like the controls
+            self._report("Cleared. The tap/hold slots are written with Save Slots on the Tap / Hold page.", 8000)
