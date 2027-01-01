@@ -12,7 +12,9 @@ from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QMenu
 
 from . import keycodes, midi_controls
-from .custom_channel import GESTURE_DIRECTIONS, WHEEL_MODE_CUSTOM_KEYS
+from .custom_channel import (
+    GESTURE_DIRECTIONS, WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_HORIZ_SCROLL, WHEEL_MODE_INHERIT, WHEEL_MODE_VERT_SCROLL,
+)
 from .macros import MacroNames
 from .midi_controls import KNOB, MIDI_NAMES_FILE, NOTHING, MidiControls, key_labels  # noqa: F401  (the guide uses them too)
 from .panel_midi import dragging_control
@@ -29,6 +31,7 @@ class MidiWindowMixin:
     """For MainWindow."""
 
     ask_midi_direction: Optional[Callable[[str], Optional[bool]]] = None  # tests answer here: True = down
+    _midi_ball_shown = None  # what the Assign pane last heard about the ball
 
     def _build_midi(self) -> None:
         panel = self.custom_fw_panel
@@ -41,6 +44,11 @@ class MidiWindowMixin:
         panel.midiEdited.connect(self._on_midi_edited)
         panel.midiUseRequested.connect(self._use_midi)
         panel.midiRemoveRequested.connect(self._remove_midi)
+        panel.midiTurnRequested.connect(self._turn_midi)
+        panel.midiBallButtonRequested.connect(self._choose_ball_button)
+        panel.midi_ball_starts = self._midi_ball_starts
+        # a button may have got a control on another page meanwhile
+        self.right_tabs.currentChanged.connect(lambda _i: self.page == "midi" and panel.refresh_midi())
         panel.midi_dead = lambda: list(dict.fromkeys(w.strip().rstrip(",") for _k, _c, w in self._dead_midi_uses()))
         panel.midiClearRequested.connect(self._clear_dead_midi)
 
@@ -53,7 +61,15 @@ class MidiWindowMixin:
 
     def _show_midi_names(self) -> None:
         controls = self._midi_controls()
-        keycodes.set_midi_labels(key_labels(controls) if controls is not None else {})
+        keys = self.custom_fw_panel.cfg.extras.drag_action_keys if controls is not None else ()
+        # while the ball sends MIDI, its two keys are "MIDI ball …" wherever a key is shown, else "Drag Action"
+        keycodes.set_midi_labels({**key_labels(controls), **midi_controls.ball_labels(keys, controls)}
+                                 if controls is not None else {})
+        ball = (midi_controls.ball_turns(keys, controls), [c and (c.kind, c.name) for c in controls.slots]) \
+            if controls is not None else None
+        if ball != self._midi_ball_shown:  # the Assign pane's entries say what the ball turns
+            self._midi_ball_shown = ball
+            self._update_picker_context()
         if self.page == "midi" and controls is not None:
             self.custom_fw_panel._show_midi_use()  # a button may just have got one
 
@@ -95,7 +111,7 @@ class MidiWindowMixin:
             for part in ("tap", "hold", "double_tap", "tap_hold"):
                 add(("taphold", i, part), getattr(slot, part), f"tap/hold slot {i + 1}")
         for i, code in enumerate(cfg.extras.drag_action_keys):
-            add(("drag", i), code, "a drag action")
+            add(("drag", i), code, f"the ball, rolled {('up', 'down', 'left', 'right')[i % 4]}")
         for i, code in enumerate(cfg.more.dragact2_keys if cfg.more is not None else ()):
             add(("drag2", i), code, "the second drag action")
         for layer, row in enumerate(cfg.long.keys if cfg.long is not None else ()):
@@ -178,13 +194,85 @@ class MidiWindowMixin:
         self.custom_fw_panel.refresh_midi()
         ways = "left and right" if sideways else "up and down"
         control = midi_controls.control_of_key(up)[0] + 1
-        if any(code in DRAG_ACTION_KEYS for row in self.keymap for code in row) or any(
-                code in DRAG_ACTION_KEYS for slot in cfg.taphold for code in (slot.tap, slot.hold, slot.double_tap, slot.tap_hold)):
-            self._report(f"Rolling the ball {ways} during Drag Action now sends MIDI control {control}.", 8000)
-        elif self.show_page("buttons"):
-            self.picker.search.setText("Drag Action")
-            self._report(f"Rolling {ways} sends MIDI control {control} while Drag Action is on. Now select a button and click "
-                         "“Drag Action”.", 12000)
+        if self._midi_ball_starts():
+            self._report(f"Rolling the ball {ways} now sends MIDI control {control}, with the button you gave it.", 8000)
+        else:  # the page says so beside the button for it; nothing jumps away
+            self._report(f"Rolling {ways} sends MIDI control {control}, once a button starts it: “Choose a button…”.", 12000)
+
+    def _midi_ball_words(self) -> Optional[str]:
+        """For the Assign pane: what the ball turns ("Volume ↕, Pan ↔", "" for nothing yet); None: no MIDI."""
+        controls = self._midi_controls()
+        if controls is None:
+            return None
+        return midi_controls.ball_turns(self.custom_fw_panel.cfg.extras.drag_action_keys, controls)
+
+    def _midi_ball_starts(self) -> List[str]:
+        """What makes the ball turn the knobs, in words: "button 4 (while held), on layer 0"."""
+        out = []
+
+        def add(code: int, where: str) -> None:
+            if code in DRAG_ACTION_KEYS:
+                out.append(f"{where.strip()} ({'while held' if code == midi_controls.BALL_HELD else 'on / off'})")
+
+        for layer, row in enumerate(self.keymap):
+            for col, code in enumerate(row):
+                add(code, self._basic_cell(col) + self._on_layer(layer))
+        if self._has_custom_fw:
+            cfg = self.custom_fw_panel.cfg
+            if self.model.gesture_cells_col < 0:
+                for i, code in enumerate(cfg.gestures.keycodes):
+                    add(code, f"the gesture {GESTURE_DIRECTIONS[i][2]}")
+            for i, slot in enumerate(cfg.taphold):
+                for code in dict.fromkeys((slot.tap, slot.hold, slot.double_tap, slot.tap_hold)):
+                    add(code, f"tap/hold slot {i + 1}")
+        return list(dict.fromkeys(out))
+
+    def _choose_ball_button(self) -> None:
+        if self.show_page("buttons"):
+            self.picker.select("list", MIDI_CATEGORY)
+            self._report("Select a button, then click “MIDI ball (while held)” or “MIDI ball on / off”.", 12000)
+
+    def _turn_midi(self, where: str, index: int) -> None:
+        """A row under "Turn it with": this wheel, or this way of the ball, turns that knob; -1: none any more."""
+        panel = self.custom_fw_panel
+        controls = self._midi_controls()
+        if controls is None:
+            return
+        if where.startswith("wheel:"):
+            side = where.split(":")[1]
+            if index >= 0:
+                self._midi_onto_wheel(7 if side == "right" else 6, midi_controls.FIRST_KEY + 2 * index, whole=True)
+            elif panel._midi_wheel_knob(side)[0] is not None:  # back to what this layer's wheel does by itself
+                base = 1 if panel.cfg.hardware.left_handed else 0
+                usual = WHEEL_MODE_INHERIT if self.current_layer != base else \
+                    WHEEL_MODE_HORIZ_SCROLL if side == "right" else WHEEL_MODE_VERT_SCROLL
+                self._side_gesture = False
+                self.selected_col = 7 if side == "right" else 6
+                self._set_wheel_turn(usual, cw=0, ccw=0)
+        elif index >= 0:
+            self._midi_onto_ball(where.endswith("left"), midi_controls.FIRST_KEY + 2 * index)
+        else:
+            cfg = panel.collect_config_from_ui()
+            keys, at = list(cfg.extras.drag_action_keys), 2 if where.endswith("left") else 0
+            if midi_controls.is_key(keys[at]) or midi_controls.is_key(keys[at + 1]):
+                keys[at] = keys[at + 1] = 0
+                cfg.extras.drag_action_keys = keys
+                self._store_wheel_config(cfg)
+        panel.refresh_midi()
+
+    def _after_ball_key(self, code: int) -> None:
+        """"MIDI ball …" was chosen in the Assign pane's group, and the ball turns no knob yet: lead to where
+        that is set, instead of leaving a button that does nothing."""
+        controls = self._midi_controls()
+        if code not in DRAG_ACTION_KEYS or controls is None or self.picker._current_key != ("list", MIDI_CATEGORY):
+            return
+        if midi_controls.ball_turns(self.custom_fw_panel.cfg.extras.drag_action_keys, controls):
+            return
+        knobs = [i for i, c in enumerate(controls.slots) if c is not None and c.kind == KNOB]
+        if knobs and self.show_page("midi"):
+            self.custom_fw_panel.show_midi_control(knobs[0])
+            self._report("The button is set. Now choose what the ball turns: “Ball ↕” and “Ball ↔” under “Turn it with”.",
+                         12000)
 
     def _use_midi(self, where: str, index: int) -> None:
         """The buttons under a control's details."""
@@ -194,9 +282,6 @@ class MidiWindowMixin:
         if where.startswith("wheel:"):
             self._midi_onto_wheel(7 if where.endswith("right") else 6, up, whole=True)
             self.custom_fw_panel.refresh_midi()
-            return
-        if where.startswith("ball:"):
-            self._midi_onto_ball(where.endswith("left"), up)
             return
         if self.show_page(where):
             self.picker.select("list", MIDI_CATEGORY)
