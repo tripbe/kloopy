@@ -8,6 +8,7 @@ import safe_env  # noqa: F401  before kloopy
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QLabel, QScrollArea
 from test_saving import Base
+from tests_support import wide_font
 
 import test_saving
 from kloopy import keycodes, midi_controls as mc, panel_midi
@@ -137,7 +138,7 @@ class PageTests(MidiBase):
                 page = self.win.right_tabs.currentWidget()
                 self.assertFalse(isinstance(page, QScrollArea), where)
                 self.assertFalse(p.midi_scroll.horizontalScrollBar().isVisible(), where)
-                self.assertLessEqual(p.midi_page.minimumSizeHint().width(), 530, where)
+                self.assertLessEqual(p.midi_page.minimumSizeHint().width(), 530 * wide_font(), where)
                 for btn in (p.btn_midi_done, p.btn_midi_cancel):
                     self.assertEqual(btn.visibleRegion().boundingRect().size(), btn.size(), where)
                 self.assertEqual(p.midi_list.visibleRegion().boundingRect().height(), p.midi_list.height(), where)
