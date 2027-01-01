@@ -83,8 +83,9 @@ encodings, F19 a note. It is on a local branch, not in any release.
 - ✅ Each wheel step arrives, 65 one way and 63 the other (controller 21, "Relative 2", seen with `aseqdump`).
 - ✅ Qtractor 1.7: track panning follows the wheel both ways, with "Delta" ticked. Its steps are fixed at 0.1, and by its
   source the volume would only go up in this mode, so it says nothing about how fine the steps feel.
-- Open: the pointer while nobody reads the MIDI messages, plugging in again, sleep, gestures and the guide with it,
-  controllers 20 and 22, the note, REAPER, Windows, macOS.
+- ✅ By hand: the pointer stays smooth while nobody reads the MIDI messages; scrolling, drag scroll, gestures and the
+  guide work as before; the wheel still sends after plugging in again and after sleep.
+- Open: controllers 20 and 22, the note, REAPER, Windows, macOS.
 
 ## When
 
