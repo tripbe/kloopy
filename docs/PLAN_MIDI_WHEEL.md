@@ -26,7 +26,7 @@ and video programs with MIDI learn. Most of it fits what is there; the risk is t
 | Stored with the layer settings | The assignments are, like all keys. The controls themselves need 64 bytes, which only builds with "More settings memory" have |
 | Restored across a flash | The assignments are in the backup already, the controls must be added. Kloopy must name them as settings that other firmware can't hold |
 | Greyed out without support | Needs something new: all 32 bytes of `VAL_INFO` are taken. A small value for further capabilities (`VAL_CAPS`) is due for the next feature anyway |
-| A ready-made `-midi.uf2` | Possible as a variant, later. Each variant is built, checked and explained for every release |
+| A ready-made `-midi.uf2` | Yes, as a variant of its own. Each variant is built, checked and explained for every release |
 
 ### Risks
 
@@ -38,7 +38,7 @@ and video programs with MIDI learn. Most of it fits what is there; the risk is t
 3. **Relative isn't one standard.** REAPER's three modes are two's complement (1), offset 64 (2) and sign and magnitude (3).
    Kloopy should offer all three and name them as REAPER does. Its wiki gives slightly different values for modes 1 and 3
    than the usual ones, so test in REAPER.
-4. **Upkeep.** One more kind of firmware to test. Hence off by default and only built by those who want it at first.
+4. **Upkeep.** One more kind of firmware to test, three files more per release. The other kinds stay as they are.
 5. **Incoming MIDI** is not wanted: the trackball should ignore it.
 
 ### Other ways
@@ -68,7 +68,9 @@ encodings, press and release, empty and invalid controls, and both builds.
 **2. Kloopy (medium to large).** The page "MIDI controls" (below) and a group of the same name in the Assign pane. The controls belong in backups, profiles, the preview and the list of settings a firmware can't hold. Simulated
 trackball and tests. Help text with the REAPER steps (MIDI learn, which relative mode).
 
-**3. Ready-made firmware (small).** A variant "MIDI (experimental)", if people ask for it.
+**3. Ready-made firmware (small).** A variant "MIDI (experimental)" of its own, next to the existing ones, which stay without
+MIDI (decided 2027-01-01). For the A+, the Adept and the Nano 2: everything in "All features", as MIDI needs "More settings
+memory" anyway, plus MIDI. So nobody needs a build environment, and whoever has "All features" keeps all settings.
 
 **4. Perhaps later.** The ball as CC while a key is held ([The ball as a knob](EXPERIMENTS.md#the-ball-as-a-knob)).
 
