@@ -6,7 +6,7 @@ Up to 16 controls are set up once and then assigned like any key. Each has two k
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 CONTROLS = 16
 SIZE = 4           # bytes of one control
@@ -205,3 +205,41 @@ def program_set(program: str) -> List[MidiControl]:
     elif program == "lmms":
         knobs = knobs[:2]
     return [MidiControl(KNOB, 1, number, relative=relative, name=name) for name, number in knobs]
+
+
+# ---- a knob turned with the ball: the drag action, whose four keys are then MIDI keys ----
+BALL_HELD, BALL_TOGGLE = 0x7E4B, 0x7E5F  # PKC_DRAG_ACTION, PKC_MODE_DRAG_ACTION
+BALL_HELD_NAME, BALL_TOGGLE_NAME = "MIDI ball (while held)", "MIDI ball on / off"
+BALL_UP_DOWN, BALL_LEFT_RIGHT = "↕", "↔"
+
+
+def knob_of_pair(a: int, b: int, controls: Optional["MidiControls"]) -> Optional[int]:
+    """The knob whose two keys these are, in either order; None for anything else."""
+    x, y = control_of_key(a), control_of_key(b)
+    if x is None or y is None or x[0] != y[0] or x[1] == y[1] or controls is None:
+        return None
+    c = controls.slots[x[0]]
+    return x[0] if c is not None and c.kind == KNOB else None
+
+
+def ball_knobs(drag_keys: Sequence[int], controls: Optional["MidiControls"]) -> Tuple[Optional[int], Optional[int]]:
+    """(the knob rolling up and down turns, the one left and right turns) of the drag action's keys
+    (up, down, left, right)."""
+    keys = (list(drag_keys) + [0] * 4)[:4]
+    return knob_of_pair(keys[0], keys[1], controls), knob_of_pair(keys[2], keys[3], controls)
+
+
+def ball_turns(drag_keys: Sequence[int], controls: Optional["MidiControls"]) -> str:
+    """"Volume ↕, Pan ↔": what rolling the ball turns; "" when it turns no knob."""
+    out = []
+    for knob, sign in zip(ball_knobs(drag_keys, controls), (BALL_UP_DOWN, BALL_LEFT_RIGHT)):
+        if knob is not None:
+            out.append(f"{controls.slots[knob].name or f'MIDI {knob + 1}'} {sign}")
+    return ", ".join(out)
+
+
+def ball_labels(drag_keys: Sequence[int], controls: Optional["MidiControls"]) -> Dict[int, str]:
+    """What the two keys of the drag action are called while it sends MIDI; {} while it doesn't: "Drag Action"."""
+    if controls is None or not any(is_key(code) for code in list(drag_keys)[:4]):
+        return {}
+    return {BALL_HELD: BALL_HELD_NAME, BALL_TOGGLE: BALL_TOGGLE_NAME}

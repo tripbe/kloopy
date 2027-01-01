@@ -67,7 +67,7 @@ class PageTests(MidiBase):
         self.assertEqual(p.cfg.midi.slots[0].kind, NOTE)
         self.assertTrue(shown(p.midi_row_strength))
         self.assertFalse(shown(p.midi_row_relative) or shown(p.midi_row_press))
-        self.assertTrue(p.btn_midi_down.isHidden() and p.btn_midi_wheel.isHidden())
+        self.assertTrue(p.btn_midi_down.isHidden() and p.midi_turn_box.isHidden())
         p.midi_kind_buttons[FIXED].click()
         self.assertTrue(shown(p.midi_row_press))
         p.midi_release_value.setValue(-1)
@@ -215,7 +215,9 @@ class NameTests(MidiBase):
         self.assertEqual(keycodes.format_keycode(UP), "PKC_MIDI_1_UP")  # the code's own name stays
         group = [a for a in self.win.picker._catalog if a.path[0] == MIDI_CATEGORY]
         self.assertEqual([a.label for a in group],
-                         ["Volume ▲", "Volume ▼", "Pan ▲", "Pan ▼", "Scrub ▲", "Scrub ▼", "MIDI 4"])
+                         ["MIDI ball (while held): set up on the MIDI controls page",
+                          "MIDI ball on / off: set up on the MIDI controls page",
+                          "Volume ▲", "Volume ▼", "Pan ▲", "Pan ▼", "Scrub ▲", "Scrub ▼", "MIDI 4"])
         p.midi_name.setText("Fader")
         p.midi_name.textEdited.emit("Fader")
         self.assertEqual(keycodes.describe_keycode(UP + 6), "Fader")
@@ -281,7 +283,7 @@ class UseTests(MidiBase):
     def test_a_knob_onto_a_wheel_takes_both_ways(self):
         self.win.current_layer = 1
         self.panel.show_midi_control(1)
-        self.panel.midiUseRequested.emit("wheel:right", 1)
+        self.panel.midiTurnRequested.emit("wheel:right", 1)
         wl = self.panel.cfg.wheels.layers[1]
         self.assertEqual((wl.right_mode, wl.right_cw, wl.right_ccw), (WHEEL_MODE_CUSTOM_KEYS, UP + 2, UP + 3))
         self.assertEqual(describe_wheel_turn(self.panel.cfg, 1, True)[0], "Pan ▲▼")
@@ -377,7 +379,7 @@ class UseTests(MidiBase):
         self.assertTrue(self.win._save_taphold())
         before = self.client.read_taphold(2).hold
         self.assertEqual(before, UP + 2)
-        self.assertEqual(self.win._uses_of_midi(0), ["a drag action (▼)"])
+        self.assertEqual(self.win._uses_of_midi(0), ["the ball, rolled down (▼)"])
         self.assertEqual(self.win._uses_of_midi(1), ["tap/hold slot 3 (▲)"])
         p.remove_midi_control(0)
         p.remove_midi_control(1)
@@ -427,28 +429,103 @@ class BallTests(MidiBase):
         super().setUp()
         self.panel.add_midi_set("lmms")  # Volume, Pan
 
-    def choices(self):
-        return [a for a in self.panel.btn_midi_wheel.menu().actions() if a.isVisible()]
+    def rows(self):
+        form = self.panel.midi_turn_form
+        return [key for key, title in self.panel.midi_turn_titles.items() if form.isRowVisible(title)]
 
-    def test_up_down_and_left_right(self):
+    def choose(self, key, knob):
+        box = self.panel.midi_turn[key]
+        box.setCurrentIndex(box.findData(knob))
+        box.activated.emit(box.currentIndex())
+
+    def test_rows_show_what_is_set_and_take_it_away(self):
         p = self.panel
         self.assertEqual(self.win.model.model_id, self.MODEL)
-        ball = [a for a in self.choices() if "ball" in a.text()]
-        self.assertEqual((len(ball), len(self.choices())), (2, 4 if self.MODEL == "aplus" else 2))
-        for row in range(len(self.win.keymap)):  # no button has Drag Action yet
-            self.assertNotIn(0x7E4B, self.win.keymap[row])
+        wheels = ["wheel:left", "wheel:right"] if self.MODEL == "aplus" else []
+        self.assertEqual(self.rows(), wheels + ["ball:up", "ball:left"])
         p.show_midi_control(0)
-        ball[0].trigger()
-        self.assertEqual(p.cfg.extras.drag_action_keys[:2], [UP, UP + 1])
-        self.assertEqual(self.win.page, "buttons")  # one has to be given
-        self.assertEqual(self.win.picker.search.text(), "Drag Action")
-        self.win._write_single_keycode(0, 0, 0x7E4B)
-        self.win.show_page("midi")
-        p.show_midi_control(1)
-        ball[1].trigger()
-        self.assertEqual(self.win.page, "midi")
+        box = p.midi_turn["ball:up"]
+        self.assertEqual([box.itemText(i) for i in range(box.count())], ["no knob (other keys)", "Volume (this knob)", "Pan"])
+        self.assertEqual(box.currentData(), -1)
+        self.assertIn("while a button for it is held", p.lbl_midi_ball.text())
+        self.choose("ball:up", 0)
+        self.choose("ball:left", 1)
         self.assertEqual(p.cfg.extras.drag_action_keys, [UP, UP + 1, UP + 3, UP + 2])  # right is up
-        self.assertEqual(self.win._uses_of_midi(0), ["a drag action (▲)", "a drag action (▼)"])
+        self.assertEqual(self.win.page, "midi")  # nothing jumps away
+        self.assertEqual((p.midi_turn["ball:up"].currentData(), p.midi_turn["ball:left"].currentData()), (0, 1))
+        self.assertEqual(p.midi_turn["ball:up"].itemText(0), "no knob")
+        self.assertIn("No button starts the ball yet", p.lbl_midi_ball.text())
+        self.assertEqual(self.win._uses_of_midi(0), ["the ball, rolled up (▲)", "the ball, rolled down (▼)"])
+        self.choose("ball:left", -1)
+        self.assertEqual(p.cfg.extras.drag_action_keys, [UP, UP + 1, 0, 0])
+        self.choose("ball:left", -1)  # nothing there: nothing happens
+        self.assertEqual(p.cfg.extras.drag_action_keys, [UP, UP + 1, 0, 0])
+
+    def test_other_keys_of_the_ball_stay_until_a_knob_takes_them(self):
+        p = self.panel
+        before = list(p.cfg.extras.drag_action_keys)
+        self.assertFalse(any(mc.is_key(k) for k in before))
+        self.choose("ball:up", -1)
+        self.assertEqual(p.cfg.extras.drag_action_keys, before)
+
+    def test_the_button_for_the_ball(self):
+        p = self.panel
+        self.choose("ball:up", 0)
+        p.btn_midi_ball.click()
+        self.assertEqual(self.win.page, "buttons")
+        self.assertEqual(self.win.picker._current_key, ("list", MIDI_CATEGORY))
+        labels = {a.code: a.label for a in self.win.picker._catalog if a.path[0] == MIDI_CATEGORY}
+        self.assertEqual(labels[mc.BALL_HELD], "MIDI ball (while held): Volume ↕")
+        self.assertEqual(labels[mc.BALL_TOGGLE], "MIDI ball on / off: Volume ↕")
+        self.assertEqual(list(labels)[:2], [mc.BALL_HELD, mc.BALL_TOGGLE])  # on top of the group
+        self.win.selected_col = 0
+        self.win._apply_keycode_to_selected(mc.BALL_TOGGLE)
+        self.assertEqual(self.win.page, "buttons")  # it turns something: nothing more to set up
+        self.win._write_single_keycode(1, 0, mc.BALL_HELD)  # the Nano 2 has one button
+        self.win.show_page("midi")
+        text = p.lbl_midi_ball.text()
+        self.assertIn("(on / off)", text)
+        self.assertIn("(while held)", text)
+        self.assertIn(f"ends by itself after {p.cfg.extras.mode_idle_s} s at rest", text)
+        self.assertEqual(p.btn_midi_ball.text(), "Another button…")
+        # the two keys carry this name wherever a key is shown, while the ball sends MIDI
+        self.assertEqual(keycodes.describe_keycode(mc.BALL_HELD), "MIDI ball (while held)")
+        self.assertEqual(keycodes.short_button_label(mc.BALL_TOGGLE), "MIDI ball on / off")
+        self.choose("ball:up", -1)
+        self.assertEqual(keycodes.describe_keycode(mc.BALL_HELD), "Drag Action (ball sends keys)")
+        labels = {a.code: a.label for a in self.win.picker._catalog if a.path[0] == MIDI_CATEGORY}
+        self.assertEqual(labels[mc.BALL_HELD], "MIDI ball (while held): set up on the MIDI controls page")
+
+    def test_chosen_before_the_ball_turns_anything_it_leads_to_the_page(self):
+        p = self.panel
+        self.win.show_page("buttons")
+        self.win.selected_col = 0
+        self.win.picker.select("list", "Mouse")
+        self.win._apply_keycode_to_selected(mc.BALL_HELD)  # as "Drag Action": that is what was meant
+        self.assertEqual(self.win.page, "buttons")
+        self.win.picker.select("list", MIDI_CATEGORY)
+        self.win._apply_keycode_to_selected(mc.BALL_HELD)
+        self.assertEqual(self.win.keymap[self.win.current_layer][0], mc.BALL_HELD)
+        self.assertEqual(self.win.page, "midi")
+        self.assertEqual(p.midi_index(), 0)
+        self.assertFalse(p.midi_turn_box.isHidden())
+
+    def test_no_entries_without_a_knob(self):
+        p = self.panel
+        p.remove_midi_control(0)
+        p.remove_midi_control(1)
+        p.add_midi_control(NOTE)
+        self.assertEqual([a.code for a in self.win.picker._catalog if a.path[0] == MIDI_CATEGORY], [UP])
+
+    def test_never_ends_by_itself_when_set_so(self):
+        p = self.panel
+        cfg = p.collect_config_from_ui()
+        cfg.extras.mode_idle_s = 0
+        p.load_config_into_ui(cfg)
+        self.choose("ball:up", 0)
+        self.win._write_single_keycode(0, 0, mc.BALL_TOGGLE)
+        p.refresh_midi()
+        self.assertIn("stays on until you switch it off", p.lbl_midi_ball.text())
 
     def test_the_drag_actions_lists_offer_the_controls(self):
         p = self.panel
@@ -463,6 +540,36 @@ class BallTests(MidiBase):
         p.remove_midi_control(0)
         p.remove_midi_control(1)
         self.assertEqual((box.itemText(0), box.itemText(1)), ("Preset…", before))
+
+
+class WheelRowTests(MidiBase):
+    def choose(self, key, knob):
+        box = self.panel.midi_turn[key]
+        box.setCurrentIndex(box.findData(knob))
+        box.activated.emit(box.currentIndex())
+
+    def test_a_wheel_row_names_its_layer_and_gives_the_wheel_back(self):
+        p = self.panel
+        p.add_midi_set("reaper")
+        self.win.layer_combo.setCurrentIndex(2) if hasattr(self.win, "layer_combo") else None
+        self.win._on_layer_changed(2)
+        p.refresh_midi()
+        self.assertEqual(p.midi_turn_titles["wheel:left"].text(), "Left wheel, layer 2:")
+        self.assertIn("no knob (", p.midi_turn["wheel:left"].itemText(0))  # with what it does now
+        before = (p.cfg.wheels.layers[2].left_mode, p.cfg.wheels.layers[0].left_mode)
+        self.choose("wheel:left", 1)
+        wl = p.cfg.wheels.layers[2]
+        self.assertEqual((wl.left_mode, wl.left_cw, wl.left_ccw), (WHEEL_MODE_CUSTOM_KEYS, UP + 2, UP + 3))
+        self.assertEqual(p.midi_turn["wheel:left"].currentData(), 1)
+        self.assertEqual(p.cfg.wheels.layers[0].left_mode, before[1])  # only this layer
+        self.choose("wheel:left", -1)
+        wl = p.cfg.wheels.layers[2]
+        self.assertEqual((wl.left_mode, wl.left_cw, wl.left_ccw), (0, 0, 0))  # as the base layer again
+        self.win._on_layer_changed(0)
+        p.refresh_midi()
+        self.choose("wheel:right", 0)
+        self.choose("wheel:right", -1)
+        self.assertEqual(p.cfg.wheels.layers[0].right_mode, 2)  # the base layer's own: sideways scrolling
 
 
 class AdeptBallTests(BallTests):

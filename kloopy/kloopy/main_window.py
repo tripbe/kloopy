@@ -1281,6 +1281,7 @@ class MainWindow(
             taphold_names=names,
             layer_action_names=self.layer_action_names,
             midi=self._midi_controls(),
+            midi_ball=self._midi_ball_words(),
         )
 
     def _on_taphold_edited(self) -> None:
@@ -1692,6 +1693,7 @@ class MainWindow(
             self.custom_fw_panel.set_gesture(self.custom_fw_panel.selected_gesture, kc)
             self.picker.note_recent(kc)
             self._refresh_canvas_and_summary()
+            self._after_ball_key(kc)
             return
         target = self.wheel_target()
         if target in ("cw", "ccw"):
@@ -1705,6 +1707,7 @@ class MainWindow(
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
         self.picker.note_recent(kc)
         self._open_taphold_editor_for(kc)
+        self._after_ball_key(kc)
 
     def _open_taphold_editor_for(self, kc: int) -> bool:
         """A button with a tap/hold slot: show that slot on the Tap / Hold page."""

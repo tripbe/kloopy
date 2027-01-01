@@ -342,6 +342,7 @@ def build_catalog(
     has_modes: bool = False,
     has_layer_step: bool = False,
     midi: Optional[MidiControls] = None,
+    midi_ball: Optional[str] = None,
 ) -> List[KeyAction]:
     """Every action the Assign pane offers for this device, in display order.
 
@@ -378,6 +379,15 @@ def build_catalog(
         for i, c in enumerate(midi.slots if midi is not None and has_custom_fw else ())
         for code in midi_controls.keys_of(i, c)
     ]
+    if midi_ball is not None and any(c is not None and c.kind == midi_controls.KNOB for c in (midi.slots if midi else ())):
+        # the drag action under the name one looks for: with it, rolling the ball turns knobs
+        does = midi_ball if midi_ball else "set up on the MIDI controls page"
+        words = "midi ball roll knob drag action trackball"
+        ball = [KeyAction(f"{midi_controls.BALL_HELD_NAME}: {does}", midi_controls.BALL_HELD, (MIDI_CATEGORY, ""), words)]
+        if has_modes:
+            ball.append(KeyAction(f"{midi_controls.BALL_TOGGLE_NAME}: {does}", midi_controls.BALL_TOGGLE,
+                                  (MIDI_CATEGORY, ""), words + " toggle switch"))
+        controls = ball + controls
     special = [
         KeyAction(TRANSPARENT_LABEL, 0x0001, ("Special", ""), "trns pass through use the layer below"),
         KeyAction("Disabled (does nothing)", 0x0000, ("Special", ""), "none no"),
@@ -884,13 +894,14 @@ class KeyPickerWidget(QWidget):
     has_modes: bool = False,
         has_layer_step: bool = False,
         midi: Optional[MidiControls] = None,
+        midi_ball: Optional[str] = None,
     ) -> None:
         self._layer_names = layer_action_names or {}
         self._catalog = build_catalog(
             model, has_custom_fw, layer_names, macro_count, macro_names, taphold_names=taphold_names,
             layer_action_names=self._layer_names, has_ball_keys=has_ball_keys, has_more=has_more,
             has_modes=has_modes,
-            has_layer_step=has_layer_step, midi=midi,
+            has_layer_step=has_layer_step, midi=midi, midi_ball=midi_ball,
         )
         if self._only is not None:
             self._catalog = [a for a in self._catalog if self._only(a.code) is None]

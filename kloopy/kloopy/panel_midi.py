@@ -7,7 +7,7 @@ no room for them, so the window keeps them for this trackball (MainWindow, midi_
 from __future__ import annotations
 
 import copy
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtWidgets import (
@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 
 from . import midi_controls
 from .basic_ui import CARD_STYLE, MAIN_STYLE, WrappedLabel, heading, muted
+from .custom_channel import WHEEL_MODE_CUSTOM_KEYS, describe_wheel_turn
 from .dragged import drag_label
 from .explain import HelpButton
 from .help_window import MIDI_CONTROLS
@@ -93,6 +94,7 @@ class MidiPanelMixin:
     store_midi_names: Optional[Callable[[Dict[int, str]], None]] = None
     midi_used: Optional[Callable[[int], List[str]]] = None            # where a control is used, in words
     midi_key_for: Optional[Callable[[int], Optional[int]]] = None     # a dropped knob: the key for one direction
+    midi_ball_starts: Optional[Callable[[], List[str]]] = None         # what makes the ball turn the knobs, in words
     midi_dead: Optional[Callable[[], List[str]]] = None               # what points to a control that isn't there
     _midi_rows: List[int] = []  # the control of each list row
 
@@ -335,6 +337,9 @@ class MidiPanelMixin:
         self.midi_relative.currentIndexChanged.connect(self._midi_edited)
         v.addLayout(form)
         v.addWidget(_line())
+        v.addWidget(self._build_midi_turn())  # what one looks for first: above Test, in view without scrolling
+        self.midi_turn_line = _line()
+        v.addWidget(self.midi_turn_line)
         test = QHBoxLayout()
         test.addWidget(QLabel("<b>Test:</b>"))
         self.btn_midi_up = QPushButton()
@@ -357,30 +362,104 @@ class MidiPanelMixin:
         used.addWidget(self.btn_midi_remove, alignment=Qt.AlignmentFlag.AlignTop)
         v.addLayout(used)
         use = QHBoxLayout()
-        self.btn_midi_wheel = QPushButton("Turn it with…")
-        self.btn_midi_wheel.setToolTip("A wheel, or the ball while you hold a button")
-        menu = QMenu(self.btn_midi_wheel)
-        self.midi_on_wheels = [
-            menu.addAction("Left wheel, on this layer", lambda: self.midiUseRequested.emit("wheel:left", self.midi_index())),
-            menu.addAction("Right wheel, on this layer", lambda: self.midiUseRequested.emit("wheel:right", self.midi_index()))]
-        menu.addAction("The ball, rolled up and down (Drag Action)",
-                       lambda: self.midiUseRequested.emit("ball:up", self.midi_index()))
-        menu.addAction("The ball, rolled left and right (Drag Action)",
-                       lambda: self.midiUseRequested.emit("ball:left", self.midi_index()))
-        self.btn_midi_wheel.setMenu(menu)
-        self.btn_midi_buttons = QPushButton("Buttons…")
+        self.btn_midi_buttons = QPushButton("On a button…")
         self.btn_midi_buttons.setToolTip("Open the Buttons page with this control chosen")
         self.btn_midi_buttons.clicked.connect(lambda: self.midiUseRequested.emit("buttons", self.midi_index()))
-        self.btn_midi_gestures = QPushButton("Gestures…")
+        self.btn_midi_gestures = QPushButton("On a gesture…")
         self.btn_midi_gestures.setToolTip("Open the Gestures page with this control chosen")
         self.btn_midi_gestures.clicked.connect(lambda: self.midiUseRequested.emit("gestures", self.midi_index()))
-        for btn in (self.btn_midi_wheel, self.btn_midi_buttons, self.btn_midi_gestures):
+        for btn in (self.btn_midi_buttons, self.btn_midi_gestures):
             use.addWidget(btn)
         use.addStretch(1)
         v.addLayout(use)
         self.lbl_midi_how = _hint("")
         v.addWidget(self.lbl_midi_how)
         return box
+
+    def _build_midi_turn(self) -> QWidget:
+        """What turns the knobs, always in view: each wheel and each way of the ball shows its knob and can
+        get another one or none; below, what makes the ball turn them."""
+        box = self.midi_turn_box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(QLabel("<b>Turn it with:</b>"))
+        form = self.midi_turn_form = QFormLayout()
+        self.midi_turn: Dict[str, QComboBox] = {}
+        self.midi_turn_titles: Dict[str, QLabel] = {}
+        for key, tip in (("wheel:left", "Turning the left wheel, on the layer chosen above the picture"),
+                         ("wheel:right", "Turning the right wheel, on the layer chosen above the picture"),
+                         ("ball:up", "Rolling the ball up and down, while a button for it is held or switched on"),
+                         ("ball:left", "Rolling the ball left and right, while a button for it is held or switched on")):
+            cmb = QComboBox()
+            cmb.setToolTip(tip)
+            cmb.setMinimumContentsLength(12)
+            cmb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cmb.activated.connect(lambda _i, k=key, c=cmb: self.midiTurnRequested.emit(k, c.currentData()))
+            title = QLabel()
+            title.setBuddy(cmb)
+            form.addRow(title, cmb)  # as wide as the page lets it: the names are the user's
+            self.midi_turn[key], self.midi_turn_titles[key] = cmb, title
+        v.addLayout(form)
+        ball = QHBoxLayout()
+        self.lbl_midi_ball = WrappedLabel()
+        ball.addWidget(self.lbl_midi_ball, stretch=1)
+        self.btn_midi_ball = QPushButton("Choose a button…")
+        self.btn_midi_ball.setToolTip("Open the Buttons page: “MIDI ball (while held)” and “MIDI ball on / off” are on top of "
+                                      "the group “MIDI controls”")
+        self.btn_midi_ball.clicked.connect(self.midiBallButtonRequested.emit)
+        ball.addWidget(self.btn_midi_ball, alignment=Qt.AlignmentFlag.AlignTop)
+        v.addLayout(ball)
+        return box
+
+    def _midi_wheel_knob(self, side: str) -> Tuple[Optional[int], str]:
+        """(the knob this wheel turns on the layer shown, what it does otherwise in a word or two)."""
+        layer = max(0, min(7, getattr(self, "_current_layer", 0)))
+        wl = self.cfg.wheels.layers[layer]
+        knob = None
+        if getattr(wl, f"{side}_mode") == WHEEL_MODE_CUSTOM_KEYS:
+            knob = midi_controls.knob_of_pair(getattr(wl, f"{side}_cw"), getattr(wl, f"{side}_ccw"), self.cfg.midi)
+        return knob, describe_wheel_turn(self.cfg, layer, side == "right")[0]
+
+    def _show_midi_turn(self) -> None:
+        if not self._has_midi or self.cfg.midi is None:
+            return
+        slots, here = self.cfg.midi.slots, self.midi_index()
+        wheels = bool(getattr(self, "_model_wheels", True))
+        layer = max(0, min(7, getattr(self, "_current_layer", 0)))
+        up_down, sideways = midi_controls.ball_knobs(self.cfg.extras.drag_action_keys, self.cfg.midi)
+        keys = (list(self.cfg.extras.drag_action_keys) + [0] * 4)[:4]
+        now = {"ball:up": (up_down, "other keys" if keys[0] or keys[1] else ""),
+               "ball:left": (sideways, "other keys" if keys[2] or keys[3] else "")}
+        for side in ("left", "right"):
+            now[f"wheel:{side}"] = self._midi_wheel_knob(side) if wheels else (None, "")
+            self.midi_turn_titles[f"wheel:{side}"].setText(f"{side.capitalize()} wheel, layer {layer}:")
+            self.midi_turn_form.setRowVisible(self.midi_turn_titles[f"wheel:{side}"], wheels)
+        self.midi_turn_titles["ball:up"].setText(f"Ball {midi_controls.BALL_UP_DOWN}:")
+        self.midi_turn_titles["ball:left"].setText(f"Ball {midi_controls.BALL_LEFT_RIGHT}:")
+        for key, cmb in self.midi_turn.items():
+            knob, other = now[key]
+            cmb.blockSignals(True)
+            cmb.clear()
+            cmb.addItem("no knob" + (f" ({other})" if other and knob is None else ""), -1)
+            for i, c in enumerate(slots):
+                if c is not None and c.kind == KNOB:
+                    cmb.addItem((c.name or f"MIDI {i + 1}") + (" (this knob)" if i == here else ""), i)
+            cmb.setCurrentIndex(max(0, cmb.findData(-1 if knob is None else knob)))
+            cmb.blockSignals(False)
+        starts = self.midi_ball_starts() if self.midi_ball_starts is not None else []
+        on_ball = up_down is not None or sideways is not None
+        if not on_ball:
+            text = "The ball turns a knob while a button for it is held, or after one switched it on."
+        elif not starts:
+            text = "<b>No button starts the ball yet.</b> Give one “MIDI ball (while held)” or “MIDI ball on / off”."
+        else:
+            text = "The ball turns them with: " + "; ".join(starts) + "."
+            if any("on / off" in s for s in starts):
+                rest = self.cfg.extras.mode_idle_s
+                text += (f" Switched on, it ends by itself after {rest} s at rest (Pointer & Scrolling)." if rest
+                         else " Switched on, it stays on until you switch it off.")
+        self.lbl_midi_ball.setText(text)
+        self.btn_midi_ball.setText("Choose a button…" if not starts else "Another button…")
 
     @staticmethod
     def _midi_row(form: QFormLayout, label: str, layout) -> QWidget:
@@ -462,9 +541,8 @@ class MidiPanelMixin:
             self.midi_form.setRowVisible(row, on)
         self.btn_midi_up.setText(f"Send {midi_controls.UP_SIGN} up" if knob else "Send it once")
         self.btn_midi_down.setVisible(knob)
-        self.btn_midi_wheel.setVisible(knob)
-        for action in self.midi_on_wheels:
-            action.setVisible(getattr(self, "_model_wheels", True))
+        self.midi_turn_box.setVisible(knob)
+        self.midi_turn_line.setVisible(knob)
         self._show_midi_use()
 
     def _show_midi_use(self) -> None:
@@ -477,6 +555,7 @@ class MidiPanelMixin:
         c, index = self._midi_current(), self.midi_index()
         if c is None:
             return
+        self._show_midi_turn()
         used = self.midi_used(index) if self.midi_used is not None else []
         self.lbl_midi_used.setText("<b>Used on:</b> " + ("; ".join(used) if used else "not used yet"))
         name = c.name or f"MIDI {index + 1}"
