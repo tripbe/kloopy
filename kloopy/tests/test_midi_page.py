@@ -6,6 +6,7 @@ from unittest import mock
 
 import safe_env  # noqa: F401  before kloopy
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QLabel, QScrollArea
 from test_saving import Base
 
 import test_saving
@@ -121,6 +122,26 @@ class PageTests(MidiBase):
         self.answers.append(test_saving.SAVE)
         self.assertTrue(self.win._confirm_unsaved("closing"))
         self.assertEqual(self.on_trackball().slots[0].kind, NOTE)
+
+    def test_it_fits_and_save_stays_in_view(self):
+        p = self.panel
+        for size in ((1360, 860), (1280, 720), (1100, 640)):
+            self.win.resize(*size)
+            self.win.show()
+            for filled in (False, True):
+                if filled:
+                    p.add_midi_set("reaper")
+                self.app.processEvents()
+                where = f"{size} {'with controls' if filled else 'empty'}"
+                page = self.win.right_tabs.currentWidget()
+                self.assertFalse(isinstance(page, QScrollArea), where)
+                self.assertFalse(p.midi_scroll.horizontalScrollBar().isVisible(), where)
+                self.assertLessEqual(p.midi_page.minimumSizeHint().width(), 530, where)
+                for btn in (p.btn_midi_done, p.btn_midi_cancel):
+                    self.assertEqual(btn.visibleRegion().boundingRect().size(), btn.size(), where)
+                self.assertEqual(p.midi_list.visibleRegion().boundingRect().height(), p.midi_list.height(), where)
+            p.discard_changes(["midi"])
+        self.win.hide()
 
     def test_basic_mode_has_no_page(self):
         self.win.set_ui_mode(BASIC)
@@ -345,6 +366,43 @@ class UseTests(MidiBase):
         self.assertIn("Pan is used on", clicked[0])
         self.assertEqual(len(clicked), 3)
 
+    def test_drag_actions_and_slots_count_as_uses(self):
+        p = self.panel
+        cfg = p.collect_config_from_ui()
+        cfg.extras.drag_action_keys[1] = UP + 1
+        cfg.taphold[2].hold = UP + 2
+        p.load_config_into_ui(cfg)
+        self.assertTrue(self.win._save_taphold())
+        before = self.client.read_taphold(2).hold
+        self.assertEqual(before, UP + 2)
+        self.assertEqual(self.win._uses_of_midi(0), ["a drag action (▼)"])
+        self.assertEqual(self.win._uses_of_midi(1), ["tap/hold slot 3 (▲)"])
+        p.remove_midi_control(0)
+        p.remove_midi_control(1)
+        self.assertEqual(len(self.win._dead_midi_uses()), 2)
+        p.btn_midi_clear.click()
+        self.assertEqual(self.win._dead_midi_uses(), [])
+        self.assertEqual((p.cfg.extras.drag_action_keys[1], p.cfg.taphold[2].hold), (0, 0))
+        # the slot is a draft: it waits for Save Slots, and the trackball still has what it had
+        self.assertIn("taphold", p.dirty_parts())
+        self.assertIn("tap/hold slots", self.win._drafts())
+        self.assertTrue(p.btn_th_done.isEnabled())
+        self.assertEqual(self.client.read_taphold(2).hold, before)
+        p.btn_th_done.click()
+        self.assertEqual(self.client.read_taphold(2).hold, 0)
+
+    def test_the_slot_picker_offers_the_group(self):
+        seen = []
+
+        def run(dlg):
+            from kloopy.picker import KeyPickerWidget
+            seen.extend(a.label for a in dlg.findChild(KeyPickerWidget)._catalog if a.path[0] == MIDI_CATEGORY)
+            return 0
+
+        with mock.patch("kloopy.main_window.QDialog.exec", run):
+            self.assertIsNone(self.win._pick_keycode_dialog("Slot 1"))
+        self.assertIn("Volume ▲", seen)
+
     def test_remove_unused_asks_nothing(self):
         self.panel.show_midi_control(3)
         with mock.patch.object(QMessageBox, "exec") as box:
@@ -366,6 +424,8 @@ class NoMidiTests(MidiBase):
         self.assertEqual(p.add_midi_control(KNOB), -1)
         self.assertFalse(p.test_midi_control(mc.TEST_UP))
         self.assertFalse([a for a in self.win.picker._catalog if a.path[0] == MIDI_CATEGORY])
+        text = " ".join(lbl.text() for lbl in p.midi_stack.widget(0).findChildren(QLabel))
+        self.assertLess(text.index("ready-made kind"), text.index("build your own"))
         p.btn_midi_firmware.click()
         self.assertEqual(self.win.page, "firmware")
 
