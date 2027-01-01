@@ -249,8 +249,10 @@ def run_hud_settings(qt_args) -> int:
     os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
     from PyQt6.QtWidgets import QApplication
 
-    from .hud import instance_name
+    from .hud import install_error_log, instance_name
     from .hud_settings_dialog import HudSettingsDialog
+
+    install_error_log("the gesture guide's settings window")
     from .single_window import bring_to_front, claim
 
     app = QApplication([sys.argv[0], *qt_args])
@@ -375,11 +377,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Put a saved profile on the trackball, after a backup, in Kloopy's window (the gesture guide's "
         "menu uses this). FILE is its file name in the profiles folder, without a path",
     )
+    parser.add_argument("--selftest", action="store_true", help=argparse.SUPPRESS)  # selftest.py: does this build work
     # Unknown options are left for Qt (e.g. -style fusion, -platform offscreen)
     args, qt_args = parser.parse_known_args(argv)
     bad = [a for a in qt_args if a.startswith("--")]
     if bad:
         parser.error(f"unrecognized arguments: {' '.join(bad)}")
+    if args.selftest:
+        from .selftest import run as run_selftest
+
+        return run_selftest(qt_args)
 
     if args.drag_scroll:
         return run_cli_runtime(RT_TARGET_DRAG_SCROLL, args.drag_scroll, device_id=args.device)
@@ -463,7 +470,11 @@ def main(argv: list[str] | None = None) -> int:
         win.show()
         if "mode" not in ProfileStore().load_ui_state():  # first start, or first after the update
             QTimer.singleShot(0, win.ask_ui_mode)
+    from .guide_news import GuideNews
+
+    news = GuideNews()
     code = app.exec()
+    news.close()
     wheel_guard.remove(app)
     return code
 

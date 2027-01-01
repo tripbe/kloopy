@@ -16,6 +16,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
 
 from .custom_channel import WheelLayerConfig
+from .firmware_list import running_options
 from .handedness import (
     LayerDefaults, can_mirror, is_old_left_layer, layer_defaults, left_layer_to_base, mirror_profile, mirror_row,
     mirror_wheel,
@@ -93,7 +94,13 @@ class LeftHandMixin:
         if layer == 1 and self._starts_on_layer_1():  # the base layer: it can't be empty
             old = layer_defaults(self.model, 1, False, stock=True)
             return old._replace(wheel=mirror_wheel(layer_defaults(self.model, 0, False).wheel))
-        return layer_defaults(self.model, layer, hw is not None and hw.mirrored, stock=not self._has_custom_fw)
+        return self._shipped(layer, hw is not None and hw.mirrored)
+
+    def _shipped(self, layer: int, left: bool = False) -> LayerDefaults:
+        """The layer as the firmware on the trackball ships it."""
+        options = running_options(self.model, self.custom_fw_panel.telemetry) if self._has_custom_fw else {}
+        return layer_defaults(self.model, layer, left, stock=not self._has_custom_fw,
+                              click_gesture=bool(options.get("nano_click_gesture")))
 
     def _default_layer_name(self, layer: int) -> str:
         return self._layer_defaults(layer).name

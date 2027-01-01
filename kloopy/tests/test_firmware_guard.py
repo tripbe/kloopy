@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: F401  before kloopy
+
 HERE = Path(__file__).resolve().parent
 COMMON = HERE.parents[1] / "firmware" / "common"
 CC = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
@@ -27,7 +29,7 @@ class FirmwareGuardTests(unittest.TestCase):
     def test_bootguard_and_taphold(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
-            for name in ("pk_bootguard.c", "pk_bootguard.h", "pk_taphold.c", "pk_taphold.h", "pk_events.h"):
+            for name in ("pk_bootguard.c", "pk_bootguard.h", "pk_taphold.c", "pk_taphold.h", "pk_events.h", "pk_terminal.c", "pk_terminal.h"):
                 shutil.copy(COMMON / name, t / name)
             shutil.copy(HERE / "firmware" / "qmk_stub.h", t / "qmk_stub.h")
             shutil.copy(HERE / "firmware" / "test_guard.c", t / "test_guard.c")
@@ -38,7 +40,7 @@ class FirmwareGuardTests(unittest.TestCase):
             build = subprocess.run(
                 [CC, "-std=c11", "-Wall", "-Werror", "-Wno-unused-function", "-DPK_OPT_GESTURE_EVENTS=0", "-I", str(t),
                  '-DQMK_KEYBOARD_H="ploopy_kde.h"', "-o", str(exe),
-                 str(t / "test_guard.c"), str(t / "pk_bootguard.c"), str(t / "pk_taphold.c")],
+                 str(t / "test_guard.c"), str(t / "pk_bootguard.c"), str(t / "pk_taphold.c"), str(t / "pk_terminal.c")],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)

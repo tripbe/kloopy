@@ -15,9 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtCore import Qt  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hud, hud_apps  # noqa: E402
 from kloopy import hud_link  # noqa: E402
-from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.hud_apps import AppLayerChoice, AppRules, rules_from_dict  # noqa: E402
@@ -147,6 +147,22 @@ class ControllerTests(unittest.TestCase):
         self.dev.active_layer = self.link.active_layer = 1  # the user switched with a button
         self.ctl.app_in_front(("firefox",))
         self.assertEqual(self.dev.active_layer, 1)
+
+    def test_an_ignored_program_changes_nothing(self):
+        from dataclasses import replace
+
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_in_front(("io.github.tripbe.kloopy", "Kloopy"))  # as macOS says it; ignored from the start
+        self.assertEqual(self.dev.active_layer, 3)  # not back to `otherwise`
+        self.ctl.app_in_front(("firefox",))
+        self.assertEqual(self.dev.active_layer, 0)  # the guide still knows that it switched
+        self.ctl.app_in_front(("vlc",))
+        self.ctl.app_rules = replace(self.ctl.app_rules, ignore=())  # the list can be emptied
+        self.ctl.app_in_front(("kloopy",))
+        self.assertEqual(self.dev.active_layer, 0)
+        self.ctl.app_rules = replace(self.ctl.app_rules, ignore=("vlc",))  # its own layer counts more
+        self.ctl.app_in_front(("vlc",))
+        self.assertEqual(self.dev.active_layer, 3)
 
     def test_never_during_a_gesture(self):
         self.dev.simulate_gesture([(30, 0, 0)])
@@ -393,29 +409,39 @@ class AskTests(unittest.TestCase):
         self.assertFalse(self.prompt().asking())
 
 
+class FakeReader:
+    """Stands in for a LinkReader: submitted commands wait until a test runs them, in its order."""
+
+    def __init__(self):
+        self.commands, self.quick = [], False
+
+    def submit(self, command):
+        self.commands.append(command)
+        return len(self.commands)
+
+
 class ThreadedSwitchTests(unittest.TestCase):
-    """A trackball with a reader thread is switched over an own connection, in a thread. Fast
-    Alt+Tab: at most one switch per trackball at a time, then a new decision from the newest
-    app. The threads are run here by hand, in the order a test chooses."""
+    """A trackball with a reader thread is switched on that thread's connection (one per
+    trackball). Fast Alt+Tab: at most one switch per trackball at a time, then a new decision
+    from the newest app. The commands are run here by hand, in the order a test chooses."""
 
     def setUp(self):
         ControllerTests.setUp(self)
-        self.ctl.readers["mock"] = mock.Mock()  # as if a reader thread owned the device
+        self.reader = FakeReader()
+        self.ctl.readers["mock"] = self.reader  # as if a reader thread owned the device
         self.addCleanup(self.ctl.readers.pop, "mock", None)
-        self.threads = []
-        p1 = mock.patch.object(hud.threading, "Thread",
-                               lambda target, daemon=True: mock.Mock(start=lambda: self.threads.append(target)))
-        p2 = mock.patch.object(hud_apps, "switch_layer", self.fake_switch)
-        for p in (p1, p2):
-            p.start()
-            self.addCleanup(p.stop)
-
-    def fake_switch(self, layer, path):
-        self.dev.active_layer = layer
-        return True, ""
+        self.threads = self.reader.commands
+        self.tokens = 0
 
     def run_next(self):
-        self.threads.pop(0)()
+        command = self.threads.pop(0)
+        self.tokens += 1
+        token = min(t for (k, t) in self.ctl._commands if k == "mock")
+        try:
+            ok, text = command(self.link)
+        except Exception as exc:
+            ok, text = False, str(exc)
+        self.ctl._on_reader_done("mock", token, ok, text)
 
     def test_newest_app_wins(self):
         self.ctl.app_in_front(("vlc",))
@@ -439,7 +465,7 @@ class ThreadedSwitchTests(unittest.TestCase):
         self.assertEqual(self.threads, [])
 
     def test_a_failed_switch_frees_the_trackball(self):
-        with mock.patch.object(hud_apps, "switch_layer", lambda layer, path: (False, "gone")):
+        with mock.patch.object(self.link.client, "set_runtime", side_effect=OSError("gone")):
             self.ctl.app_in_front(("vlc",))
             self.run_next()
         self.ctl.app_in_front(("org.kde.konsole",))
@@ -534,6 +560,16 @@ class SavingTests(unittest.TestCase):
             self.assertFalse(ha.switching_wanted(path.with_name("missing.json")))
             ha.save_rules(ha.AppRules({"../x": 1, "vlc": 99}, 0), path)
             self.assertEqual(ha.load_rules(path).apps, {})
+
+    def test_the_ignore_list(self):
+        self.assertEqual(rules_from_dict({}).ignore, ("kloopy",))  # also in files from before the list
+        self.assertEqual(rules_from_dict({"ignore": "vlc"}).ignore, ("kloopy",))
+        self.assertEqual(rules_from_dict({"ignore": []}).ignore, ())
+        self.assertEqual(rules_from_dict({"ignore": ["KRunner", "krunner", 3, "a b", "x"]}).ignore, ("krunner", "x"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app_layers.json"
+            hud_apps.save_rules(AppRules(apps={"vlc": 3}, ignore=("krunner",)), path)
+            self.assertEqual(hud_apps.load_rules(path).ignore, ("krunner",))
 
     def test_ask_and_message_have_safe_defaults(self):
         from kloopy.hud_apps import rules_from_dict

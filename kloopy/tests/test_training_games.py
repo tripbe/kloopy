@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PyQt6.QtCore import QPointF, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_training_window as ttw  # noqa: E402
 from kloopy import training, training_games as tg, training_stats  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402

@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import re
 import secrets
 import unicodedata
@@ -269,7 +268,7 @@ def forget() -> None:
 
 def save_own(theme: ThemeFile, theme_id: str = "") -> str:
     """Write one of the user's own themes (a new id unless `theme_id` is one) and return its id."""
-    from .platform_support import make_private
+    from .platform_support import make_private, write_file
 
     check_name(theme.name)
     if not is_own(theme_id):
@@ -282,9 +281,7 @@ def save_own(theme: ThemeFile, theme_id: str = "") -> str:
     make_private(path.parent)
     text = theme.to_json()
     parse(text.encode("utf-8"))  # what is written must read back
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, text)
     _cache.pop(theme_id, None)
     return theme_id
 

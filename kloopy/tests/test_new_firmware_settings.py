@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_preview_mode as base
 from PyQt6.QtWidgets import QMessageBox
 from tests_support import linux_key_names
@@ -44,6 +45,7 @@ class NewSettingsTests(unittest.TestCase):
         p = self.panel
         self.assertEqual((p.spn_vertical.value(), p.spn_acc_smooth.text()), (100, "off"))
         self.assertTrue(p.spn_vertical.isVisibleTo(self.win) and p.spn_acc_smooth.isVisibleTo(self.win))
+        self.assertTrue(p.lbl_vertical.isVisibleTo(self.win))
         p.chk_accel_en.setChecked(False)
         self.assertFalse(p.spn_acc_smooth.isEnabled())
         p.chk_accel_en.setChecked(True)

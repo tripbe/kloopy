@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import linux_key_names, qt_app
 
 from kloopy import keyboard_layouts as kl

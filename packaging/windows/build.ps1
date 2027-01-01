@@ -131,6 +131,11 @@ $appDir = Join-Path $Build "dist\Kloopy"
 
 Write-Step "Smoke test of the frozen app"
 Invoke-Checked (Join-Path $appDir "kloopy-cli.exe") @("--help") | Out-Null
+# Window, gesture guide and data with a simulated trackball: first with its output, then as people start it
+Invoke-Checked (Join-Path $appDir "kloopy-cli.exe") @("--selftest")
+$windowed = Start-Process (Join-Path $appDir "Kloopy.exe") -ArgumentList "--selftest" -PassThru
+if (-not $windowed.WaitForExit(180000)) { $windowed.Kill(); throw "Kloopy.exe --selftest hangs" }
+if ($windowed.ExitCode -ne 0) { throw "Kloopy.exe --selftest failed (exit code $($windowed.ExitCode))" }
 foreach ($f in @("_internal\firmware\targets.json", "_internal\firmware\variants.json",
                  "_internal\firmware\prebuilt\README.md",
                  "_internal\firmware\prebuilt\SHA256SUMS",

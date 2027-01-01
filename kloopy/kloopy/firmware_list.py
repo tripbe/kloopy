@@ -197,7 +197,8 @@ def running_options(model: DeviceModel, tel) -> Dict[str, fb.OptionValue]:
             out = dict(recipe.normalized(model).options)
     if tel.build_flags is not None:  # what it says itself counts
         out.update(hires_scroll=bool(tel.build_flags & 1), matrix_test=bool(tel.build_flags & 2),
-                   nkro=bool(tel.build_flags & 4), console=bool(tel.build_flags & 8))
+                   nkro=bool(tel.build_flags & 4), console=bool(tel.build_flags & 8),
+                   terminal=tel.has_terminal)
         if tel.build_layer_count:
             out["layer_count"] = tel.build_layer_count
     if tel.caps2 is not None:

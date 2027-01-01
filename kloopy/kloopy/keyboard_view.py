@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 
 from .dragged import KEYCODE_MIME, run_drag
 from .keyboard_layouts import ISO_KEY, LAYOUTS, US, key_signs, known, meant_code
+from .part_focus import PartFocus
 from .keycodes import QK_LALT, QK_LCTL, QK_LGUI, QK_LSFT, describe_keycode, key_name
 from .plain_text import plain
 
@@ -135,7 +136,7 @@ def _for_layout(keys: List[Key], layout: str) -> List[Key]:
 MOD_KEYS = {QK_LCTL: 0xE0, QK_LSFT: 0xE1, QK_LALT: 0xE2, QK_LGUI: 0xE3}  # the right-hand keys: + 4
 
 
-class KeyboardView(QWidget):
+class KeyboardView(PartFocus, QWidget):
     """The drawn keyboard. keyClicked(code) carries the plain key; the page adds modifiers."""
 
     keyClicked = pyqtSignal(int)
@@ -156,6 +157,7 @@ class KeyboardView(QWidget):
         self.draggable = True
         self.combine = lambda code: code  # the page adds its modifier switches
         self.setMouseTracking(True)
+        self.init_part_focus("Keyboard")
         sp = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         sp.setHeightForWidth(True)
         self.setSizePolicy(sp)
@@ -269,7 +271,22 @@ class KeyboardView(QWidget):
                 p.setFont(font)
             else:
                 p.drawText(r, Qt.AlignmentFlag.AlignCenter, k.label)
+        self.paint_focus_ring(p)
         p.end()
+
+    # ---- keyboard use (PartFocus): a part is the key's place in keys() --------
+    def parts(self) -> Dict[int, QRectF]:
+        return {n: self._rect(k) for n, k in enumerate(self.keys())}
+
+    def first_part(self) -> Optional[int]:
+        return next((n for n, k in enumerate(self.keys()) if k.code == self._current_key), 0)
+
+    def part_text(self, part: int) -> str:
+        key = self.keys()[part]
+        return plain(describe_keycode(key.code)) + (", held" if key.code in self._held else "")
+
+    def choose_part(self, part: int) -> None:
+        self.keyClicked.emit(self.keys()[part].code)
 
     # ---- mouse -------------------------------------------------------------
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802

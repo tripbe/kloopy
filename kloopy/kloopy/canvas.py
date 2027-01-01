@@ -19,11 +19,13 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
+from .custom_channel import GESTURE_DIRECTIONS
 from .glyphs import CW
 from .devices import GESTURE_ARROWS, DeviceModel, MODEL_APLUS
 from .keycodes import action_label, format_keycode, short_button_label, user_action_name
 from .basic_ui import basic_button_label
 from .dragged import KEYCODE_MIME, drag_label, dropped_cell, dropped_code, far_enough  # noqa: F401
+from .part_focus import PartFocus, way_name
 
 
 def wrap_name(text: str, fm: QFontMetricsF, width: float, max_lines: int) -> List[str]:
@@ -84,7 +86,10 @@ def _toward(a: Tuple[float, float], b: Tuple[float, float], dist: float) -> Tupl
     return (a[0] + dx * t, a[1] + dy * t)
 
 
-class TrackballCanvas(QWidget):
+BALL = -2  # the ball, as a part the keyboard can go to
+
+
+class TrackballCanvas(PartFocus, QWidget):
     """Clickable diagram of the Ploopy A+ (8 buttons) or Ploopy Adept (6 buttons)."""
 
     buttonSelected = pyqtSignal(int)  # emits matrix col 0..(cols-1)
@@ -104,6 +109,7 @@ class TrackballCanvas(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
+        self.init_part_focus("Buttons of the trackball")
 
         self.movable = False  # buttons can be dragged
         self._press: Optional[Tuple[int, QPointF]] = None
@@ -1018,7 +1024,52 @@ class TrackballCanvas(QWidget):
                 code_txt = code_txt[: max_chars - 1] + "…"
             painter.drawText(code_rect, Qt.AlignmentFlag.AlignCenter, code_txt)
 
+        self.paint_focus_ring(painter)
         painter.end()
+
+    # ---- keyboard use (PartFocus) -------------------------------------------
+    def parts(self) -> Dict[int, QRectF]:
+        found = {col: shape.boundingRect() for col, shape in self._hit_shapes.items()}
+        if self._ball_clickable and self._ball_geom is not None:
+            c, r = self._ball_geom
+            found[BALL] = QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
+        return found
+
+    def first_part(self) -> Optional[int]:
+        return self._selected_col if self._selected_col in self._hit_shapes else min(self._hit_shapes, default=None)
+
+    def part_outline(self, part: int) -> QPainterPath:
+        if part != BALL:
+            return self._hit_shapes[part]
+        path = QPainterPath()
+        path.addEllipse(self.parts()[BALL])
+        return path
+
+    def part_text(self, part: int) -> str:
+        if part == BALL:
+            return f"Trackball. {self._ball_hint}".strip()
+        code = self._below[part] if self.is_inherited(part) else self._keycodes[part]
+        first = self._model.gesture_cells_col
+        what = f"Gesture {way_name(GESTURE_DIRECTIONS[part - first][2])}" if 0 <= first <= part else f"Button {part + 1}"
+        name = (getattr(self, "_button_names", {}).get(part) or user_action_name(code)
+                or (getattr(self, "_label_overrides", {}).get(code) or "").replace("\n", " ")
+                or ("nothing" if code in (0, 1) else action_label(code)[0]))
+        return f"{what}: {name}" + (", selected" if part == self._selected_col else "")
+
+    def choose_part(self, part: int) -> None:
+        if part == BALL:
+            self.ballClicked.emit()
+            return
+        self._selected_col = part
+        self.update()
+        self.buttonSelected.emit(part)
+
+    def part_menu(self, part: int) -> bool:
+        if part == BALL:
+            return False
+        self.choose_part(part)
+        self.menuRequested.emit(part, self.mapToGlobal(self._hit_shapes[part].boundingRect().center().toPoint()))
+        return True
 
     def is_inherited(self, col: int) -> bool:
         """This button is transparent on the layer shown, and the picture shows what lies below."""
@@ -1167,15 +1218,16 @@ class TrackballCanvas(QWidget):
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
         """Right-click, or the menu key for the selected button."""
-        by_mouse = event.reason() == event.Reason.Mouse
-        col = self._hit_test(QPointF(event.pos())) if by_mouse else self._selected_col
-        if col is None or col not in self._hit_shapes:
+        if event.reason() != event.Reason.Mouse:
+            self.open_part_menu()
+            return
+        col = self._hit_test(QPointF(event.pos()))
+        if col is None:
             return
         self._selected_col = col
         self.update()
         self.buttonSelected.emit(col)
-        pos = event.pos() if by_mouse else self._hit_shapes[col].boundingRect().center().toPoint()
-        self.menuRequested.emit(col, self.mapToGlobal(pos))
+        self.menuRequested.emit(col, self.mapToGlobal(event.pos()))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         self._press = None

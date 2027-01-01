@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app
 
 from kloopy import own_names  # noqa: E402

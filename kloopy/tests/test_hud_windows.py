@@ -25,6 +25,7 @@ sys.path.insert(0, sys.argv[1])
 from PyQt6.QtCore import QPoint, QTimer
 from PyQt6.QtWidgets import QApplication
 app = QApplication([])
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hud
 u = ctypes.WinDLL("user32", use_last_error=True)
 u.GetWindowLongPtrW.restype = ctypes.c_ssize_t

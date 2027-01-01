@@ -311,10 +311,10 @@
       "fade": true,
       "pulse": {
         "style": "off",
-        "drag_scroll": true,
+        "drag_scroll": false,
         "gesture": false,
         "layers": false,
-        "sniper": true,
+        "sniper": false,
         "speed": "normal"
       },
       "idle_timeout_sec": 0,
@@ -355,7 +355,63 @@
       ],
       "gesture_color": "#eb9c05",
       "drag_scroll_color": "#0ee8eb",
-      "blink_color": "#eb058c"
+      "blink_color": "#eb058c",
+      "exact_colors": {
+        "layers": [
+          [
+            150,
+            230
+          ],
+          [
+            85,
+            240
+          ],
+          [
+            0,
+            245
+          ],
+          [
+            195,
+            220
+          ],
+          [
+            128,
+            240
+          ],
+          [
+            28,
+            245
+          ],
+          [
+            115,
+            220
+          ],
+          [
+            230,
+            220
+          ]
+        ],
+        "gesture": [
+          28,
+          250
+        ],
+        "drag_scroll": [
+          128,
+          240
+        ],
+        "blink": [
+          230,
+          250
+        ],
+        "sniper": [
+          0,
+          0
+        ],
+        "caps_lock": [
+          43,
+          255
+        ]
+      }
     },
     "hardware": {
       "left_handed": false,

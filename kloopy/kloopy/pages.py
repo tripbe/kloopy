@@ -362,13 +362,15 @@ class PagesMixin:
         self._show_picture()
         moved, other = self._place_picker(), self._sync_selection()
         if moved or other:
-            self._refresh_canvas_and_summary()
-        self._update_expert_note()
+            self._refresh_canvas_and_summary()  # with the note and basic mode's parts
+        else:
+            self._update_expert_note()
         self._refresh_stuck_row()
         self.experimental_note.setVisible(self.model.experimental and self.page not in COMPUTER_PAGES)
         if self.page == "gestures":
             self._show_guide_choice()
-        self._refresh_basic()
+        if not (moved or other):
+            self._refresh_basic()
         if self.page == "profiles":
             self._offer_copy()
 
@@ -613,8 +615,10 @@ class PagesMixin:
             return
         self.ui_mode = mode
         self.profile_store.update_ui_state(mode=mode)
+        shown = self.refreshes
         self._refresh_pages()
-        self._refresh_canvas_and_summary()
+        if self.refreshes == shown:  # else the change of page has done it, at the end
+            self._refresh_canvas_and_summary()
 
     def set_expert(self, on: bool) -> None:
         self.set_ui_mode(EXPERT if on else BASIC)

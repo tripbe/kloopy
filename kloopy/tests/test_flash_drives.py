@@ -11,6 +11,7 @@ from unittest import mock
 from PyQt6.QtCore import QEventLoop, QTimer
 from PyQt6.QtWidgets import QMessageBox
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import build_dialog as bd
 from kloopy import firmware_builder as fb
 from kloopy import firmware_manager as fm
@@ -18,6 +19,7 @@ from kloopy import flash_backup, picoboot
 from kloopy import platform_support as ps
 from kloopy.devices import MODEL_APLUS
 from test_flash_steps import FlashCase
+from test_nothing_lost import full_disk
 
 NO, YES = QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes
 
@@ -176,11 +178,7 @@ class LibraryTests(unittest.TestCase):
             found = fb.check_firmware_file(fb.prebuilt_uf2(MODEL_APLUS), MODEL_APLUS)
             entry = fm.add_file_to_library(found, "aplus", base)
 
-            def full(path, *_a, **_k):
-                open(path, "w").close()
-                raise OSError(28, "No space left on device")
-
-            with mock.patch.object(Path, "write_text", full), self.assertRaises(OSError):
+            with full_disk(), self.assertRaises(OSError):
                 fm.mark_flashed(entry)
             self.assertEqual(len(fm.list_library("aplus", base)), 1)
 

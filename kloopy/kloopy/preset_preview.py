@@ -180,7 +180,7 @@ def _preview_presets(data: bytes, name: str, ctx: PreviewContext) -> Preview:
     out = [f"<h3>{_e(title)}</h3>",
            f"<p>Presets file · for <b>{_e(ctx.system)}</b> (this computer): "
            f"{len(sys_macros)} macros, {len(sys_th)} tap/hold slots"
-           + (f", demo set" if ctx.system in demos else "") + "</p>"]
+           + (", demo set" if ctx.system in demos else "") + "</p>"]
     others = {s: (len(macros[s]), len(taphold[s])) for s in mp.SYSTEMS if s != ctx.system}
     if any(sum(v) for v in others.values()):
         out.append("<p style='color:gray'>Other systems: " + ", ".join(

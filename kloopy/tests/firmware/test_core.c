@@ -8,6 +8,7 @@
 #include "pk_gestures.h"
 #include "pk_pointer.h"
 #include "pk_taphold.h"
+#include "pk_terminal.h"
 
 #define CHECK(what) do { if (!(what)) { printf("line %d: %s\n", __LINE__, #what); failed++; } } while (0)
 
@@ -22,13 +23,13 @@ pointing_device_accel_config_t g_pointing_device_accel_config;
 static uint8_t  eeprom[512], mods;
 static uint16_t keymap[8][MATRIX_COLS], held, keys_down, keys_up, last_tap;
 static bool     buttons[MATRIX_COLS];
-static int      failed, reboots, keymap_resets;
+static int      louder, failed, reboots, keymap_resets;
 
 uint8_t get_highest_layer(layer_state_t s) { int l = 0; for (int i = 0; i < 32; i++) if (s >> i & 1) l = i; return l; }
 uint8_t get_mods(void) { return mods; }
 void register_mods(uint8_t m) { mods |= m; }
 void unregister_mods(uint8_t m) { mods &= ~m; }
-void register_code16(uint16_t k) { held = k; }
+void register_code16(uint16_t k) { held = k; louder += k == KC_VOLU; }
 void unregister_code16(uint16_t k) { if (held == k) held = 0; }
 void tap_code16(uint16_t k) { last_tap = k; keys_up += k == KC_VOLU; keys_down += k == KC_VOLD; }
 layer_state_t layer_state_set_user(layer_state_t);
@@ -63,8 +64,9 @@ void dynamic_keymap_macro_send(uint8_t i) {}
 void dynamic_keymap_reset(void) { keymap_resets++; }
 void dynamic_keymap_macro_reset(void) {}
 static uint8_t  told[8][3]; /* the button events since the last look */
-static int      tells;
-void raw_hid_send(uint8_t *d, uint8_t n) { if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_BUTTON && tells < 8) memcpy(told[tells++], &d[4], 3); }
+static int      tells, held_back, held_back_key;
+void raw_hid_send(uint8_t *d, uint8_t n) { if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_BUTTON && tells < 8) memcpy(told[tells++], &d[4], 3);
+    if (d[0] == PK_EVT_MARKER && d[2] == PK_EVT_HELD_BACK) { held_back++; held_back_key = d[4]; } }
 static report_mouse_t raw_report;
 uint16_t pointing_device_get_cpi(void) { return 1000; }
 report_mouse_t pointing_device_get_report(void) { return raw_report; }
@@ -431,7 +433,196 @@ static void impossible_actions_press_nothing(void) {
     button(2, false);
 }
 
+static void one_slot_on_two_buttons(void) {
+    for (int movement = 0; movement < 2; movement++) {
+        for (int wait = 0; wait < 2; wait++) { /* the second press before or after the first one is a hold */
+            for (int first = 0; first < 2; first++) {
+                boot();
+                keymap[0][3] = keymap[0][4] = PKC_TH_0;
+                slot(0, KC_A, KC_LCTL, movement ? PK_TH_FLAG_MOVEMENT : 0);
+                button(3, true);
+                roll(wait ? 400 : 20, 0, 0);
+                button(4, true);
+                roll(400, 0, 0);
+                CHECK(held == KC_LCTL);
+                button(first ? 3 : 4, false);
+                roll(400, 0, 0);
+                CHECK(held == (first ? 0 : KC_LCTL)); /* the one that was pressed first counts */
+                button(first ? 4 : 3, false);
+                roll(400, 0, 0);
+                CHECK(held == 0);
+            }
+        }
+    }
+    /* a double tap across both buttons still works, and doesn't hang */
+    uint8_t d[32] = {id_custom_set_value, PLOOPY_CUSTOM_CHANNEL, VAL_TAPHOLD, 0, 0, KC_A, 0, KC_LCTL, 0, KC_VOLU};
+    via_custom_value_command_kb(d, 32);
+    louder = 0;
+    button(3, true); button(3, false); roll(20, 0, 0);
+    button(4, true); button(4, false); roll(400, 0, 0);
+    CHECK(louder == 1);
+    button(3, true);
+    roll(400, 0, 0);
+    CHECK(held == KC_LCTL);
+    button(3, false);
+    CHECK(held == 0);
+    /* a release that never came: the next press lets go first and works */
+    button(3, true);
+    roll(400, 0, 0);
+    button(3, true);
+    CHECK(held == 0);
+    roll(400, 0, 0);
+    CHECK(held == KC_LCTL);
+    button(3, false);
+    CHECK(held == 0);
+    slot(0, 0, 0, 0);
+}
+
+static void broken_stored_settings(void) {
+    boot();
+    send(id_custom_save, SAVE_OP_RESET_DEFAULTS, 0, 0);
+    pk_config_t good = ext_cfg;
+    boot();
+    CHECK(memcmp(&good, &ext_cfg, sizeof(good)) == 0); /* the defaults are within the ranges */
+    ext_cfg.sniper_dpi        = 0;
+    ext_cfg.accel_takeoff_x10 = 0;
+    ext_cfg.dpi_presets[2]    = 0;
+    ext_cfg.vert_speed_div    = 0;
+    ext_cfg.active_dpi_index  = 200;
+    ext_cfg.sensor_angle_full = 9999;
+    ext_cfg.deadzone          = 0xFFFF;
+    pk_th_table.slots[2].term_div10 = 1;
+    pk_save_config();
+    uint8_t stored[sizeof(eeprom)];
+    memcpy(stored, eeprom, sizeof(eeprom));
+    boot();
+    CHECK(ext_cfg.sniper_dpi == PK_SNIPER_MIN && ext_cfg.accel_takeoff_x10 == 1 && ext_cfg.dpi_presets[2] == PK_DPI_MIN);
+    CHECK(ext_cfg.vert_speed_div == 1 && ext_cfg.active_dpi_index == 1 && ext_cfg.sensor_angle_full == 180);
+    CHECK(ext_cfg.deadzone == PK_DEADZONE_MAX && pk_th_table.slots[2].term_div10 == PK_TH_MIN_TERM_DIV10);
+    CHECK(memcmp(ext_cfg.gesture_keycodes, good.gesture_keycodes, sizeof(good.gesture_keycodes)) == 0);
+    CHECK(memcmp(stored, eeprom, sizeof(eeprom)) == 0); /* starting writes nothing */
+    send(id_custom_save, SAVE_OP_RESET_DEFAULTS, 0, 0);
+}
+
+static void what_the_app_may_send(void) {
+    boot();
+    uint8_t d[32] = {id_custom_set_value, PLOOPY_CUSTOM_CHANNEL, VAL_WHEEL_LAYER, 9, 5};
+    pk_config_t before = ext_cfg;
+    via_custom_value_command_kb(d, 32);
+    CHECK(d[0] == id_unhandled && memcmp(&before, &ext_cfg, sizeof(before)) == 0);
+    /* an unknown save operation stores nothing */
+    uint8_t stored[sizeof(eeprom)];
+    memcpy(stored, eeprom, sizeof(eeprom));
+    ext_cfg.led_brightness ^= 1;
+    uint8_t s[32] = {id_custom_save, PLOOPY_CUSTOM_CHANNEL, 0x42};
+    via_custom_value_command_kb(s, 32);
+    CHECK(s[0] == id_unhandled && memcmp(stored, eeprom, sizeof(eeprom)) == 0);
+    ext_cfg.led_brightness ^= 1;
+    /* the hardware settings alone keep an angle their byte can't say, and still set another one */
+    ext_cfg.sensor_angle_full = 170;
+    uint8_t h[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_HARDWARE};
+    via_custom_value_command_kb(h, 32);
+    h[0] = id_custom_set_value;
+    via_custom_value_command_kb(h, 32);
+    CHECK(ext_cfg.sensor_angle_full == 170);
+    h[19] = (uint8_t)-20;
+    via_custom_value_command_kb(h, 32);
+    CHECK(ext_cfg.sensor_angle_full == -20 && ext_cfg.sensor_angle_deg == -20);
+    h[19] = 0;
+    via_custom_value_command_kb(h, 32);
+    /* saving ends the wait for the bootloader's hold */
+    send(id_custom_save, SAVE_OP_BOOTLOADER, 0, 0);
+    CHECK(pk_bootguard_state() == PK_BOOT_ARMED);
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
+    CHECK(pk_bootguard_state() != PK_BOOT_ARMED);
+}
+
+/* Ctrl+C -> Ctrl+Shift+C, Ctrl+V -> Ctrl+Shift+V; Ctrl+X and Ctrl+Z held back. Returns the lease granted. */
+static int terminal(uint8_t secs) {
+    uint8_t d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, secs, 2, 1, KC_C, 3, KC_C, 1, KC_V, 3, KC_V, 1, KC_X, 1, KC_Z};
+    via_command_kb(d, 32);
+    via_custom_value_command_kb(d, 32);
+    return d[0] == id_custom_get_value ? d[3] : -1;
+}
+
+#if !PK_OPT_TERMINAL
+static void shortcuts_in_a_terminal(void) { /* built without it: not offered, and every key is itself */
+    boot();
+    uint8_t info[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_INFO};
+    via_custom_value_command_kb(info, 32);
+    CHECK(!(info[18] & PK_CAP4_TERMINAL));
+    CHECK(terminal(10) == -1);
+    CHECK(pk_terminal_key(C(KC_C)) == C(KC_C) && !pk_terminal_process(C(KC_X), true));
+}
+#else
+static void shortcuts_in_a_terminal(void) {
+    boot();
+    uint8_t info[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_INFO};
+    via_custom_value_command_kb(info, 32);
+    CHECK(info[18] & PK_CAP4_TERMINAL);
+    send(id_custom_get_value, VAL_EVENTS, 30, 0);
+    keymap[0][0] = C(KC_C);
+    keymap[0][1] = C(KC_X);
+    keymap[0][2] = 0x1000 | C(KC_C); /* right Ctrl */
+    keymap[0][3] = KC_C;
+    keymap[0][4] = LCS(KC_Z);
+    /* off: as always */
+    button(0, true); CHECK(held == C(KC_C)); button(0, false); CHECK(held == 0);
+    CHECK(terminal(10) == 10);
+    button(0, true); CHECK(held == LCS(KC_C)); button(0, false); CHECK(held == 0);
+    button(2, true); CHECK(held == LCS(KC_C)); button(2, false); CHECK(held == 0);
+    held_back = 0;
+    button(1, true); CHECK(held == 0 && held_back == 1 && held_back_key == 0); button(1, false); CHECK(held == 0);
+    button(3, true); CHECK(held == KC_C); button(3, false); CHECK(held == 0);       /* a letter */
+    button(4, true); CHECK(held == LCS(KC_Z)); button(4, false); CHECK(held == 0);  /* another shortcut */
+    /* a repeating action tells once in a while */
+    for (int i = 0; i < 20; i++) { last_tap = 0; pk_tap_action(C(KC_Z)); CHECK(last_tap == 0); }
+    CHECK(held_back == 1);
+    roll(600, 0, 0);
+    pk_tap_action(C(KC_Z));
+    CHECK(held_back == 2 && held_back_key == 1);
+    /* wheels, long flicks and gestures */
+    pk_tap_action(C(KC_V)); CHECK(last_tap == LCS(KC_V));
+    keymap[0][PK_GESTURE_CELL_COL] = C(KC_X);
+    louder = held = 0;
+    action_exec(MAKE_KEYEVENT(0, PK_GESTURE_CELL_COL, true)); CHECK(held == 0);
+    action_exec(MAKE_KEYEVENT(0, PK_GESTURE_CELL_COL, false));
+    /* a slot: tap and hold */
+    slot(0, C(KC_C), C(KC_V), 0);
+    keymap[0][5] = PKC_TH_0;
+    button(5, true); roll(400, 0, 0); CHECK(held == LCS(KC_V)); button(5, false); CHECK(held == 0);
+    roll(600, 0, 0);
+    /* what came to the front between press and release */
+    CHECK(terminal(10) == 10);
+    button(0, true); CHECK(terminal(0) == 0); CHECK(held == LCS(KC_C)); button(0, false); CHECK(held == 0);
+    button(0, true); CHECK(terminal(10) == 10); CHECK(held == C(KC_C)); button(0, false); CHECK(held == 0);
+    button(1, true); terminal(0); held = KC_A; button(1, false); CHECK(held == KC_A); held = 0;
+    /* the guide is gone */
+    CHECK(terminal(5) == 5);
+    roll(5100, 0, 0);
+    button(0, true); CHECK(held == C(KC_C)); button(0, false);
+    CHECK(terminal(200) == PK_TERM_MAX_LEASE_S);
+    /* a list that isn't valid protects nothing: letters, no target, too many */
+    uint8_t bad[3][32] = {{id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, 1, 0, KC_A, 0, KC_C},
+                          {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, 1, 1, KC_C, 0x7C, 0},
+                          {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, 200}};
+    for (int i = 0; i < 3; i++) {
+        via_custom_value_command_kb(bad[i], 32);
+        CHECK(bad[i][3] == 0 && pk_terminal_key(C(KC_C)) == C(KC_C));
+    }
+    uint8_t full[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_TERMINAL, 10, PK_TERM_SWAPS};
+    for (int i = 5; i < 32; i++) full[i] = i % 2 ? 1 : KC_C + i; /* read to its end, not beyond */
+    via_custom_value_command_kb(full, 32);
+    CHECK(full[3] == 10);
+    /* asking for it doesn't end the wait for the bootloader's hold */
+    send(id_custom_save, SAVE_OP_BOOTLOADER, 0, 0);
+    CHECK(terminal(0) == 0 && pk_bootguard_state() == PK_BOOT_ARMED);
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0);
+}
+#endif
+
 int main(void) {
+    shortcuts_in_a_terminal();
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
     gesture_layers_come_back();
@@ -443,6 +634,9 @@ int main(void) {
     no_key_stays_down();
     slot_ends_its_own_drag_scroll();
     impossible_actions_press_nothing();
+    one_slot_on_two_buttons();
+    broken_stored_settings();
+    what_the_app_may_send();
     printf(failed ? "%d checks failed\n" : "OK\n", failed);
     return failed ? 1 : 0;
 }

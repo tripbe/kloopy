@@ -17,13 +17,11 @@ Macros have a layout of their own each (keyboard_layouts.py), as their text depe
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from .keyboard_layouts import US, known, meant_code, stored_code, without_key
-from .macros import write_file
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 
 FILE = "key_layouts.json"
 
@@ -62,9 +60,7 @@ def put(serial: str, key: str, base: Optional[Path] = None) -> None:
     data[serial] = known(key)
     path = _path(base)
     make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps(data, indent=2) + "\n")
 
 
 def forget(serial: str, base: Optional[Path] = None) -> None:

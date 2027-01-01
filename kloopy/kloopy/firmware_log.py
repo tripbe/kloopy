@@ -11,12 +11,11 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
-import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import List, Optional, Set
 
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .profiles import default_config_dir
 
 FILE_NAME = "firmware-flashed.json"
@@ -100,9 +99,7 @@ def record(model_id: str, serial: str, file: str, sha256: str, source: str, tel,
     every = _load(base)
     rows = every.get(_key(model_id, serial))
     every[_key(model_id, serial)] = [asdict(new), *(rows if isinstance(rows, list) else [])][:KEEP]
-    tmp = folder / (FILE_NAME + ".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "trackballs": every}, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, folder / FILE_NAME)
+    write_file(folder / FILE_NAME, json.dumps({"schema": SCHEMA, "trackballs": every}, indent=2) + "\n")
     return new
 
 

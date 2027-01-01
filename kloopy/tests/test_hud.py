@@ -12,11 +12,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from kloopy import hud, hud_settings, platform_support  # noqa: E402
+from kloopy import hud, platform_support  # noqa: E402
 from kloopy import hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
 from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
@@ -210,8 +211,8 @@ class HudSettingsTests(unittest.TestCase):
             path.write_text('{"delay_ms": 99999, "size": 5, "position": "moon", "enabled": "yes"}')
             s = hud.load_settings(path)
             self.assertEqual((s.enabled, s.delay_ms, s.size, s.position), (True, 2000, 200, "pointer"))
-            path.write_text("not json")
-            self.assertEqual(hud.load_settings(path), hud.HudSettings())
+            path.write_text("not json")  # damaged: the guide off, the rest at their defaults
+            self.assertEqual(hud.load_settings(path), hud.HudSettings(enabled=False))
 
     def test_labels(self):
         self.assertEqual(hud.gesture_label(0), ("", ""))
@@ -553,7 +554,6 @@ class ReaderThreadTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "hidraw is Linux only; select() on Windows takes sockets, not pipes")
     def test_hidraw_wait_can_be_woken(self):
         import os as _os
-        import select
         r, w = _os.pipe()
         a, b = _os.pipe()  # stands in for the hidraw fd
         try:

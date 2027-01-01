@@ -19,6 +19,9 @@ fetch_at() {  # fetch_at <dir> <repo> <commit>
   if [[ "$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null)" != "$ref" ]]; then
     git -C "$dir" fetch -q --depth 1 origin "$ref"
     git -C "$dir" checkout -q --force FETCH_HEAD
+  elif [[ -n "${GITHUB_ACTIONS:-}" ]] && ! git -C "$dir" diff --quiet --ignore-submodules HEAD; then
+    echo "The cached copy of $repo was changed; putting its files back." >&2
+    git -C "$dir" checkout -q --force HEAD -- .
   fi
 }
 

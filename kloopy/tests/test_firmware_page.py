@@ -8,6 +8,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_flash_record as record  # noqa: E402
 from kloopy import build_dialog as bd, firmware_builder as fb, firmware_list as fl, firmware_log as log  # noqa: E402
 from kloopy import firmware_manager as fm, firmware_page as fp, firmware_variants as fv  # noqa: E402

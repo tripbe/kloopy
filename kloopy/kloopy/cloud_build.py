@@ -241,7 +241,8 @@ def build(repo: str, recipe_json: str, out: Path, ref: str) -> int:
     try:
         _gh(
             "workflow", "run", WORKFLOW, "-R", repo, "--ref", ref,
-            "-f", f"recipe={json.dumps(recipe.to_json(), separators=(',', ':'))}",
+            # without its name: free text, which the public log would show
+            "-f", f"recipe={json.dumps({**recipe.to_json(), 'name': ''}, separators=(',', ':'))}",
             "-f", f"request={request}",
         )
     except SystemExit as exc:

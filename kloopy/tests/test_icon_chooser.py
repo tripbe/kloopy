@@ -11,6 +11,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import safe_env  # noqa: E402,F401  before kloopy
+from PyQt6.QtGui import QColor, QImage  # noqa: E402
 from kloopy import ring_icons as ri  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -105,6 +107,71 @@ class AssignPaneTests(_Home, unittest.TestCase):
         w._write_macros([MacroSlot("One", text)])
         self.assertEqual(ri.load_choices(store.base_dir), {})
 
+    def test_search(self):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+        from kloopy import icon_chooser as ic
+        loader = ri.IconLoader(programs=lambda: FAKE)
+        dlg = ic.IconChooser("Copy", "", self.home, loader=loader)
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(spin_until(lambda: dlg.list_programs.count() > 0, 5000))
+        dlg.show()
+
+        def shown():
+            lst = dlg.list_kloopy
+            return [lst.item(i).text() for i in range(lst.count()) if not lst.isRowHidden(i)]
+        everything = shown()
+        self.assertEqual(everything[:3], ["Automatic", "up", "down"])
+        dlg.ed_search.setText("volume down")
+        self.assertEqual(shown(), ["volume down"])
+        QTest.keyClick(dlg.ed_search, Qt.Key.Key_Return)  # takes what was found; the window stays
+        self.assertEqual((dlg.isVisible(), dlg.chosen_id), (True, "kloopy:volume-down"))
+        dlg.ed_search.setText("no such icon")
+        self.assertEqual((shown(), dlg.list_programs.count()), ([], 0))
+        self.assertIn("none found", dlg.lbl_kloopy.text())
+        QTest.keyClick(dlg.ed_search, Qt.Key.Key_Return)
+        self.assertEqual((dlg.isVisible(), dlg.chosen_id), (True, "kloopy:volume-down"))
+        dlg.ed_search.clear()
+        self.assertEqual(shown(), everything)
+        QTest.keyClick(dlg.ed_search, Qt.Key.Key_Return)  # nothing typed: as OK
+        self.assertEqual(dlg.result(), ic.QDialog.DialogCode.Accepted)
+
+    def test_a_picture_of_ones_own(self):
+        from PyQt6.QtWidgets import QMessageBox
+        from kloopy import icon_chooser as ic
+        from kloopy.main_window import MainWindow
+        from kloopy.profiles import ProfileStore
+        store = ProfileStore(base_dir=self.home / "kloopy")
+        w = MainWindow(device=MockPloopyDevice(model=MODEL_NANO2), store=store)
+        self.addCleanup(w.deleteLater)
+        code = parse_keycode("LCTL(KC_C)")
+        w.picker.set_current_code(code, 0)
+        dlg = ic.IconChooser("Copy", "", store.base_dir, loader=ri.IconLoader(programs=lambda: FAKE))
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(dlg.list_own.isHidden() and dlg.btn_delete.isHidden())
+        bad, good = self.home / "bad.png", self.home / "good.png"
+        bad.write_text("no picture")
+        image = QImage(300, 200, QImage.Format.Format_ARGB32)
+        image.fill(QColor("#ff0000"))
+        image.save(str(good))
+        with mock.patch.object(ic.QFileDialog, "getOpenFileName", return_value=(str(bad), "")), \
+                mock.patch.object(ic.QMessageBox, "warning") as warned:
+            dlg.btn_add.click()
+        self.assertIn("PNG, JPEG", warned.call_args.args[2])
+        with mock.patch.object(ic.QFileDialog, "getOpenFileName", return_value=(str(good), "")):
+            dlg.btn_add.click()
+        good.unlink()  # not needed any more
+        self.assertTrue(dlg.chosen_id.startswith("own:"))
+        self.assertTrue(dlg.btn_delete.isEnabled())
+        w.picker.save_icon(code, dlg.chosen_id)
+        self.assertEqual(w.picker._current_icon(), dlg.chosen_id)
+        self.assertFalse(w.picker.btn_icon.icon().isNull())
+        self.assertEqual(w.picker.btn_icon.icon().pixmap(20, 20).toImage().pixelColor(10, 10).name(), "#ff0000")  # not tinted
+        self.assertEqual(ri.for_backup("nano2", "", store.base_dir), {})  # stays on this computer
+        with mock.patch.object(ic.QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as asked:
+            dlg.btn_delete.click()
+        self.assertIn("1 place;", asked.call_args.args[2])
+        self.assertEqual((dlg.chosen_id, ri.load_choices(store.base_dir), ri.own_ids(store.base_dir)), ("", {}, []))
 
 
 if __name__ == "__main__":

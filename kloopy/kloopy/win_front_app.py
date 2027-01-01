@@ -31,7 +31,7 @@ FRAME_TRIES, FRAME_WAIT_MS = 5, 200  # a Store app's window can come a moment af
 # not programs: ids of files, and windows of Explorer other than its folders and the desktop
 SHELL_IDS = frozenset(("startmenuexperiencehost", "searchhost", "searchapp", "searchui", "shellexperiencehost",
                        "shellhost", "lockapp", "textinputhost"))
-SHELL_WINDOWS = frozenset(("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow", "ForegroundStaging",
+SHELL_WINDOWS = frozenset(("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow", "XamlExplorerHostIslandWindow_WASDK", "ForegroundStaging",
                            "MultitaskingViewFrame", "TaskSwitcherWnd", "TaskSwitcherOverlayWnd", "NotifyIconOverflowWindow",
                            "TopLevelWindowForOverflowXamlIsland", "Windows.UI.Input.InputSite.WindowClass"))
 
@@ -121,6 +121,7 @@ class WinActiveApp(QObject):
         self.ids: Tuple[str, ...] = ()
         self._api = api or WindowsApi()
         self._tries = 0
+        self._failed = False  # the last look failed (said once)
         self._soon = QTimer(self)  # Windows' callback only starts it
         self._soon.setSingleShot(True)
         self._soon.timeout.connect(self._look)
@@ -136,6 +137,16 @@ class WinActiveApp(QObject):
         self._soon.start(0)
 
     def _look(self) -> None:
+        try:
+            self._look_now()
+        except Exception as exc:  # said once, until a look works again; the next window is told anyway
+            if not self._failed:
+                self._failed = True
+                log.warning("The program in front can't be read: %s", exc)
+            return
+        self._failed = False
+
+    def _look_now(self) -> None:
         window = self._api.foreground()
         if not window:
             return  # between two windows: the next one is told, too

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
@@ -89,6 +90,13 @@ class WheelGuardTests(unittest.TestCase):
     def test_every_window_of_the_app_has_it(self):
         source = inspect.getsource(kloopy_app)
         self.assertEqual(source.count("QApplication(["), source.count("wheel_guard.install(app)"))
+
+    def test_the_guides_process_has_it_too(self):
+        """On Windows and macOS its tray opens the settings window in that process."""
+        from kloopy import hud
+        source = inspect.getsource(hud.build_hud)
+        self.assertEqual((source.count("QApplication(["), source.count("wheel_guard.install(app)")), (1, 1))
+        self.assertIn("aboutToQuit.connect(lambda: wheel_guard.remove(app))", source)
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ import zlib
 
 from . import firmware_builder as fb
 from . import firmware_catalog, firmware_log, platform_support, resources
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .devices import DeviceModel
 from .profiles import default_config_dir
 
@@ -56,7 +56,7 @@ CLOUD_WORKFLOW = "build-recipe.yml"
 
 # key → default of build options added later (see Recipe.recipe_id)
 FINGERPRINT_LATER_OPTIONS = {"bootloader_jump": True, "gesture_events": True, "layer_gestures": False,
-                             "more_settings": False}
+                             "more_settings": False, "terminal": False}
 
 @dataclass
 class Recipe:
@@ -408,9 +408,7 @@ def prune_library(model_id: str, keep: int = LIBRARY_KEEP, base: Optional[Path] 
 
 def write_meta(entry: LibraryEntry, meta: Dict) -> None:
     """Whole or not at all: with a full disk, the entry would be gone from the list."""
-    tmp = entry.meta_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(meta, indent=2) + "\n")
-    os.replace(tmp, entry.meta_path)
+    write_file(entry.meta_path, json.dumps(meta, indent=2) + "\n")
 
 
 def update_entry(entry: LibraryEntry, **values) -> None:

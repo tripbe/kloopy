@@ -38,6 +38,8 @@
  *                         [4] button (matrix column)  [5] layer the action is from
  *                         [6] pk_evt_button_what: which of the button's actions
  *                         Not for buttons that only end something, gestures or wheels.
+ *   PK_EVT_HELD_BACK:     a shortcut wasn't sent because a terminal is in front (pk_terminal.h)
+ *                         [4] its place in the list the computer gave, from 0
  *
  * VAL_EVENTS (get): request data[3] = lease in seconds (0 = stop, at most
  * PK_EVT_MAX_LEASE_S); reply data[3] = lease granted, data[4] = PK_EVT_VERSION.
@@ -75,6 +77,7 @@ enum pk_event_type {
     PK_EVT_LAYER         = 0x05,
     PK_EVT_BALL_MODE     = 0x06,
     PK_EVT_BUTTON        = 0x07,
+    PK_EVT_HELD_BACK     = 0x08,
 };
 
 enum pk_evt_button_what {
@@ -98,6 +101,7 @@ void pk_events_gesture_move(int32_t x, int32_t y, uint8_t direction, bool is_lon
 void pk_events_gesture_end(uint8_t direction, bool sent, bool is_long);
 void pk_events_housekeeping(void); /* reports the mode when it changed */
 void pk_events_button(keypos_t key, uint8_t layer, uint8_t what); /* pk_evt_button_what */
+void pk_events_held_back(uint8_t index); /* pk_terminal.c */
 void pk_events_wheel(void);        /* a wheel is about to run its action */
 void pk_events_layer_task(void);   /* reports the active layer when it changed */
 #else
@@ -127,6 +131,9 @@ static inline void pk_events_button(keypos_t key, uint8_t layer, uint8_t what) {
     (void)key;
     (void)layer;
     (void)what;
+}
+static inline void pk_events_held_back(uint8_t index) {
+    (void)index;
 }
 static inline void pk_events_wheel(void) {
 }

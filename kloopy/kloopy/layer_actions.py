@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import json
 import logging
 import re
 from dataclasses import replace
@@ -19,7 +18,7 @@ from .custom_channel import describe_wheel_turn, turn_inherited, WHEEL_MODE_INHE
 from .devices import key_in_effect, names_in_effect
 from .glyphs import CW
 from .hid_device import HidDeviceError
-from .keycodes import action_names, QK_TO, remap_layer_key, short_button_label
+from .keycodes import QK_TO, remap_layer_key, short_button_label
 from .layer_transfer import make_layer_profile, remap_wheel, swap_layers
 from .layer_views import layer_short_name
 from .live_layer import result_text
@@ -226,7 +225,40 @@ class LayerActionsMixin:
             self, "Rename layer", f"Name for layer {idx} (stored in Kloopy; empty = default):", text=current
         )
         if ok:
+            before = self.layer_names_store.get(self.model.model_id, self._names_of)
             self._set_layer_name(idx, name)
+            self._offer_programs_new_name(idx, before.get(idx, "").strip())
+
+    def _offer_programs_new_name(self, idx: int, old: str) -> None:
+        """"Layers for programs" finds a layer by its name: after a new name its programs would switch nothing any
+        more, without a word. Asked, because the layer may be for something else now, and the rules count for
+        every trackball."""
+        from . import hud_apps
+
+        if not old or self._preview is not None:
+            return
+        names = self.layer_names_store.get(self.model.model_id, self._names_of)
+        if hud_apps.layer_number(old, names) is not None:  # only written differently, or another layer has it
+            return
+        rules = hud_apps.read_rules()
+        apps = hud_apps.apps_on(rules, old) if rules is not None else []
+        if not apps:
+            return
+        new = names.get(idx, "").strip()
+        many = f"{len(apps)} programs switch" if len(apps) > 1 else "One program switches"
+        ans = QMessageBox.question(
+            self, "Layers for Programs",
+            f"{many} to the layer \u201c{old}\u201d, which this trackball no longer has.\n\n"
+            f"Switch to \u201c{new or f'layer {idx}'}\u201d instead? This counts for all your trackballs. "
+            "With No, choose another layer on the page \u201cLayers for programs\u201d.",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        rules.apps.update({a: new or idx for a in apps})
+        try:
+            hud_apps.save_rules(rules)
+        except OSError as exc:
+            QMessageBox.warning(self, "Layers for Programs", f"The list couldn't be saved: {exc.strerror or 'error'}.")
 
     def _copy_layer(self, src: int, dst: int) -> None:
         if src == dst or not (0 <= src < len(self.keymap)) or not (0 <= dst < len(self.keymap)):

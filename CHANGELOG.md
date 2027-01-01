@@ -3,6 +3,60 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.9.0 (not released yet)
+
+- **Fixed: copying one trackball's setup to another** could leave out the settings without a word when the trackball
+  didn't answer for a moment. Kloopy now stops before it writes anything and says so.
+- **Fixed: "Reset button map" on the Adept and the Nano 2** wrote Ploopy's drag scroll key instead of the one Kloopy's
+  firmware comes with.
+- **Fixed: profiles from another version of Kloopy.** A key whose name this version doesn't know is taken over by its
+  number, and the preview says so. A damaged file gives a message instead of an error report.
+- **Fixed: a macro with an empty key** could make a backup that Kloopy refused to load.
+- **LED colours come back exactly** from profiles and backups; some were a step off before.
+- **LED ring:** choosing a pulse now ticks Drag scroll and Sniper if no place was ticked, so that you see it. Until then no
+  place is ticked, as on the trackball itself.
+- **Fixed: a training that was cut off** always offers your settings from before, also on a trackball without a serial number.
+- **Gesture guide:** a damaged settings file now means off, and the old file is kept. Unexpected errors are written to its
+  log instead of ending it. If its settings can't be saved, it says so.
+- **Layers for programs** come back after KWin was restarted. A trackball you just plugged in gets the program's layer; the
+  others keep the layer you chose.
+- **Use it with the keyboard:** Tab reaches the trackball picture, the gesture wheel and the on-screen keyboard; the arrow
+  keys move over their parts, Enter chooses, and the menu key or Shift+F10 opens the menu. They have names for screen
+  readers, too.
+- **Layers for programs** says on its page whether switching works at the moment. New is a list of programs to ignore: while
+  one of them is in front, the layer stays as it is. Kloopy itself is on it, so setting up a layer no longer switches it.
+- **Building with GitHub Actions** no longer sends the name you gave the firmware options; it was visible in the public
+  build log. Firmware that doesn't say which options it was built with is refused.
+- **Saving files is safer** when Kloopy and the gesture guide save at the same moment.
+- **Gesture guide: quicker and lighter.** It reads the trackball's gestures again when Kloopy changed something, not at
+  nearly every gesture. On Windows and macOS it uses one connection for each trackball instead of two at times. On KDE its
+  helper shortcut no longer shows up in System Settings; the old entry is removed once.
+- **Gesture guide: number keys choose the layer.** While a ring is held open, the keys 0 to 7 switch that trackball to layer
+  0 to 7, and the ring closes. Off by default, in the guide's settings; other programs don't get these numbers while the
+  ring is open.
+- **Fixed: "Layers for programs" got stuck on a layer with ball gestures.** Once the ball had moved there, leaving the
+  program didn't switch back.
+- **Safe shortcuts in a terminal** (firmware): while a terminal is in front, the trackball sends Ctrl+Shift+C and
+  Ctrl+Shift+V instead of Ctrl+C and Ctrl+V (Cmd+C and Cmd+V on a Mac), and holds back Ctrl+X, Z, D, S and W, with a short
+  message. Only in firmware you build yourself with the option "Safe shortcuts in a terminal"; then switch it on under
+  "Layers for programs". Macros and the keyboard stay as they are.
+- **Icons on the Gestures page**: every direction shows the icon the gesture guide shows for it, next to the ring. A click on it
+  (or the key I) chooses another one; an action without an icon offers a plus.
+- **172 icons instead of 36** for the gesture ring, arrows up and down among them, and a search field that finds icons and
+  programs ("arrow", "sound"). Arrow keys, Page Up and Down, Delete, Save, Find, brightness and more now have an icon by themselves.
+- **Your own pictures as icons** in the gesture ring: **Icon…** in the Assign pane, then **Add Picture…** (PNG, JPEG, ICO or
+  SVG). Kloopy keeps a small copy on this computer; it isn't in profiles or backups.
+- **The gesture guide's settings fit small screens.** They scroll, and the preview and Save stay in view. On Windows and
+  macOS, scrolling there no longer changes the values under the pointer.
+- **Layers for programs:** when you rename a layer that programs switch to, Kloopy asks whether they should use the new name.
+  Before, they stopped switching without a word.
+- **Gesture guide with two trackballs.** A ring held open on one no longer hides the other's gestures. When "Layers for
+  programs" switches several trackballs at once, a gesture ring opens only on the one you use, and there is one message.
+- **Windows: helper programs come from the usual places only.** Kloopy starts programs such as git or Docker for building
+  firmware; Windows no longer looks for them in the current folder first.
+- **Fixed: a key could stay pressed (firmware)** when the same Tap / Hold slot was on two buttons and both were held.
+- **Damaged settings on the trackball (firmware)** can no longer freeze the pointer: every value is checked at the start.
+
 ## 0.8.9 (2026-12-30)
 
 - **Fixed: some shortcuts were changed after switching to another system and back.** Win+Down could come back as

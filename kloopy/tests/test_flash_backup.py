@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import build_setup, firmware_log, trackball_names  # noqa: E402
 from kloopy.log_pane import setup_file_logging  # noqa: E402
 from kloopy.macros import MacroNames  # noqa: E402

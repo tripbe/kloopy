@@ -10,7 +10,6 @@ Results stay on this computer (speed-tests.json in the settings folder), without
 from __future__ import annotations
 
 import json
-import os
 import random
 import threading
 import time
@@ -21,7 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import trackball_info as ti
 from .hid_device import CMD_GET_PROTOCOL_VERSION, HidDeviceError
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .profiles import default_config_dir
 from .training_stats import set_aside
 
@@ -152,9 +151,7 @@ def add(result: dict, base: Optional[Path] = None) -> None:
     tests = (load(base) + [{"day": date.today().isoformat(), **result}])[-KEPT:]
     set_aside(path, SCHEMA)
     make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "tests": tests}, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps({"schema": SCHEMA, "tests": tests}, indent=2) + "\n")
 
 
 def clear(base: Optional[Path] = None) -> None:

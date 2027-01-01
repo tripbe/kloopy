@@ -25,7 +25,6 @@ from __future__ import annotations
 from dataclasses import replace
 import logging
 import os
-import threading
 import time
 from pathlib import Path
 import sys
@@ -47,6 +46,7 @@ from .custom_channel import (
     EVT_GESTURE_START,
     EVT_BALL_MODE,
     EVT_BUTTON,
+    EVT_HELD_BACK,
     EVT_LAYER,
     GESTURE_NONE,
     GestureEvent,
@@ -144,6 +144,7 @@ SCAN_MS = 5000      # look for (re)connected trackballs
 FLASH_MS = 450      # the fired direction stays lit this long
 PAUSE_S = 10         # a "pause" from Kloopy's training keeps the guide quiet this long
 BALL_MESSAGE_MS = 1600   # "Drag Scroll on: any button ends it"
+REREAD_MS = 1000  # a settings file that can't be read while the guide runs is read again after this
 APP_QUIET_S = 2.0  # the layer event of the guide's own switch comes within this long
 HELD_IDLE_MS = 2000  # a ring held open turns faint after this long without movement (HudSettings.held_faint)
 HELD_FAINT = 0.55    # ... to this share of its opacity: see-through, but still plainly on
@@ -171,8 +172,6 @@ class HudController(QObject):
     learning_changed = pyqtSignal(bool)    # some trackball is in learn mode (AUTO_LEARN/PRACTICE)
     learning_result = pyqtSignal(bool, str)  # set_learning: (ok, message for the tray)
     quit_wanted = pyqtSignal()  # neither the guide nor switching layers by program is on: the process quits
-    _app_switched = pyqtSignal(str, int, bool, str)  # from a thread: (trackball key, layer, ok, problem)
-    _esc_done = pyqtSignal(str, bool, str)  # from a thread: (trackball key, ok, problem)
 
     def __init__(
         self,
@@ -204,6 +203,8 @@ class HudController(QObject):
         # Esc closes a ring held open (hud_esc.esc_key(), set by build_hud; None: not here)
         self.esc = None
         self._esc_busy = False  # switching the gestures off after Esc: under way
+        self._digit_busy = False  # a number key's layer switch: under way
+        self._digit_next: Optional[tuple] = None  # ... and a key pressed meanwhile: (trackball, layer)
         # a ring held open (gestures without a held button): from open_held to close_held
         self._held: Optional[DeviceLink] = None
         self._held_layer = 0
@@ -236,6 +237,7 @@ class HudController(QObject):
         self._app_ids: tuple = ()
         self._app_choice = AppLayerChoice()
         self._app_waiting = False  # the app changed during a gesture: switch once it is over
+        self._app_waiting_keys: Optional[set] = None  # ... for these trackballs only (None: all)
         self._app_problems: set = set()  # each problem is logged once
         self._app_busy: set = set()   # trackballs with a switch under way (at most one each)
         self._app_again: set = set()  # ... whose app changed meanwhile: decide again when it is done
@@ -245,11 +247,47 @@ class HudController(QObject):
         self._app_quiet: Dict[str, tuple] = {}  # key -> (layer, until): the layer event of the guide's own switch
         # a program must stay in front for AppRules.delay_ms: Alt+Tab past it switches nothing
         self._app_delay = _timer(self, self.app_rules.delay_ms, self._apply_app_layers, single=True)
-        self._app_switched.connect(self._app_done)
-        self._esc_done.connect(self._on_esc_done)
+        # files that can't be read while the guide runs (an editor writing them in place) are
+        # read again a moment later; meanwhile what is in use stays
+        self.settings_file: Optional[Path] = None  # hud.json, set by build_hud
+        self._reload_retry = _timer(self, REREAD_MS, self.reload_settings_file, single=True)
+        self._rules_retry = _timer(self, REREAD_MS, self.settings_folder_changed, single=True)
+        self._commands: Dict[tuple, Callable[[bool, str], None]] = {}  # (key, token) -> then, see run_on_link
+        # a mode the guide's own switch by program started (a gesture layer): its ring opens only once
+        # that trackball's ball moves (START), not on a trackball nobody is using
+        self._app_switched_at: Dict[str, float] = {}
+        self._auto_unused: set = set()
+        # several trackballs switched at once: one message for them (collected a moment)
+        self._app_msgs: Dict[str, tuple] = {}
+        self._after_close_msgs: Dict[str, tuple] = {}  # ... waiting for a held ring to close
+        self._after_close_until = 0.0  # ... which is a matter of moments: later it would be old news
+        self._app_msg_timer = _timer(self, 300, self._clear_app_msgs, single=True)
+        # a terminal in front: renewed while it is, as the trackball forgets it after the lease
+        self._terminal_renew = _timer(self, RENEW_MS, self._terminal_send)
+        self._terminal_problem = False  # logged once
+        self._held_back = ""  # "Ctrl+X isn't sent…", waiting for the ring to go
+        self._held_back_until = 0.0
+        self._held_back_wait = _timer(self, 100, self._show_held_back, single=True)
+        self._held_back_hint = _timer(self, 2500, self._held_back_over, single=True)
         self.suspended = False  # the tray's "Pause": in memory only, the icon stays
         self.can_watch_apps = True  # build_hud: False where the program in front can't be seen
         self._quiet = False     # running only for switching layers by program
+
+    def reload_settings_file(self) -> bool:
+        """hud.json changed: apply it. While it can't be read (an editor empties a file before it
+        writes it) the settings in use stay and it is read again after REREAD_MS: "damaged means
+        off" is only for the start, a running guide mustn't quit in the middle of a save."""
+        from .hud_settings import read_settings
+
+        new = read_settings(self.settings_file)
+        if new is None:
+            self._reload_retry.start()
+            return False
+        self._reload_retry.stop()
+        configure_logging(new.debug, self.settings_file.parent if self.settings_file else None)
+        self.apply_settings(new)
+        self.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
+        return True
 
     # -- the ring held open, and Esc --
 
@@ -261,6 +299,8 @@ class HudController(QObject):
     def _held(self, link: Optional[DeviceLink]) -> None:
         self._held_link = link
         self._esc_update()
+        if hasattr(self, "_commands"):  # not while __init__ sets it the first time
+            self._reader_pace()
 
     def _esc_update(self) -> None:
         """Esc is taken only while a ring held open is on the screen (gestures without a held
@@ -270,12 +310,67 @@ class HudController(QObject):
             return
         link = self._held_link
         tel = getattr(link, "telemetry", None) if link is not None else None
-        want = (link is not None and self.settings.esc_closes and self.shows and not self.paused
-                and tel is not None and tel.has_ball_keys)
-        if want and not esc.held:
+        on = link is not None and self.shows and not self.paused and tel is not None
+        want = on and self.settings.esc_closes and tel.has_ball_keys
+        # the number keys choose this trackball's layer: one key for each layer it has (up to 8)
+        digits = 0
+        if on and self.settings.digits_choose_layer and tel.can_set_layer:
+            info = getattr(link.device, "info", None)
+            digits = min(8, info.layer_count if info is not None else len(link.keymap or []))
+        take = getattr(esc, "take", None)
+        if take is not None:
+            take(want, digits)  # also when only the set of number keys changed (another trackball)
+        elif want and not esc.held:
             esc.grab()
         elif not want and esc.held:
             esc.release()
+
+    def digit_pressed(self, layer: int) -> None:
+        """A number key with the ring held open: that trackball to this layer, at runtime (as a
+        switch by program; nothing stored). The ring then shows it. A layer chosen this way
+        counts as chosen by hand for switching by program. A press while one is under way is
+        kept and done after it. The firmware ends gestures without a held button with every switch
+        from the computer, so the ring then closes, unless the new layer makes the gestures itself."""
+        link = self._held_link
+        if link is None:
+            return
+        info = getattr(link.device, "info", None)
+        if info is not None and not 0 <= layer < info.layer_count:
+            return
+        if self._digit_busy:
+            self._digit_next = (link.key, layer)
+            return
+        self._digit_busy = True
+
+        def switch(l: DeviceLink):
+            from .custom_channel import RT_TARGET_LAYER
+
+            l.client.set_runtime(RT_TARGET_LAYER, layer)
+            return True, ""
+
+        self.run_on_link(link, switch, lambda ok, text, key=link.key: self._on_digit_done(key, layer, ok, text))
+
+    def _on_digit_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
+        self._digit_busy = False
+        link = self.links.get(key)
+        if link is not None and ok:
+            self._app_choice.forget(key)  # chosen by hand: the guide doesn't switch it back
+            if self._app_waiting:  # nor does a switch by program that waited for this ring to close
+                left = (set(self.links) if self._app_waiting_keys is None else self._app_waiting_keys) - {key}
+                self._app_waiting, self._app_waiting_keys = bool(left), left or None
+            if link.active_layer != layer:
+                link.active_layer = layer
+                self.layer_changed.emit(link)
+            if self._held_link is link and self._held_layer != layer:
+                self._held_layer = layer
+                self._show_layer(link, layer)
+        elif not ok:
+            log.warning("A number key didn't switch the layer: %s", problem)
+        pending, self._digit_next = self._digit_next, None
+        if pending is None or (ok and pending == (key, layer)):
+            return
+        if self._held_link is not None and self._held_link.key == pending[0]:  # not on another one's ring
+            self.digit_pressed(pending[1])
 
     def esc_pressed(self) -> None:
         """Esc with the ring held open: switch the gestures off on the trackball (AUTO_OFF),
@@ -284,26 +379,12 @@ class HudController(QObject):
         if link is None or self._esc_busy:
             return
         self._esc_busy = True
-        if link.key not in self.readers:  # this thread owns the device
-            try:
-                ok = link.client.set_learning(AUTO_OFF)
-                problem = "" if ok else "the trackball didn't take it"
-            except Exception as exc:
-                ok, problem = False, str(exc)
-            self._on_esc_done(link.key, ok, problem)
-            return
-        from . import live_layer
 
-        path = getattr(link.device, "device_path", None)
+        def off(l: DeviceLink):
+            ok = l.client.set_learning(AUTO_OFF)
+            return ok, "" if ok else "the trackball didn't take it"
 
-        def work(key=link.key) -> None:
-            try:
-                ok, text = live_layer.set_learning(AUTO_OFF, path=path)
-            except Exception as exc:
-                ok, text = False, str(exc)
-            self._esc_done.emit(key, ok, "" if ok else text)
-
-        threading.Thread(target=work, daemon=True).start()
+        self.run_on_link(link, off, lambda ok, text, key=link.key: self._on_esc_done(key, ok, text))
 
     def _on_esc_done(self, key: str, ok: bool, problem: str) -> None:
         self._esc_busy = False
@@ -332,12 +413,17 @@ class HudController(QObject):
     @property
     def switching(self) -> bool:
         """Switching layers by program is on, has rules, and isn't paused."""
-        return self.can_watch_apps and self.app_rules.on and bool(self.app_rules.apps) and not self.suspended
+        return self.can_watch_apps and self.app_rules.switches and not self.suspended
+
+    @property
+    def protecting(self) -> bool:
+        """Safe shortcuts in a terminal are on, whatever is in front."""
+        return self.can_watch_apps and self.app_rules.safe_keys and not self.suspended
 
     @property
     def wanted(self) -> bool:
         """The process is needed at all (pausing doesn't change that)."""
-        return self.settings.enabled or (self.can_watch_apps and self.app_rules.on and bool(self.app_rules.apps))
+        return self.settings.enabled or (self.can_watch_apps and self.app_rules.wanted)
 
     def set_suspended(self, on: bool) -> None:
         """The tray's Pause: nothing shows and nothing switches; the trackballs are released
@@ -350,16 +436,17 @@ class HudController(QObject):
 
     def _update_running(self) -> None:
         """Start, stop or reopen the trackballs for what is on now; quit when nothing is."""
-        want = self.shows or self.switching
+        want = self.shows or self.switching or self.protecting
         if self._running and (not want or self._quiet != (not self.shows)):
             self.stop()
         if want and not self._running:
             self.start()
         if not self.wanted:
             self.quit_wanted.emit()
+        self._reader_pace()
 
     def start(self) -> None:
-        if not (self.shows or self.switching):  # paused or off: no trackball opened, no events asked for
+        if not (self.shows or self.switching or self.protecting):  # paused or off: no trackball opened, no events asked for
             return
         self._quiet = not self.shows
         self._running = True
@@ -372,9 +459,20 @@ class HudController(QObject):
         self._running = False
         self._app_delay.stop()
         self._app_cancel_question()
-        for t in (self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
+        self._held_back = ""
+        for t in (self._terminal_renew, self._held_back_wait, self._held_back_hint, self._poll, self._renew, self._scan, self._delay, self._flash, self._idle, self._message):
             t.stop()
         self._held = self._active = None
+        self._commands.clear()  # the reader threads end without them
+        self._app_busy.clear()
+        self._app_again.clear()
+        self._app_switched_at.clear()
+        self._auto_unused.clear()
+        self._app_msg_timer.stop()
+        self._app_msgs = {}
+        self._after_close_msgs = {}
+        self._esc_busy = self._digit_busy = False
+        self._digit_next = None
         self._auto_seen.clear()
         self._set_auto_mode(None, AUTO_OFF)
         readers, self.readers = self.readers, {}
@@ -422,9 +520,9 @@ class HudController(QObject):
     # -- devices --
 
     def scan(self) -> None:
-        added = False
+        added = set()
         for link in self._open_devices(self.links, **({"quiet": True} if self._quiet else {})):
-            added = True
+            added.add(link.key)
             self._app_choice.forget(link.key)
             self.links[link.key] = link
             link.want_icons = self.settings.icons != "names"
@@ -441,10 +539,13 @@ class HudController(QObject):
                 reader.lost.connect(self._on_reader_lost)
                 reader.labels.connect(self._on_reader_labels)
                 reader.layer.connect(self._on_reader_layer)
+                reader.done.connect(lambda token, ok, text, key=link.key: self._on_reader_done(key, token, ok, text))
                 self.readers[link.key] = reader
                 reader.start()
+        self._reader_pace()
         if added:
-            self._apply_app_layers()  # a trackball just connected gets the app's layer too
+            self._terminal_update()
+            self._apply_app_layers(added)  # only the trackballs that just connected get the app's layer
         own = [v for k, v in self.links.items() if v is not None and k not in self.readers]
         # only links without a reader thread are polled; quiet ones send no events, but their
         # layer is read with each renewal (for the tray)
@@ -456,7 +557,8 @@ class HudController(QObject):
         self._forget_unplugged()
         live = sum(1 for v in self.links.values() if v is not None)
         self.live_count = live
-        text = f"{live} trackball(s) with gesture events"
+        text = (f"{live} trackball(s) for switching layers by program (the guide shows nothing)" if self._quiet
+                else f"{live} trackball(s) with gesture events")
         if text != self._last_status:  # scans repeat every few seconds
             self._last_status = text
             self.status.emit(text)
@@ -480,22 +582,90 @@ class HudController(QObject):
             self._app_cancel_question()
             self._app_asked = None
         self._app_ids = ids
+        self._terminal_update()  # at once: the delay is for layers
         self._app_delay.stop()
         if self.app_rules.delay_ms <= 0:
             self._apply_app_layers()
         else:  # each change starts the time again; then the newest ids decide
             self._app_delay.start(self.app_rules.delay_ms)
 
-    def _apply_app_layers(self) -> None:
-        if not self.switching or not self._app_ids or self.paused:
+    # -- safe shortcuts in a terminal (terminal_keys) --
+
+    def _terminal_update(self) -> None:
+        """Another program, trackball or setting: protect every trackball now, or stop it."""
+        if self.protecting and self.app_rules.protects(self._app_ids):
+            self._terminal_send()
+            self._terminal_renew.start()
+        elif self._terminal_renew.isActive():
+            self._terminal_renew.stop()
+            self._terminal_send()
+
+    def _terminal_send(self) -> None:
+        on = self.protecting and self.app_rules.protects(self._app_ids)
+        for link in list(self.links.values()):
+            tel = getattr(link, "telemetry", None) if link is not None else None
+            if tel is not None and getattr(tel, "has_terminal", False):
+                self.run_on_link(link, lambda l: (l.protect_terminal(on), ""), self._terminal_done)
+
+    def _terminal_done(self, ok: bool, problem: str) -> None:
+        if not ok and not self._terminal_problem:
+            self._terminal_problem = True
+            log.warning("Safe shortcuts in a terminal: %s", problem or "the trackball didn't take them")
+
+    def _on_held_back(self, link: DeviceLink, ev: GestureEvent) -> None:
+        """The trackball didn't send a shortcut, as a terminal is in front: say so."""
+        if not self.shows or self.paused or not self.settings_for(link).trackball_on:
             return
-        if self._active is not None or self._held is not None:
-            self._app_waiting = True  # never during a gesture
+        from .terminal_keys import name_of
+
+        name = name_of(ev.place)
+        if self._held_link is not None and self._active is None:  # in the ring held open: its line
+            self.ring.set_hint((f"{name} isn't sent", "in a terminal"))
+            self._held_back_hint.start()
             return
+        self._held_back, self._held_back_until = f"{name} isn't sent in a terminal", time.monotonic() + 3
+        self._show_held_back()
+
+    def _show_held_back(self) -> None:
+        """Once the ring of the gesture is gone."""
+        text = self._held_back
+        if not text or time.monotonic() > self._held_back_until:
+            self._held_back = ""
+        elif self._ring_busy():
+            self._held_back_wait.start()
+        else:
+            self._held_back = ""
+            self._show_message(text, None, self.settings.copied_message_ms)
+
+    def _held_back_over(self) -> None:
+        if self._held_link is not None:
+            self.ring.set_hint(self._held_hint(self._auto_mode.get(self._held_link.key, AUTO_OFF)))
+
+    def _apply_app_layers(self, only: Optional[set] = None) -> None:
+        """Switch the trackballs to the layer for the program in front. only: these trackballs
+        (one that just connected), so a layer chosen by hand on another stays."""
+        if not self.switching or not self._app_ids or self.paused or self.app_rules.ignores(self._app_ids):
+            return
+        # never during a gesture, nor while the user has the ring held open (Gestures on, learning):
+        # those trackballs wait until it is over. A ring that only its layer holds open (the ball
+        # makes gestures there) doesn't count: leaving that layer is what closes it.
+        blocked = {l.key for l in (self._active, self._held_link)
+                   if l is not None and not (l is self._held_link and l is not self._active and self._held_by_layer(l))}
+        waiting = {k for k in (self.links if only is None else only) if k in blocked}
+        if waiting:
+            keys = waiting if only is not None or len(blocked) < len(self.links) else None
+            if self._app_waiting:
+                self._app_waiting_keys = None if (keys is None or self._app_waiting_keys is None) \
+                    else self._app_waiting_keys | keys
+            else:
+                self._app_waiting_keys = keys
+            self._app_waiting = True
         from .hud_apps import layer_number
 
         asks: Dict[str, int] = {}
         for key, link in list(self.links.items()):
+            if (only is not None and key not in only) or key in blocked:
+                continue
             tel = getattr(link, "telemetry", None) if link is not None else None
             if tel is None or not tel.can_set_layer:
                 continue
@@ -564,31 +734,27 @@ class HudController(QObject):
         over an own connection (the reader thread owns the link's)."""
         # its layer event is the guide's own: no layer message for it (_app_done says it, if wanted)
         self._app_quiet[key] = (layer, time.monotonic() + APP_QUIET_S)
-        if key not in self.readers:  # this thread owns the device
-            from .custom_channel import RT_TARGET_LAYER
-
-            try:
-                link.client.set_runtime(RT_TARGET_LAYER, layer)
-            except Exception as exc:
-                self._app_done(key, layer, False, str(exc))
-            else:
-                self._app_done(key, layer, True, "")
-            return
-        path = getattr(link.device, "device_path", None)
+        self._app_switched_at[key] = time.monotonic()
         self._app_busy.add(key)
 
-        def work(key=key, layer=layer, path=path) -> None:
-            from .hud_apps import switch_layer
+        def switch(l: DeviceLink):
+            from .custom_channel import RT_TARGET_LAYER
 
-            ok, problem = switch_layer(layer, path)
-            self._app_switched.emit(key, layer, ok, problem)
+            l.client.set_runtime(RT_TARGET_LAYER, layer)  # only the layer, unlike go_to_layer at layer 0
+            return True, ""
 
-        threading.Thread(target=work, daemon=True).start()
+        self.run_on_link(link, switch, lambda ok, text, key=key, layer=layer: self._app_done(key, layer, ok, text))
+
+    def _held_by_layer(self, link: DeviceLink) -> bool:
+        """The ring held open for `link` is there because its layer makes the gestures (not
+        because the user switched them on, or learns)."""
+        mode = self._auto_mode.get(link.key, AUTO_OFF)
+        return mode == AUTO_ON and self._held_layer in getattr(link, "gesture_layers", ())
 
     def _app_after_gesture(self) -> None:
         if self._app_waiting:
-            self._app_waiting = False
-            self._apply_app_layers()
+            self._app_waiting, keys, self._app_waiting_keys = False, self._app_waiting_keys, None
+            self._apply_app_layers(keys)
 
     def _app_done(self, key: str, layer: int, ok: bool, problem: str) -> None:
         self._app_busy.discard(key)
@@ -607,20 +773,42 @@ class HudController(QObject):
             if link.active_layer != layer:
                 link.active_layer = layer
                 self.layer_changed.emit(link)
-            log.info("%s: layer %d for the app in front", link.log_name(), layer)
+            # one line per switch would fill the log: only at the finer level (KLOOPY_DEBUG=2)
+            log.debug("%s: layer %d for the app in front", link.log_name(), layer)
             self._app_message(link, layer)
         if again:  # another app came to the front meanwhile: from its ids, now
             self._apply_app_layers()
 
     def _app_message(self, link: DeviceLink, layer: int) -> None:
         """The layer's name briefly, like a layer message, after the guide switched by itself
-        (AppRules.message). Several trackballs switched at once: the last one's replaces it."""
+        (AppRules.message). Several trackballs switched at once: one message for them."""
         if not self.app_rules.message or self.paused or self.suspended:
             return  # it belongs to the switching: also when the guide itself shows nothing
-        eff = self.settings_for(link)
-        if self._ring_busy():
+        # several trackballs switched at once show one message, not the last one's alone: the
+        # first at once, and with the others' names if they follow within a moment
+        self._app_msgs[link.key] = (link.layer_title(layer), link.layer_color(layer),
+                                    self.settings_for(link).layer_message_ms, link, layer)
+        self._app_msg_timer.start()
+        self._show_app_msgs()
+
+    def _clear_app_msgs(self) -> None:
+        self._app_msgs = {}
+
+    def _show_app_msgs(self) -> None:
+        msgs = list(self._app_msgs.values())
+        if not msgs or self.paused or self.suspended:
             return
-        self._show_message(link.layer_title(layer), link.layer_color(layer), eff.layer_message_ms, link)
+        if self._ring_busy():
+            if self._held_link is not None and self._active is None:
+                # a ring held open by the layer just left: it closes in a moment; say it then
+                self._after_close_msgs = dict(self._app_msgs)
+                self._after_close_until = time.monotonic() + APP_QUIET_S
+            return
+        names = list(dict.fromkeys(m[0] for m in msgs))
+        if len(names) == 1:
+            self._show_message(names[0], msgs[0][1], msgs[0][2], msgs[0][3])
+        else:  # different layers: their names side by side, without one trackball's colour
+            self._show_message(" · ".join(names), None, max(m[2] for m in msgs), None)
 
     def _layer_in_passing(self, link: DeviceLink, layer: int) -> None:
         """An event about something else names the active layer. Right after a switch by the guide,
@@ -782,6 +970,9 @@ class HudController(QObject):
         self._app_quiet.pop(key, None)
         self._app_busy.discard(key)
         self._app_again.discard(key)
+        self._app_switched_at.pop(key, None)
+        self._auto_unused.discard(key)
+        self._app_msgs.pop(key, None)
         log.info("Trackball %s gone: %s", link.log_name() if link is not None else "", exc)
         self._auto_seen.pop(key, None)
         if self._auto_mode.pop(key, AUTO_OFF) in LEARN_HINTS:
@@ -792,10 +983,11 @@ class HudController(QObject):
             except Exception:
                 pass
             if link is self._active or link is self._held:
-                was_held = link is self._held
                 self._cancel()
-                if was_held:
-                    self._open_waiting_held()
+                self._reopen_held()  # also when its gesture had taken the ring from a held one
+        # commands its reader thread didn't get to: whoever waits for them must not wait for ever
+        for waiting in [c for c in self._commands if c[0] == key]:
+            self._commands.pop(waiting)(False, "the trackball is gone")
 
     def settings_folder_changed(self) -> None:
         """Something in Kloopy's settings folder changed, such as the keyboard layout for
@@ -804,21 +996,66 @@ class HudController(QObject):
         with the new layout; reading at the gesture (and again at the one after, as the age
         check allows) catches up. A trackball without a reader thread is read here at once,
         as this thread owns it."""
-        from .hud_apps import load_rules
+        from .hud_apps import read_rules
 
         for link in self.links.values():  # texts are files only: read here, whoever owns the device
             if link is not None:
                 link.reload_button_messages()
-        rules = load_rules(self.rules_path) if self.rules_path is not None else self.app_rules
+        rules = read_rules(self.rules_path) if self.rules_path is not None else self.app_rules
+        if rules is None:  # half written (an editor empties it first): keep the rules in use, look again
+            self._rules_retry.start()
+            rules = self.app_rules
         if rules != self.app_rules:
             self.app_rules = rules
             self._update_running()  # switching alone may keep the process, or be all it was for
+            self._terminal_update()
             self._apply_app_layers()
         for key, link in list(self.links.items()):
             if link is None:
                 continue
             link.labels_at = 0.0
             if key not in self.readers and link.apply_key_layout():
+                try:
+                    link.refresh_labels()
+                except Exception as exc:
+                    self._drop(key, exc)
+                    continue
+                self._on_reader_labels(key)
+
+    def run_on_link(self, link: DeviceLink, command, then) -> None:
+        """command(link) -> (ok, text), on the connection the guide has to that trackball: in its
+        reader thread when it has one (one connection per trackball: hidapi on Windows and macOS
+        isn't made for two), else here; then(ok, text) in this thread either way."""
+        reader = self.readers.get(link.key)
+        if reader is None:
+            try:
+                ok, text = command(link)
+            except Exception as exc:
+                ok, text = False, str(exc) or type(exc).__name__
+            then(bool(ok), text)
+            return
+        self._commands[(link.key, reader.submit(command))] = then
+
+    def _on_reader_done(self, key: str, token: int, ok: bool, text: str) -> None:
+        then = self._commands.pop((key, token), None)
+        if then is not None:
+            then(ok, text)
+
+    def _reader_pace(self) -> None:
+        """hidapi readers wait in short steps while a command is likely soon (switching by
+        program on, or a ring held open, where Esc may come); otherwise in long ones."""
+        quick = self.switching or self.protecting or self._held_link is not None
+        for reader in self.readers.values():
+            reader.quick = quick
+
+    def trackballs_written(self) -> None:
+        """Kloopy wrote to a trackball: its labels are read again. With a reader thread at the
+        next gesture's start (that thread owns the device), else here and now."""
+        for key, link in list(self.links.items()):
+            if link is None or link.quiet:
+                continue
+            link.labels_at = 0.0
+            if key not in self.readers:
                 try:
                     link.refresh_labels()
                 except Exception as exc:
@@ -884,6 +1121,7 @@ class HudController(QObject):
             if link is not None:
                 link.keep_lease = False
         log.info("Training over: the gesture guide shows again")
+        self._apply_app_layers()  # the program that came to the front meanwhile gets its layer
 
     def handle(self, link: DeviceLink, ev: GestureEvent) -> None:
         if ev.kind == EVT_BALL_MODE:
@@ -898,14 +1136,30 @@ class HudController(QObject):
         if ev.kind == EVT_BUTTON:
             self._on_button(link, ev)
             return
+        if ev.kind == EVT_HELD_BACK:
+            self._on_held_back(link, ev)
+            return
         if ev.kind == EVT_GESTURE_END:
             self._note_copy(link, ev)
         if self.paused:
             return  # the training shows the gestures
+        if link.key in self._auto_unused and ev.kind == EVT_GESTURE_START:
+            # the mode the guide's switch started: now its ball moves, so it is in use
+            self._auto_unused.discard(link.key)
+            if self._held is None and self._active is None:
+                self.open_held(link, link.active_layer)
+                self.ring.set_hint(self._held_hint(self._auto_mode.get(link.key, AUTO_OFF)))
         if self._held is not None:
             if link is self._held:
                 self._held_event(link, ev)
-            return  # while one trackball holds the ring open, the others wait
+                return
+            if ev.kind != EVT_GESTURE_START:
+                return
+            # a gesture with its button held on another trackball: the one in the hand takes the
+            # ring while it lasts; the ring held open comes back afterwards (_reopen_held)
+            self._idle.stop()
+            self._held = None
+            self.ring.hide()
         if ev.kind == EVT_GESTURE_START:
             self._begin(link, ev)
         elif link is not self._active:
@@ -974,6 +1228,7 @@ class HudController(QObject):
             if self.ring.showing_ring():
                 # the ring of the gesture before (its flash was cut short by this one's start)
                 self.ring.fade_out()
+            self._reopen_held()
             return
         if ev.direction != GESTURE_NONE and ev.direction < 8:
             self.ring.flash(ev.direction, ev.is_long)
@@ -1115,6 +1370,8 @@ class HudController(QObject):
         """"→ Next Desktop" for a moment, when the settings want it and the gesture sent
         something; the same labels and names as the ring."""
         eff = self.settings_for(link)
+        if self._held_back:
+            return  # it wasn't sent, and a message says so
         if not (eff.action_message and ev.sent and 0 <= ev.direction < 8):
             return
         layer = self._active_layer
@@ -1144,7 +1401,7 @@ class HudController(QObject):
             self.ring.rest()
         elif self._pending_message:
             self._show_message(*self._pending_message)  # replaces the ring where it is
-        else:
+        elif not self._reopen_held():
             self.ring.fade_out()
 
     # -- the ring held open --
@@ -1159,6 +1416,8 @@ class HudController(QObject):
             return
         self._auto_seen[link.key] = seen
         self._set_auto_mode(link.key, ev.auto)
+        if ev.auto == AUTO_OFF:
+            self._auto_unused.discard(link.key)  # paused, too: else its next gesture would open a ring for good
         self._layer_in_passing(link, ev.layer)
         if self.paused:
             # a mode started meanwhile (the training's practice) is seen, but opens no ring,
@@ -1168,6 +1427,10 @@ class HudController(QObject):
             if self._held is link:
                 self.close_held()
                 self._open_waiting_held()
+        elif self._held is not link and time.monotonic() - self._app_switched_at.get(link.key, -1e9) <= APP_QUIET_S:
+            # the guide's own switch by program turned on a layer with ball gestures: this
+            # trackball may not be the one in use, so its ring opens once its ball moves
+            self._auto_unused.add(link.key)
         elif self._held is link:
             if ev.layer != self._held_layer:
                 self._held_layer = ev.layer
@@ -1210,36 +1473,34 @@ class HudController(QObject):
             return
         mode = AUTO_OFF if not on else (AUTO_LEARN if self.settings_for(link).learn_carry_out else AUTO_PRACTICE)
         name = link.device.model.short_name
-        if link.key not in self.readers:
-            try:
-                ok = link.client.set_learning(mode)
-            except Exception as exc:
-                self.learning_result.emit(False, f"{name}: {exc}")
-                return
-            self.learning_result.emit(ok, learning_text(ok, name, on))
-            return
-        from . import live_layer
 
-        path = getattr(link.device, "device_path", None)
+        def learn(l: DeviceLink):
+            ok = l.client.set_learning(mode)
+            return ok, learning_text(ok, name, on)
 
-        def work():
-            try:
-                res = live_layer.set_learning(mode, path=path)
-            except Exception as exc:
-                res = (False, f"{name}: {exc}")
-            self.learning_result.emit(*res)
+        def then(ok: bool, text: str) -> None:
+            self.learning_result.emit(ok, text if text.startswith(name) else f"{name}: {text}")
 
-        threading.Thread(target=work, daemon=True).start()
+        self.run_on_link(link, learn, then)
 
-    def _open_waiting_held(self) -> None:
+    def _open_waiting_held(self) -> bool:
         """Another trackball's mode stayed on while one held the ring (it waited): its turn now.
-        Its repeats were already seen, so they won't open it by themselves."""
+        Its repeats were already seen, so they won't open it by themselves. Not one the guide's
+        switch started that nobody has used yet. True when a ring opened."""
         for key, mode in self._auto_mode.items():
             other = self.links.get(key)
-            if mode != AUTO_OFF and other is not None and other is not self._held:
+            if mode != AUTO_OFF and other is not None and other is not self._held and key not in self._auto_unused:
                 self.open_held(other, other.active_layer)
                 self.ring.set_hint(self._held_hint(mode))
-                return
+                return True
+        return False
+
+    def _reopen_held(self) -> bool:
+        """A gesture with a held button has ended: a ring held open that it took over comes back,
+        if its mode is still on."""
+        if self._held is not None or self._active is not None or self.paused:
+            return False
+        return self._open_waiting_held()
 
     def open_held(self, link: DeviceLink, layer: int, threshold: int = 0) -> None:
         """Show the ring now (no delay) and keep it open until close_held. `threshold`: the
@@ -1276,6 +1537,14 @@ class HudController(QObject):
         self._idle.stop()
         self._poll.setInterval(IDLE_POLL_MS)
         self._app_after_gesture()
+        after, self._after_close_msgs = self._after_close_msgs, {}
+        # the switch's message that waited for this ring, if those layers are still the ones on
+        after = {k: m for k, m in after.items()
+                 if k in self.links and self.links[k] is not None and m[3].active_layer == m[4]}
+        if after and not self._ring_busy() and not self.paused and time.monotonic() <= self._after_close_until:
+            self._app_msgs = after
+            self._show_app_msgs()
+            return
         if not self._flash.isActive():
             self.ring.fade_out()
 
@@ -1304,6 +1573,7 @@ class HudController(QObject):
             self._poll.setInterval(IDLE_POLL_MS)
             if was_active:
                 self._log_gesture(ev)
+            self._app_after_gesture()  # a switch by program that waited for this gesture
             if ev.direction != GESTURE_NONE and ev.direction < 8:
                 self.ring.flash(ev.direction, ev.is_long)
                 self._flash.start()
@@ -1394,7 +1664,10 @@ def guide_name_taken(timeout_ms: int = 200) -> bool:
 
 QUIT_MESSAGE = b"quit\n"
 PAUSE_MESSAGE = b"pause\n"  # Kloopy's training: keep quiet for PAUSE_S, sent again every few seconds
-_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE)
+# Kloopy wrote to a trackball: the guide reads its button map, gestures and names again at the
+# next gesture (instead of at every gesture, which cost about a dozen exchanges each time)
+REFRESH_MESSAGE = b"refresh\n"
+_MESSAGES = (QUIT_MESSAGE, PAUSE_MESSAGE, REFRESH_MESSAGE)
 _MAX_MESSAGE = max(len(m) for m in _MESSAGES)
 MAX_GUIDE_CLIENTS = 8      # connections at once; more are dropped
 GUIDE_CLIENT_MS = 2000     # a client that says nothing useful is dropped after this
@@ -1408,6 +1681,7 @@ class GuideListener(QObject):
 
     quitRequested = pyqtSignal()
     pauseRequested = pyqtSignal()  # "pause\n": show nothing for PAUSE_S (Kloopy's training)
+    refreshRequested = pyqtSignal()  # "refresh\n": Kloopy wrote to a trackball
 
     def __init__(self, server) -> None:
         super().__init__(server)
@@ -1441,6 +1715,9 @@ class GuideListener(QObject):
         elif bytes(buf) == PAUSE_MESSAGE:
             self._drop(sock)
             self.pauseRequested.emit()
+        elif bytes(buf) == REFRESH_MESSAGE:
+            self._drop(sock)
+            self.refreshRequested.emit()
         elif not any(m.startswith(bytes(buf)) for m in _MESSAGES):
             self._drop(sock)  # not a message, or too long
 
@@ -1487,6 +1764,18 @@ def pause_guide(timeout_ms: int = 200) -> bool:
     sends it again every few seconds; the guide comes back by itself when that stops). Its
     event lease and the trackball's modes stay as they are. True when it was sent; never
     raises, and waits at most about `timeout_ms` a few times. An older guide drops it."""
+    return _send_to_guide(PAUSE_MESSAGE, timeout_ms, "pause")
+
+
+def tell_guide_trackball_written(timeout_ms: int = 200) -> bool:
+    """For Kloopy, after it wrote to a trackball (button map, macros, gestures, long flicks,
+    LEDs, wheels, Tap / Hold): the running guide reads them again at the next gesture. Without
+    it the guide notices within LABELS_MAX_AGE_S. True when it was sent; never raises. Cheap
+    enough to call after each write; an older guide drops it."""
+    return _send_to_guide(REFRESH_MESSAGE, timeout_ms, "read the trackballs again")
+
+
+def _send_to_guide(message: bytes, timeout_ms: int, what: str) -> bool:
     try:
         from PyQt6.QtNetwork import QLocalSocket
 
@@ -1496,13 +1785,13 @@ def pause_guide(timeout_ms: int = 200) -> bool:
         sock.connectToServer(platform_support.socket_name(instance_name()))
         if not sock.waitForConnected(timeout_ms):
             return False
-        sock.write(PAUSE_MESSAGE)
+        sock.write(message)
         ok = sock.waitForBytesWritten(timeout_ms)
         sock.disconnectFromServer()
         sock.abort()
         return bool(ok)
-    except Exception as exc:  # never let a guide that went away stop the training
-        log.info("Couldn't ask the gesture guide to pause: %s", exc)
+    except Exception as exc:  # never let a guide that went away stop Kloopy
+        log.info("Couldn't ask the gesture guide to %s: %s", what, exc)
         return False
 
 
@@ -1585,15 +1874,45 @@ LOG_FILE = "hud.log"
 _log_file_handler: Optional[logging.Handler] = None
 
 
+class SettingsWatcher(QObject):
+    """`changed` when the guide's settings may have changed: the folder (a file Kloopy wrote,
+    by replacing it, or a new one) and the files the guide reads that people may also edit by
+    hand, in place (hud.json, app_layers.json): a folder doesn't tell about those. A file that
+    is replaced or appears later is watched again."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, files: List[Path], parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._files = [Path(f) for f in files if f is not None]
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.fileChanged.connect(self._on_change)
+        self._watcher.directoryChanged.connect(self._on_change)
+        self.watch()
+
+    def watch(self) -> None:
+        watched = set(self._watcher.files() + self._watcher.directories())
+        for p in [*self._files, *{f.parent for f in self._files}]:
+            if p.exists() and str(p) not in watched:
+                self._watcher.addPath(str(p))
+
+    def _on_change(self, _path: str = "") -> None:
+        self.watch()  # a replaced file drops out of the watch list
+        self.changed.emit()
+
+
 def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Path]:
-    """The guide is quiet by default: warnings only, to stderr (an installed, windowed guide
-    has none, so it says nothing). In debug mode (the settings' "debug log", or
-    KLOOPY_DEBUG=1) it logs everything, the per-gesture lines included, to hud.log in
-    Kloopy's settings folder (512 KB, two older copies kept). Returns the log file, or None."""
+    """The guide is quiet by default: warnings to stderr (an installed, windowed guide has
+    none), and unexpected errors to hud.log once install_error_log() was called. In debug mode
+    (the settings' "debug log", or KLOOPY_DEBUG=1) it logs what it does, the per-gesture lines
+    included, to hud.log in Kloopy's settings folder (512 KB, two older copies kept); the finer
+    lines (debug level) only with KLOOPY_DEBUG=2. Returns the log file in debug mode, else None."""
     global _log_file_handler
     import logging.handlers
 
-    debug = debug or os.environ.get("KLOOPY_DEBUG", "").strip() not in ("", "0")
+    level = os.environ.get("KLOOPY_DEBUG", "").strip()
+    debug = debug or level not in ("", "0")
+    fine = level == "2"
     root = logging.getLogger()
     if not getattr(configure_logging, "_stderr", None):
         h = logging.StreamHandler()
@@ -1615,13 +1934,60 @@ def configure_logging(debug: bool, folder: Optional[Path] = None) -> Optional[Pa
         root.removeHandler(_log_file_handler)
         _log_file_handler.close()
         _log_file_handler = None
-    root.setLevel(logging.DEBUG if debug else logging.WARNING)
+    if _log_file_handler is not None:
+        _log_file_handler.setLevel(logging.DEBUG if fine else logging.INFO)
+    _errors_to_file(not debug)  # the debug log has the errors already
+    root.setLevel((logging.DEBUG if fine else logging.INFO) if debug else logging.WARNING)
     return Path(_log_file_handler.baseFilename) if _log_file_handler is not None else None
+
+
+_error_folder: Optional[Path] = None   # install_error_log: unexpected errors go to hud.log here
+_error_handler: Optional[logging.Handler] = None
+
+
+def _errors_to_file(on: bool) -> None:
+    global _error_handler
+    import logging.handlers
+
+    root = logging.getLogger()
+    if on and _error_folder is not None and _error_handler is None:
+        make_private(_error_folder)
+        _error_handler = logging.handlers.RotatingFileHandler(  # opened only when there is an error
+            _error_folder / LOG_FILE, maxBytes=512 * 1024, backupCount=2, encoding="utf-8", delay=True)
+        _error_handler.setLevel(logging.ERROR)
+        _error_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root.addHandler(_error_handler)
+    elif not on and _error_handler is not None:
+        root.removeHandler(_error_handler)
+        _error_handler.close()
+        _error_handler = None
+
+
+def install_error_log(what: str, folder: Optional[Path] = None) -> None:
+    """For the guide's own processes (`kloopy --hud`, `--hud-settings`): an unexpected error is
+    logged to hud.log in Kloopy's settings folder, also without the debug log, and doesn't end
+    the process (PyQt ends it on an error in a slot when nobody handles it)."""
+    global _error_folder
+    if folder is None:
+        from .profiles import default_config_dir
+
+        folder = default_config_dir()
+    _error_folder = Path(folder)
+    _errors_to_file(_log_file_handler is None)
+
+    def hook(exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        logging.getLogger("kloopy.hud").error("Unexpected error in %s", what, exc_info=(exc_type, exc, tb))
+
+    sys.excepthook = hook
 
 
 def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     """Set up the guide; returns the application to run, or None when one already runs or
     nothing is on (neither the guide nor switching layers by program)."""
+    install_error_log("the gesture guide")
     from .hud_apps import can_watch_apps, load_rules, rules_path, watch_app_in_front
 
     try:
@@ -1640,6 +2006,10 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     elif mode == "xwayland":
         platform_support.set_own_env("QT_QPA_PLATFORM", "xcb")  # an X11 window: on top, unfocused, placeable
     app = QApplication([sys.argv[0], *qt_args])
+    from . import wheel_guard
+
+    wheel_guard.install(app)  # the settings window opens in this process on Windows and macOS
+    app.aboutToQuit.connect(lambda: wheel_guard.remove(app))
     app.setApplicationName("kloopy-hud")
     app.setDesktopFileName("kloopy")
     app.setQuitOnLastWindowClosed(False)
@@ -1666,26 +2036,13 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     ctl.can_watch_apps = can_watch_apps()
     ctl.app_rules = load_rules(ctl.rules_path)
     ctl.status.connect(lambda s: log.info("%s", s))
-    log.info("Gesture guide started (%s, settings %s)", mode, path)
+    log.info("Gesture guide started (%s)", mode)
+    log.debug("Settings: %s", path)  # the path holds the user's name: only at the finer level
 
-    watcher = QFileSystemWatcher(app)
+    watcher = SettingsWatcher([path, ctl.rules_path], app)
 
-    def watch() -> None:
-        watched = watcher.files() + watcher.directories()
-        for p in (str(path), str(path.parent)):
-            if Path(p).exists() and p not in watched:
-                watcher.addPath(p)
-
-    def reload(_=None) -> None:
-        new = load_settings(path)
-        configure_logging(new.debug, path.parent)  # switching the debug log on/off takes effect now
-        ctl.apply_settings(new)
-        ctl.settings_folder_changed()  # e.g. the keyboard layout for shortcuts (key_layouts.json)
-        watch()
-
-    watcher.fileChanged.connect(reload)
-    watcher.directoryChanged.connect(reload)
-    watch()
+    ctl.settings_file = path
+    watcher.changed.connect(ctl.reload_settings_file)  # also switches the debug log on/off
 
     import signal
 
@@ -1703,29 +2060,49 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     # the trackballs are released and the event lease has ended
     server.listener.quitRequested.connect(app.quit)
     server.listener.pauseRequested.connect(ctl.pause)
+    server.listener.refreshRequested.connect(ctl.trackballs_written)
     apps = None
     if ctl.can_watch_apps:
 
-        def watch_apps(_=None) -> None:  # only while switching is on and has rules
+        from .hud_apps import STATE_OFF, STATE_ON, STATE_RETRYING, write_status
+
+        apps_retry = _timer(app, 15_000, lambda: watch_apps(), single=True)
+
+        def watch_apps(_=None) -> None:  # only while the rules need it
             nonlocal apps
-            wanted = ctl.app_rules.on and bool(ctl.app_rules.apps)
+            wanted = ctl.app_rules.wanted
             if apps is None and wanted:
                 apps = watch_app_in_front()
-                if apps.ok:
+                if apps is not None and apps.ok:
                     apps.changed.connect(ctl.app_in_front)
+                    state_changed = getattr(apps, "state_changed", None)
+                    if state_changed is not None:  # KDE: KWin may come back, or take it later
+                        state_changed.connect(write_status)
+                    write_status(getattr(apps, "state", STATE_ON))
                     log.info("A layer for the app in front: on")
+                else:  # it couldn't start (no session bus yet, say): tried again, and Kloopy is told
+                    if apps is not None:
+                        apps.stop()
+                    apps = None
+                    write_status(STATE_RETRYING)
+                    apps_retry.start()
             elif apps is not None and not wanted:
                 apps.stop()
                 apps = None
+                write_status(STATE_OFF)
                 log.info("A layer for the app in front: off")
+            elif not wanted:
+                apps_retry.stop()
+                write_status(STATE_OFF)
 
         def stop_apps() -> None:
+            apps_retry.stop()
             if apps is not None:
                 apps.stop()
+            write_status(STATE_OFF)
 
         watch_apps()
-        watcher.directoryChanged.connect(watch_apps)
-        watcher.fileChanged.connect(watch_apps)
+        watcher.changed.connect(watch_apps)
         app.aboutToQuit.connect(stop_apps)
     from .hud_esc import esc_key
 
@@ -1733,6 +2110,8 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
     if esc is not None and esc.ok:
         ctl.esc = esc
         esc.pressed.connect(ctl.esc_pressed)
+        if hasattr(esc, "digit"):
+            esc.digit.connect(ctl.digit_pressed)
         app.aboutToQuit.connect(esc.stop)
     clipboard = None
 
@@ -1747,8 +2126,7 @@ def build_hud(qt_args: List[str]) -> Optional[QApplication]:
             clipboard = None
 
     watch_clipboard()
-    watcher.fileChanged.connect(watch_clipboard)
-    watcher.directoryChanged.connect(watch_clipboard)
+    watcher.changed.connect(watch_clipboard)
     # neither the guide nor switching is on any more: release the trackballs and quit
     ctl.quit_wanted.connect(app.quit)
     app.aboutToQuit.connect(server.close)

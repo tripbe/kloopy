@@ -984,9 +984,10 @@ class KeyPickerWidget(QWidget):
         if not show:
             return
         icon_id = self._current_icon() or ring_icons.builtin_icon(self._name_code)
-        image = ring_icons.shipped_image(icon_id[len("kloopy:"):], 48) if icon_id.startswith("kloopy:") else None
+        own = ring_icons.own_image(icon_id, self.icon_owner()[0], 48) if icon_id.startswith("own:") else None
+        image = ring_icons.shipped_image(icon_id[len("kloopy:"):], 48) if icon_id.startswith("kloopy:") else own
         # a program's icon isn't read here (that takes the program list): its name says enough
-        self.btn_icon.setIcon(icon_from_image(image, self.palette().buttonText().color(), 20))
+        self.btn_icon.setIcon(icon_from_image(image, None if own else self.palette().buttonText().color(), 20))
         self.btn_icon.setText("Icon…" if not icon_id.startswith("app:") else "Icon: program…")
 
     def _choose_icon(self) -> None:
@@ -997,6 +998,7 @@ class KeyPickerWidget(QWidget):
         code = self._name_code
         dlg = IconChooser(builtin_description(code), self._current_icon(), self.icon_owner()[0], parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
+            self._show_icon()  # its picture may have been deleted there
             return
         self.save_icon(code, dlg.chosen_id)
 

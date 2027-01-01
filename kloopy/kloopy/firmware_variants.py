@@ -8,6 +8,9 @@ firmware/prebuilt/<variant id>/ with one SHA256SUMS above them:
 
     python -m kloopy.firmware_variants build --out DIR   # needs the QMK tools (CI's container)
     python -m kloopy.firmware_variants check DIR         # checksums and fingerprints
+
+Next to the checksums, SOURCE says which source the set was built from (source_hash), so a set that is older
+than the firmware's source is noticed: before a release both must be the same (tests/test_release_state.py).
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from . import resources
 VARIANTS_SCHEMA = "kloopy-variants-v1"
 VARIANTS_FILE = resources.FIRMWARE_DIR / "variants.json"
 SUMS = "SHA256SUMS"
+SOURCE = "SOURCE"
 _WORD = re.compile(r"[a-z0-9_-]+")  # ids and file words become folder and file names
 
 
@@ -171,6 +175,30 @@ def write_sums(folder: Path) -> Path:
     return sums
 
 
+def source_hash(repo: Optional[Path] = None) -> str:
+    """One hash over everything the ready-made firmware is made of: the shared code, the keymaps of its products,
+    the build script and the pinned QMK. Not its build options: check() compares those by fingerprint."""
+    repo = repo or fb.REPO_DIR
+    products = {pid for v in load_variants(repo / "firmware" / "variants.json") for pid in v.products}
+    folders = [repo / "firmware" / "common", *(repo / "firmware" / f"{pid}_kde" for pid in sorted(products))]
+    files = [p for folder in folders for p in folder.rglob("*") if p.suffix in (".c", ".h", ".mk", ".json")
+             and p.is_file() and not p.name.startswith("build_opts.")]
+    files += [repo / ".github" / "scripts" / "fetch-qmk.sh", repo / "kloopy" / "build-firmware.sh"]
+    every = hashlib.sha256()
+    for p in sorted(files, key=lambda p: p.relative_to(repo).as_posix()):
+        data = p.read_bytes().replace(b"\r\n", b"\n")  # git on Windows
+        every.update(f"{p.relative_to(repo).as_posix()} {hashlib.sha256(data).hexdigest()}\n".encode())
+    return every.hexdigest()
+
+
+def is_current(folder: Path, repo: Optional[Path] = None) -> bool:
+    """Was this set built from the source that is here now?"""
+    try:
+        return (folder / SOURCE).read_text(encoding="utf-8").strip() == source_hash(repo)
+    except OSError:
+        return False
+
+
 def check(folder: Path, variants: Optional[List[Variant]] = None) -> List[str]:
     """Problems with a built set: every variant x product present, listed, matching its
     checksum and carrying its recipe's fingerprint. [] = all good."""
@@ -225,6 +253,7 @@ def build(out: Path, variants: Optional[List[Variant]] = None) -> None:
             else:
                 p.write_bytes(data)
     write_sums(out)
+    (out / SOURCE).write_text(source_hash() + "\n", encoding="utf-8")
 
 
 def main(argv=None) -> int:

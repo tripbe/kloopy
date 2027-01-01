@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import app
 from kloopy.custom_channel import CustomFwConfig
 from kloopy.devices import MODEL_ADEPT, with_gesture_cells

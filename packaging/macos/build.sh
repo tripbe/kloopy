@@ -78,6 +78,7 @@ step "Checking the minimum macOS of every binary (must be <= $KLOOPY_MIN_MACOS)"
 
 step "Smoke test"
 QT_QPA_PLATFORM=offscreen "$APP/Contents/MacOS/Kloopy" --help >/dev/null
+"$APP/Contents/MacOS/Kloopy" --selftest  # window, gesture guide and data, simulated trackball
 echo "Kloopy.app starts."
 for f in firmware/targets.json firmware/variants.json firmware/prebuilt/SHA256SUMS; do
   # PyInstaller puts the data under Contents/Resources (links in Frameworks): find it anywhere

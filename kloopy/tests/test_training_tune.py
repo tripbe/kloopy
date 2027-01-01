@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import training_stats, training_tune as tt
 from kloopy.custom_channel import CustomChannelClient, CustomFwConfig
 from kloopy.hid_device import MockPloopyDevice

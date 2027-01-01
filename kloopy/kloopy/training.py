@@ -13,7 +13,6 @@ The button map and macros are stored at once by VIA, so training never changes t
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -30,7 +29,7 @@ from .custom_channel import (
     LiveTelemetry,
 )
 from .hid_device import HidDeviceError
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .profiles import default_config_dir
 
 DIRECTIONS, OWN_GESTURES, SCROLL, SNIPER, ACCELERATION = "directions", "own", "scroll", "sniper", "acceleration"
@@ -93,8 +92,14 @@ def live_off(client: CustomChannelClient, layer: Optional[int] = None) -> None:
         client.set_runtime(RT_TARGET_LAYER, layer)
 
 
+def owner(serial: Optional[str], model_id: str) -> str:
+    """What the kept settings are filed under. A trackball that tells no serial number goes by its model: before
+    anything is put back, unfinished() looks at what it really has."""
+    return serial or f"model:{model_id}"
+
+
 class Trial:
-    """Settings tried on one trackball. Settle unsaved changes first: starting brings back what
+    """Settings tried on one trackball. serial: its serial number, or owner() without one. Settle unsaved changes first: starting brings back what
     is stored. The device errors of the connection pass through; the file then stays for later."""
 
     def __init__(self, client: CustomChannelClient, serial: Optional[str], base: Optional[Path] = None) -> None:
@@ -107,7 +112,9 @@ class Trial:
 
     def set(self, cfg: CustomFwConfig) -> None:
         """Try settings: they count now and aren't stored. Start from a deep copy of `before`."""
-        self._tried = [*self._tried[-1:], cfg.to_file()]  # the last two: this write may stop halfway
+        tried = cfg.to_file()
+        if tried not in self._tried:  # all of them: a button on the trackball can store any, at any time
+            self._tried.append(tried)
         _keep(self.serial, self.before, self.base, self._tried)
         self.client.write_all(cfg, save=False)
 
@@ -172,9 +179,7 @@ def _store(kept: Dict[str, dict], base: Optional[Path]) -> None:
         path.unlink(missing_ok=True)
         return
     make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "trackballs": kept}, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_file(path, json.dumps({"schema": SCHEMA, "trackballs": kept}, indent=2) + "\n")
 
 
 def _keep(serial: Optional[str], cfg: CustomFwConfig, base: Optional[Path], tried: Sequence[dict] = ()) -> None:
@@ -240,4 +245,4 @@ def unfinished(client: CustomChannelClient, serial: Optional[str],
     return before
 
 
-__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "buttons_for", "cut_off", "forget", "live_off", "locked", "put_back", "unfinished"]
+__all__: List[str] = ["EXERCISES", "Trial", "any_cut_off", "buttons_for", "cut_off", "forget", "live_off", "locked", "owner", "put_back", "unfinished"]

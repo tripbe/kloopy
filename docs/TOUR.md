@@ -22,6 +22,9 @@ settings that are in use. The pictures below show expert mode.
 
 ![Main window: A+ button map with the Assign pane](screenshots/main-assign.png)
 
+It works with the keyboard, too: Tab goes to the picture, the arrow keys to a button, Enter chooses it, and Shift+F10
+opens its menu. The gesture wheel and the on-screen keyboard work the same way.
+
 Click a button on the picture, then pick its action on the right. The Assign pane holds
 every action in one tree: KDE Plasma 6 shortcuts, mouse and Ploopy keys, editing,
 browsing, media, layers, macros and plain keys. A ★ Recent list keeps your last picks.
@@ -174,6 +177,7 @@ With the Kloopy firmware, these settings change over USB, without flashing.
 - **Averaging** (firmware 0.8.9): the acceleration goes by the average speed of the last moments, so it changes less
   abruptly. The movement itself isn't delayed. Off by default; try 5 to 20 ms.
 - **Vertical speed** (firmware 0.8.9): how fast the pointer moves up and down compared with sideways, 25 to 250 %.
+  Sideways follows the DPI alone: to change only that, change the DPI and make up for it here (from 1000 to 800 DPI: 125 %).
 - **Drag action** turns ball movement into keys, by default volume and desktop switching.
 - **Task switcher** gives Alt+Tab on a button.
 
@@ -467,12 +471,15 @@ happens when you quit Kloopy.
 **Layers for programs** (experimental, KDE Plasma on Wayland, macOS and Windows): the page **Layers for programs** gives a program its
 own layer, for example Media for VLC. The trackball switches when the program comes to the front, and back when you
 leave it. A layer you chose with a button stays until the next program from the list. A short delay keeps Alt+Tab from
-switching on the way past a program; Kloopy can also ask first, or show the layer's name briefly. This works with or
+switching on the way past a program. Programs on the ignore list, such as Kloopy itself, leave the layer as it is. Kloopy can also ask first, or show the layer's name briefly. This works with or
 without the ring, and nothing is stored on the trackball.
 
 **Copy and paste in a terminal:** Ctrl+C ends the running program there. The actions "Copy in a terminal" and "Paste in a
 terminal" (Ctrl+Shift+C and Ctrl+Shift+V) are under Editing. Put them on a layer of their own and choose that layer for your
 terminal in "Layers for programs"; then the same button copies everywhere.
+
+Or without a layer, with firmware you build yourself (0.9, option **Safe shortcuts in a terminal**): tick **Send safe shortcuts while a terminal is in front** on the same page. The
+trackball then sends Ctrl+Shift+C and Ctrl+Shift+V there by itself and holds back Ctrl+X, Z, D, S and W.
 
 **Messages for buttons** (firmware 0.8.9): tick "Show a message" below the actions on the Buttons page and type a text, for
 example "Screenshot". The guide shows it when you press the button. A Tap / Hold slot has one for each action. It says that

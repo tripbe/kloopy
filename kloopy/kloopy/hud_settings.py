@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
 import json
-import os
 import re
 from pathlib import Path
 from typing import Dict, Optional
 
 from . import ring_themes
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 
 
 SETTINGS_FILE = "hud.json"
@@ -68,6 +67,7 @@ class HudSettings:
     color_accent: str = "#3daee9"
     learn_carry_out: bool = True   # "Learn gestures" carries the actions out (else only shows them)
     esc_closes: bool = True        # Esc closes a ring held open (gestures without a held button): KDE, macOS
+    digits_choose_layer: bool = False  # number keys 0-7 choose the layer while a ring is held open
     held_faint: bool = False       # a ring held open turns faint while the ball rests
     action_message: bool = False   # after a quick gesture (ring not shown): "→ Next Desktop" briefly
     action_message_ms: int = 800   # ... for this long (300-3000)
@@ -118,7 +118,7 @@ class HudSettings:
 # what from_dict accepts: on/off values, choices, and numbers with their range
 _BOOLS = ("enabled", "show_icon", "debug", "layer_border", "show_keys", "tray_layer", "learn_carry_out",
           "action_message", "trackball_on", "esc_closes",
-          "held_faint")
+          "held_faint", "digits_choose_layer")
 _CHOICES = {"buttons": ("off", "gestures", "picture"), "style": STYLES, "centre_name": CENTRE_NAMES,
             "long_band": LONG_BANDS, "icons": ICON_MODES, "theme": THEMES, "offset": RING_OFFSETS,
             "copied_message": COPIED_MESSAGES, "layer_message": LAYER_MESSAGES, "position": ("pointer", "center")}
@@ -146,12 +146,35 @@ def settings_path() -> Path:
     return default_config_dir() / SETTINGS_FILE
 
 
-def load_settings(path: Optional[Path] = None) -> HudSettings:
-    path = path or settings_path()
+DAMAGED_SUFFIX = ".damaged"  # hud.json.damaged: a copy of a file that couldn't be read, kept before it is overwritten
+
+
+def _read_raw(path: Path):
+    """(the file's settings, damaged): ({}, False) when there is none."""
     try:
-        return HudSettings.from_dict(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError, AttributeError):
-        return HudSettings()
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}, False
+    except (OSError, ValueError):
+        return None, True
+    return (data, False) if isinstance(data, dict) else (None, True)
+
+
+def read_settings(path: Optional[Path] = None) -> Optional[HudSettings]:
+    """For a running guide: the settings, or None while the file can't be read (an editor
+    may have emptied it and not written it yet). No file: the defaults."""
+    data, damaged = _read_raw(path or settings_path())
+    return None if damaged else HudSettings.from_dict(data)
+
+
+def load_settings(path: Optional[Path] = None) -> HudSettings:
+    """The guide's settings. No file: the defaults (the guide on). A file that can't be read:
+    the guide off, so a damaged file never switches it on (the rest at their defaults)."""
+    path = path or settings_path()
+    data, damaged = _read_raw(path)
+    if damaged:
+        return HudSettings(enabled=False)
+    return HudSettings.from_dict(data)
 
 
 def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
@@ -163,12 +186,14 @@ def save_settings(settings: HudSettings, path: Optional[Path] = None) -> None:
         data["theme"], data["theme_file"] = THEME_FILE_FALLBACK, theme[len(ring_themes.THEME_KEY_PREFIX):]
     else:
         data["theme_file"] = ""
-    try:  # keys this version doesn't know (a later one's) stay as they were
-        old = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(old, dict):
-            data = {**{k: v for k, v in old.items() if k not in data}, **data}
-    except (OSError, ValueError):
-        pass
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    old, damaged = _read_raw(path)
+    if damaged:  # keep what was there, once, before it is overwritten
+        try:
+            import shutil
+
+            shutil.copyfile(path, path.with_name(path.name + DAMAGED_SUFFIX))
+        except OSError:
+            pass
+    elif old:  # keys this version doesn't know (a later one's) stay as they were
+        data = {**{k: v for k, v in old.items() if k not in data}, **data}
+    write_file(path, json.dumps(data, indent=2) + "\n")

@@ -5,7 +5,6 @@ notes and tidying up. Used by the Profiles tab and the import window. No Qt wind
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,6 +12,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from . import backup_origin
+from .platform_support import write_file
 from .profiles import ProfileStore, _slugify
 
 KEEP_BACKUPS = 30  # "Tidy up" keeps the newest ones of each trackball
@@ -126,12 +126,7 @@ def unreadable(store: ProfileStore, backups: bool = False) -> List[str]:
 
 def _write(path: Path, data: dict) -> None:
     """Whole or not at all: a full disk must not leave half a profile."""
-    tmp = path.with_suffix(".tmp")
-    try:
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    write_file(path, json.dumps(data, indent=2) + "\n")
 
 
 def _load(path: Path) -> dict:

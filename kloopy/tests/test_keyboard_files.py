@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: F401  (settings folder and paths)
 
 from kloopy import keyboard_layouts as kl

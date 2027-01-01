@@ -79,6 +79,13 @@ BUILD_OPTIONS: List[BuildOption] = [
         macro="PK_OPT_GESTURE_EVENTS",
     ),
     BuildOption(
+        "terminal", "Safe shortcuts in a terminal", False,
+        "While a terminal is in front, the trackball can copy with Ctrl+Shift+C instead of stopping the program "
+        "with Ctrl+C, and hold back Ctrl+X, Z, D, S and W. You switch it on under Layers for programs. Takes "
+        "about 700 bytes of the firmware's space and no settings memory.",
+        macro="PK_OPT_TERMINAL",
+    ),
+    BuildOption(
         "hires_scroll", "Hi-res scrolling", True,
         "Wheel reports in fractions of a notch (smooth scrolling on KDE). Off = classic "
         "notches everywhere; drag-scroll divisors then act ~120x stronger, retune them.",
@@ -599,17 +606,13 @@ def build_tools_missing() -> Optional[str]:
     return ", ".join(missing) if missing else None
 
 
-def copy_uf2(uf2: Path, mount: Path) -> Path:
-    """Copy the firmware onto the bootloader drive; the RP2040 reboots when done."""
-    target = mount / uf2.name
-    size = uf2.stat().st_size
-    written = 0
+def write_uf2(data: bytes, target: Path) -> Path:
+    """Write firmware onto the bootloader drive; the RP2040 reboots when done."""
+    size, written = len(data), 0
     dst = open(target, "wb")
     try:
-        with open(uf2, "rb") as src:
-            while chunk := src.read(64 * 1024):
-                dst.write(chunk)
-                written += len(chunk)
+        for i in range(0, size, 64 * 1024):
+            written += dst.write(data[i:i + 64 * 1024])
         dst.flush()
         os.fsync(dst.fileno())
     except OSError:

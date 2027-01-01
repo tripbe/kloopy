@@ -19,6 +19,7 @@ reason, so it isn't worked out twice.
 | [Names for scrolling wheels](#names-for-scrolling-wheels) | 2026-12-24 | to review |
 | [Flicks without a button](#flicks-without-a-button) | 2026-12-26 | to review; the keys in 0.6 look better |
 | [Gesture pages and submenus](#gesture-pages-and-submenus) | 2026-12-26 | trying submenus with what 0.6 has |
+| [The ball as a knob](#the-ball-as-a-knob) | 2027-01-01 | to review, after 1.0 |
 
 For a new entry, copy this:
 
@@ -270,3 +271,21 @@ pages are harder to remember, and without the guide on the screen they can't be 
 it with "Gestures on / off" for a few days.
 
 **Review when:** that test shows whether submenus feel right; after 0.6.0.
+
+## The ball as a knob
+
+Turning a value up and down with the ball: volume, scrolling, zoom, a layer's custom keys, or MIDI
+([PLAN_MIDI_WHEEL.md](PLAN_MIDI_WHEEL.md); the Adept and the Nano 2 have no wheel for that).
+
+**Twisting the ball** like a knob can't be recognised. Each trackball has one sensor (A+ and Adept PMW3360, Nano 2
+PAW3222), which reports how far one spot of the ball moves sideways and up or down. On the twisting axis that spot turns in
+place and nearly nothing is reported; beside it, a twist looks like rolling. Trackballs with twist scrolling have a second
+sensor. The PMW3360 can deliver raw pictures, but doesn't track the pointer meanwhile.
+
+**Circling** could work: while a key is held, the ball is rolled in small circles, clockwise for up and anticlockwise for
+down, like the wheel of an old iPod. The firmware adds up how far the direction of movement turns and makes a step every so
+many degrees. To find out: how even small circles are with a ball, how many degrees a step needs, a lowest speed below which
+the direction is only noise, and how to ignore a straight roll or a change of direction.
+
+**Rolling up or down** while a key is held is simpler and partly there: "Zoom with the Ball" does it for zoom. The same for
+volume, custom keys or MIDI would be the first step, and may be enough.

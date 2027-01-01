@@ -1,5 +1,6 @@
 """Profiles, backups, layer files and Undo when something is in the way: no room, no cable, other firmware."""
 
+import contextlib
 import json
 import os
 import tempfile
@@ -11,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import patch_window, qt_app  # noqa: E402
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
@@ -89,11 +91,7 @@ class FileTests(unittest.TestCase):
         path = store.save_profile(profile)
         old = path.read_text()
 
-        def half(self, text, **_kw):
-            with open(self, "w") as f:
-                f.write(text[:20])
-            raise OSError("No space left on device")
-        with mock.patch.object(Path, "write_text", half):
+        with full_disk():
             with self.assertRaises(OSError):
                 store.save_profile(profile)
             names.set("aplus", {0: "Other"}, "two")
@@ -134,6 +132,67 @@ class FileTests(unittest.TestCase):
         macro_file.write_file(link, "new")
         self.assertTrue(link.is_symlink())
         self.assertEqual(real.read_text(), "new")
+
+    def test_many_savers_at_once_and_nothing_left_behind(self):
+        """Kloopy, the guide and the training may save the same file at the same moment."""
+        import threading
+
+        path, failed = self.tmp / "shared.json", []
+
+        def save(n):
+            try:
+                for _ in range(30):
+                    macro_file.write_file(path, json.dumps([n] * 2000))
+            except OSError as exc:
+                failed.append(exc)
+
+        threads = [threading.Thread(target=save, args=(n,)) for n in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if os.name != "nt":  # Windows refuses to replace a file that is being replaced: an error, but nothing broken
+            self.assertEqual(failed, [])
+        self.assertEqual(len(set(json.loads(path.read_text()))), 1)
+        self.assertEqual([p.name for p in self.tmp.glob(".shared*")], [])
+
+    def test_a_failed_save_keeps_the_old_file(self):
+        path = self.tmp / "x.json"
+        path.write_text("old")
+        with mock.patch("kloopy.platform_support.os.replace", side_effect=OSError(28, "full")), \
+             self.assertRaises(OSError):
+            macro_file.write_file(path, "new")
+        self.assertEqual(path.read_text(), "old")
+        self.assertEqual([p.name for p in self.tmp.glob(".x*")], [])
+
+    def test_everything_saves_this_way(self):
+        """No module has a hand-made copy of write_file again."""
+        import kloopy
+
+        for source in Path(kloopy.__file__).parent.glob("*.py"):
+            if source.name != "platform_support.py":
+                self.assertNotRegex(source.read_text(encoding="utf-8"), r"with_suffix\([\"'][.\w]*\.?tmp", source.name)
+
+
+@contextlib.contextmanager
+def full_disk():
+    """Files take their first 20 characters, then the disk is full."""
+    real = open
+
+    def opened(path, mode="r", *a, **k):
+        f = real(path, mode, *a, **k)
+        if "r" in mode:
+            return f
+        write = f.write
+
+        def half(text):
+            write(text[:20])
+            raise OSError(28, "No space left on device")
+
+        return mock.MagicMock(wraps=f, write=half, __enter__=lambda s: s, __exit__=lambda *_a: f.close())
+
+    with mock.patch("kloopy.platform_support.open", opened, create=True):
+        yield
 
 
 class ExportTests(WindowCase):

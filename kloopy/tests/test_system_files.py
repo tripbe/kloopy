@@ -3,6 +3,7 @@
 import json
 import unittest
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import convert_system as cs
 from kloopy import system_files as sf
 

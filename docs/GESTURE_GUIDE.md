@@ -105,18 +105,27 @@ the outer ring get their icons the same way, upright in the band. A layer switch
 icon you chose for it; without one it keeps the layer's name.
 
 - **Actions:** Kloopy's own one-colour icons for common actions (copy, paste, undo, desktops,
-  tabs, windows, tiling, media, volume, zoom, search, lock, screenshot), in the theme's text
-  colour, in the lit text colour when lit. They come from Tabler Icons (MIT).
+  tabs, windows, tiling, media, volume, zoom, search, lock, screenshot, arrow and page keys), in the
+  theme's text colour, in the lit text colour when lit. There are 172 to choose from, with a search
+  field; the words they are found by are in `icon_words.py`. They come from Tabler Icons (MIT).
 - **Programs:** a macro made with "Open a program" shows the program's own icon from this
   computer (Linux: the icon theme, KDE's or GTK's, else Breeze, hicolor and Adwaita; Windows and
   macOS: the icon the system shows for the program). Kloopy ships no program logos.
-- **Your own choice:** **Icon…** next to the action's name in the Assign pane picks one of
-  Kloopy's icons or a program on this computer, for every layer or only this one, like the name.
+- **Your own choice:** a click on the icon beside a direction on the Gestures page, or **Icon…** next to the action's
+  name in the Assign pane, picks one of
+  Kloopy's icons, a program on this computer or a picture of your own, for every layer or only this one, like the name.
   The icon of a macro, a Tap / Hold slot or a layer switch counts on every layer, but only on its own trackball.
   It is kept in `action_icons.json` in Kloopy's settings folder, as an id (`kloopy:copy`, or
   `app:` and the program's name in the system's list), never as a path. A program that isn't
   installed any more counts as no choice. The file says which programs are installed, so it
   isn't in profiles, backups or logs.
+
+- **Pictures of your own:** **Icon… › Add Picture…** takes a PNG, JPEG, ICO or SVG file. Kloopy
+  reads it once and keeps a square PNG of at most 192 pixels in `icons/` in its settings
+  folder, without anything else that was in the file (such as where a photo was taken). The
+  guide reads only that copy. Pictures keep their colours, so a black one is hard to see on a
+  dark ring. SVG files that refer to other files are refused. **Delete Picture…** removes one;
+  actions that used it are automatic again. Pictures aren't in profiles or backups.
 
 Icons are read in the background and kept in memory, so the ring never waits for them; until
 an icon is there, and for one that is damaged or larger than 512 KB, the name shows. The
@@ -197,11 +206,34 @@ is still plainly on; the next movement brings it back at once.
   training, which uses Esc itself) or quits.
 - If the guide crashes, the script notices within half a second (it asks D-Bus whether the
   guide is still there) and gives Esc back; in any case after 90 seconds unless the guide
-  renews it. A KWin restart drops it too.
+  renews it. A KWin restart drops it too; if the ring is still open then, the guide takes
+  Esc again as soon as KWin is back.
 - On macOS and Windows it is a hot key, which needs no permission. The system gives Esc back when the guide
   ends, also after a crash. If another program has reserved Esc, the ring doesn't offer it.
 - It needs firmware that can switch the gestures off from the computer. Elsewhere (X11,
   GNOME) the setting isn't offered yet.
+
+### Number keys choose the layer
+
+**Number keys choose the layer while the ring is held open** (off by default, next to the Esc
+setting, and independent of it): while a ring held open is on the screen, the keys 0 to 7 switch
+that trackball to layer 0 to 7, at runtime like a switch by program (nothing is stored on the
+trackball). Only the layers that trackball has get a key; the other digits stay with the other
+programs, and so do Ctrl+1, Alt+1 and every other digit with a modifier. While that ring is open,
+other programs don't get these numbers.
+
+- The ring then closes and the ball moves the pointer again: the trackball ends gestures without
+  a held button whenever the computer switches its layer. It stays open, with the new layer's
+  gestures, when that layer makes the gestures itself (a layer with ball gestures).
+- A layer chosen with a key counts as chosen by hand: switching by program doesn't take it back;
+  the next program that has a rule applies as usual.
+- The keys are taken and given back exactly like Esc (when the ring closes, on pause, when another
+  trackball's gesture takes the ring, when the guide quits or crashes). When the ring of a
+  trackball with fewer layers takes over, fewer keys are taken.
+- Which keys: on Windows and macOS the top row's keys by position (on a French keyboard the key
+  with 1 on it, pressed without Shift) and the number pad's (on Windows with Num Lock on). On KDE
+  the keys are the ones that type 0 to 7 without Shift; on keyboards where digits need Shift
+  (French) and on the number pad this isn't tried yet.
 
 ## A layer for the app in front (experimental, KDE Plasma on Wayland, macOS and Windows)
 
@@ -244,7 +276,28 @@ example the Media layer for VLC and a layer with copy and paste for Konsole. The
   is loaded only while there are rules, and removed when the guide quits. Windows calls the guide when another
   program comes to the front; the taskbar, the Start menu and Alt+Tab don't count as programs.
 
-The guide reads the file again when it changes. Other desktops come later.
+The guide reads the file again when it changes, also when it is edited in place. On KDE, if
+KWin is restarted, the guide loads its script again as soon as KWin is back; if KWin doesn't
+take it (or the guide couldn't start watching), it tries again every few seconds. Kloopy's page
+"Layers for programs" can show whether it works: the guide writes "on", "retrying" or "off" to a
+small file in its private run folder (`hud_status.json`, no program names).
+
+### Safe shortcuts in a terminal
+
+**Send safe shortcuts while a terminal is in front** (`safe_keys`, off by default; needs firmware 0.9
+built with the option "Safe shortcuts in a terminal", which the ready-made firmware doesn't have) changes what the trackball
+sends then, on every layer: Ctrl+C and Ctrl+V become Ctrl+Shift+C and Ctrl+Shift+V (Cmd+C and Cmd+V on macOS), and
+Ctrl+X, Z, D, S and W aren't sent. The guide says so briefly ("Ctrl+X isn't sent in a terminal").
+
+- It counts for buttons, gestures, long flicks, Tap / Hold slots, wheels and drag actions; not for macros, and never for
+  the keyboard, which Kloopy doesn't see.
+- It starts as soon as the guide hears that a terminal came to the front, without `delay_ms`. A key pressed in that very
+  moment can still get through.
+- Kloopy knows the usual terminals; `terminals` holds the ids of others. A terminal inside an editor can't be told from
+  the editor. Some terminals have other keys for copying (xterm, older Windows consoles): there nothing is copied, but
+  nothing is stopped either.
+- The guide gives the trackball the list of keys, as they are on this computer's keyboard layout, for 10 seconds at a time.
+  Nothing is stored. If the guide ends or crashes, every key is itself again.
 
 **Without the guide:** the background process also runs when the guide itself is switched off
 but switching layers by program is on. It then shows no ring and no "Copied", asks the
@@ -264,15 +317,20 @@ channel Kloopy uses, and spends almost all of its time asleep.
    stored on the trackball.
 2. **One reader thread per trackball.** Each thread owns its trackball and blocks until a
    report arrives (on Linux it waits on the hidraw device; on Windows and macOS hidapi reads
-   with a 2-second cap). It also renews the lease. The window's thread never talks to the
-   trackball itself, so a slow USB reply can't make the ring stutter.
+   with a 2-second cap, 0.2 seconds while switching by program is on or a ring is held open).
+   It also renews the lease, and it runs the guide's commands for that trackball (a switch by
+   program, gestures off with Esc, the tray's layer and learn entries) on its own connection:
+   one connection per trackball. The window's thread never talks to the trackball itself, so
+   a slow USB reply can't make the ring stutter.
 3. **Events.** The firmware sends START (with the layer and the flick distance), MOVE while
    the ball rolls (with the direction it would fire), and END with the direction that fired. The reader passes them on to the
    window's thread, which shows the ring after the delay, moves the highlight and flashes the
    result.
 4. **Labels.** The labels come from the trackball's button map, gestures and macro names.
-   They're read when a gesture starts (if older than 2 seconds), after START is passed on so
-   the ring isn't held up, and again after a trackball is reconnected.
+   They're read at a gesture's start when Kloopy has said it wrote to the trackball (a
+   "refresh" message to the guide) or when they are older than a minute (changes made by other
+   programs), after START is passed on so the ring isn't held up, and again after a trackball
+   is reconnected.
 5. **Hot-plugging.** Every 5 seconds the guide looks for newly connected trackballs and starts
    a reader for each. An unplugged one is noticed right away by its reader, whose read fails.
 6. **Quitting.** Signals (Ctrl+C, logout) wake the main thread through a wake-up socket

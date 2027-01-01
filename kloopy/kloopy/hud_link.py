@@ -3,6 +3,8 @@ icons and keeps the event lease; LinkReader is the thread that reads its events.
 
 from __future__ import annotations
 
+import collections
+import itertools
 import logging
 import os
 import threading
@@ -13,7 +15,7 @@ from PyQt6.QtCore import QThread, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPixmap
 from PyQt6.QtWidgets import QWidget
 
-from . import platform_support
+from . import platform_support, terminal_keys
 from .custom_channel import (
     CAP_LEDS,
     CAP_WHEELS,
@@ -25,15 +27,20 @@ from .custom_channel import (
 from .devices import key_in_effect, layer_gesture_codes, names_in_effect
 from .keycodes import QK_MACRO, QK_TO, action_label, set_action_names
 from .hud_theme import RingTheme
+from .keyboard_layouts import stored_code
 
 log = logging.getLogger("kloopy.hud")
 
 
 _SIGNS_LOCK = threading.RLock()  # keycodes' key signs are one setting per process (DeviceLink.key_signs)
 
+_TOKENS = itertools.count(1)  # one count for all readers: a late answer never fits another command
+QUICK_WAIT_S = 0.2  # hidapi: the longest a command waits while one is likely (switching, Esc)
 LEASE_S = 10        # requested event lease; renewed every RENEW_MS
 RENEW_MS = 4000
-LABELS_MAX_AGE_S = 2.0  # reader threads re-read the labels at a gesture's start when older
+# reader threads re-read the labels at a gesture's start when older: Kloopy says when it wrote
+# (hud.tell_guide_trackball_written), so this is only for changes made by other programs
+LABELS_MAX_AGE_S = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +139,7 @@ class DeviceLink:
         # only for switching layers by program (the guide shows nothing): no event lease, no
         # reader thread, no labels; the active layer is read when needed
         self.quiet = False
+        self.protected = False  # a terminal is in front: the trackball sends safe shortcuts
         self.client = CustomChannelClient(device.xfer)
         self.labels: List[Tuple[str, str]] = [("", "")] * 8
         self.four_way = False
@@ -205,6 +213,22 @@ class DeviceLink:
             return False
         self.active_layer = tel.active_layer
         return True
+
+    def protect_terminal(self, on: bool) -> bool:
+        """A terminal is in front: safe shortcuts for the next LEASE_S seconds; or off again. In the thread that
+        owns the device. False: this firmware can't, or didn't."""
+        if self.telemetry is None or not getattr(self.telemetry, "has_terminal", False):
+            return False
+        if not on:
+            if self.protected:
+                self.client.protect_terminal(0, [], [])
+            self.protected = False
+            return True
+        layout = getattr(self.device, "key_layout", None) or "us"
+        self.protected = True  # also when the answer is lost: stop() then ends it
+        return self.client.protect_terminal(
+            LEASE_S, [(stored_code(a, layout), stored_code(b, layout)) for a, b in terminal_keys.swaps()],
+            [stored_code(c, layout) for c in terminal_keys.BLOCKED]) > 0
 
     def log_name(self) -> str:
         """For the log: the user's name or the model, never the serial number or the port."""
@@ -306,6 +330,13 @@ class DeviceLink:
         from .custom_channel import CAP_TAPHOLD, TAPHOLD_KEY_BASE
 
         self.taphold, self.button_ends, self.gesture_layers = {}, False, set()
+        if tel is not None and getattr(tel, "has_more", False):
+            # the layers where the ball makes the gestures: also for switching by program, which
+            # mustn't wait for a ring that only that layer holds open
+            try:
+                self.gesture_layers = set(self.client.read_more().gesture_layers)
+            except Exception as exc:
+                log.info("%s: gesture layers not read: %s", self.log_name(), exc)
         if tel is None or not getattr(tel, "has_button_events", False):
             return
         try:
@@ -315,8 +346,6 @@ class DeviceLink:
                 self.taphold = {n: self.client.read_taphold(n) for n in sorted(used)}
             if getattr(tel, "has_button_end", False):
                 self.button_ends = self.client.read_extras()[0].button_ends_gestures
-                if getattr(tel, "has_more", False):
-                    self.gesture_layers = set(self.client.read_more().gesture_layers)
         except Exception as exc:
             log.info("%s: button settings not read: %s", self.log_name(), exc)
 
@@ -357,7 +386,7 @@ class DeviceLink:
         for the panel beside the ring. A QPixmap of width x height."""
         from PyQt6.QtGui import QPalette
 
-        from .canvas import LAYER_RING_COLORS, TrackballCanvas
+        from .canvas import TrackballCanvas
         from .custom_channel import describe_wheel_turn
 
         from .devices import MODELS_BY_ID
@@ -392,7 +421,7 @@ class DeviceLink:
         # drawn onto a transparent pixmap without the widget's background (grab() would paint
         # the window colour as a square behind the trackball)
         from PyQt6.QtCore import QPoint as _QPoint
-        from PyQt6.QtGui import QPixmap, QRegion
+        from PyQt6.QtGui import QRegion
 
         dpr = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
         pm = QPixmap(int(c.width() * dpr), int(c.height() * dpr))
@@ -578,6 +607,10 @@ class DeviceLink:
 
     def stop(self) -> None:
         try:
+            self.protect_terminal(False)
+        except Exception:
+            pass  # it ends by itself
+        try:
             if not self.keep_lease and not self.quiet:  # another program (Kloopy's training) may be using it
                 self.client.request_events(0)
         except Exception:
@@ -599,6 +632,7 @@ class LinkReader(QThread):
     lost = pyqtSignal(str, str)      # link key, reason
     labels = pyqtSignal(str)         # link key: its labels were just read again
     layer = pyqtSignal(str)          # link key: its active layer changed (seen at a renewal)
+    done = pyqtSignal(int, bool, str)  # submit(): (token, ok, text), in the controller's thread
 
     def __init__(self, link: "DeviceLink") -> None:
         super().__init__()
@@ -607,14 +641,47 @@ class LinkReader(QThread):
         self._wake_r = self._wake_w = None
         if getattr(link.device, "can_wake", False):
             self._wake_r, self._wake_w = os.pipe()
+            os.set_blocking(self._wake_r, False)
+        # commands for this trackball (a layer switch, gestures off) run here, on the one
+        # connection this thread owns, instead of over a second one (hidapi on Windows and macOS
+        # isn't made for two)
+        self._commands: "collections.deque" = collections.deque()
+        self.quick = False  # a command is likely soon: hidapi waits in short steps (it can't be woken)
 
-    def request_stop(self) -> None:
-        self._stop = True
+    def submit(self, command) -> int:
+        """Run command(link) -> (ok, text) in this thread; `done` tells the result. Returns its
+        token. hidraw: at once (the thread is woken); hidapi: within the current wait (short
+        while `quick`)."""
+        token = next(_TOKENS)
+        self._commands.append((token, command))
+        self._wake()
+        return token
+
+    def _wake(self) -> None:
         if self._wake_w is not None:
             try:
                 os.write(self._wake_w, b"x")
             except OSError:
                 pass
+
+    def _run_commands(self) -> None:
+        if self._wake_r is not None:  # the wake-up is read, or the next wait would end at once
+            try:
+                while os.read(self._wake_r, 64):
+                    pass
+            except (BlockingIOError, OSError):
+                pass
+        while self._commands:
+            token, command = self._commands.popleft()
+            try:
+                ok, text = command(self.link)
+            except Exception as exc:
+                ok, text = False, str(exc) or type(exc).__name__
+            self.done.emit(token, bool(ok), text)
+
+    def request_stop(self) -> None:
+        self._stop = True
+        self._wake()
 
     def _renewal(self) -> None:
         """Every RENEW_MS, in this thread: renew the lease (events arriving meanwhile land in
@@ -640,9 +707,13 @@ class LinkReader(QThread):
         next_renew = time.monotonic() + RENEW_MS / 1000
         try:
             while not self._stop:
-                r = dev.wait_event(max(0.0, next_renew - time.monotonic()), self._wake_r)
+                wait = max(0.0, next_renew - time.monotonic())
+                if self.quick and self._wake_r is None:
+                    wait = min(wait, QUICK_WAIT_S)
+                r = dev.wait_event(wait, self._wake_r)
                 if self._stop:
                     break
+                self._run_commands()
                 ev = parse_event(r) if r else None
                 if ev is not None:
                     self.event.emit(link.key, (ev, time.monotonic()))

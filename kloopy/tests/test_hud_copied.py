@@ -13,10 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt6.QtCore import QObject, pyqtSignal  # noqa: E402
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import hud, platform_support  # noqa: E402
 from kloopy import hud_clipboard, hud_link  # noqa: E402
 from kloopy import custom_channel as cc  # noqa: E402
-from kloopy.custom_channel import GESTURE_NONE  # noqa: E402
 from kloopy.devices import MODEL_NANO2  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
 from kloopy.keycodes import parse_keycode  # noqa: E402

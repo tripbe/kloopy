@@ -3,6 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import macro_presets as mp
 from kloopy.macros import encode_macro
 

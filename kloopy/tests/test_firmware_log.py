@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import firmware_builder as fb, firmware_log as log, firmware_manager as fm  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402
 from kloopy.devices import MODEL_APLUS  # noqa: E402

@@ -5,7 +5,9 @@ An action's icon is named by an id, never a path:
   with the theme's text colour;
 - "app:<ident>": a program installed on this computer, by the plain name installed_programs gives
   it (the .desktop file's id, the shortcut's or app's name). Its own icon is used: Linux reads the
-  icon theme, Windows and macOS ask the system (platform_support.program_icon).
+  icon theme, Windows and macOS ask the system (platform_support.program_icon);
+- "own:<hash>": a picture the user added (add_own). Kloopy keeps a small PNG it made itself in the
+  settings folder, icons/<hash>.png; the file it came from is read once, in Kloopy, never by the guide.
 
 Which one: the user's choice for the action (action_icons.json: per keycode, for all trackballs and
 per layer, as the names), else the program a macro opens, else the icon for a built-in action by its
@@ -17,15 +19,18 @@ What is installed is personal: nothing about programs or their icons goes into l
 
 from __future__ import annotations
 
+import atexit
 import configparser
+import hashlib
 import json
 import os
 import re
 import threading
+import weakref
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QImageReader, QPainter
 
 from . import platform_support
@@ -38,7 +43,13 @@ SHIPPED_STROKE = "2.5"         # Tabler's 2 is thin at the ring's sizes
 ICONS_FILE = "action_icons.json"
 SLOTS = "slots"  # "<serial or model>:slots": the icons of that trackball's macros, tap/hold slots and layers
 _ON_MAIN = object()  # the loader: this one is read on the main thread
-ID_RE = re.compile(r"(kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
+OWN_DIR = "icons"
+OWN_PX = 192                   # own pictures are kept no larger than this
+MAX_OWN = 200
+MAX_PICTURE_BYTES = 20 * 1024 * 1024   # a photo from a phone is fine
+MAX_PICTURE_PIXELS = 40_000_000
+PICTURE_FORMATS = ("png", "jpeg", "ico")  # by what is in the file, not its name; and plain SVG
+ID_RE = re.compile(r"(own:[0-9a-f]{16}|kloopy:[a-z0-9-]{1,40}|app:[^\x00-\x1f/\\]{1,120})")
 
 # a built-in action's icon by its name (keycodes.builtin_description), the same on every system
 NAME_ICONS = {
@@ -56,7 +67,21 @@ NAME_ICONS = {
     "Volume Up": "volume-up", "Volume Down": "volume-down", "Mute Audio": "mute",
     "Browser Back": "back", "Browser Forward": "forward", "Browser Refresh": "reload",
     "Back": "back", "Forward": "forward",
+    "Up": "up", "Down": "down", "Left": "left", "Right": "right", "Page Up": "page-up", "Page Down": "page-down",
+    "Home": "line-start", "End": "line-end", "Enter": "enter", "Backspace": "backspace", "Delete": "delete",
+    "Desktop Above": "desktop-up", "Desktop Below": "desktop-down", "Tile Top": "tile-top", "Tile Bottom": "tile-bottom",
+    "Switch Window": "switch-window", "Prev Window": "switch-window", "Zoom Reset": "zoom-reset",
+    "Media Stop": "stop", "Brightness Up": "brightness-up", "Brightness Down": "brightness-down",
+    "Calculator": "calculator", "System Sleep": "sleep", "Print Screen": "screenshot",
+    "Scroll Up": "up", "Scroll Down": "down", "Scroll Left": "left", "Scroll Right": "right",
+    "Task Switch Next": "switch-window", "Task Switch Previous": "switch-window", "Sniper DPI Toggle": "crosshair",
+    "Drag Scroll On/Off": "up-down", "System Power": "power", "My Computer / Files": "folder",
 }
+# shortcuts shown as their keys ("Ctrl+S") that mean the same in nearly every program
+SHORTCUT_ICONS = {0x0116: "save", 0x0109: "search", 0x0104: "select-all", 0x0113: "print",
+                  0x0306: "copy", 0x0319: "paste", 0x0450: "back", 0x044F: "forward",
+                  0x0808: "folder", 0x0819: "clipboard-list", 0x0837: "emoji"}
+SHORTCUT_ICONS_MAC = {0x0816: "save", 0x0809: "search", 0x0804: "select-all", 0x0813: "print"}
 
 
 # -- the shipped set --
@@ -77,11 +102,11 @@ def shipped_names() -> List[str]:
 
 def builtin_icon(keycode: int) -> str:
     """The shipped icon's id for a built-in action, "" if it has none."""
-    from .keycodes import builtin_description
+    from .keycodes import _IS_MACOS, builtin_description
 
     text = builtin_description(keycode)
     name = text[:-1].split(" (", 1)[0] if text.endswith(")") and " (" in text else text
-    icon = NAME_ICONS.get(name)
+    icon = NAME_ICONS.get(name) or (SHORTCUT_ICONS_MAC if _IS_MACOS else SHORTCUT_ICONS).get(keycode)
     return f"kloopy:{icon}" if icon else ""
 
 
@@ -123,7 +148,7 @@ def load_choices(base_dir: Optional[Path] = None) -> Dict[str, Dict[int, str]]:
 def save_choice(keycode: int, icon_id: str, scope: str = "all", base_dir: Optional[Path] = None) -> None:
     """Set (or with icon_id "" remove) the user's icon for a keycode, in `scope` ("all", or
     "<serial or model>:<layer>" for one layer only)."""
-    from .macros import write_file
+    from .platform_support import write_file
 
     if icon_id and not ID_RE.fullmatch(icon_id):
         raise ValueError("not an icon id")
@@ -203,7 +228,7 @@ def scope_for(model_id: str, layer: int, serial: str = "", base_dir: Optional[Pa
 
 def for_backup(model_id: str, serial: str = "", base_dir: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
     """The user's choices for a backup file: "all" and layer numbers → keycode → id. Only Kloopy's own icons: which
-    programs are installed is nobody's business."""
+    programs are installed is nobody's business, and neither are the user's own pictures."""
     choices = load_choices(base_dir)
     found = {"all": choices.get("all", {}), SLOTS: _slot_choices(choices, model_id, serial),
              **{str(i): e for i, e in _own_layers(choices, model_id, serial).items()}}
@@ -228,6 +253,117 @@ def fill_in(icons: Dict[str, Dict[int, str]], model_id: str, serial: str = "", b
         for code, icon in entries.items():
             if code not in have:
                 save_choice(code, icon, scope, base_dir)
+
+
+# -- the user's own pictures --
+
+
+class PictureError(ValueError):
+    """Why a file can't be used, for the user."""
+
+
+def own_dir(base_dir: Optional[Path] = None) -> Path:
+    return icons_path(base_dir).parent / OWN_DIR
+
+
+def own_ids(base_dir: Optional[Path] = None) -> List[str]:
+    """The user's pictures, the newest first."""
+    try:
+        found = [(p.stat().st_mtime, p.stem) for p in own_dir(base_dir).glob("*.png")]
+    except OSError:
+        return []
+    return [i for _t, name in sorted(found, reverse=True) if ID_RE.fullmatch(i := f"own:{name}")]
+
+
+def own_image(icon_id: str, base_dir: Optional[Path] = None, size: int = ICON_PX) -> Optional[QImage]:
+    if not re.fullmatch(r"own:[0-9a-f]{16}", icon_id):
+        return None
+    data = _read_limited(own_dir(base_dir) / f"{icon_id[len('own:'):]}.png")
+    return image_from_bytes(data, svg=False, size=size) if data and data.startswith(b"\x89PNG") else None
+
+
+def _picture(data: bytes) -> QImage:
+    """The picture in a file's bytes, at most OWN_PX large; PictureError if there is none."""
+    head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
+    if head.startswith(b"<"):
+        # only shapes: nothing that refers to another file or multiplies itself
+        if b"<svg" not in data or b"\x00" in data or re.search(rb"<!ENTITY|<image|@import|href\s*=\s*[\"'](?!#)|url\(\s*[\"']?(?!#)", data, re.I):
+            raise PictureError("Kloopy can't use this SVG file. A PNG works.")
+        img = image_from_bytes(data, svg=True, size=OWN_PX) if len(data) <= MAX_ICON_BYTES else None
+        if img is None:
+            raise PictureError("This SVG file is damaged or too large.")
+        return img
+    buf = QBuffer()
+    buf.setData(QByteArray(data))
+    buf.open(QIODevice.OpenModeFlag.ReadOnly)
+    reader = QImageReader(buf)
+    if bytes(reader.format()).decode("ascii", "replace").lower() not in PICTURE_FORMATS:
+        raise PictureError("This isn't a PNG, JPEG, ICO or SVG picture.")
+    if reader.imageCount() > 1:  # an .ico has several sizes
+        sizes = []
+        for i in range(min(reader.imageCount(), 32)):
+            if reader.jumpToImage(i):
+                sizes.append((reader.size().width(), i))
+        if sizes:
+            reader.jumpToImage(max(sizes)[1])
+    dims = reader.size()
+    if not dims.isValid() or dims.width() * dims.height() > MAX_PICTURE_PIXELS:
+        raise PictureError("This picture is damaged or too large.")
+    if max(dims.width(), dims.height()) > OWN_PX:
+        reader.setScaledSize(dims.scaled(OWN_PX, OWN_PX, Qt.AspectRatioMode.KeepAspectRatio).expandedTo(QSize(1, 1)))
+    reader.setAutoTransform(True)  # photos held upright
+    img = reader.read()
+    if img.isNull():
+        raise PictureError("This picture is damaged.")
+    return img
+
+
+def add_own(path: Path, base_dir: Optional[Path] = None) -> str:
+    """Take a picture over: a small square PNG of Kloopy's own making, without anything else that was in the file
+    (a photo's place, for one). Returns its id. PictureError says why not; OSError when it can't be read or saved."""
+    path = Path(path)
+    if not path.is_file():
+        raise PictureError("This isn't a file.")
+    with open(path, "rb") as f:
+        data = f.read(MAX_PICTURE_BYTES + 1)
+    if len(data) > MAX_PICTURE_BYTES:
+        raise PictureError("This file is too large.")
+    img = _picture(data)
+    side = max(img.width(), img.height())
+    square = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+    square.fill(0)
+    p = QPainter(square)
+    p.drawImage((side - img.width()) // 2, (side - img.height()) // 2, img)
+    p.end()
+    out = QBuffer()
+    out.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not square.save(out, "PNG"):
+        raise PictureError("This picture can't be used.")
+    png = bytes(out.data())
+    name = hashlib.sha256(png).hexdigest()[:16]
+    folder = own_dir(base_dir)
+    if f"own:{name}" not in (have := own_ids(base_dir)):
+        if len(have) >= MAX_OWN:
+            raise PictureError(f"There are {MAX_OWN} pictures already. Delete one first.")
+        platform_support.make_private(folder.parent)
+        platform_support.make_private(folder)
+        platform_support.write_file(folder / f"{name}.png", png)
+    return f"own:{name}"
+
+
+def uses(icon_id: str, base_dir: Optional[Path] = None) -> int:
+    return sum(v == icon_id for entries in load_choices(base_dir).values() for v in entries.values())
+
+
+def delete_own(icon_id: str, base_dir: Optional[Path] = None) -> None:
+    """Remove a picture and the choices of it: those actions are automatic again."""
+    if not re.fullmatch(r"own:[0-9a-f]{16}", icon_id):
+        return
+    for scope, entries in load_choices(base_dir).items():
+        for code, icon in entries.items():
+            if icon == icon_id:
+                save_choice(code, "", scope, base_dir)
+    (own_dir(base_dir) / f"{icon_id[len('own:'):]}.png").unlink(missing_ok=True)
 
 
 # -- reading images --
@@ -416,6 +552,35 @@ def linux_program_image(icon: str, chain: Optional[Sequence[str]] = None, size: 
 # -- the loader --
 
 
+class _Life:
+    """Whether a loader may still be told something: its window can be deleted, and the program can end, while the
+    thread reads. Touching Qt then crashes."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()  # held while the thread emits, so that end() waits for it
+        self.wake = threading.Event()
+        self.gone = False
+        self.thread: Optional[threading.Thread] = None
+
+    def end(self, _obj=None) -> None:
+        with self.lock:
+            self.gone = True
+        self.wake.set()
+
+
+_lives: "weakref.WeakSet[_Life]" = weakref.WeakSet()
+
+
+@atexit.register  # after PyQt's own, so it runs before it
+def _end_all() -> None:
+    lives = list(_lives)
+    for life in lives:
+        life.end()
+    for life in lives:
+        if life.thread is not None:
+            life.thread.join(2)
+
+
 class IconLoader(QObject):
     """Loads icon images in a thread and keeps them; `changed` when new ones are there.
 
@@ -436,8 +601,9 @@ class IconLoader(QObject):
         self._programs: Optional[Dict[str, object]] = None   # ident → Program
         self._by_typed: Dict[str, str] = {}                  # what a macro types → ident
         self._chain: Optional[List[str]] = None
-        self._wake = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._life = _Life()
+        _lives.add(self._life)
+        self.destroyed.connect(self._life.end)
         self._main_wanted.connect(self._load_on_main, Qt.ConnectionType.QueuedConnection)
 
     # what the guide asks
@@ -457,7 +623,7 @@ class IconLoader(QObject):
             self._queue += new
         if new:
             self._start()
-            self._wake.set()
+            self._life.wake.set()
 
     def program_for_typed(self, typed: str) -> str:
         """The ident of the installed program a macro opens ("" if none, or not read yet)."""
@@ -477,9 +643,19 @@ class IconLoader(QObject):
     # the thread
 
     def _start(self) -> None:
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._run, name="kloopy-icons", daemon=True)
-            self._thread.start()
+        life = self._life
+        if not life.gone and (life.thread is None or not life.thread.is_alive()):
+            life.thread = threading.Thread(target=self._run, name="kloopy-icons", daemon=True)
+            life.thread.start()
+
+    def _tell(self, signal: str) -> None:
+        """Emit from the thread, unless the loader is gone."""
+        with self._life.lock:
+            if not self._life.gone:
+                try:
+                    getattr(self, signal).emit()
+                except RuntimeError:
+                    self._life.gone = True  # deleted without a word
 
     def _read_programs(self) -> None:
         try:
@@ -495,17 +671,17 @@ class IconLoader(QObject):
         by_typed = {p.typed.strip().lower(): p.ident for p in found if getattr(p, "ident", "")}
         with self._lock:
             self._programs, self._by_typed = programs, by_typed
-        self.changed.emit()  # macros' programs can be matched now
+        self._tell("changed")  # macros' programs can be matched now
 
     def _run(self) -> None:
         if self._programs is None:
             self._read_programs()
-        while True:
+        while not self._life.gone:
+            self._life.wake.clear()  # before looking: what is wanted from now on wakes it again
             with self._lock:
                 icon_id = self._queue.pop(0) if self._queue else None
             if icon_id is None:
-                self._wake.clear()
-                if not self._wake.wait(30):
+                if not self._life.wake.wait(30):
                     return  # idle: the thread ends, a new want() starts another
                 continue
             image = self._load(icon_id)
@@ -513,11 +689,13 @@ class IconLoader(QObject):
                 continue
             with self._lock:
                 self._images[icon_id] = image
-            self.changed.emit()
+            self._tell("changed")
 
     def _load(self, icon_id: str):
         if icon_id.startswith("kloopy:"):
             return shipped_image(icon_id[len("kloopy:"):])
+        if icon_id.startswith("own:"):
+            return own_image(icon_id)
         if icon_id.startswith("app:"):
             program = (self._programs or {}).get(icon_id[len("app:"):])
             if program is None or not program.icon:
@@ -528,7 +706,7 @@ class IconLoader(QObject):
                 return linux_program_image(program.icon, self._chain)
             with self._lock:
                 self._main_queue.append((icon_id, program.icon))
-            self._main_wanted.emit()
+            self._tell("_main_wanted")
             return _ON_MAIN
         return None
 

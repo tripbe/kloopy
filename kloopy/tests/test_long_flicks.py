@@ -6,6 +6,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import long_flicks as lf  # noqa: E402
 
 

@@ -12,6 +12,7 @@
 #include "pk_gestures.h"
 #include "pk_pointer.h"
 #include "pk_taphold.h"
+#include "pk_terminal.h"
 
 #ifdef PK_HAS_WHEELS
 #    define PK_CAP_WHEELS_BIT PK_CAP_WHEELS
@@ -81,8 +82,10 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #if PK_OPT_MORE_SETTINGS
             pk_more_load();
 #endif
-        } else {
+        } else if (value_id == SAVE_OP_COMMIT) {
             pk_save_config();
+        } else {
+            data[0] = id_unhandled;
         }
         return;
     }
@@ -107,7 +110,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 write_u16_be(&data[14], PK_DPI_MIN);
                 write_u16_be(&data[16], PK_DPI_MAX);
                 /* build-time options (Build & Flash dialog) */
-                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT
+                data[18] = PK_CAP4_BUTTON_ENDS_GESTURES | PK_CAP4_POINTER | PK_CAP4_BUTTON_EVENTS_IF_BUILT | PK_CAP4_TERMINAL_IF_BUILT
 #ifdef POINTING_DEVICE_HIRES_SCROLL_ENABLE
                            | 0x01
 #endif
@@ -151,9 +154,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 break;
             }
             case VAL_WHEEL_LAYER: {
-                uint8_t idx = data[3] & 0x07;
-                data[3]     = idx;
-                data[4]     = ext_cfg.wheel_layers[idx].left_mode;
+                uint8_t idx = data[3];
+                if (idx > 7) {
+                    data[0] = id_unhandled;
+                    break;
+                }
+                data[4] = ext_cfg.wheel_layers[idx].left_mode;
                 write_u16_be(&data[5], ext_cfg.wheel_layers[idx].left_cw);
                 write_u16_be(&data[7], ext_cfg.wheel_layers[idx].left_ccw);
                 data[9] = ext_cfg.wheel_layers[idx].right_mode;
@@ -208,10 +214,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     write_u16_be(&data[7 + i * 2], ext_cfg.dpi_presets[i]);
                 }
                 write_u16_be(&data[17], ext_cfg.sniper_dpi);
-                {
-                    int16_t a = ext_cfg.sensor_angle_full; /* v1 field is int8: clamp */
-                    data[19]  = (uint8_t)(int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
-                }
+                data[19] = (uint8_t)pk_angle_int8();
                 data[20] = ext_cfg.accel_takeoff_x10;
                 data[21] = ext_cfg.accel_growth_x100;
                 data[22] = ext_cfg.accel_offset_x10;
@@ -224,6 +227,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #if PK_OPT_GESTURE_EVENTS
             case VAL_EVENTS:
                 pk_events_request(data);
+                break;
+#endif
+#if PK_OPT_TERMINAL
+            case VAL_TERMINAL:
+                pk_terminal_request(data);
                 break;
 #endif
             case VAL_SYSINFO:
@@ -271,33 +279,37 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         last_activity_timer = timer_read32();
         switch (value_id) {
             case VAL_WHEEL_GLOBAL: {
-                ext_cfg.vert_speed_div    = data[3] >= 1 ? data[3] : 1;
-                ext_cfg.horiz_speed_div   = data[4] >= 1 ? data[4] : 1;
+                ext_cfg.vert_speed_div    = data[3];
+                ext_cfg.horiz_speed_div   = data[4];
                 ext_cfg.keycode_tick_size = read_u16_be(&data[5]);
-                if (ext_cfg.keycode_tick_size < 40) ext_cfg.keycode_tick_size = 40;
-                ext_cfg.volume_tick_size = read_u16_be(&data[7]);
-                if (ext_cfg.volume_tick_size < 40) ext_cfg.volume_tick_size = 40;
-                ext_cfg.deadzone = read_u16_be(&data[9]);
-                if (ext_cfg.deadzone < 36) ext_cfg.deadzone = 36;
-                ext_cfg.wheel_flags = data[11];
+                ext_cfg.volume_tick_size  = read_u16_be(&data[7]);
+                ext_cfg.deadzone          = read_u16_be(&data[9]);
+                ext_cfg.wheel_flags       = data[11];
+                pk_clamp_config();
                 break;
             }
             case VAL_WHEEL_LAYER: {
-                uint8_t idx                          = data[3] & 0x07;
-                ext_cfg.wheel_layers[idx].left_mode  = data[4] & 0x07;
+                uint8_t idx = data[3];
+                if (idx > 7) {
+                    data[0] = id_unhandled;
+                    break;
+                }
+                ext_cfg.wheel_layers[idx].left_mode  = data[4];
                 ext_cfg.wheel_layers[idx].left_cw    = read_u16_be(&data[5]);
                 ext_cfg.wheel_layers[idx].left_ccw   = read_u16_be(&data[7]);
-                ext_cfg.wheel_layers[idx].right_mode = data[9] & 0x07;
+                ext_cfg.wheel_layers[idx].right_mode = data[9];
                 ext_cfg.wheel_layers[idx].right_cw   = read_u16_be(&data[10]);
                 ext_cfg.wheel_layers[idx].right_ccw  = read_u16_be(&data[12]);
+                pk_clamp_config();
                 break;
             }
             case VAL_GESTURES: {
                 ext_cfg.gesture_flags     = data[3];
-                ext_cfg.gesture_threshold = data[4] >= 10 ? data[4] : 10;
+                ext_cfg.gesture_threshold = data[4];
                 for (uint8_t i = 0; i < 8; i++) {
                     ext_cfg.gesture_keycodes[i] = read_u16_be(&data[5 + i * 2]);
                 }
+                pk_clamp_config();
                 pk_gesture_set_threshold(ext_cfg.gesture_threshold);
                 pk_gesture_set_idle(pk_gesture_idle_seconds());
                 break;
@@ -342,19 +354,21 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #endif
             case VAL_HARDWARE: {
                 ext_cfg.hw_flags              = data[3];
-                ext_cfg.drag_scroll_div_v_x10 = data[4] >= 1 ? data[4] : 1;
-                ext_cfg.drag_scroll_div_h_x10 = data[5] >= 1 ? data[5] : 1;
-                ext_cfg.active_dpi_index      = data[6] <= 4 ? data[6] : 1;
+                ext_cfg.drag_scroll_div_v_x10 = data[4];
+                ext_cfg.drag_scroll_div_h_x10 = data[5];
+                ext_cfg.active_dpi_index      = data[6];
                 for (uint8_t i = 0; i < 5; i++) {
-                    ext_cfg.dpi_presets[i] = pk_clamp_dpi(read_u16_be(&data[7 + i * 2]));
+                    ext_cfg.dpi_presets[i] = read_u16_be(&data[7 + i * 2]);
                 }
-                ext_cfg.sniper_dpi        = pk_clamp_sniper(read_u16_be(&data[17]));
-                ext_cfg.sensor_angle_deg  = (int8_t)data[19];
-                ext_cfg.sensor_angle_full = ext_cfg.sensor_angle_deg; /* VAL_EXTRAS may follow with the full angle */
-                ext_cfg.accel_takeoff_x10 = data[20] >= 1 ? data[20] : 1;
-                ext_cfg.accel_growth_x100 = data[21] >= 1 ? data[21] : 1;
-                ext_cfg.accel_offset_x10  = data[22] >= 1 ? data[22] : 1;
-                ext_cfg.accel_limit_x100  = data[23] >= 1 ? data[23] : 1;
+                ext_cfg.sniper_dpi        = read_u16_be(&data[17]);
+                if ((int8_t)data[19] != pk_angle_int8()) { /* else keep the full angle, which this byte can't say */
+                    ext_cfg.sensor_angle_full = (int8_t)data[19];
+                }
+                ext_cfg.accel_takeoff_x10 = data[20];
+                ext_cfg.accel_growth_x100 = data[21];
+                ext_cfg.accel_offset_x10  = data[22];
+                ext_cfg.accel_limit_x100  = data[23];
+                pk_clamp_config();
                 pk_apply_runtime_config();
                 break;
             }
@@ -425,31 +439,26 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 #endif
             case VAL_EXTRAS: {
                 ext_cfg.ds2_flags         = data[3];
-                ext_cfg.ds_straighten_pct = data[4] > 100 ? 100 : data[4];
-                ext_cfg.ds_lock_trigger   = data[5] & 0x3F;
-                ext_cfg.ds_layer_a        = data[6] <= 7 ? data[6] : DS_LAYER_OFF;
-                ext_cfg.ds_layer_b        = data[7] <= 7 ? data[7] : DS_LAYER_OFF;
+                ext_cfg.ds_straighten_pct = data[4];
+                ext_cfg.ds_lock_trigger   = data[5];
+                ext_cfg.ds_layer_a        = data[6];
+                ext_cfg.ds_layer_b        = data[7];
                 for (uint8_t i = 0; i < 4; i++) {
                     ext_cfg.dragact_keys[i] = read_u16_be(&data[8 + i * 2]);
                 }
-                ext_cfg.dragact_step  = data[16] >= 5 ? data[16] : 5;
-                ext_cfg.ts_mods       = data[17] ? data[17] : MOD_LALT;
-                ext_cfg.ts_key        = read_u16_be(&data[18]) & 0xFF;
+                ext_cfg.dragact_step  = data[16];
+                ext_cfg.ts_mods       = data[17];
+                ext_cfg.ts_key        = read_u16_be(&data[18]);
                 ext_cfg.ts_hold_x10ms = data[20];
-                ext_cfg.mode_idle     = data[23] == 0xFF ? 0 : data[23];
+                ext_cfg.mode_idle     = data[23];
                 if (data[24] != 0) { /* 0: an app that doesn't know these two; keep them */
                     pk_th_table.vertical_pct    = data[24] < PK_VERTICAL_MIN   ? PK_VERTICAL_MIN
                                               : data[24] > PK_VERTICAL_MAX ? PK_VERTICAL_MAX
                                                                            : data[24];
                     pk_th_table.accel_smooth_ms = data[25] > PK_ACCEL_SMOOTH_MAX_MS ? PK_ACCEL_SMOOTH_MAX_MS : data[25];
                 }
-                {
-                    int16_t a = (int16_t)read_u16_be(&data[21]);
-                    if (a > 180) a = 180;
-                    if (a < -180) a = -180;
-                    ext_cfg.sensor_angle_full = a;
-                    ext_cfg.sensor_angle_deg  = (int8_t)(a > 127 ? 127 : (a < -128 ? -128 : a));
-                }
+                ext_cfg.sensor_angle_full = (int16_t)read_u16_be(&data[21]);
+                pk_clamp_config();
                 pk_apply_runtime_config();
                 break;
             }

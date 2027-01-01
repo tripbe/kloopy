@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import linux_key_names, qt_app  # noqa: E402
 from kloopy import github_files as gh  # noqa: E402
 from kloopy import macro_presets as mp  # noqa: E402
@@ -284,7 +285,7 @@ class ImportConfirmationTests(unittest.TestCase):
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = qt_app()
+        qt_app()
         cfg = CustomFwConfig()
         cfg.gestures.threshold = 77  # differs from the trackball's
         data = {"schema": "kloopy-profile-v1", "device": "aplus", "name": "P",
@@ -410,7 +411,7 @@ class FollowUpReviewTests(unittest.TestCase):
         from kloopy.main_window import MainWindow
         from kloopy.profiles import ProfileStore
 
-        app = qt_app()
+        qt_app()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.layout.json"  # VIA layout: no macros (Profile.macros is None)
             path.write_text(json.dumps({"name": "VIA", "vendorProductId": 0, "layers": [["KC_A"] * 8]}))
@@ -609,7 +610,7 @@ class ImportListFolderTests(unittest.TestCase):
         from kloopy.devices import MODELS_BY_ID
         from kloopy.github_dialog import GitHubFilesDialog
         from kloopy.preset_preview import PreviewContext
-        app = qt_app()
+        qt_app()
         dlg = GitHubFilesDialog(lambda: PreviewContext(model=MODELS_BY_ID["nano2"]))
         try:
             def rf(name, folder=""):

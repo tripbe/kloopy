@@ -13,8 +13,11 @@ before and after it stopped polling the trackball (branch `hud-reader`, 2026-12-
   - one reader thread per trackball owns the device and blocks until a report arrives:
     hidraw `select()` with a wake pipe; hidapi reads capped at 2 s;
   - the same thread renews the lease every 4 s (lease 10 s), so the GUI thread never touches HID;
-  - labels are read when a gesture starts (after START is passed on, if older than 2 s) and
-    after a reconnect, not with every renewal;
+  - labels are read when a gesture starts (after START is passed on) only after Kloopy said it
+    wrote to the trackball, or when older than 60 s (0.9; before: older than 2 s, about a dozen
+    exchanges at most gestures), and after a reconnect, not with every renewal;
+  - commands for a trackball run in its reader thread (0.9): hidapi then waits in 0.2 s steps
+    while switching by program is on or a ring is held open, else in 2 s steps;
   - `signal.set_wakeup_fd` plus a `QSocketNotifier` replaces the 250 ms timer;
   - the mock devices in the tests keep the old polling path.
 

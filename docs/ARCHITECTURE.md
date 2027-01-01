@@ -128,6 +128,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |
 | 0x72 | `VAL_EVENTS` | get only | Ask for gesture events for a lease (data[3] seconds, 0 = stop); capability bit 0x04 of byte 24 |
+| 0x73 | `VAL_TERMINAL` | get only | Shortcuts to replace (data[4] pairs from data[5]) or hold back (the rest) for a lease (data[3] seconds, 0 = off), while a terminal is in front (`pk_terminal.h`); bit 0x80 of byte 18. In RAM only. Build option `PK_OPT_TERMINAL`, off by default and in the ready-made firmware |
 
 **Events.** While a program holds a `VAL_EVENTS` lease, the firmware sends gesture events
 on its own (`pk_events.h`): 32-byte reports starting `0xEC 0x50 <type> <seq>`, types gesture
@@ -140,7 +141,8 @@ leaves untouched) and hands event reports to `on_event`. Kloopy, the gesture gui
 Gesture start carries the active layer (byte 7). Type 0x05 tells a change of the active layer, and
 whether turning a scroll wheel did it, so the guide can show it. Type 0x07 tells which button started an
 action (column, layer, and whether it was the tap, hold, double tap or tap-then-hold action), never which key; the texts
-for it are kept by `button_messages.py`. Type 0x06 tells a ball mode and after how many
+for it are kept by `button_messages.py`. Type 0x08 tells that a shortcut was held back because of `VAL_TERMINAL` (its
+place in the list). Type 0x06 tells a ball mode and after how many
 seconds at rest it ends; it is also sent after each request while a mode is on. For long flicks, start carries from how
 many counts a flick is long (bytes 8-9, 0 = off) and which directions have a long action (byte 10), move and end whether
 it is long now (bytes 9 and 6). The gesture guide gives each trackball a
@@ -170,7 +172,8 @@ Byte 26 is full. Newer capabilities are in byte 18, above the build options (bit
 0x10 any trackball button can end "Gestures on / off" (`VAL_EXTRAS` byte 3 bit 0x04, `ds2_flags`; off by default). The
 button that ends it does nothing else. Layers where the ball makes gestures are left out, as their buttons have to work.
 0x20 separate vertical speed and averaged speed (`VAL_EXTRAS` bytes 24-25: percent 25-250, half-life 0-100 ms; a 0 in
-byte 24 leaves both alone, for apps that don't know them). 0x40 `EVT_BUTTON`. One bit (0x80) is free.
+byte 24 leaves both alone, for apps that don't know them). 0x40 `EVT_BUTTON`. 0x80 `VAL_TERMINAL`. With that all of
+`VAL_INFO` is taken: the next capability needs a value of its own.
 
 **Protocol versioning.** v1 (A+ only) and v2 (all devices) are both supported by the app.
 Capability bits in `VAL_INFO` tell the app what the firmware supports; unknown/newer
@@ -228,6 +231,7 @@ capability byte and still jumps at once.
 │  ├── kde_mouse_page.py  KDE's own settings for the trackball     │
 │  ├── canvas.py          Button picture (select; ball = LED col.) │
 │  ├── picker.py          Assign pane (searchable action tree)     │
+│  ├── part_focus.py      Tab, arrows and Enter in the drawn ones  │
 │  ├── keyboard_view.py   Clickable US keyboard in the Assign pane │
 │  ├── wheel_presets.py   One-click uses for the A+ wheels         │
 │  ├── glyphs.py          Rotation arrows / icons per system       │
@@ -242,6 +246,7 @@ capability byte and still jumps at once.
 │  ├── preview_mode.py    A file shown in the window before writing│
 │  ├── follow_layer.py    The window follows the active layer      │
 │  ├── guide_start.py     Is the background process needed? Start it│
+│  ├── guide_news.py      Tells the guide when something was stored │
 │  ├── guide_offer.py     The question before the guide's first start│
 │  ├── app_layers_page.py Rules: which program gets which layer      │
 │  ├── guide_on_quit.py   The guide when Kloopy quits: keep or quit│
@@ -390,6 +395,8 @@ capability byte and still jumps at once.
 │  ├── resources.py       Bundled files: the PyInstaller bundle in │
 │  │                      a packaged app, else the source tree     │
 │  ├── app.py             Entry point, command line (--check, …)   │
+│  ├── selftest.py        --selftest (hidden): window, guide, data │
+│  │                      offscreen, simulated trackball, 0 or 1   │
 │  └── qt_keys.py         Qt key events → QMK keycodes (recording) │
 ├──────────────────────────────────────────────────────────────────┤
 │  UI helpers                                                      │

@@ -1,6 +1,5 @@
 """Switching between systems and keyboard layouts: what must come back, and what must be asked first."""
 
-import copy
 import os
 import random
 import tempfile
@@ -12,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox
 

@@ -15,7 +15,7 @@ import os
 import re
 import select
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .custom_channel import (
     BOOT_ARMED,
@@ -43,6 +43,7 @@ from .custom_channel import (
     CAP4_BUTTON_ENDS_GESTURES,
     CAP4_BUTTON_EVENTS,
     CAP4_POINTER,
+    CAP4_TERMINAL,
     EVT_BUTTON,
     CustomFwConfig,
     CMD_CUSTOM_GET_VALUE,
@@ -66,6 +67,7 @@ from .custom_channel import (
     RT_TARGET_LAYER,
     RT_TARGET_SNIPER,
     SAVE_OP_BOOTLOADER,
+    SAVE_OP_COMMIT,
     SAVE_OP_RELOAD,
     SAVE_OP_RESET_DEFAULTS,
     VAL_HARDWARE,
@@ -79,6 +81,9 @@ from .custom_channel import (
     VAL_LONG,
     VAL_MORE,
     VAL_TAPHOLD,
+    VAL_TERMINAL,
+    TERMINAL_MAX_LEASE_S,
+    EVT_HELD_BACK,
     VAL_WHEEL_LAYER,
     is_event_report,
 )
@@ -482,6 +487,19 @@ def _moved_device(path: str, model: DeviceModel, serial: str = "") -> Optional[D
     return here or (same[0] if len(same) == 1 else None)
 
 
+on_write: Optional[Callable[[], None]] = None  # called after each command that stores something, in its thread
+
+
+def is_write(cmd: int, args: Sequence[int]) -> bool:
+    """Does this command change what the trackball has stored or shows of it: the button map, macros and
+    Kloopy's settings, but not live switches (drag scroll on, go to layer 2) or the bootloader."""
+    if cmd == CMD_CUSTOM_SET_VALUE:
+        return len(args) < 2 or args[1] != VAL_RUNTIME
+    if cmd == CMD_CUSTOM_SAVE:
+        return len(args) < 2 or args[1] != SAVE_OP_BOOTLOADER
+    return cmd in (CMD_DYNAMIC_KEYMAP_SET_KEYCODE, CMD_DYNAMIC_KEYMAP_RESET, CMD_EEPROM_RESET, CMD_MACRO_SET_BUFFER)
+
+
 class PloopyDevice:
     """Direct VIA Raw HID interface to any supported Ploopy trackball (A+ or Adept)."""
 
@@ -645,6 +663,8 @@ class PloopyDevice:
                 continue
             verdict = reply_verdict(cmd, args, resp)
             if verdict == REPLY_OK:
+                if on_write is not None and is_write(cmd, args):
+                    on_write()
                 return resp
             if verdict == REPLY_REJECTED:
                 raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
@@ -845,6 +865,9 @@ class MockPloopyDevice:
         self.button_end = True
         self.pointer_extras = True
         self.button_events = True
+        self.terminal_supported = False  # True: built with the option "Safe shortcuts in a terminal"
+        self.terminal: Optional[Tuple[list, list]] = None  # (swaps, blocked) while protected
+        self._terminal_until = 0.0
         self.modes = True  # False: firmware from before CAP3_MODES (0.7)
         self.ball_mode = 0  # BALL_*
         self.build_time = ""  # "23:43"; "": firmware from before 0.6
@@ -953,6 +976,10 @@ class MockPloopyDevice:
             raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
 
         val_id = pkt[2]
+        if val_id == VAL_WHEEL_LAYER and pkt[3] > 7 and cmd != CMD_CUSTOM_SAVE:
+            raise DeviceRejected(f"Device rejected VIA command 0x{cmd:02X}")
+        if cmd == CMD_CUSTOM_SAVE and self.boot_state in (BOOT_ARMED, BOOT_HOLDING):
+            self.boot_state = BOOT_TIMED_OUT  # like via_command_kb
         if cmd == CMD_CUSTOM_SAVE:
             if val_id == SAVE_OP_RESET_DEFAULTS:
                 self._init_mock_custom_channel()
@@ -961,8 +988,10 @@ class MockPloopyDevice:
                 self.boot_state = BOOT_ARMED if self.boot_jump else BOOT_DISABLED
             elif val_id == SAVE_OP_RELOAD:
                 self._ext_buf = {k: bytearray(v) for k, v in self._ext_stored.items()}
-            else:
+            elif val_id == SAVE_OP_COMMIT:
                 self._ext_stored = {k: bytes(v) for k, v in self._ext_buf.items()}
+            else:
+                raise DeviceRejected("Device rejected VIA command 0x09")
             return bytes(pkt)
 
         if cmd == CMD_CUSTOM_SET_VALUE and self.boot_state in (BOOT_ARMED, BOOT_HOLDING):
@@ -970,7 +999,15 @@ class MockPloopyDevice:
         if cmd == CMD_CUSTOM_SET_VALUE and val_id == VAL_RUNTIME:
             target, action = pkt[3], pkt[4]
             if target == RT_TARGET_LAYER and self.can_set_layer and action < len(self._keymap):
-                self.active_layer = action
+                was, self.active_layer = self.active_layer, action
+                more = self._ext_buf.get((VAL_MORE, 0)) if self.more_settings else None
+                # like the firmware: a switch from the computer ends the gestures without a held
+                # button, whoever started them, and a gesture layer starts its own
+                if more is not None and 1 <= action <= 7 and more[6] >> action & 1:
+                    if action != was or not self._auto_state[0]:
+                        self.simulate_auto_gestures(1)
+                elif self._auto_state[0]:
+                    self.simulate_auto_gestures(0)
                 return bytes(pkt)
             if target == RT_TARGET_BALL_MODE and self.modes and action <= 5:
                 self.simulate_ball_mode(action)
@@ -1043,7 +1080,8 @@ class MockPloopyDevice:
                 pkt[9] = (0x01 if self._rt_drag_scroll else 0) | (0x02 if self._rt_sniper else 0) | self.ball_mode << 4
                 pkt[18] = 0x03 | (  # hi-res + matrix test
                     (CAP4_BUTTON_ENDS_GESTURES if self.button_end else 0) | (CAP4_POINTER if self.pointer_extras else 0)
-                    | (CAP4_BUTTON_EVENTS if self.button_events and self.events_supported else 0))
+                    | (CAP4_BUTTON_EVENTS if self.button_events and self.events_supported else 0)
+                    | (CAP4_TERMINAL if self.terminal_supported else 0))
                 pkt[19] = 8  # layer count
                 hw = self._ext_buf.get((VAL_HARDWARE, 0))
                 dpi_idx = hw[6] if hw else 1
@@ -1055,6 +1093,17 @@ class MockPloopyDevice:
                     pkt[11], pkt[12] = (900 >> 8) & 0xFF, 900 & 0xFF
                 return bytes(pkt)
 
+            if val_id == VAL_TERMINAL and self.terminal_supported:
+                lease, n = min(pkt[3], TERMINAL_MAX_LEASE_S), pkt[4]
+                codes = [pkt[i] << 8 | pkt[i + 1] for i in range(5, 31, 2)]
+                swaps, rest = list(zip(codes[:2 * n:2], codes[1:2 * n:2])), codes[2 * n:]
+                blocked = rest[:rest.index(0)] if 0 in rest else rest
+                if n > 4 or any(not 0x100 <= a <= 0x1FFF or not 1 < b <= 0x1FFF for a, b in swaps):
+                    lease = 0  # not a valid list
+                self.terminal = (swaps, blocked) if lease else None
+                self._terminal_until = time.monotonic() + lease
+                pkt[3] = lease
+                return bytes(pkt)
             if val_id == VAL_EVENTS and self.events_supported:
                 lease = min(pkt[3], EVT_MAX_LEASE_S)
                 self._events_until = time.monotonic() + lease if lease else 0.0
@@ -1170,6 +1219,16 @@ class MockPloopyDevice:
             layer = 0
         if self.button_events:
             self._emit(EVT_BUTTON, bytes([button, layer, what]))
+
+    def simulate_tap(self, code: int) -> int:
+        """What the computer gets for a key as stored on the trackball: itself, another one, or 0."""
+        if self.terminal is not None and time.monotonic() < self._terminal_until:
+            swaps, blocked = self.terminal
+            if code in blocked:
+                self._emit(EVT_HELD_BACK, bytes([blocked.index(code)]))
+                return 0
+            return dict(swaps).get(code, code)
+        return code
 
     def read_event(self) -> Optional[bytes]:
         """Next queued event report, or None."""

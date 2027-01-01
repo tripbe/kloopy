@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import json
 import logging
 import re
 import time
@@ -35,6 +34,7 @@ from .file_drop import FileDrop
 from .fitting import fits_screen, PictureSplitter, TopBar
 from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
+from .gesture_icons import GestureIconsMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -48,7 +48,7 @@ from .keep_mine import KeepMineMixin
 from .key_layout_choice import KeyLayoutMixin
 from .keyboard_layouts import detect as detect_layout, known as known_layout, show_signs, US as US_LAYOUT
 from .keycodes import (
-    action_names, builtin_description, clean_action_name, describe_keycode, format_keycode, gesture_tap_problem,
+    builtin_description, clean_action_name, describe_keycode, format_keycode, gesture_tap_problem,
     QK_MACRO, QK_MACRO_MAX, set_action_names, wheel_turn_problem,
 )
 from .layer_actions import LayerActionsMixin
@@ -68,7 +68,7 @@ from .picker import fill_keys, KeyPickerWidget
 from .plain_text import QMessageBox
 from .preview_mode import PreviewMixin, TrackballSnapshot
 from .profile_window import ProfileWindowMixin
-from .profiles import Profile, ProfileStore
+from .profiles import ProfileStore
 from .profiles_tab import ProfilesTab
 from .qt_util import submenu
 from .reconnect import ReconnectMixin, REOPENED
@@ -105,7 +105,8 @@ class MainWindow(
         ShortcutBuilderMixin, WheelBoxMixin, KdeMousePageMixin, LayerActionsMixin, ButtonMenuMixin,
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
-        GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin, QMainWindow,
+        GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
+        GestureIconsMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -472,6 +473,7 @@ class MainWindow(
         self.custom_fw_panel.shows_preview = lambda: self._preview is not None
         self.custom_fw_panel.bootloaderRequested.connect(self._enter_bootloader_dialog)
         self.custom_fw_panel.gestureSelected.connect(self._on_gesture_selected)
+        self._build_gesture_icons()
         self.custom_fw_panel.gestureMenuRequested.connect(self._popup_gesture_menu)
         self.custom_fw_panel.gestureCellAssigned.connect(self._assign_gesture_cell)
         self.custom_fw_panel.gestureCellsSwapped.connect(
@@ -1305,7 +1307,28 @@ class MainWindow(
         dlg.exec()
         return chosen[0] if chosen else None
 
+    _refreshing = False
+    _refresh_again = False  # asked for while one was running
+    refreshes = 0  # how often everything was shown anew
+
     def _refresh_canvas_and_summary(self) -> None:
+        """Show everything anew. Asked for from inside itself (a name being typed is stored by it), it runs once
+        more afterwards and not in the middle of the first."""
+        if self._refreshing:
+            self._refresh_again = True
+            return
+        self._refreshing = True
+        try:
+            for _ in range(3):  # what one run changes, the next shows; it never needs more
+                self._refresh_again = False
+                self.refreshes += 1
+                self._refresh_everything()
+                if not self._refresh_again:
+                    break
+        finally:
+            self._refreshing = False
+
+    def _refresh_everything(self) -> None:
         overrides = {QK_MACRO + i: f"M{i}\n{t}" for i, t in self.macro_editor.titles().items()}
         overrides.update(
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
@@ -1344,6 +1367,7 @@ class MainWindow(
             self._show_layer_gestures(self.keymap, self.layer_action_names)
         self._show_side_wheel()
         self._show_message_box()
+        self._show_gesture_icons()
         target = self.wheel_target()
         if self.gesture_chosen:
             self.picker.set_current_code(self.custom_fw_panel.gesture_code(), self.current_layer)

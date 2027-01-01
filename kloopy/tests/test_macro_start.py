@@ -10,6 +10,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from kloopy import keyboard_layouts as layouts, macro_dialogs as md, macro_start as ms, macro_try as mt  # noqa: E402
 from kloopy.custom_channel import CustomChannelClient  # noqa: E402

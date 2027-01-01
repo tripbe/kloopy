@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import safe_env  # noqa: E402,F401  before kloopy
 import test_training_window as ttw  # noqa: E402
 
 from kloopy import speed_test, training, training_stats  # noqa: E402

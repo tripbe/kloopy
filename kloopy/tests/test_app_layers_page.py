@@ -10,8 +10,10 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 
+from kloopy import app_layers_page as alp
 from kloopy import guide_start, hud_apps, hud_settings, installed_programs
 from kloopy.app_layers_page import AddProgramDialog, AppLayersPage, LayerChoice
 from kloopy.devices import MODELS_BY_ID
@@ -46,11 +48,44 @@ class AppLayersPageTests(unittest.TestCase):
         self.win = MainWindow(device=self.dev, store=ProfileStore(base_dir=Path(tmp.name) / "cfg"))
         self.addCleanup(self.win.close)
         self.here = self.running = True
+        self.status = None  # an older guide, or one that never ran
         self.started = []
 
+    def rename(self, idx, name, answer):
+        """Rename a layer; returns the questions asked."""
+        yes = alp.QMessageBox.StandardButton.Yes if answer else alp.QMessageBox.StandardButton.No
+        with mock.patch("kloopy.layer_actions.QInputDialog.getText", return_value=(name, True)), \
+                mock.patch("kloopy.layer_actions.QMessageBox.question", return_value=yes) as asked:
+            self.win._rename_layer(idx)
+        return [c.args[2] for c in asked.call_args_list]
+
+    def test_a_renamed_layer_asks_about_its_programs(self):
+        hud_apps.save_rules(hud_apps.AppRules(apps={"chrome": "Browsing", "firefox": "browsing", "vlc": "Media"}, delay_ms=700))
+        self.rename(4, "Browsing", False)
+        self.assertEqual(self.rename(4, "BROWSING", True), [])  # the same name to the guide
+        asked = self.rename(4, "VLC", False)
+        self.assertIn("2 programs switch", asked[0])
+        self.assertEqual(hud_apps.load_rules().apps["chrome"], "Browsing")  # No: as it was
+        self.rename(4, "Browsing", False)
+        self.assertEqual(len(self.rename(4, "Web", True)), 1)
+        rules = hud_apps.load_rules()
+        self.assertEqual((rules.apps, rules.delay_ms), ({"chrome": "Web", "firefox": "Web", "vlc": "Media"}, 700))
+        self.rename(4, "", True)  # back to the default name: by its number
+        self.assertEqual(hud_apps.load_rules().apps["chrome"], 4)
+
+    def test_no_question_when_nothing_is_lost(self):
+        hud_apps.save_rules(hud_apps.AppRules(apps={"chrome": "Browsing"}))
+        self.rename(3, "Browsing", False)
+        self.rename(4, "Browsing", False)
+        self.assertEqual(self.rename(4, "VLC", True), [])  # layer 3 still has that name
+        self.assertEqual(self.rename(5, "Editing", True), [])  # no program uses layer 5
+        self.path.write_text("{", encoding="utf-8")
+        self.assertEqual(self.rename(3, "Else", True), [])  # a damaged file is left alone
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{")
+
     def open(self):
-        d = AppLayersPage(self.win, running=lambda: self.running,
-                            start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
+        d = AppLayersPage(self.win, running=lambda: self.running, status=lambda: self.status,
+                          start=lambda: self.started.append(1), programs=lambda: PROGRAMS)
         self.addCleanup(d.deleteLater)
         return d
 
@@ -70,6 +105,81 @@ class AppLayersPageTests(unittest.TestCase):
         self.pick(d.cmb_other, 0)
         self.assertIsNone(load_rules().otherwise)
         self.assertEqual(load_rules().apps, {"org.example.player": 2, "edit": 3})
+
+    def firmware_with_terminal(self, has: bool):
+        self.dev.terminal_supported = has
+        self.win.custom_fw_panel.telemetry = self.win.custom_fw_panel.client.probe_telemetry()
+
+    def test_safe_shortcuts_in_a_terminal(self):
+        d = self.open()
+        self.assertTrue(d.terminal_part.isHidden())  # the ready-made firmware doesn't have it
+        self.firmware_with_terminal(True)
+        d.show_problem()
+        self.assertFalse(d.terminal_part.isHidden())
+        self.assertFalse(load_rules().safe_keys)
+        self.assertTrue(d.terminals_frame.isHidden())
+        d.chk_safe.click()
+        self.assertTrue(load_rules().safe_keys)
+        self.assertTrue(guide_start.switching_wanted())  # the background program is needed, without any layer
+        self.assertEqual(d.lbl_problem.text(), "")  # an older guide says nothing about itself
+        self.status = hud_apps.STATE_ON
+        d.show_problem()
+        self.assertEqual(d.lbl_problem.text(), "Kloopy sees which program is in front.")
+        d.add_terminal("my.term")
+        with mock.patch.object(alp.QMessageBox, "information") as said:
+            d.add_terminal("org.kde.konsole")
+        said.assert_called_once()
+        self.assertEqual((load_rules().terminals, list(d._terminals)), (("my.term",), ["my.term"]))
+        self.assertEqual(load_rules().ignore, hud_apps.IGNORED)
+        d._terminals["my.term"][3].click()
+        self.assertEqual((load_rules().terminals, d.terminals_frame.isHidden()), ((), True))
+        self.firmware_with_terminal(False)
+        d.show_problem()
+        self.assertIn("build your own", d.lbl_problem.text())
+        self.assertFalse(d.terminal_part.isHidden())  # to switch it off
+        d.chk_safe.click()
+        self.assertFalse(load_rules().wanted)
+
+    def test_programs_to_ignore(self):
+        d = self.open()
+        self.assertEqual(list(d._ignored), ["kloopy"])  # also without a file
+        self.assertFalse(self.path.exists())
+        icon, name, ident, btn = d._ignored["kloopy"]
+        self.assertEqual((name.text(), btn.accessibleName()), ("Kloopy", "Stop ignoring Kloopy"))
+        self.assertFalse(icon.pixmap().isNull())
+        d.ignore_program("edit")
+        d.ignore_program("edit")  # twice is once
+        self.assertEqual((load_rules().ignore, list(d._ignored)), (("kloopy", "edit"), ["kloopy", "edit"]))
+        d._ignored["kloopy"][3].click()
+        d._ignored["edit"][3].click()
+        self.assertEqual((load_rules().ignore, d._ignored), ((), {}))  # emptied stays empty
+        self.assertEqual(AppLayersPage(self.win, programs=lambda: PROGRAMS)._ignored, {})
+
+    def test_a_program_is_in_one_list_only(self):
+        save_rules(AppRules({"tool": 1}, 0, ignore=("kloopy", "edit")))
+        d = self.open()
+        d.add_rule("edit", 3)  # a layer takes it off the other list
+        self.assertEqual((load_rules().apps, load_rules().ignore), ({"tool": 1, "edit": 3}, ("kloopy",)))
+        with mock.patch.object(alp.QMessageBox, "question", return_value=alp.QMessageBox.StandardButton.No) as q:
+            d.ignore_program("tool")
+            self.assertIn("has a layer of its own", q.call_args.args[2])
+            self.assertEqual((load_rules().apps, load_rules().ignore), ({"tool": 1, "edit": 3}, ("kloopy",)))
+            q.return_value = alp.QMessageBox.StandardButton.Yes
+            d.ignore_program("tool")
+        self.assertEqual((load_rules().apps, load_rules().ignore), ({"edit": 3}, ("kloopy", "tool")))
+        self.assertEqual((list(d._rows), list(d._ignored)), (["edit"], ["kloopy", "tool"]))
+
+    def test_the_chooser_without_a_layer(self):
+        d = AddProgramDialog(None)
+        self.addCleanup(d.close)
+        self.assertEqual((d.windowTitle(), d.cmb), ("Ignore a Program", None))
+        chosen = mock.MagicMock()
+        chosen.exec.return_value, chosen.app_id = True, "edit"
+        page = self.open()
+        with mock.patch.object(alp, "AddProgramDialog", return_value=chosen) as made:
+            page.btn_ignore.click()
+        self.assertIsNone(made.call_args.args[0])
+        self.assertIn("edit", load_rules().ignore)
 
     def test_looking_changes_nothing(self):
         save_rules(AppRules({"tool": "Drawing", "a": 31}, "Elsewhere", ask=True, message=False, delay_ms=250))
@@ -112,6 +222,22 @@ class AppLayersPageTests(unittest.TestCase):
         d.picker.edit.clear()
         d.picker._pick(d.picker.list.item(1))
         self.assertEqual(d.app_id, "edit")
+
+    def test_says_how_switching_is_doing(self):
+        d = self.open()
+        self.status = "on"
+        d.show_problem()
+        self.assertTrue(d.problem.isHidden())  # no rules, nothing to say
+        save_rules(AppRules({"tool": 1}, 0))
+        for self.status, text in (("on", "Switching works."), ("off", "Switching is off."), (None, ""), ("new", ""),
+                                  ("retrying", "Waiting for the desktop. Kloopy tries again every few seconds.")):
+            d.show_problem()
+            self.assertEqual((d.lbl_problem.text(), d.problem.isHidden(), d.btn_problem.isHidden()),
+                             (text, not text, True), self.status)
+        self.status, self.running = "on", False  # a guide that crashed left its last word behind
+        d._starting -= 60
+        d.show_problem()
+        self.assertIn("isn't running", d.lbl_problem.text())
 
     def test_says_why_it_cannot_work(self):
         d = self.open()

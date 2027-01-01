@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 import shlex
 import signal
 import stat
@@ -27,6 +28,12 @@ _RP2_BOARD = re.compile(rb"^Board-ID:\s*RPI-RP2\s*$", re.M)
 IS_LINUX = sys.platform.startswith("linux")
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
+
+if IS_WINDOWS:
+    # Helper programs (gh, git, docker, taskkill) are started by name. Windows then looks for them on PATH and in its
+    # own folders, as Linux and macOS do, and not in the current folder first. Counts for subprocess, QProcess, the
+    # programs they start and, from Python 3.12, shutil.which.
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
 
 
 def os_name() -> str:
@@ -145,6 +152,21 @@ def cache_base_dir() -> Path:
     return Path(xdg) if xdg else Path.home() / ".cache"
 
 
+def write_file(path: Path, text: str | bytes) -> None:
+    """Replace a file in one step: a full disk or a crash leaves the old one, never half of the new one. For
+    everything Kloopy saves. The file it writes first has a name nobody can guess, and must not exist yet: the
+    guide may save at the same moment, and the folder may be one others can write to."""
+    path = Path(os.path.realpath(path))  # through a link, not in its place
+    tmp = path.with_name(f".{path.name[:80]}.{secrets.token_hex(8)}.tmp")
+    try:
+        with open(tmp, "xb") if isinstance(text, bytes) else open(tmp, "x", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def make_private(folder: Path) -> None:
     """Create a folder for Kloopy's settings, and whatever is missing above it, for this user only:
     macros and backups can hold private text. Folders that exist stay as they are. On Windows the
@@ -158,9 +180,13 @@ def make_private(folder: Path) -> None:
 
 
 def private_run_dir() -> Path:
-    """Linux, macOS: a folder only this user can enter, for the sockets of running Kloopy windows."""
+    """A folder only this user can enter, for what running Kloopy programs tell each other: the guide's status
+    and, on Linux and macOS, their sockets. On Windows the user's profile is private already, see make_private."""
     run = os.environ.get("XDG_RUNTIME_DIR")
     folder = Path(run) / "kloopy" if run and os.path.isabs(run) else cache_base_dir() / "kloopy" / "run"
+    if not hasattr(os, "getuid"):  # Windows: no user numbers or permission bits
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = os.lstat(folder)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
@@ -402,13 +428,13 @@ def rp2_block_device() -> Optional[Path]:
 
 def _children_linux(pid: int) -> List[int]:
     out = []
-    for stat in Path("/proc").glob("[0-9]*/stat"):
+    for entry in Path("/proc").glob("[0-9]*/stat"):
         try:
-            fields = stat.read_text().rsplit(")", 1)[1].split()
+            fields = entry.read_text().rsplit(")", 1)[1].split()
         except (OSError, IndexError):
             continue
         if len(fields) > 1 and int(fields[1]) == pid:
-            out.append(int(stat.parent.name))
+            out.append(int(entry.parent.name))
     return out
 
 

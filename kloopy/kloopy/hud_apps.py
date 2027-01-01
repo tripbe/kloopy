@@ -28,19 +28,22 @@ import unicodedata
 import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Optional, Tuple, Union
+from typing import List, Dict, Iterable, Optional, Tuple, Union
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 
-from . import platform_support
+from . import platform_support, terminal_keys
 
 log = logging.getLogger("kloopy.hud")
 
 APP_LAYERS_FILE = "app_layers.json"
+STATUS_FILE = "hud_status.json"  # in the private run folder: how switching by program is doing, for Kloopy
+STATE_ON, STATE_RETRYING, STATE_OFF = "on", "retrying", "off"
 MAX_RULES = 200
 MAX_LAYER = 31
 MAX_NAME = 64
 DELAY_MS = (0, 3000)
+IGNORED = ("kloopy",)  # until the user changes the list: setting up a layer in Kloopy must not switch it
 
 BY_FILE = platform_support.IS_WINDOWS  # an app's id comes from the name of its program file
 
@@ -64,7 +67,22 @@ class AppRules:
     on: bool = True  # off keeps the rules; independent of whether the guide shows anything
     ask: bool = False  # ask before switching to a program's layer
     message: bool = True  # say on the screen that the layer was switched
+    ignore: Tuple[str, ...] = IGNORED  # app ids that leave the layer as it is, unlike `otherwise`
+    safe_keys: bool = False  # in a terminal, the trackball sends safe shortcuts (terminal_keys)
+    terminals: Tuple[str, ...] = ()  # app ids that are terminals, besides the known ones
     delay_ms: int = 300  # a program must be in front this long, so that Alt+Tab past it switches nothing
+
+    @property
+    def switches(self) -> bool:
+        return self.on and bool(self.apps)
+
+    @property
+    def wanted(self) -> bool:
+        """The guide has to know which program is in front."""
+        return self.switches or self.safe_keys
+
+    def protects(self, ids: Iterable[str]) -> bool:
+        return self.safe_keys and terminal_keys.is_terminal(ids, self.terminals)
 
     def layer_for(self, ids: Iterable[str]) -> Optional[Layer]:
         for app_id in ids:
@@ -72,6 +90,12 @@ class AppRules:
             if layer is not None:
                 return layer
         return None
+
+    def ignores(self, ids: Iterable[str]) -> bool:
+        """While this program is in front, nothing switches: neither to a layer nor back. A layer of its own
+        counts more than the list."""
+        ids = tuple(ids)
+        return self.layer_for(ids) is None and any(i.lower() in self.ignore for i in ids)
 
 
 def rules_path() -> Path:
@@ -106,10 +130,18 @@ def rules_from_dict(d) -> AppRules:
     if "otherwise" in d:
         o = d["otherwise"]
         otherwise = None if o is None else (_valid_layer(o) if _valid_layer(o) is not None else 0)
+
+    def ids(name: str, default: Tuple[str, ...]) -> Tuple[str, ...]:
+        raw = d.get(name)
+        if not isinstance(raw, (list, tuple)):
+            return default
+        return tuple(dict.fromkeys(i.lower() for i in raw if isinstance(i, str) and _ID_RE.fullmatch(i)))[:MAX_RULES]
+
+    ignore = ids("ignore", IGNORED)  # an empty one is the user's choice, too
     delay = d.get("delay_ms")
     delay = max(DELAY_MS[0], min(DELAY_MS[1], delay)) if type(delay) is int else AppRules.delay_ms
     return AppRules(apps=apps, otherwise=otherwise, on=d.get("on") is not False, ask=d.get("ask") is True, message=d.get("message") is not False,
-                    delay_ms=delay)
+                    ignore=ignore, delay_ms=delay, safe_keys=d.get("safe_keys") is True, terminals=ids("terminals", ()))
 
 
 def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]:
@@ -119,6 +151,19 @@ def layer_number(layer: Optional[Layer], names: Dict[int, str]) -> Optional[int]
         return layer
     want = layer.casefold()
     return next((n for n, name in sorted(names.items()) if name and name.strip().casefold() == want), None)
+
+
+def read_rules(path: Optional[Path] = None) -> Optional[AppRules]:
+    """For a running guide: the rules, or None while the file can't be read (half written by
+    an editor). No file: no rules."""
+    path = path or rules_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return AppRules(apps={})
+    except (OSError, ValueError):
+        return None
+    return rules_from_dict(data) if isinstance(data, dict) else None
 
 
 def load_rules(path: Optional[Path] = None) -> AppRules:
@@ -135,15 +180,18 @@ def save_rules(rules: AppRules, path: Optional[Path] = None) -> None:
     path = path or rules_path()
     clean = asdict(rules_from_dict(asdict(rules)))
     platform_support.make_private(path.parent)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    platform_support.write_file(path, json.dumps(clean, indent=2, ensure_ascii=False) + "\n")
+
+
+def apps_on(rules: AppRules, name: str) -> List[str]:
+    """The programs whose rule means the layer with this name."""
+    want = name.strip().casefold()
+    return [a for a, layer in rules.apps.items() if isinstance(layer, str) and layer.strip().casefold() == want]
 
 
 def switching_wanted(path: Optional[Path] = None) -> bool:
     """The background process is needed for this, also when the guide itself is switched off."""
-    rules = load_rules(path)
-    return rules.on and bool(rules.apps)
+    return load_rules(path).wanted
 
 
 def app_id(program_id: str) -> Optional[str]:
@@ -201,33 +249,6 @@ class AppLayerChoice:
         self._ours.pop(key, None)
 
 
-def switch_layer(layer: int, path: Optional[str]) -> Tuple[bool, str]:
-    """Over an own connection (the reader thread owns the link's): only the layer, unlike
-    live_layer.go_to_layer, which also ends drag scroll and sniper at layer 0."""
-    from .custom_channel import RT_TARGET_LAYER, CustomChannelClient
-    from .hid_device import PloopyDevice, list_connected_ploopy_devices
-
-    for d in list_connected_ploopy_devices():
-        if not d.model.supports_custom_fw or (path and d.path != path):
-            continue
-        dev = PloopyDevice(device_path=d.path, model=d.model)
-        try:
-            info = dev.connect()
-            if layer >= info.layer_count:
-                return False, f"{d.model.short_name} has layers 0 to {info.layer_count - 1}"
-            client = CustomChannelClient(dev.xfer)
-            tel = client.probe_telemetry()
-            if tel is None or not tel.can_set_layer:
-                return False, f"{d.model.short_name}: this firmware can't switch layers"
-            client.set_runtime(RT_TARGET_LAYER, layer)
-            return True, ""
-        except Exception as exc:
-            return False, f"{d.model.short_name}: {exc}"
-        finally:
-            dev.close()
-    return False, "the trackball is gone"
-
-
 # ---------------------------------------------------------------------------
 # Which app is in front (KDE: a KWin script)
 # ---------------------------------------------------------------------------
@@ -237,6 +258,29 @@ def can_watch_apps() -> bool:
     """Kloopy can find out here which program is in front."""
     here = platform_support.desktop()
     return here in ("macos", "windows") or (here == "kde" and platform_support.wayland_session())
+
+
+def write_status(state: str) -> None:
+    """Tell Kloopy how switching by program is doing: STATE_ON (the program in front is
+    known), STATE_RETRYING (the desktop didn't take the watcher yet; it is tried again) or
+    STATE_OFF. A small file in the private run folder; no program names."""
+    try:
+        folder = platform_support.private_run_dir()
+        platform_support.write_file(folder / STATUS_FILE, json.dumps({"apps": state}) + "\n")
+    except OSError as exc:
+        log.debug("Status not written: %s", exc)
+
+
+def read_status() -> Optional[str]:
+    """For Kloopy's page: STATE_ON / STATE_RETRYING / STATE_OFF from the running guide, None if
+    it says nothing (not running, or an older guide). Check that the guide runs, too: a guide
+    that crashed leaves its last word behind."""
+    try:
+        data = json.loads((platform_support.private_run_dir() / STATUS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    state = data.get("apps") if isinstance(data, dict) else None
+    return state if state in (STATE_ON, STATE_RETRYING, STATE_OFF) else None
 
 
 def watch_app_in_front() -> Optional[QObject]:
@@ -273,7 +317,9 @@ class KWinActiveApp(QObject):
     never its title."""
 
     PLUGIN = "kloopy-hud-apps"
+    RETRY_MS = 10_000  # a script KWin didn't take is tried again this often
     changed = pyqtSignal(tuple)  # the app's ids, e.g. ("vlc", "vlc") or ("konsole", "org.kde.konsole")
+    state_changed = pyqtSignal(str)  # STATE_ON, STATE_RETRYING
 
     def __init__(self) -> None:
         super().__init__()
@@ -288,6 +334,13 @@ class KWinActiveApp(QObject):
         self._kwin = QDBusInterface("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", self._bus)
         self._script: Optional[Path] = None
         self.ids: Tuple[str, ...] = ()
+        self.state = STATE_RETRYING
+        from PyQt6.QtCore import QTimer
+
+        self._retry = QTimer(self)
+        self._retry.setSingleShot(True)
+        self._retry.setInterval(self.RETRY_MS)
+        self._retry.timeout.connect(self.load)
         if not self.ok:
             return
         try:
@@ -296,9 +349,37 @@ class KWinActiveApp(QObject):
             log.warning("The script for the app in front can't be written: %s", exc)
             self.ok = False
             return
+        from .hud_platform import watch_kwin
+
+        # KWin restarted: its scripts are gone, this one is loaded again
+        self._kwin_watch = watch_kwin(self, self._kwin_back)
+        self.load()
+
+    def load(self) -> bool:
+        """(Again:) into KWin. Not taken (KWin not there, or busy): tried again after RETRY_MS."""
+        from .hud_platform import kwin_loaded
+
+        self._retry.stop()
         self._kwin.call("unloadScript", self.PLUGIN)  # one left behind by a guide that crashed
-        self._kwin.call("loadScript", str(self._script), self.PLUGIN)
-        self._kwin.call("start")
+        ok = kwin_loaded(self._kwin.call("loadScript", str(self._script), self.PLUGIN))
+        if ok:
+            self._kwin.call("start")
+        else:
+            self._retry.start()
+        self._set_state(STATE_ON if ok else STATE_RETRYING)
+        return ok
+
+    def _kwin_back(self) -> None:
+        log.info("KWin is back: the script for the program in front is loaded again")
+        self.ids = ()  # the program in front is told again
+        self.load()
+
+    def _set_state(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            if state == STATE_RETRYING:
+                log.warning("Layers for programs: KWin didn't take the script; trying again")
+            self.state_changed.emit(state)
 
     @staticmethod
     def script_text(service: str) -> str:
@@ -337,6 +418,7 @@ class KWinActiveApp(QObject):
 
     def stop(self) -> None:
         """The guide quits: take the script out of KWin."""
+        self._retry.stop()
         if self.ok:
             self._kwin.call("unloadScript", self.PLUGIN)
         if self._script is not None:

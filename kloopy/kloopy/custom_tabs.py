@@ -479,7 +479,7 @@ class CustomFirmwarePanel(
         self.dragact2_box.setVisible(self._has_more)
         set_row_visible(self.spn_dragact_pause, self._has_more)
         set_row_visible(self.spn_mode_idle, tel is not None and tel.has_modes)
-        for w in (self.spn_vertical, self.spn_acc_smooth):
+        for w in (self.spn_vertical, self.lbl_vertical, self.spn_acc_smooth):
             set_row_visible(w, tel is not None and tel.has_pointer_extras)
         self._show_long()
         for w in (self.chk_gest_4way, self.spn_gest_thresh):
@@ -608,7 +608,8 @@ class CustomFirmwarePanel(
             self._syncing = False
         self._th_refresh_list()
         self._th_slot_selected(max(0, self.th_list.currentRow()))
-        self.tapHoldEdited.emit()
+        if self.cfg.taphold != self._th_told:  # most loads leave the slots alone
+            self._tell_taphold()
 
     def collect_config_from_ui(self) -> CustomFwConfig:
         self._save_current_wheel_layer_fields()

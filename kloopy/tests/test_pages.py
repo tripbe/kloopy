@@ -10,13 +10,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app, wide_font  # noqa: E402
 from PyQt6.QtCore import QEvent, QItemSelectionModel, QPoint, QPointF, Qt  # noqa: E402
 from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from tests_support import OwnDrop  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtCore import QSize  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QSlider, QSpinBox  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QSlider, QSpinBox  # noqa: E402
 
 from kloopy import backup_dialog
 from kloopy import app as app_module  # noqa: E402

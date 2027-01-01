@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import platform_support, ring_themes
+from .fitting import HeightScroll, fits_screen
 from .hud_preview import GuidePreview
 from .hud_esc import can_take_esc
 from .hud_settings import PER_TRACKBALL_KEYS, HudSettings, load_settings, save_settings
@@ -175,7 +176,10 @@ class HudSettingsDialog(QDialog):
             "events (Build & Flash: “On-screen gesture guide support”)."
         )
         intro.setWordWrap(True)
-        lay.addWidget(intro)
+        inside = QWidget()  # scrolls where the screen is too low for all of it
+        page = QVBoxLayout(inside)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.addWidget(intro)
 
         form = QFormLayout()
         self._form = form
@@ -392,8 +396,15 @@ class HudSettingsDialog(QDialog):
         self.lbl_esc_note = QLabel("While that ring is open, other programs don't get Esc.")
         self.lbl_esc_note.setWordWrap(True)
         form.addRow(self.lbl_esc_note)
-        for w in (self.chk_esc, self.lbl_esc_note):  # only where the guide can take Esc
-            form.setRowVisible(w, can_take_esc())
+        self.chk_digits = _check("Number keys choose the layer while the ring is held open", s.digits_choose_layer,
+                                 "For gestures without a held button: 0 to 7 switch that trackball to layer 0 to 7 "
+                                 "(only the layers it has). Ctrl+1 and the like keep working in other programs.")
+        form.addRow(self.chk_digits)
+        self.lbl_digits_note = QLabel("While that ring is open, other programs don't get these numbers.")
+        self.lbl_digits_note.setWordWrap(True)
+        form.addRow(self.lbl_digits_note)
+        for w in (self.chk_esc, self.lbl_esc_note, self.chk_digits, self.lbl_digits_note):
+            form.setRowVisible(w, can_take_esc())  # only where the guide can take keys
 
         self.chk_debug = _check("Write a debug log (hud.log in Kloopy's settings folder)", s.debug,
                                 "Every gesture and what the guide did with it, for finding out "
@@ -403,11 +414,14 @@ class HudSettingsDialog(QDialog):
         side = QVBoxLayout()
         side.addWidget(self.preview)
         side.addStretch(1)
+        page.addLayout(form)
+        page.addStretch(1)
+        self.scroll = HeightScroll(inside, wrapped=True)
         both = QHBoxLayout()
-        both.addLayout(form, 1)
+        both.addWidget(self.scroll, 1)
         both.addSpacing(12)
-        both.addLayout(side)
-        lay.addLayout(both)
+        both.addLayout(side)  # the preview stays in view, and so do the buttons below
+        lay.addLayout(both, 1)
         for cmb in (self.cmb_style, self.cmb_centre, self.cmb_icons, self.cmb_long, self.cmb_theme):
             cmb.currentIndexChanged.connect(self._update_preview)
         for sld in (self.sld_opacity, self.sld_text):
@@ -441,6 +455,12 @@ class HudSettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+        # everything in view where there is room for it
+        hint, area = self.sizeHint(), self.scroll.sizeHint()
+        width = max(hint.width(), self.minimumSizeHint().width())
+        content = page.minimumHeightForWidth(inside.minimumSizeHint().width())
+        others = max(hint.height() - max(area.height(), side.sizeHint().height()), 0)
+        self.resize(fits_screen(self, width, others + max(content, side.sizeHint().height())))
 
     def _per_trackball_controls(self) -> Dict[str, Tuple[Callable[[], object], Callable[[object], None], QWidget]]:
         """The controls a trackball can have its own value for: key -> (read, write, the widget
@@ -702,7 +722,8 @@ class HudSettingsDialog(QDialog):
                   "style": self.cmb_style, "centre_name": self.cmb_centre, "long_band": self.cmb_long,
                   "icons": self.cmb_icons, "layer_border": self.chk_border, "show_keys": self.chk_keys,
                   "text_size": self.sld_text, "tray_layer": self.chk_tray_layer, "theme": self.cmb_theme,
-                  "esc_closes": self.chk_esc, "held_faint": self.chk_faint}
+                  "esc_closes": self.chk_esc, "held_faint": self.chk_faint,
+                  "digits_choose_layer": self.chk_digits}
         return HudSettings(
             **{k: _read(w) for k, w in common.items()},
             **pt,
@@ -716,7 +737,12 @@ class HudSettingsDialog(QDialog):
 
     def accept(self) -> None:
         settings = self.chosen()
-        save_settings(settings, self._path)  # a running guide applies it at once
+        try:
+            save_settings(settings, self._path)  # a running guide applies it at once
+        except OSError as exc:  # said, and the window stays open with the choices in it
+            QMessageBox.warning(self, "Settings Not Saved",
+                                f"The gesture guide's settings couldn't be saved: {exc.strerror or exc}")
+            return
         if self.chk_autostart.isChecked() != platform_support.autostart_enabled():
             try:
                 platform_support.set_autostart(self.chk_autostart.isChecked())

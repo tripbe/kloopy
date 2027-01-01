@@ -20,6 +20,8 @@ void     pk_set_factory_defaults(void);
 void     pk_load_config(void);
 uint16_t pk_clamp_dpi(uint16_t d);
 uint16_t pk_clamp_sniper(uint16_t d);
+int8_t   pk_angle_int8(void);
+void     pk_clamp_config(void); /* every setting within what the code can work with */
 uint8_t  pk_gesture_idle_seconds(void); /* 0 = never */
 void     pk_ds_key_set(bool on); /* drag scroll by its key or the app */
 bool     pk_ds_key_is_on(void);

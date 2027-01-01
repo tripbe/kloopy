@@ -12,9 +12,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safe_env  # noqa: E402,F401  before kloopy
 from tests_support import qt_app  # noqa: E402
 from PyQt6.QtCore import Qt  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QDialog, QLineEdit, QMenu, QMessageBox  # noqa: E402
+from PyQt6.QtWidgets import QDialog, QLineEdit, QMenu, QMessageBox  # noqa: E402
 
 from kloopy import dragged, follow_layer  # noqa: E402
 from kloopy.custom_channel import CMD_CUSTOM_GET_VALUE  # noqa: E402

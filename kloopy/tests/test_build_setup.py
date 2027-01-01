@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import safe_env  # noqa: E402,F401  before kloopy
 from kloopy import build_setup as bs
 from kloopy import cloud_build
 from kloopy import firmware_manager as fm

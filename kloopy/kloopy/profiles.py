@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
@@ -12,12 +13,12 @@ import unicodedata
 from typing import Dict, List, Optional
 
 from . import backup_origin, platform_support
-from .platform_support import make_private
+from .platform_support import make_private, write_file
 from .custom_channel import TAPHOLD_SLOTS, CustomFwConfig, TapHoldSlot, WheelLayerConfig
 from .devices import DeviceModel, MODEL_ADEPT, MODEL_APLUS, MODELS_BY_ID, model_for_usb
 from .kde_mouse import KdeMouseSettings
 from .keycodes import clean_action_names, format_keycode, parse_keycode
-from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression, write_file
+from .macros import MacroError, MacroSlot, from_via_expression, to_via_expression
 from .via_names import VIA_CUSTOM_BASE, format_via, parse_via
 
 APLUS_VIA_VENDOR_PRODUCT_ID = MODEL_APLUS.via_vendor_product_id
@@ -48,6 +49,52 @@ def _parse_key_for_model(token: str, model: DeviceModel) -> int:
     if m:
         return model.custom_keycode_base + int(m.group(1), 10)
     return parse_keycode(s)
+
+
+@contextmanager
+def _readable():
+    """A file with something of the wrong kind in it (a word instead of a list, …) is an unusable file, not a crash."""
+    try:
+        yield
+    except (TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError) as exc:
+        raise ValueError("Invalid layout JSON: a part of it isn't what Kloopy expects there") from exc
+
+
+def _read_keys(entry: Dict, model: DeviceModel, layer: int, by_code: List[str], unknown: List[str]) -> Optional[List[int]]:
+    """A layer's keys: by name, or by the code beside it ("hex") where this Kloopy doesn't know the name, listed in
+    `by_code`. With neither, the button does nothing and is listed in `unknown`. None: the layer has no keys."""
+    names, codes = entry.get("keys"), entry.get("hex")
+    if not isinstance(names, list) or not names:
+        names = codes
+    if not isinstance(names, list):
+        return None
+    row: List[int] = []
+    for col, name in enumerate(names):
+        code = _key_or_none(name, model)
+        if code is None:
+            code = _key_or_none(codes[col], model) if isinstance(codes, list) and col < len(codes) else None
+            button = model.buttons[col].name if col < len(model.buttons) else f"gesture {col - model.real_cols + 1}"
+            (unknown if code is None else by_code).append(f"{str(name)[:40] or 'no name'} (layer {layer}, {button})")
+        row.append(code or 0x0000)
+    return row
+
+
+def _key_or_none(text, model: DeviceModel) -> Optional[int]:
+    try:
+        return _parse_key_for_model(str(text), model)
+    except ValueError:
+        return None
+
+
+def _key_notes(by_code: List[str], unknown: List[str]) -> List[str]:
+    out = []
+    for what, keys in (("Unknown keys were left out, these buttons do nothing", unknown),
+                       ("This Kloopy has no name for some keys (the file is from another version). They are taken "
+                        "over by their number", by_code)):
+        if keys:
+            more = f" and {len(keys) - 8} more" if len(keys) > 8 else ""
+            out.append(f"{what}: {', '.join(keys[:8])}{more}.")
+    return out
 
 
 def _infer_model_from_dict(data: Dict, fallback: DeviceModel = MODEL_APLUS) -> DeviceModel:
@@ -248,6 +295,7 @@ class Profile:
         layer_names: List[str] = []
         notes: List[str] = []
         unknown: List[str] = []
+        by_code: List[str] = []
         first_row: List[int] = []  # layer 0 as the file has it, however wide
         cut: List[int] = []  # layers whose gestures this firmware has no cells for
         is_via = isinstance(data["layers"][0], list)
@@ -266,21 +314,19 @@ class Profile:
             )
             if isinstance(entry, dict):
                 layer_names.append(str(entry.get("name", default_layer_name)))
-                raw_keys = entry.get("keys") or entry.get("hex")
-                if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
+                raw_keys = _read_keys(entry, model, idx, by_code, unknown)
+                if raw_keys is None or len(raw_keys) < model.real_cols:
                     raise ValueError(
-                        f"Layer {idx} has {len(raw_keys) if isinstance(raw_keys, list) else 0} "
+                        f"Layer {idx} has {len(raw_keys or ())} "
                         f"keycodes; expected {model.cols} for {model.short_name}"
                     )
-                if model.gesture_cells_col < 0 and any(
-                        _parse_key_for_model(str(k), model) not in (0x0000, 0x0001) for k in raw_keys[model.cols:]):
+                if model.gesture_cells_col < 0 and any(k not in (0x0000, 0x0001) for k in raw_keys[model.cols:]):
                     cut.append(idx)
                 if idx == 0:
-                    first_row = [_parse_key_for_model(str(k), model) for k in raw_keys]
+                    first_row = raw_keys
                 # a profile from the firmware without gesture cells gets the factory ones; layer 0
                 # then the file's own, if it has settings (below)
-                parsed_row = model.fit_row(
-                    [_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx)
+                parsed_row = model.fit_row(raw_keys[: model.cols], idx)
             elif isinstance(entry, list):
                 # VIA .layout.json: Classic may have 5 or 6 entries (col 5 unused); A+ has 8
                 if len(entry) < model.real_cols:
@@ -331,9 +377,7 @@ class Profile:
                 except MacroError as e:
                     macros.append(MacroSlot())
                     notes.append(f"Macro {i} was left out: {e}")
-        if unknown:
-            more = f" and {len(unknown) - 8} more" if len(unknown) > 8 else ""
-            notes.append(f"Unknown keys were left out, these buttons do nothing: {', '.join(unknown[:8])}{more}.")
+        notes += _key_notes(by_code, unknown)
         if cut:
             which = f"layer {cut[0]}" if len(cut) == 1 else f"layers {', '.join(map(str, cut))}"
             notes.append(f"The gestures of {which} were left out: they need firmware with gestures per layer. "
@@ -417,20 +461,22 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
     names: List[str] = []
     indices: List[int] = []
     layer_cols: Dict[int, int] = {}
+    by_code: List[str] = []
+    unknown: List[str] = []
     for pos, entry in enumerate(data["layers"]):
         if not isinstance(entry, dict) or not isinstance(entry.get("layer"), int):
             raise ValueError(f"Layer file entry {pos} needs a \"layer\" number")
         idx = entry["layer"]
         if not (0 <= idx < 32) or idx in indices:
             raise ValueError(f"Layer file entry {pos}: layer {idx} is out of range or repeated")
-        raw_keys = entry.get("keys") or entry.get("hex")
-        if not isinstance(raw_keys, list) or len(raw_keys) < model.real_cols:
+        raw_keys = _read_keys(entry, model, idx, by_code, unknown)
+        if raw_keys is None or len(raw_keys) < model.real_cols:
             raise ValueError(f"Layer {idx} has too few keycodes; expected {model.cols} for {model.short_name}")
         indices.append(idx)
         if len(raw_keys) != model.cols:
             layer_cols[idx] = len(raw_keys)
         names.append(str(entry.get("name", f"Layer {idx}")))
-        keymap.append(model.fit_row([_parse_key_for_model(str(k), model) for k in raw_keys[: model.cols]], idx))
+        keymap.append(model.fit_row(raw_keys[: model.cols], idx))
     wheels: Dict[int, WheelLayerConfig] = {}
     raw_w = data.get("wheels")
     if isinstance(raw_w, dict):
@@ -462,6 +508,7 @@ def _layers_from_dict(cls, data: Dict, model: DeviceModel, fallback_name: str) -
         hand=data["hand"] if data.get("hand") in ("left", "right") else "",
         action_names=_action_names_from_dict(data),
         layer_action_names=_layer_action_names((e["layer"], e) for e in data["layers"]),
+        import_notes=_key_notes(by_code, unknown),
     )
 
 
@@ -481,7 +528,8 @@ def load_layout_json(path: Path, expected_model: Optional[DeviceModel] = None) -
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict):
         raise ValueError("Layout JSON root must be an object")
-    return Profile.from_dict(data, fallback_name=path.stem, expected_model=expected_model)
+    with _readable():
+        return Profile.from_dict(data, fallback_name=path.stem, expected_model=expected_model)
 
 
 def load_whole_layout_json(path: Path) -> Profile:
@@ -491,11 +539,12 @@ def load_whole_layout_json(path: Path) -> Profile:
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict):
         raise ValueError("Layout JSON root must be an object")
-    model = _infer_model_from_dict(data, fallback=MODEL_APLUS)
-    rows = [e.get("keys") or e.get("hex") for e in data.get("layers") or () if isinstance(e, dict)]
-    if model.model_id in LAYER_GESTURE_MODELS and any(isinstance(r, list) and len(r) > model.cols for r in rows):
-        model = with_gesture_cells(model)
-    return Profile.from_dict(data, fallback_name=path.stem, expected_model=model)
+    with _readable():
+        model = _infer_model_from_dict(data, fallback=MODEL_APLUS)
+        rows = [e.get("keys") or e.get("hex") for e in data.get("layers") or () if isinstance(e, dict)]
+        if model.model_id in LAYER_GESTURE_MODELS and any(isinstance(r, list) and len(r) > model.cols for r in rows):
+            model = with_gesture_cells(model)
+        return Profile.from_dict(data, fallback_name=path.stem, expected_model=model)
 
 
 def _free_path(path: Path) -> Path:

@@ -5,17 +5,21 @@ from __future__ import annotations
 import math
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from PyQt6.QtCore import pyqtSignal, QPoint, QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QMouseEvent, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import pyqtSignal, QEvent, QPoint, QPointF, QRectF, Qt
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QMouseEvent, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QToolTip, QWidget
 
 from .canvas import _blend, faded, INHERITED
 from .custom_channel import DEFAULT_KDE_GESTURES, GESTURE_DIRECTIONS
 from .dragged import drag_label, dropped_cell, dropped_code, far_enough
 from .keycodes import action_label, describe_keycode, gesture_tap_problem
+from .icon_chooser import icon_from_image
+from .part_focus import PartFocus, way_name
+
+ICON_MIN, ICON_MAX, ICON_GAP = 22.0, 34.0, 3.0  # the icons outside the ring: their size and the gap to it
 
 
-class GestureCompassWidget(QWidget):
+class GestureCompassWidget(PartFocus, QWidget):
     """Interactive 8-sector compass diagram for editing mouse gestures."""
 
     directionSelected = pyqtSignal(int)
@@ -23,12 +27,14 @@ class GestureCompassWidget(QWidget):
     swapped = pyqtSignal(int, int)  # a direction dragged onto another one
     refused = pyqtSignal(str)  # why the action being dragged can't be a gesture
     menuRequested = pyqtSignal(int, QPoint)  # direction, where on the screen
+    iconRequested = pyqtSignal(int)  # a direction's icon was clicked (or I pressed on it)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setMinimumSize(270, 270)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
+        self.init_part_focus("Gestures")
         self._drop_on: Optional[int] = None
         self._press: Optional[Tuple[int, QPointF]] = None
         self._marked = True
@@ -41,6 +47,73 @@ class GestureCompassWidget(QWidget):
         self._changed: frozenset = frozenset()
         self._check: frozenset = frozenset()
         self._inherited: frozenset = frozenset()
+        # the icons outside the ring (gesture_icons.py); None: this wheel shows none and keeps its full size
+        self._icons: Optional[Dict[int, Tuple[Optional[QImage], bool]]] = None
+        self._icon_spots: Dict[int, QRectF] = {}
+        self._icon_hover: Optional[int] = None
+
+    def set_icons(self, icons: Optional[Dict[int, Tuple[Optional[QImage], bool]]]) -> None:
+        """Per direction that can have an icon: (its picture or None for none yet, whether it is a one-colour
+        icon to draw in the text colour)."""
+        self._icons = icons
+        self.update()
+
+    def _icon_at(self, pos: QPointF) -> Optional[int]:
+        for idx, spot in self._icon_spots.items():
+            c = spot.center()
+            if (pos.x() - c.x()) ** 2 + (pos.y() - c.y()) ** 2 <= (spot.width() / 2 + 2) ** 2:
+                return idx
+        return None
+
+    def _paint_icons(self, p: QPainter, cx: float, cy: float, r_outer: float, side: float, is_dark: bool) -> None:
+        pal = self.palette()
+        self._icon_spots = {}
+        for idx, (image, one_colour) in (self._icons or {}).items():
+            if idx not in self._sector_paths:
+                continue
+            rad = math.radians((-idx * 45) % 360)
+            far = r_outer + ICON_GAP + side / 2
+            spot = QRectF(cx + far * math.cos(rad) - side / 2, cy - far * math.sin(rad) - side / 2, side, side)
+            self._icon_spots[idx] = spot
+            hot = idx == self._icon_hover
+            near = hot or idx == self._hovered or (idx == self._selected and self._marked) or idx == self.focus_part()
+            if image is None and not near:
+                continue  # an action without an icon: the place to add one shows only where the user is
+            edge = pal.highlight().color() if hot else QColor("#64748b") if is_dark else QColor("#94a3b8")
+            p.setBrush(QBrush(pal.base().color()))
+            p.setPen(QPen(edge, 1.6 if hot else 1.0, Qt.PenStyle.SolidLine if image is not None else Qt.PenStyle.DashLine))
+            p.drawEllipse(spot)
+            inside = spot.adjusted(side * 0.2, side * 0.2, -side * 0.2, -side * 0.2)
+            if image is None:
+                plus = QColor(pal.text().color())
+                plus.setAlpha(255 if hot else 150)
+                p.setPen(QPen(plus, 1.6))
+                c, arm = spot.center(), side * 0.2
+                p.drawLine(QPointF(c.x() - arm, c.y()), QPointF(c.x() + arm, c.y()))
+                p.drawLine(QPointF(c.x(), c.y() - arm), QPointF(c.x(), c.y() + arm))
+                continue
+            px = max(1, round(inside.width() * self.devicePixelRatioF()))
+            icon = icon_from_image(image, pal.text().color() if one_colour else None, px).pixmap(px, px)
+            p.setOpacity(0.5 if idx in self._inherited else 1.0)
+            p.drawPixmap(inside.toRect(), icon)
+            p.setOpacity(1.0)
+
+    def event(self, ev) -> bool:  # noqa: D401
+        if ev.type() == QEvent.Type.ToolTip:
+            idx = self._icon_at(QPointF(ev.pos()))
+            if idx is not None:
+                has = self._icons[idx][0] is not None
+                QToolTip.showText(ev.globalPos(), ("Change the icon" if has else "Choose an icon")
+                                  + " this gesture has in the on-screen gesture guide", self)
+                return True
+        return super().event(ev)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        part = self.focus_part()
+        if event.key() == Qt.Key.Key_I and not event.modifiers() and part in (self._icons or {}):
+            self.iconRequested.emit(part)
+            return
+        super().keyPressEvent(event)
 
     def set_marked(self, on: bool) -> None:
         """Whether its selected direction is what an action goes to now."""
@@ -62,15 +135,49 @@ class GestureCompassWidget(QWidget):
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
         """Right-click, or the menu key for the selected direction."""
-        by_mouse = event.reason() == event.Reason.Mouse
-        idx = self._sector_at(QPointF(event.pos())) if by_mouse else self._selected
-        if idx not in self._sector_paths:
+        if event.reason() != event.Reason.Mouse:
+            self.open_part_menu()
             return
-        self._selected = idx
+        idx = self._sector_at(QPointF(event.pos()))
+        if idx is None:
+            return
+        self.choose_part(idx)
+        self.menuRequested.emit(idx, self.mapToGlobal(event.pos()))
+
+    # ---- keyboard use (PartFocus) -------------------------------------------
+    def parts(self) -> Dict[int, QRectF]:
+        return {idx: path.boundingRect() for idx, path in self._sector_paths.items()}
+
+    def first_part(self) -> Optional[int]:
+        return self._selected
+
+    def part_outline(self, part: int) -> QPainterPath:
+        return self._sector_paths[part]
+
+    def step_part(self, part: int, key: int) -> Optional[int]:
+        """Around the wheel: right and down go clockwise."""
+        order = sorted(self._sector_paths)
+        way = 1 if key in (Qt.Key.Key_Right, Qt.Key.Key_Down) else -1
+        return order[(order.index(part) + way) % len(order)]
+
+    def part_text(self, part: int) -> str:
+        code = self._keycodes[part]
+        name = self._names.get(part) or ("nothing" if code in (0, 1) else action_label(code)[0])
+        icon = ""
+        if part in (self._icons or {}):
+            icon = ". Press I to change its icon" if self._icons[part][0] is not None else ". No icon: press I to choose one"
+        return (f"Gesture {way_name(GESTURE_DIRECTIONS[part][2])}: {name}"
+                + (", selected" if part == self._selected and self._marked else "") + icon)
+
+    def choose_part(self, part: int) -> None:
+        self._selected = part
         self.update()
-        self.directionSelected.emit(idx)
-        pos = event.pos() if by_mouse else self._sector_paths[idx].boundingRect().center().toPoint()
-        self.menuRequested.emit(idx, self.mapToGlobal(pos))
+        self.directionSelected.emit(part)
+
+    def part_menu(self, part: int) -> bool:
+        self.choose_part(part)
+        self.menuRequested.emit(part, self.mapToGlobal(self._sector_paths[part].boundingRect().center().toPoint()))
+        return True
 
     def _sector_at(self, pos: QPointF) -> Optional[int]:
         return next((i for i, path in self._sector_paths.items() if path.contains(pos)), None)
@@ -98,6 +205,10 @@ class GestureCompassWidget(QWidget):
 
         size = min(self.width(), self.height()) - 16
         cx, cy = self.width() / 2.0, self.height() / 2.0
+        icon_side = 0.0
+        if self._icons is not None:  # the ring gives up a little room for them, also while there are none
+            icon_side = min(ICON_MAX, max(ICON_MIN, size * 0.1))
+            size -= 2 * (icon_side + ICON_GAP)
         r_outer = size / 2.0
         r_inner = r_outer * 0.34
         outer_rect = QRectF(cx - r_outer, cy - r_outer, r_outer * 2, r_outer * 2)
@@ -112,7 +223,6 @@ class GestureCompassWidget(QWidget):
             sweep_deg = 41.0
 
             rad_s = math.radians(start_deg)
-            rad_e = math.radians(start_deg + sweep_deg)
             path = QPainterPath()
             path.moveTo(cx + r_inner * math.cos(rad_s), cy - r_inner * math.sin(rad_s))
             path.arcTo(outer_rect, start_deg, sweep_deg)
@@ -188,6 +298,9 @@ class GestureCompassWidget(QWidget):
         text_rect = inner_rect.adjusted(r_inner * 0.3, r_inner * 0.3, -r_inner * 0.3, -r_inner * 0.3)
         p.setFont(self._fit_font(f_c, "Flick\nBall", text_rect, r_outer * 0.075))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, "Flick\nBall")
+        if self._icons is not None:
+            self._paint_icons(p, cx, cy, r_outer, icon_side, is_dark)
+        self.paint_focus_ring(p)
         p.end()
 
     @staticmethod
@@ -265,16 +378,27 @@ class GestureCompassWidget(QWidget):
                 text = self._names.get(idx) or action_label(code)[0]
                 drag_label(self, f"{GESTURE_DIRECTIONS[idx][1]} {text}", code if code > 0x0001 else None, idx)
             return
-        hit = self._sector_at(event.position())
-        if hit != self._hovered:
-            self._hovered = hit
+        icon = self._icon_at(event.position())
+        hit = icon if icon is not None else self._sector_at(event.position())
+        if (hit, icon) != (self._hovered, self._icon_hover):
+            self._hovered, self._icon_hover = hit, icon
             self.setCursor(
                 Qt.CursorShape.PointingHandCursor if hit is not None else Qt.CursorShape.ArrowCursor
             )
             self.update()
 
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._hovered is not None or self._icon_hover is not None:
+            self._hovered = self._icon_hover = None
+            self.update()
+        super().leaveEvent(event)
+
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
+            icon = self._icon_at(event.position())
+            if icon is not None:
+                self.iconRequested.emit(icon)
+                return
             hit = self._sector_at(event.position())
             if hit is not None:
                 self._press = (hit, event.position())
