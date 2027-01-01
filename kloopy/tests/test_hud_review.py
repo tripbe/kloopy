@@ -71,8 +71,7 @@ class ReviewTests(_Guide, unittest.TestCase):
         """Finding HU-1: the second gesture's start cut the first one's flash short."""
         self.make(hud.HudSettings(delay_ms=250))
         self.gesture(end=False)
-        spin(330)
-        self.assertTrue(self.ring.isVisible())
+        self.assertTrue(spin_until(self.ring.isVisible, 3000))  # after delay_ms; a busy Mac takes longer
         self.devs["a"]._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
         self.deliver()  # flashing
         self.gesture()  # a quick second one, during the flash
@@ -81,7 +80,7 @@ class ReviewTests(_Guide, unittest.TestCase):
     def test_hu1_two_trackballs(self):
         self.make(hud.HudSettings(delay_ms=250), keys=("a", "b"))
         self.gesture("a", end=False)
-        spin(330)
+        self.assertTrue(spin_until(self.ring.isVisible, 3000))
         self.gesture("b")  # B quick while A's ring is open: B takes over and ends
         self.devs["a"]._emit(cc.EVT_GESTURE_END, bytes([0, 1]))
         self.deliver("a")  # A's end is ignored
