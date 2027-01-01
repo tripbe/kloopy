@@ -21,7 +21,7 @@ not agreed are in [EXPERIMENTS.md](EXPERIMENTS.md).
   All firmware changes come in one flash.
   Small additions by agreement: programs that "Layers for programs" ignores, number keys 0 to 7 that choose the
   layer while a gesture ring is held open (an option, off by default), pictures of one's own as icons in the ring, more icons with a search, and
-  safe shortcuts in a terminal (a build option, off by default). Open: icons on the Gestures page, at the
+  safe shortcuts in a terminal (a build option, off by default). Icons on the Gestures page, at the
   ring, with a click to change them.
 - **1.0 beta:** a new name, if there is one, so that it is tested before 1.0. From then on bug fixes only.
 - **1.0:** first stable release, the last one for Intel Macs (DECISIONS 21).

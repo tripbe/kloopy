@@ -111,7 +111,8 @@ icon you chose for it; without one it keeps the layer's name.
 - **Programs:** a macro made with "Open a program" shows the program's own icon from this
   computer (Linux: the icon theme, KDE's or GTK's, else Breeze, hicolor and Adwaita; Windows and
   macOS: the icon the system shows for the program). Kloopy ships no program logos.
-- **Your own choice:** **Icon…** next to the action's name in the Assign pane picks one of
+- **Your own choice:** a click on the icon beside a direction on the Gestures page, or **Icon…** next to the action's
+  name in the Assign pane, picks one of
   Kloopy's icons, a program on this computer or a picture of your own, for every layer or only this one, like the name.
   The icon of a macro, a Tap / Hold slot or a layer switch counts on every layer, but only on its own trackball.
   It is kept in `action_icons.json` in Kloopy's settings folder, as an id (`kloopy:copy`, or
