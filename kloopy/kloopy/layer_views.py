@@ -107,6 +107,7 @@ class LayerBar(QTabBar):
     def set_basic(self, on: bool, hidden: Set[int], unused: Set[int]) -> None:
         """Basic mode: no numbers, and the unused layers greyed."""
         self._basic = on
+        self.setDrawBase(not on)  # few tabs: no line running on beside them
         for i in range(min(self.count(), len(self._names))):
             if self.tabText(i) != self._text(i):
                 self.setTabText(i, self._text(i))

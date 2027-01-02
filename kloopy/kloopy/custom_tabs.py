@@ -473,6 +473,8 @@ class CustomFirmwarePanel(
     def set_expert(self, on: bool) -> None:
         """Basic mode hides the finer settings; their values stay as they are."""
         self._expert = on
+        for wheel in (self.compass, self.side_compass):
+            wheel.set_plain(not on)
         self.firmware_card.set_expert(on)
         self.backup_card.setVisible(on and not platform_support.IS_WINDOWS)  # see backup_dialog.available
         self.btn_bootloader.setVisible(on)

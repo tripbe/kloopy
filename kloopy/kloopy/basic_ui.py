@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .dragged import KEYCODE_MIME, run_drag
-from . import platform_support
+from . import basic_words, platform_support
 from .keycodes import (
     LAYER_DOWN, LAYER_UP, QK_MACRO, QK_MACRO_MAX, describe_keycode, gesture_tap_problem, layer_of_key,
     short_button_label, user_action_name, wheel_turn_problem,
@@ -75,13 +75,20 @@ def basic_name(code: int, names=None) -> str:
         return own
     if code in BASIC_NAMES:
         return BASIC_NAMES[code]
+    if code in basic_words.SETTING_KEYS:
+        return basic_words.SETTING_KEYS[code]
+    layer = basic_words.layer_key_name(code)
+    if layer:
+        return layer
     return re.sub(r" \((Btn \d+|stock Ploopy|A\+)\)", "", describe_keycode(code, names))
 
 
 def basic_button_label(code: int) -> str:
     """The same for the picture, where there is little room."""
+    if code in basic_words.SETTING_LABELS:
+        return basic_words.SETTING_LABELS[code]
     if 0x5200 <= code <= 0x52FF and layer_of_key(code) is not None:
-        return f"Layer {layer_of_key(code)}"
+        return basic_words.layer_key_label(code) or f"Layer {layer_of_key(code)}"
     return re.sub(r"\n\(Btn \d+\)", "", short_button_label(code))
 
 
