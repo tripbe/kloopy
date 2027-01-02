@@ -34,7 +34,7 @@ def setUpModule():
     unittest.addModuleCleanup(p.stop)
 
 
-class MidiTests(unittest.TestCase):
+class _MidiBase:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -79,6 +79,8 @@ class MidiTests(unittest.TestCase):
     def labels(self, key):
         return [name for name, _keys in self.ctl.links[key].labels_for(0)]
 
+
+class MidiTests(_MidiBase, unittest.TestCase):
     def test_the_controls_names_in_the_ring(self):
         a = self.labels("a")
         self.assertEqual((a[0], a[4], a[2]), ("Volume ▲", "Volume ▼", "Kick"))
@@ -142,3 +144,61 @@ class LabelsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BallKnobTests(_MidiBase, unittest.TestCase):
+    """A button lets the ball turn one MIDI knob (EVT_BALL_MODE with BALL_KNOB): a short message
+    with its name, the tray's mark, a change from one knob to another, and the pointer again."""
+
+    def deliver(self, key="a"):
+        link = self.ctl.links[key]
+        for ev in link.poll():
+            self.ctl.handle(link, ev)
+
+    def test_the_knobs_name_then_another_then_the_pointer(self):
+        dev = self.devs["a"]
+        dev.simulate_ball_knob(0)
+        self.deliver()
+        self.assertEqual(self.ring.message, "Ball ↕: Volume")
+        self.ring.clear_message()
+        dev.simulate_ball_knob(1, sideways=True)  # another knob, no pointer in between
+        self.deliver()
+        self.assertTrue(self.ring.message.startswith("Ball ↔: Kick"), self.ring.message)
+        self.ring.clear_message()
+        dev.simulate_ball_mode(0)
+        self.deliver()
+        self.assertEqual(self.ring.message, "Ball: pointer")
+
+    def test_repeated_after_the_lease_changes_nothing(self):
+        dev = self.devs["a"]
+        dev.simulate_ball_knob(0)
+        self.deliver()
+        self.ring.clear_message()
+        dev._emit(cc.EVT_BALL_MODE, dev._ball_payload(0))  # the same again, after a lease
+        self.deliver()
+        self.assertEqual(self.ring.message, "")
+
+    def test_the_tray_mark_and_tooltip(self):
+        from PyQt6.QtWidgets import QApplication
+        tray = hud.HudTray(self.ctl, self.base / "hud.json", QApplication.instance())
+        self.addCleanup(tray.icon.hide)
+        self.devs["a"].simulate_ball_knob(0)
+        self.deliver()
+        tip = tray.tooltip(self.ctl.settings)
+        self.assertIn("Ball ↕: Volume", tip)
+        self.assertIn("the same button ends it", tip)
+        self.assertNotIn("any button", tip)
+        self.assertEqual(hud.BALL_MODE_MARKS[cc.BALL_KNOB], "M")
+
+    def test_drag_scroll_without_rest_time_claims_no_ending(self):
+        dev = self.devs["a"]
+        dev.simulate_ball_mode(cc.BALL_DRAG_SCROLL, idle_s=0)  # "Ball: Scroll", or the older mode set to never
+        self.deliver()
+        self.assertEqual(self.ring.message, "Drag Scroll on")
+        self.ring.clear_message()
+        dev.simulate_ball_mode(0)
+        self.deliver()
+        self.assertEqual(self.ring.message, "")  # only a knob says "pointer" when it ends
+        dev.simulate_ball_mode(cc.BALL_DRAG_SCROLL, idle_s=10)
+        self.deliver()
+        self.assertIn("any button ends it, or 10 s at rest", self.ring.message)
