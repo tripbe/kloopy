@@ -39,6 +39,7 @@ from .midi_layer_window import MidiLayerMixin
 from .midi_window import MidiWindowMixin
 from .overview_page import OverviewMixin
 from .tour import TourMixin
+from .hints import HintsMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -112,7 +113,7 @@ class MainWindow(
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, TourMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, TourMixin, HintsMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -220,6 +221,7 @@ class MainWindow(
         splitter = self.splitter = PictureSplitter()
         page_col.addWidget(self._build_experimental_note())
         page_col.addWidget(self._build_expert_note())
+        page_col.addWidget(self._build_hint_bar())
         page_col.addWidget(splitter, stretch=1)
         body.addLayout(page_col, stretch=1)
         main_layout.addWidget(self.pages_body, stretch=1)

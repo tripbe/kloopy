@@ -382,6 +382,7 @@ class PagesMixin:
                 self.canvas.set_selected_col(self.selected_col)
         if self.page == "profiles":
             self._offer_copy()
+        self._show_hint()
 
     def _show_picture(self) -> None:
         per_layer = self.page == "gestures" and self.model.gesture_cells_col >= 0
@@ -700,6 +701,7 @@ class PagesMixin:
         self.picker.set_selection((layer, col, target), title, note)
         self._show_layer_words()
         self._refresh_start()
+        self._show_hint()
 
     def _unused_layers(self) -> Set[int]:
         """Empty layers without a name of the user's: basic mode shows them greyed."""
