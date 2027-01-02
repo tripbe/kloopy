@@ -1172,7 +1172,7 @@ class MainWindow(
                 else ". The gesture ring shows it from the next gesture")
 
     def _icon_stored(self, code: int) -> None:
-        self._report(f"The icon for {describe_keycode(code)} is stored{self._in_the_ring()}.", 8000)
+        self._say(f"The icon for {self._key_named(code)} is stored{self._in_the_ring()}.", 8000)
 
     def _set_action_name(self, code: int, name: str, layer: int = -1) -> None:
         """Name a keycode everywhere it is used, or only on one layer; "" removes the name."""
@@ -1590,6 +1590,19 @@ class MainWindow(
                 held = now - self._watch_pressed_at.pop(col, now)
                 self._log(f"#{col + 1} released after {held * 1000:.0f} ms")
 
+    def _key_named(self, code: int, basic: bool = False) -> str:
+        """A key for a status line written with _say(): the log gets the key's own name where a MIDI control's
+        name would show."""
+        if midi_controls.FIRST_KEY <= code < midi_controls.BALL_SCROLL:
+            return MIDI_NAME_MARK + format_keycode(code)
+        return (self._macro_name(code) or basic_name(code)) if basic else describe_keycode(code)
+
+    def _say(self, text: str, timeout: int = 4000) -> None:
+        """As _report(), for `text` with _key_named() in it: the status bar shows a control's name, the log doesn't."""
+        shown = re.sub(re.escape(MIDI_NAME_MARK) + r"(\S+)", lambda m: self._midi_key_words(m.group(1)), text)
+        self._log(("[Preview] " if self._preview is not None else "") + text.replace(MIDI_NAME_MARK, ""))
+        self.statusBar().showMessage(shown, timeout)
+
     def _write_single_keycode(self, layer: int, col: int, kc: int) -> None:
         problem = gesture_tap_problem(kc) if self.model.is_gesture_cell(col) else None
         if problem:
@@ -1600,26 +1613,14 @@ class MainWindow(
         old = self.keymap[layer][col]
         self.keymap[layer][col] = kc & 0xFFFF
         btn_name = self.model.buttons[col].name
-        def named(code: int, basic: bool = False) -> str:
-            """For the status line. The log gets the key's own name where a MIDI control's name would show."""
-            if midi_controls.is_key(code) or midi_controls.control_of_ball_key(code) is not None:
-                return MIDI_NAME_MARK + format_keycode(code)
-            return (self._macro_name(code) or basic_name(code)) if basic else describe_keycode(code)
-
-        def say(text: str) -> None:
-            """`text` with named() in it: the status bar shows the control's name, the log doesn't."""
-            shown = re.sub(re.escape(MIDI_NAME_MARK) + r"(\S+)", lambda m: self._midi_key_words(m.group(1)), text)
-            self._log(("[Preview] " if self._preview is not None else "") + text.replace(MIDI_NAME_MARK, ""))
-            self.statusBar().showMessage(shown, 4000)
-
         if self._holding():
-            say(f"L{layer} #{col + 1} {btn_name}: {named(kc)} waits for Save.")
+            self._say(f"L{layer} #{col + 1} {btn_name}: {self._key_named(kc)} waits for Save.")
         elif self.device.connected or isinstance(self.device, PloopyDevice):
             try:
                 self.device.set_keycode(layer, col, kc)
                 self._saved_keymap[layer][col] = kc & 0xFFFF
-                say(f"Saved: {self._basic_cell(col)} is now “{named(kc, True)}”." if self.ui_mode != EXPERT else
-                    f"L{layer} #{col + 1} {btn_name}: {named(old)} → {named(kc)} [{format_keycode(kc)}]")
+                self._say(f"Saved: {self._basic_cell(col)} is now “{self._key_named(kc, True)}”." if self.ui_mode != EXPERT else
+                    f"L{layer} #{col + 1} {btn_name}: {self._key_named(old)} → {self._key_named(kc)} [{format_keycode(kc)}]")
             except HidDeviceError as exc:
                 try:  # show what the trackball has
                     old = self.device.get_keycode(layer, col)
@@ -1714,7 +1715,7 @@ class MainWindow(
         if target in ("cw", "ccw"):
             problem = wheel_turn_problem(kc, self._fw_has("has_layer_step"))
             if problem:  # from a field for key codes; the list doesn't offer it
-                self._report(f"Not changed: {describe_keycode(kc)} doesn't work when a wheel turns ({problem}).")
+                self._say(f"Not changed: {self._key_named(kc)} doesn't work when a wheel turns ({problem}).")
                 return
             self._set_wheel_turn(WHEEL_MODE_CUSTOM_KEYS, **{target: kc})
             self.picker.note_recent(kc)

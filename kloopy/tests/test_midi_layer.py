@@ -34,6 +34,17 @@ class LayerBase(Base):
         self.win.layer_combo.setCurrentIndex(LAYER)
         self.view = self.panel.midi_layer_view
 
+    def fill_question(self, button):
+        """Answer "Fill the layer" with this button; returns the list its texts are collected in."""
+        seen = []
+
+        def run(text):
+            seen.append(text)
+            return button == "Fill layer"
+
+        self.win.ask_fill = run
+        return seen
+
     def choose(self, row, text):
         combo = self.view.choices[row]
         i = combo.findText(text)
@@ -56,7 +67,7 @@ class ViewTests(LayerBase):
         self.assertTrue(p.midi_views.button(0).isChecked())
         self.assertIn("MIDI layer: ", self.view.title.text())
         self.assertEqual(len(self.view.choices), 8)  # the A+'s six buttons and two wheel presses
-        self.assertEqual(self.view.choices[0].currentText(), "nothing (as the layer below)")
+        self.assertEqual(self.view.choices[0].currentText(), "As the layer below: Left Click")
         p.midi_views.button(1).click()
         self.assertEqual(p.midi_view_stack.currentIndex(), 1)
         self.win.show_page("buttons")
@@ -99,9 +110,11 @@ class ViewTests(LayerBase):
         self.choose(5, "Leave this layer")
         self.assertEqual([self.key(c) for c in (0, 1, 2, 5)], [mc.BALL_SCROLL, mc.FIRST_KEY, mc.FIRST_KEY + 2, LEAVE])
         self.assertIsNone(self.view.directions[1])
-        self.assertIn("button 6 leaves the layer", self.view.lbl_out.text())
-        self.choose(5, "nothing (as the layer below)")
+        self.assertIn("press button 6.", self.view.lbl_out.text())
+        self.choose(5, "As the layer below: Middle Click")
         self.assertEqual(self.key(5), 0x0001)
+        self.choose(5, "Nothing")  # really nothing, not what the layer below has
+        self.assertEqual((self.key(5), self.view.choices[5].currentText()), (0x0000, "Nothing"))
         self.assertNotIn("Ball: MIDI 1", self.offered())  # a note can't be turned
 
     def test_a_new_knob_asks_only_for_its_name(self):
@@ -116,7 +129,7 @@ class ViewTests(LayerBase):
         self.win.ask_midi_name = lambda what: None  # cancelled
         self.choose(3, "New note…")
         self.assertEqual((self.key(3), self.panel.cfg.midi.slots[4]), (0x0001, None))
-        self.assertEqual(self.view.choices[3].currentText(), "nothing (as the layer below)")
+        self.assertEqual(self.view.choices[3].currentText(), "As the layer below: Drag Scroll (A+)")
         self.win.ask_midi_name = lambda what: "Pan"
         self.choose(3, "New knob…")
         self.assertEqual(self.key(3), mc.ball_key(4, True))
@@ -134,11 +147,39 @@ class ViewTests(LayerBase):
         self.assertEqual([c.name for c in self.panel.cfg.midi.slots[:3]], ["Volume", "Pan", "Scrub"])
         self.assertEqual(self.win.keymap[LAYER][:6], [mc.ball_key(0), mc.ball_key(1, True), mc.ball_key(2),
                                                       mc.BALL_SCROLL, 0x0001, LEAVE])
-        self.assertIn("button 6 leaves the layer", self.view.lbl_out.text())
+        self.assertIn("press button 6.", self.view.lbl_out.text())
         self.assertIn("nothing leads here yet", self.view.lbl_there.text())
+        self.win.btn_undo.click()  # one step back takes the whole fill away
+        self.assertEqual(self.win.keymap[LAYER][:6], [0x0001] * 6)
+        self.win._midi_layer_suggest()
         self.win._write_single_keycode(0, 2, LEAVE)
         self.win._refresh_canvas_and_summary()
         self.assertIn("press button 3 on the first layer", self.view.lbl_there.text())
+
+    def test_a_layer_with_actions_is_filled_only_after_asking(self):
+        self.panel.add_midi_set("reaper")
+        self.win._write_single_keycode(LAYER, 1, 0x00D2)
+        before = list(self.win.keymap[LAYER])
+        seen = self.fill_question("Cancel")
+        self.win._midi_layer_suggest()
+        self.assertEqual(self.win.keymap[LAYER], before)
+        self.fill_question("Fill layer")
+        self.win._midi_layer_suggest()
+        self.assertEqual(self.key(1), mc.ball_key(1, True))
+        self.win.btn_undo.click()
+        self.assertEqual(self.win.keymap[LAYER], before)
+        self.assertIn("2  Top Left: Right Click → Ball ↔: Pan", seen[0])
+        self.assertIn("1  Lower Left: as the layer below → Ball ↕: Volume", seen[0])
+
+    def test_ways_by_the_layer_below_and_by_a_layer_tap_key(self):
+        self.win._write_single_keycode(0, 3, 0x5260 | LAYER)  # on the first layer, and through it on this one
+        self.win._refresh_canvas_and_summary()
+        self.assertIn("press button 4.", self.view.lbl_out.text())
+        self.assertIn("press button 4 on the first layer", self.view.lbl_there.text())
+        self.win._write_single_keycode(0, 3, 0x4004 | LAYER << 8)  # layer-tap: A, and this layer while held
+        self.win._refresh_canvas_and_summary()
+        self.assertIn("hold button 4 on the first layer", self.view.lbl_there.text())
+        self.assertIn("let go.", self.view.lbl_out.text())
 
     def test_no_way_out_is_said(self):
         self.win._write_single_keycode(0, 2, LEAVE)  # a way in
@@ -163,6 +204,7 @@ class ViewTests(LayerBase):
             self.choose(0, "New knob…")
             self.choose(1, "Ball: Geheim")
             self.choose(2, "New note…")
+            self.fill_question("Fill layer")
             self.win._midi_layer_suggest()
         self.assertNotIn("Geheim", "\n".join(logs.output))
 
@@ -204,7 +246,7 @@ class NanoTests(LayerBase):
         self.assertEqual(self.key(first + 6), mc.ball_key(0))  # flick up: Volume
         self.assertEqual(self.key(first + 0), mc.ball_key(1, True))  # flick right: Pan
         self.assertIn("same flick again", self.view.lbl_flicks.text())
-        self.assertIn("flick down-right leaves the layer", self.view.lbl_out.text())
+        self.assertIn("flick down-right.", self.view.lbl_out.text())
 
 
 class SuggestionTests(unittest.TestCase):

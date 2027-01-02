@@ -18,11 +18,11 @@ from PyQt6.QtWidgets import (
 )
 
 from . import midi_controls
-from .basic_ui import CARD_STYLE, WrappedLabel, heading, muted
+from .basic_ui import CARD_STYLE, WrappedLabel, heading
 from .midi_controls import FIXED, KNOB, NOTE, MidiControls
 
 TRANSPARENT = 0x0001
-UP_DOWN, LEFT_RIGHT = "↕ up and down", "↔ left and right"
+UP_DOWN, LEFT_RIGHT = "↕ up / down", "↔ left / right"
 HOW = ("On this layer a button chooses what the ball does. Press “Ball ↕: Volume” and the ball turns Volume; press "
        "it again and the pointer is back. Hold it and roll, and it ends when you let go.")
 OLD_FIRMWARE = ("“Ball: Volume” needs newer firmware. This trackball's firmware has MIDI controls, but a button can't "
@@ -36,6 +36,7 @@ class Row:
     title: str  # "1  Lower Left", "Flick up"
     code: int
     other: str = ""  # what it does in words, when it is nothing this view offers
+    below: str = ""  # what the layer below does there, for a button that takes its action from it
 
 
 @dataclass
@@ -93,8 +94,8 @@ class MidiLayerView(QWidget):
         head.addWidget(self.btn_suggest)
         head.addStretch(1)
         v.addLayout(head)
-        self.lbl_how = muted(HOW)
-        self.lbl_how.setWordWrap(True)
+        self.lbl_how = WrappedLabel(HOW)
+        self.lbl_how.setStyleSheet("color: gray;")
         v.addWidget(self.lbl_how)
         self.lbl_base = WrappedLabel("This is the layer your trackball starts on. A MIDI layer is better another one: "
                                      "choose a layer above the picture, or click “Suggest…” there.")
@@ -103,8 +104,7 @@ class MidiLayerView(QWidget):
         self.grid = QGridLayout(self.box)
         self.grid.setColumnStretch(1, 1)
         v.addWidget(self.box)
-        self.lbl_flicks = muted("")
-        self.lbl_flicks.setWordWrap(True)
+        self.lbl_flicks = WrappedLabel("")
         v.addWidget(self.lbl_flicks)
         self.lbl_out = WrappedLabel()
         self.lbl_out.setTextFormat(Qt.TextFormat.RichText)
@@ -131,7 +131,9 @@ class MidiLayerView(QWidget):
     def _entries(self, row: Row, s: LayerState) -> List[Tuple[str, Tuple]]:
         """What a row's list offers: (text, what it stands for). A heading has ("",)."""
         slots = s.controls.slots if s.controls is not None else []
-        out: List[Tuple[str, Tuple]] = [("nothing (as the layer below)", ("key", TRANSPARENT))]
+        out: List[Tuple[str, Tuple]] = [
+            (f"As the layer below: {row.below}" if row.below else "As the layer below", ("key", TRANSPARENT)),
+            ("Nothing", ("key", 0))]
         if s.ball_knobs:
             out.append(("The ball turns", ("",)))
             out += [(f"Ball: {c.name or f'MIDI {i + 1}'}", ("ball", i)) for i, c in enumerate(slots)
@@ -162,7 +164,7 @@ class MidiLayerView(QWidget):
         label = QLabel(row.title)
         self.grid.addWidget(label, n, 0)
         combo = QComboBox()
-        combo.setMinimumContentsLength(14)
+        combo.setMinimumContentsLength(9)
         combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         combo.setAccessibleName(f"{row.title}: what it does on this layer")
         for text, data in self._entries(row, s):
@@ -199,11 +201,10 @@ class MidiLayerView(QWidget):
         self.directions.append(direction)
         test = None
         if control is not None:
-            self.grid.addWidget(muted(sent_words(control)), n, 3)
             test = QPushButton("Test")
-            test.setToolTip("Send it once, for your program's “MIDI learn”")
+            test.setToolTip(f"{sent_words(control)}. Send it once, for your program's “MIDI learn”")
             test.clicked.connect(lambda _on=False, i=index: self.testRequested.emit(i))
-            self.grid.addWidget(test, n, 4)
+            self.grid.addWidget(test, n, 3)
         self.tests.append(test)
 
     def _chosen(self, row: Row, combo: QComboBox, i: int) -> None:

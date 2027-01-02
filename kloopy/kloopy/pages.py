@@ -375,6 +375,10 @@ class PagesMixin:
             self._show_guide_choice()
         if not (moved or other):
             self._refresh_basic()
+            if self.page == "overview":
+                self.canvas.clear_selected()  # nothing is chosen there
+            else:
+                self.canvas.set_selected_col(self.selected_col)
         if self.page == "profiles":
             self._offer_copy()
 

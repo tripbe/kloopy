@@ -7,27 +7,21 @@ from typing import Callable, List, Optional
 
 from PyQt6.QtWidgets import QInputDialog
 
-from . import guide_start, midi_controls
-from .keycodes import LAYER_DOWN, LAYER_UP, QK_MO, QK_TG, QK_TO, QK_TT, describe_keycode
+from . import basic_words, guide_start, midi_controls
+from .keycodes import QK_TG, describe_keycode
+from .plain_text import QMessageBox
 from .midi_controls import KNOB
 from .midi_layer_view import TRANSPARENT, LayerState, Row, suggestion
 from .way_out import gesture_button_on
 
 GESTURE_KEY = 0x7E44  # PKC_GESTURE: held, the ball makes gestures
-FLICK_WORDS = ("right", "down-right", "down", "down-left", "left", "up-left", "up", "up-right")
-
-
-def _layer_key(code: int):
-    for kind, first in (("to", QK_TO), ("hold", QK_MO), ("toggle", QK_TG), ("hold", QK_TT)):
-        if first <= code < first + 0x20:
-            return kind, code - first
-    return None
 
 
 class MidiLayerMixin:
     """For MainWindow."""
 
     ask_midi_name: Optional[Callable[[str], Optional[str]]] = None  # tests answer here
+    ask_fill: Optional[Callable[[str], bool]] = None  # and here: True = fill
     _midi_view_chosen = False
 
     def _build_midi_layer(self) -> None:
@@ -53,15 +47,19 @@ class MidiLayerMixin:
         code = self.keymap[layer][col]
         first = self.model.gesture_cells_col
         if self.model.is_gesture_cell(col):
-            title = f"Flick {FLICK_WORDS[col - first]}"
+            title = f"Flick {basic_words.FLICKS[col - first]}"
         else:
             title = f"{col + 1}  {self.model.buttons[col].name}"
         known = (code == TRANSPARENT or code == midi_controls.BALL_SCROLL or code == self._midi_leave_code()
                  or midi_controls.control_of_ball_key(code) is not None
                  or (midi_controls.is_key(code) and not (code - midi_controls.FIRST_KEY) & 1
                      and self._midi_press_control(code)))
-        other = "" if known else (self._macro_name(code) or describe_keycode(code, self.layer_action_names.get(layer)))
-        return Row(col, title, code, other)
+        other = "" if known or code == 0 else self._midi_key_name(layer, code)
+        under = self.keymap[self._base_layer()][col] if layer != self._base_layer() else TRANSPARENT
+        return Row(col, title, code, other, "" if under in (0, TRANSPARENT) else self._midi_key_name(self._base_layer(), under))
+
+    def _midi_key_name(self, layer: int, code: int) -> str:
+        return self._macro_name(code) or describe_keycode(code, self.layer_action_names.get(layer))
 
     def _midi_press_control(self, code: int) -> bool:
         controls = self._midi_controls()
@@ -75,39 +73,27 @@ class MidiLayerMixin:
     def _midi_ways_out(self) -> tuple:
         """(text, whether one can get stuck)."""
         layer, base = self.current_layer, self._base_layer()
-        leaving = []
-        for col in self._midi_layer_cols() if self.model.real_cols == 1 else range(self.model.real_cols):
-            code = self.keymap[layer][col]
-            key = _layer_key(code)
-            if code in (LAYER_UP, LAYER_DOWN) or (key and (key == ("toggle", layer) or key[0] == "to" and key[1] != layer)):
-                leaving.append(f"flick {FLICK_WORDS[col - self.model.gesture_cells_col]}"
-                               if self.model.is_gesture_cell(col) else self._basic_cell(col))
-        held = any(_layer_key(c) == ("hold", layer) for c in self.keymap[base])
-        if leaving:
-            text = f"{', '.join(leaving)} {'leaves' if len(leaving) == 1 else 'leave'} the layer."
-        elif held:
-            text = "the layer is on while its button is held; letting go leaves it."
+        cfg = self._layer_key_cfg()
+        _into, back = basic_words.layer_ways(self.keymap, self.model, cfg, layer)
+        if back:
+            text = f"{back}."
         elif layer in self.layer_bar.stuck:
             return "no button leaves this layer. Give one “Leave this layer”, or you only get out by unplugging.", True
         else:
             text = "no button here leaves the layer."
-        if not held and not any(self.keymap[layer][c] == 0x00D1 or (self.keymap[layer][c] == TRANSPARENT
-                                and self.keymap[base][c] == 0x00D1) for c in range(self.model.real_cols)):
+        rows = self.keymap
+        if back != "let go" and not any(0x00D1 in (rows[layer][c], rows[base][c] if rows[layer][c] == TRANSPARENT else 0)
+                                        for c in range(self.model.real_cols)):
             text += " There is no left click on it: the layer is for the ball."
         return text, False
 
     def _midi_getting_there(self) -> str:
-        layer, base = self.current_layer, self._base_layer()
-        ways = []
-        for col, code in enumerate(self.keymap[base]):
-            key = _layer_key(code)
-            if key and key[1] == layer:
-                where = (f"flick {FLICK_WORDS[col - self.model.gesture_cells_col]}" if self.model.is_gesture_cell(col)
-                         else self._basic_cell(col))
-                ways.append(f"{'hold' if key[0] == 'hold' else 'press'} {where}" if not self.model.is_gesture_cell(col)
-                            else where)
-        if ways:
-            return f"{', or '.join(ways[:3])} on the first layer."
+        layer, cfg = self.current_layer, self._layer_key_cfg()
+        into, _back = basic_words.layer_ways(self.keymap, self.model, cfg, layer)
+        if into:
+            return f"{into} on the first layer."
+        if basic_words.reachable(self.keymap, self.model, cfg, layer):
+            return "by way of another layer."
         return ("nothing leads here yet. Give a button on the first layer “Go to a layer…”, or let it come on with "
                 "your music program in front.")
 
@@ -178,6 +164,28 @@ class MidiLayerMixin:
         elif self.show_page("buttons"):
             self._on_button_selected(col)
 
+    def _ask_fill(self, layer: int, plan) -> bool:
+        """The layer has actions of its own: show what would change, and ask."""
+        labels = midi_controls.key_labels(self._midi_controls())
+
+        def name(code: int) -> str:
+            if code == TRANSPARENT:
+                return "as the layer below"
+            return labels.get(code) or ("Ball: Scroll" if code == midi_controls.BALL_SCROLL else
+                                        "Leave this layer" if code == self._midi_leave_code() else
+                                        self._midi_key_name(layer, code))
+
+        lines = "\n".join(f"{self._midi_layer_row(col).title}: {name(self.keymap[layer][col])} → {name(code)}"
+                          for col, code in plan)
+        text = f"This layer has actions of its own. Filling it changes:\n\n{lines}"
+        if self.ask_fill is not None:
+            return self.ask_fill(text)
+        box = QMessageBox(QMessageBox.Icon.Question, "Fill the layer", text, QMessageBox.StandardButton.NoButton, self)
+        fill = box.addButton("Fill layer", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is fill
+
     def _midi_layer_suggest(self) -> None:
         panel = self.custom_fw_panel
         controls = self._midi_controls()
@@ -187,12 +195,19 @@ class MidiLayerMixin:
             panel.add_midi_set("reaper")  # Volume, Pan, Scrub: a start; how they are sent is set under Controls
         cols = self._midi_layer_cols()
         layer = self.current_layer
+        plan = []
         if cols and self.model.is_gesture_cell(cols[0]) and not gesture_button_on(
                 self.keymap, self.model, self._layer_key_cfg(), layer):
-            self._write_single_keycode(layer, 0, GESTURE_KEY)  # flicks need a gesture button on this layer
-        for col, code in suggestion(cols, controls, self._midi_leave_code()):
-            if self.keymap[self.current_layer][col] != code:
-                self._write_single_keycode(self.current_layer, col, code)
+            plan.append((0, GESTURE_KEY))  # flicks need a gesture button on this layer
+        plan += suggestion(cols, controls, self._midi_leave_code())
+        plan = [(col, code) for col, code in plan if self.keymap[layer][col] != code]
+        lost = [(col, code) for col, code in plan if self.keymap[layer][col] not in (0, TRANSPARENT)]
+        if lost and not self._ask_fill(layer, plan):
+            return
+        mark = len(self._undo_stack)
+        for col, code in plan:
+            self._write_single_keycode(layer, col, code)
+        del self._undo_stack[mark + 1:]  # one step back undoes the whole fill
         self._refresh_canvas_and_summary()
         self._report("The layer is filled. Change any row; “Test” sends a control for your program's MIDI learn.", 10000)
 

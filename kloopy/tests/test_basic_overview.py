@@ -75,6 +75,10 @@ class OverviewTests(unittest.TestCase):
         win.start_page.rows[3].click()
         self.assertEqual((win.page, win.selected_col), ("buttons", 3))
         win.show_page("overview")
+        self.assertEqual(win.canvas._selected_col, -1)  # back on the page, nothing is marked in the picture
+        win.show_page("buttons")
+        self.assertEqual(win.canvas._selected_col, 3)
+        win.show_page("overview")
         win.start_page.wheel.directionSelected.emit(6)
         self.assertEqual((win.page, win.custom_fw_panel.selected_gesture), ("gestures", 6))
         win.show_page("overview")
