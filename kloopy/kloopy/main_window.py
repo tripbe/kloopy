@@ -1240,8 +1240,8 @@ class MainWindow(
         self.selected_col = col
         self._refresh_canvas_and_summary()
         if self.page != "buttons":  # what turning a wheel does is only seen and chosen there
-            self._write_single_keycode(self.current_layer, col, code)
-            self.picker.note_recent(code)
+            if self._write_guarded(self.current_layer, col, code):
+                self.picker.note_recent(code)
             return
         self._apply_keycode_to_selected(code)
 

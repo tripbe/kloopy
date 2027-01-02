@@ -12,6 +12,7 @@ from .way_out import stuck_layers
 
 BASIC = "basic"
 LEFT_CLICK = 0x00D1
+TAPHOLD_FIRST = 0x7E4F
 
 
 class GuardRailsMixin:
@@ -26,17 +27,37 @@ class GuardRailsMixin:
         after[layer][col] = code
         out = []
 
+        slots = self._taphold_slots()
+
+        def left(kc: int) -> bool:
+            """A left click, also as the tap or the hold of a tap/hold slot."""
+            slot = kc - TAPHOLD_FIRST
+            return kc == LEFT_CLICK or (0 <= slot < len(slots) and LEFT_CLICK in (slots[slot].tap, slots[slot].hold))
+
         def clicks(rows) -> int:
-            return sum(1 for c in range(model.real_cols) if rows[base][c] == LEFT_CLICK)
+            return sum(1 for c in range(model.real_cols) if left(rows[base][c]))
 
         if layer == base and clicks(self.keymap) == 1 and clicks(after) == 0:
             out.append("This is your only left click. Without one you can't click with this trackball, also not "
                        "in Kloopy to put it back.")
         new = set(stuck_layers(after, model, cfg)) - set(stuck_layers(self.keymap, model, cfg))
+        target = basic_words._layer_key(code)
         for stuck in sorted(new):
-            out.append(f"It is the only way back from the {basic_words.layer_word(stuck)}. Once there, you would "
-                       "stay there until the trackball is unplugged.")
+            name = basic_words.layer_word(stuck)
+            if target is not None and target[1] == stuck:  # the new action is the reason: a way in, none back
+                out.append(f"It leads to the {name}, and nothing there leads back. Once there, you would stay "
+                           "there until the trackball is unplugged.")
+            else:
+                out.append(f"It is the only way back from the {name}. Once there, you would stay there until the "
+                           "trackball is unplugged.")
         return out
+
+    def _write_guarded(self, layer: int, col: int, code: int) -> bool:
+        """_write_single_keycode, after the question where basic mode asks one. True: written."""
+        if not self._guard_allows(layer, col, code):
+            return False
+        self._write_single_keycode(layer, col, code)
+        return True
 
     def _guard_allows(self, layer: int, col: int, code: int) -> bool:
         """Basic mode: ask first. True: go on."""

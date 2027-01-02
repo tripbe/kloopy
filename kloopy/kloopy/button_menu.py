@@ -56,7 +56,7 @@ class ButtonMenuMixin:
             self._add_copy_actions(m, col, label)
             self._add_macro_actions(m, layer, col)
             m.addSeparator()
-            m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
+            m.addAction("Nothing", lambda: self._write_guarded(layer, col, 0)).setEnabled(code != 0)
             return m
         above = m.addAction("Same on the layers above (transparent)…", lambda: self._clear_above(col))
         # a transparent gesture takes layer 0's action, not the one of the layer below
@@ -68,9 +68,9 @@ class ButtonMenuMixin:
         self._add_macro_actions(m, layer, col)
         m.addSeparator()
         below = m.addAction(TRANSPARENT_LABEL,
-                            lambda: self._write_single_keycode(layer, col, 0x0001))
+                            lambda: self._write_guarded(layer, col, 0x0001))
         below.setEnabled(layer > 0 and code != 0x0001)
-        m.addAction("Nothing", lambda: self._write_single_keycode(layer, col, 0)).setEnabled(code != 0)
+        m.addAction("Nothing", lambda: self._write_guarded(layer, col, 0)).setEnabled(code != 0)
         target = layer_of_key(code)
         if target is not None and target < len(self.keymap) and target != layer:
             m.addSeparator()
@@ -84,7 +84,7 @@ class ButtonMenuMixin:
         m.addAction("Copy action", lambda: setattr(self, "_copied_action", code))
         paste = m.addAction("Paste action" if self._copied_action is None
                             else f"Paste action: {label(self._copied_action)}",
-                            lambda: self._write_single_keycode(layer, col, self._copied_action))
+                            lambda: self._write_guarded(layer, col, self._copied_action))
         paste.setEnabled(self._copied_action is not None)
         side = self._wheel_side(col)
         if side:

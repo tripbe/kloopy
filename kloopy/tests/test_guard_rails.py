@@ -44,6 +44,36 @@ class GuardRailTests(Base):
         self.assertEqual(self.win.keymap[2][7], 0x5262)
         self.assertIn("only way back from the Control layer", self.asked[0][1])
 
+    def test_a_way_in_without_a_way_back_has_its_own_words(self):
+        self.answers = [NO]
+        self.put(0, 5, 0x5204)  # go to layer 4, where nothing is
+        self.assertEqual(self.win.keymap[0][5], 0x00D3)
+        self.assertIn("It leads to the", self.asked[0][1])
+        self.assertIn("nothing there leads back", self.asked[0][1])
+        self.assertNotIn("only way back", self.asked[0][1])
+
+    def test_the_menu_and_a_drop_on_another_page_ask_too(self):
+        self.answers = [NO, NO]
+        self.win._write_guarded(0, 0, 0)  # the menu's "Nothing"
+        self.win.show_page("leds")
+        self.win._on_keycode_dropped(0, 0x00D4)
+        self.assertEqual((self.win.keymap[0][0], len(self.asked)), (0x00D1, 2))
+        from kloopy import button_menu
+        import inspect
+        self.assertNotIn("_write_single_keycode", inspect.getsource(button_menu))
+
+    def test_a_left_click_in_a_tap_hold_slot_counts(self):
+        slots = self.win._taphold_slots()
+        if not slots:
+            self.skipTest("this firmware has no tap/hold slots")
+        slots[0].tap = 0x00D1
+        self.put(0, 1, 0x7E4F)  # button 2: tap for a left click
+        self.put(0, 0, 0x00D4)  # the plain one may go
+        self.assertEqual((self.win.keymap[0][0], self.asked), (0x00D4, []))
+        self.answers = [NO]
+        self.put(0, 1, 0x0004)
+        self.assertIn("only left click", self.asked[0][1])
+
     def test_expert_mode_doesnt_ask(self):
         self.win.set_ui_mode(EXPERT)
         self.put(0, 0, 0x00D4)
