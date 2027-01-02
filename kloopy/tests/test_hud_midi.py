@@ -190,15 +190,20 @@ class BallKnobTests(_MidiBase, unittest.TestCase):
         self.assertNotIn("any button", tip)
         self.assertEqual(hud.BALL_MODE_MARKS[cc.BALL_KNOB], "M")
 
-    def test_drag_scroll_without_rest_time_claims_no_ending(self):
+    def test_ball_scroll_and_the_older_drag_scroll(self):
         dev = self.devs["a"]
-        dev.simulate_ball_mode(cc.BALL_DRAG_SCROLL, idle_s=0)  # "Ball: Scroll", or the older mode set to never
+        dev.simulate_ball_scroll()  # the key "Ball: Scroll": only its own button ends it
         self.deliver()
-        self.assertEqual(self.ring.message, "Drag Scroll on")
+        self.assertEqual(self.ring.message, "Ball: Scroll")
         self.ring.clear_message()
         dev.simulate_ball_mode(0)
         self.deliver()
-        self.assertEqual(self.ring.message, "")  # only a knob says "pointer" when it ends
-        dev.simulate_ball_mode(cc.BALL_DRAG_SCROLL, idle_s=10)
+        self.assertEqual(self.ring.message, "Ball: pointer")
+        self.ring.clear_message()
+        dev.simulate_ball_mode(cc.BALL_DRAG_SCROLL, idle_s=0)  # the older mode, rest time never
         self.deliver()
-        self.assertIn("any button ends it, or 10 s at rest", self.ring.message)
+        self.assertEqual(self.ring.message, "Drag Scroll on: any button ends it")
+        self.ring.clear_message()
+        dev.simulate_ball_mode(0)
+        self.deliver()
+        self.assertEqual(self.ring.message, "")  # the older modes say nothing when they end

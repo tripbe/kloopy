@@ -28,9 +28,9 @@ BALL_MODE_MARKS = {1: "S", 2: "D", 3: "D", 4: "Z", 5: "Z", 6: "M"}  # on the tra
 
 
 def ball_mode_text(link) -> tuple:
-    """(what the ball does now, how it ends) for the message and the tray's tooltip; how it ends is
-    "" when the event doesn't tell (Drag Scroll without a rest time can be the older mode, which
-    any button ends, or the key "Ball: Scroll", which only its own button ends)."""
+    """(what the ball does now, how it ends) for the message and the tray's tooltip. A MIDI knob and
+    "Ball: Scroll" end only with their own button or leaving the layer (EVT_BALL_MODE `stays`);
+    the older modes with any button."""
     from .custom_channel import BALL_KNOB
 
     mode, idle = getattr(link, "ball_mode", 0), getattr(link, "ball_idle", 0)
@@ -39,11 +39,14 @@ def ball_mode_text(link) -> tuple:
         knob, sideways = getattr(link, "ball_knob", 0), getattr(link, "ball_sideways", False)
         label = getattr(link, "midi_labels", {}).get(ball_key(knob, sideways), "")
         label = label.replace(NOTHING, "") if label else f"Ball {'↔' if sideways else '↕'}: MIDI {knob + 1}"
-        return label, "the same button ends it, or leaving the layer"
+        return label, STAYS
+    if getattr(link, "ball_stays", False):  # the key "Ball: Scroll" (so far the only other one)
+        return "Ball: Scroll" if mode == 1 else f"Ball: {BALL_MODE_NAMES.get(mode, 'mode')}", STAYS
     name = BALL_MODE_NAMES.get(mode, "Ball mode")
-    if mode == 1 and not idle:
-        return name, ""
     return name, "any button ends it" + (f", or {idle} s at rest" if idle else "")
+
+
+STAYS = "the same button ends it, or leaving the layer"
 
 
 # ---------------------------------------------------------------------------

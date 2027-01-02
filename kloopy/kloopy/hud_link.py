@@ -164,6 +164,7 @@ class DeviceLink:
         self.codes: List[int] = []  # the 8 gestures' keycodes (firmware without per-layer cells)
         self.ball_mode = 0  # BALL_* now (EVT_BALL_MODE), 0 = the pointer
         self.ball_knob, self.ball_sideways, self.ball_idle = 0, False, 0  # BALL_KNOB: which, which way; rest time
+        self.ball_stays = False  # only its own button or leaving the layer ends it (a knob, "Ball: Scroll")
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 

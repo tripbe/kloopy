@@ -890,11 +890,12 @@ class HudController(QObject):
         """The ball scrolls, drags or zooms instead of moving the pointer (BALL_*), or is the
         pointer again (0). A short message when one goes on, and the tray icon's mark. It is
         sent again after each lease while on: the same mode changes nothing."""
-        state = (ev.ball, ev.knob, ev.sideways) if ev.ball == BALL_KNOB else (ev.ball, 0, False)
-        if state == (link.ball_mode, link.ball_knob, link.ball_sideways):
+        knob = (ev.knob, ev.sideways) if ev.ball == BALL_KNOB else (0, False)
+        state = (ev.ball, *knob, bool(ev.ball and ev.stays))
+        if state == (link.ball_mode, link.ball_knob, link.ball_sideways, link.ball_stays):
             return  # also from one knob to another: a change (Volume -> Pan)
-        was_knob = link.ball_mode == BALL_KNOB
-        link.ball_mode, link.ball_knob, link.ball_sideways = state
+        was_own = link.ball_mode == BALL_KNOB or link.ball_stays  # began with "Ball ↕: Volume" / "Ball: Scroll"
+        link.ball_mode, link.ball_knob, link.ball_sideways, link.ball_stays = state
         link.ball_idle = ev.idle_s
         self.layer_changed.emit(link)  # the tray icon and its tooltip
         if self.paused or not self.settings.enabled:
@@ -902,13 +903,13 @@ class HudController(QObject):
         if not self.settings_for(link).trackball_on or self._ring_busy():
             return
         if not ev.ball:
-            if was_knob:  # the knob is given back: say so, as it was said when it began
+            if was_own:  # given back: say so, as it was said when it began
                 self._show_message("Ball: pointer", None, BALL_MESSAGE_MS, link)
             return
         from .hud_tray import ball_mode_text
 
         what, ends = ball_mode_text(link)
-        text = what if ev.ball == BALL_KNOB else f"{what} on" + (f": {ends}" if ends else "")
+        text = what if what.startswith("Ball") else f"{what} on" + (f": {ends}" if ends else "")
         self._show_message(text, None, BALL_MESSAGE_MS, link)
 
     def _show_layer(self, link: DeviceLink, layer: int) -> None:
