@@ -84,7 +84,7 @@ class TourTests(unittest.TestCase):
         self.assertIn("music should stop", panel.lbl_try.text())
         panel.btn_next.click()
         self.assertEqual((win.current_layer, self.lit(win)), (2, [1, 2, 3, 4, 5]))  # the picture goes there too
-        self.assertIn("Press the right wheel: the ring changes its colour", panel.text.text())
+        self.assertIn("Press the right wheel: the buttons now change", panel.text.text())  # the sheet says no more
         self.assertIn("• Button 2: Change the pointer speed (600, 900", panel.text.text())
         self.assertIn("Back: press a wheel.", panel.text.text())
         panel.btn_back.click()
@@ -93,6 +93,7 @@ class TourTests(unittest.TestCase):
         self.assertEqual((panel.lbl_count.text(), panel.dots.text(), panel.btn_next.text()), ("Tour", "", "Done"))
         self.assertFalse(panel.btn_cancel.isVisible())
         self.assertEqual([b.accessibleName().split(":")[0] for b in panel.links], ["Buttons", "Firmware"])
+        self.assertIn("gestures, speeds and colours need Kloopy's firmware", panel.text.text())
         panel.btn_next.click()
         self.assertFalse(panel.isVisible())
         self.assertTrue(win.start_page.body.isVisible())
@@ -102,6 +103,13 @@ class TourTests(unittest.TestCase):
 
     def test_with_kloopys_firmware_the_gestures_are_the_trackballs_own(self):
         win = self.window()
+        win.start_tour()
+        win.tour_panel.show_step(3)
+        self.assertEqual("music" in win.tour_panel.lbl_try.text(),
+                         win.custom_fw_panel.cfg.gestures.keycodes[6] == 0x00AE)
+        win.tour_panel.show_step(4)
+        self.assertIn("the ring changes its colour", win.tour_panel.text.text())
+        win._end_tour()
         win.custom_fw_panel.cfg.gestures.keycodes[6] = 0x0004  # up: the letter A
         win.start_tour()
         self.assertEqual(self.keys(win), ["buttons", "scroll", "wheels", "gestures", "control", "hand", "stuck", "next"])
@@ -127,6 +135,50 @@ class TourTests(unittest.TestCase):
         win.show_page("buttons")
         win.start_tour()  # and again, from another page
         self.assertEqual((win.page, win.tour_panel.index), ("overview", 0))
+
+    def test_another_page_ends_it(self):
+        win = self.window(mode=EXPERT)
+        win.show_page("leds")
+        win.start_tour()
+        win.tour_panel.show_step(4)  # the Control layer
+        self.assertEqual(win.current_layer, 2)
+        win.show_page("buttons")
+        self.assertEqual((win._tour_on, win.page, win.current_layer, self.lit(win)), (False, "buttons", 0, []))
+        self.assertTrue(win._nav_items["overview"].isHidden())
+
+    def test_another_mode_ends_it_on_a_page_that_mode_has(self):
+        win = self.window(mode=EXPERT)
+        win.show_page("midi")
+        win.start_tour()
+        win.set_ui_mode(BASIC)
+        self.assertFalse(win._tour_on)
+        self.assertFalse(win.tour_panel.isVisible())
+        self.assertTrue(win._page_available(win.page))
+
+    def test_another_trackball_ends_it(self):
+        win = self.window()
+        win.start_tour()
+        win.tour_panel.show_step(4)
+        combo = win.device_combo
+        combo.setCurrentIndex(next(i for i in range(combo.count()) if "Nano" in combo.itemText(i)))
+        combo.activated.emit(combo.currentIndex())
+        self.assertEqual(win.model.model_id, "nano2")
+        self.assertFalse(win._tour_on)
+        self.assertFalse(win.tour_panel.isVisible())
+        self.assertEqual(self.lit(win), [])
+        win.start_tour()
+        self.assertEqual(self.keys(win), ["scroll", "stuck", "next"])
+
+    def test_another_layers_tab_takes_the_lights_off(self):
+        win = self.window()
+        win.start_tour()
+        win.tour_panel.show_step(4)
+        self.assertEqual(self.lit(win), [1, 2, 3, 4, 5])
+        win.layer_combo.setCurrentIndex(0)
+        self.assertEqual(self.lit(win), [])
+        win.layer_combo.setCurrentIndex(2)
+        self.assertEqual(self.lit(win), [1, 2, 3, 4, 5])
+        self.assertTrue(win._tour_on)
 
     def test_other_trackballs_get_the_steps_they_have(self):
         adept = self.window("adept", own=False)

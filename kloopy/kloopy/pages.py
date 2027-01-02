@@ -362,6 +362,7 @@ class PagesMixin:
 
     def _on_page_changed(self, _index: int) -> None:
         self._side_gesture = False
+        self._tour_check()  # the tour is the Overview page's: another page ends it
         self._mark_page()
         self._show_picture()
         moved, other = self._place_picker(), self._sync_selection()

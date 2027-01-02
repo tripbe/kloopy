@@ -22,6 +22,7 @@ from .way_out import GESTURE_KEYS
 MOUSE_BUTTONS = range(0x00D1, 0x00D9)
 SCROLL_KEYS = (0x7E45, 0x7E01, 0x7E4A)  # scroll with the ball while held; 0x7E4A: a double tap locks it
 MIRROR_KEY = 0x7E40
+PLAY_PAUSE = 0x00AE
 SPEED_KEYS = (0x7E47, 0x7E00)  # step through the pointer speeds
 # what an A+ with Ploopy's firmware does for a flick, in basic_words.FLICKS' order
 PLOOPY_GESTURES = ("next virtual desktop", "paste", "copy", "cut", "previous virtual desktop", "undo",
@@ -115,6 +116,7 @@ def steps(t: Trackball) -> List[Step]:
         how = "Hold" if keys[starter] in GESTURE_KEYS[:2] else "Press"
         known = [t.name_of(code) for code in t.gestures] if t.gestures else (
             list(PLOOPY_GESTURES) if model.model_id == "aplus" and not t.own else None)
+        music = t.gestures[6] == PLAY_PAUSE if t.gestures else bool(known)
         text = f"{how} {press(starter)}, flick the ball in one direction and let go: that is a gesture."
         if known:
             text += " Yours:\n" + "\n".join(
@@ -123,7 +125,7 @@ def steps(t: Trackball) -> List[Step]:
         note = ("" if t.own else "The two desktop gestures send the shortcut of KDE Plasma and Windows; elsewhere "
                 "they may do nothing. The LED blinks when a gesture was understood.")
         out.append(Step("gestures", "Gestures", text, (starter,), picture=GesturePicture, note=note,
-                        try_it="flick up" + (": your music should stop or start." if known and known[6].startswith("play")
+                        try_it="flick up" + (": your music should stop or start." if music
                                             else " and see what happens.")))
 
     settings = set(basic_words.SETTING_KEYS) | set(SPEED_KEYS)
@@ -137,8 +139,8 @@ def steps(t: Trackball) -> List[Step]:
         if not t.own:
             on = [(c, what, f"{does} ({PLOOPY_ANSWERS[t.keymap[control][c]]})" if t.keymap[control][c] in PLOOPY_ANSWERS
                    else does) for c, what, does in on]
-        text = ((f"{_sentence(into)}: the ring changes its colour, and the buttons now change the trackball "
-                 f"itself.\n" if into else f"On the {name} the buttons change the trackball itself.\n") + _lines(on)
+        ring = "the ring changes its colour, and " if t.own and getattr(model, "has_leds", True) else ""
+        text = ((f"{_sentence(into)}: {ring}the buttons now change the trackball itself.\n" if into else f"On the {name} the buttons change the trackball itself.\n") + _lines(on)
                 + (f"\nBack: {back}." if back else ""))
         out.append(Step("control", _sentence(name), text, tuple(c for c, _w, _d in on), control,
                         note="What you change there is kept when the trackball is unplugged."))
@@ -166,8 +168,10 @@ def steps(t: Trackball) -> List[Step]:
           else (("firmware", "what Kloopy's firmware adds: your own gestures, speeds and colours"),)),
     ) if page in t.pages]
     out.append(Step("next", "That was the tour",
-                    "Everything you saw can be changed. The Overview page shows it again at any time: click a line "
-                    "there to change it.", links=tuple(links)))
+                    ("Everything you saw can be changed." if t.own else
+                     "The buttons can be changed here; gestures, speeds and colours need Kloopy's firmware.")
+                    + " The Overview page shows it again at any time: click a line there to change it.",
+                    links=tuple(links)))
     return out
 
 
@@ -316,6 +320,8 @@ class TourMixin:
     """MainWindow's part: the steps of this trackball, the picture, the offer, and where the tour is started."""
 
     _tour_on = False
+    _tour_starting = False
+    _tour_for: tuple = ()  # what it was started with; anything else ends it
     _tour_from: Tuple[str, int] = ("", 0)  # the page and layer before it
 
     def _build_tour(self) -> None:
@@ -369,13 +375,30 @@ class TourMixin:
             return
         if not self._tour_on:
             self._tour_from = (self.page, self.current_layer)
-        self._tour_on = True
+        self._tour_on = self._tour_starting = True
         self._tour_offered()
-        self._refresh_pages()
-        self.show_page("overview")
+        try:
+            self._refresh_pages()
+            self.show_page("overview")
+        finally:
+            self._tour_starting = False
+        self._tour_for = self._tour_state()
         self.start_page.show_tour(True)
         self.tour_panel.start(self._tour_steps())
         self.tour_panel.btn_next.setFocus()
+
+    def _tour_state(self) -> tuple:
+        return (id(self.device), self.model.model_id, self._preview is not None, self._no_trackball, self.ui_mode)
+
+    def _tour_check(self) -> None:
+        """Another page, trackball or mode, a preview that starts or ends, the trackball unplugged: the tour ends.
+        "Take the tour" starts it again."""
+        if not self._tour_on or self._tour_starting:
+            return
+        if self._tour_state() != self._tour_for:
+            self._end_tour(stay=True, layer=False)  # its steps were another trackball's
+        elif self.page != "overview":
+            self._end_tour(stay=True)
 
     def _tour_step(self, _index: int) -> None:
         step = self.tour_panel.step
@@ -389,24 +412,27 @@ class TourMixin:
     def _tour_light(self) -> None:
         """The step's buttons, lit as pressed ones are."""
         step = self.tour_panel.step if self._tour_on else None
-        cols = step.cols if step is not None and self.page == "overview" else ()
+        shown = step is not None and self.page == "overview" and self.current_layer == (
+            self._base_layer() if step.layer is None else step.layer)
+        cols = step.cols if shown else ()  # another layer's tab was clicked: the step isn't about its buttons
         self.canvas.set_pressed_cols([c in cols for c in range(self.model.cols)])
 
     def _tour_to_page(self, page: str) -> None:
         self._end_tour(to=page)
 
-    def _end_tour(self, to: str = "") -> None:
+    def _end_tour(self, to: str = "", stay: bool = False, layer: bool = True) -> None:
+        """`stay`: on the page that is shown now. `layer`: back on the layer from before."""
         if not self._tour_on:
             return
         self._tour_on = False
         self.canvas.set_pressed_cols([False] * self.model.cols)
         self.start_page.show_tour(False)
-        page, layer = self._tour_from
-        if layer < self.layer_combo.count():
-            self.layer_combo.setCurrentIndex(layer)
+        page, before = self._tour_from
+        if layer and before < self.layer_combo.count():
+            self.layer_combo.setCurrentIndex(before)
         self._refresh_pages()
         if to:
             self.show_page(to)
-        elif not self._page_available("overview"):  # expert mode: back where it was started
-            self.show_page(page or "buttons")
+        elif not stay and not self._page_available("overview"):  # expert mode: back where it was started
+            self.show_page(page if page and self._page_available(page) else "buttons")
         self._refresh_start()

@@ -217,7 +217,10 @@ class OverviewMixin:
         return ""
 
     def _refresh_start(self) -> None:
-        if not hasattr(self, "start_page") or self.page != "overview":
+        if not hasattr(self, "start_page"):
+            return
+        self._tour_check()
+        if self.page != "overview":
             return
         panel, model = self.custom_fw_panel, self.model
         own = self._has_custom_fw
