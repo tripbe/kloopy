@@ -98,7 +98,7 @@ class LongFlickTests(_Base, unittest.TestCase):
     def test_highlight_moves_out_and_the_long_one_flashes(self):
         self.set_long({0: [KC_C, 0, 0, 0, 0, 0, 0, 0]})
         self.gesture([(30, 0, 0)], end=False)
-        spin(30)  # the ring is on screen
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.assertFalse(self.ring.hot_long)
         self.dev._emit(cc.EVT_GESTURE_MOVE, bytes([0, 150, 0, 0, 0, 1]))  # past the limit: the firmware says long
         self.deliver()

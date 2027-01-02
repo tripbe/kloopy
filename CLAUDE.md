@@ -23,7 +23,8 @@ Plasma; also other Linux desktops, Windows and macOS). See README.md for setup a
 ## Commands
 
 ```bash
-cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests   # all tests
+cd kloopy && python tests/run_all.py                                          # all tests, 4 processes
+cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests   # the same, one after another
 for d in aplus nano2 adept; do kloopy/build-firmware.sh $d; done              # firmware
 kloopy/bin/kloopy --offline --device nano2                                    # app, no hardware
 kloopy/bin/kloopy --check                                                     # read-only, real devices

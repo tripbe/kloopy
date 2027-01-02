@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import safe_env  # noqa: E402,F401  before kloopy
-from tests_support import qt_app  # noqa: E402
+from tests_support import qt_app, spin, spin_until  # noqa: E402,F401
 from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -37,24 +37,6 @@ _kde_names = [mock.patch.object(keycodes, "_IS_WINDOWS", False), mock.patch.obje
 def tearDownModule():
     for p in _kde_names:
         p.stop()
-
-
-def spin(ms: int) -> None:
-    end = time.monotonic() + ms / 1000
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.005)
-
-
-def spin_until(cond, ms: int) -> bool:
-    """Process events until cond() is true or ms have passed (slow CI machines)."""
-    end = time.monotonic() + ms / 1000
-    while time.monotonic() < end:
-        app.processEvents()
-        if cond():
-            return True
-        time.sleep(0.005)
-    return cond()
 
 
 def setUpModule():
@@ -114,8 +96,7 @@ class HudTests(unittest.TestCase):
         events = self.ctl.links["mock"].poll()
         for ev in events[:-1]:
             self.ctl.handle(self.ctl.links["mock"], ev)
-        spin(30)
-        self.assertTrue(self.ring.isVisible())
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.assertEqual(self.ring.hot, 0)
         self.assertEqual(self.ring.vector, (80, 5))
         self.assertEqual(self.cursor.requests, 1)
@@ -983,6 +964,13 @@ class GuideCentreNameTests(unittest.TestCase):
         radius = ring.ring_size / 2 - 2
         self.assertLessEqual(boxes[0].bottom(), ring.ring_size / 2 + radius * 0.34)  # where the line starts
 
+    @staticmethod
+    def _changed(a, b):
+        """Where two pictures differ; only rows that do are looked at pixel by pixel."""
+        rows = [[bytes(i.constScanLine(y).asarray(i.bytesPerLine())) for y in range(i.height())] for i in (a, b)]
+        return [(x, y) for y in range(a.height()) if rows[0][y] != rows[1][y]
+                for x in range(a.width()) if a.pixel(x, y) != b.pixel(x, y)]
+
     def test_long_names_stay_in_the_middle(self):
         for style in ("disc", "labels", "pie"):
             for size, text_size in ((240, 150), (360, 100), (600, 150)):
@@ -1001,8 +989,7 @@ class GuideCentreNameTests(unittest.TestCase):
                     ring._paint_centre_name = lambda *args, **kw: None
                     without = self._image(ring)
                     area = boxes[0].adjusted(-1, -1, 1, 1).toAlignedRect()
-                    changed = [(x, y) for x in range(size) for y in range(size)
-                               if with_name.pixel(x, y) != without.pixel(x, y)]
+                    changed = self._changed(with_name, without)
                     self.assertTrue(changed, (style, size))
                     self.assertTrue(all(area.contains(x, y) for x, y in changed), (style, size, name[:5]))
 

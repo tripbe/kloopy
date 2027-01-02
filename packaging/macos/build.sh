@@ -59,7 +59,7 @@ step "Installing PyQt6 6.7 (last Qt for macOS 11), hidapi and PyInstaller"
 
 if [[ $SKIP_TESTS -eq 0 ]]; then
   step "Running the tests"
-  (cd "$REPO/kloopy" && QT_QPA_PLATFORM=offscreen "$PY" -m unittest discover -s tests)
+  (cd "$REPO/kloopy" && QT_QPA_PLATFORM=offscreen "$PY" tests/run_all.py)
 fi
 
 step "Rendering the icon"

@@ -159,7 +159,7 @@ When all agents use the same GitHub account, GitHub doesn't let them approve eac
 
 - **Rules:** `CLAUDE.md` in the root applies to every agent, whatever the vendor. `AGENTS.md` points there for tools that read that file.
 - **Documents:** [DOCS_REVIEW.md](DOCS_REVIEW.md) says how to review them.
-- **Tests:** `cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests`
+- **Tests:** `cd kloopy && python tests/run_all.py`
 - **Firmware:** never build from two worktrees at once. They share one QMK tree, and `build-firmware.sh` points its keymap link to the worktree that built last.
 - **Trackballs:** reading is fine; ask the user before changing buttons, macros or settings, and before flashing.
 - **Gesture guide:** only one runs per user, so don't leave one running that was started from a test.

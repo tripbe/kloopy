@@ -159,7 +159,7 @@ class ReviewTests(_Guide, unittest.TestCase):
         # near the edge, with room for the ring itself (its radius is 180) but not the panel
         self.ctl.cursor.pos = QPoint(self.ring.screen().geometry().right() - 200, 300)
         self.gesture(end=False)
-        spin(30)
+        self.assertTrue(spin_until(self.ring.isVisible))
         self.assertTrue(self.ring.panel_left)
         centre = self.ring.x() + self.ring.ring_x() + self.ring.ring_size // 2
         self.assertLessEqual(abs(centre - self.ctl.cursor.pos.x()), 2)

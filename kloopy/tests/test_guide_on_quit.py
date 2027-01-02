@@ -217,12 +217,14 @@ print(shown)
 
     def test_it_ends(self):
         env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]), "QT_QPA_PLATFORM": "offscreen"}
-        for how in ("close", "quit"):
-            for state, seen in (("stopped", "[False]"), ("stays", "[False, 'told']")):
-                with self.subTest(how=how, state=state):
-                    r = subprocess.run([sys.executable, "-c", self.CODE, how, state], env=env, timeout=30,
-                                       capture_output=True, text=True)
-                    self.assertEqual((r.stdout.strip(), r.returncode), (seen, 0), r.stderr[-800:])
+        runs = [(how, state, seen, subprocess.Popen([sys.executable, "-c", self.CODE, how, state], env=env, text=True,
+                                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                for how in ("close", "quit") for state, seen in (("stopped", "[False]"), ("stays", "[False, 'told']"))]
+        for how, state, seen, p in runs:  # all at once
+            self.addCleanup(p.kill)
+            with self.subTest(how=how, state=state):
+                out, err = p.communicate(timeout=60)
+                self.assertEqual((out.strip(), p.returncode), (seen, 0), err[-800:])
 
 
 class SessionEndingTests(unittest.TestCase):

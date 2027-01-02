@@ -4,6 +4,7 @@ import atexit
 import itertools
 import os
 import sys
+import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -55,6 +56,27 @@ def _close_qt() -> None:
         if not sip.isdeleted(w):
             sip.delete(w)
     sip.delete(app)
+
+
+def spin(ms: int) -> None:
+    """Process events for ms: to see that something does NOT happen, or stays. For something that should
+    happen, spin_until() it: how long that takes depends on the computer."""
+    end, rounds = time.monotonic() + ms / 1000, 0
+    while time.monotonic() < end or rounds < 5:  # on a busy computer one round can take all the time
+        QApplication.processEvents()
+        rounds += 1
+        time.sleep(0.005)
+
+
+def spin_until(cond, ms: int = 5000) -> bool:
+    """Process events until cond() is true, or ms have passed (slow CI machines)."""
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        QApplication.processEvents()
+        if cond():
+            return True
+        time.sleep(0.005)
+    return bool(cond())
 
 
 def wide_font() -> float:

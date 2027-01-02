@@ -91,7 +91,7 @@ If you couldn't check something, say so. "Found nothing" is a good result if you
 2. Read `git diff` once more: only what you meant to change, and nothing private.
 3. Run the tests: some compare documents and file names with the code.
    ```bash
-   cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
+   cd kloopy && python tests/run_all.py
    ```
 4. Show the user the report and the diff, and **ask before pushing**. Then push your branch and open a pull request. Don't
    push to `main` and don't merge it yourself.

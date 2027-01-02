@@ -94,11 +94,17 @@ def shipped_dir() -> Path:
     return DATA_DIR / "icons"
 
 
+_shipped: Dict[Path, List[str]] = {}  # folder → names: asked for with every icon, and the folder doesn't change
+
+
 def shipped_names() -> List[str]:
-    try:
-        return sorted(p.stem for p in shipped_dir().glob("*.svg") if re.fullmatch(r"[a-z0-9-]{1,40}", p.stem))
-    except OSError:
-        return []
+    folder = shipped_dir()
+    if not _shipped.get(folder):
+        try:
+            _shipped[folder] = sorted(p.stem for p in folder.glob("*.svg") if re.fullmatch(r"[a-z0-9-]{1,40}", p.stem))
+        except OSError:
+            return []
+    return list(_shipped[folder])
 
 
 def builtin_icon(keycode: int) -> str:

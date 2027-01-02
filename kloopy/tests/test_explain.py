@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import safe_env  # noqa: E402,F401  before kloopy
-from tests_support import qt_app  # noqa: E402
+from tests_support import qt_app, spin_until  # noqa: E402
 from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QLabel, QWidget  # noqa: E402
@@ -196,8 +196,7 @@ class ExplainTests(unittest.TestCase):
             still = m.picture.t
             m.show()
             self.assertTrue(m.playing)
-            QTest.qWait(150)
-            self.assertNotEqual(m.picture.t, still)
+            self.assertTrue(spin_until(lambda: m.picture.t != still))
             m.hide()
             self.assertFalse(m.playing)
             m.show()  # only once by itself
@@ -206,8 +205,7 @@ class ExplainTests(unittest.TestCase):
             m.picture.SECONDS = 0.1
             m.btn_play.click()
             self.assertTrue(m.playing)
-            QTest.qWait(250)
-            self.assertFalse(m.playing)  # ends by itself
+            self.assertTrue(spin_until(lambda: not m.playing))  # ends by itself
             for i in range(50):
                 m.show_at(i / 50)
                 self.assertTrue(m.caption.text())
