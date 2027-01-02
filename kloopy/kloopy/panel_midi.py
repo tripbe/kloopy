@@ -445,7 +445,63 @@ class MidiPanelMixin:
         self.btn_midi_ball.clicked.connect(self.midiBallButtonRequested.emit)
         ball.addWidget(self.btn_midi_ball, alignment=Qt.AlignmentFlag.AlignTop)
         v.addLayout(ball)
+        v.addWidget(self._build_midi_with())
         return box
+
+    def _build_midi_with(self) -> QWidget:
+        """The A+'s wheels can turn two other knobs while the ball turns this one. It is the knob's, not a button's."""
+        box = self.midi_with_box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 6, 0, 0)
+        v.addWidget(QLabel("<b>While the ball turns this knob:</b>"))
+        form = QFormLayout()
+        self.midi_with: Dict[str, QComboBox] = {}
+        for side in ("left", "right"):
+            cmb = QComboBox()
+            cmb.setMinimumContentsLength(12)
+            cmb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cmb.setToolTip(f"Another knob for the {side} wheel, for as long as the ball turns this one")
+            cmb.activated.connect(lambda _i, s=side: self._midi_with_chosen(s))
+            form.addRow(f"{side.capitalize()} wheel turns:", cmb)
+            self.midi_with[side] = cmb
+        v.addLayout(form)
+        v.addWidget(_hint("This goes with the knob: every button that makes the ball turn it brings these wheels "
+                          "along. When the ball's knob ends, the wheels do again what the layer says."))
+        return box
+
+    def has_knob_wheels(self) -> bool:
+        return bool(self._has_midi and getattr(self.client, "has_knob_wheels", False)
+                    and getattr(self, "_model_wheels", True))
+
+    def _midi_with_chosen(self, side: str) -> None:
+        here, midi = self.midi_index(), self.cfg.midi
+        if midi is None or here < 0:
+            return
+        pair = list(midi.wheels.pairs[here])
+        to = self.midi_with[side].currentData()
+        pair[0 if side == "left" else 1] = None if to is None or to < 0 else to
+        pairs = list(midi.wheels.pairs)
+        pairs[here] = tuple(pair)
+        midi.wheels = midi_controls.KnobWheels(pairs)
+        self._midi_changed()
+
+    def _show_midi_with(self) -> None:
+        here, midi = self.midi_index(), self.cfg.midi
+        on = self.has_knob_wheels() and midi is not None and here >= 0
+        self.midi_with_box.setVisible(on)
+        if not on:
+            return
+        chosen = midi.wheels.turns(here, midi)
+        for side, now in zip(("left", "right"), chosen):
+            cmb = self.midi_with[side]
+            cmb.blockSignals(True)
+            cmb.clear()
+            cmb.addItem("what the layer says", -1)
+            for i, c in enumerate(midi.slots):
+                if c is not None and c.kind == KNOB and i != here:  # not the knob itself: the ball has it
+                    cmb.addItem(c.name or f"MIDI {i + 1}", i)
+            cmb.setCurrentIndex(max(0, cmb.findData(-1 if now is None else now)))
+            cmb.blockSignals(False)
 
     def _midi_wheel_knob(self, side: str) -> Tuple[Optional[int], str]:
         """(the knob this wheel turns on the layer shown, what it does otherwise in a word or two)."""
@@ -496,6 +552,7 @@ class MidiPanelMixin:
                          else " Switched on, it stays on until you switch it off.")
         self.lbl_midi_ball.setText(text)
         self.btn_midi_ball.setText("Choose a button…" if not starts else "Another button…")
+        self._show_midi_with()
 
     @staticmethod
     def _midi_row(form: QFormLayout, label: str, layout) -> QWidget:

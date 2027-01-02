@@ -44,6 +44,8 @@ class LayerState:
     layer_name: str = ""
     is_base: bool = False
     ball_knobs: bool = True  # the firmware has the keys
+    knob_wheels: bool = False  # and the wheels can turn other knobs while the ball turns one
+    wheel_knobs: Sequence[Tuple[int, str, str]] = ()  # the layer's ball knobs: (index, name, "Gain, Attack" or "")
     rows: List[Row] = field(default_factory=list)
     flicks: bool = False  # the rows are a Nano 2's flicks
     flicks_work: bool = True  # a button starts gestures on this layer
@@ -68,6 +70,7 @@ class MidiLayerView(QWidget):
     newControlRequested = pyqtSignal(int, str)  # column, KNOB / NOTE / FIXED
     otherRequested = pyqtSignal(int)  # column: choose any action on the Buttons page
     testRequested = pyqtSignal(int)  # the control, from 0
+    wheelsRequested = pyqtSignal(int)  # a knob, to choose what the wheels turn while the ball turns it
     suggestRequested = pyqtSignal()
     pageRequested = pyqtSignal(str)
     guideToggled = pyqtSignal(bool)
@@ -106,6 +109,16 @@ class MidiLayerView(QWidget):
         v.addWidget(self.box)
         self.lbl_flicks = WrappedLabel("")
         v.addWidget(self.lbl_flicks)
+        self.wheels_row = QWidget()  # what the wheels turn while the ball turns a knob: it is the knob's
+        w = QVBoxLayout(self.wheels_row)
+        w.setContentsMargins(0, 0, 0, 0)
+        self.lbl_wheels = WrappedLabel("")
+        self.lbl_wheels.setTextFormat(Qt.TextFormat.PlainText)
+        w.addWidget(self.lbl_wheels)
+        self._wheel_links = QHBoxLayout()
+        w.addLayout(self._wheel_links)
+        self.wheel_buttons: List[QPushButton] = []
+        v.addWidget(self.wheels_row)
         self.lbl_out = WrappedLabel()
         self.lbl_out.setTextFormat(Qt.TextFormat.RichText)
         v.addWidget(self.lbl_out)
@@ -241,6 +254,26 @@ class MidiLayerView(QWidget):
             self._add_row(n, row, s)
         self.box.setVisible(bool(s.rows) and not s.is_base)
         self.lbl_flicks.setVisible(s.flicks and not s.is_base)
+        for old in self.wheel_buttons:
+            self._wheel_links.removeWidget(old)
+            old.setParent(None)
+            old.deleteLater()
+        while self._wheel_links.count():
+            self._wheel_links.takeAt(0)
+        self.wheel_buttons = []
+        self.wheels_row.setVisible(bool(s.knob_wheels and s.wheel_knobs and not s.is_base))
+        chosen = [f"{name}: {words}" for _i, name, words in s.wheel_knobs if words]
+        self.lbl_wheels.setText(
+            "While the ball turns a knob, each wheel can turn another one. "
+            + ("Now: " + "; ".join(chosen) + ". " if chosen else "")
+            + "It is chosen for the knob, so every button with that knob has the same:")
+        for index, name, words in s.wheel_knobs:
+            b = QPushButton(f"Wheels for {name}…".replace("&", "&&"))
+            b.setAccessibleName(f"Wheels for {name}" + (f", now {words}" if words else ""))
+            b.clicked.connect(lambda _on=False, i=index: self.wheelsRequested.emit(i))
+            self._wheel_links.addWidget(b)
+            self.wheel_buttons.append(b)
+        self._wheel_links.addStretch(1)
         self.lbl_flicks.setText(
             "Hold the button and flick to choose what the ball does. The same flick again gives the pointer back."
             if s.flicks_work else
