@@ -33,6 +33,9 @@ settings that are in use. The pictures below show expert mode.
 
 ![Pointer & Scrolling in basic mode](screenshots/basic-pointer.png)
 
+**Try it here**, beside the settings, is for feeling a change at once: click the dot, which gets smaller, and scroll in the
+page below it.
+
 ## Button map and the Assign pane
 
 ![Main window: A+ button map with the Assign pane](screenshots/main-assign.png)
