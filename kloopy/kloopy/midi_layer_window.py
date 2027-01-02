@@ -30,6 +30,7 @@ class MidiLayerMixin:
         view.newControlRequested.connect(self._midi_layer_new)
         view.otherRequested.connect(self._midi_layer_other)
         view.testRequested.connect(lambda i: self.custom_fw_panel.test_midi_control(midi_controls.TEST_UP, i))
+        view.wheelsRequested.connect(self._midi_layer_wheels)
         view.suggestRequested.connect(self._midi_layer_suggest)
         view.pageRequested.connect(self.show_page)
         view.guideToggled.connect(lambda on: (self._set_guide(on), self._show_midi_layer()))
@@ -56,7 +57,31 @@ class MidiLayerMixin:
                      and self._midi_press_control(code)))
         other = "" if known or code == 0 else self._midi_key_name(layer, code)
         under = self.keymap[self._base_layer()][col] if layer != self._base_layer() else TRANSPARENT
-        return Row(col, title, code, other, "" if under in (0, TRANSPARENT) else self._midi_key_name(self._base_layer(), under))
+        return Row(col, title, code, other,
+                   "" if under in (0, TRANSPARENT) else self._midi_key_name(self._base_layer(), under))
+
+    def _midi_wheel_knobs(self, cols) -> list:
+        """The ball knobs of this layer, each once: (index, name, what its wheels turn meanwhile or "")."""
+        controls, out = self._midi_controls(), {}
+        if controls is None:
+            return []
+        name = lambda i: controls.slots[i].name or f"MIDI {i + 1}"  # noqa: E731
+        for col in cols:
+            ball = midi_controls.control_of_ball_key(self.keymap[self.current_layer][col])
+            if ball is None or ball[0] in out or controls.slots[ball[0]] is None:
+                continue
+            left, right = controls.wheels.turns(ball[0], controls)
+            words = ", ".join(f"{side} wheel {name(to)}" for side, to in (("left", left), ("right", right))
+                              if to is not None)
+            out[ball[0]] = (ball[0], name(ball[0]), words)
+        return list(out.values())
+
+    def _midi_layer_wheels(self, knob: int) -> None:
+        """The choice is the knob's: it is made in the knob's details."""
+        panel = self.custom_fw_panel
+        panel.show_midi_view(1)
+        panel.show_midi_control(knob)
+        panel.midi_with["left"].setFocus()
 
     def _midi_key_name(self, layer: int, code: int) -> str:
         return self._macro_name(code) or describe_keycode(code, self.layer_action_names.get(layer))
@@ -115,7 +140,8 @@ class MidiLayerMixin:
         name = self.layer_names[layer] if layer < len(self.layer_names) else f"L{layer}"
         panel.midi_layer_view.show_state(LayerState(
             layer_name=name.split(": ", 1)[-1], is_base=layer == self._base_layer(),
-            ball_knobs=self._fw_has("has_ball_knobs"), rows=[self._midi_layer_row(c) for c in cols], flicks=flicks,
+            ball_knobs=self._fw_has("has_ball_knobs"), knob_wheels=panel.has_knob_wheels(),
+            wheel_knobs=self._midi_wheel_knobs(cols), rows=[self._midi_layer_row(c) for c in cols], flicks=flicks,
             flicks_work=not flicks or gesture_button_on(self.keymap, self.model, self._layer_key_cfg(), layer),
             controls=controls, leave_code=self._midi_leave_code(), ways_out=out, stuck=stuck,
             getting_there=self._midi_getting_there(), guide_known=tel is not None and tel.has_events,
