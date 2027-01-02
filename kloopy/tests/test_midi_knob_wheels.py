@@ -90,6 +90,23 @@ class ChoiceTests(WheelsBase):
         view.wheel_buttons[1].click()
         self.assertEqual((self.panel.midi_view_stack.currentIndex(), self.panel.midi_index()), (1, 1))
 
+    def test_many_knobs_on_a_layer_share_one_button(self):
+        """A button for each of eight knobs made the page 1700 pixels wide."""
+        for i in range(8):
+            self.panel.cfg.midi.slots[i] = mc.MidiControl(mc.KNOB, number=20 + i, name=f"Wide name MWMW {i}")
+            self.win._write_single_keycode(LAYER, i, mc.ball_key(i))
+        self.panel.refresh_midi()
+        self.win.layer_combo.setCurrentIndex(LAYER)
+        self.win._refresh_canvas_and_summary()
+        self.panel.show_midi_view(0)
+        view = self.panel.midi_layer_view
+        self.assertEqual(len(view.wheel_buttons), 1)
+        entries = view.wheel_buttons[0].menu().actions()
+        self.assertEqual(len(entries), 8)
+        self.assertLessEqual(view.wheels_row.minimumSizeHint().width(), view.box.minimumSizeHint().width())
+        entries[5].trigger()
+        self.assertEqual((self.panel.midi_view_stack.currentIndex(), self.panel.midi_index()), (1, 5))
+
 
 class SavingTests(WheelsBase):
     MODE = ON_SAVE

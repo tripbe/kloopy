@@ -13,7 +13,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+    QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout,
     QWidget,
 )
 
@@ -267,7 +267,17 @@ class MidiLayerView(QWidget):
             "While the ball turns a knob, each wheel can turn another one. "
             + ("Now: " + "; ".join(chosen) + ". " if chosen else "")
             + "It is chosen for the knob, so every button with that knob has the same:")
+        menu = None
+        if len(s.wheel_knobs) > 2:  # side by side they would make the page wider than the window
+            b = QPushButton("Wheels for a knob")
+            menu = QMenu(b)
+            b.setMenu(menu)
+            self._wheel_links.addWidget(b)
+            self.wheel_buttons.append(b)
         for index, name, words in s.wheel_knobs:
+            if menu is not None:
+                menu.addAction(f"{name}…".replace("&", "&&"), lambda _on=False, i=index: self.wheelsRequested.emit(i))
+                continue
             b = QPushButton(f"Wheels for {name}…".replace("&", "&&"))
             b.setAccessibleName(f"Wheels for {name}" + (f", now {words}" if words else ""))
             b.clicked.connect(lambda _on=False, i=index: self.wheelsRequested.emit(i))

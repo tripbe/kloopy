@@ -181,6 +181,8 @@ Music programs can be controlled over MIDI, the language of keyboards and mixers
 
 Press **Ball: Volume** and rolling the ball turns the volume. Press it again, or leave the layer, and the ball moves the pointer. Hold the button and roll, and it ends when you let go. Another button switches straight to its own knob. Beside each knob you choose **↕ up / down** or **↔ left / right**; the other direction does nothing. The gesture guide can show which knob is on.
 
+**Three knobs at once (A+):** while the ball turns a knob, each wheel can turn another one, such as Gain and Attack while the ball turns Master. Select the knob in the list of controls and choose them under **While the ball turns this knob**. The choice goes with the knob, so every button for it brings the same wheels along. When the ball's knob ends, the wheels do again what the layer says.
+
 **Turn two knobs with the ball at once:** on any trackball, also those without a wheel.
 
 1. Choose the knob under **Ball ↕** (rolling up and down) or **Ball ↔** (left and right), or one for each.
