@@ -81,6 +81,8 @@ class PagesTests(unittest.TestCase):
                 for kind in ("", "knob", "note", "fixed") if key == "midi" else ("",):  # each kind has its fields
                     if kind:
                         panel.add_midi_control(kind)
+                    elif key == "midi":
+                        panel.show_midi_view(1)  # the controls; the MIDI layer has its own tests
                     self.app.processEvents()
                     seen |= {name for name, w in vars(panel).items() if isinstance(
                         w, (QAbstractButton, QAbstractSpinBox, QComboBox, QSlider)) and w.isVisible()}

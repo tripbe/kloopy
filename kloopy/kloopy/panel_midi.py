@@ -22,6 +22,7 @@ from .dragged import drag_label
 from .explain import HelpButton
 from .help_window import MIDI_CONTROLS
 from .midi_controls import FIXED, KNOB, NOTE, MidiControl, MidiControls
+from .midi_layer_view import MidiLayerView
 
 __all__ = ["MidiPanelMixin", "control_summary", "kind_name"]
 
@@ -123,7 +124,32 @@ class MidiPanelMixin:
                             "put them on wheels, buttons and gestures like any other action."), stretch=1)
         top.addWidget(HelpButton(MIDI_CONTROLS, "MIDI controls"), alignment=Qt.AlignmentFlag.AlignTop)
         v.addLayout(top)
-        row = QHBoxLayout()
+        switch = QHBoxLayout()
+        self.midi_views = QButtonGroup(page)
+        for n, (title, tip) in enumerate((("MIDI layer", "One layer where every button chooses what the ball does"),
+                                          ("Controls", "The controls themselves: what each one sends"))):
+            b = QPushButton(title)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            self.midi_views.addButton(b, n)
+            switch.addWidget(b)
+        switch.addStretch(1)
+        v.addLayout(switch)
+        self.midi_view_stack = QStackedWidget()
+        self.midi_layer_view = MidiLayerView()
+        layer_area = QScrollArea()
+        layer_area.setWidgetResizable(True)
+        layer_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        layer_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        layer_area.setWidget(self.midi_layer_view)
+        self.midi_view_stack.addWidget(layer_area)
+        controls_view = QWidget()
+        self.midi_view_stack.addWidget(controls_view)
+        self.midi_views.idClicked.connect(self.show_midi_view)
+        self.midi_views.button(1).setChecked(True)
+        self.midi_view_stack.setCurrentIndex(1)
+        row = QHBoxLayout(controls_view)
+        row.setContentsMargins(0, 0, 0, 0)
         left = QVBoxLayout()
         self.midi_list = ControlList(lambda r: self._midi_rows[r])
         self.midi_list.setAccessibleName("MIDI controls")
@@ -160,7 +186,7 @@ class MidiPanelMixin:
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # never sideways: it is as wide as
         area.setMinimumWidth(self.midi_right.minimumSizeHint().width() + 18)      # its widest row, and a scroll bar
         row.addWidget(area, stretch=1)
-        v.addLayout(row, stretch=1)
+        v.addWidget(self.midi_view_stack, stretch=1)
         self.midi_dead_row = QWidget()
         dead = QHBoxLayout(self.midi_dead_row)
         dead.setContentsMargins(0, 0, 0, 0)
@@ -174,6 +200,7 @@ class MidiPanelMixin:
         v.addWidget(self.midi_dead_row)
         foot = QHBoxLayout()
         note = QLabel("<b>Save Controls</b> writes the controls to the trackball, and everything else that waits to be saved.")
+        note.setMinimumWidth(1)
         note.setWordWrap(True)
         foot.addWidget(note, stretch=1)
         self.btn_midi_cancel = QPushButton("Cancel")
@@ -190,6 +217,15 @@ class MidiPanelMixin:
         self._midi_release.timeout.connect(self._midi_let_go)
         self._midi_held: Optional[MidiControl] = None
         return w
+
+    midiViewChanged = None  # the window's: the layer view is to be filled
+
+    def show_midi_view(self, view: int) -> None:
+        """0: the MIDI layer, 1: the controls."""
+        self.midi_views.button(view).setChecked(True)
+        self.midi_view_stack.setCurrentIndex(view)
+        if self.midiViewChanged is not None:
+            self.midiViewChanged()
 
     def _build_midi_card(self) -> QWidget:
         """The firmware on the trackball has no MIDI."""
@@ -670,9 +706,10 @@ class MidiPanelMixin:
             self._midi_changed()
 
     # ---- Test --------------------------------------------------------------
-    def test_midi_control(self, what: int) -> bool:
-        """Send the selected control once, saved or not, so that a program's MIDI learn can catch it."""
-        c = self._midi_current()
+    def test_midi_control(self, what: int, index: Optional[int] = None) -> bool:
+        """Send the selected control (or control `index`) once, saved or not, so that a program's MIDI learn can
+        catch it."""
+        c = self._midi_current() if index is None else self._midi().slots[index]
         if c is None or self.client is None or not self._has_midi:
             return False
         self._midi_let_go()  # one that is still held

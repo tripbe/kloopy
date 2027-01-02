@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QSystemTrayIcon, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from . import file_dialogs, platform_support, profile_library, ring_icons, trackball_names
+from . import file_dialogs, midi_controls, platform_support, profile_library, ring_icons, trackball_names
 from .app_icon import make_app_icon
 from .basic_ui import basic_name, ModeToggle, WrappedLabel
 from .button_menu import ButtonMenuMixin
@@ -35,6 +35,7 @@ from .fitting import fits_screen, PictureSplitter, TopBar
 from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
 from .gesture_icons import GestureIconsMixin
+from .midi_layer_window import MidiLayerMixin
 from .midi_window import MidiWindowMixin
 from .overview_page import OverviewMixin
 from .guide_offer import GuideOfferMixin
@@ -103,12 +104,14 @@ def device_labels(discovered: List[DiscoveredDevice]) -> List[str]:
     return [n if names.count(n) == 1 else f"{n} #{names[:i + 1].count(n)}" for i, n in enumerate(names)]
 
 
+MIDI_NAME_MARK = "\x00"  # before a MIDI key's own name in a status line: shown with the control's name, logged without
+
 class MainWindow(
         ShortcutBuilderMixin, WheelBoxMixin, KdeMousePageMixin, LayerActionsMixin, ButtonMenuMixin,
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, MidiWindowMixin, OverviewMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -1342,6 +1345,7 @@ class MainWindow(
 
     def _refresh_everything(self) -> None:
         self._show_midi_names()
+        self._show_midi_layer()
         overrides = {QK_MACRO + i: f"M{i}\n{t}" for i, t in self.macro_editor.titles().items()}
         overrides.update(
             {0x7E4F + i: taphold_button_label(i, s) for i, s in enumerate(self._taphold_slots())}
@@ -1580,7 +1584,8 @@ class MainWindow(
                 self._watch_pressed_at[col] = now
                 kc, layer = self._effective_keycode(active, col)
                 name = self.model.buttons[col].name
-                self._log(f"#{col + 1} {name} pressed → {describe_keycode(kc)} [{format_keycode(kc)}] (L{layer})")
+                what = "MIDI" if midi_controls.FIRST_KEY <= kc < midi_controls.BALL_SCROLL else describe_keycode(kc)
+                self._log(f"#{col + 1} {name} pressed → {what} [{format_keycode(kc)}] (L{layer})")
             elif was and not is_:
                 held = now - self._watch_pressed_at.pop(col, now)
                 self._log(f"#{col + 1} released after {held * 1000:.0f} ms")
@@ -1595,18 +1600,26 @@ class MainWindow(
         old = self.keymap[layer][col]
         self.keymap[layer][col] = kc & 0xFFFF
         btn_name = self.model.buttons[col].name
+        def named(code: int, basic: bool = False) -> str:
+            """For the status line. The log gets the key's own name where a MIDI control's name would show."""
+            if midi_controls.is_key(code) or midi_controls.control_of_ball_key(code) is not None:
+                return MIDI_NAME_MARK + format_keycode(code)
+            return (self._macro_name(code) or basic_name(code)) if basic else describe_keycode(code)
+
+        def say(text: str) -> None:
+            """`text` with named() in it: the status bar shows the control's name, the log doesn't."""
+            shown = re.sub(re.escape(MIDI_NAME_MARK) + r"(\S+)", lambda m: self._midi_key_words(m.group(1)), text)
+            self._log(("[Preview] " if self._preview is not None else "") + text.replace(MIDI_NAME_MARK, ""))
+            self.statusBar().showMessage(shown, 4000)
+
         if self._holding():
-            self._report(f"L{layer} #{col + 1} {btn_name}: {describe_keycode(kc)} waits for Save.", 4000)
+            say(f"L{layer} #{col + 1} {btn_name}: {named(kc)} waits for Save.")
         elif self.device.connected or isinstance(self.device, PloopyDevice):
             try:
                 self.device.set_keycode(layer, col, kc)
                 self._saved_keymap[layer][col] = kc & 0xFFFF
-                self._report(
-                    f"Saved: {self._basic_cell(col)} is now “{self._macro_name(kc) or basic_name(kc)}”." if self.ui_mode != EXPERT else
-                    f"L{layer} #{col + 1} {btn_name}: {describe_keycode(old)} → "
-                    f"{describe_keycode(kc)} [{format_keycode(kc)}]",
-                    4000,
-                )
+                say(f"Saved: {self._basic_cell(col)} is now “{named(kc, True)}”." if self.ui_mode != EXPERT else
+                    f"L{layer} #{col + 1} {btn_name}: {named(old)} → {named(kc)} [{format_keycode(kc)}]")
             except HidDeviceError as exc:
                 try:  # show what the trackball has
                     old = self.device.get_keycode(layer, col)
