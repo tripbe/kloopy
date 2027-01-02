@@ -79,7 +79,7 @@ class TryField(QWidget):
         self.page.setReadOnly(True)
         self.page.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.page.setPlainText("\n".join(
-            f"Line {n} of {LINES}" + ("  ·  scroll sideways with the right wheel  ·  " * 3 if n % 10 == 0 else "")
+            f"Line {n} of {LINES}" + ("  ·  scroll sideways  ·  " * 5 if n % 10 == 0 else "")
             for n in range(1, LINES + 1)))
         self.page.setAccessibleName("A long page to scroll in")
         self.page.setMinimumHeight(120)
@@ -87,6 +87,7 @@ class TryField(QWidget):
         v.addWidget(self.page, stretch=2)
         v.addStretch(1)
         self.setMinimumWidth(240)
+        self._wheels = self._acceleration = False
         self.set_waiting(False)
 
     def set_waiting(self, waiting: bool) -> None:
@@ -94,12 +95,22 @@ class TryField(QWidget):
         self._waiting = waiting
         self._say()
 
+    def set_trackball(self, wheels: bool, acceleration: bool) -> None:
+        """What the words may speak of: its wheels, and pointer acceleration as a setting on this page."""
+        self._wheels, self._acceleration = wheels, acceleration
+        self._say()
+
     def _say(self) -> None:
         hits = self.dots.hits
-        text = ("Click the dot; it moves on and gets smaller. Scroll in the page below it with the ball and the "
-                "wheels." if hits == 0 else
-                f"{hits} hit{'s' if hits != 1 else ''}. Too fast for the small dot? Lower the pointer speed, or try "
-                "pointer acceleration." if self.dots.radius() == RADII[-1] else f"{hits} hit{'s' if hits != 1 else ''}.")
+        count = f"{hits} hit{'s' if hits != 1 else ''}."
+        if hits == 0:
+            text = ("Click the dot; it moves on and gets smaller. Scroll in the page below it with the ball"
+                    + (" and the wheels." if self._wheels else "."))
+        elif self.dots.radius() == RADII[-1]:
+            text = f"{count} Too fast for the small dot? Lower the pointer speed" + (
+                ", or try pointer acceleration." if self._acceleration else ".")
+        else:
+            text = count
         if self._waiting:
             text += " A change above is felt after “Save”."
         self.lbl_how.setText(text)

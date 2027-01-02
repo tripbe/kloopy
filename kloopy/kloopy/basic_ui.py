@@ -649,6 +649,7 @@ class BasicPointerPage(QWidget):
         self.on_trackball.setVisible(custom)
         self.lock.setVisible(supported and not custom)
         self.try_field.set_waiting(custom and self._win._holding())
+        self.try_field.set_trackball(self._win.model.has_wheels, custom and self.chk_accel.isVisibleTo(self))
         has_wheels = self._panel.section_on("wheels")
         for w in (self.wheels, self.chk_left_wheel, self.chk_right_wheel):
             w.setVisible(has_wheels)

@@ -45,6 +45,17 @@ class TryFieldTests(Base):
         self.field.btn_again.click()
         self.assertEqual((dots.hits, dots.radius()), (0, RADII[0]))
 
+    def test_the_words_fit_the_trackball(self):
+        field = self.field
+        self.assertIn("with the ball and the wheels.", field.lbl_how.text())  # an A+ with Kloopy's firmware
+        self.assertNotIn("wheel", field.page.toPlainText())
+        field.set_trackball(wheels=False, acceleration=False)  # an Adept or Nano 2, Ploopy's firmware
+        self.assertIn("with the ball.", field.lbl_how.text())
+        for _ in range(2 * len(SPOTS)):
+            self.click_dot()
+        self.assertIn("Lower the pointer speed.", field.lbl_how.text())
+        self.assertNotIn("acceleration", field.lbl_how.text())
+
     def test_the_page_can_be_scrolled_both_ways(self):
         page = self.field.page
         self.assertGreater(page.verticalScrollBar().maximum(), 0)
