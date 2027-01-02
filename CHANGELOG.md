@@ -14,6 +14,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   layer says. The gesture guide names all three. Needs the same firmware.
 - **New view "MIDI layer" on the page MIDI controls:** one list for each button of a layer, with **Suggest…** for a start,
   **Test** for your program's MIDI learn, and how to get to the layer and back.
+- **New window "MIDI monitor":** shows what the trackball sends, as it happens, by the names of your controls. Keep it beside
+  your music program to see whether a knob reaches the computer. In the View menu and on the page MIDI controls; works with
+  any firmware that has MIDI controls.
 - **Basic mode starts with an Overview page:** what every button, wheel and gesture does now, in plain words. A click leads
   to where it is changed.
 - **A tour of your trackball:** a window that goes through it step by step, with the buttons in question lit in the

@@ -140,6 +140,11 @@ program, press it again and it moves the pointer. Hold and roll, and it ends whe
 left and right. **Suggest…** fills the layer for a start, and **Test** sends a control for your program's "MIDI learn". The
 knobs, notes and values themselves are under **Controls**; the "?" explains them.
 
+![The MIDI monitor: each control with its last value, and the list of events](screenshots/midi-monitor.png)
+
+**MIDI monitor…** opens a window that shows what the trackball sends, as it happens. Here the ball turns Master while the
+A+'s wheels turn Gain and Attack.
+
 ## Macros
 
 ![Macros page](screenshots/macros.png)

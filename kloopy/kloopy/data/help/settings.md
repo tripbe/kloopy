@@ -202,4 +202,6 @@ Switched on, it ends by itself after the ball has rested for a while. That time,
 - **Ardour and LMMS:** Position. They expect a knob that says where it stands, so the trackball counts from 0 to 127 itself. It starts in the middle after you plug it in, and the first turn can make the value jump.
 - **Qtractor:** Relative 2. Its volume only goes up this way; pan works.
 
+**What does the trackball send?** Click **MIDI monitor…** on this page, or choose it in the View menu. The window shows each control with its last value and direction, lights up the ones that send, and lists every event below. It only listens, so keep it open beside your music program. If a control shows up there and nothing happens in the program, look for the reason in the program.
+
 **Nothing arrives?** Close other programs that use MIDI, as on Windows often only one can use a device. Then unplug the trackball and plug it in again.

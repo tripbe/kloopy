@@ -153,6 +153,23 @@ mw.layer_combo.setCurrentIndex(3); mw.show_page("midi")
 mw.ask_fill = lambda _text: True
 mw.custom_fw_panel.midi_layer_view.btn_suggest.click()
 shot(mw, "midi-layer.png")
+# the MIDI monitor: the ball turns Master, the wheels Gain and Attack
+from kloopy import midi_controls as mc, midi_input  # noqa: E402
+
+midi = mw.custom_fw_panel.cfg.midi
+for i, name in enumerate(("Master", "Gain", "Attack")):
+    midi.slots[i] = mc.MidiControl(mc.KNOB, number=20 + i, relative=2, name=name)
+for i in range(3, mc.CONTROLS):
+    midi.slots[i] = None
+fake = midi_input.FakeBackend("Ploopy A+ Trackball")
+mw.midi_listener = lambda: midi_input.MidiListener("ploopy", lambda: fake)
+mw.act_midi_monitor.trigger()
+mw.midi_monitor.resize(560, 480)
+for number, value in ((20, 65), (20, 65), (21, 63), (20, 65), (22, 65), (22, 65), (21, 63), (20, 65)):
+    fake.send(bytes((0xB0, number, value)))
+    mw.midi_monitor.tick()
+    time.sleep(0.04)
+shot(mw.midi_monitor, "midi-monitor.png")
 mw.custom_fw_panel.mark_saved(); mw.close()
 
 from kloopy.github_dialog import GitHubFilesDialog  # noqa: E402

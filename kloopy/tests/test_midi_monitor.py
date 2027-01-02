@@ -241,6 +241,28 @@ class PreviewTests(MonitorBase):
         self.assertEqual(self.row("Volume")[1:], ["1", "▲ up", "1"])
         self.assertEqual(self.row("Pan")[1:], ["127", "▼ down", "1"])
 
+    def test_a_trackball_plugged_in_while_it_is_open(self):
+        """It went on listening to the preview, and nothing of the real one arrived."""
+        preview, made = self.win.device, []
+
+        def listener(wanted, backend=None):
+            made.append((wanted, backend is None))
+            return MidiListener(wanted, backend or (lambda: self.fake))
+        with mock.patch.object(midi_monitor, "MidiListener", side_effect=listener):
+            self.mon.tick()
+            self.assertEqual(made, [])
+            self.win.device = mock.Mock(spec=["xfer"])  # a real one is no MockPloopyDevice
+            self.mon.tick()
+            self.assertEqual(made, [("ploopy", True)])  # the real MIDI system
+            self.send((0xB0, 7, 1))
+            self.assertEqual(self.row("Volume")[1], "1")
+            self.win.device = preview  # a file's preview begins: "Test" goes there
+            self.mon.tick()
+            self.assertEqual(made, [("ploopy", True), ("", False)])
+            self.panel.test_midi_control(mc.TEST_DOWN, 0)
+            self.mon.tick()
+            self.assertEqual(self.row("Volume")[1], "127")
+
 
 class BytesTests(MonitorBase):
     CONTROLS = False

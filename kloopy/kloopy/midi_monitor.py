@@ -159,6 +159,13 @@ class MidiMonitorWindow(QDialog):
         if listener is not None:
             listener.stop()
 
+    def listen_again(self) -> None:
+        """With a new listener: what to listen to has changed."""
+        if self.listener is not None:
+            self.listener.stop()
+            self.listener = self._make()
+            self.listener.start()
+
     def tick(self) -> None:
         if self.listener is None:
             return
@@ -319,22 +326,26 @@ class MidiMonitorMixin:
     midi_listener: Optional[Callable[[], MidiListener]] = None  # tests put a fake here; None: the system's
     _monitor_fake: Optional[FakeBackend] = None
     _monitor_fed = 0
+    _monitor_on = None  # the preview's device the window listens to; None: the real MIDI system
 
     def _monitor_listener(self) -> MidiListener:
         if self.midi_listener is not None:
             return self.midi_listener()
-        if self._monitor_previews():  # no trackball: what "Test" sends is shown, nothing else can come
+        self._monitor_fake, self._monitor_on = None, self._monitor_preview_device()
+        if self._monitor_on is not None:  # no trackball: what "Test" sends is shown, nothing else can come
             self._monitor_fake = FakeBackend(self.model.name)
             self._monitor_fed = len(self.device.midi_sent)
             return MidiListener("", lambda: self._monitor_fake)
         return MidiListener("ploopy")
 
-    def _monitor_previews(self) -> bool:
-        return isinstance(self.device, MockPloopyDevice) and bool(getattr(self.device, "midi", False))
+    def _monitor_preview_device(self) -> Optional[MockPloopyDevice]:
+        return self.device if isinstance(self.device, MockPloopyDevice) and self.device.midi else None
 
     def _monitor_feed(self) -> None:
+        if self.midi_listener is None and self._monitor_preview_device() is not self._monitor_on:
+            self.midi_monitor.listen_again()  # a trackball was plugged in, or a preview began or ended
         fake = self._monitor_fake
-        if fake is None or not self._monitor_previews():
+        if fake is None:
             return
         sent = self.device.midi_sent
         for packet in sent[self._monitor_fed:]:
@@ -350,7 +361,7 @@ class MidiMonitorMixin:
         if not self.custom_fw_panel._has_midi:
             return ("This trackball's firmware has no MIDI controls, so it sends nothing. The Firmware page has a kind "
                     "with them.")
-        if self._monitor_previews() and self.midi_listener is None:
+        if self._monitor_preview_device() is not None and self.midi_listener is None:
             return "This is the preview without a trackball: only what “Test” would send is shown."
         return ""
 
