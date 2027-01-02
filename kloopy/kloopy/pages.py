@@ -362,7 +362,7 @@ class PagesMixin:
 
     def _on_page_changed(self, _index: int) -> None:
         self._side_gesture = False
-        self._tour_check()  # the tour is the Overview page's: another page ends it
+        self._tour_check()
         self._mark_page()
         self._show_picture()
         moved, other = self._place_picker(), self._sync_selection()
@@ -505,7 +505,7 @@ class PagesMixin:
         if key == "changes":
             return self._preview is not None
         if key == "overview":
-            return self.ui_mode == BASIC or self._tour_on  # expert mode: only for the tour
+            return self.ui_mode == BASIC
         if key == "firmware" and self.model.experimental and self.ui_mode != EXPERT:
             return self._has_custom_fw  # not tested there: basic mode doesn't offer it
         if key == "pointer":

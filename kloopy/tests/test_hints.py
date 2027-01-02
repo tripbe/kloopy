@@ -72,7 +72,7 @@ class HintTests(unittest.TestCase):
         win.show_page("leds")
         self.assertFalse(win.hint_bar.isVisible())
 
-    def test_not_in_expert_mode_and_not_during_the_tour(self):
+    def test_not_in_expert_mode(self):
         win = self.window()
         win.show_page("buttons")
         self.assertTrue(win.hint_bar.isVisible())
@@ -81,8 +81,6 @@ class HintTests(unittest.TestCase):
         win.set_ui_mode(BASIC)
         win.show_page("buttons")
         self.assertTrue(win.hint_bar.isVisible())
-        win.start_tour()
-        self.assertFalse(win.hint_bar.isVisible())
 
     def test_a_trackball_with_one_button_gets_no_left_click_hint(self):
         win = self.window("nano2")

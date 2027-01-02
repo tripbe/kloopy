@@ -1,5 +1,5 @@
 """Basic mode's hints: one line above a page, one at a time, each with "Got it". A hint that was answered doesn't
-come again (ui_state "hints_done"). Not in expert mode and not while the tour runs.
+come again (ui_state "hints_done"). Not in expert mode.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ class HintsMixin:
         if not hasattr(self, "hint_bar"):
             return
         self._hint = None
-        if self.ui_mode == BASIC and not self._no_trackball and not self._tour_on:
+        if self.ui_mode == BASIC and not self._no_trackball:
             done = self._hints_done()
             for hint in HINTS:
                 key, page, _go = hint

@@ -1,5 +1,6 @@
-"""A first tour of the trackball, on the Overview page: what its buttons, wheels, gestures and layers do as they
-are now, one thing per step, with the part in question lit in the picture. Nothing is changed on the trackball.
+"""A first tour of the trackball, in a window of its own: what its buttons, wheels, gestures and layers do as
+they are now, one thing per step, with the part in question lit in the window's picture. Nothing is changed on the
+trackball, and the main window stays as it is.
 
 The steps come from the button map that was read, so a trackball that was changed is described as it is. What
 Ploopy's own firmware does and the app can't read (its gestures, what the Control layer's LED answers) is from
@@ -11,13 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import basic_words
-from .basic_ui import CARD_STYLE, WrappedLabel, heading, muted
+from .basic_ui import CARD_STYLE, WrappedLabel
+from .canvas import TrackballCanvas
+from .devices import buttons_only, key_in_effect, names_in_effect
 from .explain_pictures import DragScrollPicture, GesturePicture, Movie
-from .hid_device import HidDeviceError
 from .way_out import GESTURE_KEYS
 
 MOUSE_BUTTONS = range(0x00D1, 0x00D9)
@@ -49,7 +51,7 @@ class Step:
     picture: Optional[type] = None  # a moving picture
     try_it: str = ""
     note: str = ""
-    button_test: bool = False  # "Button test" beside "Try it"
+    button_test: bool = False  # the window listens for these buttons
     links: Tuple[Tuple[str, str], ...] = ()  # the last page: (text, page)
 
 
@@ -93,9 +95,7 @@ def steps(t: Trackball) -> List[Step]:
         out.append(Step(
             "buttons", "The buttons",
             "These are the mouse buttons, lit in the picture:\n" + _lines([(c, *rows[c]) for c in clicks]),
-            tuple(clicks), try_it="press each one. A button you found goes dark in the picture; if nothing "
-                                  "happens here, the button test shows what the trackball reports.",
-            button_test=True))
+            tuple(clicks), try_it="click in this window with each one.", button_test=True))
 
     scroll = [c for c, code in enumerate(keys) if code in SCROLL_KEYS]
     if scroll:
@@ -177,71 +177,124 @@ def steps(t: Trackball) -> List[Step]:
     return out
 
 
-class TourPanel(QFrame):
-    """One step at a time: "Back", "Next", and "Cancel tour" at every step."""
+# what Qt calls the mouse buttons a trackball sends
+QT_BUTTONS = {Qt.MouseButton.LeftButton: 0x00D1, Qt.MouseButton.RightButton: 0x00D2, Qt.MouseButton.MiddleButton: 0x00D3,
+              Qt.MouseButton.BackButton: 0x00D4, Qt.MouseButton.ForwardButton: 0x00D5}
+CLICK_WORDS = {0x00D1: "Left click", 0x00D2: "Right click", 0x00D3: "Middle click", 0x00D4: "Back", 0x00D5: "Forward"}
+PICTURE_SIZE = (400, 430)
+WINDOW_STYLE = """
+QDialog#tour { background: palette(base); }
+QLabel#tourTitle { font-size: 24pt; font-weight: 600; }
+QLabel#tourLead { font-size: 11.5pt; }
+QLabel#tourQuiet { color: palette(placeholder-text); }
+QLabel#tourHeard { color: palette(highlight); font-weight: 600; }
+QPushButton#tourNext { background: palette(highlight); color: palette(highlighted-text); border: none;
+                       border-radius: 8px; padding: 8px 26px; font-weight: 600; }
+QPushButton#tourNext:focus { border: 2px solid palette(text); padding: 6px 24px; }
+QPushButton#tourFlat { background: transparent; border: none; color: palette(link); padding: 8px 10px; }
+QPushButton#tourFlat:disabled { color: palette(mid); }
+QPushButton#tourFlat:hover, QPushButton#tourFlat:focus { text-decoration: underline; }
+QPushButton#tourLink { background: palette(alternate-base); border: 1px solid palette(midlight); border-radius: 10px;
+                       padding: 10px 16px; text-align: left; }
+QPushButton#tourLink:hover, QPushButton#tourLink:focus { border-color: palette(highlight); }
+"""
+
+
+class TourWindow(QDialog):
+    """One step at a time: a picture of the trackball with the step's part lit, a large title, a few words.
+    "Continue", "Back", and "Skip tour" at every step. It shows; TourMixin fills the picture."""
 
     stepShown = pyqtSignal(int)
-    finished = pyqtSignal()  # cancelled, or "Done" on the last page
+    finished_ = pyqtSignal()  # skipped, closed, or "Done" on the last page
     pageChosen = pyqtSignal(str)
-    buttonTestRequested = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.setObjectName("card")
-        self.setStyleSheet(CARD_STYLE)
+        self.setObjectName("tour")
+        self.setWindowTitle("Tour of Your Trackball")
+        self.setStyleSheet(WINDOW_STYLE)
+        self.setMinimumSize(920, 600)
+        self.resize(960, 640)
         self.steps: List[Step] = []
         self.index = 0
-        v = QVBoxLayout(self)
-        top = QHBoxLayout()
-        self.lbl_count = muted("")
-        top.addWidget(self.lbl_count, stretch=1)
-        self.btn_cancel = QPushButton("Cancel tour")
-        self.btn_cancel.setToolTip("Back to the Overview. The tour can be started again there")
-        self.btn_cancel.clicked.connect(self.finished.emit)
-        top.addWidget(self.btn_cancel)
-        v.addLayout(top)
-        self.title = heading("")
+        self.found: set = set()  # the step's buttons that were clicked
+        self.codes: dict = {}  # a mouse button's key code -> its column, for the step that listens
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(32, 24, 32, 18)
+        outer.setSpacing(10)
+        cols = QHBoxLayout()
+        cols.setSpacing(28)
+        self.picture = TrackballCanvas()
+        self.picture.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # only to look at
+        self.picture.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.picture.set_show_codes(False)
+        self.picture.setFixedSize(*PICTURE_SIZE)
+        self.picture.setAccessibleName("Your trackball, with the part this step is about lit")
+        cols.addWidget(self.picture, alignment=Qt.AlignmentFlag.AlignVCenter)
+        v = QVBoxLayout()
+        v.setSpacing(10)
+        v.addStretch(1)
+        self.title = QLabel("")
+        self.title.setObjectName("tourTitle")
+        self.title.setWordWrap(True)
         v.addWidget(self.title)
+        self.lead = WrappedLabel("")
+        self.lead.setObjectName("tourLead")
+        self.lead.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.lead)
         self.text = WrappedLabel("")
         self.text.setTextFormat(Qt.TextFormat.PlainText)
-        self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.text)
-        self._picture_slot = QVBoxLayout()
-        v.addLayout(self._picture_slot)
+        self._movie_slot = QVBoxLayout()
+        v.addLayout(self._movie_slot)
         self.movie: Optional[Movie] = None
-        row = QHBoxLayout()
         self.lbl_try = WrappedLabel("")
         self.lbl_try.setTextFormat(Qt.TextFormat.PlainText)
-        row.addWidget(self.lbl_try, stretch=1)
-        self.btn_test = QPushButton("Button test")
-        self.btn_test.clicked.connect(self.buttonTestRequested.emit)
-        row.addWidget(self.btn_test)
-        v.addLayout(row)
-        self.lbl_heard = WrappedLabel("")  # what was pressed, where the trackball tells
+        v.addWidget(self.lbl_try)
+        self.lbl_heard = WrappedLabel("")
+        self.lbl_heard.setObjectName("tourHeard")
         self.lbl_heard.setTextFormat(Qt.TextFormat.PlainText)
-        self.lbl_heard.hide()
         v.addWidget(self.lbl_heard)
         self.lbl_note = WrappedLabel("")
+        self.lbl_note.setObjectName("tourQuiet")
         self.lbl_note.setTextFormat(Qt.TextFormat.PlainText)
-        self.lbl_note.setStyleSheet("color: gray;")
         v.addWidget(self.lbl_note)
         self._links = QVBoxLayout()
+        self._links.setSpacing(8)
         v.addLayout(self._links)
         self.links: List[QPushButton] = []
-        v.addStretch(1)
-        nav = QHBoxLayout()
-        self.btn_back = QPushButton("Back")
-        self.btn_back.clicked.connect(lambda: self.show_step(self.index - 1))
-        nav.addWidget(self.btn_back)
+        v.addStretch(2)
+        cols.addLayout(v, stretch=1)
+        outer.addLayout(cols, stretch=1)
+        v = outer
         self.dots = QLabel("")
+        self.dots.setObjectName("tourQuiet")
         self.dots.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.dots.setAccessibleName("Steps")
-        nav.addWidget(self.dots, stretch=1)
-        self.btn_next = QPushButton("Next")
+        v.addWidget(self.dots)
+        nav = QHBoxLayout()
+        self.btn_cancel = self._flat("Skip tour")
+        self.btn_cancel.setToolTip("Close it. “Take the tour” on the Overview page and in the Help menu starts it again")
+        self.btn_cancel.clicked.connect(self.close)
+        nav.addWidget(self.btn_cancel)
+        nav.addStretch(1)
+        self.btn_back = self._flat("Back")
+        self.btn_back.clicked.connect(lambda: self.show_step(self.index - 1))
+        nav.addWidget(self.btn_back)
+        self.btn_next = QPushButton("Continue")
+        self.btn_next.setObjectName("tourNext")
         self.btn_next.setDefault(True)
         self.btn_next.clicked.connect(self._next)
         nav.addWidget(self.btn_next)
         v.addLayout(nav)
+
+    @staticmethod
+    def _flat(text: str) -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName("tourFlat")
+        b.setAutoDefault(False)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        return b
 
     def start(self, steps_: List[Step], index: int = 0) -> None:
         self.steps = steps_
@@ -253,9 +306,16 @@ class TourPanel(QFrame):
 
     def _next(self) -> None:
         if self.index + 1 >= len(self.steps):
-            self.finished.emit()
+            self.close()
         else:
             self.show_step(self.index + 1)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        super().closeEvent(event)
+        self.finished_.emit()
+
+    def reject(self) -> None:  # Esc
+        self.close()
 
     def show_step(self, index: int) -> None:
         if not self.steps:
@@ -263,23 +323,26 @@ class TourPanel(QFrame):
         self.index = max(0, min(index, len(self.steps) - 1))
         step, count = self.steps[self.index], len(self.steps) - 1  # the last page isn't a step
         last = self.index == count
-        self.lbl_count.setText("Tour" if last else f"Tour · step {self.index + 1} of {count}")
-        self.dots.setText("" if last else " ".join("●" if n == self.index else "○" for n in range(count)))
+        self.found = set()
+        self.dots.setText("" if last else "  ".join("●" if n == self.index else "○" for n in range(count)))
         self.dots.setAccessibleDescription("" if last else f"Step {self.index + 1} of {count}")
+        self.setWindowTitle("Tour of Your Trackball" if last else f"Tour of Your Trackball · {self.index + 1} of {count}")
         self.title.setText(step.title)
-        self.text.setText(step.text)
+        lead, _, rest = step.text.partition("\n")
+        self.lead.setText(lead)
+        self.text.setText(rest)
+        self.text.setVisible(bool(rest))
         if self.movie is not None:
-            self._picture_slot.removeWidget(self.movie)
+            self._movie_slot.removeWidget(self.movie)
             self.movie.setParent(None)
             self.movie.deleteLater()
             self.movie = None
         if step.picture is not None:
             self.movie = Movie(step.picture())
-            self.movie.setMaximumHeight(230)
-            self._picture_slot.addWidget(self.movie)
+            self.movie.setFixedHeight(200)
+            self._movie_slot.addWidget(self.movie)
         self.lbl_try.setText(f"Try it: {step.try_it}" if step.try_it else "")
         self.lbl_try.setVisible(bool(step.try_it))
-        self.btn_test.setVisible(step.button_test)
         self.heard("")
         self.lbl_note.setText(step.note)
         self.lbl_note.setVisible(bool(step.note))
@@ -289,20 +352,49 @@ class TourPanel(QFrame):
             old.deleteLater()
         self.links = []
         for text, page in step.links:
-            b = QPushButton(text.replace("&", "&&"))
+            b = QPushButton(text.replace("&", "&&") + "  ›")
+            b.setObjectName("tourLink")
+            b.setAutoDefault(False)
             b.setAccessibleName(text)
             b.clicked.connect(lambda _on=False, p=page: self.pageChosen.emit(p))
             self._links.addWidget(b)
             self.links.append(b)
         self.btn_back.setEnabled(self.index > 0)
-        self.btn_next.setText("Done" if last else "Next")
+        self.btn_next.setText("Done" if last else "Continue")
         self.btn_cancel.setVisible(not last)
         self.stepShown.emit(self.index)
-
 
     def heard(self, text: str) -> None:
         self.lbl_heard.setText(text)
         self.lbl_heard.setVisible(bool(text))
+
+    def light(self) -> None:
+        step = self.step
+        cols = [c for c in step.cols if c not in self.found] if step is not None else []
+        self.picture.set_pressed_cols([c in cols for c in range(len(self.picture._pressed_cols))])
+
+    # ---- the step about the mouse buttons: which click arrived ----
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        """A click anywhere in the window that no button took. It comes from the system, so it works with any
+        firmware, but it can't tell which mouse or trackball sent it: the words name the click, not the button."""
+        step = self.step
+        code = QT_BUTTONS.get(event.button())
+        if step is None or not step.button_test or code is None:
+            super().mousePressEvent(event)
+            return
+        self.clicked(code)
+        event.accept()
+
+    def clicked(self, code: int) -> None:
+        step = self.step
+        col = self.codes.get(code)
+        if col is not None and col in step.cols:
+            self.found.add(col)
+        left = [c for c in step.cols if c not in self.found]
+        self.heard(f"{CLICK_WORDS[code]} arrived. "
+                   + ("None of this trackball's buttons sends it now. " if col is None else "")
+                   + ("You found them all." if not left else f"{len(left)} more to find."))
+        self.light()
 
 
 class TourOffer(QFrame):
@@ -328,40 +420,31 @@ class TourOffer(QFrame):
         row.addWidget(self.btn_later)
 
 
-PRESS_MS = 100  # how often the step about the buttons asks which ones are pressed
-
-
 class TourMixin:
-    """MainWindow's part: the steps of this trackball, the picture, the offer, and where the tour is started."""
+    """MainWindow's part: the steps of this trackball, the window's picture, the offer, and where the tour starts."""
 
     _tour_on = False
-    _tour_starting = False
     _tour_for: tuple = ()  # what it was started with; anything else ends it
-    _tour_from: Tuple[str, int] = ("", 0)  # the page and layer before it
 
     def _build_tour(self) -> None:
         page = self.start_page
-        self.tour_panel = page.tour
-        page.tour.stepShown.connect(self._tour_step)
-        page.tour.finished.connect(self._end_tour)
-        page.tour.pageChosen.connect(self._tour_to_page)
-        page.tour.buttonTestRequested.connect(self._open_button_test)
+        self.tour_window = self.tour_panel = TourWindow(self)
+        self.tour_window.stepShown.connect(self._tour_step)
+        self.tour_window.finished_.connect(self._end_tour)
+        self.tour_window.pageChosen.connect(self._tour_to_page)
         page.offer.accepted.connect(self.start_tour)
         page.offer.declined.connect(lambda: (self._tour_offered(), self._refresh_start()))
         page.btn_tour.clicked.connect(self.start_tour)
-        self._tour_timer = QTimer(self)
-        self._tour_timer.setInterval(PRESS_MS)
-        self._tour_timer.timeout.connect(self._tour_listen)
 
     def _tour_seen(self) -> List[str]:
-        seen = self.store.load_ui_state().get("tour_seen")
+        seen = self.profile_store.load_ui_state().get("tour_seen")
         return [m for m in seen if isinstance(m, str)] if isinstance(seen, list) else []
 
     def _tour_offered(self) -> None:
         """Offered once for a kind of trackball: taken or declined, the line doesn't come again."""
         seen = self._tour_seen()
         if self.model.model_id not in seen:
-            self.store.update_ui_state(tour_seen=seen + [self.model.model_id])
+            self.profile_store.update_ui_state(tour_seen=seen + [self.model.model_id])
 
     def _tour_wanted(self) -> bool:
         return not self._no_trackball and not self._tour_on and self.model.model_id not in self._tour_seen()
@@ -387,111 +470,62 @@ class TourMixin:
             [key for key in self.page_index if self._page_available(key)]))
 
     def start_tour(self) -> None:
-        """From the Overview page, its offer, or the Help menu (in expert mode the page is there while it runs)."""
+        """From the Overview page, its offer, or the Help menu."""
         if self._no_trackball:
             self._report("The tour needs a trackball, or the preview of one.")
             return
-        if not self._tour_on:
-            self._tour_from = (self.page, self.current_layer)
-        self._tour_on = self._tour_starting = True
+        self._tour_on = True
         self._tour_offered()
-        try:
-            self._refresh_pages()
-            self.show_page("overview")
-        finally:
-            self._tour_starting = False
         self._tour_for = self._tour_state()
-        self.start_page.show_tour(True)
-        self.tour_panel.start(self._tour_steps())
-        self.tour_panel.btn_next.setFocus()
+        win = self.tour_window
+        win.picture.set_model(buttons_only(self.model))
+        win.picture.setFixedSize(*PICTURE_SIZE)  # set_model gives it a smallest size of its own
+        win.picture.set_label_overrides(dict(getattr(self.canvas, "_label_overrides", {})))
+        win.picture.set_custom_ring_colors(dict(getattr(self.canvas, "_custom_ring_colors", {})))
+        win.picture.set_wheel_turn_labels("", "")
+        win.picture._selected_col = -1
+        win.start(self._tour_steps())
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        win.btn_next.setFocus()
+        self._refresh_start()  # the offer goes
 
     def _tour_state(self) -> tuple:
-        return (id(self.device), self.model.model_id, self._preview is not None, self._no_trackball, self.ui_mode)
+        return (id(self.device), self.model.model_id, self._preview is not None, self._no_trackball)
 
     def _tour_check(self) -> None:
-        """Another page, trackball or mode, a preview that starts or ends, the trackball unplugged: the tour ends.
-        "Take the tour" starts it again."""
-        if not self._tour_on or self._tour_starting:
-            return
-        if self._tour_state() != self._tour_for:
-            self._end_tour(stay=True, layer=False)  # its steps were another trackball's
-        elif self.page != "overview":
-            self._end_tour(stay=True)
+        """Another trackball, a preview that starts or ends, the trackball unplugged: the steps were about what was
+        there before, so the tour ends. "Take the tour" starts it again."""
+        if self._tour_on and self._tour_state() != self._tour_for:
+            self._end_tour()
 
     def _tour_step(self, _index: int) -> None:
-        step = self.tour_panel.step
+        """The window's picture: the step's layer, as basic mode names things, and its buttons lit."""
+        win = self.tour_window
+        step = win.step
         if step is None or not self._tour_on:
             return
-        layer = self._base_layer() if step.layer is None else step.layer
-        if layer != self.current_layer and layer < self.layer_combo.count():
-            self.layer_combo.setCurrentIndex(layer)
-        self._tour_held, self._tour_found = None, set()
-        if step.button_test and self.device.connected and self._preview is None:
-            self._tour_timer.start()
-        else:
-            self._tour_timer.stop()
-        self._tour_light()
-
-    _tour_held: Optional[List[bool]] = None  # pressed at the last look; None: not looked yet
-    _tour_found: set = set()
-
-    def _tour_listen(self) -> None:
-        """The step about the buttons: say which one was pressed. Only reads; firmware that doesn't tell (Ploopy's
-        may not) leaves the step as it is, with the button test beside it."""
-        step = self.tour_panel.step if self._tour_on else None
-        if step is None or not step.button_test:
-            self._tour_timer.stop()
-            return
-        if self._button_test is not None or self.current_layer != self._base_layer():
-            return  # that window shows them itself
-        try:
-            state = list(self.device.get_matrix_state())
-        except (HidDeviceError, OSError):
-            self._tour_timer.stop()
-            return
-        before, self._tour_held = self._tour_held, state
-        if before is None:
-            return  # held since before, such as the click on "Next": not a press
-        rows = {col: (what, does) for col, what, does in self._start_rows()}
+        base, keymap = self._base_layer(), self.keymap
+        layer = base if step.layer is None else step.layer
+        win.picture.set_layer_state(layer, list(keymap[layer]),
+                                    [key_in_effect(keymap, layer, c, base)[0] for c in range(len(keymap[layer]))])
+        win.picture.set_button_names(names_in_effect(keymap, layer, self.layer_action_names, base))
+        names = [n.split(": ", 1)[-1] for n in self.layer_names]
+        win.picture.set_layer_word(names[layer] if layer < len(names) else "")
+        win.codes = {}
         for col in range(self.model.real_cols):
-            if state[col] and not before[col] and col in rows:
-                self._tour_found.add(col)
-                left = [c for c in step.cols if c not in self._tour_found]
-                what, does = rows[col]
-                self.tour_panel.heard(
-                    f"That was {what[0].lower()}{what[1:]}: {does.splitlines()[0]}. "
-                    + ("" if col in step.cols else "It isn't one of the mouse buttons. ")
-                    + ("You found them all." if not left else f"{len(left)} more to find."))
-        lit = [c in step.cols and c not in self._tour_found or state[c] for c in range(self.model.cols)]
-        self.canvas.set_pressed_cols(lit)
-
-    def _tour_light(self) -> None:
-        """The step's buttons, lit as pressed ones are."""
-        step = self.tour_panel.step if self._tour_on else None
-        shown = step is not None and self.page == "overview" and self.current_layer == (
-            self._base_layer() if step.layer is None else step.layer)
-        cols = step.cols if shown else ()  # another layer's tab was clicked: the step isn't about its buttons
-        if shown and step.button_test:
-            cols = [c for c in cols if c not in self._tour_found]  # the ones still to find
-        self.canvas.set_pressed_cols([c in cols for c in range(self.model.cols)])
+            win.codes.setdefault(key_in_effect(keymap, base, col, base)[0], col)
+        win.light()
 
     def _tour_to_page(self, page: str) -> None:
-        self._end_tour(to=page)
+        self._end_tour()
+        self.show_page(page)
+        self._to_front(self)
 
-    def _end_tour(self, to: str = "", stay: bool = False, layer: bool = True) -> None:
-        """`stay`: on the page that is shown now. `layer`: back on the layer from before."""
+    def _end_tour(self) -> None:
         if not self._tour_on:
             return
         self._tour_on = False
-        self._tour_timer.stop()
-        self.canvas.set_pressed_cols([False] * self.model.cols)
-        self.start_page.show_tour(False)
-        page, before = self._tour_from
-        if layer and before < self.layer_combo.count():
-            self.layer_combo.setCurrentIndex(before)
-        self._refresh_pages()
-        if to:
-            self.show_page(to)
-        elif not stay and not self._page_available("overview"):  # expert mode: back where it was started
-            self.show_page(page if page and self._page_available(page) else "buttons")
+        self.tour_window.hide()
         self._refresh_start()

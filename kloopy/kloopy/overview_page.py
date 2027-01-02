@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBox
 from . import basic_words
 from .basic_ui import TILE_STYLE, WrappedLabel, basic_name, heading, muted
 from .gesture_compass import GestureCompassWidget
-from .tour import TourOffer, TourPanel
+from .tour import TourOffer
 from .way_out import GESTURE_KEYS, TRANSPARENT
 
 BASIC = "basic"
@@ -31,14 +31,7 @@ class OverviewPage(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        self.tour = TourPanel()  # in place of the page, while the tour runs
-        self.tour.hide()
-        outer.addWidget(self.tour)
-        self.body = QWidget()
-        outer.addWidget(self.body)
-        v = QVBoxLayout(self.body)
+        v = QVBoxLayout(self)
         self.offer = TourOffer()
         self.offer.hide()
         v.addWidget(self.offer)
@@ -99,10 +92,6 @@ class OverviewPage(QWidget):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.clicked.connect(then)
         return b
-
-    def show_tour(self, on: bool) -> None:
-        self.tour.setVisible(on)
-        self.body.setVisible(not on)
 
     def show_state(self, name: str, layer_line: str, rows: Sequence[Tuple[int, str, str]],
                    gestures: Optional[Tuple[Sequence[int], bool]], gesture_line: str,
@@ -254,7 +243,6 @@ class OverviewMixin:
         self.start_page.show_state(model.short_name, layer_line, self._start_rows(), gestures, line, facts)
         self.start_page.offer.setVisible(self._tour_wanted())
         self.start_page.btn_tour.setVisible(not self._tour_wanted())
-        self._tour_light()
 
     # ---- basic mode's layer tabs -------------------------------------------
     _added_layers: Set[int] = set()  # empty layers the user asked for, until the window closes
