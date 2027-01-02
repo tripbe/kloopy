@@ -503,8 +503,14 @@ class BasicPointerPage(QWidget):
         p = self._panel = win.custom_fw_panel
         self._mirrors: List[Tuple[QWidget, QWidget]] = []
         self._ratios = {}
-        v = QVBoxLayout(self)
-        v.setContentsMargins(6, 4, 10, 4)
+        outer = QHBoxLayout(self)  # the settings, and beside them a field to feel them in
+        outer.setContentsMargins(6, 4, 10, 4)
+        outer.setSpacing(18)
+        v = QVBoxLayout()
+        outer.addLayout(v, stretch=3)
+        from .try_field import TryField  # it uses this module's labels
+        self.try_field = TryField()
+        outer.addWidget(self.try_field, stretch=2)
         v.addWidget(heading("Pointer && Scrolling".replace("&&", "&")))
 
         self.on_trackball = QWidget()
@@ -642,6 +648,7 @@ class BasicPointerPage(QWidget):
         custom, supported = self._win._has_custom_fw, self._win.model.supports_custom_fw
         self.on_trackball.setVisible(custom)
         self.lock.setVisible(supported and not custom)
+        self.try_field.set_waiting(custom and self._win._holding())
         has_wheels = self._panel.section_on("wheels")
         for w in (self.wheels, self.chk_left_wheel, self.chk_right_wheel):
             w.setVisible(has_wheels)
