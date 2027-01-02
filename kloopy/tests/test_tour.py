@@ -208,6 +208,53 @@ class TourTests(unittest.TestCase):
         self.assertEqual(self.lit(win), [1, 2, 3, 4, 5])
         self.assertTrue(win._tour_on)
 
+    def test_the_buttons_step_says_which_one_was_pressed(self):
+        win = self.window()
+        win.start_tour()
+        panel, state = win.tour_panel, [False] * win.model.cols
+        win.device.get_matrix_state = lambda: list(state)
+        self.assertTrue(win._tour_timer.isActive())
+        state[0] = True  # held since before: the click on "Take the tour"
+        win._tour_listen()
+        self.assertFalse(panel.lbl_heard.isVisible())
+        state[0] = False
+        win._tour_listen()
+        state[1] = True
+        win._tour_listen()
+        self.assertEqual(panel.lbl_heard.text(), "That was button 2: Back. 4 more to find.")
+        self.assertEqual(self.lit(win), [0, 1, 2, 4, 5])  # lit while it is held
+        state[1] = False
+        win._tour_listen()
+        self.assertEqual(self.lit(win), [0, 2, 4, 5])
+        state[3] = True
+        win._tour_listen()
+        self.assertIn("button 4: Scroll with the ball. It isn't one of the mouse buttons.", panel.lbl_heard.text())
+        state[3] = False
+        for col in (0, 2, 4, 5):
+            state[col] = True
+            win._tour_listen()
+            state[col] = False
+            win._tour_listen()
+        self.assertIn("You found them all.", panel.lbl_heard.text())
+        self.assertEqual(self.lit(win), [])
+        panel.btn_next.click()
+        self.assertFalse(win._tour_timer.isActive())
+        self.assertEqual(panel.lbl_heard.text(), "")
+
+    def test_firmware_that_doesnt_tell_leaves_the_step_as_it_is(self):
+        from kloopy.hid_device import DeviceRejected
+        win = self.window(own=False)
+        win.start_tour()
+
+        def refuse():
+            raise DeviceRejected("no")
+
+        win.device.get_matrix_state = refuse
+        win._tour_listen()
+        self.assertFalse(win._tour_timer.isActive())
+        self.assertEqual(self.lit(win), [0, 1, 2, 4, 5])
+        self.assertTrue(win.tour_panel.btn_test.isVisible())
+
     def test_other_trackballs_get_the_steps_they_have(self):
         adept = self.window("adept", own=False)
         adept.start_tour()

@@ -11,12 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import basic_words
 from .basic_ui import CARD_STYLE, WrappedLabel, heading, muted
 from .explain_pictures import DragScrollPicture, GesturePicture, Movie
+from .hid_device import HidDeviceError
 from .way_out import GESTURE_KEYS
 
 MOUSE_BUTTONS = range(0x00D1, 0x00D9)
@@ -92,7 +93,8 @@ def steps(t: Trackball) -> List[Step]:
         out.append(Step(
             "buttons", "The buttons",
             "These are the mouse buttons, lit in the picture:\n" + _lines([(c, *rows[c]) for c in clicks]),
-            tuple(clicks), try_it="press one. The button test shows which one the trackball reports.",
+            tuple(clicks), try_it="press each one. A button you found goes dark in the picture; if nothing "
+                                  "happens here, the button test shows what the trackball reports.",
             button_test=True))
 
     scroll = [c for c, code in enumerate(keys) if code in SCROLL_KEYS]
@@ -215,6 +217,10 @@ class TourPanel(QFrame):
         self.btn_test.clicked.connect(self.buttonTestRequested.emit)
         row.addWidget(self.btn_test)
         v.addLayout(row)
+        self.lbl_heard = WrappedLabel("")  # what was pressed, where the trackball tells
+        self.lbl_heard.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_heard.hide()
+        v.addWidget(self.lbl_heard)
         self.lbl_note = WrappedLabel("")
         self.lbl_note.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_note.setStyleSheet("color: gray;")
@@ -274,6 +280,7 @@ class TourPanel(QFrame):
         self.lbl_try.setText(f"Try it: {step.try_it}" if step.try_it else "")
         self.lbl_try.setVisible(bool(step.try_it))
         self.btn_test.setVisible(step.button_test)
+        self.heard("")
         self.lbl_note.setText(step.note)
         self.lbl_note.setVisible(bool(step.note))
         for old in self.links:
@@ -291,6 +298,11 @@ class TourPanel(QFrame):
         self.btn_next.setText("Done" if last else "Next")
         self.btn_cancel.setVisible(not last)
         self.stepShown.emit(self.index)
+
+
+    def heard(self, text: str) -> None:
+        self.lbl_heard.setText(text)
+        self.lbl_heard.setVisible(bool(text))
 
 
 class TourOffer(QFrame):
@@ -316,6 +328,9 @@ class TourOffer(QFrame):
         row.addWidget(self.btn_later)
 
 
+PRESS_MS = 100  # how often the step about the buttons asks which ones are pressed
+
+
 class TourMixin:
     """MainWindow's part: the steps of this trackball, the picture, the offer, and where the tour is started."""
 
@@ -334,6 +349,9 @@ class TourMixin:
         page.offer.accepted.connect(self.start_tour)
         page.offer.declined.connect(lambda: (self._tour_offered(), self._refresh_start()))
         page.btn_tour.clicked.connect(self.start_tour)
+        self._tour_timer = QTimer(self)
+        self._tour_timer.setInterval(PRESS_MS)
+        self._tour_timer.timeout.connect(self._tour_listen)
 
     def _tour_seen(self) -> List[str]:
         seen = self.store.load_ui_state().get("tour_seen")
@@ -407,7 +425,45 @@ class TourMixin:
         layer = self._base_layer() if step.layer is None else step.layer
         if layer != self.current_layer and layer < self.layer_combo.count():
             self.layer_combo.setCurrentIndex(layer)
+        self._tour_held, self._tour_found = None, set()
+        if step.button_test and self.device.connected and self._preview is None:
+            self._tour_timer.start()
+        else:
+            self._tour_timer.stop()
         self._tour_light()
+
+    _tour_held: Optional[List[bool]] = None  # pressed at the last look; None: not looked yet
+    _tour_found: set = set()
+
+    def _tour_listen(self) -> None:
+        """The step about the buttons: say which one was pressed. Only reads; firmware that doesn't tell (Ploopy's
+        may not) leaves the step as it is, with the button test beside it."""
+        step = self.tour_panel.step if self._tour_on else None
+        if step is None or not step.button_test:
+            self._tour_timer.stop()
+            return
+        if self._button_test is not None or self.current_layer != self._base_layer():
+            return  # that window shows them itself
+        try:
+            state = list(self.device.get_matrix_state())
+        except (HidDeviceError, OSError):
+            self._tour_timer.stop()
+            return
+        before, self._tour_held = self._tour_held, state
+        if before is None:
+            return  # held since before, such as the click on "Next": not a press
+        rows = {col: (what, does) for col, what, does in self._start_rows()}
+        for col in range(self.model.real_cols):
+            if state[col] and not before[col] and col in rows:
+                self._tour_found.add(col)
+                left = [c for c in step.cols if c not in self._tour_found]
+                what, does = rows[col]
+                self.tour_panel.heard(
+                    f"That was {what[0].lower()}{what[1:]}: {does.splitlines()[0]}. "
+                    + ("" if col in step.cols else "It isn't one of the mouse buttons. ")
+                    + ("You found them all." if not left else f"{len(left)} more to find."))
+        lit = [c in step.cols and c not in self._tour_found or state[c] for c in range(self.model.cols)]
+        self.canvas.set_pressed_cols(lit)
 
     def _tour_light(self) -> None:
         """The step's buttons, lit as pressed ones are."""
@@ -415,6 +471,8 @@ class TourMixin:
         shown = step is not None and self.page == "overview" and self.current_layer == (
             self._base_layer() if step.layer is None else step.layer)
         cols = step.cols if shown else ()  # another layer's tab was clicked: the step isn't about its buttons
+        if shown and step.button_test:
+            cols = [c for c in cols if c not in self._tour_found]  # the ones still to find
         self.canvas.set_pressed_cols([c in cols for c in range(self.model.cols)])
 
     def _tour_to_page(self, page: str) -> None:
@@ -425,6 +483,7 @@ class TourMixin:
         if not self._tour_on:
             return
         self._tour_on = False
+        self._tour_timer.stop()
         self.canvas.set_pressed_cols([False] * self.model.cols)
         self.start_page.show_tour(False)
         page, before = self._tour_from
