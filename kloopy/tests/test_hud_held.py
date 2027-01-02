@@ -312,15 +312,15 @@ class LayerMessageTests(_HeldBase, unittest.TestCase):
     def test_fast_turning_updates_in_place(self):
         self.layer(1)
         pos = self.ring.pos()
-        with mock.patch.object(self.ring, "show_at") as show:
-            spin(150)
+        timer = self.ctl._message
+        with mock.patch.object(self.ring, "show_at") as show, mock.patch.object(timer, "start", wraps=timer.start) as started:
             self.layer(2)
             self.layer(3)
             show.assert_not_called()  # no move, no new window
         self.assertEqual(self.ring.message, "Media")
         self.assertEqual(self.ring.pos(), pos)
         self.assertEqual(self.ring.opacity, 1.0)
-        spin(200)  # 350 ms after the first: its time restarted with the last one
+        self.assertEqual(started.call_count, 2)  # its time starts again with each one
         self.assertTrue(self.ring.isVisible())
         self.assertEqual(self.cursor.requests, 1)
 

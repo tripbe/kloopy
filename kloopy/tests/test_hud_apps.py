@@ -238,17 +238,19 @@ class DelayAndMessageTests(unittest.TestCase):
         self.assertTrue(spin_until(lambda: self.dev.active_layer == 3, 5000))
 
     def test_alt_tab_past_switches_nothing(self):
-        self.rules(delay_ms=300)
+        """The time is up when the test says so: a busy computer can stand still for longer than any delay."""
+        self.rules(delay_ms=60_000)
+        timer = self.ctl._app_delay
+        with mock.patch.object(timer, "start", wraps=timer.start) as started:
+            self.ctl.app_in_front(("vlc",))
+            self.ctl.app_in_front(("org.kde.konsole",))
+        self.assertEqual([c.args for c in started.call_args_list], [(60_000,), (60_000,)])  # each change starts it again
+        self.assertEqual(self.dev.active_layer, 0)
+        timer.timeout.emit()
+        self.assertEqual(self.dev.active_layer, 2)  # only the newest
         self.ctl.app_in_front(("vlc",))
-        spin(100)
-        self.ctl.app_in_front(("org.kde.konsole",))  # each change starts the time again
-        spin(220)
-        self.assertEqual(self.dev.active_layer, 0)  # 300 ms after VLC, but Konsole came meanwhile
-        self.assertTrue(spin_until(lambda: self.dev.active_layer == 2, 5000))  # only the newest
-        self.ctl.app_in_front(("vlc",))
-        spin(20)
         self.ctl.app_in_front(("org.kde.konsole",))  # back before the time was up
-        spin(400)
+        timer.timeout.emit()
         self.assertEqual(self.dev.active_layer, 2)
 
     def test_going_back_waits_too(self):

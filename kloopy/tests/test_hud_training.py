@@ -160,11 +160,12 @@ class GuidePauseTests(unittest.TestCase):
         self.assertTrue(self.ring.isVisible())
 
     def test_renewed_and_over_by_itself(self):
-        self.ctl.pause(0.6)
-        spin(350)
-        self.ctl.pause(0.6)  # renewed
-        spin(350)
-        self.assertTrue(self.ctl.paused)
+        self.ctl.pause(60)
+        self.ctl._pause_until -= 50  # as if 50 s had passed
+        self.ctl.pause(60)  # renewed
+        self.assertGreater(self.ctl._pause_until - time.monotonic(), 30)
+        self.assertGreater(self.ctl._unpause.remainingTime(), 30_000)
+        self.ctl.pause(0.1)
         self.assertTrue(spin_until(lambda: not self.ctl.paused, 2000))
         self.assertTrue(spin_until(lambda: not self.link.keep_lease))
         self.dev.simulate_gesture([(80, 0, 0)], fired=0)
