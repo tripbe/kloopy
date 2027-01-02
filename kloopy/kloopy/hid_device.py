@@ -20,6 +20,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from . import midi_controls
 from .midi_controls import MidiControl, MidiControls
 from .custom_channel import (
+    BALL_KNOB,
+    CAP5_BALL_KNOBS,
     CAP5_MIDI,
     BOOT_ARMED,
     BOOT_CONFIRMED,
@@ -853,9 +855,12 @@ class MockPloopyDevice:
         layer_gestures: bool = False,
         more_settings: bool = False,
         midi: bool = False,
+        ball_knobs: bool = True,
     ) -> None:
         self.key_layout = US
         self.midi = midi and model.model_id in LAYER_GESTURE_MODELS  # CAP5_MIDI build
+        self.ball_knobs = ball_knobs and self.midi  # CAP5_BALL_KNOBS; False: MIDI firmware 0.9.5 and 0.9.6
+        self.ball_knob = (0, False)  # with BALL_KNOB: the control, and whether by rolling left and right
         self.midi_sent: List[bytes] = []  # what "Test" sent: the control, then up, down or release
         self.more_settings = (more_settings or self.midi) and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
         # the experimental "gestures per layer" firmware (CAP2_LAYER_GESTURES)
@@ -1047,7 +1052,7 @@ class MockPloopyDevice:
             if val_id == VAL_CAPS and not self.caps_supported:
                 raise DeviceRejected("Device rejected VIA command 0x08")
             if val_id == VAL_CAPS:
-                return bytes(pkt[:3]) + bytes([CAP5_MIDI if self.midi else 0]).ljust(len(pkt) - 3, b"\0")
+                return bytes(pkt[:3]) + bytes([(CAP5_MIDI if self.midi else 0) | (CAP5_BALL_KNOBS if self.ball_knobs else 0)]).ljust(len(pkt) - 3, b"\0")
             if val_id == VAL_MIDI and self.midi and pkt[3] < 4:
                 stored = self._ext_buf.get((VAL_MIDI, pkt[3]))
                 return bytes(pkt[:4]) + (bytes(stored[4:20]) if stored else b"").ljust(len(pkt) - 4, b"\0")
@@ -1128,7 +1133,7 @@ class MockPloopyDevice:
                 self._events_until = time.monotonic() + lease if lease else 0.0
                 pkt[3], pkt[4] = lease, 0x01
                 if self.ball_mode:
-                    self._emit(EVT_BALL_MODE, bytes([self.ball_mode, 10]))
+                    self._emit(EVT_BALL_MODE, self._ball_payload(10))
                 self.simulate_auto_gestures(*self._auto_state)  # told after each request, also when it is off
                 return bytes(pkt)
             sub_idx = pkt[3] if val_id in (VAL_WHEEL_LAYER, VAL_TAPHOLD, VAL_LONG) else 0
@@ -1206,7 +1211,17 @@ class MockPloopyDevice:
         """A ball mode (custom_channel.BALL_*) switched on, or off with 0."""
         if mode != self.ball_mode:
             self.ball_mode = mode
-            self._emit(EVT_BALL_MODE, bytes([mode, idle_s]))
+            self._emit(EVT_BALL_MODE, self._ball_payload(idle_s))
+
+    def simulate_ball_knob(self, index: int, sideways: bool = False) -> None:
+        """The ball turns this MIDI control now (from 0), as after its button; simulate_ball_mode(0) ends it."""
+        if self.ball_knobs and (self.ball_mode, self.ball_knob) != (BALL_KNOB, (index, sideways)):
+            self.ball_mode, self.ball_knob = BALL_KNOB, (index, sideways)
+            self._emit(EVT_BALL_MODE, self._ball_payload(0))
+
+    def _ball_payload(self, idle_s: int) -> bytes:
+        knob, sideways = self.ball_knob if self.ball_mode == BALL_KNOB else (0, False)
+        return bytes([self.ball_mode, 0 if self.ball_mode == BALL_KNOB else idle_s, knob, int(sideways)])
 
     def events_active(self) -> bool:
         return time.monotonic() < self._events_until

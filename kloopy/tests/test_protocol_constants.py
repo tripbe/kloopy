@@ -85,12 +85,12 @@ class ProtocolConstantsTests(unittest.TestCase):
                                         for here, there in PREFIXES.items()), "new in the firmware?")
 
     def test_keycodes(self):
-        keys = {n: v for n, v in self.firmware.items() if n.startswith("PKC_") and n not in ("PKC_LAST", "PKC_MIDI_FIRST", "PKC_MIDI_LAST")}
+        keys = {n: v for n, v in self.firmware.items() if n.startswith("PKC_") and not n.endswith(("_FIRST", "_LAST"))}
         self.assertGreater(len(keys), 30)
         for name, value in keys.items():
             with self.subTest(name):
                 self.assertEqual(keycodes.parse_keycode(name), value)
-        self.assertEqual(self.firmware["PKC_LAST"], self.firmware["PKC_MIDI_LAST"])
+        self.assertEqual(self.firmware["PKC_LAST"], self.firmware["PKC_BALL_SCROLL"])
         self.assertEqual(keycodes.LAST_KLOOPY_KEY, self.firmware["PKC_LAST"])
 
     def test_midi_controls(self):
@@ -101,6 +101,8 @@ class ProtocolConstantsTests(unittest.TestCase):
         self.assertEqual(fw, here)
         self.assertEqual([mc.MidiControl(k).to_bytes()[0] >> 4 for k in (mc.KNOB, mc.NOTE, mc.FIXED)], [1, 2, 3])
         self.assertEqual((self.firmware["PKC_MIDI_FIRST"], self.firmware["PKC_MIDI_LAST"]), (mc.FIRST_KEY, mc.LAST_KEY))
+        self.assertEqual([self.firmware[f"PKC_BALL_{n}"] for n in ("KNOB_FIRST", "KNOB_LAST", "SIDE_FIRST", "SIDE_LAST", "SCROLL")],
+                         [mc.BALL_KNOB_FIRST, mc.BALL_SIDE_FIRST - 1, mc.BALL_SIDE_FIRST, mc.BALL_SCROLL - 1, mc.BALL_SCROLL])
 
 
 if __name__ == "__main__":

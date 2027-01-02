@@ -9,6 +9,7 @@
 #include "pk_pointer.h"
 #include "pk_taphold.h"
 #include "pk_terminal.h"
+#include "pk_core.h"
 #include "pk_midi.h"
 
 #define CHECK(what) do { if (!(what)) { printf("line %d: %s\n", __LINE__, #what); failed++; } } while (0)
@@ -680,7 +681,7 @@ static uint8_t midi_set(uint8_t block, const uint8_t *c, uint8_t n, uint8_t extr
 static void midi_controls(void) {
     boot();
     sends = 0;
-    CHECK(caps() == PK_CAP5_MIDI);
+    CHECK(caps() == (PK_CAP5_MIDI | PK_CAP5_BALL_KNOBS));
     pk_tap_action(UP(0)); CHECK(midi_none()); /* nothing set up yet */
     const uint8_t a[16] = {0x10, 20, 1, 1,   0x1F, 21, 3, 2,   0x12, 127, 63, 3,   0x20, 60, 100, 0};
     const uint8_t b[16] = {0x31, 30, 127, 0,   0x31, 31, 5, PK_MIDI_NO_RELEASE};
@@ -764,11 +765,85 @@ static void midi_controls(void) {
     send(id_custom_save, SAVE_OP_RESET_DEFAULTS, 0, 0);
     pk_tap_action(UP(0)); CHECK(midi_none());
 }
+
+/* ---- The ball turns one control (PK_CAP5_BALL_KNOBS) ---- */
+#define KNOB(n) (PKC_BALL_KNOB_FIRST + (n))
+#define SIDE(n) (PKC_BALL_SIDE_FIRST + (n))
+static void press(int col, int ms) { button(col, true); roll(ms, 0, 0); button(col, false); roll(5, 0, 0); }
+static bool knob_on(uint8_t n, bool side) { return pk_ball_mode() == PK_BALL_KNOB && pk_ball_knob() == n && pk_ball_sideways() == side; }
+static bool pointer(void) { return pk_ball_mode() == PK_BALL_POINTER; }
+static bool moves(void) { /* and the pointer does */
+    fake_now++;
+    report_mouse_t r = pointing_device_task_user((report_mouse_t){.x = 3, .y = 3});
+    return r.x != 0 || r.y != 0;
+}
+static void ball_knobs(void) {
+    const uint8_t c[16] = {0x10, 7, 1, 1,   0x10, 10, 1, 1,   0x20, 60, 100, 0,   0, 0, 0, 0};
+    const uint16_t keys[] = {KNOB(0), SIDE(1), KNOB(2), KNOB(3), PKC_BALL_SCROLL, UP(2), PKC_DRAG_ACTION, KNOB(1)};
+    boot();
+    midi_set(0, c, 16, 0);
+    for (int i = 0; i < 8; i++) keymap[3][i] = keys[i];
+    ext_cfg.dragact_step = 20;
+    layer_on(3); roll(5, 0, 0);
+    sends = 0;
+    /* pressed: on. Up and down turn it, sideways does nothing, the pointer stays where it is */
+    press(0, 50); roll(50, 0, 0);
+    CHECK(knob_on(0, false) && pk_ball_mode_idle_s() == 0);
+    roll(10, 0, -2); CHECK(midi_only(0xB, 0, 7, 1));
+    roll(10, 0, 2); CHECK(midi_only(0xB, 0, 7, 127));
+    roll(400, 3, 0); CHECK(midi_none());
+    CHECK(!moves()); roll(50, 0, 0);
+    /* it doesn't end by itself */
+    roll(60000, 0, 0); CHECK(knob_on(0, false));
+    /* another knob: straight over, and here sideways counts: right is up */
+    press(1, 50); roll(50, 0, 0); CHECK(knob_on(1, true)); sends = 0;
+    roll(10, 2, 0); CHECK(midi_only(0xB, 0, 10, 1));
+    roll(20, -2, 0); CHECK(sends == 2 && sent[1][2] == 10 && sent[1][3] == 127); sends = 0;
+    roll(400, 0, 3); CHECK(midi_none());
+    /* the same control the other way is another key */
+    press(7, 50); roll(50, 0, 0); CHECK(knob_on(1, false));
+    press(1, 50); roll(50, 0, 0); CHECK(knob_on(1, true)); sends = 0;
+    /* a note goes on working meanwhile; a note or an empty control can't be turned */
+    button(5, true); CHECK(midi_only(9, 0, 60, 100)); button(5, false); CHECK(midi_only(8, 0, 60, 0)); CHECK(knob_on(1, true));
+    press(2, 50); press(3, 50); CHECK(knob_on(1, true) && midi_none());
+    /* the same key again: the pointer */
+    press(1, 50); CHECK(pointer() && moves()); roll(50, 0, 0);
+    press(2, 50); press(3, 50); CHECK(pointer() && moves()); roll(50, 0, 0);
+    /* held and rolled: until it is let go. Held without rolling, or rolled a little in a short press: stays on */
+    button(0, true); roll(50, 0, 0); roll(300, 0, -1); CHECK(sends > 5); button(0, false); CHECK(pointer()); roll(50, 0, 0);
+    press(0, 900); CHECK(knob_on(0, false)); press(0, 50); CHECK(pointer());
+    button(0, true); roll(45, 0, 0); roll(60, 0, 1); button(0, false); CHECK(knob_on(0, false));
+    /* let go after another one was pressed: that one stays */
+    press(0, 50); button(0, true); roll(50, 0, 0); roll(300, 0, 1); button(1, true); button(0, false); CHECK(knob_on(1, true)); button(1, false); CHECK(knob_on(1, true));
+    press(1, 50); CHECK(pointer()); sends = 0;
+    /* scrolling takes part: one at a time, no time limit */
+    press(4, 50); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL && pk_ball_mode_idle_s() == 0); roll(60000, 0, 0); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL);
+    press(0, 50); CHECK(knob_on(0, false)); press(4, 50); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL); press(4, 50); CHECK(pointer());
+    /* a held ball key takes over, and the pointer is back after it */
+    press(0, 50); button(6, true); CHECK(pointer()); button(6, false); roll(50, 0, 0); CHECK(pointer() && moves()); roll(50, 0, 0);
+    /* leaving the layer ends it, and so does a layer on top */
+    press(0, 50); CHECK(knob_on(0, false)); layer_off(3); roll(2, 0, 0); CHECK(pointer() && moves()); roll(50, 0, 0);
+    layer_on(3); press(0, 50); layer_on(4); roll(2, 0, 0); CHECK(pointer()); layer_off(4); roll(2, 0, 0); CHECK(pointer());
+    /* by a gesture: pressed and let go in one moment */
+    pk_tap_action(SIDE(1)); roll(50, 0, 0); CHECK(knob_on(1, true)); pk_tap_action(SIDE(1)); CHECK(pointer());
+    /* the control is removed while it is turned: no dead pointer */
+    press(0, 50); roll(50, 0, 0); const uint8_t none[16] = {0}; midi_set(0, none, 16, 0); sends = 0;
+    roll(10, 0, 2); CHECK(midi_none() && pointer() && moves());
+    /* the older modes still end at any button and after their time */
+    CHECK(pk_ball_mode_set(PK_BALL_DRAG_SCROLL) && !pk_ball_mode_set(PK_BALL_KNOB) && pk_ball_mode_idle_s() == PK_BALL_IDLE_DEFAULT_S);
+    press(5, 50); CHECK(pointer() && midi_none());
+    boot();
+    midi_set(0, none, 16, 0);
+}
 #endif
 
 int main(void) {
     shortcuts_in_a_terminal();
     midi_controls();
+#if PK_OPT_MIDI
+    ball_knobs();
+#endif
+
     bootloader_needs_a_still_ball();
     reset_keeps_the_shape();
     gesture_layers_come_back();

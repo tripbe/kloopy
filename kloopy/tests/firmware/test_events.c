@@ -29,6 +29,10 @@ uint16_t pk_long_limit(void) { return long_limit; }
 uint8_t pk_long_directions(void) { return long_dirs; }
 uint8_t pk_ball_mode(void) { return ball; }
 uint8_t pk_ball_mode_idle_s(void) { return 10; }
+static uint8_t knob = 0;
+static bool    sideways = false;
+uint8_t pk_ball_knob(void) { return knob; }
+bool pk_ball_sideways(void) { return sideways; }
 static bool fired_long;
 bool pk_gesture_fire(uint8_t direction, bool is_long) { fired = direction; fired_long = is_long; return fire_result; }
 

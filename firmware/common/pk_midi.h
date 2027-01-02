@@ -46,16 +46,21 @@
 #define PK_MIDI_TEST_RELEASE 2
 
 #define PK_CAP5_MIDI 0x01 /* VAL_CAPS byte 3: VAL_MIDI and PKC_MIDI_FIRST.. */
+#define PK_CAP5_BALL_KNOBS 0x02 /* VAL_CAPS byte 3: PKC_BALL_KNOB_*, PKC_BALL_SCROLL, PKC_BALL_SIDE_*, PK_EVT_BALL_MODE bytes 6-7 */
 
 #if PK_OPT_MIDI
-#    define PK_CAP5_MIDI_IF_BUILT PK_CAP5_MIDI
+#    define PK_CAP5_MIDI_IF_BUILT (PK_CAP5_MIDI | PK_CAP5_BALL_KNOBS)
 /* A key pressed or released: true if it is one of the 32. A release belongs to what its press sent, even if
  * the control was changed meanwhile. */
 bool pk_midi_process(uint16_t kc, bool pressed);
 bool pk_midi_get(uint8_t *data);       /* the 32-byte VIA buffer; false: no such controls */
 bool pk_midi_set(const uint8_t *data);
+bool pk_midi_is_knob(uint8_t n);
+bool pk_midi_turn(uint8_t n, bool down); /* one step by the ball; false: no knob (any more) */
 void pk_midi_clean(void);              /* what can't be a control becomes empty */
 #else
 #    define PK_CAP5_MIDI_IF_BUILT 0
 static inline bool pk_midi_process(uint16_t kc, bool pressed) { (void)kc; (void)pressed; return false; }
+static inline bool pk_midi_is_knob(uint8_t n) { (void)n; return false; }
+static inline bool pk_midi_turn(uint8_t n, bool down) { (void)n; (void)down; return false; }
 #endif

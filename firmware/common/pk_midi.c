@@ -98,6 +98,18 @@ bool pk_midi_process(uint16_t kc, bool pressed) {
     return true;
 }
 
+bool pk_midi_is_knob(uint8_t n) {
+    return n < PK_MIDI_CONTROLS && valid(pk_more.midi[n]) && pk_more.midi[n][0] >> 4 == PK_MIDI_KNOB;
+}
+
+bool pk_midi_turn(uint8_t n, bool down) {
+    if (!pk_midi_is_knob(n)) {
+        return false;
+    }
+    send_press(pk_more.midi[n], down, &position[n]);
+    return true;
+}
+
 bool pk_midi_get(uint8_t *data) {
     if (data[3] >= PK_MIDI_CONTROLS / 4) {
         return false;

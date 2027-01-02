@@ -79,6 +79,16 @@ static bool     ball_wait_still = false;
 static uint32_t ball_since      = 0;
 static uint32_t ball_last_move  = 0;
 
+/* Started by PKC_BALL_KNOB_* or PKC_BALL_SCROLL: stays until that key comes again or the layer is left. */
+#define BALL_ROLLED 40 /* counts: the key was held to roll, not pressed to switch on */
+static bool     ball_stays     = false;
+static uint8_t  ball_knob      = 0; /* the MIDI control, with PK_BALL_KNOB */
+static bool     ball_sideways  = false;
+static uint8_t  ball_layer     = 0; /* where it was started */
+static uint16_t ball_key       = KC_NO; /* held since it started the mode */
+static uint32_t ball_key_since = 0;
+static uint32_t ball_rolled    = 0; /* counts since then */
+
 #ifndef PK_TAPPING_TERM
 #    define PK_TAPPING_TERM 200
 #endif
@@ -511,21 +521,29 @@ uint8_t pk_ball_mode(void) {
     return ball_mode;
 }
 
+uint8_t pk_ball_knob(void) {
+    return ball_mode == PK_BALL_KNOB ? ball_knob : 0;
+}
+
+bool pk_ball_sideways(void) {
+    return ball_mode == PK_BALL_KNOB && ball_sideways;
+}
+
 uint8_t pk_ball_mode_idle_s(void) {
-    if (ext_cfg.mode_idle == PK_BALL_IDLE_NEVER) {
+    if (ball_stays || ext_cfg.mode_idle == PK_BALL_IDLE_NEVER) {
         return 0;
     }
     return ext_cfg.mode_idle ? ext_cfg.mode_idle : PK_BALL_IDLE_DEFAULT_S;
 }
 
-/* False: there is no such mode in this firmware. */
-bool pk_ball_mode_set(uint8_t mode) {
-    if (mode > PK_BALL_ZOOM_CMD || (mode == PK_BALL_DRAG_ACTION_2 && !PK_OPT_MORE_SETTINGS)) {
-        return false;
-    }
-    if (mode == ball_mode) {
-        return true;
-    }
+static bool is_drag_scroll_key(uint16_t keycode) {
+    return keycode == PKC_DRAG_SCROLL || keycode == DRAG_SCROLL || keycode == PKC_DRAG_SCROLL_TD ||
+           keycode == PKC_TGL_DRAG_SCRL;
+}
+
+static void ball_mode_change(uint8_t mode) {
+    ball_stays = false;
+    ball_key   = KC_NO;
     if (mode != PK_BALL_POINTER && pk_gesture_auto_get() >= PK_GESTURE_AUTO_LEARN) {
         pk_gesture_auto_off();
     }
@@ -543,7 +561,53 @@ bool pk_ball_mode_set(uint8_t mode) {
     pk_ds_key_set(false); /* also updates drag scroll and the LEDs */
     pk_gesture_led_sync();
     pk_trigger_blink(mode != PK_BALL_POINTER ? 1 : 2);
+}
+
+/* False: there is no such mode in this firmware, or it needs a key (PK_BALL_KNOB). */
+bool pk_ball_mode_set(uint8_t mode) {
+    if (mode > PK_BALL_ZOOM_CMD || (mode == PK_BALL_DRAG_ACTION_2 && !PK_OPT_MORE_SETTINGS)) {
+        return false;
+    }
+    if (mode != ball_mode) {
+        ball_mode_change(mode);
+    }
     return true;
+}
+
+static void ball_key_process(uint16_t keycode, bool pressed) {
+    if (!pressed) {
+        if (keycode == ball_key) {
+            ball_key = KC_NO;
+            if (ball_rolled >= BALL_ROLLED && timer_elapsed32(ball_key_since) >= PK_TAPPING_TERM) {
+                pk_ball_mode_set(PK_BALL_POINTER);
+            }
+        }
+        return;
+    }
+    uint8_t mode = keycode == PKC_BALL_SCROLL ? PK_BALL_DRAG_SCROLL : PK_BALL_KNOB;
+    uint8_t knob = keycode == PKC_BALL_SCROLL ? 0 : (keycode - PKC_BALL_KNOB_FIRST) % 16;
+    bool    side = keycode >= PKC_BALL_SIDE_FIRST && keycode <= PKC_BALL_SIDE_LAST;
+    if (ball_mode == mode && pk_ball_knob() == knob && pk_ball_sideways() == side) {
+        pk_ball_mode_set(PK_BALL_POINTER);
+        return;
+    }
+    if (mode == PK_BALL_KNOB && !pk_midi_is_knob(knob)) {
+        return; /* empty or a note: the pointer would be dead for nothing */
+    }
+    ball_mode_change(mode);
+    ball_knob      = knob;
+    ball_sideways  = side;
+    ball_stays     = true;
+    ball_layer     = get_highest_layer(layer_state);
+    ball_key       = keycode;
+    ball_key_since = timer_read32();
+    ball_rolled    = 0;
+}
+
+/* Keys that use the ball themselves while they are held */
+static bool is_held_ball_key(uint16_t keycode) {
+    return is_drag_scroll_key(keycode) || keycode == PKC_ZOOM || keycode == PKC_ZOOM_CMD || keycode == PKC_DRAG_ACTION ||
+           keycode == PKC_DRAG_ACTION_2;
 }
 
 /* With every pointing report, before the ball's movement is used. */
@@ -563,11 +627,16 @@ static void pk_ball_mode_motion(report_mouse_t *mouse_report) {
     }
     if (moved) {
         ball_last_move = timer_read32();
+        ball_rolled += abs(mouse_report->x) + abs(mouse_report->y); /* 0 while it waits for the ball to rest */
     }
 }
 
 static void pk_ball_mode_housekeeping(void) {
     if (ball_mode == PK_BALL_POINTER) {
+        return;
+    }
+    if (ball_stays && get_highest_layer(layer_state) != ball_layer) {
+        pk_ball_mode_set(PK_BALL_POINTER);
         return;
     }
     uint32_t rest = timer_elapsed32(ball_last_move);
@@ -751,11 +820,6 @@ bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
     return true;
 }
 
-static bool is_drag_scroll_key(uint16_t keycode) {
-    return keycode == PKC_DRAG_SCROLL || keycode == DRAG_SCROLL || keycode == PKC_DRAG_SCROLL_TD ||
-           keycode == PKC_TGL_DRAG_SCRL;
-}
-
 /* Any change to the button map, macros or (custom channel) slots ends an open bootloader
  * confirmation window, so a program can't rearrange things during a user's hold. */
 bool via_command_kb(uint8_t *data, uint8_t length) {
@@ -849,7 +913,11 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 
     /* A ball mode: any real button only ends it. Another mode's key switches over. */
     static uint8_t mode_ended_by = 0xFF;
-    if (real_button && record->event.pressed && ball_mode != PK_BALL_POINTER &&
+    if (ball_stays && record->event.pressed && is_held_ball_key(keycode)) {
+        pk_ball_mode_set(PK_BALL_POINTER); /* and then do their own */
+    }
+    if (real_button && record->event.pressed && ball_mode != PK_BALL_POINTER && !ball_stays &&
+        (keycode < PKC_BALL_KNOB_FIRST || keycode > PKC_BALL_SCROLL) &&
         (keycode < PKC_MODE_DRAG_SCROLL || keycode > PKC_MODE_ZOOM_CMD)) {
         mode_ended_by = record->event.key.col;
         pk_ball_mode_set(PK_BALL_POINTER);
@@ -906,6 +974,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 uint8_t want = keycode - PKC_MODE_DRAG_SCROLL + PK_BALL_DRAG_SCROLL;
                 pk_ball_mode_set(ball_mode == want ? PK_BALL_POINTER : want);
             }
+            return false;
+
+        case PKC_BALL_KNOB_FIRST ... PKC_BALL_SCROLL:
+            ball_key_process(keycode, record->event.pressed);
             return false;
 
         case PKC_ZOOM:
@@ -1102,8 +1174,23 @@ report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
             if (rot_acc_y > 0.5f || rot_acc_y < -0.5f) rot_acc_y = 0.0f;
         }
 
-        /* 2. Drag action: movement becomes key taps (takes precedence over drag scroll) */
-        if (dragact_active) {
+        /* 2. A MIDI control: one direction only, so that a slanted roll can't turn anything else */
+        if (ball_mode == PK_BALL_KNOB) {
+            uint8_t step = ext_cfg.dragact_step >= 5 ? ext_cfg.dragact_step : 5;
+            dragact_acc_y += ball_sideways ? -mouse_report.x : mouse_report.y; /* negative = the knob goes up */
+            if (dragact_acc_y <= -step || dragact_acc_y >= step) {
+                bool down = dragact_acc_y > 0;
+                dragact_acc_y %= step; /* one step per report, as below */
+                if (!pk_midi_turn(ball_knob, down)) {
+                    pk_ball_mode_set(PK_BALL_POINTER); /* the control was changed meanwhile */
+                }
+            }
+            mouse_report.x = 0;
+            mouse_report.y = 0;
+        }
+
+        /* Drag action: movement becomes key taps (takes precedence over drag scroll) */
+        else if (dragact_active) {
             uint16_t        keys[4]; /* the stored structures are packed: no pointers into them */
             memcpy(keys, ext_cfg.dragact_keys, sizeof(keys));
             uint8_t         step     = ext_cfg.dragact_step >= 5 ? ext_cfg.dragact_step : 5;

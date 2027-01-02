@@ -124,7 +124,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn("PK_EVT_BALL_MODE     = 0x%02X" % cc.EVT_BALL_MODE, events)
         modes = core.split("enum pk_ball_mode {")[1].split("}")[0]
         self.assertEqual(re.findall(r"PK_(BALL_\w+)", modes),
-                         ["BALL_POINTER", "BALL_DRAG_SCROLL", "BALL_DRAG_ACTION", "BALL_DRAG_ACTION_2", "BALL_ZOOM", "BALL_ZOOM_CMD"])
+                         ["BALL_POINTER", "BALL_DRAG_SCROLL", "BALL_DRAG_ACTION", "BALL_DRAG_ACTION_2", "BALL_ZOOM", "BALL_ZOOM_CMD", "BALL_KNOB"])
+        self.assertEqual(cc.BALL_KNOB, 6)
         for i, name in enumerate(("DRAG_SCROLL", "DRAG_ACTION", "DRAG_ACTION_2", "ZOOM", "ZOOM_CMD")):
             self.assertRegex(core, rf"PKC_MODE_{name}, +/\* 0x{0x7E5E + i:04X}")
             self.assertEqual(kc.PLOOPY_CUSTOM_KEYCODES[0x7E5E + i][0], f"PKC_MODE_{name}")

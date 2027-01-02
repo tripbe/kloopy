@@ -323,7 +323,14 @@ enum my_keycodes {
     /* PK_CAP5_MIDI: two for each of the 16 controls, "up" and "down" (pk_midi.h) */
     PKC_MIDI_FIRST, /* 0x7E63 */
     PKC_MIDI_LAST = PKC_MIDI_FIRST + 31, /* 0x7E82 */
-    PKC_LAST = PKC_MIDI_LAST
+    /* PK_CAP5_BALL_KNOBS: rolling up and down turns control 1..16, or the ball scrolls, until the same key comes again or the
+     * layer is left; held and rolled, until it is let go. Other buttons go on working. */
+    PKC_BALL_KNOB_FIRST, /* 0x7E83 */
+    PKC_BALL_KNOB_LAST = PKC_BALL_KNOB_FIRST + 15, /* 0x7E92 */
+    PKC_BALL_SIDE_FIRST, /* 0x7E93: the same by rolling left and right (right = up) */
+    PKC_BALL_SIDE_LAST  = PKC_BALL_SIDE_FIRST + 15, /* 0x7EA2 */
+    PKC_BALL_SCROLL, /* 0x7EA3 */
+    PKC_LAST = PKC_BALL_SCROLL
 };
 
 /* What the ball does until it is switched off again */
@@ -334,7 +341,10 @@ enum pk_ball_mode {
     PK_BALL_DRAG_ACTION_2,
     PK_BALL_ZOOM,
     PK_BALL_ZOOM_CMD,
+    PK_BALL_KNOB, /* only by PKC_BALL_KNOB_*: pk_ball_knob() says which control */
 };
+uint8_t pk_ball_knob(void);        /* 0..15, with PK_BALL_KNOB; else 0 */
+bool    pk_ball_sideways(void);    /* with PK_BALL_KNOB: rolling left and right turns it */
 uint8_t pk_ball_mode(void);        /* also in VAL_INFO data[9], bits 4-6 */
 uint8_t pk_ball_mode_idle_s(void); /* 0 = never */
 

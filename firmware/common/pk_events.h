@@ -33,6 +33,8 @@
  *   PK_EVT_BALL_MODE:     what the ball does was switched on or off (PK_BALL_*, ploopy_kde.h); while one
  *                         is on also after every VAL_EVENTS request
  *                         [4] mode, 0 = the pointer  [5] seconds without movement that end it, 0 = never
+ *                         [6] with PK_BALL_KNOB: the MIDI control it turns, 0..15 (a change of it is news, too)
+ *                         [7] 1: by rolling left and right, 0: up and down
  *   PK_EVT_BUTTON:        a button's action was started, so that the guide can show the user's own text for
  *                         it. Never which key it is.
  *                         [4] button (matrix column)  [5] layer the action is from

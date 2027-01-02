@@ -165,6 +165,9 @@ PLOOPY_CUSTOM_KEYCODES: Dict[int, Tuple[str, str]] = {
     0x7E62: ("PKC_MODE_ZOOM_CMD", "Zoom with the Ball On/Off (Cmd)"),
     **{midi_controls.FIRST_KEY + 2 * i + d: (f"PKC_MIDI_{i + 1}_{w}", f"MIDI {i + 1} {sign}") for i in range(midi_controls.CONTROLS)
        for d, (w, sign) in enumerate((("UP", midi_controls.UP_SIGN), ("DOWN", midi_controls.DOWN_SIGN)))},
+    **{midi_controls.ball_key(i, side): (f"PKC_BALL_{w}_{i + 1}", f"Ball {sign}: MIDI {i + 1}") for i in range(midi_controls.CONTROLS)
+       for side, w, sign in ((False, "KNOB", midi_controls.BALL_UP_DOWN), (True, "SIDE", midi_controls.BALL_LEFT_RIGHT))},
+    midi_controls.BALL_SCROLL: ("PKC_BALL_SCROLL", "Ball: Scroll"),
     0x7C00: ("QK_BOOT", "Bootloader"),
 }
 
@@ -584,7 +587,7 @@ def can_name(code: int) -> bool:
     """Whether the user can name this keycode. Macros, layer keys and tap/hold slots show
     their own name or contents, which differ per trackball."""
     code &= 0xFFFF
-    if code <= 0x0001 or QK_MACRO <= code <= QK_MACRO_MAX or 0x7E4F <= code <= 0x7E56 or midi_controls.is_key(code):
+    if code <= 0x0001 or QK_MACRO <= code <= QK_MACRO_MAX or 0x7E4F <= code <= 0x7E56 or midi_controls.is_key(code) or midi_controls.control_of_ball_key(code):
         return False
     if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
         return False
@@ -1341,7 +1344,7 @@ PICKER_CATEGORIES: Dict[str, List[Tuple[str, int]]] = {
 
 
 LAYER_UP, LAYER_DOWN = 0x7E5C, 0x7E5D
-LAST_KLOOPY_KEY = midi_controls.LAST_KEY  # firmware PKC_LAST
+LAST_KLOOPY_KEY = midi_controls.BALL_SCROLL  # firmware PKC_LAST
 MODE_KEYS: Tuple[Tuple[str, int], ...] = (  # firmware with CAP3_MODES (0.7): any button ends them
     ("Drag Scroll On/Off (without holding)", 0x7E5E),
     ("Drag Action On/Off (without holding)", 0x7E5F),

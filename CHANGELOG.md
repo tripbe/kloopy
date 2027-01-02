@@ -3,6 +3,13 @@
 All releases are pre-releases. Downloads and full notes: [Releases page](https://github.com/tripbe/kloopy/releases).
 "Firmware" means the trackball needs a flash to get the change; everything else is the app.
 
+## 0.9.7 (not released yet)
+
+- **MIDI: a button lets the ball turn a knob.** Press it, and rolling the ball turns that knob until you press it again or
+  leave the layer; hold it and roll, and it ends when you let go. For each button you choose rolling up and down or left
+  and right, and the other direction does nothing. Another button switches straight to its own knob, or to scrolling.
+  Needs the "MIDI controls" firmware of this version.
+
 ## 0.9.6 (2027-01-02)
 
 No new firmware: nothing to flash after 0.9.5.

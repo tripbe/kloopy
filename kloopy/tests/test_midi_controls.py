@@ -1,10 +1,11 @@
 """MIDI controls: the 4 bytes of each, files, the simulated trackball, and their keys."""
 
 import unittest
+from unittest import mock
 
 import safe_env  # noqa: F401  before kloopy
-from kloopy import firmware_builder as fb, firmware_manager as fm, keycodes, midi_controls as mc
-from kloopy.custom_channel import CustomChannelClient, CustomFwConfig
+from kloopy import custom_channel, firmware_builder as fb, firmware_manager as fm, keycodes, midi_controls as mc
+from kloopy.custom_channel import BALL_KNOB, EVT_MARKER, CustomChannelClient, CustomFwConfig, parse_event
 from kloopy.devices import MODEL_ADEPT, MODEL_NANO2
 from kloopy.hid_device import DeviceRejected, MockPloopyDevice
 from kloopy.midi_controls import FIXED, KNOB, NOTE, MidiControl, MidiControls
@@ -156,6 +157,50 @@ class BuildOptionTests(unittest.TestCase):
         ids = [fm.Recipe("r", "adept", "kloopy", o).recipe_id for o in ({}, {"midi": False}, {"midi": True})]
         self.assertEqual(ids[0], ids[1])
         self.assertNotEqual(ids[0], ids[2])
+
+
+class BallKnobTests(unittest.TestCase):
+    """A button lets the ball turn one control (CAP5_BALL_KNOBS)."""
+
+    def test_keys(self):
+        for index, sideways, name, text in ((0, False, "PKC_BALL_KNOB_1", "Ball ↕: MIDI 1"), (15, False, "PKC_BALL_KNOB_16", "Ball ↕: MIDI 16"),
+                                            (0, True, "PKC_BALL_SIDE_1", "Ball ↔: MIDI 1"), (15, True, "PKC_BALL_SIDE_16", "Ball ↔: MIDI 16")):
+            code = mc.ball_key(index, sideways)
+            with self.subTest(name):
+                self.assertEqual((keycodes.format_keycode(code), keycodes.describe_keycode(code)), (name, text))
+                self.assertEqual(keycodes.parse_keycode(name), code)
+                self.assertEqual(mc.control_of_ball_key(code), (index, sideways))
+                self.assertFalse(mc.is_key(code))
+                self.assertFalse(keycodes.can_name(code))
+        self.assertEqual(keycodes.describe_keycode(mc.BALL_SCROLL), "Ball: Scroll")
+        for code in (mc.LAST_KEY, mc.BALL_SCROLL):
+            self.assertIsNone(mc.control_of_ball_key(code))
+
+    def test_named_after_the_control(self):
+        m = MidiControls()
+        m.slots[0], m.slots[1], m.slots[2] = MidiControl(KNOB, name="Volume"), MidiControl(NOTE, name="Kick"), MidiControl(KNOB, name="Pan")
+        labels = mc.key_labels(m)
+        self.assertEqual([labels[mc.ball_key(*k)] for k in ((0,), (2, True), (1,), (3,))],
+                         ["Ball ↕: Volume", "Ball ↔: Pan", "Ball ↕: Kick (does nothing)", "Ball ↕: MIDI 4 (does nothing)"])
+
+    def test_offered_only_by_firmware_that_has_it(self):
+        for kw, expected in (({"midi": True}, (True, True)), ({"midi": True, "ball_knobs": False}, (True, False)), ({}, (False, False))):
+            with self.subTest(kw):
+                _dev, client, tel = device(**kw)
+                self.assertEqual((tel.has_midi, tel.has_ball_knobs), expected)
+
+    def test_the_trackball_tells_which_knob(self):
+        dev, _client, _tel = device(midi=True)
+        said = []
+        with mock.patch.object(dev, "_emit", lambda kind, payload: said.append(
+                parse_event((bytes([EVT_MARKER, 0, kind, 0]) + payload).ljust(32, b"\0")))):
+            with mock.patch.object(custom_channel, "PLOOPY_CUSTOM_CHANNEL", 0):
+                dev.simulate_ball_knob(0)
+                dev.simulate_ball_knob(0)  # no news
+                dev.simulate_ball_knob(2, sideways=True)
+                dev.simulate_ball_mode(0)
+        self.assertEqual([(e.ball, e.knob, e.sideways, e.idle_s) for e in said],
+                         [(BALL_KNOB, 0, False, 0), (BALL_KNOB, 2, True, 0), (0, 0, False, 10)])
 
 
 if __name__ == "__main__":

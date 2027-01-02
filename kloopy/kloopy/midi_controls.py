@@ -26,6 +26,12 @@ FIRST_KEY = 0x7E63  # firmware PKC_MIDI_FIRST: control n has FIRST_KEY + 2n ("up
 LAST_KEY = FIRST_KEY + 2 * CONTROLS - 1
 UP_SIGN, DOWN_SIGN = "▲", "▼"
 
+# Firmware with CAP5_BALL_KNOBS: the ball turns control n, by rolling up and down or left and right, until the key
+# comes again or the layer is left (held and rolled: until it is let go). The last one scrolls in the same way.
+BALL_KNOB_FIRST = LAST_KEY + 1  # PKC_BALL_KNOB_FIRST, 0x7E83
+BALL_SIDE_FIRST = BALL_KNOB_FIRST + CONTROLS  # PKC_BALL_SIDE_FIRST, 0x7E93
+BALL_SCROLL = BALL_SIDE_FIRST + CONTROLS  # PKC_BALL_SCROLL, 0x7EA3
+
 
 def _limit(value: Any, low: int, high: int, default: int) -> int:
     try:
@@ -141,6 +147,24 @@ def control_of_key(code: int) -> Optional[Tuple[int, bool]]:
     return ((code - FIRST_KEY) // 2, bool((code - FIRST_KEY) & 1)) if is_key(code) else None
 
 
+def ball_key(index: int, sideways: bool = False) -> int:
+    """The key that lets the ball turn control `index` (from 0)."""
+    return (BALL_SIDE_FIRST if sideways else BALL_KNOB_FIRST) + index
+
+
+def control_of_ball_key(code: int) -> Optional[Tuple[int, bool]]:
+    """(which control from 0, whether by rolling left and right) of such a key, or None."""
+    return ((code - BALL_KNOB_FIRST) % CONTROLS, code >= BALL_SIDE_FIRST) if BALL_KNOB_FIRST <= code < BALL_SCROLL else None
+
+
+def ball_key_label(code: int, controls: Optional["MidiControls"]) -> str:
+    """"Ball ↕: Volume"; with NOTHING for an empty control or one that can't be turned."""
+    index, sideways = control_of_ball_key(code) or (0, False)
+    c = controls.slots[index] if controls is not None else None
+    name = (c.name if c is not None else "") or f"MIDI {index + 1}"
+    return f"Ball {BALL_LEFT_RIGHT if sideways else BALL_UP_DOWN}: {name}" + ("" if c is not None and c.kind == KNOB else NOTHING)
+
+
 def keys_of(index: int, control: Optional[MidiControl]) -> List[int]:
     """The keys that do something for this control."""
     up = FIRST_KEY + 2 * index
@@ -162,7 +186,7 @@ NOTHING = " (does nothing)"
 
 
 def key_labels(controls: Optional["MidiControls"]) -> Dict[int, str]:
-    """What each of the 32 keys is called; one that has no control, or the second key of a note, does nothing.
+    """What each key of the controls is called, the ball's too; one that has no control, or the second key of a note, does nothing.
     No window imports: the gesture guide uses it too."""
     out = {}
     for code in range(FIRST_KEY, LAST_KEY + 1):
@@ -170,6 +194,7 @@ def key_labels(controls: Optional["MidiControls"]) -> Dict[int, str]:
         control = controls.slots[index] if controls is not None else None
         works = code in keys_of(index, control)
         out[code] = key_label(code, controls) + ("" if works else NOTHING)
+    out.update({code: ball_key_label(code, controls) for code in range(BALL_KNOB_FIRST, BALL_SCROLL)})
     return out
 
 

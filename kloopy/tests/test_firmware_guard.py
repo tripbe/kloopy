@@ -93,7 +93,7 @@ typedef struct { uint8_t buttons; int16_t x, y; int8_t v, h; } report_mouse_t;
 """,
     "raw_hid.h": "#pragma once\n#include <stdint.h>\nvoid raw_hid_send(uint8_t *data, uint8_t length);\n",
     "usb_descriptor.h": "#pragma once\n#define RAW_EPSIZE 32\n",
-    "ploopy_kde.h": "#pragma once\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\nuint8_t pk_ball_mode(void);\nuint8_t pk_ball_mode_idle_s(void);\n",
+    "ploopy_kde.h": "#pragma once\n#include <stdbool.h>\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\nuint8_t pk_ball_mode(void);\nuint8_t pk_ball_mode_idle_s(void);\nuint8_t pk_ball_knob(void);\nbool pk_ball_sideways(void);\n",
 }
 
 

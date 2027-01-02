@@ -59,6 +59,8 @@ CAP4_POINTER = 0x20  # VAL_EXTRAS bytes 24-25: vertical speed, averaged speed fo
 CAP4_BUTTON_EVENTS = 0x40  # EVT_BUTTON
 CAP4_TERMINAL = 0x80  # VAL_TERMINAL
 CAP5_MIDI = 0x01  # VAL_CAPS byte 3: VAL_MIDI
+CAP5_BALL_KNOBS = 0x02  # the keys from midi_controls.BALL_KNOB_FIRST on; EVT_BALL_MODE bytes 6-7
+BALL_KNOB = 6  # ball mode: it turns a MIDI control
 VERTICAL_MIN, VERTICAL_MAX, ACCEL_SMOOTH_MAX_MS = 25, 250, 100
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
 LED_EXT_DIRS = 0x40       # VAL_LEDS_EXT flags: those colours are in the packet
@@ -998,6 +1000,11 @@ class LiveTelemetry:
         return bool(self.caps5 & CAP5_MIDI)
 
     @property
+    def has_ball_knobs(self) -> bool:
+        """A button can let the ball turn one MIDI control, or scroll, until it is pressed again."""
+        return self.has_midi and bool(self.caps5 & CAP5_BALL_KNOBS)
+
+    @property
     def has_layer_step(self) -> bool:
         """Layer up / layer down, "Gestures on / off" ends at rest, layer keys on the wheels."""
         return bool(self.caps3 and self.caps3 & CAP3_LAYER_STEP)
@@ -1093,6 +1100,8 @@ class GestureEvent:
     long_dirs: FrozenSet[int] = frozenset()  # START, AUTO: the directions with a long action now
     ball: int = 0  # BALL_MODE: BALL_*
     idle_s: int = 0  # BALL_MODE: seconds at rest that end it, 0 = never
+    knob: int = 0  # BALL_MODE with BALL_KNOB: which MIDI control it turns, from 0
+    sideways: bool = False  # ... by rolling left and right
     button: int = -1  # BUTTON: the matrix column; `layer` is the one its action is from
     what: int = BUTTON_PRESS  # BUTTON: which of its actions (BUTTON_*)
     place: int = 0  # HELD_BACK: which shortcut of the list
@@ -1132,7 +1141,7 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
     if kind == EVT_LAYER:
         return GestureEvent(kind, seq, layer=report[4], by_wheel=bool(report[5]))
     if kind == EVT_BALL_MODE:
-        return GestureEvent(kind, seq, ball=report[4], idle_s=report[5])
+        return GestureEvent(kind, seq, ball=report[4], idle_s=report[5], knob=report[6], sideways=bool(report[7]))
     if kind == EVT_BUTTON:
         return GestureEvent(kind, seq, button=report[4], layer=report[5], what=report[6])
     if kind == EVT_HELD_BACK:
@@ -1255,6 +1264,7 @@ class CustomChannelClient:
         self.has_taphold = False
         self.has_sysinfo = False
         self.has_midi = False
+        self.has_ball_knobs = False
         self._caps5: Optional[int] = None  # asked for once
         self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
 
@@ -1337,6 +1347,7 @@ class CustomChannelClient:
         )
         self.has_long = tel.has_long
         self.has_midi = tel.has_midi
+        self.has_ball_knobs = tel.has_ball_knobs
         self._unsaid = frozenset(f for f, has in LATER_SETTINGS.items() if not getattr(tel, has))
         return tel
 

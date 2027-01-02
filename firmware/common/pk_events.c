@@ -113,10 +113,11 @@ void pk_events_housekeeping(void) {
         return;
     }
     uint8_t ball = pk_ball_mode();
-    if (mode_due || ball != mode_sent) {
+    uint8_t all = ball | pk_ball_knob() << 3 | pk_ball_sideways() << 7;
+    if (mode_due || all != mode_sent) {
         mode_due     = false;
-        mode_sent    = ball;
-        uint8_t p[2] = {ball, pk_ball_mode_idle_s()};
+        mode_sent    = all;
+        uint8_t p[4] = {ball, pk_ball_mode_idle_s(), pk_ball_knob(), pk_ball_sideways()};
         send_event(PK_EVT_BALL_MODE, p, sizeof(p));
     }
     uint8_t mode  = pk_gesture_auto_get();
