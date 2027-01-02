@@ -93,7 +93,7 @@ typedef struct { uint8_t buttons; int16_t x, y; int8_t v, h; } report_mouse_t;
 """,
     "raw_hid.h": "#pragma once\n#include <stdint.h>\nvoid raw_hid_send(uint8_t *data, uint8_t length);\n",
     "usb_descriptor.h": "#pragma once\n#define RAW_EPSIZE 32\n",
-    "ploopy_kde.h": "#pragma once\n#include <stdbool.h>\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\nuint8_t pk_ball_mode(void);\nuint8_t pk_ball_mode_idle_s(void);\nuint8_t pk_ball_knob(void);\nbool pk_ball_sideways(void);\n",
+    "ploopy_kde.h": "#pragma once\n#include <stdbool.h>\n#include <stdint.h>\n#define PLOOPY_CUSTOM_CHANNEL 0x50\nuint8_t pk_gesture_flags(void);\nuint8_t pk_gesture_layer(void);\nuint8_t pk_ball_mode(void);\nuint8_t pk_ball_mode_idle_s(void);\nuint8_t pk_ball_knob(void);\nbool pk_ball_sideways(void);\nbool pk_ball_stays(void);\n",
 }
 
 
@@ -165,6 +165,10 @@ class FirmwareEventsTests(unittest.TestCase):
         self.assertEqual([(e.kind, e.auto, e.layer) for e in auto],
                          [(cc.EVT_GESTURE_AUTO, a, n) for a, n in (
                              (cc.AUTO_OFF, 2), (cc.AUTO_ON, 3), (cc.AUTO_ON, 4), (cc.AUTO_ON, 4), (cc.AUTO_OFF, 4))])
+        modes = [cc.parse_event(bytes.fromhex(line.split()[1])) for line in lines[lines.index("GESTURE mode") + 1:]
+                 if line.startswith("EVT")]
+        self.assertEqual([(e.ball, e.knob, e.sideways, e.stays) for e in modes if e.kind == cc.EVT_BALL_MODE],
+                         [(1, 0, False, False)] * 2 + [(6, 15, False, True), (6, 15, True, True), (6, 2, True, True), (0, 0, False, False)])
         east = lines[lines.index("GESTURE east") + 1: lines.index("GESTURE north-west filtered")]
         events = [cc.parse_event(bytes.fromhex(line.split()[1])) for line in east]
         self.assertTrue(all(events))

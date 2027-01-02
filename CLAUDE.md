@@ -72,7 +72,7 @@ Experimental products stay `"status":
   (`gesture_flags` bits 3–7: seconds, 0 = 3, 31 = never) / 0x40 ball modes (with 0x10 and gestures per layer also
   long flicks `VAL_LONG`), bytes 27–29 build date in BCD, 30–31 build time (hour | 0x80, minute)),
   byte 18 bit 0x80 = `VAL_TERMINAL` (0x73); `VAL_INFO` is full, so newer ones are in `VAL_CAPS` (0x02; older firmware
-  rejects it): byte 3 bit 0x01 = MIDI controls `VAL_MIDI` (0x53, `pk_midi.h`, keys 0x7E63–0x7E82),
+  rejects it): byte 3 bit 0x01 = MIDI controls `VAL_MIDI` (0x53, `pk_midi.h`, keys 0x7E63–0x7E82), 0x02 = the ball turns one of them (keys 0x7E83–0x7EA3, `PK_EVT_BALL_MODE` bytes 6–8),
   value ids and byte offsets are shared by firmware and `custom_channel.py`; change both
   sides together and keep the app working with protocol v1 firmware.
 - **VIA resets the button map and macros** when the firmware's build *date* changes; the

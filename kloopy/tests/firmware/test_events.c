@@ -33,6 +33,7 @@ static uint8_t knob = 0;
 static bool    sideways = false;
 uint8_t pk_ball_knob(void) { return knob; }
 bool pk_ball_sideways(void) { return sideways; }
+bool pk_ball_stays(void) { return ball == 6; }
 static bool fired_long;
 bool pk_gesture_fire(uint8_t direction, bool is_long) { fired = direction; fired_long = is_long; return fire_result; }
 
@@ -257,6 +258,15 @@ int main(void) {
     pk_events_housekeeping(); /* told once */
     lease(10);
     pk_events_housekeeping(); /* and again after a request */
+    ball = 6;
+    knob = 15;
+    pk_events_housekeeping();
+    pk_events_housekeeping(); /* told once */
+    sideways = true;
+    pk_events_housekeeping(); /* the other direction is news */
+    knob = 2;
+    pk_events_housekeeping(); /* and another knob */
+    knob = sideways = 0;
     ball = 0;
     pk_events_housekeeping();
     if (failures) {

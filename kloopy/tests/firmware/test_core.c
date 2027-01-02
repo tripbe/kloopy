@@ -817,7 +817,7 @@ static void ball_knobs(void) {
     press(0, 50); button(0, true); roll(50, 0, 0); roll(300, 0, 1); button(1, true); button(0, false); CHECK(knob_on(1, true)); button(1, false); CHECK(knob_on(1, true));
     press(1, 50); CHECK(pointer()); sends = 0;
     /* scrolling takes part: one at a time, no time limit */
-    press(4, 50); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL && pk_ball_mode_idle_s() == 0); roll(60000, 0, 0); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL);
+    press(4, 50); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL && pk_ball_stays() && pk_ball_mode_idle_s() == 0); roll(60000, 0, 0); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL);
     press(0, 50); CHECK(knob_on(0, false)); press(4, 50); CHECK(pk_ball_mode() == PK_BALL_DRAG_SCROLL); press(4, 50); CHECK(pointer());
     /* a held ball key takes over, and the pointer is back after it */
     press(0, 50); button(6, true); CHECK(pointer()); button(6, false); roll(50, 0, 0); CHECK(pointer() && moves()); roll(50, 0, 0);
@@ -830,7 +830,7 @@ static void ball_knobs(void) {
     press(0, 50); roll(50, 0, 0); const uint8_t none[16] = {0}; midi_set(0, none, 16, 0); sends = 0;
     roll(10, 0, 2); CHECK(midi_none() && pointer() && moves());
     /* the older modes still end at any button and after their time */
-    CHECK(pk_ball_mode_set(PK_BALL_DRAG_SCROLL) && !pk_ball_mode_set(PK_BALL_KNOB) && pk_ball_mode_idle_s() == PK_BALL_IDLE_DEFAULT_S);
+    CHECK(pk_ball_mode_set(PK_BALL_DRAG_SCROLL) && !pk_ball_stays() && !pk_ball_mode_set(PK_BALL_KNOB) && pk_ball_mode_idle_s() == PK_BALL_IDLE_DEFAULT_S);
     press(5, 50); CHECK(pointer() && midi_none());
     boot();
     midi_set(0, none, 16, 0);

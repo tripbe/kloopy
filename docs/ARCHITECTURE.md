@@ -115,7 +115,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | Value ID | Name | Direction | Contents |
 |---|---|---|---|
 | 0x01 | `VAL_INFO` | get | Protocol version, capabilities (data[7]), device type, DPI range, build flags, recipe fingerprint (20–23), second capability byte (24: bootloader jump / hold needed) and guard state (25) |
-| 0x02 | `VAL_CAPS` | get only | More capability bytes from data[3] on, as `VAL_INFO` is full: [3] bit 0x01 MIDI controls. Firmware before 0.9.5 rejects it, which means none |
+| 0x02 | `VAL_CAPS` | get only | More capability bytes from data[3] on, as `VAL_INFO` is full: [3] bit 0x01 MIDI controls, 0x02 the ball turns one of them (the keys 0x7E83–0x7EA3). Firmware before 0.9.5 rejects it, which means none |
 | 0x10 | `VAL_WHEEL_GLOBAL` | get/set | Wheel speed, tick size, deadzone, flags |
 | 0x11 | `VAL_WHEEL_LAYER` | get/set | Per-layer wheel modes and custom keycodes |
 | 0x20 | `VAL_GESTURES` | get/set | Gesture enable, threshold, 8 direction keycodes |

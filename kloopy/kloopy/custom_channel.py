@@ -59,7 +59,7 @@ CAP4_POINTER = 0x20  # VAL_EXTRAS bytes 24-25: vertical speed, averaged speed fo
 CAP4_BUTTON_EVENTS = 0x40  # EVT_BUTTON
 CAP4_TERMINAL = 0x80  # VAL_TERMINAL
 CAP5_MIDI = 0x01  # VAL_CAPS byte 3: VAL_MIDI
-CAP5_BALL_KNOBS = 0x02  # the keys from midi_controls.BALL_KNOB_FIRST on; EVT_BALL_MODE bytes 6-7
+CAP5_BALL_KNOBS = 0x02  # the keys from midi_controls.BALL_KNOB_FIRST on; EVT_BALL_MODE bytes 6-8
 BALL_KNOB = 6  # ball mode: it turns a MIDI control
 VERTICAL_MIN, VERTICAL_MAX, ACCEL_SMOOTH_MAX_MS = 25, 250, 100
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
@@ -1102,6 +1102,7 @@ class GestureEvent:
     idle_s: int = 0  # BALL_MODE: seconds at rest that end it, 0 = never
     knob: int = 0  # BALL_MODE with BALL_KNOB: which MIDI control it turns, from 0
     sideways: bool = False  # ... by rolling left and right
+    stays: bool = False  # BALL_MODE: only its own button or leaving the layer ends it, not any button
     button: int = -1  # BUTTON: the matrix column; `layer` is the one its action is from
     what: int = BUTTON_PRESS  # BUTTON: which of its actions (BUTTON_*)
     place: int = 0  # HELD_BACK: which shortcut of the list
@@ -1141,7 +1142,7 @@ def parse_event(report: bytes) -> Optional[GestureEvent]:
     if kind == EVT_LAYER:
         return GestureEvent(kind, seq, layer=report[4], by_wheel=bool(report[5]))
     if kind == EVT_BALL_MODE:
-        return GestureEvent(kind, seq, ball=report[4], idle_s=report[5], knob=report[6], sideways=bool(report[7]))
+        return GestureEvent(kind, seq, ball=report[4], idle_s=report[5], knob=report[6], sideways=bool(report[7]), stays=bool(report[8]))
     if kind == EVT_BUTTON:
         return GestureEvent(kind, seq, button=report[4], layer=report[5], what=report[6])
     if kind == EVT_HELD_BACK:

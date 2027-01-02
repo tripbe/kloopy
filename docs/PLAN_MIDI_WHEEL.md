@@ -16,6 +16,14 @@ open](#tests).
 | A ready-made file | ✅ for all three |
 | Restored after a flash, warning if it can't be | ✅ |
 
+## The ball turns one knob (0.9.7, in work)
+
+A button picks the knob, the ball turns it: "Ball ↕: Volume" or "Ball ↔: Pan". Pressed, it stays on until the same button
+comes again or the layer is left; held and rolled, it ends with the release. Only one is on at a time, the other direction
+does nothing (so that Volume can't slip into Pan), and other buttons, such as Mute, go on working. "Ball: Scroll" does the
+same for scrolling. The gesture guide says which one is on. It needs no settings memory, and it is part of the option
+"MIDI controls". A page that shows a whole MIDI layer is to follow. LED colours per knob: later.
+
 ## The request
 
 A wheel that sends relative MIDI CC on chosen layers, for REAPER with vim-style key sequences, where keys sent by the

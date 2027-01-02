@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from . import midi_controls
 from .midi_controls import MidiControl, MidiControls
 from .custom_channel import (
+    BALL_DRAG_SCROLL,
     BALL_KNOB,
     CAP5_BALL_KNOBS,
     CAP5_MIDI,
@@ -884,6 +885,7 @@ class MockPloopyDevice:
         self._terminal_until = 0.0
         self.modes = True  # False: firmware from before CAP3_MODES (0.7)
         self.ball_mode = 0  # BALL_*
+        self.ball_scroll = False  # with BALL_DRAG_SCROLL: by "Ball: Scroll"
         self.build_time = ""  # "23:43"; "": firmware from before 0.6
         self.can_set_layer = True  # False: firmware from before CAP2_SET_LAYER
         # bootloader guard: jump allowed (build option), state, and whether polling confirms
@@ -1210,18 +1212,25 @@ class MockPloopyDevice:
     def simulate_ball_mode(self, mode: int, idle_s: int = 10) -> None:
         """A ball mode (custom_channel.BALL_*) switched on, or off with 0."""
         if mode != self.ball_mode:
-            self.ball_mode = mode
+            self.ball_mode, self.ball_scroll = mode, False
             self._emit(EVT_BALL_MODE, self._ball_payload(idle_s))
+
+    def simulate_ball_scroll(self) -> None:
+        """"Ball: Scroll" was pressed: Drag Scroll that only its own button or leaving the layer ends."""
+        if self.ball_knobs and not self.ball_scroll:
+            self.ball_mode, self.ball_scroll = BALL_DRAG_SCROLL, True
+            self._emit(EVT_BALL_MODE, self._ball_payload(0))
 
     def simulate_ball_knob(self, index: int, sideways: bool = False) -> None:
         """The ball turns this MIDI control now (from 0), as after its button; simulate_ball_mode(0) ends it."""
         if self.ball_knobs and (self.ball_mode, self.ball_knob) != (BALL_KNOB, (index, sideways)):
-            self.ball_mode, self.ball_knob = BALL_KNOB, (index, sideways)
+            self.ball_mode, self.ball_knob, self.ball_scroll = BALL_KNOB, (index, sideways), False
             self._emit(EVT_BALL_MODE, self._ball_payload(0))
 
     def _ball_payload(self, idle_s: int) -> bytes:
         knob, sideways = self.ball_knob if self.ball_mode == BALL_KNOB else (0, False)
-        return bytes([self.ball_mode, 0 if self.ball_mode == BALL_KNOB else idle_s, knob, int(sideways)])
+        stays = self.ball_mode == BALL_KNOB or self.ball_scroll
+        return bytes([self.ball_mode, 0 if stays else idle_s, knob, int(sideways), int(stays)])
 
     def events_active(self) -> bool:
         return time.monotonic() < self._events_until

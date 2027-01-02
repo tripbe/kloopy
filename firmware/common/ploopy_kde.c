@@ -525,6 +525,10 @@ uint8_t pk_ball_knob(void) {
     return ball_mode == PK_BALL_KNOB ? ball_knob : 0;
 }
 
+bool pk_ball_stays(void) {
+    return ball_stays;
+}
+
 bool pk_ball_sideways(void) {
     return ball_mode == PK_BALL_KNOB && ball_sideways;
 }

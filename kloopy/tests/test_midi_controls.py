@@ -198,9 +198,13 @@ class BallKnobTests(unittest.TestCase):
                 dev.simulate_ball_knob(0)
                 dev.simulate_ball_knob(0)  # no news
                 dev.simulate_ball_knob(2, sideways=True)
+                dev.simulate_ball_scroll()
                 dev.simulate_ball_mode(0)
-        self.assertEqual([(e.ball, e.knob, e.sideways, e.idle_s) for e in said],
-                         [(BALL_KNOB, 0, False, 0), (BALL_KNOB, 2, True, 0), (0, 0, False, 10)])
+                dev.simulate_ball_mode(custom_channel.BALL_DRAG_SCROLL)  # the older one
+        scroll = custom_channel.BALL_DRAG_SCROLL
+        self.assertEqual([(e.ball, e.knob, e.sideways, e.idle_s, e.stays) for e in said],
+                         [(BALL_KNOB, 0, False, 0, True), (BALL_KNOB, 2, True, 0, True), (scroll, 0, False, 0, True),
+                          (0, 0, False, 10, False), (scroll, 0, False, 10, False)])
 
 
 if __name__ == "__main__":

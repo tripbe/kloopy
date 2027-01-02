@@ -21,7 +21,7 @@ static bool     auto_due    = false; /* tell the mode even if it is the same */
 static uint8_t  auto_sent   = PK_GESTURE_AUTO_OFF;
 static uint8_t  auto_layer  = 0;
 static bool     last_long   = false;
-static uint8_t  mode_sent   = 0;
+static uint16_t mode_sent   = 0;
 static bool     mode_due    = false;
 static uint8_t  layer_sent  = 0;
 static bool     wheel_acted = false;
@@ -113,11 +113,11 @@ void pk_events_housekeeping(void) {
         return;
     }
     uint8_t ball = pk_ball_mode();
-    uint8_t all = ball | pk_ball_knob() << 3 | pk_ball_sideways() << 7;
+    uint16_t all = ball | pk_ball_knob() << 3 | pk_ball_sideways() << 7 | pk_ball_stays() << 8;
     if (mode_due || all != mode_sent) {
         mode_due     = false;
         mode_sent    = all;
-        uint8_t p[4] = {ball, pk_ball_mode_idle_s(), pk_ball_knob(), pk_ball_sideways()};
+        uint8_t p[5] = {ball, pk_ball_mode_idle_s(), pk_ball_knob(), pk_ball_sideways(), pk_ball_stays()};
         send_event(PK_EVT_BALL_MODE, p, sizeof(p));
     }
     uint8_t mode  = pk_gesture_auto_get();
