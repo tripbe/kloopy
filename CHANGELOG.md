@@ -18,6 +18,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   describes your trackball as it is set up and changes nothing. Offered once on the Overview page, and always in the Help
   menu.
 - Basic mode gives a hint at the top of some pages, one at a time, until you click **Got it**.
+- Basic mode asks before you replace the only left click, or the only way back from a layer.
 - Basic mode shows only the layers in use, with **Add a layer…** for an empty one, and says how to get to a layer and back.
   Layers go by their names, and the A+'s setting buttons say what they do. Expert mode shows everything as before.
 - The names you give MIDI controls no longer end up in Kloopy's log when you put one on a button.

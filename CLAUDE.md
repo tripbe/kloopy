@@ -15,7 +15,7 @@ Plasma; also other Linux desktops, Windows and macOS). See README.md for setup a
 - `kloopy/kloopy/`: the app. `hid_device.py` (VIA + mock device), `custom_channel.py`
   (custom firmware protocol), `macros.py`, `picker.py` (Assign pane), `macro_editor.py`,
   `build_dialog.py` + `firmware_builder.py` (Build & Flash), `log_pane.py`,
-  `main_window.py`, `pages.py` (page list, basic and expert mode), `basic_ui.py` (basic mode's parts), `overview_page.py` + `basic_words.py` (its first page, plain words), `tour.py` (the tour window), `hints.py`, `more_pages.py` (no trackball, what a preview changes, columns), `hud.py` (on-screen gesture guide, `kloopy --hud`).
+  `main_window.py`, `pages.py` (page list, basic and expert mode), `basic_ui.py` (basic mode's parts), `overview_page.py` + `basic_words.py` (its first page, plain words), `tour.py` (the tour window), `hints.py`, `guard_rails.py` (asks before the only left click goes), `more_pages.py` (no trackball, what a preview changes, columns), `hud.py` (on-screen gesture guide, `kloopy --hud`).
 - `qmk_firmware/`, `aplus-trackball/`, `ploopy_viamenus/` are third-party clones,
   git-ignored. QMK must be Ploopy's fork on branch `ploopyco/a+` (master lacks these
   boards), with drashna/qmk_modules cloned into `qmk_firmware/modules/drashna`.
