@@ -11,7 +11,7 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   Needs the "MIDI controls" firmware of this version.
 - **MIDI: the A+'s wheels can go along with the ball's knob.** For each knob, choose what the left and the right wheel turn
   while the ball turns it, such as Gain and Attack while the ball turns Master. Afterwards the wheels do again what the
-  layer says. Needs the same firmware.
+  layer says. The gesture guide names all three. Needs the same firmware.
 - **New view "MIDI layer" on the page MIDI controls:** one list for each button of a layer, with **Suggest…** for a start,
   **Test** for your program's MIDI learn, and how to get to the layer and back.
 - **Basic mode starts with an Overview page:** what every button, wheel and gesture does now, in plain words. A click leads
