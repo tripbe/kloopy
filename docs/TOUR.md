@@ -15,11 +15,14 @@ on the other pages a line under the tabs says how to get to the layer and back.
 
 ![Buttons in basic mode](screenshots/basic-buttons.png)
 
-![The tour: the buttons of a step are lit](screenshots/tour.png)
+![The tour window: the buttons of a step are lit](screenshots/tour.png)
 
-**Take the tour** on that page, or **Tour of Your Trackball** in the Help menu, explains your trackball step by step: its
-buttons, scrolling, wheels, gestures and the Control layer, as they are set up now. It changes nothing, and **Cancel tour**
-is there at every step.
+**Take the tour** on that page, or **Tour of Your Trackball** in the Help menu, explains your trackball step by step in
+a window of its own: its buttons, scrolling, wheels, gestures and the Control layer, as they are set up now. In the step
+about the buttons, click in the window with each one, and it says which click arrived. The tour changes nothing, and
+**Skip tour** is there at every step.
+
+In Basic, a page can start with a hint, such as how to make a gesture. **Got it** puts it away for good.
 
 The list on the left holds the pages. **Basic** shows Overview, Buttons, Gestures, Pointer & Scrolling, LED ring
 (A+), Layers for programs, Profiles, Trackball Info, Firmware and Settings, with common actions as tiles, a search and

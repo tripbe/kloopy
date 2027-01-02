@@ -224,7 +224,8 @@ capability byte and still jumps at once.
 │  • Its other parts are mixins in files of their own (below)      │
 ├──────────────────────────────────────────────────────────────────┤
 │  Pages (pages.py: page list, modes; basic_ui.py,               │
-│  overview_page.py, basic_words.py, tour.py: basic mode)        │
+│  overview_page.py, basic_words.py, hints.py: basic mode;       │
+│  tour.py: the tour window)                                     │
 │  ├── shortcut_builder.py The "Shortcut…" page, KDE layer wizard   │
 │  ├── wheel_box.py       What a selected wheel does (A+)          │
 │  ├── button_menu.py     Right-click menu: copy, paste, swap      │

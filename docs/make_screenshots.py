@@ -133,10 +133,13 @@ n._log("DPI 900 → 1600")
 shot(n, "nano2-log.png")
 
 # the same window in basic mode
+from kloopy.hints import HINTS  # noqa: E402
+
 sm = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "basic"))
+sm.profile_store.update_ui_state(hints_done=[key for key, *_ in HINTS])
 sm.set_ui_mode("basic"); sm.resize(1300, 820); sm.show()
 sm.show_page("overview"); sm.start_page.offer.btn_later.click(); shot(sm, "basic-overview.png")
-sm.start_tour(); sm.tour_panel.show_step(4); shot(sm, "tour.png"); sm.tour_panel.btn_cancel.click()
+sm.start_tour(); sm.tour_window.show_step(4); shot(sm.tour_window, "tour.png"); sm.tour_window.close()
 sm.show_page("buttons"); sm._on_button_selected(3)
 shot(sm, "basic-buttons.png")
 sm.show_page("pointer")
