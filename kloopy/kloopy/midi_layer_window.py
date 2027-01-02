@@ -191,7 +191,8 @@ class MidiLayerMixin:
         controls = self._midi_controls()
         if controls is None or self.current_layer == self._base_layer():
             return
-        if not any(c is not None for c in controls.slots):
+        before = list(controls.slots)
+        if not any(c is not None for c in before):
             panel.add_midi_set("reaper")  # Volume, Pan, Scrub: a start; how they are sent is set under Controls
         cols = self._midi_layer_cols()
         layer = self.current_layer
@@ -203,11 +204,19 @@ class MidiLayerMixin:
         plan = [(col, code) for col, code in plan if self.keymap[layer][col] != code]
         lost = [(col, code) for col, code in plan if self.keymap[layer][col] not in (0, TRANSPARENT)]
         if lost and not self._ask_fill(layer, plan):
+            if controls.slots != before:
+                controls.slots[:] = before  # the set was only for this
+                panel._midi_changed()
             return
-        mark = len(self._undo_stack)
-        for col, code in plan:
-            self._write_single_keycode(layer, col, code)
-        del self._undo_stack[mark + 1:]  # one step back undoes the whole fill
+        outer, self._undo_stack = self._undo_stack, []
+        try:
+            for col, code in plan:
+                self._write_single_keycode(layer, col, code)
+        finally:
+            steps, self._undo_stack = self._undo_stack, outer
+            if steps:
+                self._push_undo(steps[0])  # the button map from before: one step back undoes the whole fill
+            self.btn_undo.setEnabled(bool(self._undo_stack))
         self._refresh_canvas_and_summary()
         self._report("The layer is filled. Change any row; “Test” sends a control for your program's MIDI learn.", 10000)
 

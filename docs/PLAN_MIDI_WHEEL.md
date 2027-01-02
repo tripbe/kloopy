@@ -22,7 +22,7 @@ A button picks the knob, the ball turns it: "Ball ↕: Volume" or "Ball ↔: Pan
 comes again or the layer is left; held and rolled, it ends with the release. Only one is on at a time, the other direction
 does nothing (so that Volume can't slip into Pan), and other buttons, such as Mute, go on working. "Ball: Scroll" does the
 same for scrolling. The gesture guide says which one is on. It needs no settings memory, and it is part of the option
-"MIDI controls". A page that shows a whole MIDI layer is to follow. LED colours per knob: later.
+"MIDI controls". The view "MIDI layer" on the page "MIDI controls" shows a whole layer. LED colours per knob: later.
 
 ## The request
 

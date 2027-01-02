@@ -142,6 +142,15 @@ sm.show_page("pointer")
 shot(sm, "basic-pointer.png")
 sm.close()
 
+# a MIDI layer, filled by "Suggest…"
+mw = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS, midi=True), store=ProfileStore(base_dir=tmp / "midi"))
+mw.resize(1300, 860); mw.show()
+mw.layer_combo.setCurrentIndex(3); mw.show_page("midi")
+mw.ask_fill = lambda _text: True
+mw.custom_fw_panel.midi_layer_view.btn_suggest.click()
+shot(mw, "midi-layer.png")
+mw.custom_fw_panel.mark_saved(); mw.close()
+
 from kloopy.github_dialog import GitHubFilesDialog  # noqa: E402
 from kloopy.preset_preview import PreviewContext  # noqa: E402
 

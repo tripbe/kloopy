@@ -119,6 +119,15 @@ the change is saved like any other. With a right-click, **Swap with** exchanges 
 and **Paste turning** take what turning does to the other wheel or another layer. Speed sliders are on the Pointer & Scrolling page, under Scroll
 Wheels.
 
+### MIDI layer (firmware "MIDI controls")
+
+![A MIDI layer: each button chooses what the ball does](screenshots/midi-layer.png)
+
+On one layer every button chooses what the ball does: press "Ball: Volume" and rolling it turns the volume in your music
+program, press it again and it moves the pointer. Hold and roll, and it ends when you let go. Each knob goes up and down or
+left and right. **Suggest…** fills the layer for a start, and **Test** sends a control for your program's "MIDI learn". The
+knobs, notes and values themselves are under **Controls**; the "?" explains them.
+
 ## Macros
 
 ![Macros page](screenshots/macros.png)

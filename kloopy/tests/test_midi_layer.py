@@ -45,6 +45,29 @@ class LayerBase(Base):
         self.win.ask_fill = run
         return seen
 
+    def test_one_undo_step_also_with_a_full_list(self):
+        self.win._write_single_keycode(LAYER, 0, 0x00D1)
+        for i in range(40):
+            self.win._write_single_keycode(LAYER, 1, 0x0004 + i)
+        before = [list(r) for r in self.win.keymap]
+        steps = len(self.win._undo_stack)
+        self.fill_question("Fill layer")
+        self.view.btn_suggest.click()
+        self.assertNotEqual(self.win.keymap, before)
+        self.assertEqual(len(self.win._undo_stack), steps)  # full: the oldest went
+        self.win._undo()
+        self.assertEqual(self.win.keymap, before)
+
+    def test_cancel_leaves_no_controls_behind(self):
+        slots = self.panel.cfg.midi.slots
+        slots[:] = [None] * len(slots)
+        self.win._write_single_keycode(LAYER, 0, 0x00D1)
+        before = [list(r) for r in self.win.keymap]
+        self.assertEqual(len(self.fill_question("Cancel")), 0)
+        self.view.btn_suggest.click()
+        self.assertEqual(self.win.keymap, before)
+        self.assertFalse(any(self.panel.cfg.midi.slots))
+
     def choose(self, row, text):
         combo = self.view.choices[row]
         i = combo.findText(text)

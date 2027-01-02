@@ -9,6 +9,8 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   leave the layer; hold it and roll, and it ends when you let go. For each button you choose rolling up and down or left
   and right, and the other direction does nothing. Another button switches straight to its own knob, or to scrolling.
   Needs the "MIDI controls" firmware of this version.
+- **New view "MIDI layer" on the page MIDI controls:** one list for each button of a layer, with **Suggest…** for a start,
+  **Test** for your program's MIDI learn, and how to get to the layer and back.
 - **Basic mode starts with an Overview page:** what every button, wheel and gesture does now, in plain words. A click leads
   to where it is changed.
 - Basic mode shows only the layers in use, with **Add a layer…** for an empty one, and says how to get to a layer and back.

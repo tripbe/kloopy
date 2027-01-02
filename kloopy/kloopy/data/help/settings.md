@@ -173,7 +173,15 @@ Music programs can be controlled over MIDI, the language of keyboards and mixers
 - **Note:** sounds while the button is held, like a piano key.
 - **Fixed value:** one value when you press and, if you like, another when you let go. For switches such as record or mute.
 
-**Turn a knob with the ball:** on any trackball, also those without a wheel.
+**A MIDI layer:** every button of one layer chooses what the ball does. This needs the firmware "MIDI controls" from 0.9.7 on.
+
+1. Choose a layer in the tabs, not the first one, and open **MIDI layer** on this page.
+2. Click **Suggest…** for a start, or choose for each button: **Ball: Volume**, **Ball: Scroll**, a note or a fixed value. If the layer has actions already, Kloopy shows what would change and asks.
+3. Keep a button with **Leave this layer**. "Ways out" and "Getting there" below say how you get off the layer and onto it.
+
+Press **Ball: Volume** and rolling the ball turns the volume. Press it again, or leave the layer, and the ball moves the pointer. Hold the button and roll, and it ends when you let go. Another button switches straight to its own knob. Beside each knob you choose **↕ up / down** or **↔ left / right**; the other direction does nothing. The gesture guide can show which knob is on.
+
+**Turn two knobs with the ball at once:** on any trackball, also those without a wheel.
 
 1. Choose the knob under **Ball ↕** (rolling up and down) or **Ball ↔** (left and right), or one for each.
 2. Give a button or gesture the action **MIDI ball (while held)** or **MIDI ball on / off**. Both are in the group "MIDI controls". While it is on, the ball turns the knobs instead of moving the pointer.

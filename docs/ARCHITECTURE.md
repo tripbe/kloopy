@@ -284,7 +284,8 @@ capability byte and still jumps at once.
 │  ├── panel_hardware.py  Pointer, sniper, drag scroll             │
 │  ├── panel_taphold.py   Tap / hold                               │
 │  ├── panel_midi.py      MIDI controls (midi_controls.py: the     │
-│  │                      model; midi_window.py: names, uses)    │
+│  │                      model; midi_window.py: names, uses;    │
+│  │                      midi_layer_*.py: the MIDI layer view)  │
 │  ├── panel_firmware.py  What runs on the trackball, files        │
 │  ├── build_dialog.py    Build & Flash: check, backup, flash      │
 │  ├── build_pages.py     Its three pages                          │
