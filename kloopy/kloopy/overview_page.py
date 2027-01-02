@@ -105,7 +105,7 @@ class OverviewPage(QWidget):
         at, below = 0, half
         for col, what, does in rows:
             label = QLabel(what)
-            b = QPushButton(does)
+            b = QPushButton(does.replace("&", "&&"))  # a name with "&" in it: no shortcut mark
             b.setAccessibleName(f"{what}: {does}".replace("\n", ", "))
             b.setToolTip("Change what it does")
             b.clicked.connect(lambda _on=False, c=col: self.buttonChosen.emit(c))
@@ -226,7 +226,7 @@ class OverviewMixin:
         base = self._base_layer()
         layer_line = "" if self.current_layer == base else (
             f"{basic_words.layer_word(self.current_layer)[0].upper()}{basic_words.layer_word(self.current_layer)[1:]}. "
-            + basic_words.layer_sentence(self.keymap, model, self._layer_key_cfg(), self.current_layer))
+            + basic_words.layer_sentence(self.keymap, model, self._layer_key_cfg(), self.current_layer)).strip()
         self.start_page.show_state(model.short_name, layer_line, self._start_rows(), gestures, line, facts)
 
     # ---- basic mode's layer tabs -------------------------------------------
@@ -265,9 +265,10 @@ class OverviewMixin:
         basic_words.set_layer_names(names)
         self.btn_add_layer.setVisible(basic and bool(self._spare_layers()))
         show = basic and self.layer_row.isVisibleTo(self) and self.page != "overview" and len(self.keymap) > 1
-        self.lbl_layer_words.setVisible(show)
         if show:
             self.lbl_layer_words.setText(basic_words.layer_sentence(
                 self.keymap, self.model, self._layer_key_cfg(), self.current_layer))
+        self.lbl_layer_words.setVisible(show and bool(self.lbl_layer_words.text()))
+        self.canvas.set_layer_word(names[self.current_layer] if basic and self.current_layer < len(names) else "")
 
 

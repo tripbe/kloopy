@@ -84,6 +84,16 @@ class OverviewTests(unittest.TestCase):
         win.start_page.fact_rows[-1][1].click()
         self.assertEqual(win.page, "profiles")
 
+    def test_an_ampersand_in_a_name_is_shown(self):
+        win = self.window()
+        win._set_layer_name(2, "Cut & Paste")
+        win.show_page("overview")
+        self.assertEqual(win.start_page.rows[7].text(), "Turn: scrolls sideways\nPress: Cut && Paste layer on / off")
+        self.assertIn("Cut & Paste layer on / off", win.start_page.rows[7].accessibleName())
+        self.assertEqual(win.canvas._layer_word, "Base")
+        win.set_ui_mode(EXPERT)
+        self.assertEqual(win.canvas._layer_word, "")
+
     def test_it_follows_a_change(self):
         win = self.window()
         win.keymap[0][1] = 0x00D3
@@ -146,7 +156,7 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(basic_name(0x7E41), "Up and down wheel: scroll or arrow keys")
         self.assertEqual(basic_name(0x7E43), "Scroll with the ball: hold, or press once")
         for code in basic_words.SETTING_LABELS:
-            self.assertLessEqual(max(len(line) for line in basic_button_label(code).split("\n")), 10, hex(code))
+            self.assertLessEqual(max(len(line) for line in basic_button_label(code).split("\n")), 8, hex(code))
 
     def test_ways_onto_a_layer(self):
         model = MODELS_BY_ID["adept"]
@@ -154,6 +164,16 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(basic_words.layer_ways(keymap, model, None, 1), ("hold button 4", "let go"))
         self.assertEqual(basic_words.layer_ways(keymap, model, None, 2), ("press button 6", "press button 6"))
         self.assertEqual(basic_words.layer_ways(keymap, model, None, 3), ("", ""))
+        for code, into, back in ((0x4104, "hold button 2", "let go"),  # layer-tap: A, and layer 1 while held
+                                 (0x5021, "hold button 2", "let go"),  # layer 1 with Ctrl
+                                 (0x5281, "press button 2", "it ends with the next press")):  # one-shot
+            keymap[0][3], keymap[0][1] = 0xD4, code
+            self.assertEqual(basic_words.layer_ways(keymap, model, None, 1), (into, back), hex(code))
+            self.assertNotIn("Nothing leads", basic_words.layer_sentence(keymap, model, None, 1))
+            self.assertIn("Custom 1 layer", basic_name(code))
+        keymap[0][1] = 0xD4
+        keymap[2][4] = 0x5203  # from the Control layer on to layer 3: a detour, not put into words
+        self.assertEqual(basic_words.layer_sentence(keymap, model, None, 3), "")
         keymap[2][5] = 0xD3  # the way back is gone
         self.assertEqual(basic_words.layer_sentence(keymap, model, None, 2),
                          "Get here: press button 6. Nothing leads back yet.")

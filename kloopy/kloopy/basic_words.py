@@ -13,7 +13,10 @@ from .custom_channel import (
     WHEEL_MODE_CUSTOM_KEYS, WHEEL_MODE_DISABLED, WHEEL_MODE_HORIZ_ARROWS, WHEEL_MODE_HORIZ_SCROLL, WHEEL_MODE_INHERIT,
     WHEEL_MODE_VERT_ARROWS, WHEEL_MODE_VERT_SCROLL, WHEEL_MODE_VOLUME,
 )
-from .keycodes import LAYER_DOWN, LAYER_UP, QK_MO, QK_TG, QK_TO, QK_TT
+from .keycodes import (
+    LAYER_DOWN, LAYER_UP, QK_LAYER_MOD_MAX, QK_LAYER_MOD_MIN, QK_LAYER_TAP_MAX, QK_LAYER_TAP_MIN, QK_MO, QK_OSL, QK_TG,
+    QK_TO, QK_TT, describe_keycode,
+)
 from .way_out import GESTURE_KEYS, TRANSPARENT, _Walk, base_layer
 
 # the eight directions of a flick, in the firmware's order (east first, then clockwise)
@@ -28,10 +31,12 @@ SETTING_KEYS = {
 }
 SETTING_LABELS = {
     0x7E40: "Other\nhand",
-    0x7E41: "↑ ↓ keys\non / off",
-    0x7E42: "← → keys\non / off",
+    0x7E41: "↑ ↓\nkeys",
+    0x7E42: "← →\nkeys",
     0x7E43: "Hold or\npress",
-    0x7E46: "LED\nbrightness",
+    0x7E46: "LED\nlight",
+    0x7E01: "Ball\nscroll",
+    0x7E45: "Ball\nscroll",
     0x0000: "Nothing",
     0x7E44: "Gestures\n(hold)",
     0x7E4A: "Scroll,\n2× locks",
@@ -54,9 +59,15 @@ def layer_word(layer: int) -> str:
 
 
 def _layer_key(code: int) -> Optional[Tuple[str, int]]:
-    for kind, first in (("to", QK_TO), ("hold", QK_MO), ("toggle", QK_TG), ("tap", QK_TT)):
+    """(how it switches, which layer) of a key that switches layers: "to", "hold", "toggle", "tap" (held, or
+    tapped to keep), "once" (for the next press), "hold+" (held, and a tap or modifiers of its own)."""
+    for kind, first in (("to", QK_TO), ("hold", QK_MO), ("toggle", QK_TG), ("tap", QK_TT), ("once", QK_OSL)):
         if first <= code < first + 0x20:
             return kind, code - first
+    if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        return "hold+", (code >> 8) & 0x0F
+    if QK_LAYER_MOD_MIN <= code <= QK_LAYER_MOD_MAX:
+        return "hold+", (code >> 5) & 0x0F
     return None
 
 
@@ -73,6 +84,12 @@ def layer_key_name(code: int) -> Optional[str]:
         return f"{word} while held"
     if kind == "tap":
         return f"{word} while held, tap to keep it"
+    if kind == "once":
+        return f"{word} for the next press"
+    if kind == "hold+":
+        if QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+            return f"{describe_keycode(code & 0xFF)}, and {word} while held"
+        return f"{word} while held, with {describe_keycode(code).split('+')[-1].strip(' )')}"
     return f"Go to the {word}"
 
 
@@ -83,8 +100,10 @@ def layer_key_label(code: int) -> Optional[str]:
         return None
     kind, layer = key
     name = _layers[layer] if 0 <= layer < len(_layers) and _layers[layer] else f"Layer {layer}"
-    return {"toggle": f"{name}\non / off", "hold": f"{name}\nwhile held", "tap": f"{name}\nwhile held"}.get(
-        kind, f"Go to\n{name}")
+    if kind == "hold+" and QK_LAYER_TAP_MIN <= code <= QK_LAYER_TAP_MAX:
+        return None  # its tap matters as much: the usual label has both
+    return {"toggle": f"{name}\non / off", "hold": f"{name}\nwhile held", "tap": f"{name}\nwhile held",
+            "hold+": f"{name}\nwhile held", "once": f"{name}\nonce"}.get(kind, f"Go to\n{name}")
 
 
 def wheel_turn_words(cfg, layer: int, right: bool, name_of=None) -> str:
@@ -143,7 +162,7 @@ def layer_ways(keymap: Sequence[Sequence[int]], model, cfg, layer: int) -> Tuple
     start = {base} - {0}
     into: List[str] = []
     back: List[str] = []
-    held = False
+    held = once = False
 
     def scan(on, find):
         for col in walk.buttons:
@@ -154,31 +173,55 @@ def layer_ways(keymap: Sequence[Sequence[int]], model, cfg, layer: int) -> Tuple
                 for code in walk.codes(on, [cell]):
                     flick = FLICKS[cell - model.gesture_cells_col]
                     find(code, f"flick {flick}", f"flick {flick}")
+            for code in walk.long_codes(on):
+                find(code, "make a long flick", "make a long flick")
         if {LAYER_UP, LAYER_DOWN} & set(walk.wheel_codes(on)):
             find(LAYER_UP, "turn a wheel", "turn a wheel")
 
     def find_in(code, press, hold):
-        nonlocal held
+        nonlocal held, once
         key = _layer_key(code)
         if code in (LAYER_UP, LAYER_DOWN) and layer in walk.used and layer >= walk.first:
             into.append(press)
         elif key and key[1] == layer:
-            if key[0] in ("hold", "tap"):
+            if key[0] in ("hold", "tap", "hold+"):
                 held = True
                 into.append(hold)
             else:
+                once = once or key[0] == "once"
                 into.append(press)
 
     def find_back(code, press, _hold):
         key = _layer_key(code)
-        if code in (LAYER_UP, LAYER_DOWN) or (key and (key == ("toggle", layer) or key[0] == "to" and key[1] != layer)):
+        if code in (LAYER_UP, LAYER_DOWN) or (key and (key == ("toggle", layer) or key[0] == "to" and key[1] in (0, base))):
             back.append(press)
 
     scan(start, find_in)
     scan(start | {layer}, find_back)
     if held and not back:
         back.append("let go")
-    return _join(into), _join(back)
+    if once and not back:
+        back.append("it ends with the next press")
+    return (_join(into) if into else ""), (_join(back) if back else "")
+
+
+def reachable(keymap: Sequence[Sequence[int]], model, cfg, layer: int) -> bool:
+    """Whether anything switches `layer` on, by any detour (as the ways-out check walks)."""
+    walk = _Walk(keymap, model, cfg)
+    seen, todo = set(), [frozenset({base_layer(model, cfg)} - {0})]
+    while todo:
+        state = todo.pop()
+        if state in seen:
+            continue
+        seen.add(state)
+        for held in (None, *range(1, len(keymap))):
+            if held is None or any(_layer_key(c) and _layer_key(c)[1] == held and _layer_key(c)[0] in ("hold", "tap", "hold+")
+                                   for c in walk.pressable(state)):
+                if held == layer:
+                    return True
+                todo += walk.steps(state, held)
+    return any(layer in s for s in seen) or any(
+        _layer_key(c) == ("once", layer) for s in seen for c in walk.pressable(s))
 
 
 def layer_sentence(keymap, model, cfg, layer: int) -> str:
@@ -187,8 +230,9 @@ def layer_sentence(keymap, model, cfg, layer: int) -> str:
     if layer == base:
         return "The layer your trackball starts on."
     into, back = layer_ways(keymap, model, cfg, layer)
-    if not into:
-        return "Nothing leads to this layer yet. Give a button on the first layer “Go to a layer…”."
+    if not into:  # a way there may be, by a detour or a key without words here: then rather say nothing
+        return "" if reachable(keymap, model, cfg, layer) else (
+            "Nothing leads to this layer yet. Give a button on the first layer “Go to a layer…”.")
     return f"Get here: {into}. " + (f"Back: {back}." if back else "Nothing leads back yet.")
 
 
