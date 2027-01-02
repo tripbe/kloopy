@@ -135,6 +135,8 @@ shot(n, "nano2-log.png")
 # the same window in basic mode
 sm = MainWindow(device=MockPloopyDevice(model=MODEL_APLUS), store=ProfileStore(base_dir=tmp / "basic"))
 sm.set_ui_mode("basic"); sm.resize(1300, 820); sm.show()
+sm.show_page("overview"); shot(sm, "basic-overview.png")
+sm.show_page("buttons"); sm._on_button_selected(3)
 shot(sm, "basic-buttons.png")
 sm.show_page("pointer")
 shot(sm, "basic-pointer.png")

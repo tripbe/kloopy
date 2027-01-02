@@ -142,7 +142,8 @@ On some Linux desktops, such as GNOME with Wayland, the ring can appear in anoth
 <!-- id: setting-missing -->
 ## I can't find a setting
 
-- **Basic mode shows only the common settings.** Switch to **Expert** at the top right. Switching changes nothing on the trackball.
+- **Basic mode shows only the common settings, and only the layers in use.** **Add a layer…** beside the tabs brings an empty
+  one. For everything else, switch to **Expert** at the top right. Switching changes nothing on the trackball.
 - **Some settings need Kloopy's firmware.** With Ploopy's original firmware you can change buttons, layers and macros, but not gestures, LED colours or pointer settings.
 - **Some need newer or other firmware.** Separate gestures for each layer need "Gestures per layer". A second drag action, and layers where the ball makes gestures, need "All features". Both are experimental and are on the **Firmware** page.
 - **Some need the hardware.** Only the A+ has an LED ring and magnetic wheels.

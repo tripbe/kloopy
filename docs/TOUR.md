@@ -7,9 +7,15 @@ preview (`kloopy --offline`), so they show a simulated trackball.
 
 ## Basic and expert mode
 
-![Basic mode](screenshots/basic-buttons.png)
+![Basic mode: the Overview page](screenshots/basic-overview.png)
 
-The list on the left holds the pages. **Basic** shows Buttons, Gestures, Pointer & Scrolling, LED ring
+**Overview** is the first page in Basic: what every button, wheel and gesture does now, in plain words. Click a line, the
+picture or a gesture to change it. The tabs above show only the layers in use, **Add a layer…** brings an empty one, and
+on the other pages a line under the tabs says how to get to the layer and back.
+
+![Buttons in basic mode](screenshots/basic-buttons.png)
+
+The list on the left holds the pages. **Basic** shows Overview, Buttons, Gestures, Pointer & Scrolling, LED ring
 (A+), Layers for programs, Profiles, Trackball Info, Firmware and Settings, with common actions as tiles, a search and
 sliders. **Expert** adds Macros
 and Tap / Hold, and every other setting and key code. The switch is at the top right and in

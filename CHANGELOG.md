@@ -9,6 +9,11 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   leave the layer; hold it and roll, and it ends when you let go. For each button you choose rolling up and down or left
   and right, and the other direction does nothing. Another button switches straight to its own knob, or to scrolling.
   Needs the "MIDI controls" firmware of this version.
+- **Basic mode starts with an Overview page:** what every button, wheel and gesture does now, in plain words. A click leads
+  to where it is changed.
+- Basic mode shows only the layers in use, with **Add a layer…** for an empty one, and says how to get to a layer and back.
+  Layers go by their names, and the A+'s setting buttons say what they do. Expert mode shows everything as before.
+- The names you give MIDI controls no longer end up in Kloopy's log when you put one on a button.
 
 ## 0.9.6 (2027-01-02)
 
