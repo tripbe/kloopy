@@ -48,9 +48,11 @@ class MidiWindowMixin:
         panel.midiBallButtonRequested.connect(self._choose_ball_button)
         panel.midi_ball_starts = self._midi_ball_starts
         # a button may have got a control on another page meanwhile
-        self.right_tabs.currentChanged.connect(lambda _i: self.page == "midi" and panel.refresh_midi())
+        self.right_tabs.currentChanged.connect(lambda _i: self.page == "midi" and (panel.refresh_midi(), self._show_midi_layer()))
         panel.midi_dead = lambda: list(dict.fromkeys(w.strip().rstrip(",") for _k, _c, w in self._dead_midi_uses()))
         panel.midiClearRequested.connect(self._clear_dead_midi)
+        panel.midiViewChanged = self._show_midi_layer
+        self._build_midi_layer()
 
     def _midi_controls(self) -> Optional[MidiControls]:
         """The controls as the page shows them; None without such firmware."""
@@ -72,6 +74,15 @@ class MidiWindowMixin:
             self._update_picker_context()
         if self.page == "midi" and controls is not None:
             self.custom_fw_panel._show_midi_use()  # a button may just have got one
+
+    def _midi_key_words(self, key_name: str) -> str:
+        """A MIDI key's label with the control's name, from the key's own name ("PKC_MIDI_1_UP"); for the status bar."""
+        code = next((c for c in self._midi_key_codes() if keycodes.format_keycode(c) == key_name), None)
+        return keycodes.describe_keycode(code) if code is not None else key_name
+
+    @staticmethod
+    def _midi_key_codes() -> range:
+        return range(midi_controls.FIRST_KEY, midi_controls.BALL_SCROLL)
 
     def _on_midi_edited(self) -> None:
         self._update_picker_context()

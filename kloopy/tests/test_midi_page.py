@@ -139,8 +139,11 @@ class PageTests(MidiBase):
                 self.assertFalse(isinstance(page, QScrollArea), where)
                 self.assertFalse(p.midi_scroll.horizontalScrollBar().isVisible(), where)
                 self.assertLessEqual(p.midi_page.minimumSizeHint().width(), 530 * wide_font(), where)
-                for btn in (p.btn_midi_done, p.btn_midi_cancel):
-                    self.assertEqual(btn.visibleRegion().boundingRect().size(), btn.size(), where)
+                for view in (0, 1):  # the MIDI layer, then the controls
+                    p.show_midi_view(view)
+                    self.app.processEvents()
+                    for btn in (p.btn_midi_done, p.btn_midi_cancel):
+                        self.assertEqual(btn.visibleRegion().boundingRect().size(), btn.size(), f"{where} {view}")
                 self.assertEqual(p.midi_list.visibleRegion().boundingRect().height(), p.midi_list.height(), where)
             p.discard_changes(["midi"])
         self.win.hide()
