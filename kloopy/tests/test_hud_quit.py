@@ -117,6 +117,9 @@ class GuideQuitTests(unittest.TestCase):
         self.assertEqual(asked, [])
 
     def test_a_silent_client_blocks_nothing(self):
+        limit = mock.patch.object(hud, "GUIDE_CLIENT_MS", 500)
+        limit.start()
+        self.addCleanup(limit.stop)
         _server, asked = self.listener()
         silent = self.client(close=False)
         self.spin(50)

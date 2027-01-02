@@ -964,6 +964,13 @@ class GuideCentreNameTests(unittest.TestCase):
         radius = ring.ring_size / 2 - 2
         self.assertLessEqual(boxes[0].bottom(), ring.ring_size / 2 + radius * 0.34)  # where the line starts
 
+    @staticmethod
+    def _changed(a, b):
+        """Where two pictures differ; only rows that do are looked at pixel by pixel."""
+        rows = [[bytes(i.constScanLine(y).asarray(i.bytesPerLine())) for y in range(i.height())] for i in (a, b)]
+        return [(x, y) for y in range(a.height()) if rows[0][y] != rows[1][y]
+                for x in range(a.width()) if a.pixel(x, y) != b.pixel(x, y)]
+
     def test_long_names_stay_in_the_middle(self):
         for style in ("disc", "labels", "pie"):
             for size, text_size in ((240, 150), (360, 100), (600, 150)):
@@ -982,8 +989,7 @@ class GuideCentreNameTests(unittest.TestCase):
                     ring._paint_centre_name = lambda *args, **kw: None
                     without = self._image(ring)
                     area = boxes[0].adjusted(-1, -1, 1, 1).toAlignedRect()
-                    changed = [(x, y) for x in range(size) for y in range(size)
-                               if with_name.pixel(x, y) != without.pixel(x, y)]
+                    changed = self._changed(with_name, without)
                     self.assertTrue(changed, (style, size))
                     self.assertTrue(all(area.contains(x, y) for x, y in changed), (style, size, name[:5]))
 

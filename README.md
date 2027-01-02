@@ -263,7 +263,7 @@ there when moving to a newer QMK.
 ## Tests
 
 ```bash
-cd kloopy && QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests
+cd kloopy && python tests/run_all.py
 ```
 
 ## License
