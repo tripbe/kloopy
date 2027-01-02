@@ -4,22 +4,24 @@ Kloopy started as a KDE Plasma app on Linux. The `cross-platform` branch (merged
 `main` on 2026-12-18) made it work on other desktops and on Windows and macOS. The firmware is the same everywhere: it runs on the
 trackball, so one `.uf2` file per trackball works whatever computer flashes it.
 
-Status as of 2027-01-01 (on `main`, Kloopy 0.9.6).
+Status as of 2027-01-02 (on `main`, Kloopy 0.9.6), from the test log below. "Round" is its number there. Not every version was tried
+by hand everywhere: on an Intel Mac the last one was 0.3.2 (round 13).
 
 | | Linux, KDE Plasma | Linux, GNOME / other | Windows 11 | macOS, Intel | macOS, Apple silicon |
 |---|---|---|---|---|---|
 | Unit tests (CI) | ✅ | ✅ | ✅ | ✅ Intel (`macos-15-intel`) | ✅ (`macos-15`, in the macOS app build) |
-| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+ | ✅ Adept (Intel, Big Sur): buttons, flashing, matrix | ✅ A+ (MacBook Air M1, macOS 26.7): reading, flashing, gesture guide; see round 14 |
-| Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (Adept on Big Sur) | ✅ hidapi (A+) |
-| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ button map (Adept) | ✅ button map, profile import (A+) |
+| Tested on real hardware | ✅ A+, Nano 2, Adept | ⬜ not yet | ✅ A+, Nano 2, Adept | ✅ Adept and A+ (Big Sur): buttons, flashing, matrix; rounds 9, 11 and 13 | ✅ A+ (MacBook Air M1, macOS 26.7): buttons, flashing, gesture guide; rounds 14, 16, 22 and 31 |
+| Find and read the trackball | ✅ `/dev/hidraw` | ✅ `/dev/hidraw` | ✅ hidapi | ✅ hidapi (Adept and A+ on Big Sur) | ✅ hidapi (A+) |
+| Button map, macros, profiles, settings | ✅ | ✅ (untested) | ✅ | ✅ button map (Adept, A+) | ✅ button map, macros restored after a flash, profile import (A+) |
 | Live Matrix Test, log, live watch | ✅ | ✅ (untested) | ✅ | ✅ (Adept) | ⬜ not tested yet |
-| Build firmware | ✅ | ✅ | ⬜ no QMK tools: use ready-made firmware | ⬜ not recommended on old Macs: use ready-made firmware | ⬜ not tested: use ready-made firmware |
-| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ✅ ready-made file with the 2 s hold; button-map restore fixed after 0.2.1, see round 9 | ✅ ready-made file with the 2 s hold, button map restored (A+, through a USB hub) |
+| Build firmware | ✅ | ✅ | ✅ in a container, with Docker Desktop ([BUILD_WINDOWS.md](BUILD_WINDOWS.md)) | ⬜ not tested: use ready-made firmware | ✅ with QMK's own installer ([BUILD_MACOS.md](BUILD_MACOS.md)); ⬜ in a container |
+| Flash firmware from the app | ✅ | ✅ (untested) | ✅ ready-made file, see notes | ✅ ready-made file with the 2 s hold; button map restored since the fixes of rounds 9 and 13 | ✅ ready-made file with the 2 s hold, button map and macros restored (A+) |
 | KDE mouse settings on Pointer & Scrolling (KWin per-device settings) | ✅ | hidden | hidden | hidden | hidden |
 | KDE layer Quick Setup, KDE shortcut presets (Assign → KDE Plasma) | ✅ | hidden | hidden | hidden | hidden |
 | Settings folder | `~/.config/kloopy` | `~/.config/kloopy` | `%APPDATA%\kloopy` | `~/Library/Application Support/kloopy` | `~/Library/Application Support/kloopy` |
 | Device access setup | udev rule | udev rule | none needed | none expected | none needed for reading and flashing |
-| On-screen gesture guide (`kloopy --hud`) | ✅ layer-shell, pointer via KWin | ⬜ GNOME Wayland: no layer-shell, placement not guaranteed | ✅ always-on-top window, tested with an A+ | ✅ accessory app (no Dock icon), tested with an Adept | ✅ tested with an A+ |
+| On-screen gesture guide (`kloopy --hud`) | ✅ layer-shell, pointer via KWin | ⬜ GNOME Wayland: no layer-shell, placement not guaranteed | ✅ always-on-top window, tested with an A+, a Nano 2 and an Adept | ✅ accessory app (no Dock icon), tested with an Adept | ✅ tested with an A+ |
+| MIDI controls (firmware with MIDI) | ✅ A+: a wheel in LMMS and Qtractor | ⬜ not yet | ✅ Adept: the ball in REAPER | ⬜ not yet | ✅ A+: volume in REAPER |
 | Installer / app bundle | `install-desktop.sh`, or the AppImage ([packaging/linux](../packaging/linux/README.md)) | same | ✅ `Kloopy-Setup.exe` ([packaging/windows](../packaging/windows/README.md)) | ✅ `Kloopy.app` + `.dmg` ([packaging/macos](../packaging/macos/README.md)), built and reads an Adept on Big Sur; the downloaded release app runs after right-click → Open | ✅ native `Kloopy.app` + `Kloopy-<version>-macos-arm64.dmg`, no Rosetta needed; since 0.4.0 |
 
 ## How it differs per system
@@ -61,7 +63,7 @@ python kloopy/bin/kloopy                           # the app
 Flashing from the app asks you to confirm on the trackball (hold any button for 2 seconds);
 firmware built with the "Bootloader jump" option off needs the manual steps instead.
 
-Computers without the QMK tools can't build firmware, but they can flash it. The first step of
+Computers without the QMK tools or a container can't build firmware, but they can flash it. The first step of
 Kloopy's firmware window offers:
 
 - **Ready-made by Kloopy**: the file for the selected trackball in
@@ -133,7 +135,8 @@ second A+ that came with stock firmware:
   Windows 11 names for its shortcuts and a Windows 11 gesture set (branch `gesture-hud`). Any
   shortcut can still be assigned via Keyboard Keys or the Shortcut… page.
 - Building firmware with custom options on Windows/macOS: the firmware manager can now
-  build in a QMK container (Docker Desktop / Podman) or with GitHub Actions; the
+  build in a QMK container (Docker Desktop / Podman) or with GitHub Actions. The
+  QMK tools are also tested on Apple silicon ([BUILD_MACOS.md](BUILD_MACOS.md)). The
   container is tested on Linux and Windows ([BUILD_WINDOWS.md](BUILD_WINDOWS.md)), not yet on macOS, and the
   GitHub Actions method needs `build-recipe.yml` on
   the default branch (`main`, since 2026-12-18).
