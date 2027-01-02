@@ -207,3 +207,77 @@ class BallKnobTests(_MidiBase, unittest.TestCase):
         dev.simulate_ball_mode(0)
         self.deliver()
         self.assertEqual(self.ring.message, "")  # the older modes say nothing when they end
+
+
+class KnobWheelsTests(unittest.TestCase):
+    """While the ball turns a knob, the A+'s wheels can turn two others: the message names them."""
+
+    def setUp(self):
+        from kloopy.devices import MODEL_APLUS
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        p = mock.patch("kloopy.profiles.default_config_dir", lambda: self.base)
+        p.start()
+        self.addCleanup(p.stop)
+        self.dev = MockPloopyDevice(model=MODEL_APLUS, midi=True)
+        self.client = cc.CustomChannelClient(self.dev.xfer)
+        self.client.probe_telemetry()  # has_knob_wheels: the wheels are written too
+        self.controls = mc.MidiControls()
+        for i in range(4):
+            self.controls.slots[i] = mc.MidiControl(mc.KNOB, 1, 20 + i)
+        self.write({0: (1, 2), 3: (None, 2)})
+        MacroNames(self.base, mc.MIDI_NAMES_FILE).set(MODEL_APLUS.model_id, {0: "Master", 1: "Gain", 2: "Attack"})
+        self.ring = hud.GestureRing("window", 300)
+        self.addCleanup(self.ring.deleteLater)
+
+        def open_devices(known):
+            if "k" in known:
+                return []
+            link = hud.DeviceLink(self.dev, "k")
+            return [link] if link.start() else []
+
+        self.ctl = hud.HudController(self.ring, FakeCursor(), hud.HudSettings(delay_ms=0),
+                                     open_devices=open_devices, present_keys=lambda: {"k"})
+        self.addCleanup(self.ctl.stop)
+        self.ctl.scan()
+        self.link = self.ctl.links["k"]
+
+    def write(self, pairs):
+        wheels = [(None, None)] * mc.CONTROLS
+        for knob, pair in pairs.items():
+            wheels[knob] = pair
+        self.controls.wheels = mc.KnobWheels(wheels)
+        self.client.write_midi(self.controls)
+
+    def knob(self, index):
+        self.dev.simulate_ball_knob(index)
+        for ev in self.link.poll():
+            self.ctl.handle(self.link, ev)
+
+    def test_both_wheels(self):
+        self.assertTrue(self.client.probe_telemetry().has_knob_wheels)
+        self.knob(0)
+        self.assertEqual(self.ring.message, "Ball ↕: Master\nWheels: Gain · Attack")
+        self.ring.grab()  # two lines paint
+
+    def test_one_wheel_says_which(self):
+        self.knob(3)
+        self.assertEqual(self.ring.message, "Ball ↕: MIDI 4\nRight wheel: Attack")
+
+    def test_without_partners_as_before(self):
+        self.knob(1)
+        self.assertEqual(self.ring.message, "Ball ↕: Gain")
+
+    def test_the_tooltip(self):
+        from PyQt6.QtWidgets import QApplication
+        tray = hud.HudTray(self.ctl, self.base / "hud.json", QApplication.instance())
+        self.addCleanup(tray.icon.hide)
+        self.knob(0)
+        self.assertIn("Ball ↕: Master, Wheels: Gain · Attack", tray.tooltip(self.ctl.settings))
+
+    def test_names_never_logged(self):
+        with self.assertLogs("kloopy.hud", level="DEBUG") as logs:
+            self.knob(0)
+            hud.log.debug("end")
+        self.assertFalse(any("Gain" in line or "Master" in line for line in logs.output))

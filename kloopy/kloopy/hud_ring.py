@@ -998,8 +998,17 @@ class GestureRing(QWidget):
         font.setPointSizeF(max(10.0, size / 26) * self.text_scale)
         font.setBold(True)
         fm = QFontMetricsF(font)
-        text = fm.elidedText(self.message, Qt.TextElideMode.ElideRight, size * 0.95)
+        first, _, more = self.message.partition("\n")  # a second line, smaller (the wheels' knobs)
+        text = fm.elidedText(first, Qt.TextElideMode.ElideRight, size * 0.95)
         w, h = fm.horizontalAdvance(text) + fm.height() * 1.4, fm.height() * 1.8
+        small = QFont(font)
+        small.setBold(False)
+        small.setPointSizeF(font.pointSizeF() * 0.85)
+        sfm = QFontMetricsF(small)
+        more = sfm.elidedText(more, Qt.TextElideMode.ElideRight, size * 0.95) if more else ""
+        if more:
+            w = max(w, sfm.horizontalAdvance(more) + fm.height() * 1.4)
+            h += sfm.height()
         box = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
         # without a layer colour a thin outline, so a light pill shows on a light window too
         p.setPen(QPen(self.border_color, max(2.0, size / 120)) if self.border_color is not None
@@ -1008,7 +1017,13 @@ class GestureRing(QWidget):
         p.drawRoundedRect(box, h / 2, h / 2)
         p.setPen(t.text)
         p.setFont(font)
-        p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+        if not more:
+            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+        else:
+            top = box.top() + (h - fm.height() - sfm.height()) / 2
+            p.drawText(QRectF(box.left(), top, w, fm.height()), int(Qt.AlignmentFlag.AlignCenter), text)
+            p.setFont(small)
+            p.drawText(QRectF(box.left(), top + fm.height(), w, sfm.height()), int(Qt.AlignmentFlag.AlignCenter), more)
         p.end()
 
     def _paint_hint(self, p: QPainter) -> None:

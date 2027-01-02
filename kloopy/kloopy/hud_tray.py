@@ -49,6 +49,29 @@ def ball_mode_text(link) -> tuple:
 STAYS = "the same button ends it, or leaving the layer"
 
 
+def wheels_text(link) -> str:
+    """While the ball turns a knob: what the A+'s wheels turn meanwhile ("Wheels: Gain · Attack",
+    "Left wheel: Gain"), "" when neither has a partner (they do what the layer says)."""
+    from .custom_channel import BALL_KNOB
+
+    controls = getattr(link, "midi_named", None) or getattr(link, "midi_controls", None)
+    wheels = getattr(controls, "wheels", None) if controls is not None else None
+    if getattr(link, "ball_mode", 0) != BALL_KNOB or wheels is None:
+        return ""
+    left, right = wheels.turns(getattr(link, "ball_knob", 0), controls)
+
+    def name(i: int) -> str:
+        c = controls.slots[i]
+        return (c.name if c is not None else "") or f"MIDI {i + 1}"
+    if left is not None and right is not None:
+        return f"Wheels: {name(left)} · {name(right)}"
+    if left is not None:
+        return f"Left wheel: {name(left)}"
+    if right is not None:
+        return f"Right wheel: {name(right)}"
+    return ""
+
+
 # ---------------------------------------------------------------------------
 # Tray
 # ---------------------------------------------------------------------------
@@ -304,6 +327,8 @@ class HudTray(QObject):
         links = getattr(self._ctl, "links", {})
         for other in (v for v in links.values() if v is not None and getattr(v, "ball_mode", 0)):
             what, ends = ball_mode_text(other)
+            wheels = wheels_text(other)
+            what = f"{what}, {wheels}" if wheels else what
             text += f"\n{link_label(links, other)}: {what}" + ("" if what.startswith("Ball ") else " on") + \
                 (f" ({ends})" if ends else "")
         link = self._followed_link()

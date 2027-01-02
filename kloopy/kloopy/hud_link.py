@@ -133,6 +133,7 @@ class DeviceLink:
         self._canvas = None  # the trackball drawn for the panel's picture, made once
         self.midi_controls = None  # midi_controls.MidiControls, read with the labels (firmware with MIDI)
         self.midi_labels: Dict[int, str] = {}  # MIDI key -> "Volume ▲", for this trackball only
+        self.midi_named = None  # the controls with the names kept on this computer
         self.drag_keys: List[int] = []  # extras.drag_action_keys, read with the MIDI controls
         # button messages (button_messages.py): the user's texts, the Tap / Hold slots their
         # buttons use, and whether any button ends "Gestures on / off" (and where not)
@@ -362,6 +363,7 @@ class DeviceLink:
             if c is not None:
                 c.name = ""
         named = midi_controls.with_names(controls, names)
+        self.midi_named = named  # with the names kept on this computer: the wheels' knobs in the message
         # the drag action's two keys are "MIDI ball …" while it sends MIDI, as in Kloopy's picture
         self.midi_labels = {**midi_controls.key_labels(named), **midi_controls.ball_labels(self.drag_keys, named)}
 

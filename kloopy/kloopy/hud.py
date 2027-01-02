@@ -910,6 +910,10 @@ class HudController(QObject):
 
         what, ends = ball_mode_text(link)
         text = what if what.startswith("Ball") else f"{what} on" + (f": {ends}" if ends else "")
+        from .hud_tray import wheels_text
+
+        wheels = wheels_text(link)  # the A+'s wheels turning other knobs meanwhile
+        text = f"{text}\n{wheels}" if wheels else text
         self._show_message(text, None, BALL_MESSAGE_MS, link)
 
     def _show_layer(self, link: DeviceLink, layer: int) -> None:
