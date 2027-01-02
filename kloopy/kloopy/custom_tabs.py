@@ -70,6 +70,7 @@ class CustomFirmwarePanel(
     midiUseRequested = pyqtSignal(str, int)  # "wheel:left", "wheel:right", "buttons" or "gestures"; the control
     midiTurnRequested = pyqtSignal(str, int)  # "wheel:left", "wheel:right", "ball:up", "ball:left"; the knob, -1 = none
     midiBallButtonRequested = pyqtSignal()  # choose the button that makes the ball turn the knobs
+    midiMonitorRequested = pyqtSignal()  # the window that shows what the trackball sends
     midiRemoveRequested = pyqtSignal(int)  # the window looks first where it is used
     midiClearRequested = pyqtSignal()  # set what points to a missing control to "nothing"
     assignTabRequested = pyqtSignal()  # "← Back to Buttons" on the Tap / Hold page

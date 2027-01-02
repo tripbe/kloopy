@@ -46,6 +46,7 @@ class MidiWindowMixin:
         panel.midiRemoveRequested.connect(self._remove_midi)
         panel.midiTurnRequested.connect(self._turn_midi)
         panel.midiBallButtonRequested.connect(self._choose_ball_button)
+        panel.midiMonitorRequested.connect(self._open_midi_monitor)
         panel.midi_ball_starts = self._midi_ball_starts
         # a button may have got a control on another page meanwhile
         self.right_tabs.currentChanged.connect(lambda _i: self.page == "midi" and (panel.refresh_midi(), self._show_midi_layer()))

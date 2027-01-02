@@ -36,6 +36,7 @@ from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
 from .gesture_icons import GestureIconsMixin
 from .midi_layer_window import MidiLayerMixin
+from .midi_monitor import MidiMonitorMixin
 from .midi_window import MidiWindowMixin
 from .overview_page import OverviewMixin
 from .tour import TourMixin
@@ -114,7 +115,7 @@ class MainWindow(
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, TourMixin, HintsMixin, GuardRailsMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, MidiMonitorMixin, OverviewMixin, TourMixin, HintsMixin, GuardRailsMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -582,6 +583,9 @@ class MainWindow(
         act_test = QAction("Button test", self)
         act_test.triggered.connect(self._open_button_test)
         self.view_menu.addAction(act_test)
+        act_monitor = self.act_midi_monitor = QAction("MIDI monitor…", self)
+        act_monitor.triggered.connect(self._open_midi_monitor)
+        self.view_menu.addAction(act_monitor)
         self.view_menu.addSeparator()
         help_menu = submenu(self.menuBar(), "&Help")
         act_help = QAction("Kloopy &Help", self)
@@ -1802,6 +1806,7 @@ class MainWindow(
             event.ignore()
             return
         self._close_button_test()
+        self._close_midi_monitor()  # lets go of the MIDI input
         self._end_tour()  # its window wouldn't stand alone
         self.info_page.stop()
         if to_tray:
