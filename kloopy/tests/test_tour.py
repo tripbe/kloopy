@@ -250,6 +250,27 @@ class TourTests(unittest.TestCase):
         self.assertNotIn("Button 2", win.tour_window.text.text())
         self.assertEqual(self.lit(win), [0, 2, 4, 5, 6])
 
+    def test_closing_the_main_window_closes_it(self):
+        win = self.window()
+        win.start_tour()
+        win.close()
+        self.assertFalse(win.tour_window.isVisible())
+        self.assertFalse(win._tour_on)
+
+    def test_a_moving_picture_keeps_its_height_and_the_last_page_its_words(self):
+        win = self.window(own=False)
+        win.start_tour()
+        tour = win.tour_window
+        tour.show_step(1)
+        self.app.processEvents()
+        picture = tour.movie.picture
+        self.assertGreaterEqual(picture.height(), picture.minimumHeight())  # not under its caption and button
+        self.assertLessEqual(picture.geometry().bottom(), tour.movie.btn_play.geometry().top())
+        tour.show_step(len(tour.steps) - 1)
+        self.app.processEvents()
+        for link in tour.links:
+            self.assertLessEqual(link.fontMetrics().horizontalAdvance(link.text()) + 34, link.width(), link.text())
+
     def test_in_expert_mode_it_comes_from_the_help_menu(self):
         win = self.window(mode=EXPERT)
         win.show_page("leds")

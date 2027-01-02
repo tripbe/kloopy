@@ -167,7 +167,7 @@ def steps(t: Trackball) -> List[Step]:
     links = [(f"{title(page)}: {what}", page) for page, what in (
         ("buttons", "change what a button does"),
         *((("gestures", "choose your own gestures"), ("pointer", "the pointer's speed, and how it scrolls")) if t.own
-          else (("firmware", "what Kloopy's firmware adds: your own gestures, speeds and colours"),)),
+          else (("firmware", "what Kloopy's firmware adds"),)),
     ) if page in t.pages]
     out.append(Step("next", "That was the tour",
                     ("Everything you saw can be changed." if t.own else
@@ -182,6 +182,7 @@ QT_BUTTONS = {Qt.MouseButton.LeftButton: 0x00D1, Qt.MouseButton.RightButton: 0x0
               Qt.MouseButton.BackButton: 0x00D4, Qt.MouseButton.ForwardButton: 0x00D5}
 CLICK_WORDS = {0x00D1: "Left click", 0x00D2: "Right click", 0x00D3: "Middle click", 0x00D4: "Back", 0x00D5: "Forward"}
 PICTURE_SIZE = (400, 430)
+MOVIE_HEIGHT = 250  # a moving picture wants 190 of it, its caption and button the rest
 WINDOW_STYLE = """
 QDialog#tour { background: palette(base); }
 QLabel#tourTitle { font-size: 24pt; font-weight: 600; }
@@ -339,7 +340,7 @@ class TourWindow(QDialog):
             self.movie = None
         if step.picture is not None:
             self.movie = Movie(step.picture())
-            self.movie.setFixedHeight(200)
+            self.movie.setFixedHeight(MOVIE_HEIGHT)
             self._movie_slot.addWidget(self.movie)
         self.lbl_try.setText(f"Try it: {step.try_it}" if step.try_it else "")
         self.lbl_try.setVisible(bool(step.try_it))

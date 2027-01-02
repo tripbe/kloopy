@@ -39,7 +39,11 @@ class HintTests(unittest.TestCase):
         self.assertFalse(bar.isVisible())  # the Overview has none
         win.show_page("buttons")
         self.assertTrue(bar.isVisible())
-        self.assertIn("Keep a left click somewhere: the two small top buttons", bar.label.text())
+        self.assertIn("Keep a left click somewhere. Back and Forward fit well", bar.label.text())
+        win.show_page("gestures")  # locked there: nothing about changing one
+        if bar.isVisible():
+            self.assertNotIn("To change one", bar.label.text())
+        win.show_page("buttons")
         self.assertFalse(bar.btn_go.isVisible())
         bar.btn_done.click()
         self.assertIn("need Kloopy's firmware", bar.label.text())  # the page's next one
