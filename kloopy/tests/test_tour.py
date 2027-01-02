@@ -169,6 +169,34 @@ class TourTests(unittest.TestCase):
         win.start_tour()
         self.assertEqual(self.keys(win), ["scroll", "stuck", "next"])
 
+    def test_a_preview_and_its_end_both_end_it(self):
+        win = self.window()
+        profile = win._full_profile("x")
+        win.start_tour()
+        win.tour_panel.show_step(4)
+        self.assertTrue(win.open_preview(profile, Path("x.json")))
+        self.assertFalse(win._tour_on)
+        self.assertEqual((self.lit(win), win.page), ([], "changes"))
+        win.start_tour()  # in the preview: its own steps
+        self.assertTrue(win._tour_on)
+        win._leave_preview()
+        self.assertFalse(win._tour_on)
+        self.assertFalse(win.tour_panel.isVisible())
+        self.assertEqual(self.lit(win), [])
+
+    def test_unplugged_ends_it(self):
+        win = self.window()
+        win.start_tour()
+        win.tour_panel.show_step(4)
+        win._no_trackball = True  # as reconnect_device() sets it for a real one
+        win._refresh_model_specific_ui()
+        win._refresh_canvas_and_summary()
+        self.assertFalse(win._tour_on)
+        self.assertFalse(win.tour_panel.isVisible())
+        self.assertEqual(self.lit(win), [])
+        win.start_tour()  # nothing to show
+        self.assertFalse(win._tour_on)
+
     def test_another_layers_tab_takes_the_lights_off(self):
         win = self.window()
         win.start_tour()

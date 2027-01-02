@@ -13,6 +13,9 @@ All releases are pre-releases. Downloads and full notes: [Releases page](https:/
   **Test** for your program's MIDI learn, and how to get to the layer and back.
 - **Basic mode starts with an Overview page:** what every button, wheel and gesture does now, in plain words. A click leads
   to where it is changed.
+- **A tour of your trackball:** step by step, with the buttons in question lit in the picture: buttons, scrolling with the
+  ball, wheels, gestures, the Control layer, and what to do when nothing works. It describes your trackball as it is set up
+  and changes nothing. Offered once on the Overview page, and always in the Help menu.
 - Basic mode shows only the layers in use, with **Add a layer…** for an empty one, and says how to get to a layer and back.
   Layers go by their names, and the A+'s setting buttons say what they do. Expert mode shows everything as before.
 - The names you give MIDI controls no longer end up in Kloopy's log when you put one on a button.

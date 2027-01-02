@@ -15,6 +15,12 @@ on the other pages a line under the tabs says how to get to the layer and back.
 
 ![Buttons in basic mode](screenshots/basic-buttons.png)
 
+![The tour: the buttons of a step are lit](screenshots/tour.png)
+
+**Take the tour** on that page, or **Tour of Your Trackball** in the Help menu, explains your trackball step by step: its
+buttons, scrolling, wheels, gestures and the Control layer, as they are set up now. It changes nothing, and **Cancel tour**
+is there at every step.
+
 The list on the left holds the pages. **Basic** shows Overview, Buttons, Gestures, Pointer & Scrolling, LED ring
 (A+), Layers for programs, Profiles, Trackball Info, Firmware and Settings, with common actions as tiles, a search and
 sliders. **Expert** adds Macros
