@@ -503,7 +503,7 @@ class PagesMixin:
         if key == "changes":
             return self._preview is not None
         if key == "overview":
-            return self.ui_mode == BASIC
+            return self.ui_mode == BASIC or self._tour_on  # expert mode: only for the tour
         if key == "firmware" and self.model.experimental and self.ui_mode != EXPERT:
             return self._has_custom_fw  # not tested there: basic mode doesn't offer it
         if key == "pointer":

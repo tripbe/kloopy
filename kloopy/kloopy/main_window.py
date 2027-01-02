@@ -38,6 +38,7 @@ from .gesture_icons import GestureIconsMixin
 from .midi_layer_window import MidiLayerMixin
 from .midi_window import MidiWindowMixin
 from .overview_page import OverviewMixin
+from .tour import TourMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -111,7 +112,7 @@ class MainWindow(
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, TourMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -587,6 +588,9 @@ class MainWindow(
         act_training = QAction("&Training…", self)
         act_training.triggered.connect(self._open_training)
         help_menu.addAction(act_training)
+        act_tour = QAction("Tour of Your Track&ball", self)
+        act_tour.triggered.connect(self.start_tour)
+        help_menu.addAction(act_tour)
         help_menu.addSeparator()
         act_about = QAction("&About Kloopy", self)
         act_about.setMenuRole(QAction.MenuRole.AboutRole)  # macOS: in the app menu

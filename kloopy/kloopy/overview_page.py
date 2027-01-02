@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBox
 from . import basic_words
 from .basic_ui import TILE_STYLE, WrappedLabel, basic_name, heading, muted
 from .gesture_compass import GestureCompassWidget
+from .tour import TourOffer, TourPanel
 from .way_out import GESTURE_KEYS, TRANSPARENT
 
 BASIC = "basic"
@@ -30,9 +31,24 @@ class OverviewPage(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        v = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.tour = TourPanel()  # in place of the page, while the tour runs
+        self.tour.hide()
+        outer.addWidget(self.tour)
+        self.body = QWidget()
+        outer.addWidget(self.body)
+        v = QVBoxLayout(self.body)
+        self.offer = TourOffer()
+        self.offer.hide()
+        v.addWidget(self.offer)
+        top = QHBoxLayout()
         self.title = heading("")
-        v.addWidget(self.title)
+        top.addWidget(self.title, stretch=1)
+        self.btn_tour = self._link("Take the tour", lambda: None)
+        self.btn_tour.setToolTip("What the buttons, the ball and the layers do, step by step. It changes nothing")
+        top.addWidget(self.btn_tour)
+        v.addLayout(top)
         self.lbl_intro = muted("")
         self.lbl_intro.setWordWrap(True)
         v.addWidget(self.lbl_intro)
@@ -83,6 +99,10 @@ class OverviewPage(QWidget):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.clicked.connect(then)
         return b
+
+    def show_tour(self, on: bool) -> None:
+        self.tour.setVisible(on)
+        self.body.setVisible(not on)
 
     def show_state(self, name: str, layer_line: str, rows: Sequence[Tuple[int, str, str]],
                    gestures: Optional[Tuple[Sequence[int], bool]], gesture_line: str,
@@ -146,6 +166,7 @@ class OverviewMixin:
         self.start_page.buttonChosen.connect(self._start_to_button)
         self.start_page.gestureChosen.connect(self._start_to_gesture)
         self.start_page.pageChosen.connect(self.show_page)
+        self._build_tour()
         return self.start_page
 
     def _start_to_button(self, col: int) -> None:
@@ -228,6 +249,9 @@ class OverviewMixin:
             f"{basic_words.layer_word(self.current_layer)[0].upper()}{basic_words.layer_word(self.current_layer)[1:]}. "
             + basic_words.layer_sentence(self.keymap, model, self._layer_key_cfg(), self.current_layer)).strip()
         self.start_page.show_state(model.short_name, layer_line, self._start_rows(), gestures, line, facts)
+        self.start_page.offer.setVisible(self._tour_wanted())
+        self.start_page.btn_tour.setVisible(not self._tour_wanted())
+        self._tour_light()
 
     # ---- basic mode's layer tabs -------------------------------------------
     _added_layers: Set[int] = set()  # empty layers the user asked for, until the window closes
