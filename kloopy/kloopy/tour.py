@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import basic_words
@@ -243,9 +243,15 @@ class TourWindow(QDialog):
         self.lead.setObjectName("tourLead")
         self.lead.setTextFormat(Qt.TextFormat.PlainText)
         v.addWidget(self.lead)
+        lists = QHBoxLayout()  # a long list stands in two columns
+        lists.setSpacing(18)
         self.text = WrappedLabel("")
         self.text.setTextFormat(Qt.TextFormat.PlainText)
-        v.addWidget(self.text)
+        lists.addWidget(self.text, stretch=1)
+        self.text2 = WrappedLabel("")
+        self.text2.setTextFormat(Qt.TextFormat.PlainText)
+        lists.addWidget(self.text2, stretch=1)
+        v.addLayout(lists)
         self._movie_slot = QVBoxLayout()
         v.addLayout(self._movie_slot)
         self.movie: Optional[Movie] = None
@@ -331,8 +337,13 @@ class TourWindow(QDialog):
         self.title.setText(step.title)
         lead, _, rest = step.text.partition("\n")
         self.lead.setText(lead)
-        self.text.setText(rest)
+        lines = rest.split("\n") if rest else []
+        short = len(lines) > 6 and all(len(line) < 34 for line in lines)
+        half = (len(lines) + 1) // 2 if short else len(lines)
+        self.text.setText("\n".join(lines[:half]))
         self.text.setVisible(bool(rest))
+        self.text2.setText("\n".join(lines[half:]))
+        self.text2.setVisible(short)
         if self.movie is not None:
             self._movie_slot.removeWidget(self.movie)
             self.movie.setParent(None)
@@ -364,6 +375,18 @@ class TourWindow(QDialog):
         self.btn_next.setText("Done" if last else "Continue")
         self.btn_cancel.setVisible(not last)
         self.stepShown.emit(self.index)
+        self.fit()
+
+    def fit(self) -> None:
+        """A step with more words than the window has room for (a larger font, a long list): the window grows."""
+        self.layout().activate()
+        need = self.layout().minimumSize()
+        if need.height() > self.height() or need.width() > self.width():
+            self.resize(max(self.width(), need.width()), max(self.height(), need.height()))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self.fit)  # wrapped labels know their height only at their new width
 
     def heard(self, text: str) -> None:
         self.lbl_heard.setText(text)

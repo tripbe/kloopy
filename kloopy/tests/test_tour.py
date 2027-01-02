@@ -14,6 +14,7 @@ from tests_support import qt_app  # noqa: E402
 
 from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from kloopy.devices import MODELS_BY_ID  # noqa: E402
 from kloopy.hid_device import MockPloopyDevice  # noqa: E402
@@ -89,6 +90,7 @@ class TourTests(unittest.TestCase):
         self.assertEqual(self.lit(win), [6])
         self.assertIn("Hold the left wheel, flick the ball", tour.lead.text())
         self.assertIn("• Up: play or pause music", tour.text.text())  # from Ploopy's sheet
+        self.assertIn("• Up-left: undo", tour.text2.text())  # eight lines: two columns
         self.assertIn("music should stop", tour.lbl_try.text())
         tour.btn_next.click()
         self.assertEqual((tour.picture._layer, self.lit(win)), (2, [1, 2, 3, 4, 5]))  # the window's picture goes there
@@ -270,6 +272,35 @@ class TourTests(unittest.TestCase):
         self.app.processEvents()
         for link in tour.links:
             self.assertLessEqual(link.fontMetrics().horizontalAdvance(link.text()) + 34, link.width(), link.text())
+
+    def test_nothing_in_a_step_lies_on_something_else(self):
+        for model, own in (("aplus", False), ("aplus", True), ("adept", False), ("adept", True), ("nano2", True)):
+            for larger in (False, True):
+                win = self.window(model, own)
+                tour = win.tour_window
+                if larger:  # as the fonts of other systems are
+                    font = tour.font()
+                    font.setPointSizeF(font.pointSizeF() * 1.25)
+                    tour.setFont(font)
+                win.start_tour()
+                for index, step in enumerate(tour.steps):
+                    tour.show_step(index)
+                    for _ in range(3):
+                        self.app.processEvents()
+                    parts = [w for w in (tour.title, tour.lead, tour.text, tour.text2, tour.lbl_try, tour.lbl_heard,
+                                         tour.lbl_note, tour.dots, tour.btn_next, tour.btn_back, tour.btn_cancel,
+                                         tour.picture, *tour.links,
+                                         *((tour.movie.picture, tour.movie.caption, tour.movie.btn_play)
+                                           if tour.movie is not None else ()))
+                             if w.isVisible()]
+                    rects = [(w, w.rect().translated(w.mapTo(tour, w.rect().topLeft()))) for w in parts]
+                    name = lambda w: w.text()[:30] if isinstance(w, (QLabel, QPushButton)) else type(w).__name__  # noqa: E731
+                    for n, (a, ra) in enumerate(rects):
+                        self.assertTrue(tour.rect().contains(ra), (model, own, larger, step.key, a.objectName()))
+                        self.assertGreaterEqual(a.height(), a.minimumHeight())
+                        for b, rb in rects[n + 1:]:
+                            self.assertFalse(ra.intersects(rb), (model, own, larger, step.key, name(a), ra, name(b), rb))
+                tour.close()
 
     def test_in_expert_mode_it_comes_from_the_help_menu(self):
         win = self.window(mode=EXPERT)
