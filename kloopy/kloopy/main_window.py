@@ -40,6 +40,7 @@ from .midi_window import MidiWindowMixin
 from .overview_page import OverviewMixin
 from .tour import TourMixin
 from .hints import HintsMixin
+from .guard_rails import GuardRailsMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -113,7 +114,7 @@ class MainWindow(
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, TourMixin, HintsMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, MidiLayerMixin, OverviewMixin, TourMixin, HintsMixin, GuardRailsMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -1725,6 +1726,8 @@ class MainWindow(
                 return
             self._set_wheel_turn(WHEEL_MODE_CUSTOM_KEYS, **{target: kc})
             self.picker.note_recent(kc)
+            return
+        if not self._guard_allows(self.current_layer, self.selected_col, kc):
             return
         self._write_single_keycode(self.current_layer, self.selected_col, kc)
         self.picker.note_recent(kc)
