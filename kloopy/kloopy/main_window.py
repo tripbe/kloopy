@@ -1799,6 +1799,7 @@ class MainWindow(
             event.ignore()
             return
         self._close_button_test()
+        self._end_tour()  # its window wouldn't stand alone
         self.info_page.stop()
         if to_tray:
             self.hide()

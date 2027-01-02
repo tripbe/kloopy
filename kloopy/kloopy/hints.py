@@ -60,9 +60,8 @@ class HintsMixin:
         if key == "left-click":
             if model.real_cols < 2:
                 return ""
-            return ("Click a button in the picture, then what it should do. Keep a left click somewhere"
-                    + (": the two small top buttons are good places for Back and Forward." if model.model_id == "aplus"
-                       else "."))
+            return ("Click a button in the picture, then what it should do. Keep a left click somewhere."
+                    + (" Back and Forward fit well on the two small top buttons." if model.model_id == "aplus" else ""))
         if key == "firmware":
             if own or not model.supports_custom_fw or not self._page_available("firmware"):
                 return ""
@@ -76,7 +75,8 @@ class HintsMixin:
                 self.current_layer = was
             if not how:
                 return ""
-            return f"{how} Let go, and the gesture is done. To change one: click a direction in the ring, then an action."
+            return f"{how} Let go, and the gesture is done." + (
+                " To change one: click a direction in the ring, then an action." if own else "")
         if key == "acceleration":
             basic = getattr(self, "basic_pointer", None)
             if basic is None or not basic.chk_accel.isVisibleTo(basic) or basic.chk_accel.isChecked():
