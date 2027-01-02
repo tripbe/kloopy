@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
 
 from . import platform_support
 from .basic_ui import ActionTiles, heading, muted
+from .basic_words import FLICKS
 from .custom_channel import GESTURE_DIRECTIONS, LONG_MAX, LONG_MIN, recommended_gestures
 from .explain import add_to_title, HelpButton
 from .explain_pictures import GesturePicture, Movie
@@ -303,7 +304,8 @@ class GesturesPanelMixin:
             self.gest_tiles.set_current(code, True)
             return
         names = getattr(self, "_layer_gesture_names", {}) if self._per_layer else {}
-        self.lbl_gest_pick.setText(f"{GESTURE_DIRECTIONS[idx][2]}: {names.get(idx) or action_label(code)[0]}"
+        where = GESTURE_DIRECTIONS[idx][2] if getattr(self, "_expert", True) else f"Flick {FLICKS[idx]}"
+        self.lbl_gest_pick.setText(f"{where}: {names.get(idx) or action_label(code)[0]}"
                                    + (f" (transparent: from layer {self._gestures_below[idx]})"
                                       if self._per_layer and idx in self._gestures_below else ""))
         self.gest_tiles.set_current(code, True)

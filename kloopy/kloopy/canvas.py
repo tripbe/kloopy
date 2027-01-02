@@ -173,6 +173,13 @@ class TrackballCanvas(PartFocus, QWidget):
             self._wheel_turn_labels, self._turn_below = updated, below
             self.update()
 
+    _layer_word = ""  # basic mode: the layer's name on the ball, in place of its number
+
+    def set_layer_word(self, name: str) -> None:
+        if name != self._layer_word:
+            self._layer_word = name
+            self.update()
+
     def set_show_codes(self, on: bool) -> None:
         """The key code under each button's action (expert mode)."""
         self._show_codes = on
@@ -788,7 +795,7 @@ class TrackballCanvas(PartFocus, QWidget):
                 48 * scale,
             ),
             Qt.AlignmentFlag.AlignCenter,
-            f"{self._model.short_name}\nLayer {self._layer}",
+            f"{self._model.short_name}\n" + (self._layer_word or f"Layer {self._layer}"),
         )
 
         if panel_geom is not None:

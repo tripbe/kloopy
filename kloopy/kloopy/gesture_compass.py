@@ -38,6 +38,7 @@ class GestureCompassWidget(PartFocus, QWidget):
         self._drop_on: Optional[int] = None
         self._press: Optional[Tuple[int, QPointF]] = None
         self._marked = True
+        self._plain = False  # basic mode: no compass letters, the place says the direction
         self._keycodes: List[int] = list(DEFAULT_KDE_GESTURES)
         self._names: Dict[int, str] = {}
         self._four_way: bool = False
@@ -114,6 +115,11 @@ class GestureCompassWidget(PartFocus, QWidget):
             self.iconRequested.emit(part)
             return
         super().keyPressEvent(event)
+
+    def set_plain(self, on: bool) -> None:
+        if on != self._plain:
+            self._plain = on
+            self.update()
 
     def set_marked(self, on: bool) -> None:
         """Whether its selected direction is what an action goes to now."""
@@ -268,6 +274,8 @@ class GestureCompassWidget(PartFocus, QWidget):
             if len(desc) > 12:
                 desc = desc[:11] + "…"
 
+            if self._plain:
+                short_dir = ""
             if idx in self._check:
                 short_dir += " ?"
             below = idx in self._inherited and not disabled_diag
@@ -281,12 +289,13 @@ class GestureCompassWidget(PartFocus, QWidget):
             box = QRectF(lx - box_w / 2, ly - box_h / 2, box_w, box_h)
             f = QFont(self.font())
             f.setBold(not below)
-            f = self._fit_font(f, f"{short_dir}\n{desc}", box, r_outer * 0.068)
+            head = f"{short_dir.strip()}\n" if short_dir.strip() else ""
+            f = self._fit_font(f, f"{head}{desc}", box, r_outer * (0.075 if self._plain else 0.068))
             # At the minimum size a long name may still be too wide: elide it.
             desc = QFontMetricsF(f).elidedText(desc, Qt.TextElideMode.ElideRight, box.width())
             p.setFont(f)
             p.setPen(txt_c)
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, f"{short_dir}\n{desc}")
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, f"{head}{desc}")
 
         # Center yellow gesture ring cue
         p.setPen(QPen(QColor("#facc15"), 3.5))

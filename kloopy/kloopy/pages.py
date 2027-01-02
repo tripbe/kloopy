@@ -39,6 +39,7 @@ EXPERT = "expert"
 PAGES: Tuple[Tuple[str, str, bool], ...] = (
     ("connect", "Trackball", False),  # only without one: NoTrackballPage
     ("changes", "What changes", False),  # only while a preview is open
+    ("overview", "Overview", False),  # only in basic mode: overview_page.py
     ("buttons", "Buttons", False),
     ("gestures", "Gestures", False),
     ("pointer", "Pointer && Scrolling", False),
@@ -55,7 +56,7 @@ PAGES: Tuple[Tuple[str, str, bool], ...] = (
 COMPUTER_PAGES = {"connect", "apps", "settings"}  # about this computer: they need no trackball
 EXPERT_PAGES = {key for key, _t, expert in PAGES if expert}
 SIDE_WHEEL_PAGES = {"buttons", "macros", "taphold", "midi"}  # where the gesture wheel can stand under it
-PICTURE_PAGES = {"changes", "buttons", "leds", "macros", "taphold", "midi"}  # pages about the buttons in the picture
+PICTURE_PAGES = {"changes", "overview", "buttons", "leds", "macros", "taphold", "midi"}  # pages about the buttons in the picture
 
 NOTE_STYLE = ("#expertNote { border: 1px solid #c58b1b; border-radius: 4px; background: #fdf4dd; }"
               "#expertNote QLabel { color: #1e2329; }")
@@ -174,6 +175,7 @@ class PagesMixin:
         self._buttons_slot.addWidget(self.picker)
         bodies = {
             "changes": self.changes_page,
+            "overview": self._scroll(self._build_start_page()),
             "buttons": HeightScroll(buttons),
             "pointer": self.pointer_scroll,
             "gestures": self._scroll(s["gestures"]),
@@ -218,7 +220,7 @@ class PagesMixin:
         self.right_tabs.tabBar().hide()
         self.right_tabs.setDocumentMode(True)
         self.right_tabs.currentChanged.connect(self._on_page_changed)
-        self.nav.setCurrentItem(self._nav_items["buttons"])
+        self.nav.setCurrentItem(self._nav_items["overview" if self.ui_mode == BASIC else "buttons"])
         self.custom_fw_panel.chk_guide.clicked.connect(self._set_guide)
         self.custom_fw_panel.pageRequested.connect(self.show_page)
         self.custom_fw_panel.firmwareInfoRequested.connect(self._show_firmware_info)
@@ -496,6 +498,8 @@ class PagesMixin:
         panel, custom = self.custom_fw_panel, self.model.supports_custom_fw
         if key == "changes":
             return self._preview is not None
+        if key == "overview":
+            return self.ui_mode == BASIC
         if key == "firmware" and self.model.experimental and self.ui_mode != EXPERT:
             return self._has_custom_fw  # not tested there: basic mode doesn't offer it
         if key == "pointer":
@@ -689,6 +693,8 @@ class PagesMixin:
                                         self._fw_has("has_ball_keys"))
         self.picker.tiles.set_current(code, gesture, wheel_turn=target in ("cw", "ccw"))
         self.picker.set_selection((layer, col, target), title, note)
+        self._show_layer_words()
+        self._refresh_start()
 
     def _unused_layers(self) -> Set[int]:
         """Empty layers without a name of the user's: basic mode shows them greyed."""
@@ -703,7 +709,10 @@ class PagesMixin:
 
     def _show_used_layers(self) -> None:
         hidden = self._hidden_layers()
+        if self.ui_mode == BASIC:  # only the layers in use; "Add a layer…" brings the next one
+            hidden = hidden | set(self._spare_layers())
         self.layer_bar.set_basic(self.ui_mode == BASIC, hidden, self._unused_layers())
+        self._show_layer_words()
         self.custom_fw_panel.set_layer_titles(
             [layer_short_name(i, n) for i, n in enumerate(self.layer_names)], hidden)
 

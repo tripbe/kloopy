@@ -32,7 +32,7 @@ from kloopy.pages import EXPERT, PAGES, BASIC  # noqa: E402
 from kloopy.profiles import ProfileStore  # noqa: E402
 from kloopy.settings_page import SettingsPage  # noqa: E402
 
-COMMON = {"buttons", "pointer", "gestures", "apps", "profiles", "memory", "firmware", "settings"}
+COMMON = {"overview", "buttons", "pointer", "gestures", "apps", "profiles", "memory", "firmware", "settings"}
 
 
 class PagesTests(unittest.TestCase):
@@ -55,7 +55,8 @@ class PagesTests(unittest.TestCase):
         return {k for k, item in win._nav_items.items() if not item.isHidden()}
 
     def test_pages_of_each_mode_and_trackball(self):
-        everything = {k for k, _t, _e in PAGES} - {"changes", "connect"}  # for previews, and without a trackball
+        # without what is for previews, without a trackball, and for basic mode only
+        everything = {k for k, _t, _e in PAGES} - {"changes", "connect", "overview"}
         win = self.window()
         self.assertEqual(win.ui_mode, EXPERT)  # nothing stored: whoever upgrades keeps everything
         self.assertEqual(self.shown(win), everything)
@@ -76,7 +77,7 @@ class PagesTests(unittest.TestCase):
             panel = win.custom_fw_panel
             panel.btn_wheel_adv.setChecked(True)
             for key in win.page_index:
-                self.assertEqual(win.show_page(key), key not in ("changes", "connect"))
+                self.assertEqual(win.show_page(key), key not in ("changes", "connect", "overview"))
                 for kind in ("", "knob", "note", "fixed") if key == "midi" else ("",):  # each kind has its fields
                     if kind:
                         panel.add_midi_control(kind)
@@ -366,14 +367,14 @@ class PagesTests(unittest.TestCase):
         tiles.btn_else.click()
         self.assertFalse(tiles.common.isHidden())
 
-    def test_every_layer_is_shown_and_empty_ones_are_grey(self):
+    def test_basic_mode_shows_the_layers_in_use_and_expert_mode_all(self):
         win = self.window(BASIC)
         bar = win.layer_bar
         self.assertEqual(bar.count(), 8)
-        self.assertTrue(all(bar.isTabVisible(i) for i in range(bar.count())))
+        self.assertEqual([i for i in range(8) if bar.isTabVisible(i)], [0, 2])  # Base and Control
         self.assertEqual((bar.tabText(1), bar.tabText(2)), ("Custom 1", "Control"))
-        self.assertNotEqual(bar.tabTextColor(1), bar.tabTextColor(2))
-        win._set_layer_name(1, "Video")
+        win._set_layer_name(1, "Video")  # a name of the user's: in use
+        self.assertEqual([i for i in range(8) if bar.isTabVisible(i)], [0, 1, 2])
         self.assertEqual((bar.tabText(1), bar.tabTextColor(1)), ("Video", bar.tabTextColor(2)))
         self.assertIn(3, win._unused_layers())
         win.set_ui_mode(EXPERT)

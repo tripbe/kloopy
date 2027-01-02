@@ -36,6 +36,7 @@ from .flash_window import FlashWindowMixin
 from .follow_layer import FollowLayerMixin
 from .gesture_icons import GestureIconsMixin
 from .midi_window import MidiWindowMixin
+from .overview_page import OverviewMixin
 from .guide_offer import GuideOfferMixin
 from .guide_on_quit import GuideOnQuitMixin
 from .help_window import LAYERS, open_help, report_text
@@ -107,7 +108,7 @@ class MainWindow(
         ProfileWindowMixin, TrackballToolsMixin, TrainingMixin, SystemOfferMixin, KeyLayoutMixin, TrackballInfoMixin,
         TrayIconMixin, ConvertMixin, MacroStartMixin, ButtonTestMixin, PreviewMixin, KeepMineMixin, MessageMixin, SavingMixin, PagesMixin,
         GuideOfferMixin, GuideOnQuitMixin, FollowLayerMixin, LeftHandMixin, ReconnectMixin, FlashWindowMixin,
-        GestureIconsMixin, MidiWindowMixin, QMainWindow,
+        GestureIconsMixin, MidiWindowMixin, OverviewMixin, QMainWindow,
 ):
     """Main KDE/PyQt6 window for configuring Ploopy Trackballs (A+ and Adept)."""
 
@@ -206,6 +207,7 @@ class MainWindow(
         body.addWidget(self._build_nav())
         page_col = QVBoxLayout()
         page_col.addWidget(self.layer_row)
+        page_col.addWidget(self._build_layer_words())
 
         self._build_stuck_row()
         page_col.addWidget(self.stuck_row)
@@ -1368,7 +1370,7 @@ class MainWindow(
                 turn_inherited(ext_cfg, self.current_layer, False), turn_inherited(ext_cfg, self.current_layer, True)))
 
         self._show_layer_on_canvas(self.keymap, self.layer_action_names, self._base_layer())
-        if self._side_gesture:
+        if self._side_gesture or self.page == "overview":
             self.canvas.clear_selected()
         else:
             self.canvas.set_selected_col(self.selected_col)
@@ -1683,7 +1685,7 @@ class MainWindow(
             return
         self._side_gesture = False
         self.selected_col = col
-        if self.page in ("changes", "gestures"):
+        if self.page in ("changes", "gestures", "overview"):
             self.show_page("buttons")
         self._refresh_canvas_and_summary()
         self._open_taphold_editor_for(self.keymap[self.current_layer][col])
