@@ -540,6 +540,19 @@ uint8_t pk_ball_mode_idle_s(void) {
     return ext_cfg.mode_idle ? ext_cfg.mode_idle : PK_BALL_IDLE_DEFAULT_S;
 }
 
+/* What turning a wheel does now, when the knob the ball turns has something for it; else unchanged */
+void pk_ball_wheel(bool right, uint8_t *mode, uint16_t *cw, uint16_t *ccw) {
+    if (ball_mode != PK_BALL_KNOB) {
+        return;
+    }
+    uint8_t n = pk_midi_wheel(ball_knob, right);
+    if (n != ball_knob) {
+        *mode = WHEEL_MODE_CUSTOM_KEYS;
+        *cw   = PKC_MIDI_FIRST + 2 * n;
+        *ccw  = *cw + 1;
+    }
+}
+
 static bool is_drag_scroll_key(uint16_t keycode) {
     return keycode == PKC_DRAG_SCROLL || keycode == DRAG_SCROLL || keycode == PKC_DRAG_SCROLL_TD ||
            keycode == PKC_TGL_DRAG_SCRL;

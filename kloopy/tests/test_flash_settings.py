@@ -248,6 +248,30 @@ class FlashSettingsTests(unittest.TestCase):
         self.assertEqual(no_place_for(kept, said(0)), "MIDI controls")
         self.assertEqual(no_place_for(kept, said(CAP5_MIDI)), "")
 
+    def test_the_wheels_of_a_midi_knob(self):
+        """Firmware with MIDI controls from before they came: the controls stay, these don't."""
+        def client(**kw):
+            dev = MockPloopyDevice(model=MODEL_APLUS, midi=True, **kw)
+            dev.connect()
+            c = CustomChannelClient(dev.xfer)
+            return c, c.probe_telemetry()
+        (old, tel), (new, now), (older, then) = client(), client(), client(knob_wheels=False)
+        controls = MidiControls()
+        controls.slots[0], controls.slots[1] = MidiControl(number=7), MidiControl(number=20)
+        controls.wheels.pairs[0] = (1, None)
+        old.write_midi(controls)
+        kept, name = KeptSettings(old.read_all(), tel), "what the wheels turn with a MIDI knob"
+        self.assertEqual((no_place_for(kept, now), no_place_for(kept, then)), ("", name))
+        midi = {"more_settings": True, "midi": True}
+        self.assertEqual(no_place_in_build(kept, midi, "2026-12-31 10:00"), (name, True))
+        self.assertEqual(no_place_in_build(kept, midi, "2027-02-01 10:00"), ("", True))
+        self.assertEqual(no_place_in_build(kept, midi, current=True), ("", True))
+        self.assertEqual(no_place_in_build(kept, {"more_settings": True}, current=True), ("MIDI controls", True))
+        self.assertEqual(put_back(kept, new, now), (True, ""))
+        self.assertEqual(new.read_midi(), old.read_midi())
+        self.assertEqual(put_back(kept, older, then), (True, ""))
+        self.assertEqual(older.read_midi().slots, old.read_midi().slots)
+
     def test_midi_controls_are_put_back(self):
         old, new = (MockPloopyDevice(model=MODEL_APLUS, midi=True) for _ in range(2))
         clients = []

@@ -96,7 +96,7 @@ class ProtocolConstantsTests(unittest.TestCase):
     def test_midi_controls(self):
         fw = {n[len("PK_MIDI_"):]: v for n, v in self.firmware.items() if n.startswith("PK_MIDI_")}
         here = {"CONTROLS": mc.CONTROLS, "SIZE": mc.SIZE, "KNOB": 1, "NOTE": 2, "FIXED": 3, "REL_TWOS": 1, "REL_OFFSET": 2,
-                "REL_SIGN": 3, "POSITION": mc.POSITION, "MAX_STEP": mc.STEP_MAX, "NO_RELEASE": mc.NO_RELEASE, "TEST": mc.TEST, "TEST_UP": mc.TEST_UP,
+                "REL_SIGN": 3, "POSITION": mc.POSITION, "MAX_STEP": mc.STEP_MAX, "NO_RELEASE": mc.NO_RELEASE, "WHEELS": mc.WHEELS, "TEST": mc.TEST, "TEST_UP": mc.TEST_UP,
                 "TEST_DOWN": mc.TEST_DOWN, "TEST_RELEASE": mc.TEST_RELEASE}
         self.assertEqual(fw, here)
         self.assertEqual([mc.MidiControl(k).to_bytes()[0] >> 4 for k in (mc.KNOB, mc.NOTE, mc.FIXED)], [1, 2, 3])

@@ -42,6 +42,8 @@ _PART_NAMES = {"wheels": "scroll wheels", "gestures": "gestures", "leds": "LED r
                "extras": "extra drag scroll settings and task switcher", "taphold": "tap/hold slots",
                "more": "second drag action, pauses and gesture layers", "long": "long flicks",
                "midi": "MIDI controls"}
+_KNOB_WHEELS: Field = ("midi", "wheels")
+_KNOB_WHEELS_SINCE, _KNOB_WHEELS_NAME = "2027-01-02", "what the wheels turn with a MIDI knob"
 _LATER_NAMES = {"has_pointer_extras": "vertical speed and averaged speed", "has_button_end": "any button ends “Gestures on / off”", "has_modes": "when drag scroll and other ball modes end by themselves", "has_layer_step": "when gestures end by themselves", "has_led_fade": "fading LED colours",
                 "has_led_pulse": "LED pulse", "has_led_ext": "LED colours for Sniper and Caps Lock, dimming and pulse speed",
                 "has_layer_fx": "LED effects per layer", "has_dirs": "LED colours for each direction"}
@@ -106,7 +108,9 @@ def stored_fields(tel: LiveTelemetry) -> Set[Field]:
     if tel.has_long:
         out.add(("long", ""))
     if tel.has_midi:
-        out.add(("midi", ""))
+        out.add(("midi", "slots"))
+    if tel.has_knob_wheels:
+        out.add(("midi", "wheels"))
     return {f for f in out if f not in LATER_SETTINGS or getattr(tel, LATER_SETTINGS[f])}
 
 
@@ -129,7 +133,8 @@ def _get(cfg: CustomFwConfig, field: Field):
 def _names(found: Set[Field]) -> str:
     names: List[str] = []
     for f in sorted(found, key=lambda f: (list(_PART_NAMES).index(f[0]), f[1])):
-        name = _LATER_NAMES[LATER_SETTINGS[f]] if f in LATER_SETTINGS else _PART_NAMES[f[0]]
+        name = (_KNOB_WHEELS_NAME if f == _KNOB_WHEELS and ("midi", "slots") not in found else
+                _LATER_NAMES[LATER_SETTINGS[f]] if f in LATER_SETTINGS else _PART_NAMES[f[0]])
         if name not in names:
             names.append(name)
     return ", ".join(names)
@@ -146,11 +151,12 @@ def no_place_in_build(kept: KeptSettings, options: Dict[str, object], built: str
     ("": unknown; current: built from this Kloopy's own source). Returns (names, whether that is all)."""
     gone, sure = set(), True
     for f in _in_use(kept):
-        since = _SINCE[LATER_SETTINGS[f]] if f in LATER_SETTINGS else _PARTS_SINCE.get(f[0], "")
+        since = (_KNOB_WHEELS_SINCE if f == _KNOB_WHEELS else _SINCE[LATER_SETTINGS[f]] if f in LATER_SETTINGS
+                 else _PARTS_SINCE.get(f[0], ""))
         if f[0] == "more":
             if not options.get("more_settings"):
                 gone.add(f)
-        elif f[0] == "midi":  # an option from the day it came
+        elif f[0] == "midi" and (not options.get("midi") or f != _KNOB_WHEELS):  # an option from the day it came
             if not options.get("midi"):
                 gone.add(f)
         elif f[0] == "long" and not (options.get("more_settings") and options.get("layer_gestures")):

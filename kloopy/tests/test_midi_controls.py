@@ -6,7 +6,7 @@ from unittest import mock
 import safe_env  # noqa: F401  before kloopy
 from kloopy import custom_channel, firmware_builder as fb, firmware_manager as fm, keycodes, midi_controls as mc
 from kloopy.custom_channel import BALL_KNOB, EVT_MARKER, CustomChannelClient, CustomFwConfig, parse_event
-from kloopy.devices import MODEL_ADEPT, MODEL_NANO2
+from kloopy.devices import MODEL_ADEPT, MODEL_APLUS, MODEL_NANO2
 from kloopy.hid_device import DeviceRejected, MockPloopyDevice
 from kloopy.midi_controls import FIXED, KNOB, NOTE, MidiControl, MidiControls
 
@@ -157,6 +157,65 @@ class BuildOptionTests(unittest.TestCase):
         ids = [fm.Recipe("r", "adept", "kloopy", o).recipe_id for o in ({}, {"midi": False}, {"midi": True})]
         self.assertEqual(ids[0], ids[1])
         self.assertNotEqual(ids[0], ids[2])
+
+
+class KnobWheelTests(unittest.TestCase):
+    """While the ball turns a knob, the wheels turn two others (CAP5_KNOB_WHEELS)."""
+
+    def three(self):
+        m = MidiControls()
+        m.slots[0], m.slots[4], m.slots[15] = (MidiControl(KNOB, number=n, name=name) for n, name in ((7, "Volume"), (20, "Gain"), (21, "Attack")))
+        m.slots[5] = MidiControl(NOTE, number=60)
+        m.wheels.pairs[0], m.wheels.pairs[15] = (4, 15), (None, 0)
+        return m
+
+    def test_bytes(self):
+        w = self.three().wheels
+        self.assertEqual(w.to_bytes().hex(), "4f" + "00" * 14 + "0f")  # XOR its own number
+        self.assertEqual(mc.KnobWheels().to_bytes(), bytes(16))
+        for raw in (bytes(range(16)), bytes(range(240, 256)), bytes(16), w.to_bytes()):
+            self.assertEqual(mc.KnobWheels.from_bytes(raw).to_bytes(), raw)
+            for n, pair in enumerate(mc.KnobWheels.from_bytes(raw).pairs):
+                self.assertNotIn(n, pair)
+
+    def test_files(self):
+        m = self.three()
+        d = m.to_dict()
+        self.assertEqual(d["wheels"], {"1": {"left": 5, "right": 16}, "16": {"right": 1}})
+        self.assertEqual(MidiControls.from_dict(d), m)
+        self.assertNotIn("wheels", MidiControls().to_dict())
+        for bad in (None, 5, [], {"1": 3}, {"1": {"left": 1}}, {"1": {"left": 17, "right": 0}}, {"1": {"left": "5", "right": True}}, {"99": {"left": 2}}):
+            with self.subTest(bad):
+                self.assertEqual(MidiControls.from_dict({"wheels": bad}).wheels, mc.KnobWheels())
+
+    def test_what_they_turn(self):
+        m = self.three()
+        self.assertEqual((m.wheels.turns(0, m), m.wheels.turns(15, m), m.wheels.turns(4, m)), ((4, 15), (None, 0), (None, None)))
+        m.wheels.pairs[0] = (5, 9)  # a note, an empty one
+        self.assertEqual(m.wheels.turns(0, m), (None, None))
+        self.assertEqual((m.wheels.turns(5, m), m.wheels.turns(99, m), m.wheels.turns(0, None)), ((None, None),) * 3)
+        self.assertEqual(self.three().wheels.without(15).pairs[0], (4, None))
+        self.assertEqual(self.three().wheels.without(15).pairs[15], (None, None))
+
+    def test_written_and_read(self):
+        dev, client, tel = device(model=MODEL_APLUS, midi=True)
+        self.assertTrue(tel.has_knob_wheels)
+        m = self.three()
+        client.write_midi(m)
+        self.assertEqual(client.read_midi().wheels, m.wheels)
+        m.slots[15] = None  # an empty place has none
+        client.write_midi(m)
+        self.assertEqual(client.read_midi().wheels.pairs[15], (None, None))
+
+    def test_firmware_without(self):
+        for kw in (dict(model=MODEL_ADEPT), dict(model=MODEL_NANO2), dict(model=MODEL_APLUS, knob_wheels=False),
+                   dict(model=MODEL_APLUS, ball_knobs=False)):
+            with self.subTest(kw):
+                _dev, client, tel = device(midi=True, **kw)
+                self.assertFalse(tel.has_knob_wheels or client.has_knob_wheels)
+                client.write_midi(self.three())
+                self.assertEqual(client.read_midi().wheels, mc.KnobWheels())
+                self.assertEqual(client.read_midi().slots[0], self.three().slots[0])
 
 
 class BallKnobTests(unittest.TestCase):

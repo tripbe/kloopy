@@ -744,8 +744,8 @@ static void midi_controls(void) {
     send(id_custom_save, SAVE_OP_RELOAD, 0, 0);
     uint8_t d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, 0};
     via_custom_value_command_kb(d, 32); CHECK(memcmp(&d[4], a, 16) == 0);
-    d[3] = 4; via_custom_value_command_kb(d, 32); CHECK(d[0] == id_unhandled);
-    CHECK(midi_set(4, a, 16, 0) == id_unhandled);
+    d[3] = 5; via_custom_value_command_kb(d, 32); CHECK(d[0] == id_unhandled);
+    CHECK(midi_set(5, a, 16, 0) == id_unhandled);
     /* what can't be a control is dropped, its neighbours stay */
     const uint8_t bad[][4] = {{0x00, 1, 1, 1}, {0x40, 1, 1, 1}, {0x10, 128, 1, 1}, {0x10, 1, 0, 1}, {0x10, 1, 64, 1}, {0x10, 1, 1, 0},
                               {0x10, 1, 1, 5}, {0x20, 1, 0, 0}, {0x20, 1, 128, 0}, {0x20, 1, 1, 1}, {0x30, 1, 128, 0}, {0x30, 1, 0, 0x81}, {0xFF, 255, 255, 255}};
@@ -835,6 +835,58 @@ static void ball_knobs(void) {
     boot();
     midi_set(0, none, 16, 0);
 }
+/* ---- While the ball turns a knob, the wheels turn two others (PK_MIDI_WHEELS) ---- */
+static int wheel(bool right) { /* the control it turns; -1: what the layer says */
+    uint8_t m = WHEEL_MODE_VERT_SCROLL; uint16_t cw = 1, ccw = 2;
+    pk_ball_wheel(right, &m, &cw, &ccw);
+    if (m == WHEEL_MODE_VERT_SCROLL) return cw == 1 && ccw == 2 ? -1 : -2;
+    return m == WHEEL_MODE_CUSTOM_KEYS && ccw == cw + 1 && !((cw - PKC_MIDI_FIRST) & 1) ? (cw - PKC_MIDI_FIRST) / 2 : -2;
+}
+static void knob_wheels(void) {
+    /* knobs 0..3 and 12..15 with every bit of their own set, a note at 5 */
+    const uint8_t a[16] = {0x1F, 127, 63, 4,   0x10, 10, 1, 1,   0x10, 20, 1, 1,   0x10, 21, 1, 1};
+    const uint8_t b[16] = {0x10, 1, 1, 1,   0x20, 60, 100, 0};
+    uint8_t w[16] = {0}, d[32] = {id_custom_get_value, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, PK_MIDI_WHEELS};
+    boot();
+    for (int i = 0; i < 4; i++) keymap[3][i] = KNOB(i);
+    keymap[3][4] = PKC_BALL_SCROLL;
+    midi_set(0, a, 16, 0); midi_set(1, b, 16, 0); midi_set(3, a, 16, 0);
+    layer_on(3); roll(5, 0, 0);
+    press(0, 50); CHECK(wheel(false) == -1 && wheel(true) == -1); press(0, 50); /* nothing set */
+    /* every knob for both wheels; the controls themselves read and send as before */
+    for (int l = 0; l < 16; l++) for (int r = 0; r < 16; r++) {
+        w[0] = l << 4 | r;
+        CHECK(midi_set(PK_MIDI_WHEELS, w, 16, 0) == id_custom_set_value);
+        d[0] = id_custom_get_value; d[3] = PK_MIDI_WHEELS; via_custom_value_command_kb(d, 32); CHECK(memcmp(&d[4], w, 16) == 0);
+        d[3] = 0; via_custom_value_command_kb(d, 32); CHECK(memcmp(&d[4], a, 16) == 0);
+        press(0, 50);
+        bool lk = l >= 1 && (l <= 4 || l >= 12), rk = r >= 1 && (r <= 4 || r >= 12); /* 0 is itself, 5 a note, the rest empty */
+        CHECK(wheel(false) == (lk ? l : -1) && wheel(true) == (rk ? r : -1));
+        press(0, 50); CHECK(pointer() && wheel(false) == -1 && wheel(true) == -1);
+    }
+    sends = 0; pk_tap_action(DOWN(0)); CHECK(sends == 1 && sent[0][1] == 15 && sent[0][2] == 127); sends = 0;
+    /* each knob has its own: 0 with 2 and 3, 1 with 0 on the right only; scrolling has none */
+    w[0] = 2 << 4 | 3; w[1] = 0 ^ 1;
+    midi_set(PK_MIDI_WHEELS, w, 16, 0);
+    press(0, 50); CHECK(wheel(false) == 2 && wheel(true) == 3);
+    press(1, 50); CHECK(wheel(false) == -1 && wheel(true) == 0);
+    press(4, 50); CHECK(wheel(false) == -1 && wheel(true) == -1); press(4, 50);
+    /* turning a wheel leaves the ball's knob on; leaving the layer ends both */
+    press(0, 50); pk_tap_action(UP(2)); CHECK(knob_on(0, false) && midi_only(0xB, 0, 20, 1) && wheel(false) == 2);
+    layer_off(3); roll(2, 0, 0); CHECK(pointer() && wheel(false) == -1); layer_on(3);
+    /* an older app writes the knob: the wheels stay. A note in its place has none, nor has the next knob there */
+    uint8_t c[16]; memcpy(c, a, 16); c[1] = 9;
+    midi_set(0, c, 16, 0); press(0, 50); CHECK(wheel(false) == 2 && wheel(true) == 3); press(0, 50);
+    c[0] = 0x20; c[3] = 0; midi_set(0, c, 16, 0); midi_set(0, a, 16, 0);
+    press(0, 50); CHECK(wheel(false) == -1 && wheel(true) == -1); press(0, 50);
+    /* a removed partner: the layer's again. And it all survives a save */
+    midi_set(PK_MIDI_WHEELS, w, 16, 0);
+    send(id_custom_save, SAVE_OP_COMMIT, 0, 0); memset(pk_more.midi, 0, sizeof(pk_more.midi)); send(id_custom_save, SAVE_OP_RELOAD, 0, 0);
+    memcpy(c, a, 16); memset(&c[8], 0, 4); midi_set(0, c, 16, 0);
+    press(0, 50); CHECK(wheel(false) == -1 && wheel(true) == 3); press(0, 50);
+    const uint8_t none[16] = {0}; midi_set(0, none, 16, 0); midi_set(1, none, 16, 0); midi_set(3, none, 16, 0);
+    boot();
+}
 #endif
 
 int main(void) {
@@ -842,6 +894,7 @@ int main(void) {
     midi_controls();
 #if PK_OPT_MIDI
     ball_knobs();
+    knob_wheels();
 #endif
 
     bootloader_needs_a_still_ball();

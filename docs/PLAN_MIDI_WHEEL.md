@@ -79,6 +79,10 @@ and video programs with MIDI learn. Most of it fits what is there; the risk is t
   writes and tests a control, `VAL_CAPS` says that there are any. The USB device has a version of its own (0x0180).
 - **Kloopy:** `midi_controls.py`, `panel_midi.py`, `midi_window.py`. The controls are in backups, profiles and the preview; their
   names are only on the computer.
+- **The wheels go along (A+):** while a button lets the ball turn a knob, each wheel can turn another one. Stored in the bits
+  that a knob's 4 bytes leave unused, so the last 12 free bytes of `pk_more_t` stay free; 0, which older firmware left, means
+  that the wheel does what the layer says. `VAL_MIDI` carries them apart from the controls, so an older Kloopy, which
+  doesn't know them, can change a knob without losing them.
 - **Ready-made firmware:** the variant `midi`, everything in "All features" plus MIDI. The other variants stay without it.
 - **The ball** turns knobs through the Drag Action, which is called "MIDI ball" while it does. Turning the ball like a knob
   isn't possible with one sensor ([EXPERIMENTS.md](EXPERIMENTS.md#the-ball-as-a-knob)).
@@ -141,12 +145,15 @@ wheel sent fixed controllers.
 - The test on Windows also showed the trap of "Drag Action 2": buttons with it send no MIDI, as the knob is on the first one. Since then
   the ball's keys are called "MIDI ball", and the page says when no button starts it.
 
+- ✅ The MIDI layer, by hand on 2027-01-02 on Linux with the A+: buttons that let the ball turn a knob work well so far.
+
 **Open:**
 
+- The wheels that go along with the ball's knob, on a real A+.
 - With two knobs on the ball, a single Pan step slips into Volume at times ([issue 46](https://github.com/tripbe/kloopy/issues/46)).
 - Ardour. Its set follows the documentation. In REAPER, other controls than the volume.
 - A note and a fixed value, from a button.
-- The Nano 2 with MIDI, and the MIDI ball on Linux.
+- The Nano 2 with MIDI.
 - Windows: a longer sleep, a program that stays open while the trackball is unplugged, going back to firmware without MIDI.
 
 ## To ask the one who wrote

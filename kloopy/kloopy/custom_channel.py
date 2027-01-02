@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from . import midi_controls
-from .midi_controls import MidiControl, MidiControls
+from .midi_controls import KnobWheels, MidiControl, MidiControls
 from .glyphs import BOTH, CCW, CW
 from .keyboard_layouts import US, meant_code, stored_code
 from .keycodes import (
@@ -60,6 +60,7 @@ CAP4_BUTTON_EVENTS = 0x40  # EVT_BUTTON
 CAP4_TERMINAL = 0x80  # VAL_TERMINAL
 CAP5_MIDI = 0x01  # VAL_CAPS byte 3: VAL_MIDI
 CAP5_BALL_KNOBS = 0x02  # the keys from midi_controls.BALL_KNOB_FIRST on; EVT_BALL_MODE bytes 6-8
+CAP5_KNOB_WHEELS = 0x04  # while the ball turns a knob, the wheels can turn two others (midi_controls.KnobWheels)
 BALL_KNOB = 6  # ball mode: it turns a MIDI control
 VERTICAL_MIN, VERTICAL_MAX, ACCEL_SMOOTH_MAX_MS = 25, 250, 100
 CAP3_DIRS = 0x04          # ... and bytes 16-17: a colour for each way the ball rolls
@@ -1005,6 +1006,11 @@ class LiveTelemetry:
         return self.has_midi and bool(self.caps5 & CAP5_BALL_KNOBS)
 
     @property
+    def has_knob_wheels(self) -> bool:
+        """While the ball turns a knob, each wheel can turn another one."""
+        return self.has_ball_knobs and bool(self.caps5 & CAP5_KNOB_WHEELS)
+
+    @property
     def has_layer_step(self) -> bool:
         """Layer up / layer down, "Gestures on / off" ends at rest, layer keys on the wheels."""
         return bool(self.caps3 and self.caps3 & CAP3_LAYER_STEP)
@@ -1266,6 +1272,7 @@ class CustomChannelClient:
         self.has_sysinfo = False
         self.has_midi = False
         self.has_ball_knobs = False
+        self.has_knob_wheels = False
         self._caps5: Optional[int] = None  # asked for once
         self._unsaid: FrozenSet[Field] = frozenset()  # what this firmware doesn't have
 
@@ -1349,6 +1356,7 @@ class CustomChannelClient:
         self.has_long = tel.has_long
         self.has_midi = tel.has_midi
         self.has_ball_knobs = tel.has_ball_knobs
+        self.has_knob_wheels = tel.has_knob_wheels
         self._unsaid = frozenset(f for f, has in LATER_SETTINGS.items() if not getattr(tel, has))
         return tel
 
@@ -1803,11 +1811,16 @@ class CustomChannelClient:
         for block in range(midi_controls.CONTROLS // midi_controls.PER_PACKET):
             r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, block)
             controls.take_packet(block, bytes(r[4:20]))
+        if self.has_knob_wheels:
+            r = self._xfer(CMD_CUSTOM_GET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, midi_controls.WHEELS)
+            controls.wheels = KnobWheels.from_bytes(bytes(r[4:4 + midi_controls.CONTROLS]))
         return controls
 
     def write_midi(self, m: MidiControls) -> None:
         for block in range(midi_controls.CONTROLS // midi_controls.PER_PACKET):
             self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, block, *m.packet(block))
+        if self.has_knob_wheels:  # after the controls: only a knob keeps them
+            self._xfer(CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, VAL_MIDI, midi_controls.WHEELS, *m.wheels.to_bytes())
 
     def test_midi(self, control: MidiControl, what: int) -> None:
         """Send it once (midi_controls.TEST_UP, _DOWN or _RELEASE); it needs not be stored."""

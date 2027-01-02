@@ -422,6 +422,9 @@ report_mouse_t pk_device_pointing_task(report_mouse_t mouse_report) {
             r_ccw  = ext_cfg.wheel_layers[base_layer].right_ccw;
         }
 
+        pk_ball_wheel(false, &l_mode, &l_cw, &l_ccw);
+        pk_ball_wheel(true, &r_mode, &r_cw, &r_ccw);
+
         if (!lw_muted) {
             execute_wheel_action(l_mode, l_cw, l_ccw, lw_delta, lw_dz, &leftwheel_tick_acc, &mouse_report);
         }

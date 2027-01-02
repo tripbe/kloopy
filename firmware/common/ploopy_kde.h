@@ -346,6 +346,7 @@ enum pk_ball_mode {
 uint8_t pk_ball_knob(void);        /* 0..15, with PK_BALL_KNOB; else 0 */
 bool    pk_ball_stays(void);       /* PKC_BALL_*: other buttons don't end the mode */
 bool    pk_ball_sideways(void);    /* with PK_BALL_KNOB: rolling left and right turns it */
+void    pk_ball_wheel(bool right, uint8_t *mode, uint16_t *cw, uint16_t *ccw); /* a device with wheels asks for each of them */
 uint8_t pk_ball_mode(void);        /* also in VAL_INFO data[9], bits 4-6 */
 uint8_t pk_ball_mode_idle_s(void); /* 0 = never */
 

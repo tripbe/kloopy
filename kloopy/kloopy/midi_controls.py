@@ -19,6 +19,7 @@ FORMS = RELATIVE + (POSITION,)
 STEP_MAX = 63
 NO_RELEASE = 0x80
 NAME_MAX = 16
+WHEELS = 4         # VAL_MIDI data[3]: what the two wheels turn while the ball turns a knob (KnobWheels)
 TEST = 0xFE        # VAL_MIDI data[3]: send this one, stored or not
 TEST_UP, TEST_DOWN, TEST_RELEASE = range(3)
 
@@ -107,19 +108,77 @@ class MidiControl:
 
 
 @dataclass
+class KnobWheels:
+    """While the ball turns a knob, each wheel can turn another one (firmware PK_CAP5_KNOB_WHEELS).
+
+    pairs[n] = (left wheel's, right wheel's) control for knob n, from 0; None: the wheel does what the layer says."""
+
+    pairs: List[Tuple[Optional[int], Optional[int]]] = field(default_factory=lambda: [(None, None)] * CONTROLS)
+
+    def to_bytes(self) -> bytes:
+        """left << 4 | right, both XOR the knob's own number: 0 is nothing."""
+        out = bytearray()
+        for n, pair in enumerate(self.pairs):
+            left, right = (0 if to is None else to ^ n for to in pair)
+            out.append(left << 4 | right)
+        return bytes(out)
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "KnobWheels":
+        return cls([tuple(None if part == 0 else part ^ n for part in (raw[n] >> 4, raw[n] & 15))
+                    for n in range(CONTROLS)])
+
+    def to_dict(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        for n, pair in enumerate(self.pairs):
+            sides = {side: to + 1 for side, to in zip(("left", "right"), pair) if to is not None}
+            if sides:
+                out[str(n + 1)] = sides
+        return out
+
+    @classmethod
+    def from_dict(cls, d: Any) -> "KnobWheels":
+        """Files can be edited by hand: what can't be is left out."""
+        def control(n: int, side: str) -> Optional[int]:
+            sides = d.get(str(n + 1)) if isinstance(d, dict) else None
+            to = sides.get(side) if isinstance(sides, dict) else None
+            return to - 1 if type(to) is int and 1 <= to <= CONTROLS and to != n + 1 else None
+        return cls([(control(n, "left"), control(n, "right")) for n in range(CONTROLS)])
+
+    def turns(self, knob: int, controls: Optional["MidiControls"]) -> Tuple[Optional[int], Optional[int]]:
+        """What the wheels turn while the ball turns `knob`, as the firmware sees it: only knobs that are there."""
+        def there(to: Optional[int]) -> bool:
+            c = controls.slots[to] if controls is not None and to is not None else None
+            return c is not None and c.kind == KNOB
+        if not 0 <= knob < CONTROLS or not there(knob):
+            return None, None
+        left, right = self.pairs[knob]
+        return left if there(left) else None, right if there(right) else None
+
+    def without(self, index: int) -> "KnobWheels":
+        """After control `index` was removed or is no knob any more."""
+        return KnobWheels([(None, None) if n == index else tuple(None if to == index else to for to in pair)
+                           for n, pair in enumerate(self.pairs)])
+
+
+@dataclass
 class MidiControls:
     """The trackball's 16 places; None = empty."""
 
     slots: List[Optional[MidiControl]] = field(default_factory=lambda: [None] * CONTROLS)
+    wheels: KnobWheels = field(default_factory=KnobWheels)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {str(i + 1): c.to_dict() for i, c in enumerate(self.slots) if c is not None}
+        out = {str(i + 1): c.to_dict() for i, c in enumerate(self.slots) if c is not None}
+        wheels = self.wheels.to_dict()
+        return {**out, "wheels": wheels} if wheels else out
 
     @classmethod
     def from_dict(cls, d: Any) -> "MidiControls":
         new = cls()
         for i in range(CONTROLS):
             new.slots[i] = MidiControl.from_dict(d.get(str(i + 1))) if isinstance(d, dict) else None
+        new.wheels = KnobWheels.from_dict(d.get("wheels") if isinstance(d, dict) else None)
         return new
 
     def packet(self, block: int) -> bytes:

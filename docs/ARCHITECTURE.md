@@ -125,7 +125,7 @@ Standard VIA (channel 0x00) handles the button map and macros. Kloopy's custom c
 | 0x50 | `VAL_EXTRAS` | get/set | Protocol v2: drag-scroll triggers, drag actions, task switch, 360° rotation |
 | 0x51 | `VAL_MORE` | get/set | "More settings memory" builds: second Drag Action set, pauses, gesture layers (`pk_more.h`) |
 | 0x52 | `VAL_LONG` | get/set | Long flicks: data[3] = layer → its eight keys (0 = none), 0xFF → on/off and from how many counts. Needs "more settings memory" and gestures per layer |
-| 0x53 | `VAL_MIDI` | get/set | MIDI controls (`pk_midi.h`): data[3] = 0–3 → four controls of 4 bytes in [4..19]; set only, 0xFE → send the control in [4..7] once, stored or not ([8] = 0 up, 1 down, 2 release). Bit 0x01 of `VAL_CAPS` byte 3. Build option `PK_OPT_MIDI`, off by default |
+| 0x53 | `VAL_MIDI` | get/set | MIDI controls (`pk_midi.h`): data[3] = 0–3 → four controls of 4 bytes in [4..19]; set only, 0xFE → send the control in [4..7] once, stored or not ([8] = 0 up, 1 down, 2 release). data[3] = 4 → [4..19] what the wheels turn while the ball turns each control, left << 4 \| right, both XOR its own number, 0 = what the layer says (bit 0x04 of `VAL_CAPS` byte 3, A+ only). Bit 0x01 of `VAL_CAPS` byte 3. Build option `PK_OPT_MIDI`, off by default |
 | 0x60 | `VAL_RUNTIME` | set only | Live switches (not saved): drag scroll on/off/toggle, sniper on/off/toggle; target 3 switches to layer data[4] like `TO(n)`, keeping the left-handed base layer (bit 0x40 of byte 24); target 5 switches a ball mode (data[4], 0 = pointer) |
 | 0x70 | `VAL_TAPHOLD` | get/set | Eight tap/hold slots (tap, hold, double-tap, tap+hold, timing, "use" mode) |
 | 0x71 | `VAL_SYSINFO` | get only | RAM usage, stack peaks, uptime, settings storage |

@@ -18,11 +18,12 @@ import time
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import midi_controls
-from .midi_controls import MidiControl, MidiControls
+from .midi_controls import KNOB, MidiControl, MidiControls
 from .custom_channel import (
     BALL_DRAG_SCROLL,
     BALL_KNOB,
     CAP5_BALL_KNOBS,
+    CAP5_KNOB_WHEELS,
     CAP5_MIDI,
     BOOT_ARMED,
     BOOT_CONFIRMED,
@@ -857,10 +858,12 @@ class MockPloopyDevice:
         more_settings: bool = False,
         midi: bool = False,
         ball_knobs: bool = True,
+        knob_wheels: bool = True,
     ) -> None:
         self.key_layout = US
         self.midi = midi and model.model_id in LAYER_GESTURE_MODELS  # CAP5_MIDI build
         self.ball_knobs = ball_knobs and self.midi  # CAP5_BALL_KNOBS; False: MIDI firmware 0.9.5 and 0.9.6
+        self.knob_wheels = knob_wheels and self.ball_knobs and model.has_wheels  # CAP5_KNOB_WHEELS
         self.ball_knob = (0, False)  # with BALL_KNOB: the control, and whether by rolling left and right
         self.midi_sent: List[bytes] = []  # what "Test" sent: the control, then up, down or release
         self.more_settings = (more_settings or self.midi) and model.model_id in LAYER_GESTURE_MODELS  # CAP3_MORE build
@@ -1054,8 +1057,9 @@ class MockPloopyDevice:
             if val_id == VAL_CAPS and not self.caps_supported:
                 raise DeviceRejected("Device rejected VIA command 0x08")
             if val_id == VAL_CAPS:
-                return bytes(pkt[:3]) + bytes([(CAP5_MIDI if self.midi else 0) | (CAP5_BALL_KNOBS if self.ball_knobs else 0)]).ljust(len(pkt) - 3, b"\0")
-            if val_id == VAL_MIDI and self.midi and pkt[3] < 4:
+                return bytes(pkt[:3]) + bytes([(CAP5_MIDI if self.midi else 0) | (CAP5_BALL_KNOBS if self.ball_knobs else 0)
+                                            | (CAP5_KNOB_WHEELS if self.knob_wheels else 0)]).ljust(len(pkt) - 3, b"\0")
+            if val_id == VAL_MIDI and self.midi and (pkt[3] < 4 or pkt[3] == midi_controls.WHEELS and self.ball_knobs):
                 stored = self._ext_buf.get((VAL_MIDI, pkt[3]))
                 return bytes(pkt[:4]) + (bytes(stored[4:20]) if stored else b"").ljust(len(pkt) - 4, b"\0")
             if val_id == VAL_INFO:
@@ -1177,6 +1181,20 @@ class MockPloopyDevice:
     def _has_long(self) -> bool:
         return self.modes and self.more_settings and self.layer_gestures
 
+    def _set_knob_wheels(self, raw: Optional[bytes]) -> None:
+        """Like set_wheels: only a knob has some. None: the stored ones, after the controls were written."""
+        key = (VAL_MIDI, midi_controls.WHEELS)
+        if raw is None:
+            if key not in self._ext_buf:
+                return
+            raw = bytes(self._ext_buf[key][4:20])
+        controls = MidiControls()
+        for block in range(4):
+            if (VAL_MIDI, block) in self._ext_buf:
+                controls.take_packet(block, bytes(self._ext_buf[(VAL_MIDI, block)][4:20]))
+        kept = bytes(b if c is not None and c.kind == KNOB else 0 for b, c in zip(raw, controls.slots))
+        self._ext_buf[key] = bytearray(bytes((CMD_CUSTOM_SET_VALUE, PLOOPY_CUSTOM_CHANNEL, *key)) + kept)
+
     def _set_midi(self, pkt: bytearray) -> None:
         """Like pk_midi_set: refuses what it can't send, and keeps an empty place for what can't be a control."""
         where = pkt[3]
@@ -1189,6 +1207,10 @@ class MockPloopyDevice:
             controls = MidiControls()
             controls.take_packet(where, bytes(pkt[4:20]))
             self._ext_buf[(VAL_MIDI, where)] = bytearray(bytes(pkt[:4]) + controls.packet(where))
+            self._set_knob_wheels(None)
+            return
+        elif self.ball_knobs and where == midi_controls.WHEELS:
+            self._set_knob_wheels(bytes(pkt[4:20]))
             return
         pkt[0] = 0xFF
         raise DeviceRejected("Device rejected VIA command 0x07")

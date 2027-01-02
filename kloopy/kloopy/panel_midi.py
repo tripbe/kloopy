@@ -661,6 +661,8 @@ class MidiPanelMixin:
         c.relative, c.step = self.midi_relative.currentData(), self.midi_step.value()
         c.strength, c.press = self.midi_strength.value(), self.midi_press.value()
         c.release = None if self.midi_release_value.value() < 0 else self.midi_release_value.value()
+        if c.kind != KNOB:
+            self._midi().wheels = self._midi().wheels.without(self.midi_index())
         self._midi_changed()
 
     def _midi_for_program(self, program: str) -> None:
@@ -703,6 +705,7 @@ class MidiPanelMixin:
     def remove_midi_control(self, index: int) -> None:
         if 0 <= index < midi_controls.CONTROLS and self._midi().slots[index] is not None:
             self._midi().slots[index] = None
+            self._midi().wheels = self._midi().wheels.without(index)
             self._midi_changed()
 
     # ---- Test --------------------------------------------------------------
