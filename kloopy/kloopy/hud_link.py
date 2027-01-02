@@ -163,6 +163,7 @@ class DeviceLink:
         self.long = None  # LongFlicks: the long flicks' actions (firmware with has_long)
         self.codes: List[int] = []  # the 8 gestures' keycodes (firmware without per-layer cells)
         self.ball_mode = 0  # BALL_* now (EVT_BALL_MODE), 0 = the pointer
+        self.ball_knob, self.ball_sideways, self.ball_idle = 0, False, 0  # BALL_KNOB: which, which way; rest time
         self.pending: List[GestureEvent] = []
         device.on_event = self._queue  # events that arrive during our own commands
 

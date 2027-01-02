@@ -37,6 +37,7 @@ from . import platform_support
 from .platform_support import make_private
 from .custom_channel import (
     AUTO_LEARN,
+    BALL_KNOB,
     AUTO_OFF,
     AUTO_ON,
     AUTO_PRACTICE,
@@ -889,17 +890,26 @@ class HudController(QObject):
         """The ball scrolls, drags or zooms instead of moving the pointer (BALL_*), or is the
         pointer again (0). A short message when one goes on, and the tray icon's mark. It is
         sent again after each lease while on: the same mode changes nothing."""
-        if ev.ball == link.ball_mode:
-            return
-        link.ball_mode = ev.ball
+        state = (ev.ball, ev.knob, ev.sideways) if ev.ball == BALL_KNOB else (ev.ball, 0, False)
+        if state == (link.ball_mode, link.ball_knob, link.ball_sideways):
+            return  # also from one knob to another: a change (Volume -> Pan)
+        was_knob = link.ball_mode == BALL_KNOB
+        link.ball_mode, link.ball_knob, link.ball_sideways = state
+        link.ball_idle = ev.idle_s
         self.layer_changed.emit(link)  # the tray icon and its tooltip
-        if not ev.ball or self.paused or not self.settings.enabled:
+        if self.paused or not self.settings.enabled:
             return
         if not self.settings_for(link).trackball_on or self._ring_busy():
             return
-        name = BALL_MODE_NAMES.get(ev.ball, "Ball mode")
-        rest = f", or {ev.idle_s} s at rest" if ev.idle_s else ""
-        self._show_message(f"{name} on: any button ends it{rest}", None, BALL_MESSAGE_MS, link)
+        if not ev.ball:
+            if was_knob:  # the knob is given back: say so, as it was said when it began
+                self._show_message("Ball: pointer", None, BALL_MESSAGE_MS, link)
+            return
+        from .hud_tray import ball_mode_text
+
+        what, ends = ball_mode_text(link)
+        text = what if ev.ball == BALL_KNOB else f"{what} on" + (f": {ends}" if ends else "")
+        self._show_message(text, None, BALL_MESSAGE_MS, link)
 
     def _show_layer(self, link: DeviceLink, layer: int) -> None:
         """The ring's labels, colour, name and panel for `layer` of `link`."""

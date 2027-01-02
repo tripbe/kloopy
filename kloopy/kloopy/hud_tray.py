@@ -23,8 +23,27 @@ log = logging.getLogger("kloopy.hud")
 
 
 NOTHING_FOUND_MS = 6000  # after start: one notice when no trackball sends gesture events
-BALL_MODE_NAMES = {1: "Drag Scroll", 2: "Drag action", 3: "Drag action 2", 4: "Zoom", 5: "Zoom"}
-BALL_MODE_MARKS = {1: "S", 2: "D", 3: "D", 4: "Z", 5: "Z"}  # on the tray icon
+BALL_MODE_NAMES = {1: "Drag Scroll", 2: "Drag action", 3: "Drag action 2", 4: "Zoom", 5: "Zoom", 6: "MIDI knob"}
+BALL_MODE_MARKS = {1: "S", 2: "D", 3: "D", 4: "Z", 5: "Z", 6: "M"}  # on the tray icon
+
+
+def ball_mode_text(link) -> tuple:
+    """(what the ball does now, how it ends) for the message and the tray's tooltip; how it ends is
+    "" when the event doesn't tell (Drag Scroll without a rest time can be the older mode, which
+    any button ends, or the key "Ball: Scroll", which only its own button ends)."""
+    from .custom_channel import BALL_KNOB
+
+    mode, idle = getattr(link, "ball_mode", 0), getattr(link, "ball_idle", 0)
+    if mode == BALL_KNOB:
+        from .midi_controls import NOTHING, ball_key
+        knob, sideways = getattr(link, "ball_knob", 0), getattr(link, "ball_sideways", False)
+        label = getattr(link, "midi_labels", {}).get(ball_key(knob, sideways), "")
+        label = label.replace(NOTHING, "") if label else f"Ball {'↔' if sideways else '↕'}: MIDI {knob + 1}"
+        return label, "the same button ends it, or leaving the layer"
+    name = BALL_MODE_NAMES.get(mode, "Ball mode")
+    if mode == 1 and not idle:
+        return name, ""
+    return name, "any button ends it" + (f", or {idle} s at rest" if idle else "")
 
 
 # ---------------------------------------------------------------------------
@@ -281,8 +300,9 @@ class HudTray(QObject):
         text = f"Kloopy gesture guide: {n} trackball{'s' if n != 1 else ''} with gesture events"
         links = getattr(self._ctl, "links", {})
         for other in (v for v in links.values() if v is not None and getattr(v, "ball_mode", 0)):
-            text += (f"\n{link_label(links, other)}: {BALL_MODE_NAMES.get(other.ball_mode, 'Ball mode')} on"
-                     " (any button ends it)")
+            what, ends = ball_mode_text(other)
+            text += f"\n{link_label(links, other)}: {what}" + ("" if what.startswith("Ball ") else " on") + \
+                (f" ({ends})" if ends else "")
         link = self._followed_link()
         if link is not None:
             layer = link.active_layer
